@@ -14,6 +14,8 @@ use uuid::Uuid;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
+// Placeholder HMACs: the store keeps a CI only as its 32-byte keyed hash.
+
 /// A synthetic member with a contact of placeholder bytes, left when `left`.
 async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
     let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
@@ -97,14 +99,14 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
             let (pool, logins, ledger) = (&pool, &logins, &ledger);
             async move { identity::record(pool, logins, ledger, member_id, sub, ci_hmac).await }
         };
-        assert_eq!(record(imported, "synthetic-imported", b"hmac-one").await?, Recorded::Verified);
+        assert_eq!(record(imported, "synthetic-imported", &[1_u8; 32]).await?, Recorded::Verified);
         assert_eq!(queries.member_ref(&pool, "synthetic-imported").await?, Some((imported, true)));
         // Again with the same person: as it is; with another person: refused.
-        assert_eq!(record(imported, "synthetic-imported", b"hmac-one").await?, Recorded::Verified);
-        assert_eq!(record(imported, "synthetic-imported", b"hmac-other").await?, Recorded::Mismatch);
+        assert_eq!(record(imported, "synthetic-imported", &[1_u8; 32]).await?, Recorded::Verified);
+        assert_eq!(record(imported, "synthetic-imported", &[2_u8; 32]).await?, Recorded::Mismatch);
         // A second imported account of the same person: its logins join the holder and it leaves, a duplicate.
         let duplicate = member(&pool, "synthetic-duplicate", false).await?;
-        assert_eq!(record(duplicate, "synthetic-duplicate", b"hmac-one").await?, Recorded::Linked);
+        assert_eq!(record(duplicate, "synthetic-duplicate", &[1_u8; 32]).await?, Recorded::Linked);
         assert_eq!(
             *logins.0.lock().unwrap_or_else(PoisonError::into_inner),
             [("synthetic-duplicate".to_owned(), "synthetic-imported".to_owned())]
@@ -117,11 +119,11 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
             "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, now())",
         )
         .bind(leaving)
-        .bind(b"hmac-leaving".to_vec())
+        .bind([3_u8; 32].to_vec())
         .execute(&pool)
         .await?;
         let late = member(&pool, "synthetic-late", false).await?;
-        assert_eq!(record(late, "synthetic-late", b"hmac-leaving").await?, Recorded::Leaving);
+        assert_eq!(record(late, "synthetic-late", &[3_u8; 32]).await?, Recorded::Leaving);
         let events: Vec<String> = sqlx::query_scalar(
             "SELECT action FROM member.audit_event WHERE source = 'member' AND action IN ('member.verify', 'member.link', 'member.withdraw') ORDER BY event_id",
         )
