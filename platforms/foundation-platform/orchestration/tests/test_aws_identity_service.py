@@ -36,7 +36,9 @@ class IdentityOnAws(unittest.TestCase):
                           # Round 2 of the load test: the login flow's machine users' clients, apart again.
                           "${aws_secretsmanager_secret.identity_load_clients.arn}",
                           # The old Gongzzang members' import's machine user's token (member-import.tf), apart again.
-                          "${aws_secretsmanager_secret.identity_member_import.arn}"]}})
+                          "${aws_secretsmanager_secret.identity_member_import.arn}",
+                          # Account linking's machine user's token (identity-internal.tf), apart again.
+                          "${aws_secretsmanager_secret.identity_member_link.arn}"]}})
         writers = sorted(address for address, value in blocks() if "secretsmanager:PutSecretValue" in json.dumps(value))
         # The member import lane's run writes the restored copy's address, no identity secret (collect.tf HandTheCopyOn).
         self.assertEqual(writers, ["data.aws_iam_policy_document.identity_config", "data.aws_iam_policy_document.identity_setup",
@@ -44,7 +46,8 @@ class IdentityOnAws(unittest.TestCase):
         lane = json.dumps(body("data.aws_iam_policy_document.lane"))
         self.assertIn("secret:${statement.value.source_secret}-*", lane)
         self.assertNotIn("identity", lane)
-        for written in ("identity_tokens", "identity_results", "access_client", "identity_load_clients", "identity_member_import"):
+        for written in ("identity_tokens", "identity_results", "access_client", "identity_load_clients", "identity_member_import",
+                        "identity_member_link"):
             self.assertNotIn(f"aws_secretsmanager_secret_version.{written}", dict(blocks()))
 
     def test_access_signs_in_through_a_zitadel_project_that_refuses_anyone_without_its_role(self) -> None:
@@ -134,10 +137,57 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("identity_tokens.arn}:admin::", definitions)
         ingress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
                    and "aws_security_group.identity" in json.dumps(value)]
-        # Nothing comes in: identity-api runs in the staff plane's task, on its loopback (staff.tf).
-        self.assertEqual(ingress, [])
-        self.assertNotIn("service_registries", body("aws_ecs_service.identity"))
-        self.assertFalse([address for address, _ in blocks() if address.startswith("aws_service_discovery_service.identity")])
+        # Nothing comes in but the contract's callers' generated rule (identity-internal.tf): identity-api runs in the
+        # staff plane's task, on its loopback (staff.tf).
+        self.assertEqual(ingress, ["aws_vpc_security_group_ingress_rule.identity_internal"])
+
+    def test_zitadel_inside_the_vpc_answers_the_contract_s_callers_alone(self) -> None:
+        # Coordinator 2026-12-20 option A: a Cloud Map name, no Service Connect; the callers one list in the contract,
+        # every rule made from it; the member API alone.
+        internal = aws_stack.contract()["identity"]["internal"]
+        self.assertEqual(internal["callers"], ["member_api"])
+        self.assertEqual(body("aws_service_discovery_service.zitadel")["name"], "${local.identity_internal.name}")
+        self.assertEqual(body("aws_ecs_service.identity")["service_registries"], [{"registry_arn": "${aws_service_discovery_service.zitadel.arn}"}])
+        self.assertFalse([address for address, value in blocks() if "service_connect_configuration" in json.dumps(value)])
+        for direction in ("ingress", "egress"):
+            rule = body(f"aws_vpc_security_group_{direction}_rule.identity_internal")
+            self.assertEqual(rule["for_each"], "${toset(local.identity_internal.callers)}")
+            self.assertEqual((rule["from_port"], rule["to_port"]), ("${local.identity_service.zitadel_port}",) * 2)
+        self.assertEqual(body("aws_vpc_security_group_ingress_rule.identity_internal")["referenced_security_group_id"],
+                         "${local.identity_caller_groups[each.key]}")
+        self.assertEqual(body("local.identity_caller_groups"), {"member_api": "${aws_security_group.member_api.id}"})
+        # The token: written by the configuration, read by the member API's execution role and refused to the rest.
+        only = statements("data.aws_iam_policy_document.identity_member_link")["OnlyTheMemberApiReads"]
+        self.assertEqual((only["effect"], only["actions"]), ("Deny", ["secretsmanager:GetSecretValue"]))
+        self.assertIn("${local.contract.member_api.task.execution_role}", json.dumps(only["condition"]))
+        self.assertIs(body("aws_secretsmanager_secret_policy.identity_member_link")["block_public_policy"], True)
+        readers = sorted(address for address, value in blocks() if address.startswith("data.aws_iam_policy_document.")
+                         and "aws_secretsmanager_secret.identity_member_link.arn" in json.dumps(value))
+        self.assertEqual(readers, ["data.aws_iam_policy_document.identity_config", "data.aws_iam_policy_document.member_api_execution"])
+        store = body("aws_ecs_task_definition.identity_config")["container_definitions"]
+        self.assertIn("tofu output -json member_link > /results/member_link.json", store)
+        self.assertIn('--secret-id \\"$MEMBER_LINK_SECRET\\"', store)
+        # Renewal: the contract's date is the configuration's input, and a new configuration redeploys the member API.
+        self.assertRegex(json.dumps(body("local.identity_config_inputs")), r"TF_VAR_member_link.*member_link_token_expires")
+        service = body("aws_ecs_service.member_api")
+        self.assertIs(service["force_new_deployment"], True)
+        self.assertEqual(service["triggers"], {"configuration": "${local.identity_configuration}"})
+        api = body("aws_ecs_task_definition.member_api")["container_definitions"]
+        self.assertIn("identity_member_link.arn}:token::", api)
+        self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_URL", api)
+
+    def test_the_member_link_user_manages_the_members_organization_alone(self) -> None:
+        # Condition 3 and 4: the members' organization's user manager, nothing more, so the staff's is out of its reach
+        # (Zitadel scopes an org member's writes to its organization; link.rs refuses another organization's user too).
+        zitadel = aws_stack.STACK.parent / "identity-zitadel"
+        self.assertEqual(body("zitadel_machine_user.member_link", zitadel)["org_id"], "${zitadel_org.members.id}")
+        member = body("zitadel_org_member.member_link", zitadel)
+        self.assertEqual((member["org_id"], member["roles"]), ("${zitadel_org.members.id}", ["ORG_USER_MANAGER"]))
+        token = body("zitadel_personal_access_token.member_link", zitadel)
+        self.assertEqual(token["expiration_date"], "${var.member_link.token_expires}")
+        granted = sorted(address for address, value in blocks(zitadel)
+                         if "zitadel_machine_user.member_link.id" in json.dumps(value))
+        self.assertEqual(granted, ["zitadel_org_member.member_link", "zitadel_personal_access_token.member_link"])
 
     def test_the_tunnel_reaches_cloudflare_s_edge_from_the_identity_task_alone(self) -> None:
         # 2026-12-08: the tasks' group lets out 443 only; cloudflared's edge port is 7844 (QUIC, then HTTP/2) and the

@@ -13,13 +13,14 @@ use async_trait::async_trait;
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use catalog_infrastructure::PgRealEstateBrokerRoster;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_member_api::link::Logins;
 use foundation_member_api::{
     canary, erasure,
     identity::{IdentityError, IdentityVerifier, VerifiedPerson},
     publish_terms, schema, tell_reviewed_listings, terms,
     vault::{phone_digits, MemberKeys, Vault},
     Claim, Consented, Decision, MemberKind, NewConsent, NewContact, NewMember, PersonalReadError,
-    Queries, Refusal,
+    Queries, Refusal, SignUp,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -187,6 +188,45 @@ impl IdentityVerifier for FakeIdentity {
         })
     }
 }
+/// A sign-in directory without the directory: each move it is asked for, in order.
+#[derive(Default)]
+struct Moved(std::sync::Mutex<Vec<(String, String)>>);
+
+impl Moved {
+    fn taken(&self) -> Vec<(String, String)> {
+        std::mem::take(
+            &mut *self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
+}
+
+#[async_trait]
+impl Logins for Moved {
+    async fn move_to(&self, from: &str, to: &str) -> anyhow::Result<()> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((from.to_owned(), to.to_owned()));
+        Ok(())
+    }
+}
+
+/// A sign-up's body with no verification token: the store's call takes the CI's HMAC itself.
+fn new_person() -> NewMember {
+    NewMember {
+        kind: MemberKind::Person,
+        contact: NewContact {
+            name: Some("합성 회원".to_owned()),
+            email: Some("member@example.com".to_owned()),
+            phone: None,
+        },
+        identity_token: None,
+    }
+}
+
 const LICENSE: &str = "209999999";
 
 async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
@@ -363,17 +403,18 @@ async fn a_member_signs_up_once() -> TestResult {
                 email: Some("member@example.com".to_owned()),
                 phone: Some(" 010-0000-0000 ".to_owned()),
             },
+            identity_token: None,
         };
 
         let me = queries
-            .sign_up(&pool, &TestVault, "synthetic-sub-1", &new)
+            .sign_up(&pool, &TestVault, "synthetic-sub-1", &new, None)
             .await?
             .ok_or("no member")?;
         assert_eq!(me["kind"], "person");
         assert_eq!(me["contact"]["phone"], "010-0000-0000");
         assert_eq!(me["brokerages"], serde_json::json!([]));
         assert!(queries
-            .sign_up(&pool, &TestVault, "synthetic-sub-1", &new)
+            .sign_up(&pool, &TestVault, "synthetic-sub-1", &new, None)
             .await?
             .is_none());
         // Stored sealed to its contact, never as written; the phone beside the value it is found by.
@@ -1007,6 +1048,96 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .await?;
         assert_eq!(events, ["member member.withdraw", "erasure member.leave"]);
 
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn one_person_is_one_member_and_a_second_sign_in_joins_its_logins() -> TestResult {
+    run_in_disposable_database("member_link", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query(
+            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('member', session_user, true)",
+        )
+        .execute(&pool)
+        .await?;
+        let (queries, logins, new) = (Queries::from_contract(&schema()?)?, Moved::default(), new_person());
+        let (one, other) = (TestVault.identity("ci-one").await?, TestVault.identity("ci-other").await?);
+        let up = |sub: &'static str, ci: Vec<u8>| {
+            let (queries, logins, new, pool) = (&queries, &logins, &new, &pool);
+            async move { queries.sign_up_verified(pool, &TestVault, logins, sub, new, &ci).await }
+        };
+
+        let SignUp::Joined(member) = up("synthetic-kakao", one.clone()).await? else {
+            return Err("the first sign-in of a person is a new member".into());
+        };
+        let held: Vec<u8> =
+            sqlx::query_scalar("SELECT ci_hmac FROM member.identity_verification WHERE member_id = $1::uuid")
+                .bind(member["member_id"].as_str())
+                .fetch_one(&pool)
+                .await?;
+        assert_eq!(held, one, "the verification is kept with the member, as its HMAC");
+        // The same person with another provider: its logins join the member, and no second member is made.
+        assert!(matches!(up("synthetic-naver", one.clone()).await?, SignUp::Linked));
+        assert_eq!(logins.taken(), [("synthetic-naver".to_owned(), "synthetic-kakao".to_owned())]);
+        assert!(queries.member_id(&pool, "synthetic-naver").await?.is_none());
+        let linked: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM audit.event WHERE source = 'member' AND action = 'member.link'")
+                .fetch_one(&pool)
+                .await?;
+        assert_eq!(linked, 1);
+        // A sign-in that is a member stays as it is; another person is another member.
+        assert!(matches!(up("synthetic-kakao", other.clone()).await?, SignUp::AlreadyMember));
+        assert!(matches!(up("synthetic-google", other).await?, SignUp::Joined(_)));
+        assert!(logins.taken().is_empty());
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_person_who_left_signs_up_again_and_the_rejoin_check_finds_them() -> TestResult {
+    run_in_disposable_database("member_rejoin", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query(
+            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('member', session_user, true)",
+        )
+        .execute(&pool)
+        .await?;
+        let (queries, logins, new) = (Queries::from_contract(&schema()?)?, Moved::default(), new_person());
+        // Erased: the rejoin check keeps the HMAC (left_identity), the verification is gone.
+        let erased = member(&pool, "synthetic-erased", true).await?;
+        sqlx::query(
+            "INSERT INTO member.left_identity (member_id, ci_hmac, left_at) VALUES ($1, $2, now() - interval '10 days')",
+        )
+        .bind(erased)
+        .bind(TestVault.identity("ci-erased").await?)
+        .execute(&pool)
+        .await?;
+        let rejoining = TestVault.identity("ci-erased").await?;
+        let SignUp::Joined(again) = queries
+            .sign_up_verified(&pool, &TestVault, &logins, "synthetic-again", &new, &rejoining)
+            .await?
+        else {
+            return Err("a person who left may sign up again".into());
+        };
+        let again = Uuid::parse_str(again["member_id"].as_str().ok_or("no member id")?)?;
+        assert_eq!(queries.rejoined(&pool, again).await?, Some(erased), "a leaving resets no benefit or sanction");
+        // Left today, not erased yet: the verification is still theirs, so the sign-up waits a day.
+        let leaving = member(&pool, "synthetic-leaving", true).await?;
+        verified(&pool, leaving, "ci-leaving").await?;
+        let waiting = TestVault.identity("ci-leaving").await?;
+        assert!(matches!(
+            queries.sign_up_verified(&pool, &TestVault, &logins, "synthetic-soon", &new, &waiting).await?,
+            SignUp::Leaving
+        ));
+        assert!(logins.taken().is_empty());
+        let stays = member(&pool, "synthetic-stays", false).await?;
+        verified(&pool, stays, "ci-stays").await?;
+        assert_eq!(queries.rejoined(&pool, stays).await?, None);
         Ok(())
     })
     .await

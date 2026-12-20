@@ -31,8 +31,10 @@ pub mod erasure;
 pub mod identity;
 pub mod import;
 mod inbox;
+pub mod link;
 mod office;
 pub mod vault;
+pub mod zitadel;
 
 pub use consent::{publish_terms, terms, Consented, NewConsent, TERMS_CONTRACT};
 pub use inbox::{tell_reviewed_listings, UNREAD_COUNT_CAP};
@@ -274,17 +276,19 @@ impl Queries {
         Ok(Some(member))
     }
 
-    /// Signs `zitadel_sub` up as a member with their own contact, and answers the new member, audited
-    /// as `member.create` in the same transaction; `None` when the sign-in already has a member.
+    /// Signs `zitadel_sub` up as a member with their own contact and, verified, the HMAC of their CI, and answers the
+    /// new member, audited as `member.create` in the same transaction; `None` when the sign-in already has a member.
     ///
     /// # Errors
-    /// The store cannot be written, or the audit event cannot be written (then nothing is kept).
+    /// The store cannot be written (another member holds `ci_hmac`), or the audit event cannot be written (then
+    /// nothing is kept).
     pub async fn sign_up(
         &self,
         pool: &PgPool,
         vault: &dyn Vault,
         zitadel_sub: &str,
         new: &NewMember,
+        ci_hmac: Option<&[u8]>,
     ) -> Result<Option<Value>, PersonalReadError> {
         let mut tx = pool.begin().await.map_err(PersonalReadError::Store)?;
         let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
@@ -352,11 +356,98 @@ impl Queries {
         .execute(&mut *tx)
         .await
         .map_err(PersonalReadError::Store)?;
+        if let Some(ci_hmac) = ci_hmac {
+            sqlx::query(
+                "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, now())",
+            )
+            .bind(member_id)
+            .bind(ci_hmac)
+            .execute(&mut *tx)
+            .await
+            .map_err(PersonalReadError::Store)?;
+        }
         let member = self
             .audited_member(&mut tx, vault, zitadel_sub, "member.create")
             .await?;
         tx.commit().await.map_err(PersonalReadError::Audit)?;
         Ok(member)
+    }
+
+    /// Signs `zitadel_sub` up as the person whose CI's HMAC is `ci_hmac` (one person, one member): a member who holds
+    /// it gets the sign-in's logins (`logins`, audited as `member.link` on them), else a new member holds it.
+    ///
+    /// # Errors
+    /// The store, the audit event, the vault or the directory fails.
+    pub async fn sign_up_verified(
+        &self,
+        pool: &PgPool,
+        vault: &dyn Vault,
+        logins: &dyn link::Logins,
+        zitadel_sub: &str,
+        new: &NewMember,
+        ci_hmac: &[u8],
+    ) -> Result<SignUp, PersonalReadError> {
+        let signed_up: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT FROM member.member WHERE zitadel_sub = $1)")
+                .bind(zitadel_sub)
+                .fetch_one(pool)
+                .await
+                .map_err(PersonalReadError::Store)?;
+        if signed_up {
+            return Ok(SignUp::AlreadyMember);
+        }
+        // The verification of a member who left stays until the erasure run takes it (left_identity keeps its HMAC).
+        let holder: Option<(Uuid, String, bool)> = sqlx::query_as(
+            "SELECT m.member_id, m.zitadel_sub, c.left_at IS NOT NULL FROM member.identity_verification v \
+             JOIN member.member m ON m.member_id = v.member_id \
+             JOIN member.member_current c ON c.member_id = v.member_id WHERE v.ci_hmac = $1",
+        )
+        .bind(ci_hmac)
+        .fetch_optional(pool)
+        .await
+        .map_err(PersonalReadError::Store)?;
+        match holder {
+            Some((_, _, true)) => Ok(SignUp::Leaving),
+            Some((member_id, member_sub, false)) => {
+                logins
+                    .move_to(zitadel_sub, &member_sub)
+                    .await
+                    .map_err(PersonalReadError::Directory)?;
+                let mut tx = pool.begin().await.map_err(PersonalReadError::Audit)?;
+                let member_id = member_id.to_string();
+                audit(
+                    &mut tx,
+                    "member.link",
+                    &format!("member:{member_id}"),
+                    &member_id,
+                    &json!({ "logins": "moved" }),
+                )
+                .await
+                .map_err(PersonalReadError::Audit)?;
+                tx.commit().await.map_err(PersonalReadError::Audit)?;
+                Ok(SignUp::Linked)
+            }
+            None => Ok(self
+                .sign_up(pool, vault, zitadel_sub, new, Some(ci_hmac))
+                .await?
+                .map_or(SignUp::AlreadyMember, SignUp::Joined)),
+        }
+    }
+
+    /// The member who left whose verification named the same person as `member_id`'s, newest first, while the rejoin
+    /// check keeps it (`rejoin_check`): a leaving resets no sign-up benefit and no sanction.
+    ///
+    /// # Errors
+    /// The store cannot be read.
+    pub async fn rejoined(&self, pool: &PgPool, member_id: Uuid) -> anyhow::Result<Option<Uuid>> {
+        Ok(sqlx::query_scalar(
+            "SELECT l.member_id FROM member.identity_verification v \
+             JOIN member.left_identity l ON l.ci_hmac = v.ci_hmac AND l.member_id <> v.member_id \
+             WHERE v.member_id = $1 ORDER BY l.left_at DESC LIMIT 1",
+        )
+        .bind(member_id)
+        .fetch_optional(pool)
+        .await?)
     }
 
     /// The id of the member who signs in as `zitadel_sub`, or `None`: no such member, or they left. No
@@ -412,6 +503,18 @@ impl Queries {
     }
 }
 
+/// What a verified sign-up came to.
+pub enum SignUp {
+    /// A new member, as the store answers one.
+    Joined(Value),
+    /// The sign-in has a member already.
+    AlreadyMember,
+    /// A member holds the verification: the sign-in's logins are theirs now, and it signs in again as them.
+    Linked,
+    /// The member who holds the verification left and the erasure run has not taken it yet: a day later.
+    Leaving,
+}
+
 /// The body of a sign-up (`NewMember` of the contract).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -420,6 +523,10 @@ pub struct NewMember {
     pub kind: MemberKind,
     /// The member's own contact.
     pub contact: NewContact,
+    /// The identity verification's result token (본인인증): one person is one member, so a sign-in whose verification
+    /// names a member gives that member its logins instead of becoming another.
+    #[serde(default)]
+    pub identity_token: Option<String>,
 }
 
 /// A member's kind.
@@ -465,6 +572,8 @@ pub enum PersonalReadError {
     Audit(sqlx::Error),
     /// The vault could not seal or open a contact's values.
     Vault(anyhow::Error),
+    /// The sign-in directory (Zitadel) could not move a sign-in's logins.
+    Directory(anyhow::Error),
 }
 
 impl std::fmt::Display for PersonalReadError {
@@ -473,6 +582,7 @@ impl std::fmt::Display for PersonalReadError {
             Self::Store(error) => write!(f, "the member store failed: {error}"),
             Self::Audit(error) => write!(f, "the read's audit event could not be written: {error}"),
             Self::Vault(error) => write!(f, "the vault failed: {error:#}"),
+            Self::Directory(error) => write!(f, "the sign-in directory failed: {error:#}"),
         }
     }
 }
@@ -544,6 +654,9 @@ pub struct AppState {
     /// Redeems an identity verification's token; none until the agency's adapter is configured, and an office claim
     /// is then unavailable.
     pub identity: Option<Arc<dyn identity::IdentityVerifier>>,
+    /// Moves a sign-in's logins to the member its verification names; none without the member-link machine user's
+    /// token, and a verified sign-up is then unavailable.
+    pub logins: Option<Arc<dyn link::Logins>>,
     /// Seals and opens a contact's values.
     pub vault: Arc<dyn Vault>,
     /// Records a member's leaving before the store forgets them.
@@ -655,6 +768,13 @@ fn personal(
             );
             StatusCode::SERVICE_UNAVAILABLE.into_response()
         }
+        Err(PersonalReadError::Directory(error)) => {
+            tracing::error!(
+                error = format!("{error:#}"),
+                "the sign-in directory could not move a sign-in's logins"
+            );
+            StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
     }
 }
 
@@ -689,22 +809,77 @@ async fn me_id(State(state): State<AppState>, headers: HeaderMap) -> Response {
     )
 }
 
-/// `POST /v1/members/me`: signs the sign-in token's person up; `409` when they already are a member.
+/// `POST /v1/members/me`: signs the sign-in token's person up; `409` when they already are a member. With an identity
+/// verification's token, one person is one member: `409` `{"result":"linked"}` when a member holds the verification
+/// (the sign-in's logins are theirs now, and it signs in again), `{"result":"leaving"}` while the one who held it is
+/// being erased, `422` `{"result":"identity_refused"}` for a token the agency refused.
 async fn sign_up(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(new): Json<NewMember>,
 ) -> Response {
-    match subject(&state, &headers).await {
-        Ok(subject) => personal(
+    let subject = match subject(&state, &headers).await {
+        Ok(subject) => subject,
+        Err(refused) => return refused.into_response(),
+    };
+    let Some(token) = new.identity_token.as_deref() else {
+        return personal(
             state
                 .queries
-                .sign_up(&state.pool, state.vault.as_ref(), &subject, &new)
+                .sign_up(&state.pool, state.vault.as_ref(), &subject, &new, None)
                 .await,
             StatusCode::CREATED,
             StatusCode::CONFLICT,
-        ),
-        Err(refused) => refused.into_response(),
+        );
+    };
+    let (Some(verifier), Some(logins)) = (state.identity.as_deref(), state.logins.as_deref())
+    else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let person = match verifier.verify(token).await {
+        Ok(person) => person,
+        Err(identity::IdentityError::Refused) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({ "result": "identity_refused" })),
+            )
+                .into_response()
+        }
+        Err(identity::IdentityError::Unavailable(why)) => {
+            tracing::warn!(why, "the identity verification agency could not be asked");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+    };
+    let ci_hmac = match state.vault.identity(&person.ci).await {
+        Ok(ci_hmac) => ci_hmac,
+        Err(error) => {
+            tracing::error!(
+                error = format!("{error:#}"),
+                "the vault could not keep a CI"
+            );
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+    };
+    drop(person);
+    let outcome = state
+        .queries
+        .sign_up_verified(
+            &state.pool,
+            state.vault.as_ref(),
+            logins,
+            &subject,
+            &new,
+            &ci_hmac,
+        )
+        .await;
+    let held =
+        |result: &str| (StatusCode::CONFLICT, Json(json!({ "result": result }))).into_response();
+    match outcome {
+        Ok(SignUp::Joined(member)) => (StatusCode::CREATED, Json(member)).into_response(),
+        Ok(SignUp::AlreadyMember) => StatusCode::CONFLICT.into_response(),
+        Ok(SignUp::Linked) => held("linked"),
+        Ok(SignUp::Leaving) => held("leaving"),
+        Err(error) => personal(Err(error), StatusCode::CREATED, StatusCode::CONFLICT),
     }
 }
 
@@ -787,8 +962,9 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                     "responses": {
                         "201": answer("새 회원.", "Member"),
                         "401": { "description": "로그인 토큰이 없거나 검증되지 않았다." },
-                        "409": { "description": "이 로그인의 회원이 이미 있다." },
-                        "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나, 감사를 쓰지 못했다(그러면 아무것도 남기지 않는다)." }
+                        "409": { "description": "이 로그인의 회원이 이미 있다. 본인인증 토큰과 함께면 한 사람은 한 회원: result linked 는 그 본인인증의 회원이 이미 있어 이 로그인 수단을 그 회원에 붙였다(다시 로그인하면 그 회원), result leaving 은 그 회원이 탈퇴해 지우는 중(다음 날 가입)." },
+                        "422": { "description": "result identity_refused: 본인인증 기관이 토큰을 받지 않았다(위조·재사용·만료)." },
+                        "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나, 감사를 쓰지 못했다(그러면 아무것도 남기지 않는다). 본인인증 토큰과 함께면 본인인증 기관이나 로그인 디렉터리(Zitadel)에 닿지 못했거나 아직 설정되지 않았다." }
                     }
                 },
                 "delete": {
@@ -897,6 +1073,40 @@ pub struct MemberApiSettings {
     /// The erasure ledger's request prefix (`s3://<bucket>/<prefix>/`).
     #[arg(long = "erasure-ledger", env = foundation_shared_kernel::settings::names::MEMBER_API_ERASURE_LEDGER, value_parser = non_blank)]
     pub erasure_ledger: String,
+    /// Zitadel's user service by its private name (the identity service's, contract identity.internal), for a sign-in's
+    /// logins to move to the member its verification names; with no URL a verified sign-up is unavailable.
+    #[arg(long = "zitadel-url", env = foundation_shared_kernel::settings::names::MEMBER_API_ZITADEL_URL, value_parser = non_blank)]
+    pub zitadel_url: Option<String>,
+    /// The member-link machine user's token (the members' organization's user manager alone).
+    #[arg(long = "zitadel-token", env = foundation_shared_kernel::settings::names::MEMBER_API_ZITADEL_TOKEN, value_parser = non_blank, requires = "zitadel_url")]
+    pub zitadel_token: Option<String>,
+    /// The organization members sign in to.
+    #[arg(long = "zitadel-organization", env = foundation_shared_kernel::settings::names::MEMBER_API_ZITADEL_ORGANIZATION, value_parser = non_blank, requires = "zitadel_url")]
+    pub zitadel_organization: Option<String>,
+}
+
+/// The sign-in directory the settings name: none without its URL, and then all three.
+///
+/// # Errors
+/// The URL comes without the token or the organization, the issuer has no host, or the HTTP client cannot be built.
+fn logins(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<dyn link::Logins>>> {
+    let Some(url) = &settings.zitadel_url else {
+        return Ok(None);
+    };
+    let (Some(token), Some(organization)) =
+        (&settings.zitadel_token, &settings.zitadel_organization)
+    else {
+        bail!("the Zitadel URL comes with its token and organization");
+    };
+    let issuer_host = reqwest::Url::parse(&settings.oidc_issuer)
+        .ok()
+        .and_then(|issuer| issuer.host_str().map(str::to_owned))
+        .context("the issuer names no host")?;
+    let api = zitadel::Api::new(url.clone(), issuer_host, token.clone())?;
+    Ok(Some(Arc::new(link::ZitadelLogins::new(
+        api,
+        organization.clone(),
+    ))))
 }
 
 /// Serves until the process is stopped.
@@ -933,6 +1143,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         .await?,
     );
     canary::make(&pool, &*vault).await?;
+    let logins = logins(settings)?;
     // shortcut: [scale-ledger S44] the roster alone; the live register gives no 시군구 to make an office from, so a person the
     // daily file has not loaded yet claims a day or two later. Add it once its answer carries the office key.
     let broker =
@@ -950,6 +1161,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
             broker,
             // No identity verification adapter until the agency's (NICE) values come: an office claim answers 503 till then.
             identity: None,
+            logins,
             vault,
             ledger: Arc::new(erasure::S3Ledger::new(&settings.erasure_ledger).await?),
         }),

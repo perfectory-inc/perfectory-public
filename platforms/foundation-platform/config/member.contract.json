@@ -86,7 +86,8 @@
       "x-member": { "request": true },
       "properties": {
         "kind": { "description": "회원 종류: 개인 또는 법인.", "enum": ["person", "company"], "x-member": { "pii": "none" } },
-        "contact": { "description": "회원 자신의 연락처.", "$ref": "#/$defs/NewContact", "x-member": { "pii": "none", "pii_reason": "The reference itself names no one; the NewContact it holds carries its own marks." } }
+        "contact": { "description": "회원 자신의 연락처.", "$ref": "#/$defs/NewContact", "x-member": { "pii": "none", "pii_reason": "The reference itself names no one; the NewContact it holds carries its own marks." } },
+        "identity_token": { "description": "본인인증 결과 토큰(선택). 회원 서비스가 본인인증 기관에서 풀어 CI 를 받고 그 HMAC 만 남긴다. 한 사람은 한 회원: 그 본인인증의 회원이 이미 있으면 새 회원을 만들지 않고 이 로그인 수단을 그 회원에 붙인다.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
       }
     },
     "NewContact": {

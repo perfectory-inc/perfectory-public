@@ -86,10 +86,7 @@ fn profile_names(name: &str) -> (String, String) {
 
 /// Zitadel's user service, reached as the task's own Zitadel (`ZITADEL_URL`) under the issuer's host.
 pub struct ZitadelDirectory {
-    client: reqwest::Client,
-    url: String,
-    issuer_host: String,
-    token: String,
+    api: crate::zitadel::Api,
     organization: String,
     source: String,
 }
@@ -107,25 +104,11 @@ impl ZitadelDirectory {
         organization: String,
         source: String,
     ) -> anyhow::Result<Self> {
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(30))
-            .build()?;
         Ok(Self {
-            client,
-            url,
-            issuer_host,
-            token,
+            api: crate::zitadel::Api::new(url, issuer_host, token)?,
             organization,
             source,
         })
-    }
-
-    fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .request(method, format!("{}{path}", self.url))
-            .bearer_auth(&self.token)
-            .header("Host", &self.issuer_host)
-            .header("X-Forwarded-Proto", "https")
     }
 }
 
@@ -163,6 +146,7 @@ impl Directory for ZitadelDirectory {
             ],
         });
         let response = self
+            .api
             .request(reqwest::Method::POST, "/v2/users/human")
             .json(&body)
             .send()
@@ -173,6 +157,7 @@ impl Directory for ZitadelDirectory {
             // The id or the e-mail is taken: ours from an earlier run when the id answers, else someone else's.
             409 => {
                 let found = self
+                    .api
                     .request(reqwest::Method::GET, &format!("/v2/users/{user_id}"))
                     .send()
                     .await

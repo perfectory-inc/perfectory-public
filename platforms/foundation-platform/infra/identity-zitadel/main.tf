@@ -170,6 +170,14 @@ variable "member_import" {
   type        = bool
 }
 
+variable "member_link" {
+  description = "The member-link machine user (aws-platform.contract.json identity.zitadel): its user name and its token's expiry, which renews the token when it moves."
+  type = object({
+    username      = string
+    token_expires = string
+  })
+}
+
 variable "principal_kind_action" {
   description = "platforms/identity-platform/infra/zitadel/actions/principal-kind.js, as read."
   type        = string
@@ -680,6 +688,40 @@ resource "zitadel_personal_access_token" "member_import" {
   expiration_date = "2027-03-31T00:00:00Z"
   lifecycle {
     enabled = var.member_import
+  }
+}
+
+# The member API's account linking (계정 연결, contract identity.internal): a verified sign-up whose person is a member
+# already moves the new sign-in's external logins to that member and deletes it (ListIDPLinks, DeleteUser, AddIDPLink).
+# ORG_USER_MANAGER of the members' organization alone, the narrowest role that may delete a user and add a link: no
+# instance, project or staff organization's role; Zitadel scopes its writes to that organization, and the member API
+# refuses a user of any other before it acts (link.rs). The token expires at member_link.token_expires; moving that
+# date replaces it, the configuration writes it to the member link secret and the member API redeploys.
+resource "zitadel_machine_user" "member_link" {
+  org_id            = zitadel_org.members.id
+  user_name         = var.member_link.username
+  name              = "MemberLink"
+  access_token_type = "ACCESS_TOKEN_TYPE_BEARER"
+}
+
+resource "zitadel_org_member" "member_link" {
+  org_id  = zitadel_org.members.id
+  user_id = zitadel_machine_user.member_link.id
+  roles   = ["ORG_USER_MANAGER"]
+}
+
+resource "zitadel_personal_access_token" "member_link" {
+  org_id          = zitadel_org.members.id
+  user_id         = zitadel_machine_user.member_link.id
+  expiration_date = var.member_link.token_expires
+}
+
+# Written to the member link secret alone (infra/aws identity-internal.tf), which only the member API's task reads.
+output "member_link" {
+  sensitive = true
+  value = {
+    token        = zitadel_personal_access_token.member_link.token
+    organization = zitadel_org.members.id
   }
 }
 

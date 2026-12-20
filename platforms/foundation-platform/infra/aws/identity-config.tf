@@ -36,6 +36,8 @@ locals {
     { name = "TF_VAR_login_policy", value = file("${local.identity_platform}/config/staff-login-policy.v1.json") },
     { name = "TF_VAR_principal_policy", value = file("${local.identity_platform}/config/workload-principal-policy.v1.json") },
     { name = "TF_VAR_member_import", value = tostring(local.contract.member_import.active) },
+    # Its expiry renews the token: a new date is a new configuration, which writes the new token.
+    { name = "TF_VAR_member_link", value = jsonencode({ username = local.zitadel.member_link_username, token_expires = local.zitadel.member_link_token_expires }) },
     { name = "TF_VAR_principal_kind_action", value = file("${local.identity_platform}/infra/zitadel/actions/principal-kind.js") },
     { name = "TF_VAR_access", value = jsonencode(local.contract.staff.access) },
     { name = "TF_VAR_smtp", value = jsonencode(local.contract.identity.smtp) },
@@ -215,7 +217,8 @@ data "aws_iam_policy_document" "identity_config" {
   statement {
     sid       = "StoreTheResults"
     actions   = ["secretsmanager:PutSecretValue"]
-    resources = [aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.access_client.arn, aws_secretsmanager_secret.identity_load_clients.arn, aws_secretsmanager_secret.identity_member_import.arn]
+    resources = [aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.access_client.arn, aws_secretsmanager_secret.identity_load_clients.arn, aws_secretsmanager_secret.identity_member_import.arn,
+    aws_secretsmanager_secret.identity_member_link.arn]
   }
 }
 
@@ -269,7 +272,8 @@ resource "aws_ecs_task_definition" "identity_config" {
         "tofu init -input=false -no-color -lockfile=readonly;",
         "tofu apply -input=false -no-color -auto-approve;",
         "tofu output -json results > /results/results.json; tofu output -json access > /results/access.json;",
-        "tofu output -json load_clients > /results/load.json; tofu output -json member_import > /results/member_import.json",
+        "tofu output -json load_clients > /results/load.json; tofu output -json member_import > /results/member_import.json;",
+        "tofu output -json member_link > /results/member_link.json",
       ])]
       # The providers' clients' current version too: a put makes a new revision, and so a new run, and no service reads it.
       environment = concat(local.identity_config_inputs, [{
@@ -295,13 +299,14 @@ resource "aws_ecs_task_definition" "identity_config" {
       essential  = true
       entryPoint = ["/bin/sh", "-c"]
       command = [join(" ", [
-        "set -eu; test -s /results/results.json; test -s /results/access.json; test -s /results/load.json; test -s /results/member_import.json;",
+        "set -eu; test -s /results/results.json; test -s /results/access.json; test -s /results/load.json; test -s /results/member_import.json; test -s /results/member_link.json;",
         "grep -Eq '\"owner_subject\": *\"[0-9]{6,32}\"' /results/results.json || { echo 'identity config: the results name no owner subject (a Zitadel user id); stored nothing'; exit 1; };",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$RESULTS_SECRET\" --secret-string file:///results/results.json --query VersionId --output text > /dev/null;",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$ACCESS_SECRET\" --secret-string file:///results/access.json --query VersionId --output text > /dev/null;",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$LOAD_SECRET\" --secret-string file:///results/load.json --query VersionId --output text > /dev/null;",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$MEMBER_IMPORT_SECRET\" --secret-string file:///results/member_import.json --query VersionId --output text > /dev/null;",
-        "rm -f /results/results.json /results/access.json /results/load.json /results/member_import.json; echo 'identity config: stored the results, the Access client, the load clients and the member import token'",
+        "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$MEMBER_LINK_SECRET\" --secret-string file:///results/member_link.json --query VersionId --output text > /dev/null;",
+        "rm -f /results/results.json /results/access.json /results/load.json /results/member_import.json /results/member_link.json; echo 'identity config: stored the results, the Access client, the load clients and the member import and member link tokens'",
       ])]
       environment = [
         { name = "REGION", value = local.contract.region },
@@ -309,6 +314,7 @@ resource "aws_ecs_task_definition" "identity_config" {
         { name = "ACCESS_SECRET", value = aws_secretsmanager_secret.access_client.arn },
         { name = "LOAD_SECRET", value = aws_secretsmanager_secret.identity_load_clients.arn },
         { name = "MEMBER_IMPORT_SECRET", value = aws_secretsmanager_secret.identity_member_import.arn },
+        { name = "MEMBER_LINK_SECRET", value = aws_secretsmanager_secret.identity_member_link.arn },
       ]
       dependsOn        = [{ containerName = "apply", condition = "SUCCESS" }]
       mountPoints      = [{ sourceVolume = "results", containerPath = "/results" }]

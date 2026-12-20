@@ -206,7 +206,7 @@ class TheRestoreOnAws(unittest.TestCase):
     def test_the_configuration_stores_no_results_without_the_owner_s_user_id(self):
         store = (PLATFORM / "infra" / "aws" / "identity-config.tf").read_text(encoding="utf-8")
         guard = store.index(r"""grep -Eq '\"owner_subject\": *\"[0-9]{6,32}\"' /results/results.json || {""")
-        self.assertEqual(store.count("put-secret-value --region"), 4)
+        self.assertEqual(store.count("put-secret-value --region"), 5)
         self.assertLess(guard, store.index("put-secret-value --region"))
 
     def test_the_configuration_names_the_owner_it_re_links_to(self):

@@ -32,6 +32,7 @@ variables {
   smtp                  = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.smtp)
   load_test             = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.load_test)
   member_import         = jsondecode(file("../../config/aws-platform.contract.json")).member_import.active
+  member_link           = { username = jsondecode(file("../../config/aws-platform.contract.json")).identity.zitadel.member_link_username, token_expires = jsondecode(file("../../config/aws-platform.contract.json")).identity.zitadel.member_link_token_expires }
   smtp_user             = "synthetic"
   smtp_password         = "synthetic" # gitleaks:allow (a synthetic test value, not a credential)
   member_org_name       = "Members"
@@ -141,6 +142,10 @@ run "a_provider_is_made_once_its_client_is_put" {
   assert {
     condition     = zitadel_machine_user.member_import.org_id == "888888888888888888" && output.member_import.organization == "888888888888888888"
     error_message = "the member import makes its users in the members' organization"
+  }
+  assert {
+    condition     = zitadel_machine_user.member_link.org_id == "888888888888888888" && zitadel_org_member.member_link.org_id == "888888888888888888" && toset(zitadel_org_member.member_link.roles) == toset(["ORG_USER_MANAGER"]) && output.member_link.organization == "888888888888888888"
+    error_message = "the member link manages the members' organization's users alone, as its user manager and nothing more"
   }
   assert {
     condition     = alltrue([for app in zitadel_application_oidc.member : app.project_id == "777777777777777777" && app.org_id == "888888888888888888"])

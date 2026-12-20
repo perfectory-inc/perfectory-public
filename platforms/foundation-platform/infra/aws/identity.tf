@@ -574,6 +574,10 @@ resource "aws_ecs_service" "identity" {
     security_groups  = [aws_security_group.tasks.id, aws_security_group.identity.id, aws_security_group.identity_mail.id]
     assign_public_ip = false
   }
+  # The callers' private name for Zitadel's port (identity-internal.tf).
+  service_registries {
+    registry_arn = aws_service_discovery_service.zitadel.arn
+  }
   # A green apply means the new task runs (see the Dagster services).
   wait_for_steady_state = true
   force_new_deployment  = true

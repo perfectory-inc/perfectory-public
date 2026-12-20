@@ -48,6 +48,8 @@ GRANT SELECT ON ALL TABLES IN SCHEMA member TO foundation_member;
 GRANT INSERT ON TABLE member.member, member.member_version, member.contact_version, member.brokerage,
     member.brokerage_membership_version, member.interest_version, member.notification, member.notification_read,
     member.consent_terms, member.consent, member.brokerage_claim_failure TO foundation_member;
+-- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member).
+GRANT INSERT ON TABLE member.identity_verification TO foundation_member;
 GRANT USAGE ON SCHEMA catalog TO foundation_member;
 GRANT SELECT ON TABLE catalog.real_estate_broker_office, catalog.real_estate_broker_member TO foundation_member;
 -- A listing's owner and what review made of it, from the listing service's version events alone (never the listing

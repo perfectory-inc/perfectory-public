@@ -31,8 +31,8 @@ resource "aws_cloudwatch_log_group" "member_api" {
   retention_in_days = local.contract.ecs.log_retention_days
 }
 
-# Execution: pull, write its log, inject its database password, the tunnel token and the members' project id (the
-# audience, member_api_audience of the identity results: a member's token alone). The api container's own calls to AWS are KMS's
+# Execution: pull, write its log, inject its database password, the tunnel token, the members' project id (the
+# audience, member_api_audience of the identity results: a member's token alone) and the member link's token. The api container's own calls to AWS are KMS's
 # alone, as the task role (member_api below).
 resource "aws_iam_role" "member_api_execution" {
   name                 = local.contract.member_api.task.execution_role
@@ -50,7 +50,7 @@ data "aws_iam_policy_document" "member_api_execution" {
     sid     = "InjectItsSecrets"
     actions = ["secretsmanager:GetSecretValue"]
     resources = [aws_secretsmanager_secret.foundation_member.arn, data.aws_secretsmanager_secret.member_api_tunnel.arn,
-    aws_secretsmanager_secret.identity_results.arn]
+    aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.identity_member_link.arn]
   }
 }
 
@@ -312,11 +312,15 @@ resource "aws_ecs_task_definition" "member_api" {
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS", value = local.contact_keys_url },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value = aws_kms_alias.member_lookup.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER", value = "s3://${aws_s3_bucket.audit.id}/${local.erasure_ledger.requests_prefix}" },
+        # Account linking: Zitadel's API by its private name (identity-internal.tf).
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_URL", value = local.identity_internal_url },
         { name = "AWS_REGION", value = local.contract.region },
       ]
       secrets = [
         { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_member.arn}:password::" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:member_api_audience::" },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:token::" },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_ORGANIZATION", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:organization::" },
       ]
       # The image has Python and no curl: the health route, which reads nothing.
       healthCheck      = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.member_api_service.api_port}/healthz', timeout=4)"], startPeriod = 15 })
@@ -359,6 +363,11 @@ resource "aws_ecs_service" "member_api" {
     assign_public_ip = false
   }
   wait_for_steady_state = true
+  # A new configuration's secrets (a renewed member link token) reach the task at its next start, as identity's.
+  force_new_deployment = true
+  triggers = {
+    configuration = local.identity_configuration
+  }
   # The identity configuration writes the results' <service>_audience its task reads; it runs first.
   depends_on = [aws_iam_role_policy.member_api_execution, terraform_data.database_bootstrap, terraform_data.identity_config]
 }
