@@ -31,10 +31,10 @@ class TheRunner(unittest.TestCase):
         for key in ("vpc_config", "cache", "secondary_sources", "file_system_locations"):
             self.assertNotIn(key, project, key)
         self.assertEqual(project["artifacts"], [{"type": "NO_ARTIFACTS"}])
-        # A dispatch loop is bounded: few at a time, and a queued build is gone after the timeout.
-        self.assertLessEqual(RUNNER["concurrent_builds"], 2)
-        self.assertEqual(RUNNER["queued_timeout_minutes"], 5)
-        self.assertEqual(project["concurrent_build_limit"], "${local.runner.concurrent_builds}")
+        # A build past a project's limit is refused and its job never picked up (2026-12-20); past the account's limit
+        # it waits in CodeBuild's queue, and a queued build is gone after the timeout.
+        self.assertNotIn("concurrent_build_limit", project)
+        self.assertEqual(RUNNER["queued_timeout_minutes"], 60)
         # A project on a connection GitHub has not accepted yet would fail its webhook, so both follow the connection's
         # status. Never a precondition on it: one failed every pull request's ci-root plan while it was PENDING (12-15).
         webhook = body("aws_codebuild_webhook.check_runner", ROOT_STACK)

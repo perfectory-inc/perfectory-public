@@ -125,13 +125,12 @@ resource "aws_iam_role_policy_attachment" "check_runner" {
 # start (CodeBuild user guide, "Tutorial: Configure a CodeBuild-hosted GitHub Actions runner"). No VPC, no privileged
 # mode, no cache, no artifact.
 resource "aws_codebuild_project" "check_runner" {
-  count                  = local.runner_connected ? 1 : 0
-  name                   = local.runner.project
-  description            = "The production checks' GitHub Actions runner: jobs of ${local.ci.check.repository.full_name}'s ${local.runner.workflow} workflow (root ADR-0648)."
-  service_role           = aws_iam_role.check_runner.arn
-  build_timeout          = local.runner.build_timeout_minutes
-  queued_timeout         = local.runner.queued_timeout_minutes
-  concurrent_build_limit = local.runner.concurrent_builds
+  count          = local.runner_connected ? 1 : 0
+  name           = local.runner.project
+  description    = "The production checks' GitHub Actions runner: jobs of ${local.ci.check.repository.full_name}'s ${local.runner.workflow} workflow (root ADR-0648)."
+  service_role   = aws_iam_role.check_runner.arn
+  build_timeout  = local.runner.build_timeout_minutes
+  queued_timeout = local.runner.queued_timeout_minutes
 
   artifacts {
     type = "NO_ARTIFACTS"
