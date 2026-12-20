@@ -17,8 +17,7 @@ use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::{
     erasure, publish_terms, schema, tell_reviewed_listings, terms,
     vault::{phone_digits, Vault},
-    Claim, Consented, MemberKind, NewConsent, NewContact, NewMember, NewNotification, Notified,
-    PersonalReadError, Queries,
+    Claim, Consented, MemberKind, NewConsent, NewContact, NewMember, PersonalReadError, Queries,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -354,13 +353,13 @@ async fn a_member_signs_up_once_and_joins_the_office_the_roster_finds_them_in() 
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_member_keeps_interests_and_reads_what_services_tell_them() -> TestResult {
+async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult {
     run_in_disposable_database("member_inbox", |pool| async move {
         MIGRATOR.run(&pool).await?;
         let queries = Queries::from_contract(&schema()?)?;
         let owner = member(&pool, "synthetic-sub-owner", false).await?;
         let fan = member(&pool, "synthetic-sub-fan", false).await?;
-        let left = member(&pool, "synthetic-sub-left", true).await?;
+        member(&pool, "synthetic-sub-left", true).await?;
         assert_eq!(queries.member_id(&pool, "synthetic-sub-fan").await?, Some(fan));
         assert_eq!(queries.member_id(&pool, "synthetic-sub-left").await?, None);
 
@@ -385,31 +384,26 @@ async fn a_member_keeps_interests_and_reads_what_services_tell_them() -> TestRes
         .await?;
         assert_eq!(versions, vec![(1, true), (2, false), (3, true)]);
 
-        // Every kind the contract names is one the store keeps.
-        let bookmarked = |actor: Option<Uuid>| NewNotification {
-            kind: "listing_bookmarked".to_owned(),
-            target_kind: "listing".to_owned(),
-            target_id: "lst_synthetic_1".to_owned(),
-            actor_member_id: actor,
+        // Every kind the contract names is one the store keeps; one person's news about one target is kept once.
+        let tell = |kind: String, actor: Option<Uuid>| {
+            sqlx::query(
+                "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, actor_member_id) \
+                 VALUES ($1, $2, $3, 'listing', 'lst_synthetic_1', $4) ON CONFLICT DO NOTHING",
+            )
+            .bind(Uuid::now_v7())
+            .bind(owner)
+            .bind(kind)
+            .bind(actor)
+            .execute(&pool)
         };
         for kind in schema()?["$defs"]["Notification"]["properties"]["kind"]["enum"]
             .as_array()
             .ok_or("no notification kinds")?
         {
-            let new = NewNotification {
-                kind: kind.as_str().ok_or("not a string")?.to_owned(),
-                ..bookmarked(None)
-            };
-            assert_eq!(queries.notify(&pool, owner, &new).await?, Notified::Kept);
+            tell(kind.as_str().ok_or("not a string")?.to_owned(), None).await?;
         }
-        // One person's interest tells the owner once.
-        assert_eq!(queries.notify(&pool, owner, &bookmarked(Some(fan))).await?, Notified::Kept);
-        assert_eq!(queries.notify(&pool, owner, &bookmarked(Some(fan))).await?, Notified::Kept);
-        assert_eq!(queries.notify(&pool, left, &bookmarked(None)).await?, Notified::NoMember);
-        assert_eq!(
-            queries.notify(&pool, owner, &bookmarked(Some(Uuid::now_v7()))).await?,
-            Notified::NoActor
-        );
+        tell("listing_bookmarked".to_owned(), Some(fan)).await?;
+        tell("listing_bookmarked".to_owned(), Some(fan)).await?;
         assert_eq!(queries.unread(&pool, owner).await?, 4);
         let all = queries.notifications(&pool, owner, false, 50).await?;
         let all = all.as_array().ok_or("not a list")?;

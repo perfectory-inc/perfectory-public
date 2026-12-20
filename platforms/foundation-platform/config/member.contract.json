@@ -140,19 +140,6 @@
         "marked": { "description": "이번에 읽음이 된 알림 수.", "type": "integer", "minimum": 0, "x-member": { "pii": "none" } }
       }
     },
-    "NewNotification": {
-      "description": "서비스가 회원에게 보내는 알림. 같은 사람이 같은 대상으로 낳은 알림은 한 번만 남는다.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["kind", "target_kind", "target_id"],
-      "x-member": { "request": true },
-      "properties": {
-        "kind": { "description": "알림 종류.", "enum": ["listing_approved", "listing_rejected", "listing_bookmarked"], "x-member": { "pii": "none" } },
-        "target_kind": { "description": "대상 종류.", "enum": ["listing", "parcel", "court_auction", "manufacturer", "industrial_complex"], "x-member": { "pii": "none" } },
-        "target_id": { "description": "대상 id.", "type": "string", "minLength": 1, "maxLength": 64, "x-member": { "pii": "none" } },
-        "actor_member_id": { "description": "알림을 낳은 회원. 없으면 생략하거나 null.", "type": ["string", "null"], "format": "uuid", "x-member": { "pii": "none" } }
-      }
-    },
     "BrokerageClaim": {
       "description": "사무소 들기: 이름과 자격증번호 또는 등록번호 하나로 중개사 명부에서 본인을 찾고, 찾으면 그 사무소의 소속이 된다. 값은 확인에만 쓰고 남기지 않는다.",
       "type": "object",

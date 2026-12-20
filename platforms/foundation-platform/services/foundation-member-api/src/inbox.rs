@@ -8,14 +8,13 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use foundation_identity_token::VerifiedPrincipalKind;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use std::time::Duration;
 use uuid::Uuid;
 
-use crate::{answer, bearer, body, refused, subject, uuid_parameter, AppState, Queries};
+use crate::{answer, subject, uuid_parameter, AppState, Queries};
 
 /// An interest of `member.interest_current i`, in the contract's shape.
 const INTEREST: &str =
@@ -53,32 +52,6 @@ const TELL_BOOKMARKED: &str = "INSERT INTO member.notification \
      JOIN member.member_current m ON m.member_id = owner.owner_member_id AND m.left_at IS NULL \
      WHERE owner.owner_member_id <> $2 \
      ON CONFLICT DO NOTHING";
-
-/// The body of a notification a service sends (`NewNotification` of the contract).
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NewNotification {
-    /// What happened.
-    pub kind: String,
-    /// The kind of what it is about.
-    pub target_kind: String,
-    /// The id of what it is about.
-    pub target_id: String,
-    /// The member who caused it, or none.
-    #[serde(default)]
-    pub actor_member_id: Option<Uuid>,
-}
-
-/// What a notification a service sent came to.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Notified {
-    /// Kept, or already kept once for the same person and target.
-    Kept,
-    /// No such member, or they left.
-    NoMember,
-    /// The member it names as its cause is not one.
-    NoActor,
-}
 
 impl Queries {
     /// Whether `kind` is a target kind of the contract.
@@ -271,40 +244,6 @@ impl Queries {
         .bind(kind)
         .fetch_one(pool)
         .await
-    }
-
-    /// Keeps a service's notification to `member_id`. The same person causing the same news about the same target
-    /// is kept once.
-    ///
-    /// # Errors
-    /// The store cannot be read or written.
-    pub async fn notify(
-        &self,
-        pool: &PgPool,
-        member_id: Uuid,
-        new: &NewNotification,
-    ) -> sqlx::Result<Notified> {
-        let kept = sqlx::query_scalar(
-            "WITH target AS (SELECT member_id FROM member.member_current WHERE member_id = $2 AND left_at IS NULL), \
-             added AS (INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, actor_member_id) \
-             SELECT $1, member_id, $3, $4, $5, $6 FROM target ON CONFLICT DO NOTHING) SELECT EXISTS (SELECT 1 FROM target)",
-        )
-        .bind(Uuid::now_v7())
-        .bind(member_id)
-        .bind(&new.kind)
-        .bind(&new.target_kind)
-        .bind(new.target_id.trim())
-        .bind(new.actor_member_id)
-        .fetch_one(pool)
-        .await;
-        match kept {
-            Ok(true) => Ok(Notified::Kept),
-            Ok(false) => Ok(Notified::NoMember),
-            Err(sqlx::Error::Database(error)) if error.is_foreign_key_violation() => {
-                Ok(Notified::NoActor)
-            }
-            Err(error) => Err(error),
-        }
     }
 }
 
@@ -557,38 +496,6 @@ pub async fn read_all(
     )
 }
 
-/// `POST /v1/members/{member_id}/notifications`: a service tells a member something. Only a service's token
-/// (`principal_kind` service) writes; a member's or a staff member's token is refused.
-pub async fn notify(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(member_id): Path<Uuid>,
-    Json(new): Json<NewNotification>,
-) -> Response {
-    let Some(token) = bearer(&headers) else {
-        return StatusCode::UNAUTHORIZED.into_response();
-    };
-    // shortcut: [scale-ledger S43] every platform service's token may write; ask identity-api for a capability once a writer other
-    // than the product API is a workload principal.
-    match state.verifier.verify(token).await {
-        Ok(VerifiedPrincipalKind::Service) => {}
-        Ok(VerifiedPrincipalKind::Staff) => return StatusCode::FORBIDDEN.into_response(),
-        Err(error) => return refused(error).into_response(),
-    }
-    let known = state.queries.notification_kinds.contains(&new.kind)
-        && state.queries.is_target_kind(&new.target_kind)
-        && target_id(&new.target_id).is_some();
-    if !known {
-        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
-    }
-    match state.queries.notify(&state.pool, member_id, &new).await {
-        Ok(Notified::Kept) => StatusCode::NO_CONTENT.into_response(),
-        Ok(Notified::NoMember) => StatusCode::NOT_FOUND.into_response(),
-        Ok(Notified::NoActor) => StatusCode::UNPROCESSABLE_ENTITY.into_response(),
-        Err(error) => failed(&error, "notification"),
-    }
-}
-
 /// The `OpenAPI` paths of interests and notifications.
 pub fn openapi_paths() -> serde_json::Map<String, Value> {
     let mut paths = object(interest_paths());
@@ -724,23 +631,6 @@ fn notification_paths() -> Value {
                         "204": { "description": "읽음이다." },
                         "401": unsigned, "404": { "description": "이 로그인의 회원이 없거나, 그 회원의 알림이 아니다." },
                         "503": unavailable
-                    }
-                }
-            },
-            "/v1/members/{member_id}/notifications": {
-                "post": {
-                    "operationId": "notifyMember",
-                    "summary": "서비스가 회원에게 알림을 보낸다. 같은 사람이 같은 대상으로 낳은 같은 알림은 한 번만 남는다.",
-                    "security": [{ "serviceToken": [] }],
-                    "parameters": [uuid_parameter("member_id")],
-                    "requestBody": body("NewNotification"),
-                    "responses": {
-                        "204": { "description": "남겼다 (이미 있으면 그대로)." },
-                        "401": { "description": "서비스 토큰이 없거나 검증되지 않았다." },
-                        "403": { "description": "서비스의 토큰이 아니다." },
-                        "404": { "description": "그런 회원이 없거나 탈퇴했다." },
-                        "422": { "description": "알림 종류·대상이 틀렸거나, actor_member_id 가 회원이 아니다." },
-                        "503": { "description": "토큰의 서명 키를 읽지 못했다." }
                     }
                 }
             }
