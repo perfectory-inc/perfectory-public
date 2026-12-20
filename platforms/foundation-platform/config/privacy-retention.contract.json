@@ -93,7 +93,6 @@
     "member.consent_terms": "The wording of the terms a member agrees to.",
     "member.consent_terms_decision": "A staff member's approval or withdrawal of a terms draft: the staff account id, never a member's.",
     "member.consent_terms_draft": "A terms draft's revisions as staff wrote them: the wording and the staff account id, never a member's.",
-    "member.consent_terms": "The wording of the terms a member agrees to.",
     "listing.audit_writer": "Which database role writes which audit source.",
     "member.audit_writer": "Which database role writes which audit source."
   },
