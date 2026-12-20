@@ -31,9 +31,11 @@ use crate::{
     append_in, held, in_review, members_listings, rejection, AppState, Contract, Held, Mine,
 };
 
-/// The fields the service sets on every version; a write's body cannot set them.
-const SERVER_FIELDS: [&str; 6] = [
+/// The fields the service sets on every version; a write's body cannot set them. The way of the deal follows who
+/// lists it: an office's listing is brokered, a business's direct.
+const SERVER_FIELDS: [&str; 7] = [
     "listing_id",
+    "transaction_method",
     "version",
     "status",
     "published_at",
@@ -49,6 +51,8 @@ pub enum Party {
     Owner,
     /// A member of the office the listing names.
     Broker,
+    /// A representative of the business the listing names (직거래).
+    Business,
     /// A token holding a reviewer role.
     Reviewer,
     /// The daily erasure run (`foundation-listing-api erase-owner`), never a request.
@@ -235,21 +239,40 @@ impl Members {
     /// # Errors
     /// The member service refused the token, or did not answer.
     pub async fn offices(&self, bearer: &str) -> Result<Vec<Uuid>, MemberError> {
-        #[derive(Deserialize)]
-        struct Membership {
-            brokerage_id: Uuid,
-        }
-        let response = self.get("/v1/members/me/brokerages", Some(bearer)).await?;
+        self.mine(bearer, "/v1/members/me/brokerages", "brokerage_id")
+            .await
+    }
+
+    /// The businesses the sign-in token `bearer`'s member represents now (`GET /v1/members/me/businesses`); none when
+    /// its person is no member.
+    ///
+    /// # Errors
+    /// The member service refused the token, or did not answer.
+    pub async fn businesses(&self, bearer: &str) -> Result<Vec<Uuid>, MemberError> {
+        self.mine(bearer, "/v1/members/me/businesses", "business_id")
+            .await
+    }
+
+    /// The `id` of each membership `path` answers for `bearer`'s member.
+    async fn mine(&self, bearer: &str, path: &str, id: &str) -> Result<Vec<Uuid>, MemberError> {
+        let response = self.get(path, Some(bearer)).await?;
         match response.status() {
             reqwest::StatusCode::OK => response
-                .json::<Vec<Membership>>()
+                .json::<Vec<serde_json::Map<String, Value>>>()
                 .await
-                .map(|held| held.into_iter().map(|m| m.brokerage_id).collect())
-                .map_err(|_| MemberError::Unavailable),
+                .map_err(|_| MemberError::Unavailable)?
+                .iter()
+                .map(|held| {
+                    held.get(id)
+                        .and_then(Value::as_str)
+                        .and_then(|held| Uuid::parse_str(held).ok())
+                        .ok_or(MemberError::Unavailable)
+                })
+                .collect(),
             reqwest::StatusCode::NOT_FOUND => Ok(Vec::new()),
             reqwest::StatusCode::UNAUTHORIZED => Err(MemberError::Unauthorized),
             status => {
-                tracing::error!(%status, "the member service refused the member's offices");
+                tracing::error!(%status, path, "the member service refused the member's memberships");
                 Err(MemberError::Unavailable)
             }
         }
@@ -260,12 +283,21 @@ impl Members {
     /// # Errors
     /// The member service did not answer.
     pub async fn holds(&self, brokerage: Uuid, member: Uuid) -> Result<bool, MemberError> {
-        let response = self
-            .get(
-                &format!("/v1/brokerages/{brokerage}/members/{member}"),
-                None,
-            )
-            .await?;
+        self.is_member(&format!("/v1/brokerages/{brokerage}/members/{member}"))
+            .await
+    }
+
+    /// Whether `member` represents the business `business` now (`GET /v1/businesses/{b}/members/{m}`).
+    ///
+    /// # Errors
+    /// The member service did not answer.
+    pub async fn represents(&self, business: Uuid, member: Uuid) -> Result<bool, MemberError> {
+        self.is_member(&format!("/v1/businesses/{business}/members/{member}"))
+            .await
+    }
+
+    async fn is_member(&self, path: &str) -> Result<bool, MemberError> {
+        let response = self.get(path, None).await?;
         match response.status() {
             reqwest::StatusCode::OK => Ok(true),
             reqwest::StatusCode::NOT_FOUND => Ok(false),
@@ -379,12 +411,13 @@ pub(crate) async fn caller(writes: &Writes, headers: &HeaderMap) -> Result<Calle
     })
 }
 
-/// The parties `caller` is of a listing that names `owner` and `brokerage`.
+/// The parties `caller` is of a listing that names `owner` and `brokerage` or `business`.
 async fn parties(
     writes: &Writes,
     caller: &Caller,
     owner: Option<Uuid>,
     brokerage: Option<Uuid>,
+    business: Option<Uuid>,
 ) -> Result<BTreeSet<Party>, Refusal> {
     let mut parties = BTreeSet::new();
     if caller.reviewer {
@@ -402,9 +435,27 @@ async fn parties(
             {
                 parties.insert(Party::Broker);
             }
+        } else if let Some(business) = business {
+            if writes
+                .members
+                .represents(business, member)
+                .await
+                .map_err(unavailable)?
+            {
+                parties.insert(Party::Business);
+            }
         }
     }
     Ok(parties)
+}
+
+/// The way of the deal of a listing listed by `brokerage` (brokered) or by a business (direct).
+const fn method_of(brokerage: Option<Uuid>) -> &'static str {
+    if brokerage.is_some() {
+        "brokerage"
+    } else {
+        "direct"
+    }
 }
 
 /// What a write's `If-Match` names.
@@ -527,8 +578,8 @@ pub struct MinePage {
 /// `GET /v1/listings/mine`: a member's listings, in pages as the review queue.
 ///
 /// Each one's newest version whatever its status, the latest written first, with the reason of a rejection not yet
-/// left behind; `scope=office` reads instead those of the offices the member holds a place in (a party to each, as its
-/// broker).
+/// left behind; `scope=office` reads instead those of the offices the member holds a place in and the businesses they
+/// represent (a party to each, as its broker or its business).
 pub async fn mine(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -561,16 +612,19 @@ pub async fn mine(
         Ok(None) => return status(StatusCode::FORBIDDEN, "only a member has listings"),
         Err(error) => return unavailable(error),
     };
-    let offices = if office {
-        match writes.members.offices(token).await {
-            Ok(offices) => offices,
-            Err(error) => return unavailable(error),
+    let (offices, businesses) = if office {
+        match (
+            writes.members.offices(token).await,
+            writes.members.businesses(token).await,
+        ) {
+            (Ok(offices), Ok(businesses)) => (offices, businesses),
+            (Err(error), _) | (_, Err(error)) => return unavailable(error),
         }
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
     let mine = if office {
-        Mine::ByOffices(&offices)
+        Mine::ByOffices(&offices, &businesses)
     } else {
         Mine::Owned(member)
     };
@@ -621,7 +675,7 @@ pub async fn newest_one(
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
-    match parties(writes, &caller, held.owner, held.brokerage).await {
+    match parties(writes, &caller, held.owner, held.brokerage, held.business).await {
         Ok(parties) if parties.is_empty() => return StatusCode::NOT_FOUND.into_response(),
         Ok(_) => {}
         Err(refusal) => return refusal,
@@ -767,6 +821,7 @@ pub(crate) struct Write<'a> {
     pub(crate) document: Value,
     pub(crate) owner: Option<Uuid>,
     pub(crate) brokerage: Option<Uuid>,
+    pub(crate) business: Option<Uuid>,
     pub(crate) before: Option<Value>,
     pub(crate) reason: Option<&'a str>,
     /// The contract `$id` the version records; this contract's when `None`.
@@ -787,6 +842,7 @@ pub(crate) async fn commit(
         &write.document,
         write.owner,
         write.brokerage,
+        write.business,
         write.recorded,
     )
     .await?
@@ -797,6 +853,7 @@ pub(crate) async fn commit(
         "version": write.document["version"],
         "status": write.document["status"],
         "brokerage_id": write.brokerage,
+        "business_id": write.business,
     });
     let listing_id: Uuid = serde_json::from_value(write.document["listing_id"].clone())?;
     audit(
@@ -860,9 +917,14 @@ async fn written(
 pub struct CreateParams {
     /// The office the listing is listed by; the caller must be its member.
     pub brokerage_id: Option<Uuid>,
+    /// The business that lists its own property (직거래); the caller must represent it.
+    pub business_id: Option<Uuid>,
 }
 
 /// `POST /v1/listings`: a new listing, its first version a draft, owned by the caller.
+///
+/// One office or one business the caller is of lists it: a member lists as a broker or as a business whose 대표 the
+/// tax office confirmed.
 pub async fn create(
     State(state): State<AppState>,
     Query(params): Query<CreateParams>,
@@ -891,22 +953,34 @@ pub async fn create(
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     }
-    if let Some(brokerage) = params.brokerage_id {
-        match writes.members.holds(brokerage, member).await {
-            Ok(true) => {}
-            Ok(false) => {
-                return status(
-                    StatusCode::FORBIDDEN,
-                    "the caller is no member of the office",
-                )
-            }
-            Err(error) => return unavailable(error),
-        }
+    let (held, refused) =
+        match (params.brokerage_id, params.business_id) {
+            (Some(brokerage), None) => (
+                writes.members.holds(brokerage, member).await,
+                "the caller is no member of the office",
+            ),
+            (None, Some(business)) => (
+                writes.members.represents(business, member).await,
+                "the caller does not represent the business",
+            ),
+            _ => return status(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "a listing is listed by one office (brokerage_id) or one business (business_id)",
+            ),
+        };
+    match held {
+        Ok(true) => {}
+        Ok(false) => return status(StatusCode::FORBIDDEN, refused),
+        Err(error) => return unavailable(error),
     }
     let mut document = match fields(&body) {
         Ok(fields) => fields,
         Err(refusal) => return refusal,
     };
+    document.insert(
+        "transaction_method".to_owned(),
+        json!(method_of(params.brokerage_id)),
+    );
     let listing_id = Uuid::now_v7();
     document.insert("listing_id".to_owned(), json!(listing_id));
     document.insert("version".to_owned(), json!(1));
@@ -923,6 +997,7 @@ pub async fn create(
             document: Value::Object(document),
             owner: Some(member),
             brokerage: params.brokerage_id,
+            business: params.business_id,
             before: None,
             reason: None,
             recorded: None,
@@ -1034,6 +1109,7 @@ async fn transition(
         document: current,
         owner,
         brokerage,
+        business,
         ..
     } = match held(&state.pool, listing_id).await {
         Ok(Some(held)) => held,
@@ -1043,7 +1119,7 @@ async fn transition(
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
-    let parties = match parties(writes, &caller, owner, brokerage).await {
+    let parties = match parties(writes, &caller, owner, brokerage, business).await {
         Ok(parties) if parties.is_empty() => return StatusCode::NOT_FOUND.into_response(),
         Ok(parties) => parties,
         Err(refusal) => return refusal,
@@ -1102,6 +1178,7 @@ async fn transition(
                 Value::Null
             };
             document.insert("place_id".to_owned(), place);
+            document.insert("transaction_method".to_owned(), json!(method_of(brokerage)));
             (document, None)
         }
         Change::Status(reason) => match current.clone() {
@@ -1129,6 +1206,7 @@ async fn transition(
             document: Value::Object(document),
             owner,
             brokerage,
+            business,
             before: Some(json!({ "version": version, "status": from })),
             reason: reason.as_deref(),
             recorded: None,
@@ -1156,7 +1234,7 @@ pub fn fields_schema(listing: &serde_json::Map<String, Value>) -> Value {
     }
     fields.insert(
         "description".to_owned(),
-        json!("쓰기의 본문: 매물의 필드. listing_id·version·status·published_at·updated_at·place_id 는 서비스가 정한다."),
+        json!("쓰기의 본문: 매물의 필드. listing_id·version·status·published_at·updated_at·place_id 는 서비스가 정하고, transaction_method 는 내는 쪽을 따른다(사무소면 brokerage, 사업자면 direct)."),
     );
     Value::Object(fields)
 }
@@ -1181,13 +1259,17 @@ pub fn operations(document: &mut Value, lifecycle: &Lifecycle) {
     let paths = &mut document["paths"];
     paths["/v1/listings"]["post"] = json!({
         "operationId": "createListing",
-        "summary": "새 매물: 첫 판은 초안, 부른 회원이 소유자.",
+        "summary": "새 매물: 첫 판은 초안, 부른 회원이 소유자. 사무소(brokerage_id) 하나나 사업자(business_id, 직거래) 하나가 낸다.",
         "security": [{ "member": [] }],
-        "parameters": [{ "name": "brokerage_id", "in": "query", "description": "매물을 내는 사무소. 부른 회원이 그 소속이어야 한다.", "schema": { "type": "string", "format": "uuid" } }],
+        "parameters": [
+            { "name": "brokerage_id", "in": "query", "description": "매물을 내는 사무소. 부른 회원이 그 소속이어야 한다.", "schema": { "type": "string", "format": "uuid" } },
+            { "name": "business_id", "in": "query", "description": "자기 매물을 직접 내는 사업자. 부른 회원이 국세청으로 확인된 그 대표여야 한다.", "schema": { "type": "string", "format": "uuid" } }
+        ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ListingFields" } } } },
         "responses": refused(json!({
             "201": { "description": "첫 판. ETag 가 그 판이다.", "content": listing },
-            "403": { "description": "회원이 아니거나 그 사무소의 소속이 아니다." }
+            "403": { "description": "회원이 아니거나 그 사무소의 소속·그 사업자의 대표가 아니다." },
+            "422": { "description": "본문이 계약에 맞지 않거나, 사무소와 사업자 중 하나만 이름 대지 않았다." }
         }))
     });
     let transition = |summary: &str, body: Value| {
@@ -1267,10 +1349,10 @@ fn member_reads(paths: &mut Value, refused: &impl Fn(Value) -> Value, id: &Value
     });
     paths["/v1/listings/mine"]["get"] = json!({
         "operationId": "myListings",
-        "summary": "부른 회원의 매물마다 가장 새 판(상태와 상관없이), 가장 최근에 쓴 것부터 쪽으로, 아직 다시 검토를 요청하지 않은 반려면 그 사유와 함께. scope=office 면 부른 회원이 소속된 사무소들의 매물.",
+        "summary": "부른 회원의 매물마다 가장 새 판(상태와 상관없이), 가장 최근에 쓴 것부터 쪽으로, 아직 다시 검토를 요청하지 않은 반려면 그 사유와 함께. scope=office 면 부른 회원이 소속된 사무소들과 대표인 사업자들의 매물.",
         "security": [{ "member": [] }],
         "parameters": [
-            { "name": "scope", "in": "query", "description": "own(기본): 소유한 매물. office: 소속 사무소들이 낸 매물(그 사무소 소속은 매물의 당사자).", "schema": { "type": "string", "enum": ["own", "office"] } },
+            { "name": "scope", "in": "query", "description": "own(기본): 소유한 매물. office: 소속 사무소들과 대표인 사업자들이 낸 매물(그 소속·대표는 매물의 당사자).", "schema": { "type": "string", "enum": ["own", "office"] } },
             { "name": "limit", "in": "query", "description": "한 쪽의 매물 수, 1~200(기본 50).", "schema": { "type": "integer", "minimum": 1, "maximum": 200 } },
             { "name": "cursor", "in": "query", "description": "앞 쪽이 준 next_cursor.", "schema": { "type": "string" } }
         ],

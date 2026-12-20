@@ -311,6 +311,7 @@ pub async fn erase(
             ("notification", "DELETE FROM member.notification WHERE member_id = $1 OR actor_member_id = $1"),
             ("interest_version", "DELETE FROM member.interest_version WHERE member_id = $1"),
             ("brokerage_membership_version", "DELETE FROM member.brokerage_membership_version WHERE member_id = $1"),
+            ("business_membership_version", "DELETE FROM member.business_membership_version WHERE member_id = $1"),
             ("brokerage_claim_failure", "DELETE FROM member.brokerage_claim_failure WHERE member_id = $1"),
             ("identity_verification", "DELETE FROM member.identity_verification WHERE member_id = $1"),
             ("contact_version", "DELETE FROM member.contact_version WHERE member_id = $1 OR contact_id IN \

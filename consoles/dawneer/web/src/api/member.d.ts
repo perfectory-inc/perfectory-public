@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/members/{member_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 그 회원이 지금 그 사업자의 대표로 인증돼 있으면 그 소속(매물 서비스가 직거래 매물을 쓸 수 있는지 본다). */
+        get: operations["businessMembership"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/consents/terms": {
         parameters: {
             query?: never;
@@ -189,6 +206,24 @@ export interface paths {
         put?: never;
         /** 대표가 소속 신청 하나를 받거나 거절한다. 감사 기록 하나를 남긴다. */
         post: operations["decideBrokerageRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/members/me/businesses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 부른 회원이 지금 대표로 인증된 사업자들. */
+        get: operations["myBusinesses"];
+        put?: never;
+        /** 사업자 인증: 국세청 진위확인으로 사업자번호·개업일·대표자명(본인인증 실명)을 맞추고, 계속사업자면 그 사업자의 대표로 든다. 이미 그렇게 서 있으면 그대로 답한다. */
+        post: operations["claimBusiness"];
         delete?: never;
         options?: never;
         head?: never;
@@ -487,6 +522,43 @@ export interface components {
              * @enum {unknown}
              */
             role: "broker" | "assistant";
+        };
+        /** @description 사업자 인증: 국세청 사업자등록 진위확인으로 사업자번호·개업일·대표자명을 맞춘다. 대표자명은 본인인증 결과의 실명이고(폼의 이름이 아니다), 비교에만 쓰고 남기지 않는다. 계속사업자만 들고 휴업·폐업이면 거절한다. */
+        BusinessClaim: {
+            /** @description 사업자등록번호 10자리(하이픈 없이). */
+            business_no: string;
+            /** @description 본인인증 결과 토큰. 회원 서비스가 본인인증 기관에서 풀어 CI 와 실명을 받는다. */
+            identity_token: string;
+            /**
+             * Format: date
+             * @description 사업자등록증의 개업일. 비교에만 쓰고 남기지 않는다.
+             */
+            start_date: string;
+        };
+        /** @description 회원 하나가 사업자 하나의 대표로 인증됨. 대표자명은 싣지 않는다. */
+        BusinessMembership: {
+            /**
+             * Format: uuid
+             * @description 사업자 id.
+             */
+            business_id: string;
+            /** @description 사업자등록번호 10자리. */
+            business_no: string;
+            /**
+             * Format: uuid
+             * @description 회원 id.
+             */
+            member_id: string;
+            /**
+             * Format: date-time
+             * @description 이 소속이 지금 모습이 된 때.
+             */
+            since: string;
+            /**
+             * @description 확인한 곳: nts 국세청 진위확인, staff 직원이 서류 확인.
+             * @enum {unknown}
+             */
+            verified_by: "nts" | "staff";
         };
         /** @description 회원이 동의서 판 하나에 준 지금의 동의 또는 철회. */
         Consent: {
@@ -849,6 +921,36 @@ export interface operations {
                 };
             };
             /** @description 지금 속해 있지 않다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    businessMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금의 사업자 소속. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessMembership"];
+                };
+            };
+            /** @description 그 사업자의 대표가 아니다. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1478,6 +1580,113 @@ export interface operations {
                 content?: never;
             };
             /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    myBusinesses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금의 사업자 소속. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessMembership"][];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    claimBusiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BusinessClaim"];
+            };
+        };
+        responses: {
+            /** @description 지금의 사업자 소속. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessMembership"];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본인인증한 회원이 아니다(비교할 본인인증 기록이 없다). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절했다(result: invalid 번호나 날짜 형식이 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 국세청 기록과 번호·개업일·대표자명이 맞지 않음, suspended 휴업, closed 폐업). 하루 실패 수에 센다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day, 사무소 청구와 함께 센다). 본인인증을 묻지도 않는다. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 토큰의 서명 키, 본인인증 기관이나 국세청에 묻지 못했다. 실패로 세지 않는다. */
             503: {
                 headers: {
                     [name: string]: unknown;

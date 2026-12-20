@@ -29,7 +29,7 @@ ERASE_GRANTS = {
     "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_erase",
     "GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification, "
     "member.notification_read, member.brokerage_membership_version, member.identity_verification, "
-    "member.brokerage_claim_failure TO foundation_member_erase",
+    "member.brokerage_claim_failure, member.business_membership_version TO foundation_member_erase",
 }
 IMPORT_ROLE = "foundation_member_import"
 # The old Gongzzang members' import adds the members it maps and what changes of them, and rewrites nothing.

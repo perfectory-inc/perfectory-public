@@ -139,6 +139,7 @@ pub async fn erase_owners(
             document,
             owner,
             brokerage,
+            business,
             contract: recorded,
         }) = held(pool, listing_id).await?
         else {
@@ -165,6 +166,7 @@ pub async fn erase_owners(
             document: closed.into(),
             owner,
             brokerage,
+            business,
             before: Some(json!({ "version": version, "status": from })),
             reason: None,
             recorded: Some(&recorded),

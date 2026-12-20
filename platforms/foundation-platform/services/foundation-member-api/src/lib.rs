@@ -25,6 +25,7 @@ use serde_json::{json, Value};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
+pub mod business;
 pub mod canary;
 mod consent;
 pub mod erasure;
@@ -666,6 +667,8 @@ pub struct AppState {
     /// The staff routes' access (terms drafts and approvals, office placements); none without the staff audience, and
     /// those routes answer `503`.
     pub staff: Option<Arc<Staff>>,
+    /// The tax office's record of businesses; none without the data.go.kr key, and a business claim is then unavailable.
+    pub registry: Option<Arc<dyn business::BusinessRegistry>>,
 }
 
 /// The routes.
@@ -688,6 +691,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/v1/members/me/brokerages/{brokerage_id}/requests/{member_id}",
             post(office::decide),
+        )
+        .route(
+            "/v1/members/me/businesses",
+            get(business::memberships).post(business::claim),
         )
         .route("/v1/members/me/interests", get(inbox::interests))
         .route("/v1/consents/terms", get(consent::current_terms))
@@ -736,6 +743,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/v1/brokerages/{brokerage_id}/members/{member_id}",
             get(membership),
+        )
+        .route(
+            "/v1/businesses/{business_id}/members/{member_id}",
+            get(business::membership),
         )
         .with_state(state)
 }
@@ -1062,6 +1073,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
         paths.extend(consent::openapi_paths());
         paths.extend(office::openapi_paths());
         paths.extend(staff::openapi_paths());
+        paths.extend(business::openapi_paths());
     }
     publish(&mut document);
     Ok(document)
@@ -1109,6 +1121,9 @@ pub struct MemberApiSettings {
     /// The erasure ledger's request prefix (`s3://<bucket>/<prefix>/`).
     #[arg(long = "erasure-ledger", env = foundation_shared_kernel::settings::names::MEMBER_API_ERASURE_LEDGER, value_parser = non_blank)]
     pub erasure_ledger: String,
+    /// The data.go.kr service key a business claim asks the National Tax Service with; with none it is unavailable.
+    #[arg(long = "data-go-kr-service-key", env = "DATA_GO_KR_SERVICE_KEY", hide_env_values = true, value_parser = non_blank)]
+    pub data_go_kr_service_key: Option<String>,
     /// Zitadel's user service by its private name (the identity service's, contract identity.internal), for a sign-in's
     /// logins to move to the member its verification names; with no URL a verified sign-up is unavailable.
     #[arg(long = "zitadel-url", env = foundation_shared_kernel::settings::names::MEMBER_API_ZITADEL_URL, value_parser = non_blank)]
@@ -1221,6 +1236,18 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     let logins = logins(settings)?;
     // shortcut: [scale-ledger S44] the roster alone; the live register gives no 시군구 to make an office from, so a person the
     // daily file has not loaded yet claims a day or two later. Add it once its answer carries the office key.
+    let registry = settings
+        .data_go_kr_service_key
+        .clone()
+        .map(
+            |key| -> anyhow::Result<Arc<dyn business::BusinessRegistry>> {
+                Ok(Arc::new(business::NtsRegistry::new(
+                    business::NTS_VALIDATE_URL,
+                    key,
+                )?))
+            },
+        )
+        .transpose()?;
     let broker =
         VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
     tokio::spawn(inbox::tell_listing_news(pool.clone()));
@@ -1236,6 +1263,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
             broker,
             // No identity verification adapter until the agency's (NICE) values come: an office claim answers 503 till then.
             identity: None,
+            registry,
             logins,
             vault,
             ledger: Arc::new(erasure::S3Ledger::new(&settings.erasure_ledger).await?),

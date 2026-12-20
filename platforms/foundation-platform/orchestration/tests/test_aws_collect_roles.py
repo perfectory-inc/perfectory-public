@@ -291,7 +291,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         staff = {name for name, slot in declared.items() if slot == aws_stack.contract()["staff"]["map_edit_write_slot"]}
         # W139b: a Worker's load-test token is the load task's (contract checks.load.load_tokens), no lane's.
         load = set(aws_stack.contract()["checks"]["load"].get("load_tokens", {}).values())
-        named = {name for lane in lanes().values() for name in lane["secrets"]} | observed | staff | load
+        # A business owner's claim: the member API's own read of the tax office's key (contract member_api).
+        member = {aws_stack.contract()["member_api"]["business_registry_key"]}
+        named = {name for lane in lanes().values() for name in lane["secrets"]} | observed | staff | load | member
         self.assertEqual(named, set(declared), "a key no lane reads, or a lane reading an undeclared key")
 
 
