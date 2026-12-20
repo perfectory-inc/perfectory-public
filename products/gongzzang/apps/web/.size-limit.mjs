@@ -2,7 +2,8 @@
 // (estimo -> puppeteer -> extract-zip, which has two unfixed advisories) and every check disabled that.
 // 455: direct listings (lister choice, business claim) took main from 447.8 to about 451.3.
 // 465: identity verification (popup, return page, the sign-up and next-login identity steps) took main from 454.0 to 461.4.
-const PRODUCTION_BUNDLE_LIMIT = "465 KB";
+// 470: the certificate photo's upload (shrink, base64, the reading filling the claim) took main to 465.3.
+const PRODUCTION_BUNDLE_LIMIT = "470 KB";
 const TURBOPACK_RUNTIME_LIMIT = "20 KB";
 
 const productionBundleCheck = {
