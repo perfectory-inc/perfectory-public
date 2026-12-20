@@ -229,7 +229,7 @@ resource "aws_ecs_task_definition" "listing_api" {
           { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:listing_api_audience::" },
           { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_ID", valueFrom = "${data.aws_secretsmanager_secret.listing_api_member_access.arn}:client_id::" },
           { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_SECRET", valueFrom = "${data.aws_secretsmanager_secret.listing_api_member_access.arn}:client_secret::" },
-          { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_TOKEN", valueFrom = data.aws_secretsmanager_secret.listing_photo_purge.arn },
+          { name = "FOUNDATION_PLATFORM_EDGE_CACHE_WRITER_TOKEN", valueFrom = data.aws_secretsmanager_secret.listing_photo_purge.arn },
         ],
       )
       # The image has Python and no curl: the health route, which reads nothing.

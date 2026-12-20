@@ -757,7 +757,7 @@ pub struct ListingApiSettings {
     #[arg(long = "photo-purge-zone", env = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_ZONE", value_parser = non_blank)]
     pub photo_purge_zone: Option<String>,
     /// The Cloudflare token that may purge that zone's cache.
-    #[arg(long = "photo-purge-token", env = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_TOKEN", value_parser = non_blank)]
+    #[arg(long = "photo-purge-token", env = "FOUNDATION_PLATFORM_EDGE_CACHE_WRITER_TOKEN", value_parser = non_blank)]
     pub photo_purge_token: Option<String>,
     /// A JSON array of the URL prefixes a photo's key is purged at.
     #[arg(long = "photo-purge-prefixes", env = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_PREFIXES", value_parser = non_blank)]

@@ -53,7 +53,7 @@ locals {
 # purge only, perfectory.io only.
 resource "cloudflare_account_token" "photo_purge" {
   account_id = local.edge.account_id
-  name       = "perfectory-photo-purge"
+  name       = "foundation-platform-edge-cache-writer-prod"
   policies = [{
     effect            = "allow"
     permission_groups = [{ id = one(local.groups.zone["Cache Purge"]) }]

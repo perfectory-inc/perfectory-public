@@ -77,7 +77,7 @@ class TheTokenStack(unittest.TestCase):
             self.assertEqual(tokens[name]["lifecycle"], [{"prevent_destroy": True}], name)
         imported = (stack / "imported.tf").read_text(encoding="utf-8")
         # Never the maker itself, nor a token kept by name above.
-        for name in ("perfectory-token-maker", "perfectory-ci-edge-apply", "perfectory-photo-purge"):
+        for name in ("perfectory-token-maker", "perfectory-ci-edge-apply", "foundation-platform-edge-cache-writer-prod"):
             self.assertNotIn(f'"{name}" = {{', imported, name)
         self.assertIn('"perfectory-ci-tofu-state" = {', imported)
 
