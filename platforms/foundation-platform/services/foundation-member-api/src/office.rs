@@ -136,7 +136,7 @@ fn request_object(alias: &str) -> String {
     )
 }
 
-/// `hong@gmail.com` as `h***@g***.com`: enough for a representative to know a colleague, not to write to them.
+/// `hong@mail.example.invalid` as `h***@m***.invalid`: enough for a representative to know a colleague, not to write to them.
 fn email_hint(email: &str) -> Option<String> {
     let (local, domain) = email.trim().split_once('@')?;
     let first = |text: &str| text.chars().next();
@@ -667,15 +667,15 @@ mod tests {
     #[test]
     fn an_email_shows_its_first_letters_and_its_top_level_domain() {
         assert_eq!(
-            super::email_hint("hong@gmail.com").as_deref(),
-            Some("h***@g***.com")
+            super::email_hint("hong@mail.example.invalid").as_deref(),
+            Some("h***@m***.invalid")
         );
         assert_eq!(
-            super::email_hint("a@b.co.kr").as_deref(),
-            Some("a***@b***.kr")
+            super::email_hint("a@b.example.org").as_deref(),
+            Some("a***@b***.org")
         );
         assert_eq!(super::email_hint("no-at-sign"), None);
-        assert_eq!(super::email_hint("@example.com"), None);
+        assert_eq!(super::email_hint("@example.invalid"), None);
         assert_eq!(super::email_hint("x@localhost"), None);
     }
 
