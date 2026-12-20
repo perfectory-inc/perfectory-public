@@ -22,6 +22,8 @@ import subprocess
 import sys
 from urllib.parse import quote
 
+from foundation_dagster.collect_lane import env_name
+
 # The secret's versions a snapshot's password can be: rotated at most once since the monthly snapshot it restores.
 SECRET_STAGES = ("AWSCURRENT", "AWSPREVIOUS")
 # The image's member API (orchestration/deploy/Dockerfile.aws); its keys are the task's environment (restore-validation.tf).
@@ -73,7 +75,7 @@ def open_canary(run, endpoint, logins, database, env):
     The password goes in PGPASSWORD, never in the URL; the command's own errors go to the task's log."""
     for username, password in logins:
         url = f"postgres://{quote(username, safe='')}@{endpoint['Address']}:{endpoint['Port']}/{database}?sslmode=require"
-        done = run(list(CHECK_CANARY), env={**env, "FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL": url,
+        done = run(list(CHECK_CANARY), env={**env, env_name("MEMBER_API_DATABASE_URL"): url,
                                             "PGPASSWORD": password},
                    stdout=subprocess.PIPE, text=True, timeout=300, check=False)
         lines = done.stdout.strip().splitlines()
