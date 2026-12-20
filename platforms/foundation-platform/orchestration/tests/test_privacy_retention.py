@@ -19,6 +19,7 @@ LISTING_ERASURE = PLATFORM / "services/foundation-listing-api/src/erase.rs"
 LISTING_LOAD = PLATFORM / "services/foundation-outbox-publisher/src/listing_version_load.rs"
 PRIVACY_RUN = PLATFORM / "orchestration/foundation_dagster/privacy.py"
 GONGZZANG_STACK = PLATFORM / "infra/aws/gongzzang.tf"
+PRIVACY_POLICY_DRAFT = PLATFORM / "config/terms-drafts/privacy-policy.md"
 
 
 def text(path):
@@ -127,6 +128,24 @@ class RetentionContract(unittest.TestCase):
         self.assertIn(f"매월 1일 백업은 최대 {spoken(monthly)}", backup["notice"])
         self.assertIn(f"백업에 남은 연락처도 최대 {spoken(at(self.platform, backup['contact_key_days_from']))} 뒤에는",
                       backup["notice"])
+
+    def test_the_privacy_policy_states_each_kinds_period_and_the_backup_sentence(self):
+        """Each kind's row in the draft (marked <!-- kind -->) says this list's period; the backup sentence is verbatim."""
+        policy = text(PRIVACY_POLICY_DRAFT)
+
+        def period(days):
+            if days % 365 == 0:
+                return f"{days // 365}년"
+            return f"{round(days / 30.5)}개월" if days > 31 else f"{days}일"
+
+        for kind in self.contract["kinds"]:
+            rows = [line for line in policy.splitlines() if f"<!-- {kind['kind']} -->" in line]
+            self.assertEqual(len(rows), 1, f"the privacy policy marks {kind['kind']} once")
+            if kind["on_leave"] == "erase":
+                self.assertIn("지체 없이", rows[0], kind["kind"])
+            elif kind["on_leave"] == "keep":
+                self.assertIn(period(kind["days"]), rows[0], kind["kind"])
+        self.assertIn(self.contract["backup"]["notice"], policy)
 
     def test_an_unreviewed_period_says_so_where_a_member_reads_it(self):
         if self.contract["legal_review"] != "done":
