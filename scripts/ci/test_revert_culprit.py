@@ -28,8 +28,10 @@ class Fake:
     """Answers git and gh by their first words; records what ran."""
 
     def __init__(self, *, on_main: bool = True, reverted_before: str = "", subject: str = "feat: b",
-                 conflict: bool = False, push_errors: tuple[str, ...] = (), dispatch_error: str = "") -> None:
+                 conflict: bool = False, push_errors: tuple[str, ...] = (), dispatch_error: str = "",
+                 touched: str = "scripts/ci/x.py\n") -> None:
         self.on_main, self.reverted_before, self.subject, self.conflict = on_main, reverted_before, subject, conflict
+        self.touched = touched
         self.push_errors, self.dispatch_error, self.ran, self.full = list(push_errors), dispatch_error, [], []
 
     def __call__(self, args, **_kwargs):
@@ -41,6 +43,8 @@ class Fake:
             return answer(self.reverted_before)
         if args[:4] == ["git", "log", "-1", "--format=%s"]:
             return answer(self.subject + "\n")
+        if args[:2] == ["git", "diff-tree"]:
+            return answer(self.touched)
         if args[:3] == ["git", "revert", "--no-commit"] and self.conflict:
             return answer(code=1, stderr="CONFLICT (content)")
         if args[:2] == ["git", "push"] and self.push_errors:
@@ -102,6 +106,16 @@ class RevertTest(unittest.TestCase):
 
     def test_a_revert_is_never_reverted(self) -> None:
         self.assert_nothing_pushed(Fake(subject='Revert "feat: a"'), "a revert is never reverted")
+
+    def test_a_commit_touching_a_migration_is_not_reverted(self) -> None:
+        fake = Fake(touched="platforms/foundation-platform/migrations/20261223140000_x.sql\n")
+        self.assert_nothing_pushed(fake, "migrations go forward only")
+        self.assertNotIn("git revert --no-commit", " ".join(fake.ran))
+
+    def test_a_migration_readme_is_not_a_migration(self) -> None:
+        self.assertIsNone(revert_culprit.MIGRATION.search("products/gongzzang/migrations/README.md"))
+        self.assertTrue(revert_culprit.MIGRATION.search(
+            "platforms/foundation-platform/services/foundation-map-edit-gateway/migrations/20260101000000_a.sql"))
 
     def test_a_conflict_is_aborted_and_only_warned(self) -> None:
         fake = Fake(conflict=True)

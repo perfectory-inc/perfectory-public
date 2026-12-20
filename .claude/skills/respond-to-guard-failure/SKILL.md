@@ -47,6 +47,12 @@ that fail most often.
 - Also failing means: two migration files anywhere in the tree share a 14-digit
   version (sqlx keys by the number alone; #636 and #633 collided). Fix: move the
   later PR's file to an unused version — check origin/main and every open PR.
+- migrations-go-forward-only failing means: the change modifies, renames or deletes a
+  migration main already has (a database that applied it refuses the next deploy:
+  sqlx VersionMismatch / VersionMissing; 20261223140000 blocked every deploy for hours).
+  Fix: restore the file byte for byte from main and put the change in a new migration.
+  The main auto-revert also refuses a commit that touches a migration: it alerts and the
+  thread fixes forward.
 
 ### 4. unique-package-names
 

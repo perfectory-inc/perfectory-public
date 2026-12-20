@@ -43,6 +43,8 @@ but `+1` versions collide when two branches add migrations in parallel;
 
 - `bash scripts/guard/migration-naming.sh` — all four areas, filename regex and tree-wide unique version
   `^[0-9]{14}_[a-z0-9_]+\.sql$` (part of `scripts/guard/monorepo-guard.sh`).
+- `bash scripts/guard/migrations-go-forward-only.sh` — a change may add a migration, never modify,
+  rename or delete one main has; the main auto-revert never reverts a migration either.
 - gongzzang additionally: repo-guard `migration-version-prefixes` (same regex
   + rejects duplicate version prefixes). Runs in CI
   (`.github/workflows/gongzzang-ci.yml`, step "Migration version prefixes");
