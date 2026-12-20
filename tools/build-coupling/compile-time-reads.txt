@@ -151,6 +151,7 @@ platforms/foundation-platform/services/foundation-listing-api/src/photo.rs:1
 platforms/foundation-platform/services/foundation-listing-api/tests/writes.rs:1
 platforms/foundation-platform/services/foundation-member-api/src/import.rs:1
 platforms/foundation-platform/services/foundation-member-api/src/lib.rs:1
+platforms/foundation-platform/services/foundation-member-api/tests/business.rs:1
 platforms/foundation-platform/services/foundation-member-api/tests/import.rs:2
 platforms/foundation-platform/services/foundation-member-api/tests/store.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/audit_import_tests.rs:1
