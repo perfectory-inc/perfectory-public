@@ -4,7 +4,6 @@
 pub mod audit_events;
 pub mod industrial_complex_transaction;
 pub mod operator_action_ledger;
-pub mod real_estate_broker_roster;
 mod row_map;
 pub mod sqlx_repository;
 pub mod unit_of_work;
@@ -15,7 +14,6 @@ pub use industrial_complex_transaction::{
     PgIndustrialComplexTransactionParticipant,
 };
 pub use operator_action_ledger::PgOperatorActionLedger;
-pub use real_estate_broker_roster::PgRealEstateBrokerRoster;
 pub use sqlx_repository::PgCatalogRepository;
 pub use unit_of_work::tile_patch::{
     next_tile_patch_generation, publish_tile_patch, served_tile_patch, TilePatchArchive,

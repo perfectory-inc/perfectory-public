@@ -7,7 +7,7 @@
       "id": "real_estate_broker_lookup_load",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "Load the broker sign-up roster as its AWS lane (config/aws-platform.contract.json collect.lanes, load-real-estate-broker-lookup, handover none): pin the heads of silver.real_estate_broker_office and silver.real_estate_broker_member in the Lakekeeper catalog, take the offices with a Silver row at or after the last load's watermark (every office on the first load, the declared exception), read their current rows by the contracts' newest-per-key rule, and in one transaction a batch retire those offices' roster rows, insert their current rows into catalog.real_estate_broker_office and catalog.real_estate_broker_member of the AWS ledger and record the batch in catalog.real_estate_broker_lookup_load (`changed`); with no changed office it writes nothing (`unchanged`), and while a broker Silver table holds no snapshot it waits (`waiting`). foundation-api answers the Gongzzang sign-up's one-person check from it (POST /internal/real-estate-brokers/verify). Started when either broker Silver lane changed its table. The roster is not the record: its first run on AWS loads every office from Silver, and no rows moved from the host. A stopped run keeps its committed batches and the next goes on.",
+      "description": "Load the broker sign-up roster as its AWS lane (config/aws-platform.contract.json collect.lanes, load-real-estate-broker-lookup, handover none): pin the heads of silver.real_estate_broker_office and silver.real_estate_broker_member in the Lakekeeper catalog, take the offices with a Silver row at or after the last load's watermark (every office on the first load, the declared exception), read their current rows by the contracts' newest-per-key rule, and in one transaction a batch retire those offices' roster rows, insert their current rows into member.real_estate_broker_office and member.real_estate_broker_member of the AWS ledger (the member service's copy of the roster) and record the batch in member.real_estate_broker_lookup_load (`changed`); with no changed office it writes nothing (`unchanged`), and while a broker Silver table holds no snapshot it waits (`waiting`). foundation-api answers the Gongzzang sign-up's one-person check from it (POST /internal/real-estate-brokers/verify). Started when either broker Silver lane changed its table. The roster is not the record: its first run on AWS loads every office from Silver, and no rows moved from the host. A stopped run keeps its committed batches and the next goes on.",
       "pipeline_graph_edges": [
         "silver-real-estate-broker-office-to-serving-real-estate-broker-lookup",
         "silver-real-estate-broker-member-to-serving-real-estate-broker-lookup"
@@ -30,9 +30,9 @@
         "platforms/foundation-platform/migrations/20261112090000_a_broker_sign_up_is_checked_against_the_roster.sql"
       ],
       "tables": [
-        "catalog.real_estate_broker_office",
-        "catalog.real_estate_broker_member",
-        "catalog.real_estate_broker_lookup_load"
+        "member.real_estate_broker_office",
+        "member.real_estate_broker_member",
+        "member.real_estate_broker_lookup_load"
       ]
     }
   ],

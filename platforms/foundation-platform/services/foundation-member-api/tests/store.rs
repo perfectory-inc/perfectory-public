@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
-use catalog_infrastructure::PgRealEstateBrokerRoster;
+use foundation_member_api::roster::PgRealEstateBrokerRoster;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::link::Logins;
 use foundation_member_api::{
@@ -111,14 +111,14 @@ impl MemberKeys for Shredded {
 
 async fn roster_office(pool: &PgPool) -> TestResult<i64> {
     let load: i64 = sqlx::query_scalar(
-        "INSERT INTO catalog.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id,
+        "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id,
              office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load)
          VALUES (1, 1, '2099-01-01 00:00:00', '2099-01-01 00:00:00', 1, 1, 0, true) RETURNING id",
     )
     .fetch_one(pool)
     .await?;
     sqlx::query(
-        "INSERT INTO catalog.real_estate_broker_office (sigungu_code, registration_no, registration_key,
+        "INSERT INTO member.real_estate_broker_office (sigungu_code, registration_no, registration_key,
              office_name, status_code, status_name, loaded_by_load_id)
          VALUES ($1, $2, replace($2, '-', ''), '합성 중개사무소', '1', '영업중', $3)",
     )
@@ -133,7 +133,7 @@ async fn roster_office(pool: &PgPool) -> TestResult<i64> {
 /// The office's 대표 on the roster, licence `LICENSE`: the roster row's id.
 async fn roster_representative(pool: &PgPool, load: i64) -> TestResult<i64> {
     Ok(sqlx::query_scalar(
-        "INSERT INTO catalog.real_estate_broker_member (sigungu_code, registration_no, registration_key,
+        "INSERT INTO member.real_estate_broker_member (sigungu_code, registration_no, registration_key,
              member_name, name_key, member_kind_name, license_no, license_key, position_name, loaded_by_load_id)
          VALUES ($1, $2, replace($2, '-', ''), $3, $3, '공인중개사', $4, $4, '대표', $5) RETURNING id",
     )
@@ -151,7 +151,7 @@ const ROSTER_NAME: &str = "합성 중개사";
 /// A 소속공인중개사 of the office on the roster.
 async fn roster_broker(pool: &PgPool, load: i64) -> TestResult<i64> {
     Ok(sqlx::query_scalar(
-        "INSERT INTO catalog.real_estate_broker_member (sigungu_code, registration_no, registration_key,
+        "INSERT INTO member.real_estate_broker_member (sigungu_code, registration_no, registration_key,
              member_name, name_key, member_kind_name, license_no, license_key, position_name, loaded_by_load_id)
          VALUES ($1, $2, replace($2, '-', ''), '합성 소속', '합성 소속', '공인중개사', '209999998', '209999998', '일반', $3)
          RETURNING id",

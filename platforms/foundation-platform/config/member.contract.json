@@ -4,8 +4,8 @@
   "$id": "https://api.perfectory.io/schemas/member.v1.json",
   "x-member": {
     "roster": {
-      "office": "catalog.real_estate_broker_office",
-      "member": "catalog.real_estate_broker_member"
+      "office": "member.real_estate_broker_office",
+      "member": "member.real_estate_broker_member"
     },
     "roster_reason": "A broker office is a reference to the roster office of its key (sigungu_code, registration_no): a read joins the roster's current row (retired_by_load_id IS NULL) for the office's name and standing, so a closed office reads as closed the day the roster says so.",
     "claims": {
