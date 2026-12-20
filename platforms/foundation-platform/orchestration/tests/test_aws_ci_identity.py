@@ -520,11 +520,13 @@ class EachRoleTrustsOneSubject(unittest.TestCase):
 
     def test_a_worker_branch_runs_the_plan_with_the_plan_role_by_its_own_branches_only(self) -> None:
         # Main takes direct pushes and no pull request runs, so a worker branch's push is the plan.
+        # And the launch gate's merge queue, whose groups GitHub builds on gh-readonly-queue/main/ refs.
         patterns = self.subjects("data.aws_iam_policy_document.plan_trust")["StringLike"]
-        self.assertEqual(patterns, [f"{subject()}:ref:refs/heads/w/*"])
-        [pattern] = patterns
-        self.assertEqual((pattern.count("*"), pattern.count("?")), (1, 0))
-        self.assertTrue(pattern.endswith("/w/*"), "the wildcard reaches only the worker branches")
+        self.assertEqual(patterns, [f"{subject()}:ref:refs/heads/w/*", f"{subject()}:ref:refs/heads/gh-readonly-queue/main/*"])
+        for pattern in patterns:
+            self.assertEqual((pattern.count("*"), pattern.count("?")), (1, 0))
+        self.assertTrue(patterns[0].endswith("/w/*"), "the wildcard reaches only the worker branches")
+        self.assertTrue(patterns[1].endswith("/gh-readonly-queue/main/*"), "and only main's queue groups")
 
     def test_the_apply_role_trusts_main_s_environment_only(self) -> None:
         self.assertEqual(self.trust("data.aws_iam_policy_document.apply_trust"), [f"{subject()}:environment:{ci()['environment']}"])

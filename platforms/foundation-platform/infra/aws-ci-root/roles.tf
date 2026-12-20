@@ -34,7 +34,9 @@ data "aws_iam_policy_document" "plan_trust" {
   # merge queue runs, so the branch's push is where a change is planned before it lands. Its subject
   # names the branch (ref:refs/heads/w/<name>), so only that prefix matches. Why that is no more reach (coordinator
   # 2026-12-18): whoever can push a worker branch can push main, whose apply role, a superset of this one, runs the
-  # change minutes later; a fork pushes no branch here. The role reads only.
+  # change minutes later; a fork pushes no branch here. The role reads only. Once the launch gate is on
+  # (tools/github/main-launch-gate.json), the merge queue's group (contract ci.plan.queue_ref) plans too: only GitHub
+  # creates those refs (the non-main firewall), for pull requests a maintainer queued.
   statement {
     actions = ["sts:AssumeRoleWithWebIdentity"]
     principals {
@@ -49,7 +51,7 @@ data "aws_iam_policy_document" "plan_trust" {
     condition {
       test     = "StringLike"
       variable = "${local.ci.oidc.issuer}:sub"
-      values   = ["${local.subject}:ref:${local.ci.plan.branch_ref}"]
+      values   = ["${local.subject}:ref:${local.ci.plan.branch_ref}", "${local.subject}:ref:${local.ci.plan.queue_ref}"]
     }
   }
 }

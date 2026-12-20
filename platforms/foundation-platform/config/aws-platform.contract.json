@@ -58,6 +58,8 @@
     "plan": {
       "role": "perfectory-ci-plan",
       "branch_ref": "refs/heads/w/*",
+      "queue_ref": "refs/heads/gh-readonly-queue/main/*",
+      "queue_ref_reason": "The launch gate's merge queue (tools/github/main-launch-gate.json) builds each group on a ref GitHub makes under gh-readonly-queue/main/; aws-plan runs there once the gate is on, so the plan role trusts it from now, while nothing makes such a ref.",
       "session_minutes": 60
     },
     "apply": {
