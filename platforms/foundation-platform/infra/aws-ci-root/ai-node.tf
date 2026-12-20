@@ -162,7 +162,7 @@ resource "aws_ssm_document" "ai_node_converge" {
   document_format = "JSON"
   content = jsonencode({
     schemaVersion = "2.2"
-    description   = "Runs the AI node's playbook of one commit of main."
+    description   = "Runs the AI node's playbook of one commit of main (root ADR-0643)."
     parameters = {
       commit = {
         type           = "String"

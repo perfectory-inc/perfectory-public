@@ -51,10 +51,13 @@ class TheTrail(unittest.TestCase):
 
     def test_every_bucket_block_of_the_fixed_layer_is_the_trails(self) -> None:
         # test_aws_ci_identity holds every aws_s3_bucket kind of the layer by NeverTheTrail, which names this bucket only.
+        # Beside it, the policy of the members' data keys bucket, which infra/aws makes (member-keys-guard.tf): a policy no
+        # CI role may write (the ceiling refuses s3:PutBucketPolicy), on a bucket that is not the layer's.
         made = aws_stack.stack(ROOT_STACK)["resource"]
         for kind, blocks in made.items():
             if kind.startswith("aws_s3_bucket"):
-                self.assertEqual(set(blocks), {"trail"}, kind)
+                expected = {"trail", "member_keys_guard"} if kind == "aws_s3_bucket_policy" else {"trail"}
+                self.assertEqual(set(blocks), expected, kind)
         self.assertEqual(set(made["aws_cloudtrail"]), {"management"})
 
     def test_no_ci_role_may_stop_change_or_delete_the_trail_or_write_its_bucket(self) -> None:
