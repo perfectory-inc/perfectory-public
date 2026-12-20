@@ -297,6 +297,38 @@
       }
     },
     {
+      "source_policy_id": "gongzzang.api_proxy.my_businesses",
+      "edge_path": "/api/proxy/me/businesses",
+      "target_path": "me/businesses",
+      "target_path_kind": "exact",
+      "methods": ["GET"],
+      "exposure_class": "authenticated_user",
+      "required_roles": [],
+      "rate": {
+        "key_strategy": "session_sub",
+        "key_prefix": "api-proxy:authenticated-read",
+        "limit": 240,
+        "window_seconds": 60,
+        "problem_type": "proxy/too-many-requests"
+      }
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.business_claim",
+      "edge_path": "/api/proxy/me/businesses",
+      "target_path": "me/businesses",
+      "target_path_kind": "exact",
+      "methods": ["POST"],
+      "exposure_class": "authenticated_user",
+      "required_roles": [],
+      "rate": {
+        "key_strategy": "session_sub",
+        "key_prefix": "api-proxy:privileged-write",
+        "limit": 60,
+        "window_seconds": 60,
+        "problem_type": "proxy/too-many-requests"
+      }
+    },
+    {
       "source_policy_id": "gongzzang.api_proxy.membership",
       "edge_path": "/api/proxy/me/membership",
       "target_path": "me/membership",

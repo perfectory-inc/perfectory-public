@@ -3,7 +3,7 @@
 /**
  * 내 매물: a member's listings by status (the platform's five, in the order a member acts on them), each with its
  * edit, its next transition and the reason of a rejection not yet left behind. The office tab reads the listings of
- * the offices the member holds a place in; the platform's rules decide what they may do with each.
+ * the offices the member holds a place in and the businesses they represent; the platform's rules decide what they may do with each.
  */
 
 import { Button } from "@gongzzang/ui";
