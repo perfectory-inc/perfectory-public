@@ -23,15 +23,18 @@ last_reviewed: 2026-12-20
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
-| S28 | 직원과 회원이 Zitadel 하나를 같이 쓴다(조직 분리는 진행 중) | 직원 신원 시스템을 따로(사내 IdP), 회원은 고객 신원 | 출시 전: 회원이 생긴 뒤 나누면 회원 신원을 옮기고 로그인을 다시 받아야 한다. 지금은 시험 계정뿐이다 | 미정 | `platforms/foundation-platform/infra/identity-zitadel/main.tf` |
-| S31 | 메일은 SES 샌드박스, DMARC p=none | SES 운영 승인, DMARC 강제(none → quarantine 25%·100% → reject) | 출시 전: SES 운영 승인에 며칠 걸리고, 승인 전에는 회원에게 메일이 가지 않는다 | 0 | `platforms/foundation-platform/infra/aws-mail-root` |
+| S28 | **끝남 2026-12-20**: 회원은 Zitadel 의 자기 조직(Members)과 자기 프로젝트(members), 직원 조직은 닫혀 있고 2차 인증 필수, 직원 서비스는 직원 프로젝트 토큰만 받는다. 인스턴스는 하나(나누는 건 S29) | 직원 신원 시스템을 따로(사내 IdP), 회원은 고객 신원 | 끝남: 회원 신원이 이미 자기 조직에 있어 나중에 나눌 때 옮기는 것은 직원뿐이다 | 0 | `platforms/foundation-platform/infra/identity-zitadel/main.tf` |
+| S31 | 메일은 SES 샌드박스, DMARC p=none(메일함 제공자의 레코드) | SES 운영 승인, DMARC 강제(none → quarantine 25%·100% → reject) | 출시 전: SES 운영 승인에 며칠 걸리고, 승인 전에는 회원에게 메일이 가지 않는다. 신청에 운영 연락 별칭(ops·privacy·security·dmarc)이 먼저 있어야 한다 | 0 | `platforms/foundation-platform/infra/aws-mail-root`, `platforms/foundation-platform/infra/identity-edge/mail.tf` |
 | S32 | Zitadel 마스터키의 AWS 밖 사본 없음 | 오프사이트 키 보관과 분기 복원 연습 | 출시 전: 실사용자가 생긴 뒤 키를 잃으면 모든 신원을 잃는다 | 약 1 | `platforms/foundation-platform/infra/aws/identity.tf` |
-| S72 | main 에 직접 push, PR·머지 큐·필수 검사 없음 | PR, 머지 큐, 필수 검사 | 출시 날: 그때부터 main 이 곧 운영이다 | 0 | `scripts/guard/public-github-policy.sh`, `platforms/foundation-platform/infra/aws-ci-root/roles.tf` |
+| S72 | main 에 직접 push, PR·머지 큐·필수 검사 없음. 출시 날 켤 두 번째 main 규칙(PR·머지 큐·필수 검사)과 머지 큐에서 aws-plan 이 도는 역할은 준비돼 꺼져 있다 | PR, 머지 큐, 필수 검사 | 출시 날: 그때부터 main 이 곧 운영이다. 스위치만 켠다 | 0 | `scripts/guard/public-github-policy.sh`, `platforms/foundation-platform/infra/aws-ci-root/roles.tf` |
 | S73 | **끝남 2026-12-20**: 개발 프로세스는 개발 버킷의 local 프로필만 쓰고, 운영을 가리키면 런타임 정책이 거절한다(예전: 출시 전 공유 스위치로 운영 R2·카탈로그에 썼다) | 개발 버킷의 local 프로필, 운영 쓰기는 운영 작업 역할만 | 외부 출시 전: 출시 뒤에는 개발 쓰기가 운영 데이터를 바꾼다 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/runtime_environment.rs` |
 | S76 | 보존 기간이 모두 법무 확인 전 제안값 | 법무가 확정한 보존표 | 출시 전: 회원 데이터가 쌓인 뒤 기간이 바뀌면 이미 쌓인 것을 다시 지워야 한다 | 0 | `platforms/foundation-platform/config/privacy-retention.contract.json` |
-| S77 | 동의 문구가 비어 있다 | 게시한 약관 | 출시 전: 문구 없이는 동의를 받을 수 없다 | 0 | 더니어 「약관」(회원 서비스 DB, 첫 초안 넷이 법률 검토 대기) |
-| S78 | 회원 연락처 KMS 키를 모두가 같이 쓴다(사람별 암호 삭제 안 됨, 백업은 1년 안에 만료) | 사람별·묶음별 키 | 출시 전: 연락처가 쌓인 뒤 키를 나누면 모두 다시 암호화해야 한다 | 키마다 1 | `platforms/foundation-platform/infra/aws/member-api.tf` |
+| S77 | 약관은 회원 서비스 DB 가 정본(직원 초안 → 다른 직원 승인 → 시행일 게시, 게시 판은 트리거가 고침 거절). 첫 초안 넷에 빈칸(법인명·개인정보 보호책임자·제3자 수신자·시행일)이 있고 법률 검토 전이다 | 법률 검토를 마친 게시 약관 | 출시 전: 게시한 판 없이는 동의를 받을 수 없다 | 0 | `platforms/foundation-platform/services/foundation-member-api/src/consent.rs`, 더니어 「약관」 |
+| S78 | **끝남 2026-12-20**: 연락처는 회원마다 다른 데이터 키(KMS 로 감싸 DB 백업 밖 키 버킷에)로 봉합하고, 탈퇴 지우기가 그 키를 지워 백업 속 연락처도 열 수 없다(지운 키의 옛 판은 7일 뒤 만료) | 사람별·묶음별 키 | 끝남 | 키 버킷 소액 | `platforms/foundation-platform/infra/aws/member-api.tf`, `platforms/foundation-platform/services/foundation-member-api/src/vault.rs` |
 | S80 | 끝남 2026-12-20: 공짱은 매물을 플랫폼 매물 id(uuid) 하나로만 가리킨다. 옛 매물 표와 `lst_` id 형식을 지웠고, 신고도 플랫폼 id 로 가리킨다(옛 id 신고는 버림). 옛 공짱 매물의 id 는 이미 uuid 라 가져오기가 그대로 플랫폼 id 로 써서 대응표가 없다 | 플랫폼 매물 id 하나 | 끝남 | 0 | `products/gongzzang/migrations/20261220180000_a_listing_report_names_the_platform_listing_id.sql` |
+| S25 | 공짱 웹 미리보기 Worker(임시, 무료 플랜 3 MiB 한도) | 없앤다 | 출시 | 0 | `products/gongzzang/scripts/web-preview/wrangler.jsonc` |
+| S85 | 공짱 웹(next.gongzzang.app)은 출시까지 Cloudflare Access 뒤에 있어 더니어 콘솔 정책이 들이는 직원(사장)만 연다 | Access 앱을 지워 누구나 연다 | 출시 | 0 (Zero Trust 무료) | `platforms/foundation-platform/infra/identity-edge/gongzzang-edge.tf` |
+| S89 | 본인인증 기관 연동이 없다(NICE 계약 전). 검증기 자리만 있고 운영은 `identity: None` 이라 본인인증이 필요한 일(중개사무소 대표 들기·사업자 인증·계정 합치기)은 503 이다. 시험만 가짜 검증기를 쓴다 | NICE 연동(사이트 코드·키로 서버 간 토큰 확인) | 출시 전: 본인인증 없이는 중개사·직거래 매물을 낼 수 없다. 계약과 연동 값이 먼저다 | 계약에 따름 | `platforms/foundation-platform/services/foundation-member-api/src/identity.rs`, `platforms/foundation-platform/services/foundation-member-api/src/lib.rs` |
 
 ## 나중에 해도 싼 것
 
@@ -50,7 +53,6 @@ last_reviewed: 2026-12-20
 | S07 | 예측 확장(정기 부하 예측) 쓰지 않음 | 일·주 단위 반복 부하에 예측 확장 | 매일 같은 시각 부하가 몰리는 것이 보일 때 | 0 | 없음 |
 | S08 | Dagster 웹서버·코드 서버·run 을 Fargate Spot 으로 | 온디맨드나 예약 기준 용량 | Spot 회수로 멈춘 사고, 직원 화면 공백이 문제가 될 때 | 서비스마다 +5 | `platforms/foundation-platform/config/aws-platform.contract.json` (`ecs.service_capacity_reason`, `ecs.run_capacity_provider_strategy`) |
 | S09 | API 서비스(매물·회원·데이터·공짱)는 가장 작은 크기(0.25 vCPU·0.5 GB) 한 개. 회원은 출시까지 0개, 공짱은 2026-12-20부터 사장 확인용 한 대(출시 때 그대로 운영), 데이터 API 는 12월에 0개 | 최소 2개, 측정한 크기, 자동확장 | 출시(회원·공짱), 2027-01(데이터 API 상시), 이후 S01 신호 | 회원 8.3, 공짱 16.6, 데이터 25.5 | `platforms/foundation-platform/infra/aws/member-api.tf`, `platforms/foundation-platform/infra/aws/gongzzang.tf`, `platforms/foundation-platform/infra/aws/data-api.tf`, `platforms/foundation-platform/infra/aws/listing-api.tf` |
-| S85 | 공짱 웹(next.gongzzang.app)은 출시까지 Cloudflare Access 뒤에 있어 더니어 콘솔 정책이 들이는 직원(사장)만 연다 | Access 앱을 지워 누구나 연다 | 출시 | 0 (Zero Trust 무료) | `platforms/foundation-platform/infra/identity-edge/gongzzang-edge.tf` |
 | S10 | 동시 run 상한 12(DB 연결 150 을 모든 접속자에게 나눈 값) | 연결 풀러(RDS Proxy·PgBouncer) 뒤에서 더 많이 | run 대기가 길어질 때 | RDS Proxy 는 vCPU 당 과금 | `platforms/foundation-platform/config/aws-platform.contract.json` (`dagster.run_queue`, `database.connection_budget`) |
 | S11 | 자동화 센서 300초 간격, 12월 말까지 일정·센서 모두 멈춤 | 데몬 크기에 맞춘 짧은 간격 | 신선도 요구가 하루보다 짧아질 때 | 데몬 크기에 따름 | `platforms/foundation-platform/config/aws-platform.contract.json` (`dagster.automation`) |
 | S12 | AI 노드는 물리 호스트 한 대(GPU 하나) | 여러 노드나 관리형 추론 | 모델이 그 호스트의 메모리·디스크에 안 맞을 때, 호스트 장애 | 미정 | `platforms/intelligence-platform/config/ai-node.contract.json` |
@@ -62,7 +64,7 @@ last_reviewed: 2026-12-20
 | S13 | 플랫폼 DB 는 db.t4g.small 한 구역(단일 AZ, SLA 99.5%) | 다중 AZ(SLA 99.95%) | 유료 SLA, 단일 AZ 장애로 회원 경로가 멈춘 사고, 매물 쓰기가 매출에 묶일 때. 플랫폼 DB 먼저 | +37 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database`, `at_launch`), `platforms/foundation-platform/infra/aws/foundation-database.tf` |
 | S14 | 카탈로그 DB 도 db.t4g.small 단일 AZ | 다중 AZ(플랫폼 DB 다음) | S13 과 같음 | 39.85 → 79.70 | `platforms/foundation-platform/config/lakekeeper-prod.contract.json`, `platforms/foundation-platform/infra/aws-lakekeeper/database.tf` |
 | S15 | 읽기 복제본 없음. 부하는 클래스를 한 단계씩 올려 받는다 | 읽기 복제본, t4g.medium → m7g.large | CPU 평균 70% 15분, CPU 크레딧 과금 3일 연속, 메모리 200 MB 미만, 연결 80% 넘음 | 클래스마다 약 2배 | `platforms/foundation-platform/infra/aws/dagster.tf` (RDS 경보) |
-| S16 | 한 RDS 에 Dagster·Bronze 원장·매물·회원·신원(Zitadel)·공짱이 같이 산다 | 업무별 인스턴스(공짱·회원 경로 분리) | 연결 압박, CPU 크레딧, 한 업무 때문에 다른 업무가 멈춘 사고. S82 로 서비스마다 자기 스키마만 써서, 나누기는 DB 를 옮기고 알림함의 사건 읽기를 릴레이 배달로 바꾸는 일만 남는다 | 공짱 단독 t4g.micro 약 21 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database.reason`, `database.connection_budget`) |
+| S16 | 한 RDS 에 Dagster·Bronze 원장·매물·회원·신원(Zitadel)·공짱이 같이 산다 | 업무별 인스턴스(공짱·회원 경로 분리) | 연결 압박, CPU 크레딧, 한 업무 때문에 다른 업무가 멈춘 사고. S82 로 서비스마다 자기 스키마만 써서, 나누기는 DB 를 옮기고 매물 중계의 받은편지함 싱크를 큐·웹훅 배달로 바꾸는 일만 남는다 | 공짱 단독 t4g.micro 약 21 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database.reason`, `database.connection_budget`) |
 | S82 | 매물·회원은 자기 스키마에만 쓴다: 매물 사건은 `listing.outbox_event`, 감사 사건은 `listing.audit_event`·`member.audit_event`(감사 가져오기가 `audit.chain_service_events` 로 사슬에 넣음), 중개사 명부는 명부 레인이 채우는 `member` 사본, 회원 알림함은 중계기가 매물 사건을 넣어 주는 자기 받은편지함 `member.listing_event`·`member.listing_report_event` 에서 판·신고 결정 사건을 읽는다. 남은 것: 받은편지함 배달은 foundation-api(직원 태스크) 의 배경 작업이 매물 아웃박스를 5초마다 읽어 같은 DB 의 받은편지함에 넣는 것이고, 서비스 감사 사건이 사슬에 묶이는 건 가져오기 주기(하루)만큼 늦다 | 받은편지함 배달은 큐·웹훅, 감사는 사건 버스로 거의 실시간 | DB 를 나눌 때(S16): 중계 배경 작업의 받은편지함 싱크만 큐·웹훅 배달로 바꾸면 된다. 감사 지연이 요구에 걸릴 때 가져오기를 자주 돌린다 | 0 | `platforms/foundation-platform/services/foundation-api/src/listing_relay.rs`, `platforms/foundation-platform/services/foundation-outbox-publisher/src/audit_import.rs` |
 | S17 | 연결 풀이 회원이 없다는 전제로 작다 | 회원 사용량으로 다시 잰 풀 | 출시 뒤 회원이 쓰기 시작할 때 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database.connection_budget`) |
 | S18 | Performance Insights 7일(무료), 모니터링 60초 | 긴 보존과 세밀한 모니터링 | 사고 분석에 7일이 모자랄 때 | 소액 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database.performance_insights_retention_days`) |
@@ -77,7 +79,6 @@ last_reviewed: 2026-12-20
 | S22 | Cloudflare 무료 플랜: 속도 제한 규칙 하나(IP 당), 태그 퍼지 분당 5회, 한국 통신사 경로가 느린 주소 대역 | Pro·Business, WAF 규칙 묶음, 봇 관리 | 낡은 답이 보이거나 경로 지연 불만이 쌓일 때 | Pro 약 20, Business 약 200 | `platforms/foundation-platform/infra/identity-edge/main.tf`, `platforms/foundation-platform/infra/identity-edge/api-edge.mjs` |
 | S23 | API 앞문은 방문자 IP 당 제한, API 키 원장이 비어 있다 | 제휴사별 키·범위·월 할당량, 셀프 발급 | 첫 제휴사 | 약 1 | `platforms/foundation-platform/config/r2-connections.contract.json` (`visitor_rate_limit`) |
 | S24 | CloudFront 가장 싼 한국 포함 등급(PriceClass_200), 예산 1 USD | 넓은 등급 | 해외 사용자가 생길 때 | 사용량 비례 | `platforms/foundation-platform/config/cdn-front-door.contract.json` |
-| S25 | 공짱 웹 미리보기 Worker(임시, 무료 플랜 3 MiB 한도) | 없앤다 | 출시 | 0 | `products/gongzzang/scripts/web-preview/wrangler.jsonc` |
 | S26 | 네이버 로그인 userinfo 를 Worker 가 표준 모양으로 바꿔 준다(임시) | 중간 변환 없이 신원 서버가 바로 받는 연동 | 신원 서버가 네이버를 직접 붙일 수 있을 때 | 0 | 없음(main 에 아직 없음) |
 | S27 | 공짱 웹이 Fargate 에서 돌고 응답이 NAT 를 지난다 | 엣지(Workers) 배포 | NAT 송신비가 커질 때(하루 1천 명에 약 3.8) | 사용량 비례 | `platforms/foundation-platform/infra/aws/gongzzang.tf` |
 
@@ -101,15 +102,17 @@ last_reviewed: 2026-12-20
 | S38 | 카탈로그 검색이 `ILIKE '%…%'` 전체 스캔(약 1,448 행) | `pg_trgm` GIN 인덱스 | 10만 행을 넘거나 키 입력마다 많은 세션이 부를 때 | 0 | `platforms/foundation-platform/crates/catalog/catalog-infrastructure/src/sqlx_repository.rs` |
 | S39 | 공짱 API 가 인증 요청마다 회원 서비스를 한 번 부른다 | 토큰 만료까지 sub→member_id 캐시 | 지연이 보일 때 | 0 | `products/gongzzang/crates/product-identity-infrastructure/src/middleware.rs` |
 | S41 | 공개 GET 캐시에서 검색 결과·매물 목록은 캐시하지 않거나 30초 | 목록 단위 무효화 | 목록 요청이 원본 부하가 될 때 | 0 | `platforms/foundation-platform/infra/identity-edge/api-edge.mjs` |
+| S91 | 닫은 매물의 공개 사진은 캐시 purge 없이 엣지 수명(600초)이 지나야 사라진다 | 닫을 때 그 사진 주소를 purge | 사진 purge 토큰(perfectory.io Cache Purge 만)이 들어올 때 | 0 | `platforms/foundation-platform/infra/cdn/photos.tf` |
 | S42 | 매물·회원 서비스에 우아한 종료가 없다(멈추면 진행 중 읽기가 끊김) | 우아한 종료 | 배포가 잦아질 때 | 0 | `platforms/foundation-platform/services/foundation-listing-api/src/lib.rs`, `platforms/foundation-platform/services/foundation-member-api/src/lib.rs` |
 | S43 | 회원 서비스 수신함에 플랫폼 서비스 토큰이면 누구나 쓸 수 있다 | 신원 서버에 요청한 권한(capability) | 공짱 API 말고 다른 작성자가 생길 때 | 0 | `platforms/foundation-platform/services/foundation-member-api/src/inbox.rs` |
 | S44 | 중개사 확인은 매일 받는 명부만 본다(하루 이틀 늦음) | 실시간 등록부를 함께 | 등록부 응답에 사무소 키가 실릴 때 | 0 | `platforms/foundation-platform/services/foundation-member-api/src/lib.rs` |
+| S90 | 직거래 매물은 내는 사업자만 확인한다(국세청 진위·계속사업자, 대표자=본인인증 실명). 그 공장·땅을 그 사업자가 가졌는지는 보지 않고 신고·검토로 거른다 | 등기부 소유자와 대조 | 직거래 허위매물 신고가 쌓일 때 | 등기 조회 건당 과금 | `platforms/foundation-platform/services/foundation-member-api/src/business.rs` |
 
 ### 데이터 처리
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
-| S84 | juso 도로명주소 Silver 는 base 한 달(202610)만 싣고 일변동분(update.juso.go.kr)은 다시 틀지 않는다 | base 뒤 일변동분을 날짜순으로 덧붙여 매일 현재 상태 | 새로 생긴 건물의 도로명이 검색에 안 나온다는 신호, 또는 출시 뒤 첫 달 | 0 | `platforms/foundation-platform/datasets/silver/juso-road-address/juso-road-address-source-objects.json` |
 |---|---|---|---|---|---|
+| S84 | juso 도로명주소 Silver 는 base 한 달(202610)만 싣고 일변동분(update.juso.go.kr)은 다시 틀지 않는다 | base 뒤 일변동분을 날짜순으로 덧붙여 매일 현재 상태 | 새로 생긴 건물의 도로명이 검색에 안 나온다는 신호, 또는 출시 뒤 첫 달 | 0 | `platforms/foundation-platform/datasets/silver/juso-road-address/juso-road-address-source-objects.json` |
 | S45 | 점수 쌍 내보내기가 전국 거래를 모두 읽는다 | 주소 코드로 좁혀 읽기 | 읽기가 작업 메모리를 넘을 때 | 0 | `platforms/foundation-platform/services/foundation-outbox-publisher/src/scoring_pairs_export.rs` |
 | S46 | by-PNU 내보내기는 run 마다 행 상한 | PNU 앞자리로 run 을 나눔(큰 힙 아님) | 상한에 걸릴 때 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export.rs`, `platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/parcel_by_pnu_serving_export.rs` |
 | S47 | 건물 묶음이 법정동마다 하나(최대 14.2 MiB) | PNU 범위로 쪼갠 묶음 | 큰 동의 응답 p95·p99 가 목표를 넘을 때 | 소액 | `platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu` |
@@ -117,7 +120,7 @@ last_reviewed: 2026-12-20
 | S49 | 레인 검사가 파티션별이 아니다 | 파티션별 검사 | 한 릴리스에서 둘째 시도가 멈출 때 | 0 | `platforms/foundation-platform/orchestration/foundation_dagster/sido_partitions.py` |
 | S50 | 일부 적재는 표마다 한 번 커밋하는 길에 아직 없다 | 모두 그 길로 | 각 적재를 고칠 때 | 0 | `tools/semgrep/rules/one-commit-per-table-per-pass.yml` |
 | S51 | 공고 수집은 글자·OCR 추출을 하지 않는다 | 인텔리전스 노드의 문서 추출 | 문서 추출을 켤 때 | AI 노드 안 | `platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_notice_collect.rs` |
-| S52 | 이벤트 버스 없이 아웃박스 릴레이가 Dagster 자산 하나 | 관리형 이벤트 버스(EventBridge·MSK) | 이벤트 소비자가 생길 때 | 미정 | `platforms/foundation-platform/orchestration/foundation_dagster/outbox.py` |
+| S52 | 이벤트 버스가 없다. 카탈로그 아웃박스는 Dagster 자산 하나가, 매물 아웃박스는 foundation-api 배경 작업이 5초 폴링으로 중계한다(아웃박스마다 길 하나) | 관리형 이벤트 버스(EventBridge·MSK)나 CDC | 이벤트 소비자가 늘거나 DB 를 나눌 때(S16) | 미정 | `platforms/foundation-platform/orchestration/foundation_dagster/outbox.py`, `platforms/foundation-platform/services/foundation-api/src/listing_relay.rs` |
 | S53 | Iceberg 스냅샷 30일, 지운 표 7일 복구, 고아 파일 정리는 손으로 | 정기 고아 정리, 긴 창 | R2 에서 고아 정리를 한 번 검증한 뒤 | R2 바이트 | `platforms/foundation-platform/contracts/lakehouse/lakehouse-maintenance.contract.json`, `platforms/foundation-platform/config/lakekeeper-prod.contract.json` |
 
 ### 백업과 복구
