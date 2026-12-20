@@ -53,6 +53,16 @@ export const API_PROXY_CLIENT_OPERATIONS = {
     targetPath: "listings/photos/:upload_id",
     methods: ["POST"],
   },
+  listingMine: {
+    sourcePolicyId: "gongzzang.api_proxy.listing_mine",
+    targetPath: "listings/mine",
+    methods: ["GET"],
+  },
+  listingAct: {
+    sourcePolicyId: "gongzzang.api_proxy.listing_act",
+    targetPath: "listings/:id",
+    methods: ["POST"],
+  },
   listingBookmark: {
     sourcePolicyId: "gongzzang.api_proxy.listing_bookmark",
     targetPath: "listings/:id/bookmark",
@@ -140,6 +150,16 @@ export const apiProxyClient = {
       api
         .post(`listings/photos/${encodePathParam(params.upload_id)}`, toJsonRequestOptions(options))
         .json<T>(),
+  },
+  listingMine: {
+    get: (options?: ApiProxyRequestOptions) => api.get("listings/mine", options),
+    getJson: <T>(options?: ApiProxyRequestOptions) => api.get("listings/mine", options).json<T>(),
+  },
+  listingAct: {
+    post: (params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>
+      api.post(`listings/${encodePathParam(params.id)}`, toJsonRequestOptions(options)),
+    postJson: <T>(params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>
+      api.post(`listings/${encodePathParam(params.id)}`, toJsonRequestOptions(options)).json<T>(),
   },
   listingBookmark: {
     post: (params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>

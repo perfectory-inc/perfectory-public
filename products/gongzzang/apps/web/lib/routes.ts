@@ -38,6 +38,8 @@ export const ROUTES = {
     bookmarks: "/me/bookmarks",
     /** 중개사 인증 (`(authenticated)/me/brokerage/page.tsx`). */
     brokerage: "/me/brokerage",
+    /** 내 매물 (`(authenticated)/me/listings/page.tsx`): 상태별, 고치기·검토 요청·닫기. */
+    listings: "/me/listings",
   },
 } as const;
 

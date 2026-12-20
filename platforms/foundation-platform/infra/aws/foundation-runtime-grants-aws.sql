@@ -29,6 +29,8 @@ GRANT EXECUTE ON FUNCTION catalog.listing_version_head() TO foundation_operator_
 -- source listing (audit.source names this role its writer) in the write's own transaction (§7).
 GRANT USAGE ON SCHEMA listing TO foundation_listing;
 GRANT SELECT ON TABLE listing.listing_version, listing.listing_current TO foundation_listing;
+-- Why review rejected a listing, for its owner: the reviewer's reason, read from the audit chain through this view alone.
+GRANT SELECT ON TABLE listing.rejection_reason TO foundation_listing;
 GRANT INSERT ON TABLE listing.listing_version TO foundation_listing;
 GRANT USAGE ON SCHEMA catalog TO foundation_listing;
 GRANT INSERT ON TABLE catalog.outbox_event TO foundation_listing;

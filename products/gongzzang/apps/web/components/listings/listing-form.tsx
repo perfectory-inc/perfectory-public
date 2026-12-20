@@ -50,7 +50,10 @@ function stringProperty(body: unknown, key: "title" | "detail"): string | null {
   return typeof value === "string" ? value : null;
 }
 
-async function showCreateListingHttpError(error: unknown, fallbackTitle: string): Promise<void> {
+export async function showCreateListingHttpError(
+  error: unknown,
+  fallbackTitle: string,
+): Promise<void> {
   if (!isHTTPError(error)) {
     toast.error(fallbackTitle);
     return;

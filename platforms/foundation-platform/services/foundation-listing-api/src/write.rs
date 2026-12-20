@@ -27,7 +27,7 @@ use serde_json::{json, Value};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::{append_in, held, in_review, AppState, Contract, Held};
+use crate::{append_in, held, in_review, owned, rejection, AppState, Contract, Held};
 
 /// The fields the service sets on every version; a write's body cannot set them.
 const SERVER_FIELDS: [&str; 6] = [
@@ -483,6 +483,43 @@ pub async fn review_one(
     }
 }
 
+/// The most listings a member's own list holds.
+// shortcut: one page of the 200 latest, no cursor; a cursor like the review queue's when an owner holds more.
+const MINE_LIMIT: i64 = 200;
+
+/// `GET /v1/listings/mine`: the caller's own listings, each one's newest version whatever its status, the latest
+/// written first, with the reason review gave a rejected one.
+pub async fn mine(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let writes = match writes(&state) {
+        Ok(writes) => writes,
+        Err(refusal) => return refusal,
+    };
+    let member = match caller(writes, &headers).await {
+        Ok(Caller {
+            member: Some(member),
+            ..
+        }) => member,
+        Ok(_) => return status(StatusCode::FORBIDDEN, "only a member has listings"),
+        Err(refusal) => return refusal,
+    };
+    match owned(&state.pool, member, MINE_LIMIT).await {
+        Ok(rows) => {
+            let listings: Vec<Value> = rows
+                .into_iter()
+                .map(|(listing, reason)| json!({ "listing": listing, "rejection_reason": reason }))
+                .collect();
+            Json(json!({ "listings": listings })).into_response()
+        }
+        Err(error) => {
+            tracing::error!(
+                error = format!("{error:#}"),
+                "a member's listings read failed"
+            );
+            StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
+    }
+}
+
 /// `GET /v1/listings/{listing_id}/newest`: a listing's newest version for its parties, with its photos' signed GETs.
 ///
 /// Whatever its status; the parties are its owner, a member of its office and a reviewer, and anyone else is `404`.
@@ -536,8 +573,20 @@ pub async fn newest_one(
             }
         }
     };
-    Json(json!({ "listing": held.document, "photos": photos, "expires_at": expires_at }))
-        .into_response()
+    let rejection_reason = match rejection(&state.pool, listing_id).await {
+        Ok(reason) => reason,
+        Err(error) => {
+            tracing::error!(%listing_id, error = format!("{error:#}"), "a rejection's reason read failed");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+    };
+    Json(json!({
+        "listing": held.document,
+        "photos": photos,
+        "expires_at": expires_at,
+        "rejection_reason": rejection_reason,
+    }))
+    .into_response()
 }
 
 /// The tag of `version`.
@@ -1063,27 +1112,52 @@ pub fn operations(document: &mut Value, lifecycle: &Lifecycle) {
         operation["operationId"] = json!(format!("{action}Listing"));
         paths[format!("/v1/listings/{{listing_id}}:{action}")]["post"] = operation;
     }
+    member_reads(paths, &refused, &id);
+    review_operations(paths);
+}
+
+/// The reads of a member's own listings, for `operations`.
+fn member_reads(paths: &mut Value, refused: &impl Fn(Value) -> Value, id: &Value) {
+    let reason = json!({ "type": ["string", "null"], "description": "가장 새 판이 반려면 검토자가 적은 사유, 아니면 null." });
     paths["/v1/listings/{listing_id}/newest"]["get"] = json!({
         "operationId": "newestListing",
         "summary": "매물 하나의 가장 새 판(상태와 상관없이)과 그 사진마다 짧은 수명의 서명된 GET: 소유자·사무소 소속·검토자만. 고치기는 listing.version 을 If-Match 에 \"<판>\" 으로 적는다.",
         "security": [{ "member": [] }],
-        "parameters": [id.clone()],
+        "parameters": [id],
         "responses": refused(json!({
             "200": { "description": "가장 새 판과 사진 주소.", "content": { "application/json": { "schema": {
-                "type": "object", "required": ["listing", "photos", "expires_at"], "additionalProperties": false,
+                "type": "object", "required": ["listing", "photos", "expires_at", "rejection_reason"], "additionalProperties": false,
                 "properties": {
                     "listing": { "$ref": "#/components/schemas/Listing" },
                     "photos": { "type": "array", "description": "listing.photos 의 순서대로.", "items": {
                         "type": "object", "required": ["key", "url"], "additionalProperties": false,
                         "properties": { "key": { "type": "string" }, "url": { "type": "string", "format": "uri", "description": "서명된 GET." } }
                     } },
-                    "expires_at": { "type": ["string", "null"], "format": "date-time", "description": "url 들이 끝나는 때. 사진이 없으면 null." }
+                    "expires_at": { "type": ["string", "null"], "format": "date-time", "description": "url 들이 끝나는 때. 사진이 없으면 null." },
+                    "rejection_reason": reason
                 }
             } } } },
             "404": { "description": "그런 매물이 없거나, 부른 이가 그 매물의 소유자·사무소 소속·검토자가 아니다." }
         }))
     });
-    review_operations(paths);
+    paths["/v1/listings/mine"]["get"] = json!({
+        "operationId": "myListings",
+        "summary": "부른 회원이 소유한 매물마다 가장 새 판(상태와 상관없이), 가장 최근에 쓴 것부터 200개까지, 반려된 판이면 그 사유와 함께.",
+        "security": [{ "member": [] }],
+        "responses": refused(json!({
+            "200": { "description": "내 매물.", "content": { "application/json": { "schema": {
+                "type": "object", "required": ["listings"], "additionalProperties": false,
+                "properties": { "listings": { "type": "array", "items": {
+                    "type": "object", "required": ["listing", "rejection_reason"], "additionalProperties": false,
+                    "properties": {
+                        "listing": { "$ref": "#/components/schemas/Listing" },
+                        "rejection_reason": reason
+                    }
+                } } }
+            } } } },
+            "403": { "description": "회원 토큰이 아니다(검토자의 직원 토큰)." }
+        }))
+    });
 }
 
 /// The reviewer's reads, for `operations`.

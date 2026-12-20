@@ -9,7 +9,8 @@
       "label": "주요 메뉴",
       "listings": "매물",
       "complexes": "산업단지",
-      "bookmarks": "관심 매물"
+      "bookmarks": "관심 매물",
+      "myListings": "내 매물"
     }
   },
   "notFoundPage": {
@@ -95,6 +96,7 @@
       "loading": "불러오는 중...",
       "loadError": "매물을 불러오지 못했어요. 내 매물이 맞는지 확인해 주세요.",
       "status": "상태 {status} · {version}번째 판",
+      "rejectionReason": "반려 사유: {reason}",
       "statusValues": {
         "draft": "초안",
         "in_review": "검토 대기",
@@ -102,6 +104,24 @@
         "published": "게시",
         "closed": "내림"
       }
+    },
+    "myListings": {
+      "title": "내 매물",
+      "description": "내가 올린 매물이에요. 초안은 검토를 요청하고, 반려된 매물은 고친 뒤 다시 요청해요.",
+      "new": "매물 올리기",
+      "loading": "불러오는 중...",
+      "loadError": "내 매물을 불러오지 못했어요.",
+      "empty": "아직 올린 매물이 없어요.",
+      "section": "{status} {count}",
+      "edit": "고치기"
+    },
+    "actions": {
+      "submit": "검토 요청",
+      "close": "닫기",
+      "submitDone": "검토를 요청했어요",
+      "closeDone": "매물을 닫았어요",
+      "moved": "그사이 매물이 바뀌었어요. 새로 불러왔으니 다시 해 주세요.",
+      "error": "처리하지 못했어요"
     },
     "photos": {
       "legend": "사진",

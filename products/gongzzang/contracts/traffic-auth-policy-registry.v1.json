@@ -195,6 +195,22 @@
       "rate_profile": "api_proxy.privileged_write"
     },
     {
+      "id": "gongzzang.api_proxy.listing_mine",
+      "target_path_kind": "exact",
+      "target_path": "listings/mine",
+      "methods": ["GET"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.api_proxy.listing_act",
+      "target_path_kind": "template",
+      "target_path": "listings/:id",
+      "methods": ["POST"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
       "id": "gongzzang.api_proxy.listing_bookmark",
       "target_path_kind": "template",
       "target_path": "listings/:id/bookmark",
@@ -349,6 +365,24 @@
     {
       "id": "gongzzang.backend.listing_photo_confirm",
       "path": "/listings/photos/:upload_id",
+      "methods": ["POST"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
+      "id": "gongzzang.backend.listing_mine",
+      "path": "/listings/mine",
+      "methods": ["GET"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.backend.listing_act",
+      "path": "/listings/:id",
       "methods": ["POST"],
       "router_group": "protected",
       "exposure_class": "authenticated_user",

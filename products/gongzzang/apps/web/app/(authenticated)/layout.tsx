@@ -14,6 +14,7 @@ const LOGIN_ROUTE = ROUTES.login as Route;
 const LISTINGS_ROUTE = ROUTES.listings.index as Route;
 const COMPLEXES_ROUTE = ROUTES.complexes.index as Route;
 const BOOKMARKS_ROUTE = ROUTES.me.bookmarks as Route;
+const MY_LISTINGS_ROUTE = ROUTES.me.listings as Route;
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,9 @@ export default async function AuthenticatedLayout({ children }: { children: Reac
           </Link>
           <Link href={BOOKMARKS_ROUTE} className="text-sm text-[var(--color-muted)]">
             {t("nav.bookmarks")}
+          </Link>
+          <Link href={MY_LISTINGS_ROUTE} className="text-sm text-[var(--color-muted)]">
+            {t("nav.myListings")}
           </Link>
         </nav>
         <NotificationBell />

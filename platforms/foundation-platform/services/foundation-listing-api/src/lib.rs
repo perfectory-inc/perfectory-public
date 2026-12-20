@@ -210,6 +210,46 @@ pub async fn held(pool: &PgPool, listing_id: Uuid) -> anyhow::Result<Option<Held
     )
 }
 
+/// The reviewer's reason a rejected version gives: the version `version` of `listing_id` is a rejection's.
+const REJECTION: &str = "(SELECT reason FROM listing.rejection_reason AS r \
+     WHERE r.listing_id = c.listing_id::text AND r.version = c.version)";
+
+/// The listings `owner` owns, at most `limit`: each one's newest version, the latest written first, with the reason
+/// review gave when that version is a rejection.
+///
+/// # Errors
+/// The store refuses the read.
+pub async fn owned(
+    pool: &PgPool,
+    owner: Uuid,
+    limit: i64,
+) -> anyhow::Result<Vec<(Value, Option<String>)>> {
+    let query = format!(
+        "SELECT {}, {REJECTION} FROM listing.listing_current AS c WHERE owner_member_id = $1 \
+         ORDER BY updated_at DESC, listing_id LIMIT $2",
+        shaped!()
+    );
+    Ok(sqlx::query_as(&query)
+        .bind(owner)
+        .bind(limit)
+        .fetch_all(pool)
+        .await?)
+}
+
+/// The reason review gave when the newest version of `listing_id` is a rejection, or `None`.
+///
+/// # Errors
+/// The store refuses the read.
+pub async fn rejection(pool: &PgPool, listing_id: Uuid) -> anyhow::Result<Option<String>> {
+    let query =
+        format!("SELECT {REJECTION} FROM listing.listing_current AS c WHERE listing_id = $1");
+    Ok(sqlx::query_scalar::<_, Option<String>>(&query)
+        .bind(listing_id)
+        .fetch_optional(pool)
+        .await?
+        .flatten())
+}
+
 /// The listings waiting for review: a page of at most `limit` after `after`.
 ///
 /// Each one's newest version, in review, the longest waiting first, with the key the next page starts after (its
@@ -316,6 +356,7 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route("/v1/listings", get(listings).post(write::create))
         .route("/v1/listings/queryables", get(queryables))
+        .route("/v1/listings/mine", get(write::mine))
         .route("/v1/listings/photos", post(photo::upload))
         .route("/v1/listings/photos/{upload_id}", post(photo::confirm))
         // POST is a transition, `{listing_id}:{action}` (write::act): one segment, as places:lookup.

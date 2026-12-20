@@ -18,6 +18,28 @@ import {
 export type NewestListing =
   paths["/v1/listings/{listing_id}/newest"]["get"]["responses"]["200"]["content"]["application/json"];
 
+/** The caller's own listings (`GET /listings/mine`): each one's newest version, with review's reason when it is a rejection. */
+export type MyListings =
+  paths["/v1/listings/mine"]["get"]["responses"]["200"]["content"]["application/json"];
+
+/** The query key of the caller's own listings. */
+export const MY_LISTINGS_KEY = ["listings-mine"] as const;
+
+export function fetchMyListings(): Promise<MyListings> {
+  return apiProxyClient.listingMine.getJson<MyListings>();
+}
+
+/** The transitions a member makes: a draft to review, a published listing closed (the platform's lifecycle). */
+export type MemberAction = "submit" | "close";
+
+/** A transition (`POST /listings/{id}:{action}`) of the version `listing` is; another version since is `412`. */
+export function actOnListing(listing: Listing, action: MemberAction): Promise<Listing> {
+  return apiProxyClient.listingAct.postJson<Listing>(
+    { id: `${listing.listing_id}:${action}` },
+    { headers: { "If-Match": `"${listing.version}"` } },
+  );
+}
+
 /** A new draft (`POST /listings`): the form's values as the listing contract's fields. */
 export async function createListing(
   values: CreateListingFormValues,

@@ -137,6 +137,38 @@
       }
     },
     {
+      "source_policy_id": "gongzzang.api_proxy.listing_mine",
+      "edge_path": "/api/proxy/listings/mine",
+      "target_path": "listings/mine",
+      "target_path_kind": "exact",
+      "methods": ["GET"],
+      "exposure_class": "authenticated_user",
+      "required_roles": [],
+      "rate": {
+        "key_strategy": "session_sub",
+        "key_prefix": "api-proxy:authenticated-read",
+        "limit": 240,
+        "window_seconds": 60,
+        "problem_type": "proxy/too-many-requests"
+      }
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.listing_act",
+      "edge_path": "/api/proxy/listings/:id",
+      "target_path": "listings/:id",
+      "target_path_kind": "template",
+      "methods": ["POST"],
+      "exposure_class": "authenticated_user",
+      "required_roles": [],
+      "rate": {
+        "key_strategy": "session_sub",
+        "key_prefix": "api-proxy:privileged-write",
+        "limit": 60,
+        "window_seconds": 60,
+        "problem_type": "proxy/too-many-requests"
+      }
+    },
+    {
       "source_policy_id": "gongzzang.api_proxy.listing_bookmark",
       "edge_path": "/api/proxy/listings/:id/bookmark",
       "target_path": "listings/:id/bookmark",

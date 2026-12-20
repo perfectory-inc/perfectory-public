@@ -105,9 +105,12 @@ async fn async_main() -> Result<(), StartupError> {
             "/listings",
             axum::routing::post(routes::listings::pass_to_platform),
         )
+        .route("/listings/mine", get(routes::listings::pass_to_platform))
+        // A transition, `{id}:{action}` (submit, close): one segment, as the platform's.
         .route(
             "/listings/{id}",
-            axum::routing::put(routes::listings::pass_to_platform),
+            axum::routing::put(routes::listings::pass_to_platform)
+                .post(routes::listings::pass_to_platform),
         )
         .route(
             "/listings/{id}/newest",

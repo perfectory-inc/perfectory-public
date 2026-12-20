@@ -8,6 +8,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 
+import { ListingActions, ListingStatus } from "@/components/listings/listing-actions";
 import { ListingForm } from "@/components/listings/listing-form";
 import { fetchNewestListing, newestListingKey } from "@/lib/listings/mutations";
 
@@ -22,12 +23,13 @@ export function EditListing({ id }: { id: string }): React.ReactElement {
   if (newest.isError) return <p className="text-sm text-red-600">{t("loadError")}</p>;
   return (
     <>
-      <p className="mb-4 text-sm text-[var(--color-muted)]">
-        {t("status", {
-          status: t(`statusValues.${newest.data.listing.status}`),
-          version: newest.data.listing.version,
-        })}
-      </p>
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <ListingStatus
+          listing={newest.data.listing}
+          rejectionReason={newest.data.rejection_reason}
+        />
+        <ListingActions listing={newest.data.listing} />
+      </div>
       <ListingForm key={newest.data.listing.version} held={newest.data} />
     </>
   );

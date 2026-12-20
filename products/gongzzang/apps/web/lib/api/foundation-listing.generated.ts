@@ -22,6 +22,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/listings/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 부른 회원이 소유한 매물마다 가장 새 판(상태와 상관없이), 가장 최근에 쓴 것부터 200개까지, 반려된 판이면 그 사유와 함께. */
+        get: operations["myListings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/listings/photos": {
         parameters: {
             query?: never;
@@ -696,6 +713,60 @@ export interface operations {
             };
         };
     };
+    myListings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 내 매물. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        listings: {
+                            listing: components["schemas"]["Listing"];
+                            /** @description 가장 새 판이 반려면 검토자가 적은 사유, 아니면 null. */
+                            rejection_reason: string | null;
+                        }[];
+                    };
+                };
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 회원 토큰이 아니다(검토자의 직원 토큰). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 계약에 맞지 않다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·회원 서비스·저장소가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     uploadListingPhoto: {
         parameters: {
             query?: never;
@@ -972,6 +1043,8 @@ export interface operations {
                              */
                             url: string;
                         }[];
+                        /** @description 가장 새 판이 반려면 검토자가 적은 사유, 아니면 null. */
+                        rejection_reason: string | null;
                     };
                 };
             };

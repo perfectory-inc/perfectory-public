@@ -96,6 +96,30 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         required_roles: &[],
     },
     BackendRoutePolicy {
+        method: "GET",
+        path: "/listings/mine",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:authenticated-read",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 240,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "POST",
+        path: "/listings/{id}",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:privileged-write",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 60,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
         method: "POST",
         path: "/listings/{id}/bookmark",
         rate: Some(BackendRateRule {
