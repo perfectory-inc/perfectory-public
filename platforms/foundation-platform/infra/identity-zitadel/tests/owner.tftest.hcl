@@ -39,7 +39,6 @@ variables {
   member_project_name   = "members"
   audiences             = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.audiences)
   member_login_policy   = file("../../../identity-platform/config/member-login-policy.v1.json")
-  naver_userinfo_url    = "https://naver-userinfo.example.test/v1/nid/me"
   # Google's client put, Kakao's half put, Naver's not: only Google is made.
   member_idps = jsonencode({ google_client_id = "synthetic", google_client_secret = "synthetic", kakao_client_id = "synthetic" }) # gitleaks:allow (synthetic)
 }
@@ -124,7 +123,7 @@ run "a_provider_is_made_once_its_client_is_put" {
     values = { id = "666666666666666666" }
   }
   assert {
-    condition     = keys(zitadel_org_idp_google.member) == ["google"] && length(zitadel_org_idp_oidc.member) == 0 && length(zitadel_org_idp_oauth.member) == 0
+    condition     = keys(zitadel_org_idp_google.member) == ["google"] && length(zitadel_org_idp_oidc.member) == 0
     error_message = "a provider is made once both halves of its client are put, and no other"
   }
   assert {

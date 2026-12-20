@@ -46,7 +46,6 @@ locals {
     { name = "TF_VAR_member_project_name", value = local.zitadel.member_project },
     { name = "TF_VAR_audiences", value = jsonencode(local.identity.audiences) },
     { name = "TF_VAR_member_login_policy", value = file("${local.identity_platform}/config/member-login-policy.v1.json") },
-    { name = "TF_VAR_naver_userinfo_url", value = "https://${local.contract.identity.member_login.naver_userinfo.hostname}/v1/nid/me" },
   ]
   # The SMTP credentials the fixed layer keeps (infra/aws-ci-root smtp.tf), by name: this stack never makes or reads it.
   identity_smtp_secret   = "arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${local.contract.identity.smtp.secret}"
