@@ -85,8 +85,9 @@ locals {
     lanes = [for id, lane in local.collect.lanes : id if contains(lane.secrets, name)]
     # A slot the Workers deploy mints (contract collect.minted_source_secrets): nobody places it.
     minted = contains(keys(try(local.collect.minted_source_secrets, {})), name)
-    # An observed source's token (contract collect.observed_sources, W135): the code server's sensor reads it.
-    code_server = contains([for entry in values(try(local.collect.observed_sources, {})) : entry.token_secret], name)
+    # An observed source's token (contract collect.observed_sources, W135): the code server's sensor reads it. A source
+    # read from the database (database_head) has none.
+    code_server = contains([for entry in values(try(local.collect.observed_sources, {})) : try(entry.token_secret, null)], name)
     # A Worker's load-test token (contract checks.load.load_tokens, W139b): the load task reads it.
     load = contains(values(try(local.contract.checks.load.load_tokens, {})), name)
     # The data API's engine key (contract data_api.engine_key_source): data-api.tf makes its value, its execution role

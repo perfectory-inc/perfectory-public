@@ -285,7 +285,8 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
     def test_a_source_key_is_declared_once_and_named_by_a_lane(self) -> None:
         declared = aws_stack.contract()["collect"]["source_secrets"]
         # W135: an observed source's token is the code server's (its sensor reads the store's head), no lane's.
-        observed = {entry["token_secret"] for entry in aws_stack.contract()["collect"].get("observed_sources", {}).values()}
+        observed = {entry["token_secret"] for entry in aws_stack.contract()["collect"].get("observed_sources", {}).values()
+                    if "token_secret" in entry}
         # W130c: the staff task's own map-edit writer token (contract staff.map_edit_write_slot) is its own, no lane's.
         staff = {name for name, slot in declared.items() if slot == aws_stack.contract()["staff"]["map_edit_write_slot"]}
         # W139b: a Worker's load-test token is the load task's (contract checks.load.load_tokens), no lane's.

@@ -8,17 +8,20 @@ change (lanes.py INPUTS_CHANGED, as for a producer's table). A tick is the code 
 the store does not move.
 
 The map-edit gateway's head is `GET <path>/<unit>` of each unit, with the observation token in the entry's
-`token_secret` slot: its newest change_seq, no edit (services/foundation-map-edit-gateway).
+`token_secret` slot: its newest change_seq, no edit (services/foundation-map-edit-gateway). A store in the platform's
+database names `database_head`, a function that gives its head, which the code server's database role executes (the
+operator requests role, operator_requests.connect): the listing store's is its version events' count and newest time.
 """
 
 import json
+import re
 import urllib.request
 
 from dagster import (AssetKey, AssetObservation, DataVersion, DefaultSensorStatus, Definitions, SensorResult, SkipReason,
                      observable_source_asset, sensor)
 from dagster._core.definitions.data_version import DATA_VERSION_TAG
 
-from foundation_dagster import collect_lane
+from foundation_dagster import collect_lane, operator_requests
 
 # The gateway's answer, at most (a head is one small object).
 READ_TIMEOUT_SECONDS = 20
@@ -43,9 +46,29 @@ def token(platform, entry, secrets):
     return secrets.get_secret_value(SecretId=f"{platform['tags']['project']}/source/{slot}")["SecretString"]
 
 
-def head(platform, entry, secrets, fetch=None):
-    """The store's head as a data version: each editable unit's newest change_seq (a unit that takes no edit has none),
-    `unit:seq` joined by commas in unit order."""
+# A database head is a function named schema.name: the contract's name is never more than that in the query.
+FUNCTION = re.compile(r"[a-z_]+\.[a-z_]+")
+
+
+def database_head(name, connect=None):
+    """The head function `name`'s answer as a data version, read as the code server's database role."""
+    if not FUNCTION.fullmatch(name):
+        raise ValueError(f"database_head {name!r} is not a function's schema.name")
+    connection = (connect or operator_requests.connect)()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(f"SELECT {name}()")
+            (value,) = cursor.fetchone()
+    finally:
+        connection.close()
+    return DataVersion(str(value))
+
+
+def head(platform, entry, secrets, fetch=None, connect=None):
+    """The store's head as a data version: its database head function's answer, or each editable unit's newest
+    change_seq of the gateway (a unit that takes no edit has none), `unit:seq` joined by commas in unit order."""
+    if "database_head" in entry:
+        return database_head(entry["database_head"], connect)
     gateway = json.loads(collect_lane.R2_CONNECTIONS.read_text(encoding="utf-8"))[entry["gateway"]]
     bearer = token(platform, entry, secrets)
     fetch = fetch or read
