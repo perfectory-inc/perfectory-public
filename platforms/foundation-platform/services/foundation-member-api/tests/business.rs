@@ -305,7 +305,7 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
         assert!(queries.business_membership(&pool, business, owner).await?.is_some());
 
         // At an open roster office's place and 동·층·호: refused when its 대표 is the person, whatever the trade name.
-        roster_office(&pool, "합성-1", "place-of-office", "합성 대표").await?;
+        roster_office(&pool, "합성1", "place-of-office", "합성 대표").await?;
         let BusinessClaimed::Claimed(state) =
             claim("synthetic-sub-1", "9999900004", "2020-01-01", "synthetic-ci-1|합성 대표").await?
         else {
@@ -331,7 +331,7 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
         )
         .fetch_one(&pool)
         .await?;
-        assert_eq!(matched, ("합성-1".to_owned(), "representative".to_owned()));
+        assert_eq!(matched, ("합성1".to_owned(), "representative".to_owned()));
         // An address the resolver cannot place, for a roster office's 대표: staff check it, never passed unchecked.
         let BusinessClaimed::Claimed(unplaced) =
             claim("synthetic-sub-1", "9999900006", "2020-01-01", "synthetic-ci-1|합성 대표").await?
