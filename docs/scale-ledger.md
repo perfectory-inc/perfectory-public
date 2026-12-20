@@ -138,6 +138,7 @@ last_reviewed: 2026-12-20
 | S60 | GuardDuty·Security Hub·Config·VPC 흐름 로그 없음(비용으로 거절) | 켠다 | 보안 사고, 감사 요구 | 서비스마다 소액~수십 | `platforms/foundation-platform/config/aws-platform.contract.json` (`trail.reason`) |
 | S61 | CloudTrail 은 관리 이벤트 트레일 하나, 1년 | 조직 트레일, 데이터 이벤트, Object Lock | 계정을 나눌 때(S66) | 데이터 이벤트 과금 | `platforms/foundation-platform/config/aws-platform.contract.json` (`trail`) |
 | S62 | 외부 탐침 15분마다, SLO 소진율 경보 없음(한 벌로는 99.9% 를 못 지킨다) | Synthetics, 소진율 경보, 지킬 수 있는 SLO | 실트래픽이 생긴 뒤, S01 을 바꿀 때 | 지금 약 3.6, Synthetics 서비스마다 수 USD | `platforms/foundation-platform/config/aws-platform.contract.json` (`edge_probe`) |
+| S87 | CI 천장(모든 CI 역할의 권한 경계) 하나가 크기 한도의 89%(약 5487/6144자, 2026-12-20). 줄을 더하려면 먼저 줄여야 하고, 런타임 토큰 비밀(사진 purge)은 천장이 따로 쥐지 않는다(읽기는 NoWorkloadData 가 막음) | 경계는 작게, 막을 것은 SCP·자원 정책으로 나눈다(조직 SCP 는 한도 5120자씩 여러 개) | 천장에 줄을 더할 일이 생길 때, 계정을 나눌 때(S66) | 0 | `platforms/foundation-platform/infra/aws-ci-root/boundaries.tf` |
 | S63 | 로그 30일(검사·러너 7일), Container Insights 끔 | 중앙 로그 보관, 추적, Container Insights | 사고 분석에 보존이 모자랄 때 | 사용량 비례 | `platforms/foundation-platform/config/aws-platform.contract.json` (`ecs.log_retention_days`) |
 | S64 | Cloudflare 알림의 Slack 전달 보류 | 웹훅 비밀과 알림 자원 | 웹훅 비밀을 만들 때 | 0 | `platforms/foundation-platform/infra/cdn` |
 | S65 | 비밀은 한 번 넣고 자동 교체하지 않는다(지도 편집 키만 두 키 교체) | 자동 교체 | 감사 요구, 유출 의심 사고 | 비밀마다 0.40 | `platforms/foundation-platform/config/aws-platform.contract.json` (`collect.source_secrets_reason`) |
