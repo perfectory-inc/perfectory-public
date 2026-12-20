@@ -34,7 +34,7 @@ describe("routes", () => {
   });
 
   it("has one menu for the flow and none for the moved pages", () => {
-    expect(MENU.map((item) => item.href)).toEqual(["#/", "#/flow", "#/tiles", "#/complexes", "#/listings", "#/terms", "#/office-members", "#/audit"]);
+    expect(MENU.map((item) => item.href)).toEqual(["#/", "#/flow", "#/tiles", "#/complexes", "#/listings", "#/reports", "#/terms", "#/office-members", "#/audit"]);
   });
 
   it("opens the terms versions", () => {
@@ -49,6 +49,15 @@ describe("routes", () => {
       listingId: "00000000-0000-7000-8000-000000000001",
     });
     expect(resolveRoute("/listings/not-an-id")).toEqual({ page: "review-list" });
+  });
+
+  it("opens the report queue and one report", () => {
+    expect(resolveRoute("/reports")).toEqual({ page: "report-list" });
+    expect(resolveRoute("/reports/00000000-0000-7000-8000-000000000001")).toEqual({
+      page: "report-item",
+      reportId: "00000000-0000-7000-8000-000000000001",
+    });
+    expect(resolveRoute("/reports/not-an-id")).toEqual({ page: "review-list" });
   });
 
   it("still finds the other screens", () => {

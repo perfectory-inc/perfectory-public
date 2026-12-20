@@ -45,6 +45,17 @@ export type Listing = ListingComponents["schemas"]["Listing"];
 /** The review queue: listings waiting for review, oldest submission first. */
 export type ReviewListingPage =
 	ListingOperations["reviewListings"]["responses"][200]["content"]["application/json"];
+/** Members' reports waiting for a decision, oldest first. */
+export type ReviewReportPage =
+	ListingOperations["reviewReports"]["responses"][200]["content"]["application/json"];
+/** One report with the listing's newest version, the listing's other reports and its owner's restrictions. */
+export type ReviewReport =
+	ListingOperations["reviewReport"]["responses"][200]["content"]["application/json"];
+/** A report as the listing API keeps it. */
+export type ListingReport = ReviewReport["report"];
+/** A reviewer's one decision on a report. */
+export type ReportDecision =
+	ListingOperations["decideReport"]["requestBody"]["content"]["application/json"];
 
 /** A terms version the member service published (its contract): its wording never changes once published. */
 export type ConsentTerms = MemberComponents["schemas"]["ConsentTerms"];
@@ -367,6 +378,34 @@ export class DawneerClient {
 	/** Every terms draft, newest first, with its latest revision and decision. */
 	termsDrafts(): Promise<TermsDraft[]> {
 		return this.call("consents/terms/drafts", {}, "member");
+	}
+
+	/** Members' reports waiting for a decision, oldest first. */
+	reviewReports(cursor?: string): Promise<ReviewReportPage> {
+		const query = new URLSearchParams({ limit: "50" });
+		if (cursor) query.set("cursor", cursor);
+		return this.call(`review/reports?${query.toString()}`, {}, "listing");
+	}
+
+	/** One report with what the reviewer needs to decide it. */
+	reviewReport(reportId: string): Promise<ReviewReport> {
+		return this.call(
+			`review/reports/${encodeURIComponent(reportId)}`,
+			{},
+			"listing",
+		);
+	}
+
+	/** Decides a report once; the answer is the report as it now stands. */
+	decideReport(
+		reportId: string,
+		decision: ReportDecision,
+	): Promise<ReviewReport> {
+		return this.call(
+			`review/reports/${encodeURIComponent(reportId)}:decide`,
+			{ method: "POST", body: JSON.stringify(decision) },
+			"listing",
+		);
 	}
 
 	/** Starts a draft with its first revision. */
