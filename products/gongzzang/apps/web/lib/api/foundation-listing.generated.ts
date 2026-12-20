@@ -1726,6 +1726,11 @@ export interface operations {
                         reports: {
                             /** Format: uuid */
                             brokerage_id?: string | null;
+                            /**
+                             * Format: uuid
+                             * @description 직거래 매물을 낸 사업자.
+                             */
+                            business_id?: string | null;
                             decision: null | {
                                 /** Format: date-time */
                                 decided_at: string;
@@ -1811,6 +1816,11 @@ export interface operations {
                         other_reports: {
                             /** Format: uuid */
                             brokerage_id?: string | null;
+                            /**
+                             * Format: uuid
+                             * @description 직거래 매물을 낸 사업자.
+                             */
+                            business_id?: string | null;
                             decision: null | {
                                 /** Format: date-time */
                                 decided_at: string;
@@ -1849,6 +1859,11 @@ export interface operations {
                         report: {
                             /** Format: uuid */
                             brokerage_id?: string | null;
+                            /**
+                             * Format: uuid
+                             * @description 직거래 매물을 낸 사업자.
+                             */
+                            business_id?: string | null;
                             decision: null | {
                                 /** Format: date-time */
                                 decided_at: string;
@@ -1948,6 +1963,11 @@ export interface operations {
                         other_reports: {
                             /** Format: uuid */
                             brokerage_id?: string | null;
+                            /**
+                             * Format: uuid
+                             * @description 직거래 매물을 낸 사업자.
+                             */
+                            business_id?: string | null;
                             decision: null | {
                                 /** Format: date-time */
                                 decided_at: string;
@@ -1986,6 +2006,11 @@ export interface operations {
                         report: {
                             /** Format: uuid */
                             brokerage_id?: string | null;
+                            /**
+                             * Format: uuid
+                             * @description 직거래 매물을 낸 사업자.
+                             */
+                            business_id?: string | null;
                             decision: null | {
                                 /** Format: date-time */
                                 decided_at: string;

@@ -733,10 +733,19 @@ async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restrict
         let owner_token = token(&issuer.uri(), "owner-sub", &[])?;
         let reporter_token = token(&issuer.uri(), "reporter-sub", &[])?;
         let reviewer_token = token(&issuer.uri(), "reviewer-sub", &["Operator"])?;
-        let members = members(&[(owner_token.as_str(), owner), (reporter_token.as_str(), reporter)], office, &[]).await;
+        // A second 대표 of the same business: a restriction of the business holds them too.
+        let partner = Uuid::now_v7();
+        let partner_token = token(&issuer.uri(), "partner-sub", &[])?;
+        let members = members(
+            &[(owner_token.as_str(), owner), (reporter_token.as_str(), reporter), (partner_token.as_str(), partner)],
+            office,
+            &[],
+        )
+        .await;
         // The owner lists directly, as the business they represent: a restriction still holds them (no office).
         let firm = Uuid::now_v7();
         represents(&members, firm, owner).await;
+        represents(&members, firm, partner).await;
         let direct = format!("/v1/listings?business_id={firm}");
         let app = app(pool.clone(), &issuer, &members)?;
         let (owner_t, reporter_t, reviewer_t) =
@@ -810,6 +819,11 @@ async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restrict
         assert_eq!(held["owner_restrictions"].as_array().map(Vec::len), Some(1));
         // The restricted owner lists nothing new and submits nothing until it ends.
         let (refused, _, why) = ask(&app, Method::POST, &direct, owner_t, None, Some(&fields())).await?;
+        assert_eq!(refused, StatusCode::FORBIDDEN);
+        assert!(why["detail"].as_str().is_some_and(|detail| detail.starts_with("posting is restricted until")));
+        // Nor does the business through its other 대표.
+        let partner_t = Some(partner_token.as_str());
+        let (refused, _, why) = ask(&app, Method::POST, &direct, partner_t, None, Some(&fields())).await?;
         assert_eq!(refused, StatusCode::FORBIDDEN);
         assert!(why["detail"].as_str().is_some_and(|detail| detail.starts_with("posting is restricted until")));
 

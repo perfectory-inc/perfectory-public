@@ -94,7 +94,8 @@ struct Filed {
     memo: Option<String>,
 }
 
-/// The end of the restriction holding `member` or `office`, when one holds them now.
+/// The end of the restriction holding `member`, `office` or `business`, when one holds them now: a business's other
+/// 대표 lists nothing through it either.
 ///
 /// # Errors
 /// The store refuses the read.
@@ -102,13 +103,15 @@ pub async fn restricted(
     pool: &PgPool,
     member: Uuid,
     office: Option<Uuid>,
+    business: Option<Uuid>,
 ) -> anyhow::Result<Option<DateTime<Utc>>> {
     Ok(sqlx::query_scalar(
         "SELECT max(until) FROM listing.posting_restriction \
-         WHERE until > now() AND (owner_member_id = $1 OR brokerage_id = $2)",
+         WHERE until > now() AND (owner_member_id = $1 OR brokerage_id = $2 OR business_id = $3)",
     )
     .bind(member)
     .bind(office)
+    .bind(business)
     .fetch_one(pool)
     .await?)
 }
@@ -239,7 +242,7 @@ pub async fn file(
         }
         sqlx::query(
             "INSERT INTO listing.listing_report (report_id, listing_id, listing_version, reporter_member_id, \
-             owner_member_id, brokerage_id, reason, memo) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+             owner_member_id, brokerage_id, business_id, reason, memo) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(report_id)
         .bind(listing_id)
@@ -247,6 +250,7 @@ pub async fn file(
         .bind(member)
         .bind(held.owner)
         .bind(held.brokerage)
+        .bind(held.business)
         .bind(&filed.reason)
         .bind(memo.as_deref())
         .execute(&mut *tx)
@@ -295,7 +299,7 @@ pub async fn file(
 /// A report in the shape the review reads, with its decision when it has one (`r` the report, `d` its decision).
 const REPORT: &str = "jsonb_build_object('report_id', r.report_id, 'listing_id', r.listing_id, \
      'listing_version', r.listing_version, 'reporter_member_id', r.reporter_member_id, \
-     'owner_member_id', r.owner_member_id, 'brokerage_id', r.brokerage_id, 'reason', r.reason, 'memo', r.memo, \
+     'owner_member_id', r.owner_member_id, 'brokerage_id', r.brokerage_id, 'business_id', r.business_id, 'reason', r.reason, 'memo', r.memo, \
      'reported_at', r.reported_at, \
      'reports_of_listing', (SELECT count(*) FROM listing.listing_report o WHERE o.listing_id = r.listing_id), \
      'decision', CASE WHEN d.report_id IS NULL THEN NULL ELSE jsonb_build_object('decision', d.decision, \
@@ -627,6 +631,7 @@ pub fn operations(paths: &mut Value, report: &Reporting) {
             "reporter_member_id": uuid,
             "owner_member_id": { "type": ["string", "null"], "format": "uuid" },
             "brokerage_id": { "type": ["string", "null"], "format": "uuid" },
+            "business_id": { "type": ["string", "null"], "format": "uuid", "description": "직거래 매물을 낸 사업자." },
             "reason": { "enum": codes },
             "memo": { "type": ["string", "null"] },
             "reported_at": { "type": "string", "format": "date-time" },
