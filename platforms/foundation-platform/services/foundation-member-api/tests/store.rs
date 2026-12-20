@@ -743,24 +743,87 @@ async fn a_listings_owner_hears_its_review_and_an_interest_from_its_version_even
     .await
 }
 
-/// Three versions: an old and the current third-party one, and a marketing one.
+/// An old, the current and a later third-party version, a marketing one, and two terms of service: a major old one
+/// and a minor current one.
 fn synthetic_terms() -> String {
     let third_party = |id: &str, from: &str, recipients: &[&str]| {
         let recipients: Vec<_> = recipients
             .iter()
             .map(|id| serde_json::json!({ "recipient_id": id, "name": "", "purpose": "", "items": ["연락처"], "retention": "" }))
             .collect();
-        serde_json::json!({ "terms_id": id, "kind": "third_party", "effective_from": from, "recipients": recipients,
-            "refusal_right": "", "refusal_consequence": "" })
+        serde_json::json!({ "terms_id": id, "kind": "third_party", "title": "합성 제3자 제공", "effective_from": from,
+            "major": true, "body": "합성 전문", "recipients": recipients, "refusal_right": "", "refusal_consequence": "" })
+    };
+    let other = |id: &str, kind: &str, from: &str, major: bool| {
+        serde_json::json!({ "terms_id": id, "kind": kind, "title": "합성 판", "effective_from": from, "major": major,
+            "body": "합성 전문", "recipients": [], "refusal_right": "", "refusal_consequence": "" })
     };
     serde_json::json!({ "terms": [
         third_party("third-party-old", "2000-01-01", &["recipient-a"]),
         third_party("third-party-now", "2001-01-01", &["recipient-a", "recipient-b"]),
         third_party("third-party-later", "2999-01-01", &["recipient-a", "recipient-c"]),
-        { "terms_id": "marketing-now", "kind": "marketing", "effective_from": "2001-01-01", "recipients": [],
-          "refusal_right": "", "refusal_consequence": "" }
+        other("marketing-now", "marketing", "2001-01-01", false),
+        other("tos-old", "terms_of_service", "2000-01-01", true),
+        other("tos-now", "terms_of_service", "2001-01-01", false)
     ] })
     .to_string()
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_major_version_is_asked_again_at_sign_in_and_a_minor_one_carries_the_answer() -> TestResult
+{
+    run_in_disposable_database("member_consent_pending", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query(
+            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('member', session_user, true)",
+        )
+        .execute(&pool)
+        .await?;
+        publish_terms(&pool, &terms(&synthetic_terms())?).await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        let consenting = member(&pool, "synthetic-sub-consenting", false).await?;
+        let old_only = member(&pool, "synthetic-sub-old", false).await?;
+        let consent = |terms_id: &str, given: bool| NewConsent { terms_id: terms_id.to_owned(), given };
+        let recorded = |answer| matches!(answer, Consented::Recorded(_));
+        assert!(recorded(queries.consent(&pool, consenting, &consent("third-party-now", true)).await?));
+        // Asked at sign-in: every current version not answered, unless a minor one carries an earlier answer.
+        let pending = |member| {
+            let queries = &queries;
+            let pool = &pool;
+            async move {
+                let pending = queries.pending_terms(pool, member).await?;
+                let mut ids: Vec<String> = pending
+                    .as_array()
+                    .ok_or("no pending list")?
+                    .iter()
+                    .filter_map(|terms| terms["terms_id"].as_str().map(str::to_owned))
+                    .collect();
+                ids.sort_unstable();
+                TestResult::<Vec<String>>::Ok(ids)
+            }
+        };
+        assert_eq!(pending(consenting).await?, vec!["marketing-now", "tos-now"]);
+        assert!(recorded(queries.consent(&pool, consenting, &consent("tos-now", true)).await?));
+        assert!(recorded(queries.consent(&pool, consenting, &consent("marketing-now", false)).await?));
+        assert!(pending(consenting).await?.is_empty());
+        // The terms of service end only by leaving.
+        assert!(matches!(
+            queries.consent(&pool, consenting, &consent("tos-now", false)).await?,
+            Consented::Required
+        ));
+        // An answer to the old major version carries through the minor current one.
+        sqlx::query(
+            "INSERT INTO member.consent (consent_id, member_id, terms_id, given) VALUES ($1, $2, 'tos-old', true)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(old_only)
+        .execute(&pool)
+        .await?;
+        assert_eq!(pending(old_only).await?, vec!["marketing-now", "third-party-now"]);
+        Ok(())
+    })
+    .await
 }
 
 #[tokio::test]
@@ -791,7 +854,8 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
             .filter_map(|terms| terms["terms_id"].as_str())
             .collect();
         ids.sort_unstable();
-        assert_eq!(ids, vec!["marketing-now", "third-party-now"]);
+        assert_eq!(ids, vec!["marketing-now", "third-party-now", "tos-now"]);
+        assert_eq!(queries.terms_versions(&pool).await?.as_array().map(Vec::len), Some(6));
 
         let consenting = member(&pool, "synthetic-sub-consenting", false).await?;
         let withdrawn = member(&pool, "synthetic-sub-withdrawn", false).await?;

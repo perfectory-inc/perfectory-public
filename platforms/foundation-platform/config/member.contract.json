@@ -193,14 +193,17 @@
       }
     },
     "ConsentTerms": {
-      "description": "동의서 판 하나. 받는 자·목적·항목·기간 가운데 하나라도 바뀌면 새 판이고, 옛 판의 동의는 새 판의 동의가 아니다.",
+      "description": "약관·동의서 판 하나. 한 글자라도 바뀌면 새 판이다. 중대한 변경(major)의 판은 옛 판의 동의를 잇지 않아 회원이 다시 답하고, 가벼운 변경의 판은 바로 앞 판의 답을 잇는다. 제3자 제공 판은 언제나 중대한 변경이다(받는 자·목적·항목·기간).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["terms_id", "kind", "effective_from", "recipients", "refusal_right", "refusal_consequence"],
+      "required": ["terms_id", "kind", "title", "effective_from", "major", "body", "recipients", "refusal_right", "refusal_consequence"],
       "properties": {
         "terms_id": { "description": "판 id. 한 번 내면 바꾸지 않는다.", "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$", "x-member": { "pii": "none" } },
-        "kind": { "description": "동의 종류: 제3자 제공, 마케팅 수신.", "enum": ["third_party", "marketing"], "x-member": { "pii": "none" } },
-        "effective_from": { "description": "이 판이 지금의 판이 되는 날.", "type": "string", "format": "date", "x-member": { "pii": "none" } },
+        "kind": { "description": "종류: 이용약관·개인정보 수집·이용(필수, 철회는 탈퇴로만), 제3자 제공·마케팅 수신(선택).", "enum": ["terms_of_service", "privacy_policy", "third_party", "marketing"], "x-member": { "pii": "none" } },
+        "title": { "description": "판의 제목.", "type": "string", "minLength": 1, "x-member": { "pii": "none" } },
+        "effective_from": { "description": "시행일: 이 판이 지금의 판이 되는 날. 그 전에는 예정된 판으로 공개된다(변경 공지).", "type": "string", "format": "date", "x-member": { "pii": "none" } },
+        "major": { "description": "중대한 변경이면 true: 옛 판의 동의를 잇지 않고 다음 로그인 때 다시 묻는다.", "type": "boolean", "x-member": { "pii": "none" } },
+        "body": { "description": "전문(Markdown).", "type": "string", "minLength": 1, "x-member": { "pii": "none" } },
         "recipients": { "description": "받는 자. 마케팅 수신 판에는 없다.", "type": "array", "items": { "$ref": "#/$defs/ConsentRecipient" }, "x-member": { "pii": "none" } },
         "refusal_right": { "description": "동의를 거부할 권리.", "type": "string", "x-member": { "pii": "none" } },
         "refusal_consequence": { "description": "거부의 불이익.", "type": "string", "x-member": { "pii": "none" } }
@@ -213,7 +216,7 @@
       "required": ["terms_id", "kind", "given", "at"],
       "properties": {
         "terms_id": { "description": "판 id.", "type": "string", "x-member": { "pii": "none" } },
-        "kind": { "description": "동의 종류.", "enum": ["third_party", "marketing"], "x-member": { "pii": "none" } },
+        "kind": { "description": "종류.", "enum": ["terms_of_service", "privacy_policy", "third_party", "marketing"], "x-member": { "pii": "none" } },
         "given": { "description": "동의했으면 true, 철회했으면 false.", "type": "boolean", "x-member": { "pii": "none" } },
         "at": { "description": "동의하거나 철회한 시각.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
       }

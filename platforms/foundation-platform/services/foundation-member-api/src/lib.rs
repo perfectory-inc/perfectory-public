@@ -683,6 +683,11 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/v1/members/me/interests", get(inbox::interests))
         .route("/v1/consents/terms", get(consent::current_terms))
+        .route("/v1/consents/terms/versions", get(consent::terms_versions))
+        .route(
+            "/v1/members/me/consents/pending",
+            get(consent::pending_terms),
+        )
         .route(
             "/v1/members/me/consents",
             get(consent::consents).post(consent::consent),
