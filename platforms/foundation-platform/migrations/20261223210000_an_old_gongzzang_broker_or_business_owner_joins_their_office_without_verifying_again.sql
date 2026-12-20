@@ -8,7 +8,11 @@
 -- squawk-ignore ban-drop-constraint
 ALTER TABLE member.brokerage_membership_version DROP CONSTRAINT brokerage_membership_version_verified_by_check,
     ADD CONSTRAINT brokerage_membership_version_verified_by_check
-        CHECK (verified_by IN ('registry', 'vworld_live', 'staff', 'gongzzang-import')),
+        CHECK (verified_by IN ('registry', 'vworld_live', 'staff', 'gongzzang-import'));
+
+-- A roster row is named by a version the roster proved: the roster's own, or the import's roster match.
+-- squawk-ignore ban-drop-constraint
+ALTER TABLE member.brokerage_membership_version
     DROP CONSTRAINT brokerage_membership_version_verified_roster_member_id_check,
     ADD CONSTRAINT brokerage_membership_version_verified_roster_member_id_check
         CHECK (verified_roster_member_id IS NULL OR verified_by IN ('registry', 'gongzzang-import'));

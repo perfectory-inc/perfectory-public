@@ -200,6 +200,8 @@ pub struct Report {
     pub skipped: BTreeMap<String, u64>,
     /// Members read back and found as the copy holds them.
     pub compared: u64,
+    /// Members held without a CI (the old service never verified them): they verify once at their next sign-in.
+    pub no_ci: u64,
     /// Office memberships of brokers this run added, by the roster.
     pub brokerages: u64,
     /// Business memberships of 대표 this run added, by the tax office's standing.
@@ -728,7 +730,7 @@ pub async fn import(
         }
         tx.commit().await?;
     }
-    (report.compared, report.email_dropped) = compare(pool, vault, members).await?;
+    (report.compared, report.email_dropped, report.no_ci) = compare(pool, vault, members).await?;
     Ok(report)
 }
 
@@ -745,12 +747,12 @@ async fn left_members(pool: &PgPool) -> sqlx::Result<BTreeSet<Uuid>> {
 }
 
 /// Reads every member the import made back and compares it with the copy: how many matched, and how many of them are
-/// held without the copy's e-mail. Fails on the first that does not match, naming no value.
+/// held without the copy's e-mail, and how many without a CI. Fails on the first that does not match, naming no value.
 async fn compare(
     pool: &PgPool,
     vault: &dyn Vault,
     members: &[OldMember],
-) -> anyhow::Result<(u64, u64)> {
+) -> anyhow::Result<(u64, u64, u64)> {
     let made: BTreeMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
         "SELECT gongzzang_user_id, member_id FROM member.gongzzang_import",
     )
@@ -759,7 +761,7 @@ async fn compare(
     .into_iter()
     .collect();
     let left = left_members(pool).await?;
-    let (mut compared, mut emailless) = (0, 0);
+    let (mut compared, mut emailless, mut no_ci) = (0, 0, 0);
     let mut conn = pool.acquire().await?;
     for member in members.iter().filter(|member| member.active) {
         let Some(&member_id) = made.get(&member.user_id) else {
@@ -780,6 +782,9 @@ async fn compare(
         if email.is_none() && member.email.is_some() {
             emailless += 1;
         }
+        if member.ci.is_none() {
+            no_ci += 1;
+        }
         if let Some((ci, _)) = &member.ci {
             let stored: Option<Vec<u8>> = sqlx::query_scalar(
                 "SELECT ci_hmac FROM member.identity_verification WHERE member_id = $1",
@@ -794,7 +799,7 @@ async fn compare(
         }
         compared += 1;
     }
-    Ok((compared, emailless))
+    Ok((compared, emailless, no_ci))
 }
 
 /// An old broker's place in an old office: the office's registration number (중개사무소 등록번호) and the name their
@@ -808,15 +813,13 @@ pub struct OldBroker {
     pub verified_name: Option<String>,
 }
 
-/// An old business the user registered: its number, its 상호 and 대표 as they gave them, whether the old service held
+/// An old business the user registered: its number and 대표 as they gave them, whether the old service held
 /// it verified and open, and the name the user's newest identity verification returned (compared, never kept).
 pub struct OldBusiness {
     /// The old service's user id, of who registered it.
     pub user_id: Uuid,
     /// The business registration number as given.
     pub business_no: Option<String>,
-    /// The 상호 as given.
-    pub company_name: Option<String>,
     /// The 대표's name as given.
     pub representative_name: Option<String>,
     /// The name their newest identity verification returned.
@@ -858,16 +861,8 @@ pub async fn read_offices(source: &PgPool) -> anyhow::Result<OldOffices> {
     ))
     .fetch_all(source)
     .await?;
-    let businesses: Vec<(
-        Uuid,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        bool,
-    )> = sqlx::query_as(concat!(
-        "SELECT o.user_id, nullif(btrim(o.business_registration_number), ''), o.company_name, \
-                    o.representative_name, ",
+    let businesses: Vec<(Uuid, Option<String>, Option<String>, Option<String>, bool)> = sqlx::query_as(concat!(
+        "SELECT o.user_id, nullif(btrim(o.business_registration_number), ''), o.representative_name, ",
         verified_name_of!("o.user_id"),
         ", coalesce(o.business_registration_verified AND o.active, false) \
                     AND o.closed_at IS NULL AND o.withdrawn_at IS NULL \
@@ -887,27 +882,16 @@ pub async fn read_offices(source: &PgPool) -> anyhow::Result<OldOffices> {
         businesses: businesses
             .into_iter()
             .map(
-                |(user_id, business_no, company_name, representative_name, verified_name, held)| {
-                    OldBusiness {
-                        user_id,
-                        business_no,
-                        company_name,
-                        representative_name,
-                        verified_name,
-                        held,
-                    }
+                |(user_id, business_no, representative_name, verified_name, held)| OldBusiness {
+                    user_id,
+                    business_no,
+                    representative_name,
+                    verified_name,
+                    held,
                 },
             )
             .collect(),
     })
-}
-
-/// Whether a 상호 names a brokerage: a broker's office is a brokerage, never a business that lists its own property.
-fn is_brokerage_name(name: &str) -> bool {
-    let name: String = name.chars().filter(|c| !c.is_whitespace()).collect();
-    ["공인중개사사무소", "부동산중개"]
-        .iter()
-        .any(|word| name.contains(word))
 }
 
 /// A business registration number's ten digits, or `None` when it has not ten.
@@ -948,6 +932,18 @@ pub async fn import_offices(
     .into_iter()
     .collect();
     let left = left_members(pool).await?;
+    // Who was both a broker and a business owner is left to staff: which place is theirs is a judgement.
+    let brokers: BTreeSet<Uuid> = offices
+        .brokers
+        .iter()
+        .map(|broker| broker.user_id)
+        .collect();
+    let both: BTreeSet<Uuid> = offices
+        .businesses
+        .iter()
+        .map(|business| business.user_id)
+        .filter(|user_id| brokers.contains(user_id))
+        .collect();
     let member = |user_id: &Uuid, report: &mut Report, kind: &str| {
         let found = made
             .get(user_id)
@@ -955,6 +951,9 @@ pub async fn import_offices(
             .copied();
         if found.is_none() {
             skip(report, &format!("{kind}:not_a_member"));
+        } else if both.contains(user_id) {
+            skip(report, &format!("{kind}:broker_and_business"));
+            return None;
         }
         found
     };
@@ -1055,10 +1054,6 @@ pub async fn import_offices(
             skip(report, "business:invalid_number");
             continue;
         };
-        if old.company_name.as_deref().is_some_and(is_brokerage_name) {
-            skip(report, "business:brokerage_name");
-            continue;
-        }
         let standing: Option<(i32, bool)> = sqlx::query_as(
             "SELECT s.version, s.active FROM member.business_membership_current s \
              JOIN member.business b USING (business_id) WHERE b.business_no = $1 AND s.member_id = $2",
@@ -1177,10 +1172,7 @@ mod tests {
     }
 
     #[test]
-    fn a_brokerage_is_no_business_and_a_business_number_has_ten_digits() {
-        assert!(super::is_brokerage_name("예시 공인중개사 사무소"));
-        assert!(super::is_brokerage_name("예시부동산중개법인"));
-        assert!(!super::is_brokerage_name("예시상사"));
+    fn a_business_number_has_ten_digits() {
         assert_eq!(
             super::business_digits("999-99-00001").as_deref(),
             Some("9999900001")
