@@ -627,6 +627,11 @@ fn an_edition_of_a_table_of_editions_is_appended_whole_and_a_follow_reads_it_who
         }
     );
     assert_eq!(follow_read(contract, "c.pnu IS NULL"), "TRUE");
+    // A load that holds each line twice is read as one row a line.
+    stage.connection().execute_batch(
+        "CREATE TABLE held AS SELECT * FROM file_staged UNION ALL SELECT * FROM file_staged",
+    )?;
+    assert_eq!(current(&stage, &file, contract, "held", "TRUE")?, 2);
     let stations = table("silver.railway_station")?;
     assert!(!keeps_editions(stations));
     assert_eq!(follow_read(stations, "c.pnu IS NULL"), "c.pnu IS NULL");
