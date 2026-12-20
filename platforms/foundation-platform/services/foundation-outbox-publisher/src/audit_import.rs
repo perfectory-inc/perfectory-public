@@ -537,10 +537,11 @@ pub async fn run() -> anyhow::Result<()> {
     let vocabulary = vocabulary(&contract)?;
 
     let mut conn = importer_connection().await?;
+    let chained = chain_service_events(&mut conn).await?;
     if let Some(path) = settings::one(EVENTS_FILE_ENV)? {
         let appended =
             crate::audit_import_file::append_file(&mut conn, Path::new(&path), &vocabulary).await?;
-        return finish(&mut conn, appended).await;
+        return finish(&mut conn, chained + appended).await;
     }
     let cursors: BTreeMap<String, (String, String)> = sqlx::query(
         "SELECT DISTINCT ON (source) source, cursor, state FROM audit.import_cursor
@@ -557,7 +558,7 @@ pub async fn run() -> anyhow::Result<()> {
     })
     .collect::<Result<_, _>>()?;
 
-    let mut appended = 0;
+    let mut appended = chained;
     for source in WAITING_SOURCES {
         if !cursors.contains_key(source) {
             append_all(
@@ -662,6 +663,43 @@ pub async fn run() -> anyhow::Result<()> {
     }
 
     finish(&mut conn, appended).await
+}
+
+/// The services' own audit tables, which each service writes in the transaction it audits.
+const SERVICE_AUDIT_TABLES: [&str; 2] = ["listing.audit_event", "member.audit_event"];
+
+/// One statement per batch: a table's oldest unchained rows are marked chained and appended through `audit.append`
+/// together, so a row is chained exactly when the chain holds it. Answers how many rows the chain gained.
+fn chain_statement(table: &str) -> String {
+    format!(
+        "WITH due AS (
+            UPDATE {table} SET chained_at = now()
+             WHERE event_id IN (SELECT event_id FROM {table} WHERE chained_at IS NULL
+                                 ORDER BY occurred_at, event_id LIMIT {BATCH} FOR UPDATE SKIP LOCKED)
+            RETURNING *)
+         SELECT count(*), count(audit.append(event_id, occurred_at, source, source_event_id, action, operation,
+             actor_kind, actor_staff_id, actor_subject, actor_external, actor_verified, on_behalf_of, object_type,
+             object_id, before, after, reason, applied_via_kind, applied_via_ref, result, error, change_id))
+         FROM due"
+    )
+}
+
+/// Appends every unchained row of the services' audit tables to the chain.
+async fn chain_service_events(conn: &mut PgConnection) -> anyhow::Result<u64> {
+    let mut appended = 0;
+    for table in SERVICE_AUDIT_TABLES {
+        loop {
+            let (taken, added): (i64, i64) = sqlx::query_as(&chain_statement(table))
+                .fetch_one(&mut *conn)
+                .await
+                .with_context(|| format!("failed to chain {table}"))?;
+            appended += u64::try_from(added)?;
+            if taken < i64::try_from(BATCH)? {
+                break;
+            }
+        }
+    }
+    Ok(appended)
 }
 
 /// The check every import ends with, and its one line.

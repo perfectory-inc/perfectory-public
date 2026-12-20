@@ -282,7 +282,7 @@ pub async fn erase(
         if let Some(version) = restored {
             let event_id = Uuid::now_v7();
             sqlx::query(
-                "SELECT audit.append($1, now(), 'erasure', $2, 'member.leave', 'modify', 'system', NULL, 'erase', \
+                "SELECT member.audit($1, now(), 'erasure', $2, 'member.leave', 'modify', 'system', NULL, 'erase', \
                  NULL, false, NULL, 'member', $3, NULL, $4, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
             )
             .bind(event_id)

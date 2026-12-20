@@ -210,3 +210,63 @@ fn the_auto_promotion_is_the_system_and_an_unlisted_action_keeps_nothing() {
         host_command_event("b", "4", at, "not a start", &actions(), &uid, "ai-server").is_none()
     );
 }
+
+/// A service's audit event reaches the chain once, through the importer, and its own row is only ever marked chained.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_service_s_audit_event_is_chained_once_and_its_row_only_marked(
+) -> foundation_disposable_database::TestResult {
+    foundation_disposable_database::run_in_disposable_database("service_audit_chain", |pool| async move {
+        sqlx::migrate!("../../migrations").run(&pool).await?;
+        // The test's login writes source listing here, as foundation_listing does, and chains it, as the importer does.
+        sqlx::raw_sql(
+            "INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user);
+             INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('listing', session_user, true);",
+        )
+        .execute(&pool)
+        .await?;
+        let write = |source: &'static str| {
+            let pool = pool.clone();
+            async move {
+                let id = uuid::Uuid::now_v7();
+                sqlx::query(
+                    "SELECT listing.audit($1, now(), $2, $1::text, 'listing.create', 'create', 'unlinked', NULL, \
+                     'synthetic-sub', NULL, true, NULL, 'listing', 'synthetic-listing', NULL, '{}', NULL, NULL, \
+                     NULL, 'succeeded', NULL, NULL)",
+                )
+                .bind(id)
+                .bind(source)
+                .execute(&pool)
+                .await
+            }
+        };
+        write("listing").await?;
+        write("listing").await?;
+        // A source the role is not a writer of is refused at the door.
+        assert!(write("erasure").await.is_err());
+
+        let mut conn = pool.acquire().await?;
+        assert_eq!(super::chain_service_events(&mut conn).await?, 2);
+        assert_eq!(super::chain_service_events(&mut conn).await?, 0);
+        let chained: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM audit.event WHERE source = 'listing'")
+                .fetch_one(&pool)
+                .await?;
+        assert_eq!(chained, 2);
+        let unmarked: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM listing.audit_event WHERE chained_at IS NULL")
+                .fetch_one(&pool)
+                .await?;
+        assert_eq!(unmarked, 0);
+        for change in [
+            "UPDATE listing.audit_event SET reason = 'rewritten'",
+            "UPDATE listing.audit_event SET chained_at = now()",
+            "DELETE FROM listing.audit_event",
+            "TRUNCATE listing.audit_event",
+        ] {
+            assert!(sqlx::query(change).execute(&pool).await.is_err(), "{change}");
+        }
+        Ok(())
+    })
+    .await
+}

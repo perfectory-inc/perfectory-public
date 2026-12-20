@@ -27,18 +27,18 @@ GRANT EXECUTE ON FUNCTION listing.listing_version_head() TO foundation_operator_
 
 -- The listing service connects as its own role: it reads the listing store, and appends a
 -- version with its outbox event and never rewrites one. Each write is one audit event of
--- source listing (audit.source names this role its writer) in the write's own transaction (§7).
+-- source listing in the write's own transaction (§7), written to the listing service's own listing.audit_event through
+-- its door listing.audit (listing.audit_writer names this role that source's writer); the audit importer chains it.
 GRANT USAGE ON SCHEMA listing TO foundation_listing;
 GRANT SELECT ON TABLE listing.listing_version, listing.listing_current TO foundation_listing;
--- Why review rejected a listing, for its owner: the reviewer's reason, read from the audit chain through this view alone.
+-- Why review rejected a listing, for its owner: the reviewer's reason, read from its own audit events through this view.
 GRANT SELECT ON TABLE listing.rejection_reason TO foundation_listing;
 GRANT INSERT ON TABLE listing.listing_version, listing.outbox_event TO foundation_listing;
 -- Its events were the catalog's outbox's until the listing service had its own: what it held there goes.
 REVOKE INSERT ON TABLE catalog.outbox_event FROM foundation_listing, foundation_listing_eraser;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_listing, foundation_listing_eraser;
-GRANT USAGE ON SCHEMA audit TO foundation_listing;
 GRANT EXECUTE ON FUNCTION
-    audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
+    listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
     TO foundation_listing;
 
@@ -61,11 +61,11 @@ GRANT SELECT ON TABLE catalog.real_estate_broker_office, catalog.real_estate_bro
 -- store): it tells the owner of an approval, a rejection and an interest taken.
 GRANT USAGE ON SCHEMA listing TO foundation_member;
 GRANT SELECT ON TABLE listing.listing_version_event TO foundation_member;
--- Its read audit: one event per answer that returns a person's values, written through the
--- audit chain's door as source member (audit.source names this role its writer), in the read's own transaction.
-GRANT USAGE ON SCHEMA audit TO foundation_member;
+-- Its read audit: one event per answer that returns a person's values, written to its own
+-- member.audit_event through member.audit as source member (member.audit_writer names this role its writer), in the
+-- read's own transaction; the audit importer chains it.
 GRANT EXECUTE ON FUNCTION
-    audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
+    member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
     TO foundation_member;
 
@@ -84,9 +84,8 @@ GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, m
 GRANT SELECT, INSERT, DELETE ON TABLE member.left_identity TO foundation_member_erase;
 -- A leaving member's consents go once the leaving is older than consent_record's days.
 GRANT SELECT, DELETE ON TABLE member.consent TO foundation_member_erase;
-GRANT USAGE ON SCHEMA audit TO foundation_member_erase;
 GRANT EXECUTE ON FUNCTION
-    audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
+    member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
     TO foundation_member_erase;
 
@@ -98,9 +97,8 @@ GRANT USAGE ON SCHEMA member TO foundation_member_import;
 GRANT SELECT ON TABLE member.member_current, member.contact_current TO foundation_member_import;
 GRANT SELECT, INSERT ON TABLE member.member, member.member_version, member.contact_version,
     member.identity_verification, member.gongzzang_import TO foundation_member_import;
-GRANT USAGE ON SCHEMA audit TO foundation_member_import;
 GRANT EXECUTE ON FUNCTION
-    audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
+    member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
     TO foundation_member_import;
 
@@ -115,9 +113,8 @@ GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_eras
 GRANT INSERT ON TABLE listing.outbox_event TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer)
     TO foundation_listing_eraser;
-GRANT USAGE ON SCHEMA audit TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION
-    audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
+    listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
     TO foundation_listing_eraser;
 
@@ -125,3 +122,18 @@ GRANT EXECUTE ON FUNCTION
 -- sealed contact through member.canary_contact() (SECURITY DEFINER, the canary's row alone), nothing else of the store.
 GRANT USAGE ON SCHEMA member TO platform_admin;
 GRANT EXECUTE ON FUNCTION member.canary_contact() TO platform_admin;
+
+-- The services write their audit events to their own schema (listing.audit_event, member.audit_event) and hold no door
+-- to the chain: what they held there goes. The audit importer, the chain's consumer, reads their rows and marks each
+-- chained in the statement that appends it through audit.append (import-audit-events); it changes nothing else there.
+REVOKE EXECUTE ON FUNCTION
+    audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
+                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
+    FROM foundation_listing, foundation_listing_eraser, foundation_member, foundation_member_erase,
+         foundation_member_import;
+REVOKE USAGE ON SCHEMA audit FROM foundation_listing, foundation_listing_eraser, foundation_member,
+    foundation_member_erase, foundation_member_import;
+GRANT USAGE ON SCHEMA listing TO foundation_audit_importer;
+GRANT SELECT, UPDATE (chained_at) ON TABLE listing.audit_event TO foundation_audit_importer;
+GRANT USAGE ON SCHEMA member TO foundation_audit_importer;
+GRANT SELECT, UPDATE (chained_at) ON TABLE member.audit_event TO foundation_audit_importer;

@@ -25,8 +25,7 @@ ERASE_GRANTS = {
     "GRANT SELECT, INSERT ON TABLE member.member_version TO foundation_member_erase",
     "GRANT SELECT, INSERT, DELETE ON TABLE member.left_identity TO foundation_member_erase",
     "GRANT SELECT, DELETE ON TABLE member.consent TO foundation_member_erase",
-    "GRANT USAGE ON SCHEMA audit TO foundation_member_erase",
-    "GRANT EXECUTE ON FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
+    "GRANT EXECUTE ON FUNCTION member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
     "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_erase",
     "GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification, "
     "member.notification_read, member.brokerage_membership_version, member.identity_verification, "
@@ -39,8 +38,7 @@ IMPORT_GRANTS = {
     "GRANT SELECT ON TABLE member.member_current, member.contact_current TO foundation_member_import",
     "GRANT SELECT, INSERT ON TABLE member.member, member.member_version, member.contact_version, "
     "member.identity_verification, member.gongzzang_import TO foundation_member_import",
-    "GRANT USAGE ON SCHEMA audit TO foundation_member_import",
-    "GRANT EXECUTE ON FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
+    "GRANT EXECUTE ON FUNCTION member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
     "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_import",
 }
 RESTORE_CHECK_ROLE = "platform_admin"
@@ -50,13 +48,16 @@ RESTORE_CHECK_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO platform_admin",
     "GRANT EXECUTE ON FUNCTION member.canary_contact() TO platform_admin",
 }
-# What the member role holds outside the schema member: the roster's two tables (config/member.contract.json x-member.roster)
-# and the audit chain's door for its read audit.
+# What the member role holds outside the schema member: the roster's two tables (config/member.contract.json x-member.roster).
 # The listing store's version events view: a listing's owner and review, to tell the owner (never the listing store).
 OUTSIDE = {"SCHEMA catalog", "TABLE catalog.real_estate_broker_office, catalog.real_estate_broker_member",
-           "SCHEMA listing", "TABLE listing.listing_version_event", "SCHEMA audit",
-           "FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "
-           "text, jsonb, jsonb, text, text, text, text, text, uuid)"}
+           "SCHEMA listing", "TABLE listing.listing_version_event"}
+AUDIT_IMPORTER_ROLE = "foundation_audit_importer"
+# The audit importer reads the member service's audit events and marks each chained when the chain holds it.
+AUDIT_IMPORTER_GRANTS = {
+    "GRANT USAGE ON SCHEMA member TO foundation_audit_importer",
+    "GRANT SELECT, UPDATE (chained_at) ON TABLE member.audit_event TO foundation_audit_importer",
+}
 
 GRANT = re.compile(r"\b(GRANT|ALTER\s+DEFAULT\s+PRIVILEGES)\b(.*?);", re.IGNORECASE | re.DOTALL)
 
@@ -80,13 +81,16 @@ def on_member(statement):
 class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
     def test_no_other_role_is_granted_anything_on_it(self):
         for name, statement in statements():
-            if on_member(statement) and grantees(statement) not in ({ERASE_ROLE}, {IMPORT_ROLE}, {RESTORE_CHECK_ROLE}):
+            if on_member(statement) and grantees(statement) not in (
+                    {ERASE_ROLE}, {IMPORT_ROLE}, {RESTORE_CHECK_ROLE}, {AUDIT_IMPORTER_ROLE}):
                 self.assertEqual(grantees(statement), {MEMBER_ROLE}, f"{name}: {statement}")
 
     def test_on_it_the_member_role_adds_and_never_rewrites(self):
         for name, statement in statements():
             if on_member(statement) and grantees(statement) == {MEMBER_ROLE}:
-                self.assertRegex(statement, r"^GRANT (USAGE|SELECT|INSERT) ON ", f"{name}: {statement}")
+                # Its audit door appends an audit event, as INSERT does.
+                self.assertRegex(statement, r"^GRANT ((USAGE|SELECT|INSERT) ON |EXECUTE ON FUNCTION member\.audit\()",
+                                 f"{name}: {statement}")
 
     def test_the_erasure_role_deletes_erasable_rows_and_holds_nothing_else(self):
         erase = {statement.rstrip(";") for _name, statement in statements() if ERASE_ROLE in grantees(statement)}
@@ -100,6 +104,11 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
         check = {statement.rstrip(";") for _name, statement in statements() if RESTORE_CHECK_ROLE in grantees(statement)
                  and on_member(statement)}
         self.assertEqual(check, RESTORE_CHECK_GRANTS)
+
+    def test_the_audit_importer_reads_and_marks_the_audit_events_alone(self):
+        importer = {statement.rstrip(";") for _name, statement in statements()
+                    if AUDIT_IMPORTER_ROLE in grantees(statement) and on_member(statement)}
+        self.assertEqual(importer, AUDIT_IMPORTER_GRANTS)
 
     def test_the_member_role_is_granted_on_it(self):
         self.assertTrue(any(on_member(statement) and grantees(statement) == {MEMBER_ROLE}

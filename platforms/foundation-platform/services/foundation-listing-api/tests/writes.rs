@@ -213,8 +213,8 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
     run_in_disposable_database("listing_writes", |pool| async move {
         MIGRATOR.run(&pool).await?;
         // The test's login writes the listing service's audit source here, as foundation_listing does on AWS
-        // (audit.source is append-only: a row is added, none rewritten).
-        sqlx::query("INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('listing', session_user, true)")
+        // (its audit_writer rows, as audit.source holds the chain's).
+        sqlx::query("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user)")
             .execute(&pool)
             .await?;
         let issuer = issuer().await;
@@ -316,7 +316,7 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
 
         // Every write is one audit event of its action, actor and listing, and one outbox event.
         let actions: Vec<(String, String)> =
-            sqlx::query_as("SELECT action, actor_subject FROM audit.event WHERE source = 'listing' ORDER BY seq")
+            sqlx::query_as("SELECT action, actor_subject FROM listing.audit_event WHERE source = 'listing' ORDER BY event_id")
                 .fetch_all(&pool)
                 .await?;
         let expected = [
@@ -581,7 +581,7 @@ async fn erasure_closes_a_leaving_members_open_listings_once_and_audits_ids_only
     run_in_disposable_database("listing_erase_owner", |pool| async move {
         MIGRATOR.run(&pool).await?;
         // The test's login writes the erasure source here, as foundation_listing_eraser does on AWS.
-        sqlx::query("INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('erasure', session_user, false)")
+        sqlx::query("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('erasure', session_user)")
             .execute(&pool)
             .await?;
         let contract = Contract::load()?;
@@ -634,7 +634,7 @@ async fn erasure_closes_a_leaving_members_open_listings_once_and_audits_ids_only
 
         // Each close is one audit event of source erasure naming its listing by id, with versions and statuses only.
         let events: Vec<(String, String, String, Value, Value)> = sqlx::query_as(
-            "SELECT action, actor_kind, object_id, before, after FROM audit.event WHERE source = 'erasure' ORDER BY seq",
+            "SELECT action, actor_kind, object_id, before, after FROM listing.audit_event WHERE source = 'erasure' ORDER BY event_id",
         )
         .fetch_all(&pool)
         .await?;

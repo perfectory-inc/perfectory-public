@@ -12,14 +12,14 @@ import unittest
 from test_member_grants import grantees, statements
 
 LISTING_ROLE = "foundation_listing"
-# What the role holds: the store's read and append, a rejection's reason, the append of its outbox event, and the audit chain's door.
+# What the role holds: the store's read and append, a rejection's reason, the append of its outbox event, and its own
+# audit door.
 HELD = {
     "SCHEMA listing": "USAGE",
     "TABLE listing.listing_version, listing.listing_current": "SELECT",
     "TABLE listing.rejection_reason": "SELECT",
     "TABLE listing.listing_version, listing.outbox_event": "INSERT",
-    "SCHEMA audit": "USAGE",
-    "FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "
+    "FUNCTION listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "
     "text, jsonb, jsonb, text, text, text, text, text, uuid)": "EXECUTE",
 }
 
@@ -33,8 +33,7 @@ ERASER_HELD = {
     "TABLE listing.listing_version": "SELECT, INSERT",
     "TABLE listing.outbox_event": "INSERT",
     "FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer)": "EXECUTE",
-    "SCHEMA audit": "USAGE",
-    "FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "
+    "FUNCTION listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "
     "text, jsonb, jsonb, text, text, text, text, text, uuid)": "EXECUTE",
 }
 
@@ -50,7 +49,7 @@ def held_by(role):
 
 
 class TheListingRoleAppendsAndNeverRewrites(unittest.TestCase):
-    def test_it_holds_the_store_s_append_and_the_audit_door_alone(self):
+    def test_it_holds_the_store_s_append_and_its_audit_door_alone(self):
         self.assertEqual(held_by(LISTING_ROLE), HELD)
 
     def test_the_erasure_role_holds_what_erasure_needs_alone(self):
