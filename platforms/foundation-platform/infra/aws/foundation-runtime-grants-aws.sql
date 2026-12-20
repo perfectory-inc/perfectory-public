@@ -24,6 +24,9 @@ GRANT SELECT ON TABLE catalog.operator_action TO foundation_operator_requests;
 -- executes the function that gives the store's head, and reads no listing.
 GRANT USAGE ON SCHEMA listing TO foundation_operator_requests;
 GRANT EXECUTE ON FUNCTION listing.listing_version_head() TO foundation_operator_requests;
+-- And of the business claims (collect.observed_sources business_claims): their head, no claim.
+GRANT USAGE ON SCHEMA member TO foundation_operator_requests;
+GRANT EXECUTE ON FUNCTION member.business_claim_head() TO foundation_operator_requests;
 
 -- The listing service connects as its own role: it reads the listing store, and appends a
 -- version with its outbox event and never rewrites one. Each write is one audit event of

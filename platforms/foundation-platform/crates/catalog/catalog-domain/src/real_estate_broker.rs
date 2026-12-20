@@ -25,11 +25,12 @@ pub fn number_key(number: &str) -> Option<String> {
 ///
 /// The one form an office's roster address and a business's address are compared in. A 동 is a building's (ASCII digits or one letter, so the 법정동 `역삼동` and the
 /// 행정동 `역삼1동` are not one), a 층 under ground is `B<n>층`, and a part already found is not
-/// replaced by a later one.
+/// replaced by a later one. A space between a number and its 동·층·호, or after 지하 or 제, is read as none
+/// (`3 층 301 호`): the tax office ignores spaces, so an address written so must not lose its unit.
 #[must_use]
 pub fn unit_key(address: &str) -> Option<String> {
     let (mut building, mut floor, mut room) = (None, None, None);
-    for piece in address
+    for piece in tightened(address)
         .split(|character: char| character.is_whitespace() || ",()".contains(character))
         .flat_map(unit_pieces)
     {
@@ -72,6 +73,33 @@ pub fn unit_key(address: &str) -> Option<String> {
         .collect::<Vec<_>>()
         .join(" ");
     (!key.is_empty()).then_some(key)
+}
+
+/// `address` without the spaces between a number and its 동·층·호 and after 지하 or 제 before a number.
+fn tightened(address: &str) -> String {
+    let characters: Vec<char> = address.chars().collect();
+    let mut tight = String::with_capacity(address.len());
+    for (at, character) in characters.iter().enumerate() {
+        if character.is_whitespace() {
+            let before = tight.chars().last();
+            let after = characters[at + 1..]
+                .iter()
+                .find(|next| !next.is_whitespace());
+            let joins = match (before, after) {
+                (Some(before), Some(after)) => {
+                    (before.is_ascii_alphanumeric() && "동층호".contains(*after))
+                        || ((tight.ends_with("지하") || tight.ends_with('제'))
+                            && after.is_ascii_digit())
+                }
+                _ => false,
+            };
+            if joins {
+                continue;
+            }
+        }
+        tight.push(*character);
+    }
+    tight
 }
 
 /// A word cut after each 동·층·호 that follows an ASCII letter or digit and is not followed by a
@@ -251,6 +279,15 @@ mod tests {
         assert_eq!(
             unit_key("서울특별시 강남구 역삼동 99 b동 B2층").as_deref(),
             Some("B동 B2층")
+        );
+        // Spaces the tax office ignores do not lose the unit.
+        assert_eq!(
+            unit_key("경기도 수원시 팔달구 인계로 99, 101 동 2 층 201 호").as_deref(),
+            Some("101동 2층 201호")
+        );
+        assert_eq!(
+            unit_key("서울특별시 강남구 역삼동 99 지하 1 층 제 3 호").as_deref(),
+            Some("B1층 3호")
         );
         // The 법정동, the 행정동 and a shop's 호점 are no unit.
         assert_eq!(unit_key("서울특별시 강남구 역삼동 99-9"), None);

@@ -534,12 +534,15 @@ impl Queries {
         } in placed
         {
             let mut tx = pool.begin().await?;
-            let office = match (place_id, unit) {
-                (Some(place_id), Some(unit)) => {
-                    self.broker_office(&mut tx, &place_id, &unit, &trade_name, &named)
-                        .await?
-                }
-                _ => None,
+            let by_name = self.broker_words(&trade_name);
+            let (office, unchecked) = match (place_id, unit) {
+                (Some(place_id), Some(unit)) => (
+                    self.broker_office(&mut tx, &place_id, &unit, by_name, &named)
+                        .await?,
+                    false,
+                ),
+                // An address that cannot be compared passes only when nothing says broker.
+                _ => (None, by_name || !named.is_empty()),
             };
             let decided = if let Some((sigungu_code, registration_no, matched_by)) = office {
                 Decided::BrokerOffice {
@@ -547,6 +550,8 @@ impl Queries {
                     registration_no,
                     matched_by,
                 }
+            } else if unchecked {
+                Decided::AddressUnchecked
             } else if represented_by_another(&mut tx, &business_no, member_id).await? {
                 Decided::Represented
             } else {
@@ -558,21 +563,24 @@ impl Queries {
         Ok(decided)
     }
 
-    /// The open roster office at `place_id` and `unit` that makes a claim of `trade_name` a broker office's: by a word
-    /// of the trade name, else by its 대표 among `named` (x-member.broker_office). Its key and what matched.
+    /// Whether `trade_name`, its spaces removed, holds a word of a broker office's name (x-member.broker_office).
+    fn broker_words(&self, trade_name: &str) -> bool {
+        let compact: String = trade_name.chars().filter(|c| !c.is_whitespace()).collect();
+        self.broker_office_words
+            .iter()
+            .any(|word| compact.contains(word.as_str()))
+    }
+
+    /// The open roster office at `place_id` and `unit` that makes a claim a broker office's: by a word of its trade
+    /// name (`by_name`), else by its 대표 among `named` (x-member.broker_office). Its key and what matched.
     async fn broker_office(
         &self,
         tx: &mut sqlx::PgConnection,
         place_id: &str,
         unit: &str,
-        trade_name: &str,
+        by_name: bool,
         named: &[String],
     ) -> sqlx::Result<Option<(String, String, &'static str)>> {
-        let compact: String = trade_name.chars().filter(|c| !c.is_whitespace()).collect();
-        let by_name = self
-            .broker_office_words
-            .iter()
-            .any(|word| compact.contains(word.as_str()));
         let office: Option<(String, String)> = sqlx::query_as(
             "SELECT sigungu_code, registration_no FROM member.real_estate_broker_office \
              WHERE retired_by_load_id IS NULL AND status_name = $1 AND place_id = $2 AND address_unit = $3 \
@@ -819,6 +827,8 @@ enum Decided {
     },
     /// Another member represents the business: staff decide.
     Represented,
+    /// The address could not be compared, and the trade name or the roster says broker: staff decide.
+    AddressUnchecked,
 }
 
 /// Records what the claim `claim_id` of `member_id` came to, once, with its audit event, and puts the member in the
@@ -840,6 +850,7 @@ async fn decide(
             Some((sigungu_code, registration_no, *matched_by)),
         ),
         Decided::Represented => ("represented", None),
+        Decided::AddressUnchecked => ("address_unchecked", None),
     };
     let recorded = sqlx::query(
         "INSERT INTO member.business_claim_decision \

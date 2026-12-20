@@ -21,6 +21,12 @@
 //! answers the sign-up check by name and number, and a place is a signal beside it. Its 동·층·호 is
 //! `unit_key`'s, the one form a business's address is compared in.
 //!
+//! Each run first places the business claims that wait for a place (`member.business_claim`, which the member service
+//! writes once the tax office confirms a claim) the same way and with the same pins, into
+//! `member.business_claim_place`; the member service then decides each claim against the roster
+//! (`x-member.broker_office`). The lane observes the claims' head (`collect.observed_sources` `business_claims`), so a
+//! new claim starts it and is placed within minutes whether or not the roster changed.
+//!
 //! It runs as the AWS lane `real_estate_broker_lookup_load` and writes
 //! the roster in the AWS ledger, which it fills from Silver by its own first load: the roster is not the
 //! record, the Silver tables are. Its result is the run's outcome (`changed`, `unchanged`, or `waiting`
@@ -309,15 +315,30 @@ async fn placed_offices(
     if staged.is_empty() {
         return Ok(Vec::new());
     }
+    placed_rows(
+        reader,
+        "broker_offices",
+        &ADDRESS_COLUMNS.map(str::to_owned),
+    )
+    .await
+}
+
+/// The rows of the staged relation `input` (numbered `_row`), less `_row`, each placed by its address columns `cells`,
+/// the first first, through the one place-identity resolver, with the place id the bridge holds for its PNU, or the
+/// reason it has none (the module's head).
+async fn placed_rows<T: serde::de::DeserializeOwned>(
+    reader: &LakehouseReader,
+    input: &str,
+    cells: &[String],
+) -> anyhow::Result<Vec<T>> {
     let pins = PlacePins::pin(reader.catalog(), served_snapshot_id()?).await?;
     let bridge = place_identity_stage::pinned(reader.catalog(), BRIDGE_SOURCE).await?;
-    let cells = ADDRESS_COLUMNS.map(str::to_owned);
     reader.with_stage(|stage| {
         place_identity_stage::load_reference(stage, &pins)?;
         place_identity_stage::place_addresses(
             stage,
-            "broker_offices",
-            &cells,
+            input,
+            cells,
             &pins,
             &SILVER_BUILDING_REGISTER_TITLES,
         )
@@ -338,9 +359,68 @@ async fn placed_offices(
          SELECT o.* EXCLUDE (_row), a.pnu, CAST(i.place_id AS VARCHAR) AS place_id, \
                 CASE WHEN a.pnu IS NULL THEN coalesce(a.reason, 'unresolved') \
                      WHEN i.place_id IS NULL THEN 'no_place_id' END AS place_unresolved_reason \
-         FROM broker_offices o JOIN place_address_result a USING (_row) \
+         FROM {input} o JOIN place_address_result a USING (_row) \
          LEFT JOIN ids i ON i.pnu = a.pnu"
     ))
+}
+
+/// A business claim's place, or why it has none.
+#[derive(Deserialize)]
+struct PlacedClaim {
+    claim_id: String,
+    pnu: Option<String>,
+    place_id: Option<String>,
+    place_unresolved_reason: Option<String>,
+}
+
+/// The business claims placed in one run, the oldest first: far more than a day's claims.
+const CLAIMS_PER_RUN: i64 = 1_000;
+
+/// Places every business claim that waits for its place (`member.business_claim` with no `business_claim_place`), as
+/// an office is placed and with the same pins, so the member service compares the two (x-member.broker_office). The
+/// claims placed.
+async fn place_business_claims(
+    reader: &LakehouseReader,
+    conn: &mut PgConnection,
+) -> anyhow::Result<usize> {
+    let waiting: Vec<(String, String)> = sqlx::query_as(
+        "SELECT claim_id::text, address FROM member.business_claim c \
+         WHERE NOT EXISTS (SELECT FROM member.business_claim_place p WHERE p.claim_id = c.claim_id) \
+         ORDER BY recorded_at LIMIT $1",
+    )
+    .bind(CLAIMS_PER_RUN)
+    .fetch_all(&mut *conn)
+    .await?;
+    if waiting.is_empty() {
+        return Ok(0);
+    }
+    let values = waiting
+        .iter()
+        .enumerate()
+        .map(|(row, (claim_id, address))| {
+            format!("({}, {}, {})", row + 1, quote(claim_id), quote(address))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    reader.execute(&format!(
+        "CREATE OR REPLACE TEMP TABLE business_claims AS \
+         SELECT * FROM (VALUES {values}) AS t(_row, claim_id, address)"
+    ))?;
+    let placed: Vec<PlacedClaim> =
+        placed_rows(reader, "business_claims", &["address".to_owned()]).await?;
+    for claim in &placed {
+        sqlx::query(
+            "INSERT INTO member.business_claim_place (claim_id, pnu, place_id, place_unresolved_reason) \
+             VALUES ($1::uuid, $2, $3, $4) ON CONFLICT (claim_id) DO NOTHING",
+        )
+        .bind(&claim.claim_id)
+        .bind(&claim.pnu)
+        .bind(&claim.place_id)
+        .bind(&claim.place_unresolved_reason)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(placed.len())
 }
 
 fn copy_field(value: Option<&str>) -> String {
@@ -398,6 +478,7 @@ pub async fn run() -> anyhow::Result<()> {
             .acquire()
             .await?
             .detach();
+    let claims_placed = place_business_claims(&reader, &mut conn).await?;
     let completed = sqlx::query(
         "SELECT id, office_watermark, member_watermark FROM member.real_estate_broker_lookup_load
          WHERE completes_load ORDER BY id DESC LIMIT 1",
@@ -438,6 +519,7 @@ pub async fn run() -> anyhow::Result<()> {
             Some(&json!({
                 "office_snapshot": office.snapshot_id,
                 "member_snapshot": member.snapshot_id,
+                "business_claims_placed": claims_placed,
             })),
         );
         return Ok(());
@@ -512,6 +594,7 @@ pub async fn run() -> anyhow::Result<()> {
         Some(&json!({
             "load": load_id,
             "first": first,
+            "business_claims_placed": claims_placed,
             "changed_offices": changed.len(),
             "resumed_offices": resumed.len(),
             "batches": batches.len(),
