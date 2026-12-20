@@ -33,7 +33,7 @@ mod inbox;
 pub mod vault;
 
 pub use consent::{publish_terms, terms, Consented, NewConsent, TERMS_CONTRACT};
-pub use inbox::{tell_reviewed_listings, NewNotification, Notified, UNREAD_COUNT_CAP};
+pub use inbox::{tell_reviewed_listings, UNREAD_COUNT_CAP};
 use vault::{phone_digits, Vault};
 
 /// The one definition of the domain's resources.
@@ -702,7 +702,6 @@ pub fn router(state: AppState) -> Router {
             "/v1/members/me/notifications/{notification_id}/read",
             post(inbox::read),
         )
-        .route("/v1/members/{member_id}/notifications", post(inbox::notify))
         .route("/v1/brokerages/{brokerage_id}", get(brokerage))
         .route(
             "/v1/brokerages/{brokerage_id}/members/{member_id}",
@@ -1023,8 +1022,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
         "components": {
             "schemas": schemas,
             "securitySchemes": {
-                "memberToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "회원의 로그인 토큰 (Zitadel)." },
-                "serviceToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "플랫폼 서비스의 토큰 (Zitadel 서비스 계정, principal_kind service)." }
+                "memberToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "회원의 로그인 토큰 (Zitadel)." }
             }
         }
     });

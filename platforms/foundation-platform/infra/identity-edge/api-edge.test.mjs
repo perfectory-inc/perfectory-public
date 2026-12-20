@@ -8,7 +8,7 @@ const env = (allowed = true) => ({
     { origin: "listing.example.test", pattern: "^/v1/listings/[^/]+$", methods: ["GET", "PUT"] },
     { origin: "listing.example.test", pattern: "^/v1/listings/[^/]+:submit$", methods: ["POST"] },
     { origin: "member.example.test", pattern: "^/v1/members/me/interests$", methods: ["GET"] },
-    { origin: "member.example.test", pattern: "^/v1/members/[^/]+/notifications$", methods: ["POST"] },
+    { origin: "member.example.test", pattern: "^/v1/members/me/consents$", methods: ["POST"] },
   ],
   ACCESS_CLIENT_ID: "id",
   ACCESS_CLIENT_SECRET: "secret",
@@ -153,10 +153,10 @@ test("a member's token and a write's body reach the service, and an answer to a 
   assert.equal(mine.status, 200);
   assert.equal(kept.size, 0);
   const sent = await answer(
-    new Request("https://api.example.test/v1/members/0193/notifications", {
+    new Request("https://api.example.test/v1/members/me/consents", {
       method: "POST",
-      headers: { authorization: "Bearer service", "content-type": "application/json" },
-      body: '{"kind":"listing_approved"}',
+      headers: { authorization: "Bearer member", "content-type": "application/json" },
+      body: '{"given":true}',
     }),
     env(),
     service,
@@ -165,7 +165,7 @@ test("a member's token and a write's body reach the service, and an answer to a 
   assert.equal(sent.status, 200);
   assert.deepEqual(seen, [
     { token: "Bearer member", type: null, body: "" },
-    { token: "Bearer service", type: "application/json", body: '{"kind":"listing_approved"}' },
+    { token: "Bearer member", type: "application/json", body: '{"given":true}' },
   ]);
   assert.equal(kept.size, 0);
 });
