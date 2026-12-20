@@ -275,6 +275,30 @@
       "rate_profile": "api_proxy.privileged_write"
     },
     {
+      "id": "gongzzang.api_proxy.membership",
+      "target_path_kind": "exact",
+      "target_path": "me/membership",
+      "methods": ["GET"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.api_proxy.sign_up",
+      "target_path_kind": "exact",
+      "target_path": "me/sign-up",
+      "methods": ["POST"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
+      "id": "gongzzang.api_proxy.consents_answer",
+      "target_path_kind": "exact",
+      "target_path": "me/consents",
+      "methods": ["POST"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.authenticated_write"
+    },
+    {
       "id": "gongzzang.api_proxy.brokerage_requests",
       "target_path_kind": "template",
       "target_path": "me/brokerages/:brokerage_id/requests",
@@ -424,6 +448,33 @@
       "exposure_class": "authenticated_user",
       "auth_policy": "bearer_jwt",
       "rate_profile": "api_proxy.privileged_write"
+    },
+    {
+      "id": "gongzzang.backend.membership",
+      "path": "/me/membership",
+      "methods": ["GET"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.backend.sign_up",
+      "path": "/me/sign-up",
+      "methods": ["POST"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
+      "id": "gongzzang.backend.consents_answer",
+      "path": "/me/consents",
+      "methods": ["POST"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.authenticated_write"
     },
     {
       "id": "gongzzang.backend.brokerage_requests",

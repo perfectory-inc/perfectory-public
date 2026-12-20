@@ -13,7 +13,7 @@ use axum::http::request::Parts;
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use product_identity_infrastructure::middleware::AuthenticatedUser;
+use product_identity_infrastructure::middleware::{AuthenticatedUser, SignedIn};
 
 use crate::http::client_address::client_address;
 use crate::http::problem::problem;
@@ -180,8 +180,18 @@ pub async fn enforce_backend_rate_limit(
 /// missing header limits sooner instead of opening a new budget.
 async fn resolve_rate_key(rule: &BackendRateRule, parts: &mut Parts) -> String {
     if rule.key_strategy == BackendRateKeyStrategy::SessionSub {
-        if let Some(auth) = parts.extensions.get::<AuthenticatedUser>() {
-            return format!("{}:{}", rule.key_prefix, auth.claims.sub);
+        let subject = parts
+            .extensions
+            .get::<AuthenticatedUser>()
+            .map(|auth| &auth.claims.sub)
+            .or_else(|| {
+                parts
+                    .extensions
+                    .get::<SignedIn>()
+                    .map(|signed_in| &signed_in.claims.sub)
+            });
+        if let Some(sub) = subject {
+            return format!("{}:{sub}", rule.key_prefix);
         }
     }
     let subject = client_address(parts)

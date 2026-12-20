@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::routing::get;
 use axum::{middleware, Router};
-use product_identity_infrastructure::middleware::{auth_layer, AuthState};
+use product_identity_infrastructure::middleware::{auth_layer, signed_in_layer, AuthState};
 use tower_http::trace::TraceLayer;
 
 use crate::backend_authorization::{enforce_backend_roles, BackendAuthorizationState};
@@ -192,6 +192,48 @@ async fn async_main() -> Result<(), StartupError> {
             auth_layer,
         ));
 
+    let membership_state = routes::membership::MembershipState {
+        members: members.clone(),
+    };
+    // 가입 전이라 회원 확인 없이 로그인만 확인해요.
+    let sign_up_router: Router<()> = Router::new()
+        .route("/me/membership", get(routes::membership::membership))
+        .route(
+            "/me/sign-up",
+            axum::routing::post(routes::membership::sign_up),
+        )
+        .with_state(membership_state.clone())
+        .layer(middleware::from_fn_with_state(
+            backend_authorization_state.clone(),
+            enforce_backend_roles,
+        ))
+        .layer(middleware::from_fn_with_state(
+            backend_rate_limit_state.clone(),
+            enforce_backend_rate_limit,
+        ))
+        .layer(middleware::from_fn_with_state(
+            auth_state.clone(),
+            signed_in_layer,
+        ));
+    let consents_router: Router<()> = Router::new()
+        .route(
+            "/me/consents",
+            axum::routing::post(routes::membership::answer),
+        )
+        .with_state(membership_state)
+        .layer(middleware::from_fn_with_state(
+            backend_authorization_state.clone(),
+            enforce_backend_roles,
+        ))
+        .layer(middleware::from_fn_with_state(
+            backend_rate_limit_state.clone(),
+            enforce_backend_rate_limit,
+        ))
+        .layer(middleware::from_fn_with_state(
+            auth_state.clone(),
+            auth_layer,
+        ));
+
     let notifications_state = routes::notifications::NotificationsState { members };
     let notifications_router: Router<()> = Router::new()
         .route(
@@ -234,6 +276,8 @@ async fn async_main() -> Result<(), StartupError> {
         .merge(bookmarks_router)
         .merge(brokerages_router)
         .merge(notifications_router)
+        .merge(sign_up_router)
+        .merge(consents_router)
         .merge(internal)
         .layer(client_ip_source.into_extension())
         .layer(TraceLayer::new_for_http())

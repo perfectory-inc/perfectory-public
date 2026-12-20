@@ -1,16 +1,16 @@
 import type { Route } from "next";
-import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { NotificationBell } from "@/components/notifications/notification-bell";
+import { fetchServerMembership } from "@/lib/members/membership-server";
 import { isReadOnlyPreview } from "@/lib/preview";
 import { ROUTES } from "@/lib/routes";
-import { SID_COOKIE_NAME } from "@/lib/session/cookie";
-import { getSession } from "@/lib/session/store";
+import { requireSession } from "@/lib/session/require-session";
 
 // cast: typed route generation (next build) 전 단계에서도 타입 오류 없이 redirect 가능
-const LOGIN_ROUTE = ROUTES.login as Route;
+const SIGN_UP_ROUTE = ROUTES.signUp as Route;
+const CONSENTS_ROUTE = ROUTES.consents as Route;
 const LISTINGS_ROUTE = ROUTES.listings.index as Route;
 const COMPLEXES_ROUTE = ROUTES.complexes.index as Route;
 const BOOKMARKS_ROUTE = ROUTES.me.bookmarks as Route;
@@ -21,14 +21,14 @@ export const dynamic = "force-dynamic";
 export default async function AuthenticatedLayout({ children }: { children: React.ReactNode }) {
   const t = await getTranslations("common");
   if (!isReadOnlyPreview()) {
-    const cookieStore = await cookies();
-    const sid = cookieStore.get(SID_COOKIE_NAME)?.value;
-    if (!sid) {
-      redirect(LOGIN_ROUTE);
+    // The API refuses a non-member on every call (403), so this is a guide to sign-up, not the guard: when the
+    // API cannot answer, the page shows its own errors instead of a sign-up that could not complete either.
+    const membership = await fetchServerMembership(await requireSession()).catch(() => null);
+    if (membership && !membership.member) {
+      redirect(SIGN_UP_ROUTE);
     }
-    const session = await getSession(sid);
-    if (!session) {
-      redirect(LOGIN_ROUTE);
+    if (membership && membership.terms.length > 0) {
+      redirect(CONSENTS_ROUTE);
     }
   }
   return (

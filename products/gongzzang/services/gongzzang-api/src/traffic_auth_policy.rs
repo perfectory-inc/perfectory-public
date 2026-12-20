@@ -181,6 +181,42 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     },
     BackendRoutePolicy {
         method: "GET",
+        path: "/me/membership",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:authenticated-read",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 240,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "POST",
+        path: "/me/sign-up",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:privileged-write",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 60,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "POST",
+        path: "/me/consents",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:authenticated-write",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 120,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "GET",
         path: "/me/brokerages/{brokerage_id}/requests",
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
