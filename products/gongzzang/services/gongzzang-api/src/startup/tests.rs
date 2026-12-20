@@ -6,9 +6,9 @@ use product_identity_infrastructure::verifier::Verifier;
 use crate::photo_upload::ListingPhotoUploadConfigError;
 
 use super::{
-    build_parcel_lookup_from_edge_base_url, build_photo_download_issuer_from_config_result,
-    build_photo_object_verifier_from_config_result, build_photo_upload_issuer_from_config_result,
-    build_verifier, client_ip_source_from, required_setting, StartupError,
+    build_photo_download_issuer_from_config_result, build_photo_object_verifier_from_config_result,
+    build_photo_upload_issuer_from_config_result, build_verifier, client_ip_source_from,
+    required_setting, StartupError,
 };
 
 #[test]
@@ -87,33 +87,6 @@ fn non_production_allows_disabled_listing_photo_object_verifier() {
             "LISTING_PHOTO_R2_BUCKET",
         )),
     );
-
-    assert!(result.is_ok());
-}
-
-#[test]
-fn production_rejects_missing_foundation_parcel_edge_base_url() {
-    let result = build_parcel_lookup_from_edge_base_url(true, None);
-
-    assert!(
-        matches!(result, Err(StartupError::ProductionConfig { reason })
-            if reason.contains("FOUNDATION_PLATFORM_CATALOG_EDGE_BASE_URL"))
-    );
-}
-
-#[test]
-fn non_production_allows_missing_foundation_parcel_edge_base_url() {
-    let result = build_parcel_lookup_from_edge_base_url(false, None);
-
-    assert!(result.is_ok());
-}
-
-#[test]
-fn production_accepts_foundation_parcel_edge_base_url_without_a_token() {
-    // The R2 edge is a public CDN: a base URL alone is enough,
-    // no workload identity token is configured for it.
-    let result =
-        build_parcel_lookup_from_edge_base_url(true, Some("https://catalog.example".to_owned()));
 
     assert!(result.is_ok());
 }
