@@ -145,12 +145,14 @@ def migration_tables(root: Path) -> set[str]:
     create = re.compile(rf"\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?{qualified}", re.I)
     rename = re.compile(rf"\bALTER\s+TABLE\s+{qualified}\s+RENAME\s+TO\s+{ident}\s*;", re.I)
     drop = re.compile(rf"\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?{qualified}\s*;", re.I)
-    # DROP TABLE and RENAME are handled by the ordered replay below; refuse only the
-    # lifecycle changes this bounded scanner still cannot reconcile (DROP SCHEMA, SET SCHEMA).
+    # A table moved to another schema stays a serving table under its new name (the broker roster went to member).
+    move = re.compile(rf"\bALTER\s+TABLE\s+{qualified}\s+SET\s+SCHEMA\s+{ident}\s*;", re.I)
+    # DROP TABLE, RENAME and a plain SET SCHEMA are handled by the ordered replay below; refuse only the
+    # lifecycle changes this bounded scanner still cannot reconcile (DROP SCHEMA, any other SET SCHEMA form).
     lifecycle = re.compile(rf"\b(?:DROP\s+SCHEMA\s+(?:IF\s+EXISTS\s+)?\"?(?:catalog|serving_postgis|audit)\b|ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?{qualified}[^;]*\bSET\s+SCHEMA\b)", re.I)
     for path in files:
         sql = ignored.sub(" ", path.read_text(encoding="utf-8-sig"))
-        if lifecycle.search(drop.sub(" ", rename.sub(" ", sql))):
+        if lifecycle.search(move.sub(" ", drop.sub(" ", rename.sub(" ", sql)))):
             raise ValueError(f"unsupported serving table lifecycle in {path.name}; update reconciliation")
         # Replay declarations in order: a preserved table can be renamed and its old name
         # reused, and a superseded serving copy can be dropped.
@@ -159,14 +161,15 @@ def migration_tables(root: Path) -> set[str]:
                 *(("create", event) for event in create.finditer(sql)),
                 *(("rename", event) for event in rename.finditer(sql)),
                 *(("drop", event) for event in drop.finditer(sql)),
+                *(("move", event) for event in move.finditer(sql)),
             ],
             key=lambda tagged: tagged[1].start(),
         )
         for kind, event in events:
             schema, table, *target = (part.lower() for part in event.groups())
             name = f"{schema}.{table}"
-            if kind == "rename":
-                renamed = f"{schema}.{target[0]}"
+            if kind in ("rename", "move"):
+                renamed = f"{schema}.{target[0]}" if kind == "rename" else f"{target[0]}.{table}"
                 if name not in tables or renamed in tables:
                     raise ValueError(f"invalid serving table rename in {path.name}: {name} -> {renamed}")
                 tables.remove(name)

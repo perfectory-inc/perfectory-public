@@ -190,8 +190,14 @@ def main() -> None:
                           'ALTER TABLE catalog.parcel_identifier RENAME TO unit_official_price;']:
             migration.write_text(statement, encoding="utf-8", newline="")
             check("invalid rename", "invalid serving table rename")
-        migration.write_text('ALTER TABLE catalog.parcel_identifier SET SCHEMA serving_postgis;\n', encoding="utf-8", newline="")
-        check("schema move remains unsupported", "unsupported serving table lifecycle")
+        migration.write_text('ALTER TABLE catalog.parcel_identifier SET SCHEMA member;\n', encoding="utf-8", newline="")
+        tables = migration_tables(root)
+        assert "member.parcel_identifier" in tables and "catalog.parcel_identifier" not in tables
+        check("moved table must be represented", "serving tables")
+        migration.write_text('ALTER TABLE catalog.absent SET SCHEMA member;', encoding="utf-8", newline="")
+        check("invalid move", "invalid serving table rename")
+        migration.write_text('ALTER TABLE IF EXISTS catalog.parcel_identifier SET SCHEMA member;\n', encoding="utf-8", newline="")
+        check("other schema move forms remain unsupported", "unsupported serving table lifecycle")
         migration.write_text('', encoding="utf-8", newline="")
 
         # Exercise rendering through the CLI, including both derived artifacts.
