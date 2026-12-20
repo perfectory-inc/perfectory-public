@@ -1,7 +1,7 @@
-//! `/listings` handlers: a new listing goes to the platform listing service.
+//! `/listings` handlers: a member's listing calls go to the platform listing service.
 
-mod create;
+mod pass;
 mod state;
 
-pub use create::create_listing;
+pub use pass::pass_to_platform;
 pub use state::ListingsState;

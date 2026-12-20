@@ -1,6 +1,6 @@
 //! The platform listing API: gongzzang keeps no listing of its own. A member's write is passed through with the
 //! member's own sign-in token, and the platform's answer comes back as it is (the listing contract is the schema).
-//! A write is sent once and never retried: a create is not idempotent, so a retry could make two drafts.
+//! A call is sent once and never retried: a create is not idempotent, so a retry could make two drafts.
 
 use std::time::Duration;
 
@@ -48,7 +48,7 @@ pub enum ListingApiError {
 /// The listing API's client.
 pub struct ListingApiClient {
     base_url: reqwest::Url,
-    /// Every send using this client is owned by `create` below.
+    /// Every send using this client is owned by `send` below.
     #[allow(clippy::disallowed_types)]
     client: reqwest::Client,
 }
@@ -65,27 +65,35 @@ impl ListingApiClient {
         Ok(Self { base_url, client })
     }
 
-    /// `POST /v1/listings` as the member `token`: a new draft with the JSON `body`'s fields.
+    /// A member's call to the listing API, passed through as the member `token`: `method` at `path` (relative to
+    /// the API, `v1/listings/…`), with the JSON `body` when it has one and the `if_match` a write names.
     ///
     /// # Errors
     /// The URL could not be built, or the platform gave no answer in time.
-    pub async fn create(
+    // A call's parts, each passed through as it came: a struct of them would only be unpacked here.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn send(
         &self,
+        method: reqwest::Method,
+        path: &str,
         token: &str,
         body: Vec<u8>,
+        if_match: Option<&str>,
     ) -> Result<ListingApiAnswer, ListingApiError> {
         let url = self
             .base_url
-            .join("v1/listings")
+            .join(path)
             .map_err(|error| ListingApiError::BuildUrl(error.to_string()))?;
-        let response = self
-            .client
-            .post(url)
-            .bearer_auth(token)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(body)
-            .send()
-            .await?;
+        let mut request = self.client.request(method, url).bearer_auth(token);
+        if !body.is_empty() {
+            request = request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(body);
+        }
+        if let Some(if_match) = if_match {
+            request = request.header(header::IF_MATCH, if_match);
+        }
+        let response = request.send().await?;
         let status = response.status();
         let content_type = response
             .headers()

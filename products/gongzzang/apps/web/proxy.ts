@@ -224,6 +224,9 @@ async function checkPublicMapRateLimit(req: NextRequest): Promise<NextResponse |
   return rateLimitedProblem(req, "map/too-many-public-marker-requests");
 }
 
+// A listing photo is put straight to the photo store (a presigned PUT) and its owner sees it there (a signed GET).
+const PHOTO_STORE = "https://*.r2.cloudflarestorage.com";
+
 function buildCspHeader(hostname: string, nonce: string): string {
   const isDev = process.env.NODE_ENV !== "production";
   const allowLocalHttpMapRuntime = isDev || isLocalHostname(hostname);
@@ -232,13 +235,13 @@ function buildCspHeader(hostname: string, nonce: string): string {
   // Production: SP6-iam-infra 가 strict allowlist 정리.
   const imgSrc = allowLocalHttpMapRuntime
     ? "'self' data: blob: http: https:"
-    : "'self' data: blob: https://*.map.naver.com https://map.naver.com https://*.map.naver.net https://map.naver.net https://*.pstatic.net";
+    : `'self' data: blob: https://*.map.naver.com https://map.naver.com https://*.map.naver.net https://map.naver.net https://*.pstatic.net ${PHOTO_STORE}`;
   // The map and panel data hosts the browser reads directly; the layout's preconnect hints read
   // the same list (lib/browser-data-origins.ts).
   const tileConnectSrc = ` ${connectSrcDataOrigins().filter(Boolean).join(" ")}`;
   const connectSrc = allowLocalHttpMapRuntime
     ? `'self' ${env.ZITADEL_ISSUER} http: https:${tileConnectSrc}`
-    : `'self' ${env.ZITADEL_ISSUER} https://*.map.naver.com https://*.map.naver.net https://*.naver.com https://*.navercorp.com https://*.pstatic.net${tileConnectSrc}`;
+    : `'self' ${env.ZITADEL_ISSUER} https://*.map.naver.com https://*.map.naver.net https://*.naver.com https://*.navercorp.com https://*.pstatic.net ${PHOTO_STORE}${tileConnectSrc}`;
 
   // Naver Maps gl 이 WebGL + eval 사용 → 'unsafe-eval' 필수.
   // 'unsafe-inline' 은 두지 않는다: nonce 가 있으면 CSP2+ 브라우저는 어차피 무시하고, nonce 없는 인라인 스크립트는 막혀야 한다.

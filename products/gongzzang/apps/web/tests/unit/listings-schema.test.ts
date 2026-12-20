@@ -4,7 +4,13 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { createListingBody, createListingSchema } from "@/lib/listings/schema";
+import type { Listing } from "@/lib/listings/platform";
+import {
+  createListingBody,
+  createListingSchema,
+  editListingBody,
+  listingFormValues,
+} from "@/lib/listings/schema";
 
 const sale = {
   pnu: "9999900101100010000",
@@ -66,5 +72,50 @@ describe("createListingBody", () => {
       type: "doc",
       content: [],
     });
+  });
+});
+
+describe("editListingBody", () => {
+  const listing = {
+    ...createListingBody({ ...sale, description: "첫 줄\n둘째 줄" }),
+    listing_id: "00000000-0000-7000-8000-000000000001",
+    version: 3,
+    status: "draft",
+    transaction_method: "brokerage",
+    listing_source: "import",
+    assets: [{ asset_type: "building", is_primary: true, order_number: 0, place_id: "p_1" }],
+  } as unknown as Listing;
+
+  it("reads the listing back as the form's values", () => {
+    expect(listingFormValues(listing)).toEqual({ ...sale, description: "첫 줄\n둘째 줄" });
+  });
+
+  it("keeps what the form cannot show and sends the photos in their order", () => {
+    const body = editListingBody(listing, listingFormValues(listing), ["b", "a"]);
+    expect(body).toMatchObject({
+      transaction_method: "brokerage",
+      listing_source: "import",
+      assets: listing.assets,
+      description: listing.description,
+      photos: ["b", "a"],
+    });
+  });
+
+  it("drops the amounts a changed deal no longer names and the assets of a changed parcel", () => {
+    const body = editListingBody(
+      listing,
+      {
+        ...listingFormValues(listing),
+        pnu: "9999900101100020000",
+        deal_type: "lease",
+        deposit_krw: 1,
+        monthly_rent_krw: 2,
+      },
+      [],
+    );
+    expect(body).not.toHaveProperty("sale_price_krw");
+    expect(body.assets).toEqual([
+      { asset_type: "building", is_primary: true, order_number: 0, pnu: "9999900101100020000" },
+    ]);
   });
 });

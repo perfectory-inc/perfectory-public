@@ -103,7 +103,23 @@ async fn async_main() -> Result<(), StartupError> {
     let listings_router: Router<()> = Router::new()
         .route(
             "/listings",
-            axum::routing::post(routes::listings::create_listing),
+            axum::routing::post(routes::listings::pass_to_platform),
+        )
+        .route(
+            "/listings/{id}",
+            axum::routing::put(routes::listings::pass_to_platform),
+        )
+        .route(
+            "/listings/{id}/newest",
+            get(routes::listings::pass_to_platform),
+        )
+        .route(
+            "/listings/photos",
+            axum::routing::post(routes::listings::pass_to_platform),
+        )
+        .route(
+            "/listings/photos/{upload_id}",
+            axum::routing::post(routes::listings::pass_to_platform),
         )
         .with_state(listings_state.clone())
         .layer(middleware::from_fn_with_state(

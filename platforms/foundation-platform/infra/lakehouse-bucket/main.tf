@@ -132,6 +132,28 @@ resource "cloudflare_r2_bucket_lifecycle" "lakehouse" {
   ]
 }
 
+# The browser puts a listing photo straight to its presigned upload key (the listing API's photo upload), so the bucket
+# answers the preflight of the Gongzzang web's origins: the member application's redirect origins, written nowhere else.
+# R2's CORS is the bucket's whole list (PUT replaces it), so this is its one writer; a PUT still needs the API's signature.
+locals {
+  gongzzang_redirects = one([for app in jsondecode(file("${path.module}/../../../identity-platform/config/member-applications.v1.json")).applications : app.redirect_uris if app.name == "gongzzang"])
+  gongzzang_origins   = distinct([for uri in local.gongzzang_redirects : regex("^https://[^/]+", uri)])
+}
+
+resource "cloudflare_r2_bucket_cors" "lakehouse" {
+  account_id  = var.account_id
+  bucket_name = cloudflare_r2_bucket.lakehouse.name
+  rules = [{
+    id = "listing-photo-upload"
+    allowed = {
+      methods = ["PUT"]
+      origins = local.gongzzang_origins
+      headers = ["content-type", "x-amz-checksum-sha256", "x-amz-meta-sha256"]
+    }
+    max_age_seconds = 3600
+  }]
+}
+
 # The bucket lock as code: until now it was put by hand (bronze/ 30 days) and only recorded in the file. Cloudflare's
 # lock API also takes the list whole and the provider cannot import it, so this is its one writer. Bronze is never
 # deleted (owner): the rule is Indefinite, which beats a lifecycle rule and refuses any delete or overwrite of a Bronze

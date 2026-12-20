@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * The listing form: a member's new draft on the platform listing service, in the listing contract's fields.
+ * The listing form: a member's new draft, or an edit of their listing's newest version, on the platform listing
+ * service, in the listing contract's fields and with its photos.
  *
  * react-hook-form + zod (`createListingSchema`) give quick feedback, the deal's amounts included; the platform is the
  * judge, and its refusal (`{ detail }`) shows as a toast.
@@ -9,15 +10,22 @@
 
 import { Button, Input, Label } from "@gongzzang/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { isHTTPError } from "ky";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { useState } from "react";
 import { type UseFormRegister, useForm } from "react-hook-form";
 import { toast } from "sonner";
 
-import { createListing } from "@/lib/listings/mutations";
+import { type ListingPhoto, PhotoManager } from "@/components/listings/photo-manager";
+import {
+  createListing,
+  editListing,
+  type NewestListing,
+  newestListingKey,
+} from "@/lib/listings/mutations";
 import {
   ASSET_TYPES,
   CATEGORIES,
@@ -25,6 +33,7 @@ import {
   createListingSchema,
   DEAL_AMOUNTS,
   DEAL_TYPES,
+  listingFormValues,
 } from "@/lib/listings/schema";
 import { ROUTES } from "@/lib/routes";
 
@@ -91,8 +100,14 @@ function SelectField({
   );
 }
 
-export function ListingForm(): React.ReactElement {
+interface ListingFormProps {
+  /** The listing to edit, as its owner reads it; none for a new draft. */
+  held?: NewestListing;
+}
+
+export function ListingForm({ held }: ListingFormProps): React.ReactElement {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const t = useTranslations("listingForm");
   const tRoot = useTranslations();
   const tField = useTranslations("listings.filter");
@@ -109,15 +124,21 @@ export function ListingForm(): React.ReactElement {
     formState: { errors, isSubmitting },
   } = useForm<CreateListingFormValues>({
     resolver: zodResolver(createListingSchema),
-    defaultValues: {
-      sale_price_krw: null,
-      deposit_krw: null,
-      monthly_rent_krw: null,
-      price_negotiable: false,
-      description: "",
-    },
+    defaultValues: held
+      ? listingFormValues(held.listing)
+      : {
+          sale_price_krw: null,
+          deposit_krw: null,
+          monthly_rent_krw: null,
+          price_negotiable: false,
+          description: "",
+        },
     mode: "onBlur",
   });
+  const [photos, setPhotos] = useState<ListingPhoto[]>(
+    () => held?.photos.map(({ key, url }) => ({ key, src: url })) ?? [],
+  );
+  const [uploading, setUploading] = useState(false);
 
   const dealType = watch("deal_type");
   const amounts: readonly ("sale_price_krw" | "deposit_krw" | "monthly_rent_krw")[] = dealType
@@ -125,10 +146,15 @@ export function ListingForm(): React.ReactElement {
     : [];
 
   const mutation = useMutation({
-    mutationFn: createListing,
+    mutationFn: (values: CreateListingFormValues) => {
+      const keys = photos.map((photo) => photo.key);
+      return held ? editListing(held.listing, values, keys) : createListing(values, keys);
+    },
     onSuccess(data) {
-      toast.success(t("submitSuccess", { id: data.listing_id }));
-      router.push(ROUTES.listings.index as Route);
+      toast.success(held ? t("editSuccess") : t("submitSuccess", { id: data.listing_id }));
+      // The edit page reads the newest version again, its photos' signed addresses fresh.
+      void queryClient.invalidateQueries({ queryKey: newestListingKey(data.listing_id) });
+      router.push(ROUTES.listings.edit(data.listing_id) as Route);
     },
     onError(error) {
       void showCreateListingHttpError(error, t("submitErrorFallback"));
@@ -217,10 +243,14 @@ export function ListingForm(): React.ReactElement {
         />
       </div>
 
-      <p className="text-sm text-[var(--color-muted)]">{t("photoNotice")}</p>
+      <PhotoManager photos={photos} onChange={setPhotos} onBusyChange={setUploading} />
 
-      <Button type="submit" disabled={isSubmitting || mutation.isPending}>
-        {isSubmitting || mutation.isPending ? t("submit.pending") : t("submit.idle")}
+      <Button type="submit" disabled={uploading || isSubmitting || mutation.isPending}>
+        {isSubmitting || mutation.isPending
+          ? t("submit.pending")
+          : held
+            ? t("submit.edit")
+            : t("submit.idle")}
       </Button>
     </form>
   );

@@ -56,6 +56,9 @@ async function buildProxyRequestOptions(
 ): Promise<KyOptions> {
   const headers: Record<string, string> = { "x-request-id": requestId };
   if (bearer) headers.Authorization = `Bearer ${bearer}`;
+  // A listing edit names the version it changes; the platform answers 428 without it.
+  const ifMatch = req.headers.get("if-match");
+  if (ifMatch) headers["If-Match"] = ifMatch;
 
   // throwHttpErrors=false: 4xx/5xx 도 정상 Response 로 받아 body 한 번만 읽음.
   // 기존 동작 (throw → catch → err.response.text()) 은 ky 가 error 생성 시 body 를
