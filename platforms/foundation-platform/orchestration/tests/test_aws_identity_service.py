@@ -407,6 +407,15 @@ class TheConsoleSignIn(unittest.TestCase):
         self.assertIn('for name in ["apply", "store"] : { name = name, environment = [{ name = "PROOF_ONLY", value = "1" }] }', proof)
         self.assertIn("aws_ecs_task_definition.identity_config.family", proof)
 
+    def test_a_failed_walk_puts_the_service_back_and_one_that_did_not_run_does_not(self) -> None:
+        """A walk that failed (pre-deploy.sh answers 2) leaves the service on what it ran before; ECS rolls back only a
+        deployment that has not completed, and the walk runs after it completed."""
+        service = (aws_stack.PLATFORM / "infra" / "aws" / "identity.tf").read_text(encoding="utf-8")
+        proof = service.split('resource "terraform_data" "identity_sign_in_proof"', 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('interpreter = ["bash", "-c"]', proof)
+        self.assertIn('if [ \\"$walk\\" = 2 ]; then \\"${path.module}/service-rollback.sh\\"; fi; exit \\"$walk\\";', proof)
+        self.assertIn("SERVICE         = aws_ecs_service.identity.name", proof)
+
 
 class TheSmtpTestMail(unittest.TestCase):
     """W130c (identity config :9, 2026-12-10): TestEmailProviderSMTPById answered 501 in Zitadel v4.21.0 and the

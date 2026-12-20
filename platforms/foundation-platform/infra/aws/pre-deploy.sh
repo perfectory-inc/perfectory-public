@@ -3,6 +3,8 @@
 # until it has stopped with every container exited 0 (the bootstrap, or the migrate task whose containers
 # run in order: open, migrate, grants, finalize). Anything else fails this script, so OpenTofu fails the
 # apply before the service moves; the step stays tainted and the next apply runs it again.
+# It exits 2 only when the task ran to its end and a container did not exit 0 (what the task checks failed), and 1 for
+# everything else (it could not start or finish it), so a caller can tell a failed check from one that did not run.
 # terraform_data.database_bootstrap and .database_migrate in foundation-database.tf run this.
 # Prints task and container names and exit codes, never a log line: a failed psql statement can quote a password.
 # Starting it is asked again, with a wait that starts at the contract's ecs.task_start.backoff.first_seconds and grows
@@ -121,6 +123,6 @@ if [ -n "$failed" ]; then
     --query 'tasks[0].stopCode' --output text)"
   printf 'FAIL pre-deploy: %s (task %s, %s) has containers that did not exit 0:\n%s\nTheir log streams are in the platform log group.\n' \
     "$TASK_DEFINITION" "${task##*/}" "$stop" "$failed" >&2
-  exit 1
+  exit 2
 fi
 printf 'pre-deploy: %s exited 0 in every container (task %s)\n' "$TASK_DEFINITION" "${task##*/}"

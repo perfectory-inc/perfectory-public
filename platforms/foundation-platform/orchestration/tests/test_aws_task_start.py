@@ -23,7 +23,7 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = aws_stack.STACK / "pre-deploy.sh"
 TASK = "arn:aws:ecs:ap-northeast-2:000000000000:task/synthetic/{}"
 # A fake `aws`: records each subcommand; run-task answers the next line of STARTS, the start's poll the next of STATES;
-# the task then has stopped with every container exited 0.
+# the task then has stopped with every container exited 0, or with FAILED's containers not.
 FAKE_AWS = """#!/usr/bin/env bash
 echo "$2" >> "$CALLS"
 query=""; previous=""
@@ -35,7 +35,7 @@ case "$2" in
     case "$query" in
       *lastStatus,*) next "$STATES" ;;
       'tasks[0].lastStatus') echo STOPPED ;;
-      *exitCode*) ;;
+      *exitCode*) [ -z "${FAILED:-}" ] || printf '%s\n' "$FAILED" ;;
       *) echo None ;;
     esac ;;
 esac
@@ -58,7 +58,7 @@ class OneRule(unittest.TestCase):
 
 
 class PreDeploy(unittest.TestCase):
-    def run_script(self, starts: list[str], states: list[str]) -> tuple[int, list[str], str]:
+    def run_script(self, starts: list[str], states: list[str], failed: str = "") -> tuple[int, list[str], str]:
         bash = shutil.which("bash")
         if bash is None or shutil.which("python3") is None:
             self.skipTest("no bash and python3 here")
@@ -72,7 +72,7 @@ class PreDeploy(unittest.TestCase):
             env = {**os.environ, "PATH": f"{work}{os.pathsep}{os.environ['PATH']}", "CALLS": str(work / "calls"),
                    "STARTS": str(work / "starts"), "STATES": str(work / "states"), "REGION": "ap-northeast-2",
                    "CLUSTER": "synthetic", "SUBNETS": "subnet-a", "SECURITY_GROUP": "sg-a",
-                   "TASK_DEFINITION": "synthetic-migrate:1", "WAIT_MINUTES": "60"}
+                   "TASK_DEFINITION": "synthetic-migrate:1", "WAIT_MINUTES": "60", "FAILED": failed}
             done = subprocess.run([bash, str(SCRIPT)], env=env, capture_output=True, text=True, check=False)
             calls = (work / "calls").read_text(encoding="utf-8").splitlines()
             return done.returncode, calls, done.stderr
@@ -102,11 +102,53 @@ class PreDeploy(unittest.TestCase):
         self.assertEqual(calls, ["run-task", "describe-tasks", "stop-task"])
         self.assertIn("its containers migrate exited non-zero", stderr)
 
+    def test_a_task_that_ran_and_failed_answers_2_so_a_check_s_failure_is_told_from_one_that_did_not_run(self) -> None:
+        code, _, stderr = self.run_script([f"{TASK.format('t1')}\t"], ["RUNNING\tNone\t"], failed="apply\t1")
+        self.assertEqual(code, 2)
+        self.assertIn("has containers that did not exit 0", stderr)
+
     def test_any_other_refusal_fails_at_once(self) -> None:
         code, calls, stderr = self.run_script(["None\tMISSING"], [])
         self.assertEqual(code, 1)
         self.assertEqual(calls, ["run-task"])
         self.assertIn("did not start: MISSING", stderr)
+
+
+ROLLBACK = aws_stack.STACK / "service-rollback.sh"
+# A fake `aws` for the rollback: two completed deployments, the newer (listed first or not) replaced revision r5.
+FAKE_ROLLBACK_AWS = """#!/usr/bin/env bash
+echo "$*" >> "$CALLS"
+case "$2" in
+  list-service-deployments) printf 'arn:d1\\tarn:d2\\n' ;;
+  describe-service-deployments) cat <<'JSON'
+{"serviceDeployments": [
+  {"serviceDeploymentArn": "arn:d1", "createdAt": "2026-12-20T01:00:00+00:00", "sourceServiceRevisions": [{"arn": "arn:r4"}]},
+  {"serviceDeploymentArn": "arn:d2", "createdAt": "2026-12-21T01:00:00+09:00", "sourceServiceRevisions": [{"arn": "arn:r5"}]}]}
+JSON
+  ;;
+  describe-service-revisions) echo "arn:aws:ecs:ap-northeast-2:000000000000:task-definition/synthetic-identity:5" ;;
+esac
+"""
+
+
+class ServiceRollback(unittest.TestCase):
+    def test_the_service_goes_back_to_the_definition_its_newest_deployment_replaced(self) -> None:
+        bash = shutil.which("bash")
+        if bash is None or shutil.which("python3") is None:
+            self.skipTest("no bash and python3 here")
+        with tempfile.TemporaryDirectory() as directory:
+            work = pathlib.Path(directory)
+            (work / "aws").write_text(FAKE_ROLLBACK_AWS, encoding="utf-8", newline="\n")
+            (work / "aws").chmod(0o755)
+            env = {**os.environ, "PATH": f"{work}{os.pathsep}{os.environ['PATH']}", "CALLS": str(work / "calls"),
+                   "REGION": "ap-northeast-2", "CLUSTER": "synthetic", "SERVICE": "synthetic-identity"}
+            done = subprocess.run([bash, str(ROLLBACK)], env=env, capture_output=True, text=True, check=False)
+            calls = (work / "calls").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("--service-deployment-arns arn:d1 arn:d2", calls[1])
+        self.assertIn("--service-revision-arns arn:r5", calls[2])
+        self.assertIn("--task-definition arn:aws:ecs:ap-northeast-2:000000000000:task-definition/synthetic-identity:5", calls[3])
+        self.assertTrue(calls[4].startswith("ecs wait services-stable"))
 
 
 if __name__ == "__main__":
