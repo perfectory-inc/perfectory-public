@@ -17,9 +17,9 @@ use axum::{
     Json, Router,
 };
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
-use roster::PgRealEstateBrokerRoster;
 use foundation_identity_token::{IdentityTokenVerificationError, IdentityTokenVerifier};
 use foundation_shared_kernel::settings::non_blank;
+use roster::PgRealEstateBrokerRoster;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
@@ -32,8 +32,8 @@ pub mod identity;
 pub mod import;
 mod inbox;
 pub mod link;
-pub mod roster;
 mod office;
+pub mod roster;
 pub mod vault;
 pub mod zitadel;
 

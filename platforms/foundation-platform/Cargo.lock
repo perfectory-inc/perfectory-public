@@ -2836,7 +2836,6 @@ dependencies = [
  "base64 0.22.1",
  "catalog-application",
  "catalog-domain",
- "catalog-infrastructure",
  "chrono",
  "clap",
  "foundation-disposable-database",
