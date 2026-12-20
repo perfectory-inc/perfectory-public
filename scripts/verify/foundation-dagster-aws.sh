@@ -7,7 +7,8 @@
 # review aid printed and added to the job summary). The default CI runner has no Dagster,
 # so those tests skip there ("requires dagster ..."); here the repository is mounted read-only and a test that still
 # skips for want of Dagster fails the run. pytest-xdist spreads the tests over the runner's cores: one process took
-# 776 s of the job's 15 minutes (2026-12-20), each test building the location's definitions afresh.
+# 776 s of the job's 15 minutes (2026-12-20), each test building the location's definitions afresh; over four cores
+# 482 s, its slowest tests (35 to 75 s) left to the end, so an idle worker takes queued ones (worksteal).
 #
 # DEFS_SAME=1 makes it the proof of a move (the repository layout overhaul, coordinator 2026-12-18): any definition,
 # code version or default status that differs from the base fails it, and so does a base that lists nothing. CI runs
@@ -44,7 +45,7 @@ echo "foundation-dagster-aws: image ready in ${SECONDS}s"
 status=0
 docker run --pull=never --rm --network none -v "$ROOT:/repo:ro" -w /repo/platforms/foundation-platform \
   -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=orchestration -e HOME=/tmp foundation-dagster-aws-tests:local \
-  python -m pytest -n auto -p no:cacheprovider -q -rs --durations=10 -o 'python_files=test_dagster_*.py' orchestration/tests \
+  python -m pytest -n auto --dist worksteal -p no:cacheprovider -q -rs --durations=10 -o 'python_files=test_dagster_*.py' orchestration/tests \
   >"$log" 2>&1 || status=$?
 grep -v -E ' - dagster - (INFO|DEBUG) - ' "$log" | grep -v -E '^\s*$' || true
 if ((status)); then
