@@ -4,7 +4,7 @@
 //!   aqua downloads and checks it against aqua-checksums.json.
 //! - `osv-gate [--report-path <path>] [repository]` scans every tracked lockfile (`OSV_LOCKFILES`: Cargo, pnpm, pip)
 //!   with the pinned OSV-Scanner under the one allow list `osv-scanner.toml`: an advisory it does not
-//!   list, or one whose `ignoreUntil` has passed, fails. Threat model: honest-mistake detection, not
+//!   list, or one whose `effectiveUntil` has passed, fails. Threat model: honest-mistake detection, not
 //!   unpublished flaws or a compromised OSV. It speaks for main's whole tree, so only the runs that report
 //!   (schedule, manual) call it; a pull request, a merge group and a push to main are judged by
 //!   OSV-Scanner's own PR mode instead (`scripts/ci/osv-scan.sh`).
@@ -510,6 +510,22 @@ mod tests {
             script.contains(&format!("LOCKFILES=({})", quoted.join(" "))),
             "osv-scan.sh LOCKFILES is not OSV_LOCKFILES"
         );
+    }
+
+    #[test]
+    fn the_allow_list_names_each_advisory_once_with_the_current_expiry_key() {
+        let list = fs::read_to_string(crate::process::repo_root().join("osv-scanner.toml"))
+            .expect("osv-scanner.toml");
+        // OSV-Scanner uses only the first entry of an id, and warns on the deprecated key.
+        assert!(!list.contains("ignoreUntil"), "use effectiveUntil");
+        let mut ids: Vec<&str> = list
+            .lines()
+            .filter_map(|line| line.strip_prefix("id = "))
+            .collect();
+        let named = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), named, "an advisory is listed twice");
     }
 
     #[test]

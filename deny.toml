@@ -22,7 +22,7 @@ yanked = "deny"
 # with a justification (foundation-platform adversarial review PCR2-73 / remediation #10).
 unmaintained = "all"
 unsound = "all"
-# Every ignore carries its osv-scanner.toml ignoreUntil as its expiry. One workspace's ignore is
+# Every ignore carries its osv-scanner.toml effectiveUntil as its expiry. One workspace's ignore is
 # another's unused one, so each run only warns; scripts/ci/cargo-advisories.sh, which checks every workspace,
 # fails an ignore no workspace encounters.
 unused-ignored-advisory = "warn"

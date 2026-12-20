@@ -145,7 +145,7 @@ fn prepare_advisory_fix(root: &Path, report: &Path, out: &Path) -> Result<(), St
         Some(NOTHING_TO_PROPOSE) => {
             let mut text = "The OSV ratchet failed, but no new npm advisory has a fixed release an override could pin.\n\
                 It is a Cargo finding, an advisory without a fix (accept it in osv-scanner.toml \
-                with a reason and an ignoreUntil), or an accepted advisory whose ignoreUntil has passed.\n"
+                with a reason and an effectiveUntil), or an accepted advisory whose effectiveUntil has passed.\n"
                 .to_owned();
             if !proposal_text.is_empty() {
                 text.push('\n');
