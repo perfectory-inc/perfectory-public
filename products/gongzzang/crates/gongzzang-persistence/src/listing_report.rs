@@ -30,9 +30,7 @@ use listing_report_domain::entity::ListingReport;
 use listing_report_domain::reason::ListingReportReason;
 use listing_report_domain::repository::{ListingReportRepository, RepoError};
 use listing_report_domain::status::ListingReportStatus;
-use shared_kernel::id::{
-    AuditLogMarker, Id, ListingMarker, ListingReportMarker, OutboxEventMarker,
-};
+use shared_kernel::id::{AuditLogMarker, Id, ListingReportMarker, OutboxEventMarker};
 use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
 use sqlx::postgres::PgRow;
@@ -77,7 +75,7 @@ fn row_to_report(row: &PgRow) -> Result<ListingReport, RepoError> {
     let id_str: String = row
         .try_get("id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
-    let listing_id_str: String = row
+    let listing_id: Uuid = row
         .try_get("listing_id")
         .map_err(|e| RepoError::Database(e.to_string()))?;
     let reporter_id_str: Option<Uuid> = row
@@ -107,8 +105,6 @@ fn row_to_report(row: &PgRow) -> Result<ListingReport, RepoError> {
 
     let id = Id::<ListingReportMarker>::try_from_str(id_str.trim())
         .map_err(|e| RepoError::Database(format!("malformed listing_report id: {e}")))?;
-    let listing_id = Id::<ListingMarker>::try_from_str(listing_id_str.trim())
-        .map_err(|e| RepoError::Database(format!("malformed listing_id: {e}")))?;
     let reporter_id = reporter_id_str.map(MemberId::new);
     let handler_id = handler_id_str.map(MemberId::new);
     let reason = parse_reason(&reason_str)?;
@@ -177,7 +173,7 @@ impl ListingReportRepository for PgListingReportRepository {
             ",
         )
         .bind(report.id.as_str())
-        .bind(report.listing_id.as_str())
+        .bind(report.listing_id)
         .bind(report.reporter_id.as_ref().map(MemberId::as_uuid))
         .bind(report.reason.as_db_str())
         .bind(report.detail.as_deref())
@@ -280,18 +276,15 @@ impl ListingReportRepository for PgListingReportRepository {
         rows.iter().map(row_to_report).collect()
     }
 
-    #[instrument(skip(self), fields(listing_id = %listing_id.as_str()))]
-    async fn find_by_listing(
-        &self,
-        listing_id: &Id<ListingMarker>,
-    ) -> Result<Vec<ListingReport>, RepoError> {
+    #[instrument(skip(self), fields(listing_id = %listing_id))]
+    async fn find_by_listing(&self, listing_id: Uuid) -> Result<Vec<ListingReport>, RepoError> {
         let sql = format!(
             "select {REPORT_COLUMNS} from listing_report \
              where listing_id = $1 \
              order by created_at desc"
         );
         let rows = sqlx::query(&sql)
-            .bind(listing_id.as_str())
+            .bind(listing_id)
             .fetch_all(&self.pool)
             .await
             .map_err(map_sqlx_err)?;

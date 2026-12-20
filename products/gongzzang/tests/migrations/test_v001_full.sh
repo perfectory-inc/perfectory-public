@@ -111,6 +111,11 @@ if ! sql_true "select 1 from pg_constraint where conrelid='featured_content'::re
   exit 1
 fi
 
+if ! sql_true "select 1 from information_schema.columns where table_schema='public' and table_name='listing_report' and column_name='listing_id' and data_type='uuid';"; then
+  echo "FAIL: a listing report must name the platform listing id (uuid)" >&2
+  exit 1
+fi
+
 # People are the member service's member_id (uuid, no FK); gongzzang keeps no person table.
 NON_UUID_PEOPLE=$(psql "$DATABASE_URL" -t -A -c "select count(*) from information_schema.columns where table_schema='public' and (table_name, column_name) in (('admin_action','admin_id'),('audit_log','actor_id'),('listing_report','handler_id')) and data_type <> 'uuid';")
 if [ "$NON_UUID_PEOPLE" != "0" ]; then

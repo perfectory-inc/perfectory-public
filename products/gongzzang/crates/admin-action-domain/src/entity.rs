@@ -167,7 +167,7 @@ mod tests {
         let action = make_full(
             "approve_listing",
             Some("listing"),
-            Some("lst_01HXY3NK0Z9F6S1B2C3D4E5F6G"),
+            Some("01900000-0000-7000-8000-000000000001"),
             "corr_01HXY3NK0Z9F6S1B2C3D4",
         )
         .expect("valid");
@@ -175,7 +175,7 @@ mod tests {
         assert_eq!(action.target_kind.as_deref(), Some("listing"));
         assert_eq!(
             action.target_id.as_deref(),
-            Some("lst_01HXY3NK0Z9F6S1B2C3D4E5F6G")
+            Some("01900000-0000-7000-8000-000000000001")
         );
         assert!(action.has_target());
     }
@@ -220,7 +220,13 @@ mod tests {
     #[test]
     fn rejects_target_kind_over_30_chars() {
         let long = "X".repeat(31);
-        let err = make_full("approve_listing", Some(&long), Some("lst_x"), "corr_x").unwrap_err();
+        let err = make_full(
+            "approve_listing",
+            Some(&long),
+            Some("01900000-0000-7000-8000-000000000001"),
+            "corr_x",
+        )
+        .unwrap_err();
         assert!(matches!(
             err,
             AdminActionError::TargetKindTooLong { actual: 31 }
@@ -239,7 +245,13 @@ mod tests {
 
     #[test]
     fn rejects_empty_correlation_id() {
-        let err = make_full("approve_listing", Some("listing"), Some("lst_x"), "").unwrap_err();
+        let err = make_full(
+            "approve_listing",
+            Some("listing"),
+            Some("01900000-0000-7000-8000-000000000001"),
+            "",
+        )
+        .unwrap_err();
         assert!(matches!(err, AdminActionError::EmptyCorrelationId));
     }
 
@@ -255,8 +267,13 @@ mod tests {
 
     #[test]
     fn has_target_true_when_both_some() {
-        let action =
-            make_full("approve_listing", Some("listing"), Some("lst_x"), "corr_x").expect("valid");
+        let action = make_full(
+            "approve_listing",
+            Some("listing"),
+            Some("01900000-0000-7000-8000-000000000001"),
+            "corr_x",
+        )
+        .expect("valid");
         assert!(action.has_target());
     }
 
@@ -271,7 +288,7 @@ mod tests {
         let action = make_full(
             "approve_listing",
             Some("listing"),
-            Some("lst_01HXY3NK0Z9F6S1B2C3D4E5F6G"),
+            Some("01900000-0000-7000-8000-000000000001"),
             "corr_01HXY3NK0Z9F6S1B2C3D4",
         )
         .expect("valid");
@@ -303,7 +320,7 @@ mod tests {
             MemberId::from_u128(503),
             "approve_listing",
             Some("listing"),
-            Some("lst_x"),
+            Some("01900000-0000-7000-8000-000000000001"),
             payload.clone(),
             "corr_x",
             Utc::now(),
@@ -319,13 +336,16 @@ mod tests {
         let action = make_full(
             "  approve_listing  ",
             Some("  listing  "),
-            Some("  lst_x  "),
+            Some("  01900000-0000-7000-8000-000000000001  "),
             "  corr_x  ",
         )
         .expect("valid");
         assert_eq!(action.action_kind, "approve_listing");
         assert_eq!(action.target_kind.as_deref(), Some("listing"));
-        assert_eq!(action.target_id.as_deref(), Some("lst_x"));
+        assert_eq!(
+            action.target_id.as_deref(),
+            Some("01900000-0000-7000-8000-000000000001")
+        );
         assert_eq!(action.correlation_id, "corr_x");
     }
 
@@ -351,8 +371,13 @@ mod tests {
     #[test]
     fn boundary_target_kind_exactly_30_chars_accepted() {
         let exactly = "X".repeat(30);
-        let action =
-            make_full("approve_listing", Some(&exactly), Some("lst_x"), "corr_x").expect("30 ok");
+        let action = make_full(
+            "approve_listing",
+            Some(&exactly),
+            Some("01900000-0000-7000-8000-000000000001"),
+            "corr_x",
+        )
+        .expect("30 ok");
         assert_eq!(
             action.target_kind.as_ref().map(|t| t.chars().count()),
             Some(30)

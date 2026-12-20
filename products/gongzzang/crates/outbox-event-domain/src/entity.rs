@@ -125,7 +125,7 @@ mod tests {
     impl TestEvent {
         fn sample() -> Self {
             Self {
-                listing_id: "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G".to_owned(),
+                listing_id: "01900000-0000-7000-8000-000000000001".to_owned(),
                 approved_by: "usr_01HXY3NK0Z9F6S1B2C3D4E5F6G".to_owned(),
                 occurred_at: Utc
                     .with_ymd_and_hms(2026, 5, 2, 12, 0, 0)
@@ -157,7 +157,7 @@ mod tests {
             OutboxEvent::from_domain(Id::new(), &event, "listing", "corr_abc").expect("valid");
         assert_eq!(outbox.event_type, "listing.approved");
         assert_eq!(outbox.aggregate_kind, "listing");
-        assert_eq!(outbox.aggregate_id, "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G");
+        assert_eq!(outbox.aggregate_id, "01900000-0000-7000-8000-000000000001");
         assert_eq!(outbox.correlation_id, "corr_abc");
         assert!(outbox.published_at.is_none());
         assert!(!outbox.is_published());

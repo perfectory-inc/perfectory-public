@@ -42,13 +42,13 @@ fn happy_path_full_fields_populated() {
     let log = make_full(
         "listing.published",
         "listing",
-        "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G",
+        "01900000-0000-7000-8000-000000000001",
         "corr_01HXY3NK0Z9F6S1B2C3D4",
     )
     .expect("valid");
     assert_eq!(log.action, "listing.published");
     assert_eq!(log.resource_kind, "listing");
-    assert_eq!(log.resource_id, "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G");
+    assert_eq!(log.resource_id, "01900000-0000-7000-8000-000000000001");
     assert!(log.actor_id.is_some());
     assert!(log.before_state.is_some());
     assert!(log.after_state.is_some());
@@ -78,27 +78,51 @@ fn happy_path_system_action_actor_id_none() {
 
 #[test]
 fn rejects_empty_action() {
-    let err = make_full("", "listing", "lst_x", "corr_x").unwrap_err();
+    let err = make_full(
+        "",
+        "listing",
+        "01900000-0000-7000-8000-000000000001",
+        "corr_x",
+    )
+    .unwrap_err();
     assert!(matches!(err, AuditLogError::EmptyAction));
 }
 
 #[test]
 fn rejects_action_over_100_chars() {
     let long = "X".repeat(101);
-    let err = make_full(&long, "listing", "lst_x", "corr_x").unwrap_err();
+    let err = make_full(
+        &long,
+        "listing",
+        "01900000-0000-7000-8000-000000000001",
+        "corr_x",
+    )
+    .unwrap_err();
     assert!(matches!(err, AuditLogError::ActionTooLong { actual: 101 }));
 }
 
 #[test]
 fn rejects_empty_resource_kind() {
-    let err = make_full("listing.published", "", "lst_x", "corr_x").unwrap_err();
+    let err = make_full(
+        "listing.published",
+        "",
+        "01900000-0000-7000-8000-000000000001",
+        "corr_x",
+    )
+    .unwrap_err();
     assert!(matches!(err, AuditLogError::EmptyResourceKind));
 }
 
 #[test]
 fn rejects_resource_kind_over_50_chars() {
     let long = "X".repeat(51);
-    let err = make_full("listing.published", &long, "lst_x", "corr_x").unwrap_err();
+    let err = make_full(
+        "listing.published",
+        &long,
+        "01900000-0000-7000-8000-000000000001",
+        "corr_x",
+    )
+    .unwrap_err();
     assert!(matches!(
         err,
         AuditLogError::ResourceKindTooLong { actual: 51 }
@@ -123,14 +147,26 @@ fn rejects_resource_id_over_50_chars() {
 
 #[test]
 fn rejects_empty_correlation_id() {
-    let err = make_full("listing.published", "listing", "lst_x", "").unwrap_err();
+    let err = make_full(
+        "listing.published",
+        "listing",
+        "01900000-0000-7000-8000-000000000001",
+        "",
+    )
+    .unwrap_err();
     assert!(matches!(err, AuditLogError::EmptyCorrelationId));
 }
 
 #[test]
 fn rejects_correlation_id_over_30_chars() {
     let long = "X".repeat(31);
-    let err = make_full("listing.published", "listing", "lst_x", &long).unwrap_err();
+    let err = make_full(
+        "listing.published",
+        "listing",
+        "01900000-0000-7000-8000-000000000001",
+        &long,
+    )
+    .unwrap_err();
     assert!(matches!(
         err,
         AuditLogError::CorrelationIdTooLong { actual: 31 }
@@ -145,7 +181,7 @@ fn rejects_user_agent_over_500_chars() {
         Some(MemberId::from_u128(505)),
         "listing.published",
         "listing",
-        "lst_x",
+        "01900000-0000-7000-8000-000000000001",
         None,
         None,
         None,
@@ -181,7 +217,13 @@ fn is_system_action_true_when_actor_none() {
 
 #[test]
 fn is_system_action_false_when_actor_some() {
-    let log = make_full("listing.published", "listing", "lst_x", "corr_x").expect("valid");
+    let log = make_full(
+        "listing.published",
+        "listing",
+        "01900000-0000-7000-8000-000000000001",
+        "corr_x",
+    )
+    .expect("valid");
     assert!(!log.is_system_action());
 }
 
@@ -190,7 +232,7 @@ fn serde_roundtrip_full() {
     let log = make_full(
         "listing.published",
         "listing",
-        "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G",
+        "01900000-0000-7000-8000-000000000001",
         "corr_01HXY3NK0Z9F6S1B2C3D4",
     )
     .expect("valid");
@@ -289,7 +331,7 @@ fn before_after_state_jsonb_roundtrip() {
         Some(MemberId::from_u128(502)),
         "listing.update",
         "listing",
-        "lst_x",
+        "01900000-0000-7000-8000-000000000001",
         Some(before.clone()),
         Some(after.clone()),
         None,
@@ -309,26 +351,38 @@ fn trim_normalizes_action_resource_kind_resource_id_correlation_id() {
     let log = make_full(
         "  listing.published  ",
         "  listing  ",
-        "  lst_x  ",
+        "  01900000-0000-7000-8000-000000000001  ",
         "  corr_x  ",
     )
     .expect("valid");
     assert_eq!(log.action, "listing.published");
     assert_eq!(log.resource_kind, "listing");
-    assert_eq!(log.resource_id, "lst_x");
+    assert_eq!(log.resource_id, "01900000-0000-7000-8000-000000000001");
     assert_eq!(log.correlation_id, "corr_x");
 }
 
 #[test]
 fn whitespace_only_action_rejected_as_empty() {
-    let err = make_full("    ", "listing", "lst_x", "corr_x").unwrap_err();
+    let err = make_full(
+        "    ",
+        "listing",
+        "01900000-0000-7000-8000-000000000001",
+        "corr_x",
+    )
+    .unwrap_err();
     assert!(matches!(err, AuditLogError::EmptyAction));
 }
 
 #[test]
 fn boundary_action_exactly_100_chars_accepted() {
     let exactly = "X".repeat(100);
-    let log = make_full(&exactly, "listing", "lst_x", "corr_x").expect("100 ok");
+    let log = make_full(
+        &exactly,
+        "listing",
+        "01900000-0000-7000-8000-000000000001",
+        "corr_x",
+    )
+    .expect("100 ok");
     assert_eq!(log.action.chars().count(), 100);
 }
 

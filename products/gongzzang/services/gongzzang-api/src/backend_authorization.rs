@@ -111,7 +111,7 @@ mod tests {
         let response = app
             .oneshot(
                 Request::builder()
-                    .uri("/admin/listings/lst_1/approve")
+                    .uri("/admin/listings/01900000-0000-7000-8000-000000000001/approve")
                     .method("POST")
                     .body(Body::empty())
                     .unwrap(),

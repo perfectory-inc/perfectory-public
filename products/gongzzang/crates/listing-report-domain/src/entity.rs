@@ -5,8 +5,9 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::id::{Id, ListingMarker, ListingReportMarker};
+use shared_kernel::id::{Id, ListingReportMarker};
 use shared_kernel::member::MemberId;
+use uuid::Uuid;
 
 use crate::errors::ListingReportError;
 use crate::reason::ListingReportReason;
@@ -25,8 +26,8 @@ const MAX_HANDLER_NOTE_LEN: usize = 2000;
 pub struct ListingReport {
     /// 식별자 (`lrp_<26 ULID>`).
     pub id: Id<ListingReportMarker>,
-    /// 신고 대상 매물 (FK → `listing.id`).
-    pub listing_id: Id<ListingMarker>,
+    /// 신고 대상 매물: 플랫폼 매물 서비스의 매물 id.
+    pub listing_id: Uuid,
     /// 신고자 (FK → `user.id`). `None` = 익명.
     pub reporter_id: Option<MemberId>,
     /// 신고 사유 (6값).
@@ -55,7 +56,7 @@ impl ListingReport {
     ///
     /// `detail` 이 `Some` 이고 2000자 초과 시 [`ListingReportError::DetailTooLong`].
     pub fn try_new(
-        listing_id: Id<ListingMarker>,
+        listing_id: Uuid,
         reporter_id: Option<MemberId>,
         reason: ListingReportReason,
         detail: Option<String>,

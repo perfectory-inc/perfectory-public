@@ -1496,6 +1496,7 @@ dependencies = [
  "serde_json",
  "shared-kernel",
  "thiserror 1.0.69",
+ "uuid",
 ]
 
 [[package]]

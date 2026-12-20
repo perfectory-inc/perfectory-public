@@ -66,10 +66,10 @@ mod tests {
 
     #[test]
     fn merge_metadata_into_object_state() {
-        let state = json!({"id": "lst_x", "title": "test"});
+        let state = json!({"id": "01900000-0000-7000-8000-000000000001", "title": "test"});
         let meta = json!({"reason": "edit"});
         let merged = merge_metadata(Some(state), Some(&meta)).expect("some");
-        assert_eq!(merged["id"], "lst_x");
+        assert_eq!(merged["id"], "01900000-0000-7000-8000-000000000001");
         assert_eq!(merged["title"], "test");
         assert_eq!(merged["__metadata__"]["reason"], "edit");
     }

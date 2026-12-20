@@ -18,15 +18,17 @@ use gongzzang_persistence::listing_report::PgListingReportRepository;
 use listing_report_domain::entity::ListingReport;
 use listing_report_domain::reason::ListingReportReason;
 use listing_report_domain::repository::ListingReportRepository;
-use shared_kernel::id::{Id, ListingMarker};
 use shared_kernel::member::MemberId;
 use shared_kernel::mutation::MutationContext;
+use uuid::Uuid;
 
 use common::{setup_test_pool, test_ctx, truncate_all};
 
 /// 합성 신고자와 신고할 매물 id. 매물은 플랫폼 매물 서비스에 있어 여기엔 id 만 있어요.
-fn reporter_and_listing() -> (MemberId, Id<ListingMarker>) {
-    (common::member(), Id::new())
+fn reporter_and_listing() -> (MemberId, Uuid) {
+    let reporter = common::member();
+    let listing = Uuid::from_u128(reporter.as_uuid().as_u128());
+    (reporter, listing)
 }
 
 #[tokio::test]
@@ -127,7 +129,7 @@ async fn find_open_excludes_terminal_status() {
 
     // 1) 두 신고 INSERT — 둘 다 Open
     let mut r1 = ListingReport::try_new(
-        listing_id.clone(),
+        listing_id,
         Some(reporter_id),
         ListingReportReason::FakeListing,
         None,
@@ -189,14 +191,9 @@ async fn find_by_listing_returns_all_reports() {
         ListingReportReason::WrongLocation,
         ListingReportReason::InappropriateContent,
     ] {
-        let report = ListingReport::try_new(
-            listing_id.clone(),
-            Some(reporter_id),
-            reason,
-            None,
-            Utc::now(),
-        )
-        .expect("report");
+        let report =
+            ListingReport::try_new(listing_id, Some(reporter_id), reason, None, Utc::now())
+                .expect("report");
         repo.save(
             &report,
             MutationContext::new_user_action(reporter_id, "corr_01HXY8RRPT4F8S1L06", "create"),
@@ -205,11 +202,11 @@ async fn find_by_listing_returns_all_reports() {
         .unwrap();
     }
 
-    let all = repo.find_by_listing(&listing_id).await.unwrap();
+    let all = repo.find_by_listing(listing_id).await.unwrap();
     assert_eq!(all.len(), 3);
     // 모두 같은 listing_id
     for r in &all {
-        assert_eq!(r.listing_id.as_str(), listing_id.as_str());
+        assert_eq!(r.listing_id, listing_id);
     }
 }
 
@@ -286,7 +283,7 @@ async fn a_report_closed_past_its_retention_leaves_with_its_history() {
     let mut ids = Vec::new();
     for close in [true, true, false] {
         let mut report = ListingReport::try_new(
-            listing_id.clone(),
+            listing_id,
             Some(reporter_id),
             ListingReportReason::Spam,
             None,

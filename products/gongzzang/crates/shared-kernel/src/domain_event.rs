@@ -114,13 +114,13 @@ mod tests {
     fn listing_approved_event_shape() {
         let now = Utc.with_ymd_and_hms(2026, 5, 2, 12, 0, 0).single().unwrap();
         let event = ListingApproved {
-            listing_id: "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G".to_owned(),
+            listing_id: "01900000-0000-7000-8000-000000000001".to_owned(),
             approved_by: "usr_01HXY3NK0Z9F6S1B2C3D4E5F6G".to_owned(),
             occurred_at: now,
         };
         assert_eq!(event.event_type(), "listing.approved");
         assert_eq!(event.occurred_at(), now);
-        assert_eq!(event.aggregate_id(), "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G");
+        assert_eq!(event.aggregate_id(), "01900000-0000-7000-8000-000000000001");
         let payload = event.payload();
         assert_eq!(payload["approved_by"], "usr_01HXY3NK0Z9F6S1B2C3D4E5F6G");
     }
@@ -142,7 +142,7 @@ mod tests {
     fn trait_is_object_safe() {
         // Compile-time check: can we make a Box<dyn DomainEvent>?
         let event: Box<dyn DomainEvent> = Box::new(ListingApproved {
-            listing_id: "lst_test".to_owned(),
+            listing_id: "01900000-0000-7000-8000-000000000001".to_owned(),
             approved_by: "usr_test".to_owned(),
             occurred_at: Utc::now(),
         });
@@ -153,7 +153,7 @@ mod tests {
     fn vec_of_dyn_events_works() {
         let events: Vec<Box<dyn DomainEvent>> = vec![
             Box::new(ListingApproved {
-                listing_id: "lst_1".to_owned(),
+                listing_id: "01900000-0000-7000-8000-000000000001".to_owned(),
                 approved_by: "usr_1".to_owned(),
                 occurred_at: Utc::now(),
             }),

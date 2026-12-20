@@ -112,7 +112,7 @@ async fn insert_with_events_creates_outbox_in_same_tx() {
     let event1: Arc<dyn DomainEvent> = Arc::new(TestEvent {
         event_type: "admin.listing_approved",
         aggregate_id: action.id.as_str().to_owned(),
-        payload: serde_json::json!({"listing_id": "lst_x"}),
+        payload: serde_json::json!({"listing_id": "01900000-0000-7000-8000-000000000001"}),
         occurred_at: Utc::now(),
     });
     let event2: Arc<dyn DomainEvent> = Arc::new(TestEvent {

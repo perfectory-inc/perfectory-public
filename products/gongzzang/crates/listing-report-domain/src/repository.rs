@@ -6,9 +6,10 @@
 #![allow(clippy::module_name_repetitions)]
 
 use async_trait::async_trait;
-use shared_kernel::id::{Id, ListingMarker, ListingReportMarker};
+use shared_kernel::id::{Id, ListingReportMarker};
 use shared_kernel::mutation::MutationContext;
 use thiserror::Error;
+use uuid::Uuid;
 
 use crate::entity::ListingReport;
 
@@ -38,10 +39,7 @@ pub trait ListingReportRepository: Send + Sync {
     /// # Errors
     ///
     /// DB 통신 실패 시 [`RepoError::Database`].
-    async fn find_by_listing(
-        &self,
-        listing_id: &Id<ListingMarker>,
-    ) -> Result<Vec<ListingReport>, RepoError>;
+    async fn find_by_listing(&self, listing_id: Uuid) -> Result<Vec<ListingReport>, RepoError>;
 
     /// 저장 (`INSERT` or `UPDATE`). 버전 컬럼이 없으므로 OCC 충돌은 없어요.
     ///

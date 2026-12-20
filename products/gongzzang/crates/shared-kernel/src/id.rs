@@ -15,15 +15,8 @@ use ulid::Ulid;
 ///
 /// 각 BC는 고유 marker type을 선언하고 `IdPrefix`를 구현해요.
 pub trait IdPrefix {
-    /// 3자 prefix (예: `"lst"`, `"ntf"`).
+    /// 3자 prefix (예: `"aud"`, `"lrp"`).
     const PREFIX: &'static str;
-}
-
-/// Listing aggregate ID marker.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ListingMarker;
-impl IdPrefix for ListingMarker {
-    const PREFIX: &'static str = "lst";
 }
 
 /// `AnalysisReport` aggregate ID marker.
@@ -213,20 +206,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn new_listing_id_has_lst_prefix_and_total_30_chars() {
-        let id: Id<ListingMarker> = Id::new();
-        assert_eq!(id.as_str().len(), 30);
-        assert!(id.as_str().starts_with("lst_"));
-    }
-
-    #[test]
-    fn new_listing_id_has_lst_prefix() {
-        let id: Id<ListingMarker> = Id::new();
-        assert_eq!(id.as_str().len(), 30);
-        assert!(id.as_str().starts_with("lst_"));
-    }
-
-    #[test]
     fn new_analysis_report_id_has_rpt_prefix() {
         let id: Id<AnalysisReportMarker> = Id::new();
         assert_eq!(id.as_str().len(), 30);
@@ -277,63 +256,63 @@ mod tests {
 
     #[test]
     fn two_new_ids_are_distinct() {
-        let a: Id<ListingMarker> = Id::new();
-        let b: Id<ListingMarker> = Id::new();
+        let a: Id<AuditLogMarker> = Id::new();
+        let b: Id<AuditLogMarker> = Id::new();
         assert_ne!(a.as_str(), b.as_str());
     }
 
     #[test]
     fn parse_valid_id_roundtrips() {
         // 30 chars: 3 prefix + 1 underscore + 26 ULID base32 (Crockford alphabet).
-        let raw = "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G";
+        let raw = "aud_01HXY3NK0Z9F6S1B2C3D4E5F6G";
         assert_eq!(raw.len(), 30);
-        let id = Id::<ListingMarker>::try_from_str(raw).expect("valid format + valid ULID");
+        let id = Id::<AuditLogMarker>::try_from_str(raw).expect("valid format + valid ULID");
         assert_eq!(id.as_str(), raw);
     }
 
     #[test]
     fn parse_wrong_prefix_fails() {
         let raw = "lph_01HXY3NK0Z9F6S1B2C3D4E5F6G";
-        let err = Id::<ListingMarker>::try_from_str(raw).unwrap_err();
+        let err = Id::<AuditLogMarker>::try_from_str(raw).unwrap_err();
         assert!(matches!(err, IdError::WrongPrefix { .. }));
     }
 
     #[test]
     fn parse_wrong_length_fails() {
-        let err = Id::<ListingMarker>::try_from_str("lst_short").unwrap_err();
+        let err = Id::<AuditLogMarker>::try_from_str("aud_short").unwrap_err();
         assert!(matches!(err, IdError::InvalidLength { actual: 9 }));
     }
 
     #[test]
     fn parse_invalid_ulid_body_fails() {
         // Right length and prefix, but `~` is not valid Crockford base32.
-        let raw = "lst_~~~~~~~~~~~~~~~~~~~~~~~~~~";
+        let raw = "aud_~~~~~~~~~~~~~~~~~~~~~~~~~~";
         assert_eq!(raw.len(), 30);
-        let err = Id::<ListingMarker>::try_from_str(raw).unwrap_err();
+        let err = Id::<AuditLogMarker>::try_from_str(raw).unwrap_err();
         assert!(matches!(err, IdError::InvalidUlid));
     }
 
     #[test]
     fn parse_no_delimiter_fails() {
         // Length=30, prefix-like start, but no '_' anywhere.
-        let raw = "lstXX01HXY3NK0Z9F6S1B2C3D4E5F6";
+        let raw = "audXX01HXY3NK0Z9F6S1B2C3D4E5F6";
         assert_eq!(raw.len(), 30);
-        let err = Id::<ListingMarker>::try_from_str(raw).unwrap_err();
+        let err = Id::<AuditLogMarker>::try_from_str(raw).unwrap_err();
         assert!(matches!(err, IdError::MissingDelimiter));
     }
 
     #[test]
     fn display_renders_inner() {
         use std::str::FromStr;
-        let raw = "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G";
-        let id = Id::<ListingMarker>::from_str(raw).expect("valid");
+        let raw = "aud_01HXY3NK0Z9F6S1B2C3D4E5F6G";
+        let id = Id::<AuditLogMarker>::from_str(raw).expect("valid");
         assert_eq!(format!("{id}"), raw);
     }
 
     #[test]
     fn into_inner_yields_owned_string() {
-        let raw = "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G";
-        let id = Id::<ListingMarker>::try_from_str(raw).expect("valid");
+        let raw = "aud_01HXY3NK0Z9F6S1B2C3D4E5F6G";
+        let id = Id::<AuditLogMarker>::try_from_str(raw).expect("valid");
         let owned: String = id.into_inner();
         assert_eq!(owned, raw);
     }

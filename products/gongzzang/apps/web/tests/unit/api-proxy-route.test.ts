@@ -231,7 +231,7 @@ describe("api proxy route", () => {
   it("passes a listing write of a member with no role on — the API answers whether they hold an office", async () => {
     getSessionMock.mockResolvedValueOnce(session("Buyer"));
     apiMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ id: "lst_1" }), {
+      new Response(JSON.stringify({ listing_id: "01900000-0000-7000-8000-000000000001" }), {
         status: 201,
         headers: { "content-type": "application/json" },
       }),

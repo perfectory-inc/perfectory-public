@@ -824,10 +824,10 @@ mod tests {
     #[test]
     fn a_target_is_one_path_segment_each() {
         assert_eq!(
-            MemberApiClient::interest_path("listing", "lst_a/b?c")
+            MemberApiClient::interest_path("listing", "a/b?c")
                 .ok()
                 .as_deref(),
-            Some("v1/members/me/interests/listing/lst_a%2Fb%3Fc")
+            Some("v1/members/me/interests/listing/a%2Fb%3Fc")
         );
         assert!(uuid_segment("0193b8e0-0000-7000-8000-000000000001").is_ok());
         assert!(uuid_segment("../me").is_err());

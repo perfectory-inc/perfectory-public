@@ -8,7 +8,7 @@ use shared_kernel::member::MemberId;
 
 fn make_open(at: DateTime<Utc>) -> ListingReport {
     ListingReport::try_new(
-        Id::new(),
+        Uuid::from_u128(7),
         Some(MemberId::from_u128(118)),
         ListingReportReason::FakeListing,
         Some("의심돼요".to_owned()),
@@ -48,15 +48,9 @@ fn try_new_handler_fields_are_none() {
 #[test]
 fn try_new_preserves_listing_and_reason() {
     let now = Utc::now();
-    let listing_id = Id::<ListingMarker>::new();
-    let r = ListingReport::try_new(
-        listing_id.clone(),
-        None,
-        ListingReportReason::Spam,
-        None,
-        now,
-    )
-    .expect("ok");
+    let listing_id = Uuid::from_u128(9);
+    let r =
+        ListingReport::try_new(listing_id, None, ListingReportReason::Spam, None, now).expect("ok");
     assert_eq!(r.listing_id, listing_id);
     assert_eq!(r.reason, ListingReportReason::Spam);
     assert_eq!(r.created_at, now);
@@ -65,8 +59,14 @@ fn try_new_preserves_listing_and_reason() {
 #[test]
 fn try_new_with_anonymous_reporter() {
     let now = Utc::now();
-    let r = ListingReport::try_new(Id::new(), None, ListingReportReason::Other, None, now)
-        .expect("anon ok");
+    let r = ListingReport::try_new(
+        Uuid::from_u128(7),
+        None,
+        ListingReportReason::Other,
+        None,
+        now,
+    )
+    .expect("anon ok");
     assert!(r.reporter_id.is_none());
     assert!(r.detail.is_none());
 }
@@ -76,7 +76,7 @@ fn try_new_with_named_reporter() {
     let now = Utc::now();
     let reporter = MemberId::from_u128(119);
     let r = ListingReport::try_new(
-        Id::new(),
+        Uuid::from_u128(7),
         Some(reporter),
         ListingReportReason::WrongPrice,
         Some("실거래보다 30% 비싸요".to_owned()),
@@ -92,7 +92,7 @@ fn try_new_with_2000_char_detail_accepted() {
     let now = Utc::now();
     let exactly = "X".repeat(2000);
     let r = ListingReport::try_new(
-        Id::new(),
+        Uuid::from_u128(7),
         None,
         ListingReportReason::Other,
         Some(exactly.clone()),
@@ -107,7 +107,7 @@ fn try_new_with_2001_char_detail_errors() {
     let now = Utc::now();
     let too_long = "X".repeat(2001);
     let err = ListingReport::try_new(
-        Id::new(),
+        Uuid::from_u128(7),
         None,
         ListingReportReason::Other,
         Some(too_long),
