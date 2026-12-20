@@ -11,6 +11,8 @@ main-health.yml's `revert` job runs this with the workflow token (contents: writ
 
 - any commit main already has a "This reverts commit <sha>" for (once only), or one not on main;
 - any revert (main_health.revert_target refuses it too; this reads the subject from git itself);
+- any commit that touches a migration: a database may have applied it, and sqlx then refuses every later deploy
+  (VersionMissing / VersionMismatch), so migrations go forward only and the alert stands in for the revert;
 - a revert that conflicts (aborted): the branch's thread fixes forward instead;
 - a push main refuses twice (once more after a rebase when another push moved main first) or for another reason.
 
@@ -24,12 +26,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from main_health import annotate, redact  # noqa: E402  (redact: the shared orchestration/redaction/redact.py)
+
+
+MIGRATION = re.compile(r"(^|/)migrations/[^/]+\.sql$")  # every area's and service's sqlx migrations
 
 
 class Refused(Exception):
@@ -61,6 +67,10 @@ def revert(shas: list[str], workflows: list[str], line: str) -> str:
             raise Refused(f"{sha[:10]} was reverted on main already: once only")
         if subject(sha).startswith('Revert "'):
             raise Refused(f"{sha[:10]} is a revert: a revert is never reverted")
+        changed = run("git", "diff-tree", "--no-commit-id", "--name-only", "-r", sha).stdout.split()
+        if any(MIGRATION.search(path) for path in changed):
+            raise Refused(f"{sha[:10]} touches a migration: migrations go forward only, its thread fixes forward"
+                          " with a new migration")
     run("git", "checkout", "-q", "--detach", "origin/main")
     if run("git", "revert", "--no-commit", *reversed(shas), check=False).returncode != 0:
         run("git", "revert", "--abort", check=False)

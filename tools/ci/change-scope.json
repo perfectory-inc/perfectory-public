@@ -493,6 +493,16 @@
         ]
       },
       {
+        "name": "migrations-go-forward-only-self-test",
+        "paths": []
+      },
+      {
+        "name": "migrations-go-forward-only",
+        "paths": [
+          "**/migrations/*.sql"
+        ]
+      },
+      {
         "name": "unique-package-names",
         "paths": [
           "**/Cargo.toml"
