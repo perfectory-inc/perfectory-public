@@ -2,9 +2,8 @@
 # Proves a-pull-request-undoes-no-merged-commit refuses the #1780 shape (a branch begun before a merged commit,
 # squashed with `reset --soft` onto the newer main, so its one commit deletes what that commit added), and
 # accepts the same branch rebased, the same branch never rebased, the merged lines moved to another file, a
-# revert that names the commit by sha or by pull request, and a run with no base at all; and refuses the same
-# squash with no pull request base (a branch push: origin/main is the base) and the be8c95f1f8 shape, an undo of a
-# commit that deleted, which puts its lines back.
+# revert that names the commit by sha or by pull request, and a run with no base at all; and refuses the
+# be8c95f1f8 shape, an undo of a commit that deleted, which puts its lines back.
 set -euo pipefail
 . "$(dirname "$0")/lib/fixture-repo.sh"
 guard="$(cd "$(dirname "$0")" && pwd)/a-pull-request-undoes-no-merged-commit.sh"
@@ -55,14 +54,12 @@ $message}" ;;
   local base=$merged
   case "$label" in
     "no base at all") base="" ;;
-    "a branch push: origin/main is the base") base=""; fixture_git "$repo" update-ref refs/remotes/origin/main "$merged" ;;
   esac
   if CHANGE_SCOPE_BASE="$base" CHANGE_SCOPE_HEAD=HEAD bash "$guard" "$repo" >"$FIXTURE_ROOT/out" 2>&1; then
     got=pass
   else
     got=fail
   fi
-  fixture_git "$repo" update-ref -d refs/remotes/origin/main 2>/dev/null || true
   if [ "$got" != "$want" ]; then
     cat "$FIXTURE_ROOT/out" >&2
     echo "FAIL a-pull-request-undoes-no-merged-commit-self-test: $label: expected $want, got $got" >&2
@@ -78,7 +75,6 @@ expect pass "a revert that names the commit" squashed "Reverts ${merged:0:12}"
 expect pass "a revert that names the pull request" squashed "Reverts #1777"
 expect pass "git's own revert message" squashed "This reverts commit $merged."
 expect pass "no base at all" squashed
-expect fail "a branch push: origin/main is the base" squashed
 
 # be8c95f1f8's shape: the merged commit deleted (9a530ed60d, +522 -3222), and the squash puts the lines back.
 fixture_git "$repo" checkout -q --detach "$start"

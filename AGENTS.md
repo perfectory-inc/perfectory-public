@@ -69,6 +69,6 @@
 - `w/<작업>` 브랜치에 커밋하고 `python scripts/ci/ci_wait.py --push --land` 하나로 push·대기·rebase·main 반영을 한다(배경 실행). CI 를 기다리는 손 루프는 짜지 않는다.
 - 기다리는 동안 그 작업트리에서 커밋·편집하지 않는다. 반영 시점의 HEAD 가 main 으로 간다.
 - `--no-verify`, 손 squash, 공유 stash 의 `git stash pop` 은 쓰지 않는다.
-- 커밋을 합쳐야 하면 바탕 기준으로 한다: `git reset --soft "$(git merge-base HEAD origin/main)"`. `reset --soft origin/main` 은 그 사이 main 커밋을 되돌린다(be8c95f1f8). 의도한 되돌림은 `git revert` 로 한다.
+- 커밋을 합쳐야 하면 바탕 기준으로 한다: `git reset --soft "$(git merge-base HEAD origin/main)"`. `reset --soft origin/main` 은 그 사이 main 커밋을 되돌린다. 의도한 되돌림은 `git revert` 로 한다.
 - 내 push 뒤 main 의 빌드·배포 검사가 빨개지면 다음 일보다 먼저 고친다.
 - 커밋 제목은 한글로 쓴다.

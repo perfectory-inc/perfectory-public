@@ -7,10 +7,10 @@
 # Re-merging such a head shows nothing wrong: the undo is inside the head commit itself.
 #
 # 2026-12-20 be8c95f1f8 did the same on main through `ci_wait --land`, undoing 9a530ed60d's 51 files, and this
-# guard passed it twice: a branch push has no pull request base, so it compared nothing, and its count was of the
+# guard passed it twice: the guard runner gave a branch push no base, so it compared nothing, and its count was of the
 # lines a commit added, while 9a530ed60d mostly deleted (+522 -3222) and the undo put those lines back.
 #
-# The rule: against the base (CHANGE_SCOPE_BASE, else origin/main), a commit reachable from the fork point and
+# The rule: against the base (CHANGE_SCOPE_BASE; monorepo-guard.sh gives a branch push its fork from main), a commit reachable from the fork point and
 # committed within LOOKBACK_DAYS before it is undone in a file when its patch of that file applies forward to the
 # head and not in reverse there (the file is as it was before the commit) and in reverse at the fork (the commit's
 # change was there); git apply judges each, context and all. MIN_LINES or more of its changed lines undone, not counting a line the head
@@ -23,9 +23,6 @@ cd "${1:-$(dirname "$0")/../..}"
 base="${CHANGE_SCOPE_BASE:-}"
 head="${CHANGE_SCOPE_HEAD:-HEAD}"
 if [ -z "$base" ] || [ -z "${base//0/}" ]; then
-  base="$(git rev-parse -q --verify "origin/main^{commit}" || true)"
-fi
-if [ -z "$base" ]; then
   echo "OK a-pull-request-undoes-no-merged-commit: no base to compare with"
   exit 0
 fi
