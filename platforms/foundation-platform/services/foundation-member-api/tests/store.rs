@@ -691,8 +691,12 @@ async fn a_leaving_members_consents_end_after_their_period() -> TestResult {
         .await?;
         sqlx::query(
             "INSERT INTO member.consent_terms (terms_id, kind, effective_from, body)
-             VALUES ('third-party-1', 'third_party', current_date, '{}');
-             INSERT INTO member.consent (consent_id, member_id, terms_id, given)
+             VALUES ('third-party-1', 'third_party', current_date, '{}')",
+        )
+        .execute(&pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO member.consent (consent_id, member_id, terms_id, given)
              SELECT gen_random_uuid(), member_id, 'third-party-1', true FROM member.member",
         )
         .execute(&pool)
