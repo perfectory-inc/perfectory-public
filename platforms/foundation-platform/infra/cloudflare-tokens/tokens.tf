@@ -35,13 +35,16 @@ resource "aws_secretsmanager_secret_policy" "maker" {
   block_public_policy = true
 }
 
-# Permission groups by name, an id each (the API's names; a name matched twice or never fails the plan, fail closed).
+# Permission groups by scope and name, an id each: one name may be a group of the account and another of a zone (2026-12-20:
+# Access: Apps and Policies Write is both); a name matched twice in its scope or never fails the plan, fail closed.
 data "cloudflare_account_api_token_permission_groups_list" "all" {
   account_id = local.edge.account_id
 }
 
 locals {
-  group_ids   = { for group in data.cloudflare_account_api_token_permission_groups_list.all.result : group.name => group.id... }
+  groups = { for scope, key in { account = "com.cloudflare.api.account", zone = "com.cloudflare.api.account.zone" } : scope => {
+    for group in data.cloudflare_account_api_token_permission_groups_list.all.result : group.name => group.id... if contains(group.scopes, key)
+  } }
   group_names = { for group in data.cloudflare_account_api_token_permission_groups_list.all.result : group.id => group.name }
   zone        = { for name, id in local.edge.zones : name => "com.cloudflare.api.account.zone.${id}" }
 }
@@ -53,7 +56,7 @@ resource "cloudflare_account_token" "photo_purge" {
   name       = "perfectory-photo-purge"
   policies = [{
     effect            = "allow"
-    permission_groups = [{ id = one(local.group_ids["Cache Purge"]) }]
+    permission_groups = [{ id = one(local.groups.zone["Cache Purge"]) }]
     resources         = jsonencode({ (local.zone["perfectory.io"]) = "*" })
   }]
 }
@@ -72,7 +75,7 @@ resource "cloudflare_account_token" "edge_apply" {
   policies = [
     {
       effect            = "allow"
-      permission_groups = [for name in ["Zone WAF Write", "Zone Settings Write", "Zone Read", "Workers Routes Write", "DNS Write"] : { id = one(local.group_ids[name]) }]
+      permission_groups = [for name in ["Zone WAF Write", "Zone Settings Write", "Zone Read", "Workers Routes Write", "DNS Write"] : { id = one(local.groups.zone[name]) }]
       resources         = jsonencode({ (local.zone["perfectory.io"]) = "*" })
     },
     {
@@ -81,12 +84,12 @@ resource "cloudflare_account_token" "edge_apply" {
         "Workers R2 Storage Write", "Cloudflare Tunnel Write", "Access: Service Tokens Write",
         "Access: Organizations, Identity Providers, and Groups Write", "Workers Scripts Write", "Workers Scripts Read",
         "Account Settings Read", "Access: Apps and Policies Write", "Email Routing Addresses Write",
-      ] : { id = one(local.group_ids[name]) }]
+      ] : { id = one(local.groups.account[name]) }]
       resources = jsonencode({ "com.cloudflare.api.account.${local.edge.account_id}" = "*" })
     },
     {
       effect            = "allow"
-      permission_groups = [for name in ["Zone Read", "Zone Settings Write", "DNS Write", "Email Routing Rules Write"] : { id = one(local.group_ids[name]) }]
+      permission_groups = [for name in ["Zone Read", "Zone Settings Write", "DNS Write", "Email Routing Rules Write"] : { id = one(local.groups.zone[name]) }]
       resources         = jsonencode({ (local.zone["gongzzang.app"]) = "*" })
     },
   ]

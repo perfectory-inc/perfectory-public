@@ -52,7 +52,7 @@ class TheTokenStack(unittest.TestCase):
         for policy in resources["aws_secretsmanager_secret_policy"].values():
             self.assertEqual(policy["policy"], "${data.aws_iam_policy_document.only_people_read.json}")
         (purge,) = resources["cloudflare_account_token"]["photo_purge"]["policies"]
-        self.assertEqual(purge["permission_groups"], [{"id": '${one(local.group_ids["Cache Purge"])}'}])
+        self.assertEqual(purge["permission_groups"], [{"id": '${one(local.groups.zone["Cache Purge"])}'}])
         self.assertEqual(purge["resources"], '${jsonencode({ (local.zone["perfectory.io"]) = "*" })}')
         self.assertEqual(set(ci()["cloudflare"]["zones"]), {"perfectory.io", "gongzzang.app"})
         # The edge apply token reaches gongzzang.app's zone for its DNS record and mail, nothing account-wide beyond
@@ -60,6 +60,9 @@ class TheTokenStack(unittest.TestCase):
         edge = resources["cloudflare_account_token"]["edge_apply"]["policies"]
         self.assertEqual([policy["resources"] for policy in edge][2], '${jsonencode({ (local.zone["gongzzang.app"]) = "*" })}')
         self.assertIn('"DNS Write", "Email Routing Rules Write"', edge[2]["permission_groups"])
+        # Each policy's groups from its own scope: an account's groups for the account, a zone's for a zone.
+        self.assertEqual(["local.groups.zone[name]" in edge[0]["permission_groups"], "local.groups.account[name]" in edge[1]["permission_groups"],
+                          "local.groups.zone[name]" in edge[2]["permission_groups"]], [True, True, True])
 
 
 if __name__ == "__main__":
