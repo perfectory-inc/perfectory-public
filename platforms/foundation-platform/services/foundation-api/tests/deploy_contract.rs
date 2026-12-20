@@ -451,6 +451,12 @@ fn r2_connection_contract_is_the_single_non_secret_source_for_examples() -> Test
             let expected = expected.as_str().ok_or_else(|| {
                 format!("R2 connection {purpose} has a non-string value for {key}")
             })?;
+            // A developer's examples name the local profile's dev bucket: production is its operational tasks' alone.
+            let expected = if key == "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET" {
+                "foundation-platform-lakehouse-dev"
+            } else {
+                expected
+            };
             assert_eq!(
                 env_assignment(&example, key),
                 Some(expected),
