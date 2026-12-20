@@ -106,11 +106,6 @@
       "classification": "product_domain"
     },
     {
-      "path": "crates/listing-report-domain",
-      "owner": "gongzzang",
-      "classification": "product_domain"
-    },
-    {
       "path": "crates/outbox-event-domain",
       "owner": "gongzzang",
       "classification": "product_domain"

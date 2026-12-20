@@ -43,6 +43,11 @@ export const API_PROXY_CLIENT_OPERATIONS = {
     targetPath: "listings/:id/newest",
     methods: ["GET"],
   },
+  listingReport: {
+    sourcePolicyId: "gongzzang.api_proxy.listing_report",
+    targetPath: "listings/:id/reports",
+    methods: ["POST"],
+  },
   listingPhotoUpload: {
     sourcePolicyId: "gongzzang.api_proxy.listing_photo_upload",
     targetPath: "listings/photos",
@@ -158,6 +163,14 @@ export const apiProxyClient = {
       api.get(`listings/${encodePathParam(params.id)}/newest`, options),
     getJson: <T>(params: { readonly id: string }, options?: ApiProxyRequestOptions) =>
       api.get(`listings/${encodePathParam(params.id)}/newest`, options).json<T>(),
+  },
+  listingReport: {
+    post: (params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>
+      api.post(`listings/${encodePathParam(params.id)}/reports`, toJsonRequestOptions(options)),
+    postJson: <T>(params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>
+      api
+        .post(`listings/${encodePathParam(params.id)}/reports`, toJsonRequestOptions(options))
+        .json<T>(),
   },
   listingPhotoUpload: {
     post: (options?: ApiProxyJsonRequestOptions) =>

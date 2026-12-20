@@ -63,7 +63,7 @@ V-World·data.go.kr Catalog 원천은 Foundation Platform 이 소유하고 공�
 gongzzang/
 ├── apps/web/                   TS / Next.js 사용자 사이트 (UI만, 비즈니스 로직 0)
 ├── services/gongzzang-api/     Rust HTTP API 서버 (Axum)
-├── crates/                     Rust 라이브러리: <기능>-<층> (예: listing-report-domain), shared-kernel,
+├── crates/                     Rust 라이브러리: <기능>-<층> (예: admin-action-domain), shared-kernel,
 │                               gongzzang-persistence, gongzzang-outbox, repo-guard 등
 ├── packages/                   TS 라이브러리
 │   └── ui/                     디자인 토큰·기본 부품

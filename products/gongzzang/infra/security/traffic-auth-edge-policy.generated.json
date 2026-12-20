@@ -105,6 +105,22 @@
       }
     },
     {
+      "source_policy_id": "gongzzang.api_proxy.listing_report",
+      "edge_path": "/api/proxy/listings/:id/reports",
+      "target_path": "listings/:id/reports",
+      "target_path_kind": "template",
+      "methods": ["POST"],
+      "exposure_class": "authenticated_user",
+      "required_roles": [],
+      "rate": {
+        "key_strategy": "session_sub",
+        "key_prefix": "api-proxy:privileged-write",
+        "limit": 60,
+        "window_seconds": 60,
+        "problem_type": "proxy/too-many-requests"
+      }
+    },
+    {
       "source_policy_id": "gongzzang.api_proxy.listing_photo_upload",
       "edge_path": "/api/proxy/listings/photos",
       "target_path": "listings/photos",

@@ -155,6 +155,20 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     },
   },
   {
+    kind: "template",
+    targetPath: "listings/:id/reports",
+    methods: ["POST"],
+    exposureClass: "authenticated_user",
+    requiredRoles: [],
+    rate: {
+      keyPrefix: "api-proxy:privileged-write",
+      keyStrategy: "session_sub",
+      limit: 60,
+      windowSec: 60,
+      problemType: "proxy/too-many-requests",
+    },
+  },
+  {
     kind: "exact",
     targetPath: "listings/photos",
     methods: ["POST"],

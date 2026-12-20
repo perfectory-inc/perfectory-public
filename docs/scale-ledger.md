@@ -100,7 +100,6 @@ last_reviewed: 2026-12-20
 | S37 | 매물 필터를 메모리에서 하고(수백 행) 웹이 지도 상자의 모든 쪽을 가져온다 | 같은 필터를 SQL 과 타일로 | 매물이 많아질 때 | 0 | `platforms/foundation-platform/services/foundation-listing-api/src/copy.rs`, `products/gongzzang/apps/web/lib/listings/platform.ts` |
 | S38 | 카탈로그 검색이 `ILIKE '%…%'` 전체 스캔(약 1,448 행) | `pg_trgm` GIN 인덱스 | 10만 행을 넘거나 키 입력마다 많은 세션이 부를 때 | 0 | `platforms/foundation-platform/crates/catalog/catalog-infrastructure/src/sqlx_repository.rs` |
 | S39 | 공짱 API 가 인증 요청마다 회원 서비스를 한 번 부른다 | 토큰 만료까지 sub→member_id 캐시 | 지연이 보일 때 | 0 | `products/gongzzang/crates/product-identity-infrastructure/src/middleware.rs` |
-| S40 | 조사 중 신고는 순차 스캔(부분 인덱스가 open 만 덮음) | 인덱스 추가 | 신고가 늘 때 | 0 | `products/gongzzang/crates/gongzzang-persistence/src/listing_report.rs` |
 | S41 | 공개 GET 캐시에서 검색 결과·매물 목록은 캐시하지 않거나 30초 | 목록 단위 무효화 | 목록 요청이 원본 부하가 될 때 | 0 | `platforms/foundation-platform/infra/identity-edge/api-edge.mjs` |
 | S42 | 매물·회원 서비스에 우아한 종료가 없다(멈추면 진행 중 읽기가 끊김) | 우아한 종료 | 배포가 잦아질 때 | 0 | `platforms/foundation-platform/services/foundation-listing-api/src/lib.rs`, `platforms/foundation-platform/services/foundation-member-api/src/lib.rs` |
 | S43 | 회원 서비스 수신함에 플랫폼 서비스 토큰이면 누구나 쓸 수 있다 | 신원 서버에 요청한 권한(capability) | 공짱 API 말고 다른 작성자가 생길 때 | 0 | `platforms/foundation-platform/services/foundation-member-api/src/inbox.rs` |

@@ -61,6 +61,10 @@
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {
+      "source_policy_id": "gongzzang.api_proxy.listing_report",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
       "source_policy_id": "gongzzang.api_proxy.listing_photo_upload",
       "reason": "key_strategy_not_representable_in_wafv2"
     },

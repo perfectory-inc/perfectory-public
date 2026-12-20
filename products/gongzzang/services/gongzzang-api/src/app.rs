@@ -117,6 +117,10 @@ async fn async_main() -> Result<(), StartupError> {
             get(routes::listings::pass_to_platform),
         )
         .route(
+            "/listings/{id}/reports",
+            axum::routing::post(routes::listings::pass_to_platform),
+        )
+        .route(
             "/listings/photos",
             axum::routing::post(routes::listings::pass_to_platform),
         )
