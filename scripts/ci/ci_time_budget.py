@@ -14,6 +14,11 @@ max(updated_at) - min(run_started_at): what an author waits from push to the las
 of each week's completed runs per event, every job that took a runner contributes
 started_at - created_at. The wait is reported, never judged: the budget is the wall time only.
 
+It also warns, before a job is cut off, of every job of the newest week that took NEAR_TIMEOUT of its
+workflow's `timeout-minutes` or more (2026-12-20 the AWS Dagster tests took 13.3 of their 15 minutes and were
+cut off now and then). It reads the jobs of that week's LONGEST_RUNS longest runs: a job near its limit makes its
+run long.
+
 The budget lives only in tools/ci/ci-time-budget.contract.json. Standard library only.
 """
 
@@ -23,6 +28,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -42,6 +48,11 @@ API_RESULT_CAP = 1000
 # 956 push runs, about 60 list pages; 4 weeks x (60 + 3 x 25 job reads) was about 540 requests.
 QUEUE_EVENTS = ("pull_request", "push")
 QUEUE_SAMPLE_RUNS = 25
+NEAR_TIMEOUT = 0.8
+# shortcut: a short job near its small limit (5 minutes) in a run that is not among the longest is not read; read
+# every run's jobs once the API allows it.
+LONGEST_RUNS = 40
+WORKFLOWS = ROOT / ".github" / "workflows"
 
 
 def load_budget(contract: Path = CONTRACT) -> float:
@@ -199,6 +210,50 @@ def verdict(week: dict, budget: float) -> tuple[int, list[str]]:
     return 0, lines
 
 
+def job_timeouts(workflows: Path = WORKFLOWS) -> dict[str, float]:
+    """A job's name as the jobs API gives it (its `name:`, else its id) -> its `timeout-minutes`, from every workflow in
+    the canonical two-space `jobs:` dialect. A name with an expression in it (a matrix) is left out."""
+    limits = {}
+    for path in sorted(workflows.glob("*.yml")):
+        text = path.read_text(encoding="utf-8")
+        body = text.split("\njobs:\n", 1)[1] if "\njobs:\n" in text else ""
+        blocks: list[dict] = []
+        for line in body.splitlines():
+            if line and not line.startswith(" "):
+                break
+            if found := re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line):
+                blocks.append({"name": found.group(1)})
+            elif blocks and (found := re.match(r"^    (name|timeout-minutes):\s*(.+?)\s*$", line)):
+                blocks[-1][found.group(1)] = found.group(2).strip("'\"")
+        for block in blocks:
+            limit = block.get("timeout-minutes", "")
+            if "${{" not in block["name"] and re.fullmatch(r"\d+(\.\d+)?", limit):
+                limits[block["name"]] = float(limit)
+    return limits
+
+
+def near_timeouts(runs: list[dict], week: datetime, limits: dict[str, float], jobs_of) -> list[dict]:
+    """The jobs of `week`'s LONGEST_RUNS longest runs that took NEAR_TIMEOUT of their limit or more, the longest
+    first; one row per job name, its longest take."""
+    inside = [r for r in runs if week_start(parse_time(r["run_started_at"])) == week]
+    inside.sort(key=lambda r: parse_time(r["updated_at"]) - parse_time(r["run_started_at"]), reverse=True)
+    worst: dict[str, dict] = {}
+    for run in inside[:LONGEST_RUNS]:
+        try:
+            jobs = jobs_of(run)
+        except (urllib.error.URLError, KeyError, ValueError) as error:
+            print(f"::warning::run {run.get('id')}: jobs unreadable, left out of the time limits: {error}")
+            continue
+        for job in jobs:
+            limit = limits.get(job.get("name", ""))
+            if not limit or not job.get("started_at") or not job.get("completed_at"):
+                continue
+            took = round((parse_time(job["completed_at"]) - parse_time(job["started_at"])).total_seconds() / 60, 1)
+            if took >= NEAR_TIMEOUT * limit and took > worst.get(job["name"], {}).get("minutes", 0):
+                worst[job["name"]] = {"job": job["name"], "minutes": took, "limit": limit, "run": run.get("id")}
+    return sorted(worst.values(), key=lambda row: row["minutes"] / row["limit"], reverse=True)
+
+
 def markdown(trend: list[dict], budget: float, queue: list[dict] | None = None) -> str:
     def cell(value):
         return "-" if value is None else f"{value:g}"
@@ -328,10 +383,16 @@ def measure(args: argparse.Namespace) -> int:
         jobs_of = lambda run: fetch_jobs(repo, run["id"], token)  # noqa: E731
     trend = weekly_trend(group_attempts(runs), weeks)
     queue = queue_trend(sample_queue(runs, weeks, jobs_of), weeks)
+    near = near_timeouts(runs, weeks[-1], job_timeouts(args.workflows), jobs_of)
     Path(args.out).write_text(
-        json.dumps({"weeks": trend, "runner_wait": queue}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        json.dumps({"weeks": trend, "runner_wait": queue, "near_timeout": near}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
     )
     table = markdown(trend, budget, queue)
+    if near:
+        table += (f"\n## 제한에 다가간 작업 (timeout-minutes 의 {NEAR_TIMEOUT:.0%} 이상)\n\n"
+                  "| 작업 | 걸린 분 | 제한 분 |\n| --- | ---: | ---: |\n"
+                  + "".join(f"| {row['job']} | {row['minutes']:g} | {row['limit']:g} |\n" for row in near))
     if args.markdown:
         with open(args.markdown, "a", encoding="utf-8") as summary:
             summary.write(table)
@@ -346,6 +407,9 @@ def judge(args: argparse.Namespace) -> int:
         print("::error::추이에 주가 하나도 없다 — 판정 불가")
         return 2
     code, lines = verdict(weeks[-1], budget)
+    # Warned, never failed: the limit itself cuts a job off; this says so a week earlier.
+    for row in json.loads(Path(args.trend).read_text(encoding="utf-8")).get("near_timeout", []):
+        lines.append(f"::warning::{row['job']} 이 {row['minutes']:g}분 걸렸다 — 제한 {row['limit']:g}분에 다가감")
     for line in lines:
         print(line)
     return code
@@ -362,6 +426,7 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--runs-json", help="read runs from this file instead of the API (tests)")
     m.add_argument("--out", required=True, help="trend JSON path")
     m.add_argument("--markdown", help="append the Markdown table here")
+    m.add_argument("--workflows", type=Path, default=WORKFLOWS, help="the workflows whose job limits apply")
     j = sub.add_parser("judge")
     j.add_argument("trend", help="trend JSON written by measure")
     args = parser.parse_args(argv)
