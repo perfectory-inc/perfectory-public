@@ -56,7 +56,7 @@ resource "cloudflare_dns_record" "data_api" {
   content    = "${cloudflare_zero_trust_tunnel_cloudflared.data_api.id}.cfargotunnel.com"
   proxied    = true
   ttl        = 1
-  comment    = "Data API tunnel (root ADR-0655 decision 3)"
+  comment    = "Data API tunnel"
   depends_on = [cloudflare_zero_trust_access_application.data_api]
 }
 

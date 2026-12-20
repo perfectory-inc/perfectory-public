@@ -257,7 +257,7 @@ data "archive_file" "r2_vend" {
 
 resource "aws_lambda_function" "r2_vend" {
   function_name    = local.vendor_name
-  description      = "Vends a lane's R2 temporary credentials on its own prefixes (root ADR-0623 2, object half)."
+  description      = "Vends a lane's R2 temporary credentials on its own prefixes."
   role             = aws_iam_role.r2_vend.arn
   runtime          = "python3.14"
   architectures    = ["arm64"]

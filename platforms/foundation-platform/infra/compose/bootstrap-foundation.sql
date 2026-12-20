@@ -18,7 +18,7 @@ ALTER ROLE foundation_api WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
 -- The role the audit importer writes its sources as. `audit.append` takes a
 -- source only from the role listed as its writer, so the importer cannot write the console's events
 -- and the API cannot write a deploy. It cannot log in until the importer is deployed with its own
--- credential (ADR-0569 stage 4); until then it exists so the grants below name a real role.
+-- credential; until then it exists so the grants below name a real role.
 SELECT 'CREATE ROLE foundation_audit_importer'
 WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'foundation_audit_importer')
 \gexec

@@ -46,8 +46,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE foundation_migrator IN SCHEMA catalog, serving
 ALTER DEFAULT PRIVILEGES FOR ROLE foundation_migrator IN SCHEMA catalog, serving_postgis
     GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO foundation_api;
 
--- The operator ledger is append-only by grant as well as by trigger (revising
--- ADR-0282 §2). The blanket grant above gave `foundation_api` UPDATE and DELETE on it, and only the
+-- The operator ledger is append-only by grant as well as by trigger. The blanket grant above gave `foundation_api` UPDATE and DELETE on it, and only the
 -- trigger stood in the way; the table owner can disable a trigger. The API only ever inserts a
 -- request (`PgOperatorActionLedger::record`); nothing in the tree fills `consumed_at` yet
 -- (2026-11-19), and the door that does will get a column grant on `consumed_at, outcome` alone.

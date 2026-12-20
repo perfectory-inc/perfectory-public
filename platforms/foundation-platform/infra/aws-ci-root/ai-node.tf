@@ -138,7 +138,7 @@ data "aws_iam_policy_document" "ai_node" {
 resource "aws_iam_role" "ai_node" {
   name                 = local.ai_node.role
   path                 = local.ai_node.path
-  description          = "The AI node (ai-server) as a Systems Manager hybrid node: its agents' calls and its own parameters (root ADR-0643)."
+  description          = "The AI node (ai-server) as a Systems Manager hybrid node: its agents' calls and its own parameters."
   assume_role_policy   = data.aws_iam_policy_document.ai_node_trust.json
   permissions_boundary = aws_iam_policy.workload_boundary.arn
 }
@@ -162,7 +162,7 @@ resource "aws_ssm_document" "ai_node_converge" {
   document_format = "JSON"
   content = jsonencode({
     schemaVersion = "2.2"
-    description   = "Runs the AI node's playbook of one commit of main (root ADR-0643)."
+    description   = "Runs the AI node's playbook of one commit of main."
     parameters = {
       commit = {
         type           = "String"

@@ -20,7 +20,7 @@ variable "environment" {
   type        = string
   validation {
     condition     = var.environment == "prod"
-    error_message = "prod: the dev rig is retired (root ADR-0633)."
+    error_message = "prod: the dev rig is retired."
   }
 }
 

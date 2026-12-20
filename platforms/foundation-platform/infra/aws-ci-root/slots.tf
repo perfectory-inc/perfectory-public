@@ -34,7 +34,7 @@ resource "aws_kms_alias" "edge_state" {
 # role (infra/aws-ci canary.tf) reads it, and the slot's own policy lets no one else read it.
 resource "aws_secretsmanager_secret" "canary_r2" {
   name                    = local.ci.canary.secret
-  description             = "<account id>:<access key id>:<secret access key>:<token> of the Lakekeeper canary's Cloudflare R2 Admin Read & Write token (the dev rig's, put by the owner). Read only by the canary role (root ADR-0633)."
+  description             = "<account id>:<access key id>:<secret access key>:<token> of the Lakekeeper canary's Cloudflare R2 Admin Read & Write token (the dev rig's, put by the owner). Read only by the canary role."
   recovery_window_in_days = local.ci.canary.secret_recovery_days
 }
 

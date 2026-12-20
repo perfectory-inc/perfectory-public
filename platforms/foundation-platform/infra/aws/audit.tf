@@ -101,7 +101,7 @@ data "aws_iam_policy_document" "audit_witness_key" {
 }
 
 resource "aws_kms_key" "audit_witness" {
-  description              = "The audit chain's witness key: signs each hourly digest's hash for the public Rekor log (root ADR-0642)."
+  description              = "The audit chain's witness key: signs each hourly digest's hash for the public Rekor log."
   key_usage                = "SIGN_VERIFY"
   customer_master_key_spec = local.contract.audit.witness_key_spec
   enable_key_rotation      = false

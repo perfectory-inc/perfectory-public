@@ -29,7 +29,7 @@ data "aws_iam_policy_document" "iam_trust" {
 resource "aws_iam_role" "iam" {
   name                 = local.ci.iam.role
   path                 = local.ci.root.path
-  description          = "Assumed by main's environment ${local.ci.iam.environment} of ${local.repository.full_name}: applies the CI roles' policies (infra/aws-ci) under the ceiling (root ADR-0640)."
+  description          = "Assumed by main's environment ${local.ci.iam.environment} of ${local.repository.full_name}: applies the CI roles' policies (infra/aws-ci) under the ceiling."
   assume_role_policy   = data.aws_iam_policy_document.iam_trust.json
   max_session_duration = local.ci.iam.session_minutes * 60
   permissions_boundary = aws_iam_policy.ceiling.arn

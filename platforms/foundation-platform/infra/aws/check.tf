@@ -413,7 +413,7 @@ resource "aws_sfn_state_machine" "check" {
   role_arn = aws_iam_role.check_launcher.arn
   type     = "STANDARD"
   definition = jsonencode({
-    Comment       = "Runs one declared production check (root ADR-0648)."
+    Comment       = "Runs one declared production check."
     QueryLanguage = "JSONata"
     StartAt       = "OnlyADeclaredCheck"
     States = {

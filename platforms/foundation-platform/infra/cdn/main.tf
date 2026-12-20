@@ -148,7 +148,7 @@ resource "cloudflare_dns_record" "validation" {
   content  = trimsuffix(one(aws_acm_certificate.door[each.key].domain_validation_options).resource_record_value, ".")
   proxied  = false
   ttl      = 60
-  comment  = "ACM validation of the ${each.key} front door (root ADR-0461)"
+  comment  = "ACM validation of the ${each.key} front door"
 }
 
 resource "aws_acm_certificate_validation" "door" {
@@ -159,7 +159,7 @@ resource "aws_acm_certificate_validation" "door" {
 
 resource "aws_cloudfront_cache_policy" "origin" {
   name        = "perfectory-origin-cache-control"
-  comment     = "The origin's Cache-Control decides (root ADR-0461)"
+  comment     = "The origin's Cache-Control decides"
   min_ttl     = local.contract.cache.min_ttl_seconds
   default_ttl = local.contract.cache.default_ttl_seconds
   max_ttl     = local.contract.cache.max_ttl_seconds
@@ -212,7 +212,7 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
 # Server-Timing names the PoP and whether the edge held the answer: what the verification reads.
 resource "aws_cloudfront_response_headers_policy" "timing" {
   name    = "perfectory-server-timing"
-  comment = "Server-Timing on every answer (root ADR-0461)"
+  comment = "Server-Timing on every answer"
   server_timing_headers_config {
     enabled       = true
     sampling_rate = 100
@@ -222,7 +222,7 @@ resource "aws_cloudfront_response_headers_policy" "timing" {
 resource "aws_cloudfront_distribution" "door" {
   for_each        = local.doors
   enabled         = true
-  comment         = "${each.key} front door (root ADR-0461)"
+  comment         = "${each.key} front door"
   aliases         = [each.value.public_hostname]
   http_version    = "http2and3"
   is_ipv6_enabled = true
@@ -338,7 +338,7 @@ resource "cloudflare_dns_record" "door" {
   content  = aws_cloudfront_distribution.door[each.key].domain_name
   proxied  = false
   ttl      = 60
-  comment  = "${each.key} front door: CloudFront (root ADR-0461)"
+  comment  = "${each.key} front door: CloudFront"
 }
 
 resource "aws_budgets_budget" "free_tier" {

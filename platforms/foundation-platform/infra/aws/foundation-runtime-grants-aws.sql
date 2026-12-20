@@ -1,4 +1,4 @@
--- What the AWS ledger's publisher role writes beyond the runtime role (root ADR-0618 2026-12-09 addendum 2, W135).
+-- What the AWS ledger's publisher role writes beyond the runtime role.
 --
 -- The shared grants file (infra/compose/grant-foundation-runtime.sql) takes the revision ledgers' writes from the
 -- runtime role foundation_api, which every run on AWS and, once the staff plane moves, foundation-api connect as.
@@ -11,7 +11,7 @@
 -- AWS only: the migrate task's grants step runs it after the shared file; the host never does.
 GRANT INSERT ON TABLE catalog.publication_revision TO foundation_publisher;
 
--- The console's run-now requests on AWS (root ADR-0282 2026-12-11 addendum, W130d): the code location's sensor
+-- The console's run-now requests on AWS: the code location's sensor
 -- operator_run_now reads the ledger's rows as foundation_operator_requests, which may read that one table and nothing else.
 -- A run-now row starts a lane job, so only the staff task's role may insert one: every lane run connects as the runtime
 -- role. The shared file grants the runtime role the INSERT (the data host's foundation-api is that role); here it is
@@ -24,8 +24,8 @@ GRANT SELECT ON TABLE catalog.operator_action TO foundation_operator_requests;
 -- executes the function that gives the store's head, and reads no listing.
 GRANT EXECUTE ON FUNCTION catalog.listing_version_head() TO foundation_operator_requests;
 
--- The listing service (root ADR-0658 §9, slice 6) connects as its own role: it reads the listing store, and appends a
--- version with its outbox event (root ADR-0658 §4, slice 4) and never rewrites one. Each write is one audit event of
+-- The listing service connects as its own role: it reads the listing store, and appends a
+-- version with its outbox event and never rewrites one. Each write is one audit event of
 -- source listing (audit.source names this role its writer) in the write's own transaction (§7).
 GRANT USAGE ON SCHEMA listing TO foundation_listing;
 GRANT SELECT ON TABLE listing.listing_version, listing.listing_current TO foundation_listing;
@@ -38,7 +38,7 @@ GRANT EXECUTE ON FUNCTION
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
     TO foundation_listing;
 
--- The member service (root ADR-0664 §4, slice 2) is the only role with any right on the schema member: it reads a member,
+-- The member service is the only role with any right on the schema member: it reads a member,
 -- an office and a membership, and an office's name and standing from the broker roster (config/member.contract.json
 -- x-member.roster). It signs a member up, records a membership, keeps an interest and a notification and marks one read
 -- by adding rows and versions, publishes the consent terms and records a consent or a withdrawal the same way,
@@ -55,7 +55,7 @@ GRANT SELECT ON TABLE catalog.real_estate_broker_office, catalog.real_estate_bro
 -- A listing's owner and what review made of it, from the listing service's version events alone (never the listing
 -- store): it tells the owner of an approval, a rejection and an interest taken.
 GRANT SELECT ON TABLE catalog.listing_version_event TO foundation_member;
--- Its read audit (root ADR-0664 §5): one event per answer that returns a person's values, written through the
+-- Its read audit: one event per answer that returns a person's values, written through the
 -- audit chain's door as source member (audit.source names this role its writer), in the read's own transaction.
 GRANT USAGE ON SCHEMA audit TO foundation_member;
 GRANT EXECUTE ON FUNCTION

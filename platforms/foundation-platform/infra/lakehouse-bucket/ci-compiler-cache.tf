@@ -51,6 +51,6 @@ resource "cloudflare_r2_bucket_lifecycle" "ci_compiler_cache" {
 }
 
 output "ci_compiler_cache_bucket" {
-  description = "The bucket CI's sccache reads and main writes (root ADR-0294 path B)."
+  description = "The bucket CI's sccache reads and main writes."
   value       = cloudflare_r2_bucket.ci_compiler_cache.name
 }

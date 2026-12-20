@@ -98,7 +98,7 @@ data "aws_iam_policy_document" "environment_trust" {
 resource "aws_iam_role" "plan" {
   name                 = local.ci.plan.role
   path                 = local.ci.path
-  description          = "Assumed by a worker branch's push of ${local.repository.full_name}: reads what the AWS stacks manage, to plan them (root ADR-0627, ADR-0661)."
+  description          = "Assumed by a worker branch's push of ${local.repository.full_name}: reads what the AWS stacks manage, to plan them."
   assume_role_policy   = data.aws_iam_policy_document.plan_trust.json
   max_session_duration = local.ci.plan.session_minutes * 60
   permissions_boundary = aws_iam_policy.ceiling.arn
@@ -107,7 +107,7 @@ resource "aws_iam_role" "plan" {
 resource "aws_iam_role" "apply" {
   name                 = local.ci.apply.role
   path                 = local.ci.path
-  description          = "Assumed by main's environment ${local.ci.environment} of ${local.repository.full_name}: applies the stacks CI applies (root ADR-0627)."
+  description          = "Assumed by main's environment ${local.ci.environment} of ${local.repository.full_name}: applies the stacks CI applies."
   assume_role_policy   = data.aws_iam_policy_document.apply_trust.json
   max_session_duration = local.ci.apply.session_minutes * 60
   permissions_boundary = aws_iam_policy.ceiling.arn
@@ -116,7 +116,7 @@ resource "aws_iam_role" "apply" {
 resource "aws_iam_role" "canary" {
   name                 = local.ci.canary.role
   path                 = local.ci.path
-  description          = "Assumed by main's environment ${local.ci.environment} of ${local.repository.full_name}: reads the Lakekeeper canary's R2 credential (root ADR-0633)."
+  description          = "Assumed by main's environment ${local.ci.environment} of ${local.repository.full_name}: reads the Lakekeeper canary's R2 credential."
   assume_role_policy   = data.aws_iam_policy_document.apply_trust.json
   max_session_duration = local.ci.canary.session_minutes * 60
   permissions_boundary = aws_iam_policy.ceiling.arn
@@ -146,7 +146,7 @@ resource "aws_iam_role" "alarm" {
 resource "aws_iam_role" "audit" {
   name                 = local.ci.audit.role
   path                 = local.ci.path
-  description          = "Assumed by main's environment ${local.ci.audit.environment} of ${local.repository.full_name}: adds GitHub's events to the audit bucket, create-only (root ADR-0642)."
+  description          = "Assumed by main's environment ${local.ci.audit.environment} of ${local.repository.full_name}: adds GitHub's events to the audit bucket, create-only."
   assume_role_policy   = data.aws_iam_policy_document.environment_trust[local.ci.audit.environment].json
   max_session_duration = local.ci.audit.session_minutes * 60
   permissions_boundary = aws_iam_policy.ceiling.arn

@@ -58,7 +58,7 @@ resource "cloudflare_dns_record" "member_api" {
   content    = "${cloudflare_zero_trust_tunnel_cloudflared.member_api.id}.cfargotunnel.com"
   proxied    = true
   ttl        = 1
-  comment    = "Member API tunnel (root ADR-0664 §9)"
+  comment    = "Member API tunnel"
   depends_on = [cloudflare_zero_trust_access_application.member_api]
 }
 
