@@ -963,11 +963,13 @@ async fn a_leaving_members_consents_end_after_their_period() -> TestResult {
         .bind(1094)
         .execute(&pool)
         .await?;
-        sqlx::query(
-            "INSERT INTO member.consent_terms (terms_id, kind, effective_from, body)
-             VALUES ('third-party-1', 'third_party', current_date, '{}')",
+        publish(
+            &pool,
+            &serde_json::json!([{ "terms_id": "third-party-1", "kind": "third_party", "title": "합성 제3자 제공",
+                "effective_from": "2001-01-01", "major": true, "body": "합성 전문",
+                "recipients": [{ "recipient_id": "recipient-a", "name": "", "purpose": "", "items": ["연락처"], "retention": "" }],
+                "refusal_right": "", "refusal_consequence": "" }]),
         )
-        .execute(&pool)
         .await?;
         sqlx::query(
             "INSERT INTO member.consent (consent_id, member_id, terms_id, given)
