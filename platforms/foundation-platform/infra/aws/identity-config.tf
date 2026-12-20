@@ -40,6 +40,8 @@ locals {
     { name = "TF_VAR_smtp", value = jsonencode(local.contract.identity.smtp) },
     { name = "TF_VAR_load_test", value = jsonencode(local.contract.identity.load_test) },
     { name = "TF_VAR_member_org_name", value = local.zitadel.member_org },
+    { name = "TF_VAR_member_project_name", value = local.zitadel.member_project },
+    { name = "TF_VAR_audiences", value = jsonencode(local.identity.audiences) },
     { name = "TF_VAR_member_login_policy", value = file("${local.identity_platform}/config/member-login-policy.v1.json") },
     { name = "TF_VAR_naver_userinfo_url", value = "https://${local.contract.identity.member_login.naver_userinfo.hostname}/v1/nid/me" },
   ]

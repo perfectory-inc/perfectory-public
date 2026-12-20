@@ -55,12 +55,12 @@ impl std::fmt::Display for IdentityTokenVerificationError {
 
 impl std::error::Error for IdentityTokenVerificationError {}
 
-/// Verifies one issuer's tokens for one audience.
+/// Verifies one issuer's tokens for one audience or more.
 #[derive(Clone)]
 pub struct IdentityTokenVerifier {
     issuer: String,
     issuer_url: Url,
-    audience: String,
+    audiences: Vec<String>,
     client: Client,
     discovery_url: Url,
     jwks_cache: Arc<RwLock<Option<JwksCache>>>,
@@ -121,9 +121,19 @@ fn role_keys<'de, D: serde::Deserializer<'de>>(
     Ok(roles.into_keys().collect())
 }
 
+/// The audiences of a comma-separated list, blanks dropped.
+fn audiences(list: &str) -> Vec<String> {
+    list.split(',')
+        .map(str::trim)
+        .filter(|audience| !audience.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 impl IdentityTokenVerifier {
-    /// A verifier of `issuer`'s tokens for `audience`; each request to the issuer may take
-    /// `request_timeout`.
+    /// A verifier of `issuer`'s tokens for `audience`, a comma-separated list of the audiences a token may name
+    /// one of (a service that takes both a member's and a staff or service token takes both projects);
+    /// each request to the issuer may take `request_timeout`.
     ///
     /// # Errors
     /// [`IdentityTokenVerificationError::Infrastructure`]: the issuer is not an `https` (or loopback)
@@ -156,8 +166,8 @@ impl IdentityTokenVerifier {
     ) -> Result<Self, IdentityTokenVerificationError> {
         let issuer_url = parse_secure_endpoint_url(issuer.as_ref())?;
         let issuer = issuer_url.as_str().trim_end_matches('/').to_owned();
-        let audience = audience.into();
-        if audience.trim().is_empty() {
+        let audiences = audiences(&audience.into());
+        if audiences.is_empty() {
             return Err(IdentityTokenVerificationError::Infrastructure);
         }
         let discovery_url = issuer_url
@@ -171,7 +181,7 @@ impl IdentityTokenVerifier {
         Ok(Self {
             issuer,
             issuer_url,
-            audience,
+            audiences,
             client,
             discovery_url,
             jwks_cache: Arc::new(RwLock::new(None)),
@@ -253,7 +263,7 @@ impl IdentityTokenVerifier {
         let mut validation = Validation::new(header.alg);
         validation.algorithms = vec![header.alg];
         validation.set_issuer(&[&self.issuer]);
-        validation.set_audience(&[self.audience.trim()]);
+        validation.set_audience(&self.audiences);
         validation.set_required_spec_claims(required);
         validation.validate_aud = true;
         // An `nbf` the token carries is enforced, and one of the wrong JSON type is refused rather
@@ -382,6 +392,13 @@ fn same_origin(left: &Url, right: &Url) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_audience_list_is_split_and_a_blank_one_is_none() {
+        assert_eq!(super::audiences("111, 222"), ["111", "222"]);
+        assert_eq!(super::audiences("111"), ["111"]);
+        assert!(super::audiences(" , ").is_empty());
+    }
+
     use super::VerifiedMember;
 
     #[test]

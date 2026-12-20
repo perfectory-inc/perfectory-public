@@ -119,7 +119,7 @@ resource "aws_vpc_security_group_egress_rule" "gongzzang_tunnel" {
 locals {
   gongzzang_issuer = "${local.identity_issuer.scheme}://${local.identity_issuer.host}"
   gongzzang_shared_secrets = [
-    { name = "ZITADEL_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
+    { name = "ZITADEL_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:gongzzang_audience::" },
     { name = "INTERNAL_AUTH_SECRET", valueFrom = "${local.gongzzang_secret}:internal_auth_secret::" },
   ]
   # The API reads its platform token from a file (foundation-platform-client): the entry point writes the placed
@@ -240,7 +240,8 @@ resource "aws_ecs_service" "gongzzang" {
     assign_public_ip = false
   }
   wait_for_steady_state = true
-  depends_on            = [aws_iam_role_policy.gongzzang_execution, terraform_data.gongzzang_migrate]
+  # The identity configuration writes the results' <service>_audience its task reads; it runs first.
+  depends_on = [aws_iam_role_policy.gongzzang_execution, terraform_data.gongzzang_migrate, terraform_data.identity_config]
 }
 
 # The database's rollout, one one-off task of four steps in order, each after the one before exited 0 (as the

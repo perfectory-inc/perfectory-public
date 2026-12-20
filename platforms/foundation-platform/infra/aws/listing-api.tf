@@ -60,8 +60,8 @@ resource "aws_iam_role_policy_attachment" "listing_api_execution" {
 
 data "aws_iam_policy_document" "listing_api_execution" {
   statement {
-    sid       = "InjectItsSecrets"
-    actions   = ["secretsmanager:GetSecretValue"]
+    sid     = "InjectItsSecrets"
+    actions = ["secretsmanager:GetSecretValue"]
     resources = [aws_secretsmanager_secret.foundation_listing.arn, data.aws_secretsmanager_secret.listing_api_tunnel.arn,
     aws_secretsmanager_secret.identity_results.arn, data.aws_secretsmanager_secret.listing_api_member_access.arn]
   }
@@ -126,7 +126,7 @@ resource "aws_ecs_task_definition" "listing_api" {
         [{ name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_listing.arn}:password::" }],
         [for name, parameter in local.listing_api_catalog : { name = name, valueFrom = parameter }],
         [
-          { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
+          { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:listing_api_audience::" },
           { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_ID", valueFrom = "${data.aws_secretsmanager_secret.listing_api_member_access.arn}:client_id::" },
           { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_SECRET", valueFrom = "${data.aws_secretsmanager_secret.listing_api_member_access.arn}:client_secret::" },
         ],
@@ -172,5 +172,6 @@ resource "aws_ecs_service" "listing_api" {
     assign_public_ip = false
   }
   wait_for_steady_state = true
-  depends_on            = [aws_iam_role_policy.listing_api_execution, terraform_data.database_bootstrap]
+  # The identity configuration writes the results' <service>_audience its task reads; it runs first.
+  depends_on = [aws_iam_role_policy.listing_api_execution, terraform_data.database_bootstrap, terraform_data.identity_config]
 }

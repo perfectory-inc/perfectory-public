@@ -34,6 +34,8 @@ variables {
   smtp_user             = "synthetic"
   smtp_password         = "synthetic" # gitleaks:allow (a synthetic test value, not a credential)
   member_org_name       = "Members"
+  member_project_name   = "members"
+  audiences             = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.audiences)
   member_login_policy   = file("../../../identity-platform/config/member-login-policy.v1.json")
   naver_userinfo_url    = "https://naver-userinfo.example.test/v1/nid/me"
   # Google's client put, Kakao's half put, Naver's not: only Google is made.
@@ -111,6 +113,14 @@ run "a_provider_is_made_once_its_client_is_put" {
     target = zitadel_org.members
     values = { id = "888888888888888888" }
   }
+  override_resource {
+    target = zitadel_project.members
+    values = { id = "777777777777777777" }
+  }
+  override_resource {
+    target = zitadel_project.platform
+    values = { id = "666666666666666666" }
+  }
   assert {
     condition     = keys(zitadel_org_idp_google.member) == ["google"] && length(zitadel_org_idp_oidc.member) == 0 && length(zitadel_org_idp_oauth.member) == 0
     error_message = "a provider is made once both halves of its client are put, and no other"
@@ -130,5 +140,13 @@ run "a_provider_is_made_once_its_client_is_put" {
   assert {
     condition     = zitadel_machine_user.member_import.org_id == "888888888888888888" && output.member_import.organization == "888888888888888888"
     error_message = "the member import makes its users in the members' organization"
+  }
+  assert {
+    condition     = alltrue([for app in zitadel_application_oidc.member : app.project_id == "777777777777777777" && app.org_id == "888888888888888888"])
+    error_message = "the member apps are the members' project's, so a member's token names no staff project"
+  }
+  assert {
+    condition     = output.results["gongzzang_audience"] == "777777777777777777" && output.results["listing_api_audience"] == "777777777777777777,666666666666666666" && output.results["project_id"] == "666666666666666666"
+    error_message = "each member-token service's audiences follow the contract; the staff services keep the staff project"
   }
 }

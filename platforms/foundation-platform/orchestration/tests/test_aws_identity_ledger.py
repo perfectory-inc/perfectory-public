@@ -224,7 +224,7 @@ class TheRestoreOnAws(unittest.TestCase):
         grant = zitadel["resource"]["zitadel_user_grant"]["access_owner"]
         self.assertEqual(grant["lifecycle"][0]["precondition"][0]["condition"], exactly_one)
         results = zitadel["output"]["results"]["value"]
-        self.assertIn("owner_subject = one(local.owner_ids)", results)
+        self.assertRegex(results, r"owner_subject +=  *one\(local\.owner_ids\)")
         self.assertIn({"name": "TF_VAR_owner_username", "value": "${local.zitadel.owner_username}"},
                       body("local.identity_config_inputs"))
 

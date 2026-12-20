@@ -1063,7 +1063,8 @@ pub struct MemberApiSettings {
     /// The identity provider that signs members' tokens.
     #[arg(long = "oidc-issuer", env = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_ISSUER", value_parser = non_blank)]
     pub oidc_issuer: String,
-    /// The audience a member's token must name.
+    /// The audiences a token may name, comma-separated (contract identity.audiences: the members' project for a
+    /// member's token, the staff one for a service's notification).
     #[arg(long = "oidc-audience", env = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_AUDIENCE", value_parser = non_blank)]
     pub oidc_audience: String,
     /// The KMS key a contact's columns are sealed with.
