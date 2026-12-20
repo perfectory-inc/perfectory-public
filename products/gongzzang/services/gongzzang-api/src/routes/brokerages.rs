@@ -104,7 +104,8 @@ pub async fn claim_brokerage(
     Err(problem(type_id, title, status, None))
 }
 
-/// 회원 서비스가 거절한 사유(`invalid`·`identity_refused`·`identity_mismatch`·`no_match`)의 문제 종류.
+/// 회원 서비스가 거절한 사유(`invalid`·`identity_refused`·`identity_mismatch`·`no_match`·`office_not_open`·
+/// `assistant`)의 문제 종류.
 fn claim_refusal(outcome: &str) -> (&'static str, &'static str, StatusCode) {
     let (type_id, title) = match outcome {
         "identity_refused" => (
@@ -118,6 +119,14 @@ fn claim_refusal(outcome: &str) -> (&'static str, &'static str, StatusCode) {
         "no_match" => (
             "brokerage-not-found",
             "중개사 명부에서 그 등록번호와 본인 이름을 찾지 못했어요",
+        ),
+        "office_not_open" => (
+            "brokerage-not-open",
+            "중개사 명부에 그 사무소가 영업중으로 올라 있지 않아요",
+        ),
+        "assistant" => (
+            "brokerage-assistant",
+            "중개보조원은 매물을 광고할 수 없어 사무소 인증을 받을 수 없어요",
         ),
         _ => ("brokerage-claim-invalid", "등록번호를 확인해 주세요"),
     };

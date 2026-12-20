@@ -277,7 +277,7 @@
       "properties": {
         "sigungu_code": { "description": "사무소의 시군구 코드(5자리).", "type": "string", "pattern": "^[0-9]{5}$", "x-member": { "pii": "none" } },
         "registration_no": { "description": "중개사무소 등록번호.", "type": "string", "minLength": 1, "maxLength": 64, "x-member": { "pii": "none" } },
-        "role": { "description": "사무소에서의 역할.", "enum": ["representative", "broker", "assistant"], "x-member": { "pii": "none" } },
+        "role": { "description": "사무소에서의 역할. 중개보조원은 두지 않는다(공인중개사법 제18조의2: 매물 광고 불가).", "enum": ["representative", "broker"], "x-member": { "pii": "none" } },
         "evidence": { "description": "근거: 확인한 서류와 확인 방법의 메모. 개인정보(주민번호·연락처·실명 등)는 적지 않는다. 소속 판에만 남고(보관은 소속 판의 보관 종류를 따른다), 감사 기록에는 메모가 있다는 것과 그 판만 싣는다. 탈퇴하면 소속 판과 함께 지운다.", "type": "string", "minLength": 1, "maxLength": 2000, "x-member": { "pii": "sensitive" } }
       }
     },

@@ -51,7 +51,8 @@ pub struct StaffBrokerageRemoval {
     pub evidence: String,
 }
 
-const ROLES: [&str; 3] = ["representative", "broker", "assistant"];
+// A 중개보조원 is not placed: they may not advertise property (공인중개사법 제18조의2).
+const ROLES: [&str; 2] = ["representative", "broker"];
 
 /// The memo, trimmed, when the contract takes it (1 to 2000 characters).
 pub(crate) fn evidence(memo: &str) -> Option<&str> {

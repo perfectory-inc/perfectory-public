@@ -896,10 +896,10 @@ export interface components {
             /** @description 중개사무소 등록번호. */
             registration_no: string;
             /**
-             * @description 사무소에서의 역할.
+             * @description 사무소에서의 역할. 중개보조원은 두지 않는다(공인중개사법 제18조의2: 매물 광고 불가).
              * @enum {unknown}
              */
-            role: "representative" | "broker" | "assistant";
+            role: "representative" | "broker";
             /** @description 사무소의 시군구 코드(5자리). */
             sigungu_code: string;
         };
@@ -1570,7 +1570,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 거절했다(result: invalid 등록번호가 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 명부의 그 사무소에 그 실명이 없음). 하루 실패 수에 센다. */
+            /** @description 거절했다(result: invalid 등록번호가 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, assistant 명부가 그 사람을 중개보조원으로 둠: 공인중개사법 제18조의2로 매물을 광고할 수 없다). 하루 실패 수에 센다. */
             422: {
                 headers: {
                     [name: string]: unknown;
