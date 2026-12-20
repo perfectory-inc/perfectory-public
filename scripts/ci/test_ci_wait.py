@@ -25,8 +25,10 @@ def answer(stdout: str = "", code: int = 0, stderr: str = "") -> subprocess.Comp
 class Fake:
     """Answers each command by its first words; records what ran."""
 
-    def __init__(self, runs: str | list[str], branch: str = "w/t5-harness", push_error: str = "") -> None:
+    def __init__(self, runs: str | list[str], branch: str = "w/t5-harness", push_error: str = "",
+                 rules: str = '[{"type": "deletion"}]', prs: list[str] | None = None) -> None:
         self.runs, self.branch, self.push_error, self.ran, self.envs = runs, branch, push_error, [], {}
+        self.rules, self.prs = rules, prs or ['{"state": "MERGED", "mergeCommit": {"oid": "%s"}}' % SHA]
 
     def __call__(self, args, **kwargs):
         self.ran.append(" ".join(args[:4]))
@@ -38,6 +40,10 @@ class Fake:
         if args[:3] == ["gh", "run", "list"]:
             runs = self.runs if isinstance(self.runs, str) else self.runs.pop(0) if len(self.runs) > 1 else self.runs[0]
             return answer(runs) if runs != "limit" else answer(code=1, stderr="HTTP 403: API rate limit exceeded")
+        if args[:2] == ["gh", "api"] and "rules/branches/main" in args[2]:
+            return answer(self.rules) if self.rules != "error" else answer(code=1, stderr="HTTP 502")
+        if args[:3] == ["gh", "pr", "view"]:
+            return answer(self.prs.pop(0) if len(self.prs) > 1 else self.prs[0])
         if args[:3] == ["git", "push", "origin"] and self.push_error:
             return answer(code=1, stderr=self.push_error)
         return answer()
@@ -97,6 +103,34 @@ class CiWaitTest(unittest.TestCase):
         fake = Fake(listed("success"), push_error="! [remote rejected] HEAD -> main (cannot lock ref)")
         self.assertEqual(main(fake, "--land"), 2)
         self.assertEqual(fake.ran.count("git push origin HEAD:main"), ci_wait.LAND_TRIES)
+
+
+class LaunchGateTest(unittest.TestCase):
+    """Once main's live rules hold the merge queue, --land goes through a pull request and the queue, never a push."""
+
+    GATE = '[{"type": "pull_request"}, {"type": "merge_queue"}]'
+
+    def test_with_the_gate_on_it_opens_a_pull_request_and_waits_for_the_queue(self) -> None:
+        fake = Fake(listed("success"), rules=self.GATE, prs=['{}', '{"state": "OPEN", "autoMergeRequest": {}}',
+                                                             '{"state": "MERGED", "mergeCommit": {"oid": "%s"}}' % SHA])
+        self.assertEqual(main(fake, "--land"), 0)
+        self.assertIn("gh pr create --base", fake.ran)
+        self.assertIn("gh pr merge w/t5-harness", fake.ran)
+        self.assertNotIn("git push origin HEAD:main", fake.ran)
+
+    def test_an_open_pull_request_is_kept(self) -> None:
+        fake = Fake(listed("success"), rules=self.GATE, prs=['{"state": "OPEN"}', '{"state": "MERGED", "mergeCommit": {"oid": "%s"}}' % SHA])
+        self.assertEqual(main(fake, "--land"), 0)
+        self.assertNotIn("gh pr create --base", fake.ran)
+
+    def test_a_pull_request_the_queue_dropped_fails(self) -> None:
+        fake = Fake(listed("success"), rules=self.GATE, prs=['{}', '{"state": "OPEN", "autoMergeRequest": null}'])
+        self.assertEqual(main(fake, "--land"), 1)
+
+    def test_unreadable_rules_are_no_answer(self) -> None:
+        fake = Fake(listed("success"), rules="error")
+        self.assertEqual(main(fake, "--land"), 2)
+        self.assertNotIn("git push origin HEAD:main", fake.ran)
 
 
 if __name__ == "__main__":

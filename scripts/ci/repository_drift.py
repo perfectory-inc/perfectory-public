@@ -62,7 +62,7 @@ from redact import redact  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / "tools" / "github"
 SETTINGS_READABLE = ("description", "has_discussions", "has_issues", "has_projects", "has_wiki")
-RULESETS = ("main-ruleset.json", "non-main-branch-firewall.json", "tag-firewall.json")
+RULESETS = ("main-ruleset.json", "main-launch-gate.json", "non-main-branch-firewall.json", "tag-firewall.json")
 # The annotations scripts/ci/ci_alert.py reads. GitHub keeps 10 error annotations of a step: the count,
 # then at most FINDING_ANNOTATIONS findings.
 COUNT_TITLE = "repository-drift-count"

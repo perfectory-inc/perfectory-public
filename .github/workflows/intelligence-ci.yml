@@ -9,6 +9,8 @@ on:
     branches: ["w/**", main]
   pull_request:
     branches: [main]
+  # The launch gate's merge queue (tools/github/main-launch-gate.json); nothing starts one while it is off.
+  merge_group:
   # A pull request verifies only the crates it reaches; every night
   # main verifies every crate.
   # Each nightly has its own minute (17:07 to 17:58 UTC, Foundation's 16 jobs first): at one shared
@@ -50,8 +52,8 @@ jobs:
         working-directory: .
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
         run: python3 scripts/ci/change_scope.py select --workflow intelligence-ci.yml
 
   rust:
@@ -107,15 +109,15 @@ jobs:
         working-directory: ${{ github.workspace }}
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
         run: cargo xtask verify intelligence --affected
       - name: Run Postgres integration lane
         working-directory: ${{ github.workspace }}
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
           INTELLIGENCE_TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/intelligence
         run: cargo xtask integration intelligence postgres --affected
       # The supply-chain policy is a step of this job, not a job of its own. As a job it
@@ -136,3 +138,20 @@ jobs:
         with:
           path: ~/.cache/perfectory/apt
           key: apt-packages-v1-${{ runner.os }}-${{ github.job }}-${{ env.PERFECTORY_APT_CACHE_SAVE }}
+
+  # The one context the launch gate requires of this workflow (tools/github/main-launch-gate.json): every job passed or
+  # was not needed. A job the change scope skipped is skipped, not failed, so an untouched area is green.
+  required:
+    name: required/intelligence
+    needs: [scope, rust]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was not needed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in success|skipped) ;; *) echo "::error::a job of this workflow ended $result"; exit 1 ;; esac
+          done

@@ -273,6 +273,13 @@ class PresubmitTest(unittest.TestCase):
         self.assertEqual(cs.presubmit("push", "0" * 40, head, "refs/heads/main", root), ("push", ""))
         self.assertEqual(cs.presubmit("push", "", head, "refs/heads/main", root), ("push", ""))
 
+    def test_a_merge_queue_run_is_the_main_push_it_becomes(self) -> None:
+        # The launch gate (tools/github/main-launch-gate.json): narrowed against the main it builds on, no base runs all.
+        root, fork, head = self.repository()
+        ref = "refs/heads/gh-readonly-queue/main/pr-1-" + fork
+        self.assertEqual(cs.presubmit("merge_group", fork, head, ref, root), ("pull_request", fork))
+        self.assertEqual(cs.presubmit("merge_group", "", head, ref, root), ("push", ""))
+
     def test_no_merge_base_runs_everything(self) -> None:
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
@@ -326,6 +333,17 @@ class CheckTest(unittest.TestCase):
         fixture = Fixture(self)
         fixture.workflow(fixture.files[".github/workflows/example-ci.yml"].replace("    needs: [scope]\n", ""))
         self.assertRejected(fixture, "job `build` must need `scope`")
+
+    def test_the_required_job_waits_for_every_job_and_always_reports(self) -> None:
+        fixture = Fixture(self)
+        text = fixture.files[".github/workflows/example-ci.yml"]
+        gate = "  required:\n    name: required/example\n    needs: [scope, build]\n    if: ${{ always() }}\n    runs-on: ubuntu-24.04\n"
+        fixture.workflow(text.rstrip("\n") + "\n" + gate)
+        self.assertEqual(fixture.errors(), [])
+        fixture.workflow(text.rstrip("\n") + "\n" + gate.replace("[scope, build]", "[scope]"))
+        self.assertRejected(fixture, "job `required` must need every other job")
+        fixture.workflow(text.rstrip("\n") + "\n" + gate.replace("${{ always() }}", "${{ needs.scope.outputs.affected == 'true' }}"))
+        self.assertRejected(fixture, "job `required` must run `if: ${{ always() }}`")
 
     def test_missing_scope_job_is_refused(self) -> None:
         fixture = Fixture(self)

@@ -352,8 +352,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ref = os.environ.get("GITHUB_REF", "")
     event, args.base = change_scope.presubmit(args.event_name, args.base, args.head, ref, args.repository)
     # A push to main is the postsubmit: narrowed by path from the commit it moved main from, like a
-    # presubmit, but it stays a push, so it runs the POSTSUBMIT jobs its paths select instead of leaving them.
-    if not (args.event_name == "push" and ref == change_scope.MAIN_REF):
+    # presubmit, but it stays a push, so it runs the POSTSUBMIT jobs its paths select instead of leaving them. The
+    # launch gate's merge-queue run is that push before it happens (main only ever gets what the queue ran): read as one.
+    if args.event_name == "merge_group":
+        args.event_name = "push"
+    elif not (args.event_name == "push" and ref == change_scope.MAIN_REF):
         args.event_name = event
     return args
 
