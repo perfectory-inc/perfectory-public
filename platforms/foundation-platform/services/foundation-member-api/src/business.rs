@@ -454,8 +454,8 @@ pub(crate) async fn business(tx: &mut sqlx::PgConnection, business_no: &str) -> 
 }
 
 /// Puts `member_id` in `business_id` unless they already represent it, with its audit event: by the tax office's
-/// record (`staff` none), or by the staff member `(subject, memo)` on the documents they checked. Whether a version
-/// was added.
+/// record (`staff` none), or by the staff member `(subject, memo)` on the documents they checked; another member the
+/// old Gongzzang's import placed there leaves it by the same decision. Whether a version was added.
 pub(crate) async fn place(
     tx: &mut sqlx::PgConnection,
     business_id: Uuid,
@@ -499,6 +499,38 @@ pub(crate) async fn place(
         &json!({ "business_id": business_id, "version": version, "evidence": staff.is_some() }),
     )
     .await?;
+    // The old Gongzzang's import placed its 대표 without the opening date: a verification that had it takes the place.
+    let imported: Vec<(Uuid, i32)> = sqlx::query_as(
+        "SELECT member_id, version FROM member.business_membership_current \
+         WHERE business_id = $1 AND member_id <> $2 AND active AND verified_by = 'gongzzang-import'",
+    )
+    .bind(business_id)
+    .bind(member_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (other, version) in imported {
+        sqlx::query(
+            "INSERT INTO member.business_membership_version \
+             (business_id, member_id, version, active, verified_by, staff_subject, staff_evidence) \
+             VALUES ($1, $2, $3, false, $4, $5, $6)",
+        )
+        .bind(business_id)
+        .bind(other)
+        .bind(version + 1)
+        .bind(if staff.is_some() { "staff" } else { "nts" })
+        .bind(staff.map(|(subject, _)| subject))
+        .bind(staff.map(|(_, memo)| memo))
+        .execute(&mut *tx)
+        .await?;
+        audit(
+            &mut *tx,
+            "business.import_superseded",
+            &actor,
+            &other.to_string(),
+            &json!({ "business_id": business_id, "version": version + 1, "by": member_id }),
+        )
+        .await?;
+    }
     Ok(true)
 }
 

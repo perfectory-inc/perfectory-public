@@ -176,6 +176,21 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
             claim("synthetic-sub-1", "9999900003", "2020-01-01", "synthetic-ci-1|합성 대표").await?,
             BusinessClaimed::Refused(BusinessRefusal::Closed)
         ));
+        // The old Gongzzang's import placed another member as this business's 대표 without its opening date.
+        let imported = member(&pool, "synthetic-sub-2", "synthetic-ci-2").await?;
+        let business: Uuid = Uuid::now_v7();
+        sqlx::query("INSERT INTO member.business (business_id, business_no) VALUES ($1, '9999900001')")
+            .bind(business)
+            .execute(&pool)
+            .await?;
+        sqlx::query(
+            "INSERT INTO member.business_membership_version (business_id, member_id, version, active, verified_by) \
+             VALUES ($1, $2, 1, true, 'gongzzang-import')",
+        )
+        .bind(business)
+        .bind(imported)
+        .execute(&pool)
+        .await?;
         for _ in 0..2 {
             let BusinessClaimed::Joined(membership) =
                 claim("synthetic-sub-1", "9999900001", "2020-01-01", "synthetic-ci-1|합성 대표").await?
@@ -186,13 +201,21 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
             assert_eq!(membership["business_no"], "9999900001");
             assert_eq!(membership["verified_by"], "nts");
         }
-        // The second claim added nothing.
-        let versions: Vec<(i32, bool, String)> =
-            sqlx::query_as("SELECT version, active, verified_by FROM member.business_membership_version")
-                .fetch_all(&pool)
-                .await?;
+        // The second claim added nothing; the verified claim took the imported member's place, once.
+        let versions: Vec<(i32, bool, String)> = sqlx::query_as(
+            "SELECT version, active, verified_by FROM member.business_membership_version WHERE member_id = $1",
+        )
+        .bind(owner)
+        .fetch_all(&pool)
+        .await?;
         assert_eq!(versions, vec![(1, true, "nts".to_owned())]);
-        let business: Uuid = sqlx::query_scalar("SELECT business_id FROM member.business").fetch_one(&pool).await?;
+        let superseded: Vec<(i32, bool, String)> = sqlx::query_as(
+            "SELECT version, active, verified_by FROM member.business_membership_current WHERE member_id = $1",
+        )
+        .bind(imported)
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(superseded, vec![(2, false, "nts".to_owned())]);
         assert!(queries.business_membership(&pool, business, owner).await?.is_some());
         assert!(queries.business_membership(&pool, business, Uuid::now_v7()).await?.is_none());
         let mine = queries.businesses(&pool, "synthetic-sub-1").await?.ok_or("no member")?;
@@ -214,7 +237,7 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
             audited,
             [
                 "business.claim_refused", "business.claim_refused", "business.claim_refused", "business.claim_refused",
-                "business.claim", "business.claim_refused",
+                "business.claim", "business.import_superseded", "business.claim_refused",
             ]
         );
         Ok(())

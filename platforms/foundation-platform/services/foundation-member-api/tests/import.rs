@@ -163,6 +163,7 @@ const fn counted(imported: u64, changed: u64, unchanged: u64, left: u64, compare
         email_dropped: 2,
         skipped: BTreeMap::new(),
         compared,
+        no_ci: 0,
         brokerages: 0,
         businesses: 0,
     }
@@ -305,6 +306,8 @@ async fn an_old_office_follows_its_member_without_verifying_again() -> TestResul
         let members = [
             person(1, true, Some("one@example.com"), 1, 9),
             person(2, true, Some("two@example.com"), 2, 9),
+            person(3, true, Some("three@example.com"), 3, 9),
+            person(4, true, Some("four@example.com"), 4, 9),
         ];
         import::import(&importer, &vault, &directory, &ledger, &members).await?;
         let broker = |n: u128, name: Option<&str>| OldBroker {
@@ -312,10 +315,9 @@ async fn an_old_office_follows_its_member_without_verifying_again() -> TestResul
             registration_no: Some("99999-0000-00001".to_owned()),
             verified_name: name.map(str::to_owned),
         };
-        let business = |n: u128, no: &str, company: &str, representative: &str, held: bool| OldBusiness {
+        let business = |n: u128, no: &str, representative: &str, held: bool| OldBusiness {
             user_id: Uuid::from_u128(n),
             business_no: Some(no.to_owned()),
-            company_name: Some(company.to_owned()),
             representative_name: Some(representative.to_owned()),
             verified_name: Some("홍길동".to_owned()),
             held,
@@ -324,17 +326,21 @@ async fn an_old_office_follows_its_member_without_verifying_again() -> TestResul
             brokers: vec![
                 broker(1, Some("홍길동")),
                 // The roster finds another name nowhere; a user the import did not make is nobody's.
-                broker(2, Some("김철수")),
-                broker(2, None),
+                broker(3, Some("김철수")),
+                broker(3, None),
                 broker(9, Some("홍길동")),
+                // Both a broker and a business owner: staff decide which place is theirs.
+                broker(4, Some("홍길동")),
             ],
             businesses: vec![
-                business(2, "999-99-00001", "예시상사", "홍길동", true),
-                business(2, "9999900002", "예시공업", "홍길동", true),
-                business(2, "9999900003", "예시 공인중개사 사무소", "홍길동", true),
-                business(2, "9999900004", "예시물산", "김철수", true),
-                business(2, "9999900005", "예시유통", "홍길동", false),
-                business(2, "99999", "예시건설", "홍길동", true),
+                business(2, "999-99-00001", "홍길동", true),
+                business(2, "9999900002", "홍길동", true),
+                // A broker's name is no reason alone: the tax office does not hold this number.
+                business(2, "9999900003", "홍길동", true),
+                business(2, "9999900004", "김철수", true),
+                business(2, "9999900005", "홍길동", false),
+                business(2, "99999", "홍길동", true),
+                business(4, "9999900001", "홍길동", true),
             ],
         };
         let tax_office = TestTaxOffice::default();
@@ -345,17 +351,19 @@ async fn an_old_office_follows_its_member_without_verifying_again() -> TestResul
         assert_eq!(
             skipped,
             [
+                ("broker:broker_and_business", 1),
                 ("broker:no_identity", 1),
                 ("broker:no_match", 1),
                 ("broker:not_a_member", 1),
-                ("business:brokerage_name", 1),
+                ("business:broker_and_business", 1),
                 ("business:closed", 1),
                 ("business:invalid_number", 1),
                 ("business:not_representative", 1),
                 ("business:not_verified_before", 1),
+                ("business:unregistered", 1),
             ]
         );
-        assert_eq!(*tax_office.0.lock().await, 2, "only who passed every other check is asked");
+        assert_eq!(*tax_office.0.lock().await, 3, "only who passed every other check is asked");
         let joined: Vec<(String, String, bool, Option<i64>)> = sqlx::query_as(
             "SELECT role, verified_by, pending, verified_roster_member_id FROM member.brokerage_membership_current",
         )
@@ -377,7 +385,7 @@ async fn an_old_office_follows_its_member_without_verifying_again() -> TestResul
         assert_eq!((again.brokerages, again.businesses), (0, 0));
         assert_eq!(again.skipped.get("broker:already_held"), Some(&1));
         assert_eq!(again.skipped.get("business:already_held"), Some(&1));
-        assert_eq!(*tax_office.0.lock().await, 3, "the closed one is asked again, the held one not");
+        assert_eq!(*tax_office.0.lock().await, 5, "the closed and the unknown are asked again, the held one not");
         Ok(())
     })
     .await
