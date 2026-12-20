@@ -7,13 +7,14 @@
 # under the managed names, which the provider reads decrypted (6.72.0 internal/service/ssm/parameter.go); its decryption
 # is the parameters' key's to grant through SSM, never IAM. Cognito's
 # DescribeUserPoolClient returns a client secret the Lakekeeper state holds too.
-# Both are attached here, to the plan and apply roles: the IAM pipeline attaches only the CI's own policies
+# Both are attached here, to the plan and apply roles and the IAM pipeline's, which plans this layer on main as the
+# plan role does on a branch, so a branch's green plan is main's too. The IAM pipeline attaches only the CI's own policies
 # (iam.tf AttachOnlyTheCisOwnPolicies) and never detaches this layer's (NeverDetachTheFixedLayersPolicies). AWS updates
 # ReadOnlyAccess and the actions under its wildcards; scripts/ci/read_only_drift.py expands it again every night.
 
 locals {
   read_only          = local.ci.read_only
-  read_roles         = { plan = aws_iam_role.plan.name, apply = aws_iam_role.apply.name }
+  read_roles         = { plan = aws_iam_role.plan.name, apply = aws_iam_role.apply.name, iam = aws_iam_role.iam.name }
   managed_parameters = flatten([for name in local.ci.managed_names : ["arn:aws:ssm:${local.region}:${local.account}:parameter/${name}-*", "arn:aws:ssm:${local.region}:${local.account}:parameter/${name}/*"]])
 }
 

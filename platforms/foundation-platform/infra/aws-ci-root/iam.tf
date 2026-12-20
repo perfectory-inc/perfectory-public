@@ -36,66 +36,12 @@ resource "aws_iam_role" "iam" {
 }
 
 data "aws_iam_policy_document" "iam" {
-  # What a plan of infra/aws-ci refreshes, and of this stack (aws-apply plans it, never applies it): IAM, the key's
-  # and the slot's configuration, and IAM's validation of the documents a plan renders (scripts/deploy/aws-stack.py).
+  # What a plan of infra/aws-ci or of this stack refreshes is the plan role's read set (reads.tf), attached to this
+  # role too; beyond it, IAM's validation of the documents a plan renders (scripts/deploy/aws-stack.py).
   statement {
-    sid = "ReadTheCiIdentity"
-    actions = [
-      "access-analyzer:ValidatePolicy",
-      # The trail (trail.tf), as a refresh reads it.
-      "cloudtrail:DescribeTrails",
-      "cloudtrail:GetEventSelectors",
-      "cloudtrail:GetInsightSelectors",
-      "cloudtrail:GetTrail",
-      "cloudtrail:GetTrailStatus",
-      "cloudtrail:ListTags",
-      # The production checks' runner (check-runner.tf): the project with its webhook, the connection (never its token)
-      # and the log group, as a refresh reads them.
-      "codebuild:BatchGetProjects",
-      "codeconnections:GetConnection",
-      "codeconnections:ListTagsForResource",
-      "iam:Get*",
-      "iam:List*",
-      "kms:DescribeKey",
-      "kms:GetKeyPolicy",
-      "kms:GetKeyRotationStatus",
-      "kms:ListAliases",
-      "kms:ListResourceTags",
-      "logs:DescribeLogGroups",
-      "logs:ListTagsForResource",
-      "logs:ListTagsLogGroup",
-      "secretsmanager:DescribeSecret",
-      "secretsmanager:GetResourcePolicy",
-      "secretsmanager:ListSecretVersionIds",
-      # The AI node's document (ai-node.tf): its content, sharing and tags, as a refresh reads them.
-      "ssm:DescribeDocument",
-      "ssm:DescribeDocumentPermission",
-      "ssm:GetDocument",
-      "ssm:ListTagsForResource",
-    ]
+    sid       = "ValidateThePlansDocuments"
+    actions   = ["access-analyzer:ValidatePolicy"]
     resources = ["*"]
-  }
-  # The trail bucket's configuration (trail.tf), never a log file in it.
-  statement {
-    sid       = "ReadTheTrailBucketsSettings"
-    actions   = ["s3:GetAccelerateConfiguration", "s3:GetBucket*", "s3:GetEncryptionConfiguration", "s3:GetLifecycleConfiguration", "s3:GetReplicationConfiguration", "s3:ListBucket"]
-    resources = [local.trail_bucket]
-  }
-  # The member key bucket's guard (member-keys-guard.tf), as a refresh reads it; nothing else of that bucket.
-  statement {
-    sid       = "ReadTheMemberKeyBucketsGuard"
-    actions   = ["s3:GetBucketPolicy"]
-    resources = [local.member_keys_bucket]
-  }
-  statement {
-    sid       = "ReadTheStates"
-    actions   = ["s3:ListBucket"]
-    resources = [local.state_bucket]
-  }
-  statement {
-    sid       = "ReadTheCiIdentitysStates"
-    actions   = ["s3:GetObject"]
-    resources = ["${local.state_bucket}/${dirname(local.ci.state_key)}/*", "${local.state_bucket}/${dirname(local.ci.root.state_key)}/*"]
   }
   statement {
     sid       = "WriteTheCiStacksState"
