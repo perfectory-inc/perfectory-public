@@ -802,8 +802,10 @@ async fn compare(
     Ok((compared, emailless, no_ci))
 }
 
-/// An old broker's place in an old office: the office's registration number (중개사무소 등록번호) and the name their
-/// newest identity verification returned, which is compared and never kept. No `Debug`: the name is personal.
+/// An old broker's place in an old office.
+///
+/// The office's registration number (중개사무소 등록번호) and the name their newest identity verification returned,
+/// which is compared and never kept. No `Debug`: the name is personal.
 pub struct OldBroker {
     /// The old service's user id.
     pub user_id: Uuid,
@@ -813,8 +815,10 @@ pub struct OldBroker {
     pub verified_name: Option<String>,
 }
 
-/// An old business the user registered: its number and 대표 as they gave them, whether the old service held
-/// it verified and open, and the name the user's newest identity verification returned (compared, never kept).
+/// An old business the user registered.
+///
+/// Its number and 대표 as they gave them, whether the old service held it verified and open, and the name the user's
+/// newest identity verification returned (compared, never kept).
 pub struct OldBusiness {
     /// The old service's user id, of who registered it.
     pub user_id: Uuid,
@@ -827,6 +831,9 @@ pub struct OldBusiness {
     /// The old service held the registration verified, and the business neither closed nor withdrawn.
     pub held: bool,
 }
+
+/// An old business as the copy holds it: who registered it, its number, its 대표, their verified name, whether held.
+type OldBusinessRow = (Uuid, Option<String>, Option<String>, Option<String>, bool);
 
 /// The old memberships the import reads.
 #[derive(Default)]
@@ -861,7 +868,7 @@ pub async fn read_offices(source: &PgPool) -> anyhow::Result<OldOffices> {
     ))
     .fetch_all(source)
     .await?;
-    let businesses: Vec<(Uuid, Option<String>, Option<String>, Option<String>, bool)> = sqlx::query_as(concat!(
+    let businesses: Vec<OldBusinessRow> = sqlx::query_as(concat!(
         "SELECT o.user_id, nullif(btrim(o.business_registration_number), ''), o.representative_name, ",
         verified_name_of!("o.user_id"),
         ", coalesce(o.business_registration_verified AND o.active, false) \
@@ -908,12 +915,13 @@ fn skip(report: &mut Report, why: &str) {
     *report.skipped.entry(why.to_owned()).or_default() += 1;
 }
 
-/// Puts the members the import made, and who have not left, in their old offices without verifying again (owner
-/// 2026-12-21): a broker where the roster finds the name their old identity verification returned under the old
+/// Puts the members the import made, and who have not left, in their old offices without verifying again.
+///
+/// Owner 2026-12-21: a broker where the roster finds the name their old identity verification returned under the old
 /// office's registration number, in the role the roster gives; a business's 대표 when the old service held the
-/// business verified and open, their verified name is its 대표's, its 상호 names no brokerage and the tax office holds
-/// it open. A member already active there is left as they are; anyone else is counted skipped by why, and verifies as
-/// a new member does.
+/// business verified and open, their verified name is its 대표's and the tax office holds it open. Who was both is
+/// left to staff. A member already active there is left as they are; anyone else is counted skipped by why, and
+/// verifies as a new member does.
 ///
 /// # Errors
 /// The roster or the store cannot be read or written.
@@ -958,31 +966,49 @@ pub async fn import_offices(
         found
     };
     for broker in &offices.brokers {
-        let Some(member_id) = member(&broker.user_id, report, "broker") else {
-            continue;
-        };
-        let Some(name) = broker.verified_name.as_deref() else {
-            skip(report, "broker:no_identity");
-            continue;
-        };
-        let Ok(query) = BrokerVerifyQuery::parse(name, None, broker.registration_no.as_deref())
-        else {
-            skip(report, "broker:invalid_number");
-            continue;
-        };
-        let found = roster
-            .find(&query)
-            .await
-            .map_err(|error| anyhow::anyhow!(error.0))?;
-        let Some((found, sigungu_code)) =
-            found.and_then(|found| found.sigungu_code.clone().map(|code| (found, code)))
-        else {
-            skip(report, "broker:no_match");
-            continue;
-        };
-        let role = role(&found);
-        let mut tx = pool.begin().await?;
-        sqlx::query(
+        if let Some(member_id) = member(&broker.user_id, report, "broker") {
+            match broker_office(pool, roster, member_id, broker).await? {
+                Ok(()) => report.brokerages += 1,
+                Err(why) => skip(report, why),
+            }
+        }
+    }
+    for old in &offices.businesses {
+        if let Some(member_id) = member(&old.user_id, report, "business") {
+            match business_office(pool, registry, member_id, old).await? {
+                Ok(()) => report.businesses += 1,
+                Err(why) => skip(report, why),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Puts `member_id` in the office where the roster finds `broker`, or why not.
+async fn broker_office(
+    pool: &PgPool,
+    roster: &dyn BrokerRegister,
+    member_id: Uuid,
+    broker: &OldBroker,
+) -> anyhow::Result<Result<(), &'static str>> {
+    let Some(name) = broker.verified_name.as_deref() else {
+        return Ok(Err("broker:no_identity"));
+    };
+    let Ok(query) = BrokerVerifyQuery::parse(name, None, broker.registration_no.as_deref()) else {
+        return Ok(Err("broker:invalid_number"));
+    };
+    let found = roster
+        .find(&query)
+        .await
+        .map_err(|error| anyhow::anyhow!(error.0))?;
+    let Some((found, sigungu_code)) =
+        found.and_then(|found| found.sigungu_code.clone().map(|code| (found, code)))
+    else {
+        return Ok(Err("broker:no_match"));
+    };
+    let role = role(&found);
+    let mut tx = pool.begin().await?;
+    sqlx::query(
             "INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) VALUES ($1, $2, $3) \
              ON CONFLICT (sigungu_code, registration_no) DO NOTHING",
         )
@@ -991,25 +1017,24 @@ pub async fn import_offices(
         .bind(&found.registration_no)
         .execute(&mut *tx)
         .await?;
-        let brokerage_id: Uuid = sqlx::query_scalar(
+    let brokerage_id: Uuid = sqlx::query_scalar(
             "SELECT brokerage_id FROM member.brokerage WHERE sigungu_code = $1 AND registration_no = $2",
         )
         .bind(&sigungu_code)
         .bind(&found.registration_no)
         .fetch_one(&mut *tx)
         .await?;
-        let now: Option<(i32, bool)> = sqlx::query_as(
+    let now: Option<(i32, bool)> = sqlx::query_as(
             "SELECT version, active FROM member.brokerage_membership_current WHERE brokerage_id = $1 AND member_id = $2",
         )
         .bind(brokerage_id)
         .bind(member_id)
         .fetch_optional(&mut *tx)
         .await?;
-        if now.is_some_and(|(_, active)| active) {
-            skip(report, "broker:already_held");
-            continue;
-        }
-        sqlx::query(
+    if now.is_some_and(|(_, active)| active) {
+        return Ok(Err("broker:already_held"));
+    }
+    sqlx::query(
             "INSERT INTO member.brokerage_membership_version \
              (brokerage_id, member_id, version, role, active, pending, verified_by, verified_roster_member_id) \
              VALUES ($1, $2, $3, $4, true, false, 'gongzzang-import', $5)",
@@ -1021,40 +1046,40 @@ pub async fn import_offices(
         .bind(found.roster_member_id)
         .execute(&mut *tx)
         .await?;
-        audit(
-            &mut tx,
-            member_id,
-            "create",
-            &json!({ "brokerage_id": brokerage_id, "role": role }),
-        )
-        .await?;
-        tx.commit().await?;
-        report.brokerages += 1;
+    audit(
+        &mut tx,
+        member_id,
+        "create",
+        &json!({ "brokerage_id": brokerage_id, "role": role }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Ok(()))
+}
+
+/// Puts `member_id` in `old` as its 대표 when the tax office holds it open, or why not.
+async fn business_office(
+    pool: &PgPool,
+    registry: &dyn BusinessStatus,
+    member_id: Uuid,
+    old: &OldBusiness,
+) -> anyhow::Result<Result<(), &'static str>> {
+    if !old.held {
+        return Ok(Err("business:not_verified_before"));
     }
-    for old in &offices.businesses {
-        let Some(member_id) = member(&old.user_id, report, "business") else {
-            continue;
-        };
-        if !old.held {
-            skip(report, "business:not_verified_before");
-            continue;
-        }
-        let (Some(verified), Some(representative)) = (
-            old.verified_name.as_deref().and_then(name_key),
-            old.representative_name.as_deref().and_then(name_key),
-        ) else {
-            skip(report, "business:no_identity");
-            continue;
-        };
-        if verified != representative {
-            skip(report, "business:not_representative");
-            continue;
-        }
-        let Some(business_no) = old.business_no.as_deref().and_then(business_digits) else {
-            skip(report, "business:invalid_number");
-            continue;
-        };
-        let standing: Option<(i32, bool)> = sqlx::query_as(
+    let (Some(verified), Some(representative)) = (
+        old.verified_name.as_deref().and_then(name_key),
+        old.representative_name.as_deref().and_then(name_key),
+    ) else {
+        return Ok(Err("business:no_identity"));
+    };
+    if verified != representative {
+        return Ok(Err("business:not_representative"));
+    }
+    let Some(business_no) = old.business_no.as_deref().and_then(business_digits) else {
+        return Ok(Err("business:invalid_number"));
+    };
+    let standing: Option<(i32, bool)> = sqlx::query_as(
             "SELECT s.version, s.active FROM member.business_membership_current s \
              JOIN member.business b USING (business_id) WHERE b.business_no = $1 AND s.member_id = $2",
         )
@@ -1062,33 +1087,28 @@ pub async fn import_offices(
         .bind(member_id)
         .fetch_optional(pool)
         .await?;
-        if standing.is_some_and(|(_, active)| active) {
-            skip(report, "business:already_held");
-            continue;
+    if standing.is_some_and(|(_, active)| active) {
+        return Ok(Err("business:already_held"));
+    }
+    match registry.status(&business_no).await {
+        Ok(Registered::Open) => {}
+        Ok(Registered::Suspended) => {
+            return Ok(Err("business:suspended"));
         }
-        match registry.status(&business_no).await {
-            Ok(Registered::Open) => {}
-            Ok(Registered::Suspended) => {
-                skip(report, "business:suspended");
-                continue;
-            }
-            Ok(Registered::Closed) => {
-                skip(report, "business:closed");
-                continue;
-            }
-            Ok(Registered::NoMatch) => {
-                skip(report, "business:unregistered");
-                continue;
-            }
-            Err(error) => {
-                tracing::warn!(%error, "the tax office could not be asked of an old business");
-                skip(report, "business:tax_office_unavailable");
-                continue;
-            }
+        Ok(Registered::Closed) => {
+            return Ok(Err("business:closed"));
         }
-        let mut tx = pool.begin().await?;
-        let business_id = business::business(&mut tx, &business_no).await?;
-        sqlx::query(
+        Ok(Registered::NoMatch) => {
+            return Ok(Err("business:unregistered"));
+        }
+        Err(error) => {
+            tracing::warn!(%error, "the tax office could not be asked of an old business");
+            return Ok(Err("business:tax_office_unavailable"));
+        }
+    }
+    let mut tx = pool.begin().await?;
+    let business_id = business::business(&mut tx, &business_no).await?;
+    sqlx::query(
             "INSERT INTO member.business_membership_version (business_id, member_id, version, active, verified_by) \
              VALUES ($1, $2, $3, true, 'gongzzang-import')",
         )
@@ -1097,17 +1117,15 @@ pub async fn import_offices(
         .bind(standing.map_or(1, |(version, _)| version + 1))
         .execute(&mut *tx)
         .await?;
-        audit(
-            &mut tx,
-            member_id,
-            "create",
-            &json!({ "business_id": business_id }),
-        )
-        .await?;
-        tx.commit().await?;
-        report.businesses += 1;
-    }
-    Ok(())
+    audit(
+        &mut tx,
+        member_id,
+        "create",
+        &json!({ "business_id": business_id }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Ok(()))
 }
 
 /// Runs `import-gongzzang`: checks the copy against the contract, reads it, imports the members, then their offices.
