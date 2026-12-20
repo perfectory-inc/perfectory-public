@@ -201,5 +201,27 @@ class RunnerWaitTest(unittest.TestCase):
             self.assertEqual({r["event"] for r in data["runner_wait"]}, set(tb.QUEUE_EVENTS))
 
 
+class NearTimeoutTest(unittest.TestCase):
+    def test_a_job_past_four_fifths_of_its_limit_is_warned_once_at_its_longest(self):
+        stamp = lambda m: (MONDAY + timedelta(minutes=m)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+        timed = lambda name, minutes: {"name": name, "started_at": stamp(0), "completed_at": stamp(minutes)}  # noqa: E731
+        runs = [dict(run("a", "W", 0, 14), id=1, jobs=[timed("tests", 13.3), timed("lint", 2)]),
+                dict(run("b", "W", 0, 13), id=2, jobs=[timed("tests", 12)]),
+                dict(run("c", "W", 0, 9), id=3, jobs=[timed("tests", 8)]),
+                dict(run("d", "W", 0, 30, base=MONDAY - timedelta(weeks=1)), id=4, jobs=[timed("tests", 14.9)])]
+        near = tb.near_timeouts(runs, MONDAY, {"tests": 15, "lint": 2.5}, lambda r: r["jobs"])
+        self.assertEqual(near, [{"job": "tests", "minutes": 13.3, "limit": 15, "run": 1},
+                                {"job": "lint", "minutes": 2.0, "limit": 2.5, "run": 1}])
+
+    def test_the_limits_are_the_workflows_own(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "w.yml").write_text(
+                "name: w\non: push\njobs:\n  build:\n    name: Build it\n    timeout-minutes: 15\n    steps: []\n"
+                "  matrix:\n    name: Test ${{ matrix.os }}\n    timeout-minutes: 5\n  bare:\n    timeout-minutes: 3\n"
+                "  none:\n    runs-on: x\n", encoding="utf-8")
+            self.assertEqual(tb.job_timeouts(Path(tmp)), {"Build it": 15.0, "bare": 3.0})
+        self.assertEqual(tb.job_timeouts()["AWS Dagster tests"], 15.0)
+
+
 if __name__ == "__main__":
     unittest.main()
