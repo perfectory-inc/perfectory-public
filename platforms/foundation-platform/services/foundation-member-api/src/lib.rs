@@ -8,7 +8,7 @@
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{bail, Context};
 use axum::{
     extract::{Path, State},
     http::{header::AUTHORIZATION, HeaderMap, StatusCode},
@@ -36,7 +36,7 @@ mod office;
 pub mod vault;
 pub mod zitadel;
 
-pub use consent::{invalid, Consented, Decided, Drafted, NewConsent, Staff, TermsDecision};
+pub use consent::{publish_terms, terms, Consented, NewConsent, TERMS_CONTRACT};
 pub use inbox::{tell_reviewed_listings, UNREAD_COUNT_CAP};
 pub use office::{BrokerageClaim, BrokerageDecision, Claim, Decision, Refusal};
 use vault::{phone_digits, Vault};
@@ -661,8 +661,6 @@ pub struct AppState {
     pub vault: Arc<dyn Vault>,
     /// Records a member's leaving before the store forgets them.
     pub ledger: Arc<dyn erasure::ErasureLedger>,
-    /// Staff who write and approve terms versions; none without the staff audience, and those routes answer `503`.
-    pub staff: Option<Arc<Staff>>,
 }
 
 /// The routes.
@@ -689,18 +687,6 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/members/me/interests", get(inbox::interests))
         .route("/v1/consents/terms", get(consent::current_terms))
         .route("/v1/consents/terms/versions", get(consent::terms_versions))
-        .route(
-            "/v1/consents/terms/drafts",
-            get(consent::drafts).post(consent::new_draft),
-        )
-        .route(
-            "/v1/consents/terms/drafts/{draft_id}/revisions",
-            post(consent::revise),
-        )
-        .route(
-            "/v1/consents/terms/drafts/{draft_id}/decision",
-            post(consent::decide),
-        )
         .route(
             "/v1/members/me/consents/pending",
             get(consent::pending_terms),
@@ -1040,8 +1026,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
         "components": {
             "schemas": schemas,
             "securitySchemes": {
-                "memberToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "회원의 로그인 토큰 (Zitadel)." },
-                "staffToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "직원의 토큰 (Zitadel 직원 프로젝트, 더니어가 옮긴다)." }
+                "memberToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "회원의 로그인 토큰 (Zitadel)." }
             }
         }
     });
@@ -1106,10 +1091,6 @@ pub struct MemberApiSettings {
     /// The organization members sign in to.
     #[arg(long = "zitadel-organization", env = foundation_shared_kernel::settings::names::MEMBER_API_ZITADEL_ORGANIZATION, value_parser = non_blank, requires = "zitadel_url")]
     pub zitadel_organization: Option<String>,
-    /// The staff project's audience (contract identity.audiences: the identity results' `project_id`), for staff to write
-    /// and approve terms versions in the console; with none those routes answer `503`.
-    #[arg(long = "staff-audience", env = "FOUNDATION_PLATFORM_MEMBER_API_STAFF_AUDIENCE", value_parser = non_blank)]
-    pub staff_audience: Option<String>,
 }
 
 /// The sign-in directory the settings name: none without its URL, and then all three.
@@ -1136,29 +1117,6 @@ fn logins(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<dyn link::L
     ))))
 }
 
-/// The staff who write and approve terms versions, when the settings name the staff audience: the contract's
-/// `x-member.terms_staff` roles.
-///
-/// # Errors
-/// The contract names no roles, or the verifier cannot be built.
-fn staff(settings: &MemberApiSettings, contract: &Value) -> anyhow::Result<Option<Arc<Staff>>> {
-    let Some(audience) = &settings.staff_audience else {
-        return Ok(None);
-    };
-    let roles: std::collections::BTreeSet<String> =
-        serde_json::from_value(contract["x-member"]["terms_staff"].clone())
-            .context("config/member.contract.json x-member.terms_staff")?;
-    ensure!(!roles.is_empty(), "x-member.terms_staff names no role");
-    let verifier = IdentityTokenVerifier::new(
-        &settings.oidc_issuer,
-        audience.as_str(),
-        Duration::from_secs(2),
-        Duration::from_secs(5),
-    )
-    .map_err(|error| anyhow::anyhow!("the staff token verifier: {error}"))?;
-    Ok(Some(Arc::new(Staff { verifier, roles })))
-}
-
 /// Serves until the process is stopped.
 ///
 /// # Errors
@@ -1182,9 +1140,8 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         .listen
         .parse()
         .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
-    let contract = schema()?;
-    let queries = Arc::new(Queries::from_contract(&contract)?);
-    let staff = staff(settings, &contract)?;
+    let queries = Arc::new(Queries::from_contract(&schema()?)?);
+    publish_terms(&pool, &terms(TERMS_CONTRACT)?).await?;
     let vault: Arc<dyn Vault> = Arc::new(
         vault::KmsVault::new(
             settings.contact_key.clone(),
@@ -1215,7 +1172,6 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
             logins,
             vault,
             ledger: Arc::new(erasure::S3Ledger::new(&settings.erasure_ledger).await?),
-            staff,
         }),
     )
     .await?;

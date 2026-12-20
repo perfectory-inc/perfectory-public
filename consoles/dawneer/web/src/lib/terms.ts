@@ -1,6 +1,6 @@
 // The terms versions screen: which version of each kind is in effect, which are announced, which are past.
 
-import type { ConsentTerms, TermsDraft } from "../api/client";
+import type { ConsentTerms } from "../api/client";
 
 export const TERMS_KIND_LABEL: Record<ConsentTerms["kind"], string> = {
   terms_of_service: "이용약관",
@@ -49,12 +49,4 @@ export function koreaToday(now: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(
     now,
   );
-}
-
-/**
- * Whether `me` may approve the draft: it is undecided and its latest revision was written by someone else, and not by
- * the one-time import (someone must revise an imported draft first). The member service refuses the same.
- */
-export function mayApprove(draft: TermsDraft, me: string): boolean {
-  return draft.decision === null && draft.written_by !== me && draft.written_by !== "import";
 }

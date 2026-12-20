@@ -11,9 +11,7 @@
     "claims": {
       "failures_per_day": 5,
       "reason": "An office is claimed by a member's identity verification (본인인증): its name, which is compared with the roster and never kept, and the office's registration number. A member whose claims were refused this many times in the last 24 hours is refused before the verification is asked, so no one guesses a name and number pair by retrying."
-    },
-    "terms_staff": ["Admin", "Operator"],
-    "terms_staff_reason": "The staff roles (the staff project's, in a staff token the console relays) that write a terms draft and approve one in the console (owner 2026-12-20: managed in the admin, versions going up as a large company's do). Approval is two people's: never the writer of the revision approved, and an imported draft only after someone writes a revision."
+    }
   },
   "title": "Members and customers",
   "$defs": {
@@ -221,33 +219,6 @@
         "kind": { "description": "종류.", "enum": ["terms_of_service", "privacy_policy", "third_party", "marketing"], "x-member": { "pii": "none" } },
         "given": { "description": "동의했으면 true, 철회했으면 false.", "type": "boolean", "x-member": { "pii": "none" } },
         "at": { "description": "동의하거나 철회한 시각.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
-      }
-    },
-    "TermsDraft": {
-      "description": "약관 초안: 직원이 더니어에서 쓴 마지막 개정과 결정. 승인된 개정은 판으로 게시되고 시행일부터 지금의 판이다. 개정·결정·게시된 판은 고치지 않고 쌓기만 한다.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["draft_id", "revision", "version", "written_by", "written_at", "decision", "decided_by", "decided_at"],
-      "properties": {
-        "draft_id": { "description": "초안 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
-        "revision": { "description": "마지막 개정 번호(1부터).", "type": "integer", "minimum": 1, "x-member": { "pii": "none" } },
-        "version": { "description": "마지막 개정의 판.", "$ref": "#/$defs/ConsentTerms", "x-member": { "pii": "none" } },
-        "written_by": { "description": "마지막 개정을 쓴 직원(토큰의 sub). 처음 가져온 초안은 import.", "type": "string", "x-member": { "pii": "none" } },
-        "written_at": { "description": "마지막 개정을 쓴 시각.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
-        "decision": { "description": "결정: 열린 초안은 null.", "enum": ["approved", "withdrawn", null], "x-member": { "pii": "none" } },
-        "decided_by": { "description": "결정한 직원(토큰의 sub).", "type": ["string", "null"], "x-member": { "pii": "none" } },
-        "decided_at": { "description": "결정한 시각.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } }
-      }
-    },
-    "TermsDecision": {
-      "description": "초안의 마지막 개정에 대한 결정: 승인(그 개정을 쓰지 않은 직원만, 게시)이나 철회.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["revision", "decision"],
-      "x-member": { "request": true },
-      "properties": {
-        "revision": { "description": "결정하는 개정: 초안의 마지막 개정.", "type": "integer", "minimum": 1, "x-member": { "pii": "none" } },
-        "decision": { "description": "approved 는 게시, withdrawn 은 초안을 끝낸다.", "enum": ["approved", "withdrawn"], "x-member": { "pii": "none" } }
       }
     },
     "NewConsent": {

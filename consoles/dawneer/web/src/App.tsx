@@ -97,7 +97,7 @@ export function App() {
         ) : page.page === "listing-review-item" ? (
           <ListingReviewItemPage key={page.listingId} client={client} listingId={page.listingId} />
         ) : page.page === "terms" ? (
-          <TermsPage client={client} me={current.sub} />
+          <TermsPage client={client} />
         ) : page.page === "audit" ? (
           <AuditPage
             key={`${page.actor}/${page.objectType}/${page.objectId}`}

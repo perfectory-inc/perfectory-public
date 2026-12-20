@@ -42,10 +42,6 @@ export type ReviewListingPage = ListingOperations["reviewListings"]["responses"]
 
 /** A terms version the member service published (its contract): its wording never changes once published. */
 export type ConsentTerms = MemberComponents["schemas"]["ConsentTerms"];
-/** A terms draft's latest revision and whether another staff member approved (published) or withdrew it. */
-export type TermsDraft = MemberComponents["schemas"]["TermsDraft"];
-/** Approving publishes the revision on its effective date; withdrawing ends the draft. */
-export type TermsDecision = MemberComponents["schemas"]["TermsDecision"];
 
 /**
  * The parts of `GET /catalog/v1/pipeline-graph` this console reads. The document has no OpenAPI
@@ -301,34 +297,6 @@ export class DawneerClient {
   /** Every terms version the member service published, the latest effective date first (announced ones too). */
   termsVersions(): Promise<ConsentTerms[]> {
     return this.call("consents/terms/versions", {}, "member");
-  }
-
-  /** Every terms draft, newest first, with its latest revision and decision. */
-  termsDrafts(): Promise<TermsDraft[]> {
-    return this.call("consents/terms/drafts", {}, "member");
-  }
-
-  /** Starts a draft with its first revision. */
-  newTermsDraft(version: ConsentTerms): Promise<TermsDraft> {
-    return this.call("consents/terms/drafts", { method: "POST", body: JSON.stringify(version) }, "member");
-  }
-
-  /** Adds a revision to an undecided draft; earlier revisions stay. */
-  reviseTermsDraft(draftId: string, version: ConsentTerms): Promise<TermsDraft> {
-    return this.call(
-      `consents/terms/drafts/${encodeURIComponent(draftId)}/revisions`,
-      { method: "POST", body: JSON.stringify(version) },
-      "member",
-    );
-  }
-
-  /** Approves or withdraws the revision the staff member read; the writer of that revision cannot approve it. */
-  decideTermsDraft(draftId: string, decision: TermsDecision): Promise<TermsDraft> {
-    return this.call(
-      `consents/terms/drafts/${encodeURIComponent(draftId)}/decision`,
-      { method: "POST", body: JSON.stringify(decision) },
-      "member",
-    );
   }
 
   /** Rejects the version the reviewer read, with the reason the audit chain keeps. */

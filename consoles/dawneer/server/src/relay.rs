@@ -102,34 +102,12 @@ const LISTING_ROUTES: &[(Method, &[Segment])] = &[
     ),
 ];
 
-/// The member service's terms: the browser asks `/api/member/<path>` and only these are relayed to
-/// `<api edge>/v1/<path>`: the published versions, and the drafts staff write and another staff member
-/// approves. The member API checks the staff role and the two-person rule; this list only narrows what a
-/// signed-in browser can ask for.
-const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
-    (
-        Method::GET,
-        &[Literal("consents"), Literal("terms"), Literal("versions")],
-    ),
-    (
-        Method::GET,
-        &[Literal("consents"), Literal("terms"), Literal("drafts")],
-    ),
-    (
-        Method::POST,
-        &[Literal("consents"), Literal("terms"), Literal("drafts")],
-    ),
-    (
-        Method::POST,
-        &[
-            Literal("consents"),
-            Literal("terms"),
-            Literal("drafts"),
-            Uuid,
-            OneOf(&["revisions", "decision"]),
-        ],
-    ),
-];
+/// The member service's terms versions: the browser asks `/api/member/<path>` and only this read is relayed to
+/// `<api edge>/v1/<path>`. Versions are written in the repository and published by the service, never here.
+const MEMBER_ROUTES: &[(Method, &[Segment])] = &[(
+    Method::GET,
+    &[Literal("consents"), Literal("terms"), Literal("versions")],
+)];
 
 /// Whether `method path` (path relative to `/catalog/v1/`) may be relayed.
 #[must_use]
@@ -332,20 +310,11 @@ mod tests {
 
     /// DW-2: the cut-over tab called a route this list did not hold, and the relay answered 404.
     #[test]
-    fn staff_read_versions_and_write_drafts() {
+    fn staff_only_read_the_terms_versions() {
         assert!(member_allowed(&Method::GET, "consents/terms/versions"));
-        assert!(member_allowed(&Method::GET, "consents/terms/drafts"));
-        assert!(member_allowed(&Method::POST, "consents/terms/drafts"));
-        let draft = "consents/terms/drafts/01937c00-0000-7000-8000-000000000001";
-        assert!(member_allowed(&Method::POST, &format!("{draft}/revisions")));
-        assert!(member_allowed(&Method::POST, &format!("{draft}/decision")));
         assert!(
             !member_allowed(&Method::POST, "consents/terms/versions"),
-            "versions are published only by approving a draft"
-        );
-        assert!(
-            !member_allowed(&Method::POST, "consents/terms/drafts/not-a-uuid/decision"),
-            "a draft is named by its id"
+            "versions are published from the repository"
         );
         assert!(
             !member_allowed(&Method::GET, "members/me"),

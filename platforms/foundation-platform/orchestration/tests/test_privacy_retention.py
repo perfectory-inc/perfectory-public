@@ -19,8 +19,7 @@ LISTING_ERASURE = PLATFORM / "services/foundation-listing-api/src/erase.rs"
 LISTING_LOAD = PLATFORM / "services/foundation-outbox-publisher/src/listing_version_load.rs"
 PRIVACY_RUN = PLATFORM / "orchestration/foundation_dagster/privacy.py"
 GONGZZANG_STACK = PLATFORM / "infra/aws/gongzzang.tf"
-# The first privacy policy draft the console imports (staff revise it there; the store is the wording's one source).
-PRIVACY_POLICY_DRAFT = PLATFORM / "migrations/20261223090000_terms_versions_are_drafted_and_approved_in_the_console.sql"
+PRIVACY_POLICY_DRAFT = PLATFORM / "config/terms-drafts/privacy-policy.md"
 
 
 def text(path):

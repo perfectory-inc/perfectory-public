@@ -45,14 +45,13 @@ GRANT EXECUTE ON FUNCTION
 -- The member service is the only role with any right on the schema member: it reads a member,
 -- an office and a membership, and an office's name and standing from the broker roster (config/member.contract.json
 -- x-member.roster). It signs a member up, records a membership, keeps an interest and a notification and marks one read
--- by adding rows and versions, keeps a terms draft's revisions and decisions, publishes an approved version and records
--- a consent or a withdrawal the same way, and never rewrites one (the terms tables' triggers refuse it besides).
+-- by adding rows and versions, publishes the consent terms and records a consent or a withdrawal the same way,
+-- and never rewrites one.
 GRANT USAGE ON SCHEMA member TO foundation_member;
 GRANT SELECT ON ALL TABLES IN SCHEMA member TO foundation_member;
 GRANT INSERT ON TABLE member.member, member.member_version, member.contact_version, member.brokerage,
     member.brokerage_membership_version, member.interest_version, member.notification, member.notification_read,
-    member.consent_terms, member.consent_terms_draft, member.consent_terms_decision, member.consent,
-    member.brokerage_claim_failure TO foundation_member;
+    member.consent_terms, member.consent, member.brokerage_claim_failure TO foundation_member;
 -- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member).
 GRANT INSERT ON TABLE member.identity_verification TO foundation_member;
 GRANT USAGE ON SCHEMA catalog TO foundation_member;
