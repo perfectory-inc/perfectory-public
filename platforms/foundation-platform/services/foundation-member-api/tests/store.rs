@@ -682,17 +682,17 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
     .await
 }
 
-/// One version event of the listing service, as its append writes it (the payload's fields the member service reads).
+/// One version event of the listing service, as the outbox relay delivers it to the member service's inbox.
 async fn listing_event(
     pool: &PgPool,
     listing_id: &str,
     version: i32,
     status: &str,
-    owner: Option<Uuid>,
+    owner: Uuid,
 ) -> TestResult {
     sqlx::query(
-        "INSERT INTO listing.outbox_event (event_id, type, payload) VALUES ($1, 'listing.version.appended.v1', \
-         jsonb_build_object('listing_id', $2::text, 'version', $3::integer, 'status', $4::text, 'owner_member_id', $5::uuid))",
+        "INSERT INTO member.listing_event (event_id, listing_id, version, status, owner_member_id, occurred_at) \
+         VALUES ($1, $2, $3, $4, $5, now())",
     )
     .bind(Uuid::now_v7())
     .bind(listing_id)
@@ -717,16 +717,13 @@ async fn a_listings_owner_hears_its_review_and_an_interest_from_its_version_even
         for (listing, owner, last) in
             [(approved, owner, "published"), (rejected, owner, "rejected"), (gone, left, "published")]
         {
-            listing_event(&pool, listing, 1, "draft", Some(owner)).await?;
-            listing_event(&pool, listing, 2, "in_review", Some(owner)).await?;
-            listing_event(&pool, listing, 3, last, Some(owner)).await?;
+            listing_event(&pool, listing, 1, "draft", owner).await?;
+            listing_event(&pool, listing, 2, "in_review", owner).await?;
+            listing_event(&pool, listing, 3, last, owner).await?;
         }
         // Published, then closed by its owner: no review in between, nothing to tell of the closing.
-        listing_event(&pool, edited, 1, "published", Some(owner)).await?;
-        listing_event(&pool, edited, 2, "closed", Some(owner)).await?;
-        // An event written before events carried an owner tells no one.
-        listing_event(&pool, "l-old", 1, "in_review", None).await?;
-        listing_event(&pool, "l-old", 2, "published", None).await?;
+        listing_event(&pool, edited, 1, "published", owner).await?;
+        listing_event(&pool, edited, 2, "closed", owner).await?;
 
         assert_eq!(tell_reviewed_listings(&pool).await?, 2);
         assert_eq!(tell_reviewed_listings(&pool).await?, 0, "a second look adds none");
@@ -1235,7 +1232,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             [
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "deleted": {
                     "notification_read": 2, "notification": 2, "interest_version": 1,
-                    "brokerage_membership_version": 1, "brokerage_claim_failure": 0, "identity_verification": 1,
+                    "listing_event": 0, "brokerage_membership_version": 1, "brokerage_claim_failure": 0, "identity_verification": 1,
                     "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
                 serde_json::json!({ "member_id": the_canary, "skipped": "canary" }),

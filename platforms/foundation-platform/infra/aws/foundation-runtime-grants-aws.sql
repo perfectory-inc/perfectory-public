@@ -59,10 +59,9 @@ GRANT INSERT ON TABLE member.member, member.member_version, member.contact_versi
 -- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member).
 GRANT INSERT ON TABLE member.identity_verification TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
--- A listing's owner and what review made of it, from the listing service's version events alone (never the listing
--- store): it tells the owner of an approval, a rejection and an interest taken.
+-- A listing's owner and what review made of it come from the listing service's version events, which the outbox relay
+-- delivers to the member service's own member.listing_event (its inbox).
 GRANT USAGE ON SCHEMA listing TO foundation_member;
-GRANT SELECT ON TABLE listing.listing_version_event TO foundation_member;
 -- A report's decision, to tell its reporter and the listing's owner.
 GRANT SELECT ON TABLE listing.listing_report_event TO foundation_member;
 -- Its read audit: one event per answer that returns a person's values, written to its own
@@ -83,7 +82,7 @@ GRANT SELECT ON TABLE member.member TO foundation_member_erase;
 GRANT SELECT, INSERT ON TABLE member.member_version TO foundation_member_erase;
 GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification,
     member.notification_read, member.brokerage_membership_version, member.identity_verification,
-    member.brokerage_claim_failure TO foundation_member_erase;
+    member.brokerage_claim_failure, member.listing_event TO foundation_member_erase;
 -- Before it deletes a verification it keeps the HMAC apart for the rejoin check (rejoin_check).
 GRANT SELECT, INSERT, DELETE ON TABLE member.left_identity TO foundation_member_erase;
 -- A leaving member's consents go once the leaving is older than consent_record's days.
