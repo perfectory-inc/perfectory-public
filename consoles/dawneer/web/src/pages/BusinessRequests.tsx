@@ -49,7 +49,9 @@ function Certificates({
 					등록증 {c.recorded_at.slice(0, 10)}
 					{c.business_no
 						? ` (${businessNo(c.business_no)})`
-						: " (번호 못 읽음)"}
+						: c.unread_reason === "not_read"
+							? " (옛 공짱에서 옮김, 안 읽음)"
+							: " (번호 못 읽음)"}
 				</a>
 			))}
 		</span>
