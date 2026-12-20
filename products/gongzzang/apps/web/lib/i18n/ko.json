@@ -85,9 +85,38 @@
     },
     "submit": {
       "idle": "매물 등록",
-      "pending": "등록 중..."
+      "edit": "고친 내용 저장",
+      "pending": "저장 중..."
     },
-    "photoNotice": "사진은 매물을 등록한 뒤에 올릴 수 있게 준비 중이에요."
+    "editSuccess": "고친 내용을 저장했어요",
+    "editPage": {
+      "title": "매물 고치기",
+      "description": "사진 순서의 첫 장이 대표 사진이에요. 저장하면 새 판이 만들어져요.",
+      "loading": "불러오는 중...",
+      "loadError": "매물을 불러오지 못했어요. 내 매물이 맞는지 확인해 주세요.",
+      "status": "상태 {status} · {version}번째 판",
+      "statusValues": {
+        "draft": "초안",
+        "in_review": "검토 대기",
+        "rejected": "반려",
+        "published": "게시",
+        "closed": "내림"
+      }
+    },
+    "photos": {
+      "legend": "사진",
+      "hint": "여러 장을 한 번에 고를 수 있어요. 첫 장이 대표 사진이에요 (JPEG·PNG·WebP).",
+      "add": "사진 추가",
+      "uploading": "{count}장 올리는 중...",
+      "uploadError": "{name} 을(를) 올리지 못했어요",
+      "alt": "매물 사진 {index}",
+      "cover": "대표 사진",
+      "makeCover": "대표로",
+      "moveEarlier": "{index}번째 사진을 앞으로",
+      "moveLater": "{index}번째 사진을 뒤로",
+      "remove": "{index}번째 사진 빼기",
+      "removeShort": "빼기"
+    }
   },
   "bookmark": {
     "added": "관심 매물에 담았어요",

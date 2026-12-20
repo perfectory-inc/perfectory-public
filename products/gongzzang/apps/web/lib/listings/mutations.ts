@@ -1,23 +1,54 @@
 /**
- * A member's listing writes. `POST /listings` goes through gongzzang-api, which passes it to the platform listing
- * service with the member's own sign-in token; a refusal comes back as ky's `HTTPError` with the platform's
- * `{ detail }` body.
+ * A member's listing reads and writes. Each goes through gongzzang-api, which passes it to the platform listing service
+ * with the member's own sign-in token; a refusal comes back as ky's `HTTPError` with the platform's `{ detail }` body.
  */
 
 import { apiProxyClient } from "@/lib/api/api-proxy-client.generated";
+import type { paths } from "@/lib/api/foundation-listing.generated";
+import type { Listing } from "@/lib/listings/platform";
 import {
   type CreateListingFormValues,
   type CreateListingResponse,
   CreateListingResponseSchema,
   createListingBody,
+  editListingBody,
 } from "@/lib/listings/schema";
+
+/** A listing's newest version for its owner, with a short-lived signed address of each of its photos. */
+export type NewestListing =
+  paths["/v1/listings/{listing_id}/newest"]["get"]["responses"]["200"]["content"]["application/json"];
 
 /** A new draft (`POST /listings`): the form's values as the listing contract's fields. */
 export async function createListing(
   values: CreateListingFormValues,
+  photos: readonly string[],
 ): Promise<CreateListingResponse> {
   const json = await apiProxyClient.listingsCollectionCreate.postJson<unknown>({
-    json: createListingBody(values),
+    json: { ...createListingBody(values), ...(photos.length > 0 ? { photos } : {}) },
   });
+  return CreateListingResponseSchema.parse(json);
+}
+
+/** The query key of a listing's newest version. */
+export const newestListingKey = (id: string) => ["listing-newest", id] as const;
+
+/** A listing's newest version, whatever its status (`GET /listings/{id}/newest`): its owner's and office's alone. */
+export function fetchNewestListing(id: string): Promise<NewestListing> {
+  return apiProxyClient.listingNewest.getJson<NewestListing>({ id });
+}
+
+/** An edit (`PUT /listings/{id}`) of the version `listing` is; another version since is `412`. */
+export async function editListing(
+  listing: Listing,
+  values: CreateListingFormValues,
+  photos: readonly string[],
+): Promise<CreateListingResponse> {
+  const json = await apiProxyClient.listingEdit.putJson<unknown>(
+    { id: listing.listing_id },
+    {
+      json: editListingBody(listing, values, photos),
+      headers: { "If-Match": `"${listing.version}"` },
+    },
+  );
   return CreateListingResponseSchema.parse(json);
 }

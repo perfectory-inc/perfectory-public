@@ -1,10 +1,11 @@
-//! `POST /listings` — a new draft on the platform listing service, as the signed-in member: the body is the listing
-//! contract's fields and the platform's answer comes back as it is. Who may list, and what a listing holds, is the
-//! platform's to say.
+//! `/listings…` — a member's call to the platform listing service, as the signed-in member: the same method at the
+//! same path under `/v1` (a new draft, an edit with its `If-Match`, the newest version with its photos' signed GETs, a
+//! photo's upload and confirm), and the platform's answer comes back as it is. Who may do what, and what a listing
+//! holds, is the platform's to say.
 
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{header, request::Parts, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Extension;
 use product_identity_infrastructure::middleware::AuthenticatedUser;
@@ -13,11 +14,12 @@ use crate::http::problem::{problem, ProblemResponse};
 
 use super::state::ListingsState;
 
-/// `POST /listings` — 플랫폼 매물 서비스에 새 초안 (회원 토큰 그대로).
-#[tracing::instrument(skip(state, auth, body), fields(actor = %auth.member_id))]
-pub async fn create_listing(
+/// 플랫폼 매물 서비스로 그대로 (회원 토큰, 같은 메서드, `/v1` 아래 같은 경로).
+#[tracing::instrument(skip_all, fields(actor = %auth.member_id, path = %call.uri.path()))]
+pub async fn pass_to_platform(
     State(state): State<ListingsState>,
     Extension(auth): Extension<AuthenticatedUser>,
+    call: Parts,
     body: Bytes,
 ) -> Result<Response, ProblemResponse> {
     let listings = state.listing_api.as_deref().ok_or_else(|| {
@@ -28,8 +30,18 @@ pub async fn create_listing(
             None,
         )
     })?;
+    let if_match = call
+        .headers
+        .get(header::IF_MATCH)
+        .and_then(|value| value.to_str().ok());
     let answer = listings
-        .create(auth.token.as_str(), body.to_vec())
+        .send(
+            call.method.clone(),
+            &format!("v1{}", call.uri.path()),
+            auth.token.as_str(),
+            body.to_vec(),
+            if_match,
+        )
         .await
         .map_err(|error| {
             tracing::warn!(error = %error, "the listing API gave no answer");

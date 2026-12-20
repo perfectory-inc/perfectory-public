@@ -95,6 +95,13 @@ describe("proxy public map access", () => {
       expect(cspDirective(productionCsp, "img-src")).not.toContain(" http:");
       // The gl SDK fetches its style JSON from map.pstatic.net; without this the map stays blank.
       expect(cspDirective(productionCsp, "connect-src")).toContain("https://*.pstatic.net");
+      // A listing photo's presigned PUT and its owner's signed GET.
+      expect(cspDirective(productionCsp, "connect-src")).toContain(
+        "https://*.r2.cloudflarestorage.com",
+      );
+      expect(cspDirective(productionCsp, "img-src")).toContain(
+        "https://*.r2.cloudflarestorage.com",
+      );
     } finally {
       vi.unstubAllEnvs();
     }

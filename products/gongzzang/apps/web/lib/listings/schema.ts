@@ -85,6 +85,60 @@ export function createListingBody(values: CreateListingFormValues): Record<strin
   };
 }
 
+/** The text of a ProseMirror document, its paragraphs on their own lines: what the form's textarea edits. */
+function documentText(document: unknown): string {
+  const blocks = (document as { content?: { content?: { text?: string }[] }[] } | undefined)
+    ?.content;
+  return (blocks ?? [])
+    .map((block) => (block.content ?? []).map((inline) => inline.text ?? "").join(""))
+    .join("\n");
+}
+
+/** A listing's fields as the form's values, for its edit. */
+export function listingFormValues(listing: Listing): CreateListingFormValues {
+  return {
+    pnu: listing.primary_pnu ?? "",
+    category: listing.category as CreateListingFormValues["category"],
+    asset_type: listing.asset_type,
+    deal_type: listing.deal_type,
+    sale_price_krw: listing.sale_price_krw ?? null,
+    deposit_krw: listing.deposit_krw ?? null,
+    monthly_rent_krw: listing.monthly_rent_krw ?? null,
+    price_negotiable: listing.price_negotiable ?? false,
+    description: documentText(listing.description),
+  };
+}
+
+/**
+ * The body of an edit (`PUT /v1/listings/{id}`), which replaces the listing's fields: the listing as it is, with what
+ * the form edits and the photos in their order. What the form cannot show stays: the deal's way and source, the assets
+ * while the parcel and type are the same, and a formatted description whose text was not changed.
+ */
+export function editListingBody(
+  listing: Listing,
+  values: CreateListingFormValues,
+  photos: readonly string[],
+): Record<string, unknown> {
+  const edited = createListingBody(values);
+  const body: Record<string, unknown> = {
+    ...listing,
+    ...edited,
+    transaction_method: listing.transaction_method,
+    listing_source: listing.listing_source,
+    photos,
+  };
+  for (const field of AMOUNTS) {
+    if (!(field in edited)) delete body[field];
+  }
+  if (values.pnu === listing.primary_pnu && values.asset_type === listing.asset_type) {
+    body.assets = listing.assets;
+  }
+  if (values.description.trim() === documentText(listing.description).trim()) {
+    body.description = listing.description;
+  }
+  return body;
+}
+
 /** What the platform answers a create with: the new draft, named by its listing id. */
 export const CreateListingResponseSchema = z.object({
   listing_id: z.string().uuid(),

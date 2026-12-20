@@ -30,7 +30,7 @@ vi.mock("@/lib/ratelimit", () => ({
   checkRate: checkRateMock,
 }));
 
-const { GET, POST } = await import("@/app/api/proxy/[...path]/route");
+const { GET, POST, PUT } = await import("@/app/api/proxy/[...path]/route");
 
 function session(role = "Buyer") {
   return {
@@ -120,6 +120,31 @@ describe("api proxy route", () => {
       "me/notifications",
       expect.objectContaining({
         searchParams: { cursor: "c_1" },
+      }),
+    );
+  });
+
+  it("forwards a write's If-Match", async () => {
+    getSessionMock.mockResolvedValueOnce(session());
+    apiMock.mockResolvedValueOnce(
+      new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
+    );
+
+    const response = await PUT(
+      new NextRequest("http://localhost:3000/api/proxy/listings/l_1", {
+        method: "PUT",
+        headers: { cookie: "sid=sid_1", "if-match": '"3"', "content-type": "application/json" },
+        body: "{}",
+      }),
+      { params: Promise.resolve({ path: ["listings", "l_1"] }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(apiMock).toHaveBeenCalledWith(
+      "listings/l_1",
+      expect.objectContaining({
+        method: "PUT",
+        headers: expect.objectContaining({ "If-Match": '"3"' }),
       }),
     );
   });
