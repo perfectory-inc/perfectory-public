@@ -90,7 +90,9 @@
   ],
   "not_personal": {
     "member.brokerage": "A brokerage office, a business from the public broker registry.",
-    "member.consent_terms": "The wording of the terms a member agrees to."
+    "member.consent_terms": "The wording of the terms a member agrees to.",
+    "member.consent_terms_decision": "A staff member's approval or withdrawal of a terms draft: the staff account id, never a member's.",
+    "member.consent_terms_draft": "A terms draft's revisions as staff wrote them: the wording and the staff account id, never a member's."
   },
   "backup": {
     "pitr_days_from": "backup.daily.retention_days",
