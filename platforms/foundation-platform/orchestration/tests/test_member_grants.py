@@ -31,7 +31,7 @@ ERASE_GRANTS = {
     "member.notification_read, member.brokerage_membership_version, member.identity_verification, "
     "member.brokerage_claim_failure, member.business_membership_version, member.listing_event, member.listing_report_event, "
     "member.business_claim, member.business_claim_place, member.business_claim_decision, member.business_claim_review, "
-    "member.business_certificate, member.business_certificate_attempt TO foundation_member_erase",
+    "member.business_certificate, member.business_certificate_attempt, member.broker_document TO foundation_member_erase",
 }
 IMPORT_ROLE = "foundation_member_import"
 # The old Gongzzang members' import adds the members it maps and what changes of them, and rewrites nothing.
@@ -45,6 +45,8 @@ IMPORT_GRANTS = {
     "member.brokerage_membership_current, member.business_membership_current TO foundation_member_import",
     "GRANT SELECT, INSERT ON TABLE member.brokerage, member.business, member.brokerage_membership_version, "
     "member.business_membership_version TO foundation_member_import",
+    # Their old document photos (owner 2026-12-21).
+    "GRANT SELECT, INSERT ON TABLE member.business_certificate, member.broker_document TO foundation_member_import",
     "GRANT EXECUTE ON FUNCTION member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
     "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_import",
 }

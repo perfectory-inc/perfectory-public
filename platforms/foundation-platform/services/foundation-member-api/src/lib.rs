@@ -33,6 +33,7 @@ mod consent;
 pub mod erasure;
 pub mod identity;
 pub mod import;
+pub mod import_documents;
 mod inbox;
 pub mod link;
 pub mod nice;

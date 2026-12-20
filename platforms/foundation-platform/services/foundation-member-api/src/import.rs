@@ -8,7 +8,7 @@
 //! the first sign-in verifies it. In the store they become a person with a sealed contact and the HMAC of their CI.
 //! One person (one CI) is one member; an e-mail is one member's, and another who gave it goes without (see [`settle`]).
 //! Consents are not moved: the sign-up asks again. Their offices follow without verifying again (see
-//! [`import_offices`]); the old documents do not. A later run appends what changed, and records a leaving
+//! [`import_offices`]), and their document photos (see [`crate::import_documents`]). A later run appends what changed, and records a leaving
 //! (in the erasure ledger first, as `DELETE /v1/members/me` does) for a member the old service no longer holds as
 //! active. Then every member is read back and compared with the copy. Only counts leave the command.
 
@@ -206,6 +206,8 @@ pub struct Report {
     pub brokerages: u64,
     /// Business memberships of 대표 this run added, by the tax office's standing.
     pub businesses: u64,
+    /// Old document files this run kept beside their members' keys.
+    pub documents: u64,
 }
 
 /// The import's settings.
@@ -559,7 +561,7 @@ async fn held(pool: &PgPool, vault: &dyn Vault, member: &OldMember) -> anyhow::R
     .await?)
 }
 
-async fn audit(
+pub(crate) async fn audit(
     tx: &mut PgConnection,
     member_id: Uuid,
     operation: &str,
@@ -735,7 +737,7 @@ pub async fn import(
 }
 
 /// The old user ids of the members the import made who left since.
-async fn left_members(pool: &PgPool) -> sqlx::Result<BTreeSet<Uuid>> {
+pub(crate) async fn left_members(pool: &PgPool) -> sqlx::Result<BTreeSet<Uuid>> {
     Ok(sqlx::query_scalar(
         "SELECT g.gongzzang_user_id FROM member.gongzzang_import g \
          JOIN member.member_current c USING (member_id) WHERE c.left_at IS NOT NULL",
@@ -911,7 +913,7 @@ fn business_digits(number: &str) -> Option<String> {
     .then_some(digits)
 }
 
-fn skip(report: &mut Report, why: &str) {
+pub(crate) fn skip(report: &mut Report, why: &str) {
     *report.skipped.entry(why.to_owned()).or_default() += 1;
 }
 
@@ -1154,6 +1156,7 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     check_columns(&source, &contract).await?;
     let members = read_members(&source, &contract).await?;
     let offices = read_offices(&source).await?;
+    let documents = crate::import_documents::read_documents(&source).await?;
     source.close().await;
     let pool = PgPoolOptions::new()
         // A one-off task's share of the connection budget (database.connection_budget one_off).
@@ -1182,6 +1185,16 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     let roster = PgRealEstateBrokerRoster::new(pool.clone());
     let registry = NtsRegistry::new(NTS_VALIDATE_URL, settings.data_go_kr_service_key.clone())?;
     import_offices(&pool, &roster, &registry, &offices, &mut report).await?;
+    let folders = crate::import_documents::DocumentFolders::of(&contract)?;
+    crate::import_documents::import_documents(
+        &pool,
+        &crate::vault::S3MemberKeys::new(&settings.contact_keys).await?,
+        &crate::import_documents::S3OldFiles::new(&folders.url).await?,
+        &folders,
+        &documents,
+        &mut report,
+    )
+    .await?;
     Ok(report)
 }
 

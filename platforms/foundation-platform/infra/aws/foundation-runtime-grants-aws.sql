@@ -94,7 +94,7 @@ GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, m
     member.brokerage_claim_failure, member.business_membership_version, member.listing_event,
     member.listing_report_event, member.business_claim, member.business_claim_place,
     member.business_claim_decision, member.business_claim_review, member.business_certificate,
-    member.business_certificate_attempt TO foundation_member_erase;
+    member.business_certificate_attempt, member.broker_document TO foundation_member_erase;
 -- Before it deletes a verification it keeps the HMAC apart for the rejoin check (rejoin_check).
 GRANT SELECT, INSERT, DELETE ON TABLE member.left_identity TO foundation_member_erase;
 -- A leaving member's consents go once the leaving is older than consent_record's days.
@@ -119,6 +119,8 @@ GRANT SELECT ON TABLE member.real_estate_broker_member, member.real_estate_broke
     member.brokerage_membership_current, member.business_membership_current TO foundation_member_import;
 GRANT SELECT, INSERT ON TABLE member.brokerage, member.business, member.brokerage_membership_version,
     member.business_membership_version TO foundation_member_import;
+-- With them, their old document photos (owner 2026-12-21), kept beside their key; the same trigger holds it to them.
+GRANT SELECT, INSERT ON TABLE member.business_certificate, member.broker_document TO foundation_member_import;
 GRANT EXECUTE ON FUNCTION
     member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)

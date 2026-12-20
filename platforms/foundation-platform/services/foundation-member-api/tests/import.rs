@@ -20,7 +20,8 @@ use foundation_member_api::{
     canary,
     erasure::ErasureLedger,
     import::{self, Directory, OldBroker, OldBusiness, OldMember, OldOffices, Report},
-    vault::{phone_digits, Vault},
+    import_documents::{self, DocumentFolders, OldDocument, OldFiles},
+    vault::{phone_digits, MemberKeys, Vault},
 };
 use serde_json::json;
 use sqlx::{postgres::PgPoolOptions, Executor, PgPool};
@@ -166,6 +167,47 @@ const fn counted(imported: u64, changed: u64, unchanged: u64, left: u64, compare
         no_ci: 0,
         brokerages: 0,
         businesses: 0,
+        documents: 0,
+    }
+}
+
+/// The old bucket: a file by its key under the documents' prefix.
+struct TestOldFiles(BTreeMap<String, Vec<u8>>);
+
+#[async_trait]
+impl OldFiles for TestOldFiles {
+    async fn get(&self, key: &str) -> anyhow::Result<Option<Vec<u8>>> {
+        Ok(self.0.get(key).cloned())
+    }
+}
+
+/// The member bucket: each object kept, as (member, name, media type).
+#[derive(Default)]
+struct TestMemberFiles(Mutex<Vec<(Uuid, String, String)>>);
+
+#[async_trait]
+impl MemberKeys for TestMemberFiles {
+    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
+        Ok(true)
+    }
+    async fn shred(&self, _: Uuid) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn keep(
+        &self,
+        member_id: Uuid,
+        name: &str,
+        _: Vec<u8>,
+        media_type: &str,
+    ) -> anyhow::Result<()> {
+        self.0
+            .lock()
+            .await
+            .push((member_id, name.to_owned(), media_type.to_owned()));
+        Ok(())
     }
 }
 
@@ -393,6 +435,80 @@ async fn an_old_office_follows_its_member_without_verifying_again() -> TestResul
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_old_members_documents_are_kept_beside_their_key_once() -> TestResult {
+    run_in_disposable_database("member_import_documents", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let importer = as_import_role(&pool).await?;
+        let members = [person(1, true, Some("one@example.com"), 1, 9)];
+        import::import(&importer, &TestVault, &TestDirectory::default(), &TestLedger::default(), &members).await?;
+        let folders = DocumentFolders {
+            url: "s3://synthetic-old/documents/".to_owned(),
+            business_registration: "business-registration/".to_owned(),
+            broker: "broker-license/".to_owned(),
+        };
+        let old = TestOldFiles(BTreeMap::from([
+            ("business-registration/a.pdf".to_owned(), b"%PDF-1.7 synthetic".to_vec()),
+            ("broker-license/b.png".to_owned(), b"\x89PNG\r\n\x1a\nsynthetic".to_vec()),
+            ("business-registration/c.html".to_owned(), b"<html>".to_vec()),
+        ]));
+        let document = |n: u128, kind: &str, key: &str| OldDocument {
+            user_id: Uuid::from_u128(n),
+            document_type: kind.to_owned(),
+            file_key: key.to_owned(),
+        };
+        let documents = [
+            document(1, "BUSINESS_REGISTRATION", "documents/business-registration/a.pdf"),
+            // A bare key is looked for in each folder.
+            document(1, "license", "b.png"),
+            document(1, "BUSINESS_REGISTRATION", "documents/business-registration/c.html"),
+            document(1, "OFFICE", "documents/broker-license/missing.jpg"),
+            document(9, "license", "b.png"),
+        ];
+        let files = TestMemberFiles::default();
+        let mut report = Report::default();
+        import_documents::import_documents(&importer, &files, &old, &folders, &documents, &mut report).await?;
+        assert_eq!(report.documents, 2);
+        let skipped: Vec<(&str, u64)> = report.skipped.iter().map(|(why, n)| (why.as_str(), *n)).collect();
+        assert_eq!(
+            skipped,
+            [("document:no_file", 1), ("document:not_a_member", 1), ("document:unsupported_type", 1)]
+        );
+        let certificates: Vec<(String, Option<String>, String, String)> = sqlx::query_as(
+            "SELECT source, unread_reason, media_type, object_key FROM member.business_certificate",
+        )
+        .fetch_all(&pool)
+        .await?;
+        let documents_kept: Vec<(String, String, String)> =
+            sqlx::query_as("SELECT document_type, media_type, object_key FROM member.broker_document")
+                .fetch_all(&pool)
+                .await?;
+        assert_eq!(certificates.len(), 1);
+        assert_eq!(
+            (certificates[0].0.as_str(), certificates[0].1.as_deref(), certificates[0].2.as_str()),
+            ("gongzzang-import", Some("not_read"), "application/pdf")
+        );
+        assert_eq!(documents_kept.len(), 1);
+        assert_eq!((documents_kept[0].0.as_str(), documents_kept[0].1.as_str()), ("license", "image/png"));
+        let kept: Vec<String> = files.0.lock().await.iter().map(|(_, name, _)| name.clone()).collect();
+        assert_eq!(kept, [certificates[0].3.clone(), documents_kept[0].2.clone()], "each row names its file");
+        assert!(kept[0].starts_with("certificates/") && kept[1].starts_with("broker-licenses/"));
+        assert_eq!(
+            count(&pool, "SELECT count(*) FROM member.audit_event WHERE source = 'member_import' AND after ? 'document_id'").await?,
+            2
+        );
+
+        // A second run keeps no file again.
+        let mut again = Report::default();
+        import_documents::import_documents(&importer, &files, &old, &folders, &documents, &mut again).await?;
+        assert_eq!(again.documents, 0);
+        assert_eq!(files.0.lock().await.len(), 2);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_old_user_is_bound_only_to_a_member_the_import_makes() -> TestResult {
     run_in_disposable_database("member_import_bind", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -440,13 +556,20 @@ async fn the_copy_is_read_as_the_contract_says_or_not_at_all() -> TestResult {
              CREATE TABLE gz_core.terms_version (id uuid, type text);
              CREATE TABLE gz_core.user_terms_agreement (user_id uuid, terms_version_id uuid, agreed_at timestamptz);
              CREATE TABLE gz_core.broker_office (id uuid, broker_registration_number text);
-             CREATE TABLE gz_core.broker_office_member (user_id uuid, broker_office_id uuid);
+             CREATE TABLE gz_core.broker_office_member (user_id uuid, broker_office_id uuid, license_file_key text);
+             CREATE TABLE gz_core.business_office_document (business_office_id uuid, document_type text, file_key text);
+             CREATE TABLE gz_core.broker_office_document (broker_office_id uuid, document_type text, file_key text);
              CREATE TABLE gz_core.business_office (id uuid, user_id uuid, business_registration_number text,
                  company_name text, representative_name text, business_registration_verified boolean, active boolean,
                  closed_at timestamptz, withdrawn_at timestamptz);
              INSERT INTO gz_core.broker_office VALUES ('00000000-0000-0000-0000-0000000000b1', ' 99999-0000-00001 ');
              INSERT INTO gz_core.broker_office_member VALUES
-                 ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000b1');
+                 ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000b1', ' l.jpg ');
+             INSERT INTO gz_core.business_office_document VALUES
+                 ('00000000-0000-0000-0000-0000000000c1', 'BUSINESS_REGISTRATION', 'documents/business-registration/a.pdf'),
+                 ('00000000-0000-0000-0000-0000000000c2', NULL, ' ');
+             INSERT INTO gz_core.broker_office_document VALUES
+                 ('00000000-0000-0000-0000-0000000000b1', NULL, 'documents/broker-license/o.png');
              INSERT INTO gz_core.business_office VALUES
                  ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-000000000001', '9999900001',
                   '예시상사', '홍길동', true, true, NULL, NULL),
@@ -506,6 +629,21 @@ async fn the_copy_is_read_as_the_contract_says_or_not_at_all() -> TestResult {
         assert_eq!(broker.verified_name.as_deref(), Some("홍길동"), "the newest verification's name");
         let held: Vec<bool> = offices.businesses.iter().map(|business| business.held).collect();
         assert_eq!(held, [true, false], "a registration the old service never verified is not held");
+
+        let documents = import_documents::read_documents(&pool).await?;
+        let read: Vec<(&str, &str)> = documents
+            .iter()
+            .map(|document| (document.document_type.as_str(), document.file_key.as_str()))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                ("unnamed", "documents/broker-license/o.png"),
+                ("BUSINESS_REGISTRATION", "documents/business-registration/a.pdf"),
+                ("license", "l.jpg"),
+            ],
+            "a blank key is no file; a type the old service left blank is unnamed"
+        );
         Ok(())
     })
     .await

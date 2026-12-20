@@ -12,6 +12,8 @@
 locals {
   member_import_launcher = "arn:aws:states:${local.contract.region}:${local.contract.account.id}:stateMachine:${local.contract.member_import.launcher}"
   member_import_task     = "arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.contract.member_import.family}"
+  # The old service's document files (the import contract's documents.url), in the old account.
+  member_import_documents = jsondecode(file("${path.module}/../../config/gongzzang-member-import.contract.json")).documents.url
 }
 
 # The copy's address, which the run writes before it starts the machine and empties after: never an override, a log
@@ -60,6 +62,13 @@ resource "aws_iam_role" "member_import" {
 }
 
 data "aws_iam_policy_document" "member_import" {
+  # The old members' document photos, which the old account's bucket policy lets this role alone read until the final
+  # run (the import contract's documents); the task keeps each beside its member's key (member-keys.tf).
+  statement {
+    sid       = "ReadTheOldDocuments"
+    actions   = ["s3:GetObject"]
+    resources = ["${replace(local.member_import_documents, "s3://", "arn:aws:s3:::")}*"]
+  }
   statement {
     sid       = "RecordALeaving"
     actions   = ["s3:PutObject"]
