@@ -25,7 +25,7 @@ UNTAGGED = {
     "kms": "a key is tagged as it is made (MakeKeysOnlyWithTheProjectsTag)",
     "sts": "sessions",
 }
-TAG_ACTION = re.compile(r"^[a-z0-9-]+:(\*|Tag\*?|TagResource|AddTagsToResource|ChangeTagsForResource|CreateOrUpdateTags|CreateTags|PutBucketTagging|TagLogGroup|TagRole)$")
+TAG_ACTION = re.compile(r"^[a-z0-9-]+:(\*|Tag\*?|TagResource|AddTagsToResource|ChangeTagsForResource|CreateOrUpdateTags|CreateTags|PutBucketTagging|TagLogGroup|TagQueue|TagRole)$")
 READ = re.compile(r"^[a-z0-9-]+:(BatchGet|Describe|Get|List|Validate|View)")
 
 

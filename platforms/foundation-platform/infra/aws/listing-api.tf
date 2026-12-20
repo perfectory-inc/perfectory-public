@@ -14,6 +14,21 @@ locals {
   listing_photo_heads         = { for name, form in jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.media.forms : name => regex("^[^{]*", form) }
   listing_photo_prefixes      = [for form in ["listing_photo_upload", "listing_photo", "listing_photo_public"] : local.listing_photo_heads[form]]
   listing_photo_marker_prefix = local.listing_photo_heads.listing_photo_public
+  listing_photo_purge         = local.listing_api.photo_purge
+  # What a photo's key is purged at: the original and each display size, on each photo host, as the front door names
+  # them (infra/cdn photos.tf photo_hosts and photo_option_prefixes); a URL is a prefix and the key.
+  listing_photo_media = jsondecode(file("${path.module}/../../config/r2-connections.contract.json"))
+  listing_photo_hosts = sort(distinct([
+    jsondecode(file("${path.module}/../../config/cdn-front-door.contract.json")).doors.catalog.origin_hostname,
+    local.listing_photo_media.parcel_by_pnu_gateway.section_packs.preview_worker.public_hostname,
+  ]))
+  listing_photo_purge_prefixes = flatten([for host in local.listing_photo_hosts : concat(["https://${host}/"], flatten([
+    for format in local.listing_photo_media.parcel_media.display.formats : [
+      for width in local.listing_photo_media.parcel_media.display.widths :
+      "https://${host}/cdn-cgi/image/width=${width},fit=${local.listing_photo_media.parcel_media.display.fit},format=${format.format}/"
+      if width <= try(format.max_width, width)
+    ]
+  ]))])
   listing_api_logs = {
     logDriver = "awslogs"
     options = {
@@ -43,13 +58,53 @@ data "aws_secretsmanager_secret" "listing_api_member_access" {
   name = local.listing_api.member_access_secret
 }
 
+# The photo purge token, which infra/cloudflare-tokens makes and lets this task's execution role read, by its full ARN.
+data "aws_secretsmanager_secret" "listing_photo_purge" {
+  name = local.contract.ci.cloudflare.tokens.photo_purge_secret
+}
+
+# The keys of photos to purge (contract listing_api.photo_purge): SQS's own encryption, a dead letter queue after
+# max_receives receives, whose depth tells the alarm topic.
+resource "aws_sqs_queue" "listing_photo_purge_dead" {
+  name                      = local.listing_photo_purge.dead_letter_queue
+  message_retention_seconds = local.listing_photo_purge.dead_letter_days * 86400
+  sqs_managed_sse_enabled   = true
+}
+
+resource "aws_sqs_queue" "listing_photo_purge" {
+  name                       = local.listing_photo_purge.queue
+  delay_seconds              = local.listing_photo_purge.delay_seconds
+  receive_wait_time_seconds  = local.listing_photo_purge.wait_seconds
+  visibility_timeout_seconds = local.listing_photo_purge.visibility_seconds
+  sqs_managed_sse_enabled    = true
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.listing_photo_purge_dead.arn
+    maxReceiveCount     = local.listing_photo_purge.max_receives
+  })
+}
+
+resource "aws_cloudwatch_metric_alarm" "listing_photo_purge_dead" {
+  alarm_name          = "${local.project}-listing-photo-purge-dead"
+  alarm_description   = "A listing photo's purge failed ${local.listing_photo_purge.max_receives} times: Cloudflare may still serve a photo no published listing names. Log group ${local.listing_api.task.log_group}."
+  namespace           = "AWS/SQS"
+  metric_name         = "ApproximateNumberOfMessagesVisible"
+  dimensions          = { QueueName = aws_sqs_queue.listing_photo_purge_dead.name }
+  statistic           = "Maximum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+}
+
 resource "aws_cloudwatch_log_group" "listing_api" {
   name              = local.listing_api.task.log_group
   retention_in_days = local.contract.ecs.log_retention_days
 }
 
 # Execution: pull, write its log, inject its database password, the tunnel token, its catalog client, the platform
-# project's id (the audience of a member's token) and its Access token to the member API.
+# project's id (the audience of a member's token), its Access token to the member API and the photo purge token.
 resource "aws_iam_role" "listing_api_execution" {
   name                 = local.contract.listing_api.task.execution_role
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -66,7 +121,8 @@ data "aws_iam_policy_document" "listing_api_execution" {
     sid     = "InjectItsSecrets"
     actions = ["secretsmanager:GetSecretValue"]
     resources = [aws_secretsmanager_secret.foundation_listing.arn, data.aws_secretsmanager_secret.listing_api_tunnel.arn,
-    aws_secretsmanager_secret.identity_results.arn, data.aws_secretsmanager_secret.listing_api_member_access.arn]
+      aws_secretsmanager_secret.identity_results.arn, data.aws_secretsmanager_secret.listing_api_member_access.arn,
+    data.aws_secretsmanager_secret.listing_photo_purge.arn]
   }
   statement {
     sid       = "InjectItsCatalogClient"
@@ -75,7 +131,8 @@ data "aws_iam_policy_document" "listing_api_execution" {
   }
 }
 
-# The task's own role: the API asks the R2 credential vendor for its photo keys through its own alias, nothing else.
+# The task's own role: the API asks the R2 credential vendor for its photo keys through its own alias, and sends and
+# takes the keys of photos to purge.
 resource "aws_lambda_alias" "listing_photos" {
   name             = local.listing_api.photos.vend_alias
   function_name    = aws_lambda_function.r2_vend.function_name
@@ -93,6 +150,11 @@ data "aws_iam_policy_document" "listing_api" {
     sid       = "AskTheVendorForThePhotoKeys"
     actions   = ["lambda:InvokeFunction"]
     resources = [aws_lambda_alias.listing_photos.arn]
+  }
+  statement {
+    sid       = "PurgeThePhotosNoLongerShown"
+    actions   = ["sqs:SendMessage", "sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"]
+    resources = [aws_sqs_queue.listing_photo_purge.arn]
   }
 }
 
@@ -155,6 +217,10 @@ resource "aws_ecs_task_definition" "listing_api" {
         # Photo uploads: the vendor's keys through the task's own alias.
         { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR", value = aws_lambda_function.r2_vend.function_name },
         { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS", value = aws_lambda_alias.listing_photos.name },
+        # Photo purges: the queue, the zone and the URL prefixes of a key.
+        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_QUEUE", value = aws_sqs_queue.listing_photo_purge.url },
+        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_ZONE", value = local.contract.ci.cloudflare.zones["perfectory.io"] },
+        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_PREFIXES", value = jsonencode(local.listing_photo_purge_prefixes) },
       ]
       secrets = concat(
         [{ name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_listing.arn}:password::" }],
@@ -163,6 +229,7 @@ resource "aws_ecs_task_definition" "listing_api" {
           { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:listing_api_audience::" },
           { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_ID", valueFrom = "${data.aws_secretsmanager_secret.listing_api_member_access.arn}:client_id::" },
           { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_SECRET", valueFrom = "${data.aws_secretsmanager_secret.listing_api_member_access.arn}:client_secret::" },
+          { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_TOKEN", valueFrom = data.aws_secretsmanager_secret.listing_photo_purge.arn },
         ],
       )
       # The image has Python and no curl: the health route, which reads nothing.

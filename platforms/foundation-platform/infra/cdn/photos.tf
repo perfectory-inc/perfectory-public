@@ -21,6 +21,11 @@ locals {
   photo_accept = join(",", [for each in local.display.formats : "image/${each.format}"])
   # The front door's behaviour that sends a photo request to that origin (main.tf), and what invalidates it.
   photo_path_pattern = "/cdn-cgi/image/*"
+  # A customer's listing photo's paths, each with the origin its request goes to (main.tf): never cached by CloudFront.
+  marked_photo_paths = {
+    "/cdn-cgi/image/*/media/${local.r2.parcel_media.marked.folder}/*" = "cloudflare-photos"
+    "/media/${local.r2.parcel_media.marked.folder}/*"                 = "cloudflare"
+  }
   # The hosts a viewer's photo request reaches Cloudflare on: CloudFront's origin for the catalog door,
   # and the preview gateway's own host.
   photo_hosts = sort(distinct([

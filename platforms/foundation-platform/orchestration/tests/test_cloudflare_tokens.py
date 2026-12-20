@@ -41,15 +41,21 @@ class TheTokenStack(unittest.TestCase):
             self.assertIn(resource, held)
         self.assertTrue(tokens["maker_secret_arn"].split(":secret:")[1].startswith(ci()["root"]["sso_only_secret_prefix"]))
 
-    def test_each_secret_is_read_only_by_people_and_the_purge_token_only_purges_perfectory_io(self) -> None:
+    def test_each_secret_is_read_only_by_people_the_purge_s_by_its_task_and_the_purge_token_only_purges_perfectory_io(self) -> None:
         made = aws_stack.stack(PLATFORM / ci()["cloudflare"]["tokens"]["dir"])
         resources = made["resource"]
         deny = {each["sid"]: each for each in made["data"]["aws_iam_policy_document"]["only_people_read"]["statement"]}["OnlyPeopleRead"]
         self.assertEqual((deny["effect"], deny["actions"]), ("Deny", ["secretsmanager:GetSecretValue"]))
         self.assertEqual(deny["condition"], [{"test": "ArnNotLike", "variable": "aws:PrincipalArn", "values": "${local.people}"}])
         self.assertEqual(set(resources["aws_secretsmanager_secret_policy"]), set(resources["aws_secretsmanager_secret"]))
-        for policy in resources["aws_secretsmanager_secret_policy"].values():
-            self.assertEqual(policy["policy"], "${data.aws_iam_policy_document.only_people_read.json}")
+        policies = {name: policy["policy"] for name, policy in resources["aws_secretsmanager_secret_policy"].items()}
+        self.assertEqual(policies.pop("photo_purge"), "${data.aws_iam_policy_document.photo_purge_read.json}")
+        for policy in policies.values():
+            self.assertEqual(policy, "${data.aws_iam_policy_document.only_people_read.json}")
+        # The purge token's secret: people and the listing API's execution role, which injects it, and no other.
+        (purge_read,) = made["data"]["aws_iam_policy_document"]["photo_purge_read"]["statement"]
+        self.assertEqual((purge_read["effect"], purge_read["actions"]), ("Deny", ["secretsmanager:GetSecretValue"]))
+        self.assertEqual(purge_read["condition"][0]["values"], '${concat(local.people, ["arn:aws:iam::${local.account}:role/${local.contract.listing_api.task.execution_role}"])}')
         (purge,) = resources["cloudflare_account_token"]["photo_purge"]["policies"]
         self.assertEqual(purge["permission_groups"], [{"id": '${one(local.groups.zone["Cache Purge"])}'}])
         self.assertEqual(purge["resources"], '${jsonencode({ (local.zone["perfectory.io"]) = "*" })}')

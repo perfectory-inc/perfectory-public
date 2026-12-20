@@ -12,6 +12,7 @@ mod copy;
 pub mod erase;
 pub mod filter;
 pub mod photo;
+mod purge;
 pub mod report;
 pub mod write;
 
@@ -748,6 +749,19 @@ pub struct ListingApiSettings {
     /// The vendor's alias of the listing API (`listing_api.photos.vend_alias` of the AWS contract).
     #[arg(long = "photo-vendor-alias", env = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS", value_parser = non_blank)]
     pub photo_vendor_alias: Option<String>,
+    /// The photo purge queue's URL (`listing_api.photo_purge` of the AWS contract); with the zone, the token and the
+    /// prefixes, a photo no published listing names any longer is purged from the edge cache.
+    #[arg(long = "photo-purge-queue", env = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_QUEUE", value_parser = non_blank)]
+    pub photo_purge_queue: Option<String>,
+    /// The Cloudflare zone id of the photo hosts.
+    #[arg(long = "photo-purge-zone", env = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_ZONE", value_parser = non_blank)]
+    pub photo_purge_zone: Option<String>,
+    /// The Cloudflare token that may purge that zone's cache.
+    #[arg(long = "photo-purge-token", env = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_TOKEN", value_parser = non_blank)]
+    pub photo_purge_token: Option<String>,
+    /// A JSON array of the URL prefixes a photo's key is purged at.
+    #[arg(long = "photo-purge-prefixes", env = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_PREFIXES", value_parser = non_blank)]
+    pub photo_purge_prefixes: Option<String>,
 }
 
 impl ListingApiSettings {
@@ -777,6 +791,32 @@ impl ListingApiSettings {
             .map_err(|error| anyhow!("the sign-in token issuer {issuer}: {error}"))?,
             members: write::Members::new(members, access)?,
         }))
+    }
+}
+
+/// The photo purge, its queue taken in the background, or `None` when the settings name none of it (a setting missing
+/// or wrong is logged: photos then stay in the edge cache until it expires them).
+async fn photo_purge(settings: &ListingApiSettings) -> Option<Arc<purge::Purge>> {
+    let (Some(queue), Some(zone), Some(token), Some(prefixes)) = (
+        &settings.photo_purge_queue,
+        &settings.photo_purge_zone,
+        &settings.photo_purge_token,
+        &settings.photo_purge_prefixes,
+    ) else {
+        tracing::warn!("no photo purge: a hidden photo stays in the edge cache until it expires");
+        return None;
+    };
+    match purge::Purge::new(queue, zone, token, prefixes).await {
+        Ok(purge) => {
+            let purge = Arc::new(purge);
+            let taking = Arc::clone(&purge);
+            tokio::spawn(async move { taking.run().await });
+            Some(purge)
+        }
+        Err(error) => {
+            tracing::error!(error = format!("{error:#}"), "no photo purge");
+            None
+        }
     }
 }
 
@@ -815,7 +855,8 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
     }
     let photos = match (&settings.photo_vendor, &settings.photo_vendor_alias) {
         (Some(vendor), Some(alias)) => match photo::Photos::from_vendor(vendor, alias).await {
-            Ok(photos) => {
+            Ok(mut photos) => {
+                photos.purge = photo_purge(settings).await;
                 let photos = Arc::new(photos);
                 let (marking, store) = (Arc::clone(&photos), pool.clone());
                 tokio::spawn(async move {

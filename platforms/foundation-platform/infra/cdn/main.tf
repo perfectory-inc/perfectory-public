@@ -290,6 +290,23 @@ resource "aws_cloudfront_distribution" "door" {
     }
   }
 
+  # A customer's listing photo, original and display sizes, is never kept here: Cloudflare keeps it and its purge
+  # removes it when no published listing names it any longer (aws-platform listing_api.photo_purge). Before
+  # /cdn-cgi/image/*, as CloudFront takes the first behaviour that matches.
+  dynamic "ordered_cache_behavior" {
+    for_each = contains(local.photo_hosts, each.value.origin_hostname) ? local.marked_photo_paths : {}
+    content {
+      path_pattern               = ordered_cache_behavior.key
+      target_origin_id           = ordered_cache_behavior.value
+      viewer_protocol_policy     = "redirect-to-https"
+      compress                   = true
+      allowed_methods            = ["GET", "HEAD"]
+      cached_methods             = ["GET", "HEAD"]
+      cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.timing.id
+    }
+  }
+
   dynamic "ordered_cache_behavior" {
     for_each = contains(local.photo_hosts, each.value.origin_hostname) ? [local.photo_path_pattern] : []
     content {

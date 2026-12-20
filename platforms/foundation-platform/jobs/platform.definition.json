@@ -167,13 +167,12 @@
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
         "path_pattern": "media/(?:display/sha256/[0-9a-f]{64}\\.(?:jpg|png|gif|webp|avif|pdf)|document/sha256/[0-9a-f]{64}\\.pdf)",
         "cache_control": "public, max-age=31536000, immutable",
-        "$marked": "고객 매물 사진(naming media.listing_photo)은 게시된 매물이 이름하는 동안만 공개 서빙한다: 매물 서비스가 게시된 판의 사진마다 빈 표시 객체(marker_prefix + 같은 파일 이름, naming media.listing_photo_public)를 두고, 어떤 공개 판도 그 사진을 이름하지 않게 되면(닫음·고침·지우기) 표시를 지운다. 게이트웨이는 엣지 캐시에 없을 때만 표시를 확인한다(보는 횟수마다 R2 읽기가 늘지 않게). 캐시 수명이 짧은 까닭: 닫힌 매물의 사진을 URL 마다 지우려면 존 캐시 지우기 토큰과 앞문 CloudFront 무효화(원본·변환 크기마다)가 매물 서비스에 있어야 해서, 대신 원본·변환·앞문 캐시가 모두 따르는 이 수명 안에 사라지게 한다(앞문 최소 TTL 0). 게시 전·비공개 사진은 매물 API 의 짧은 수명 서명 GET 으로만 본다.",
+        "$marked": "고객 매물 사진(naming media.listing_photo)은 게시된 매물이 이름하는 동안만 공개 서빙한다: 매물 서비스가 게시된 판의 사진마다 빈 표시 객체(marker_prefix + 같은 파일 이름, naming media.listing_photo_public)를 두고, 어떤 공개 판도 그 사진을 이름하지 않게 되면(닫음·고침·지우기) 표시를 지운다. 게이트웨이는 엣지 캐시에 없을 때만 표시를 확인한다(보는 횟수마다 R2 읽기가 늘지 않게). 표시나 사진을 지운 곳은 그 키를 사진 purge 큐(AWS 계약 listing_api.photo_purge)에 넣고, 매물 API 가 원본과 변환 크기마다의 URL 을 존 캐시에서 바로 지운다. 그래서 엣지는 길게 두고(s-maxage), 브라우저는 매번 재검증하며(max-age=0, ETag), 앞문 CloudFront 는 이 경로를 캐시하지 않는다(지울 수 없는 캐시를 두지 않는다). 게시 전·비공개 사진은 매물 API 의 짧은 수명 서명 GET 으로만 본다.",
         "marked": {
           "path_pattern": "media/listing-photo/sha256/[0-9a-f]{64}\\.(?:jpg|png|webp)",
           "folder": "listing-photo",
           "marker_prefix": "media/listing-photo/public/",
-          "marker_edge_cache_seconds": 600,
-          "cache_control": "public, max-age=600, s-maxage=600"
+          "cache_control": "public, max-age=0, s-maxage=31536000"
         },
         "$max_source_pixels": "받은 이미지를 디코딩하기 전에 거부하는 픽셀 상한(압축 폭탄; 실측 최대 원본 4000×3000 = 12 MP). 저장소가 BMP·TIFF 의 PNG 표시 원본을 만들 때 쓴다. 예전에는 renditions 안에 있었다.",
         "max_source_pixels": 50000000,

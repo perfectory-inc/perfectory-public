@@ -12,7 +12,7 @@
 // formatting arguments.
 #![allow(clippy::result_large_err, clippy::literal_string_with_formatting_args)]
 
-use std::{collections::BTreeSet, time::Duration};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use anyhow::{anyhow, bail, Context};
 use aws_credential_types::provider::{error::CredentialsError, future, ProvideCredentials};
@@ -51,6 +51,8 @@ pub struct Photos {
     upload_form: String,
     photo_form: String,
     marker_form: String,
+    /// Where a photo whose marker is deleted is sent to be purged from the edge cache; `None` sends nowhere.
+    pub(crate) purge: Option<Arc<crate::purge::Purge>>,
 }
 
 impl Photos {
@@ -110,7 +112,17 @@ impl Photos {
             upload_form: form("listing_photo_upload")?,
             photo_form: form("listing_photo")?,
             marker_form: form("listing_photo_public")?,
+            purge: None,
         })
+    }
+
+    /// Sends `photos` to be purged before their markers are deleted: a send that fails leaves the markers, which the
+    /// next pass deletes and sends again.
+    async fn purge(&self, photos: &[String]) -> anyhow::Result<()> {
+        match &self.purge {
+            Some(purge) if !photos.is_empty() => purge.send(photos).await,
+            _ => Ok(()),
+        }
     }
 
     fn upload_key(&self, upload_id: Uuid) -> String {
@@ -285,19 +297,26 @@ pub async fn shown_photos(
         .collect())
 }
 
-/// Puts the marker of each of `keys` a shown version names and deletes the marker of each other: after a write that
-/// may change what the public sees of a listing, over every photo any of its versions names.
+/// Puts the marker of each of `keys` a shown version names and deletes the marker of each other.
+///
+/// After a write that may change what the public sees of a listing, over every photo any of its versions names. The
+/// photos whose markers it deletes are sent to be purged first.
 ///
 /// # Errors
-/// The store refuses the read, or the photo store a put or a delete.
+/// The store refuses the read, the purge queue a send, or the photo store a put or a delete.
 pub async fn mark(photos: &Photos, pool: &PgPool, keys: &[String]) -> anyhow::Result<()> {
     let shown = shown_photos(pool, Some(keys)).await?;
-    for key in keys {
-        let Some(marker) = photos.marker_key(key) else {
-            continue;
-        };
-        let bucket = photos.storage.bucket_name();
-        if shown.contains(key) {
+    let (shown_keys, hidden): (Vec<&String>, Vec<&String>) =
+        keys.iter().partition(|key| shown.contains(*key));
+    let hidden: Vec<String> = hidden
+        .into_iter()
+        .filter(|key| photos.marker_key(key).is_some())
+        .cloned()
+        .collect();
+    photos.purge(&hidden).await?;
+    let bucket = photos.storage.bucket_name();
+    for key in shown_keys {
+        if let Some(marker) = photos.marker_key(key) {
             photos
                 .storage
                 .client()
@@ -306,7 +325,10 @@ pub async fn mark(photos: &Photos, pool: &PgPool, keys: &[String]) -> anyhow::Re
                 .key(&marker)
                 .send()
                 .await?;
-        } else {
+        }
+    }
+    for key in &hidden {
+        if let Some(marker) = photos.marker_key(key) {
             photos
                 .storage
                 .client()
@@ -353,7 +375,7 @@ pub async fn marked_after(state: &AppState, listing_id: Uuid, status: &str) {
 /// is made then.
 ///
 /// # Errors
-/// The store refuses the read, or the photo store a list, a put or a delete.
+/// The store refuses the read, the purge queue a send, or the photo store a list, a put or a delete.
 pub async fn reconcile(photos: &Photos, pool: &PgPool) -> anyhow::Result<(usize, usize)> {
     let bucket = photos.storage.bucket_name();
     let (photo_head, marker_head) = (head(&photos.photo_form), head(&photos.marker_form));
@@ -376,24 +398,29 @@ pub async fn reconcile(photos: &Photos, pool: &PgPool) -> anyhow::Result<(usize,
         );
     }
     let shown = shown_photos(pool, None).await?;
-    let mut kept = BTreeSet::new();
-    let mut deleted = 0;
-    for marker in listed {
-        let photo = format!("{photo_head}{}", &marker[marker_head.len()..]);
-        if shown.contains(&photo) {
-            kept.insert(photo);
-        } else {
-            photos
-                .storage
-                .client()
-                .delete_object()
-                .bucket(bucket)
-                .key(marker)
-                .send()
-                .await?;
-            deleted += 1;
-        }
+    let (kept, stale): (Vec<_>, Vec<_>) = listed
+        .into_iter()
+        .map(|marker| {
+            (
+                format!("{photo_head}{}", &marker[marker_head.len()..]),
+                marker,
+            )
+        })
+        .partition(|(photo, _)| shown.contains(photo));
+    let kept: BTreeSet<String> = kept.into_iter().map(|(photo, _)| photo).collect();
+    let stale_photos: Vec<String> = stale.iter().map(|(photo, _)| photo.clone()).collect();
+    photos.purge(&stale_photos).await?;
+    for (_, marker) in &stale {
+        photos
+            .storage
+            .client()
+            .delete_object()
+            .bucket(bucket)
+            .key(marker)
+            .send()
+            .await?;
     }
+    let deleted = stale.len();
     let mut put = 0;
     for photo in shown.difference(&kept) {
         if let Some(marker) = photos.marker_key(photo) {

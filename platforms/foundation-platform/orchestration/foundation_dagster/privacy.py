@@ -19,6 +19,8 @@ follows the restore (the restore's runbook runs it before traffic comes back):
    role alone may delete there), so a run that fails between leaves the listings for the next run to finish. After it,
    `erase-owner --shown-photos` names the photos a version the public sees names, and the run deletes every other
    photo's marker (r2-connections parcel_media.marked), so a closed or deleted listing's photos leave the parcel edge;
+   the keys of the photos it deleted and of the markers it swept go to the photo purge queue (listing_api.photo_purge),
+   from which the listing API purges them from Cloudflare's cache;
 3. Zitadel's DeleteUser for each erased member's subject the first time, or again when the member store lost rows
    again (Zitadel's database is on the same instance, so a restore brings both back), through the state machine that
    starts a one-off task beside its own Zitadel with its command fixed (infra/aws privacy.tf);
@@ -144,6 +146,8 @@ def erase_owners(members, url, days, run=subprocess.run):
 
 # S3's DeleteObjects takes at most this many keys a call (R2's too).
 DELETE_BATCH = 1000
+# SQS's SendMessageBatch takes at most this many messages a call.
+SEND_BATCH = 10
 
 
 def delete_objects(client, bucket, keys):
@@ -173,6 +177,22 @@ def delete_photos(session, platform, keys, run_id):
     delete_objects(session.client("s3"), platform["customer_photos"]["copy_bucket"], keys)
 
 
+def purge(sqs, platform, keys):
+    """Sends each photo key of `keys` once to the photo purge queue (listing_api.photo_purge). Any refusal fails the
+    run; a key sent again by the next run is purged again, which is harmless."""
+    url = (f"https://sqs.{platform['region']}.amazonaws.com/{platform['account']['id']}/"
+           f"{platform['listing_api']['photo_purge']['queue']}")
+    keys = sorted(set(keys))
+    for start in range(0, len(keys), SEND_BATCH):
+        batch = keys[start:start + SEND_BATCH]
+        answer = sqs.send_message_batch(QueueUrl=url, Entries=[{"Id": str(at), "MessageBody": key}
+                                                                for at, key in enumerate(batch)])
+        if answer.get("Failed"):
+            first = answer["Failed"][0]
+            raise RuntimeError(f"{len(answer['Failed'])} photo purge(s) not queued: {first.get('Code')} "
+                               f"on {batch[int(first['Id'])]}")
+
+
 def marker_prefix():
     """Where a shown listing photo's marker lives, beside the photo's own key (r2-connections parcel_media.marked)."""
     return json.loads(collect_lane.R2_CONNECTIONS.read_text(encoding="utf-8"))["parcel_media"]["marked"]["marker_prefix"]
@@ -187,14 +207,15 @@ def stale_markers(store, bucket, prefix, photo_prefix, shown):
     return [key for key in listed if f"{photo_prefix}{key[len(prefix):]}" not in named]
 
 
-def delete_stale_markers(session, platform, shown, run_id):
-    """Deletes the marker of every photo no shown version names (`shown()`), with the run's own alias of the vendor:
-    their count."""
+def delete_stale_markers(session, platform, shown, run_id, sqs):
+    """Deletes the marker of every photo no shown version names (`shown()`), with the run's own alias of the vendor,
+    after sending those photos to be purged (a failed send leaves the markers for the next run): their count."""
     credentials = collect_lane.vended(session.client("lambda"), collect_lane.vendor_function(platform),
                                       platform["privacy"]["erase"]["vend_alias"], run_id)
     store = collect_lane.object_store(credentials)
     [photo_prefix] = photo_prefixes(platform)
     stale = stale_markers(store, credentials["bucket"], marker_prefix(), photo_prefix, shown)
+    purge(sqs, platform, [f"{photo_prefix}{key[len(marker_prefix()):]}" for key in stale])
     delete_objects(store, credentials["bucket"], stale)
     return len(stale)
 
@@ -338,9 +359,11 @@ def definitions(platform=None, terms=None):
         photos = listing_photos(listing_url, listing_days)
         # A key under no photo prefix is no customer photo of this store (an old import's shared key): left, counted.
         ours = [key for key in photos if key.startswith(tuple(photo_prefixes(platform)))]
+        sqs = session.client("sqs")
+        purge(sqs, platform, ours)
         delete_photos(session, platform, ours, context.run_id)
         closed = erase_owners(sorted(erased), listing_url, listing_days)
-        markers = delete_stale_markers(session, platform, lambda: shown_photos(listing_url), context.run_id)
+        markers = delete_stale_markers(session, platform, lambda: shown_photos(listing_url), context.run_id, sqs)
         subjects = sorted(line["zitadel_sub"] for line in lines.values() if changed(line, results))
         if subjects:
             delete_users(session.client("stepfunctions"), platform, subjects)

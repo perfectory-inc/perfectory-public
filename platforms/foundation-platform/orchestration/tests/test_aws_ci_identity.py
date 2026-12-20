@@ -94,6 +94,7 @@ SERVICES = {
     "aws_service_discovery_": "servicediscovery",
     "aws_sfn_": "states",
     "aws_sns_": "sns",
+    "aws_sqs_": "sqs",
     "aws_ssm_": "ssm",
     "aws_subnet": "ec2",
     "aws_vpc": "ec2",

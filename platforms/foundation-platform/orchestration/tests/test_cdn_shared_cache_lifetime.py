@@ -18,8 +18,8 @@ import unittest
 
 AREA = pathlib.Path(__file__).resolve().parents[2]
 R2 = AREA / "config/r2-connections.contract.json"
-# A listing photo's answer is decided by its marker, which the Worker holds as long as its edge cache keeps the photo.
-MANIFEST_SECONDS = ("manifest_edge_cache_seconds", "manifest_cache_seconds", "marker_edge_cache_seconds")
+# A listing photo is not one of these: no shared cache but Cloudflare's keeps it, which its closing purges (max-age=0).
+MANIFEST_SECONDS = ("manifest_edge_cache_seconds", "manifest_cache_seconds")
 
 
 def directive(value: str, name: str) -> int | None:

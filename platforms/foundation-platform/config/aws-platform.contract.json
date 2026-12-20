@@ -3439,6 +3439,16 @@
     "catalog_principal": "listing-api",
     "photos": { "vend_alias": "listing_photos" },
     "photos_reason": "A member's listing photo upload (services/foundation-listing-api src/photo.rs): the task's role (task.role) may invoke only this alias of the R2 credential vendor (infra/aws collect.tf r2_vend), which mints an hour's read-write keys on the photo keys alone, the naming contract's listing_photo_upload, listing_photo and listing_photo_public prefixes; the service presigns each PUT and GET and copies each confirmed upload with them, puts and deletes the markers of shown photos, and asks again before they expire. No key is placed by hand. Cost: a vendor call an hour, inside Lambda's free tier, 0 USD a month.",
+    "photo_purge": {
+      "queue": "perfectory-platform-photo-purge",
+      "dead_letter_queue": "perfectory-platform-photo-purge-dead",
+      "delay_seconds": 10,
+      "wait_seconds": 20,
+      "visibility_seconds": 60,
+      "max_receives": 5,
+      "dead_letter_days": 14
+    },
+    "photo_purge_reason": "A listing photo leaves the parcel edge at once (coordinator 2026-12-21): Cloudflare keeps a shown photo a year (r2-connections parcel_media.marked cache_control) and nothing else caches it (infra/cdn sends the marked paths past CloudFront's cache), so whatever deletes a marker or a photo (the listing API's mark and reconcile, the erasure run) sends the photo's key to queue, and the listing API purges its URLs from perfectory.io's cache (the original and each display size the contract makes, on each photo host: infra/aws listing-api.tf) with the token ci.cloudflare.tokens.photo_purge_secret, deleting a message only after Cloudflare took it. delay_seconds: a view that read the marker just before its delete has put its copy by then, so the purge removes it. wait_seconds: long polling, about 130,000 receives a month, inside SQS's free million. A key sent twice is purged twice, which is harmless. After max_receives receives a message moves to dead_letter_queue, kept dead_letter_days, whose depth tells the alarm topic. Cost: 0 USD a month (SQS's free tier; purging is free on every plan).",
     "reads": {
       "config/listing.contract.json": [
         "x-listing.history",

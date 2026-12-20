@@ -140,6 +140,26 @@ class TheStores(unittest.TestCase):
         self.assertEqual(privacy.stale_markers(Store(), "b", privacy.marker_prefix(), "media/listing-photo/sha256/", shown),
                          ["media/listing-photo/public/b.png"])
 
+    def test_each_hidden_photo_is_queued_once_for_its_purge_and_a_refusal_fails_the_run(self):
+        class Queue:
+            def __init__(self, failed=()):
+                self.calls, self.failed = [], list(failed)
+
+            def send_message_batch(self, QueueUrl, Entries):
+                self.calls.append((QueueUrl, [each["MessageBody"] for each in Entries]))
+                return {"Failed": self.failed}
+
+        platform = aws_stack.contract()
+        queue = Queue()
+        keys = [f"media/listing-photo/sha256/{n:064x}.jpg" for n in range(privacy.SEND_BATCH + 1)]
+        privacy.purge(queue, platform, keys + keys[:3])
+        self.assertEqual([len(bodies) for _, bodies in queue.calls], [privacy.SEND_BATCH, 1])
+        self.assertEqual(sorted(body for _, bodies in queue.calls for body in bodies), sorted(keys))
+        self.assertTrue(queue.calls[0][0].endswith(f"/{platform['account']['id']}/"
+                                                   f"{platform['listing_api']['photo_purge']['queue']}"))
+        with self.assertRaises(RuntimeError):
+            privacy.purge(Queue([{"Id": "0", "Code": "AccessDenied"}]), platform, keys[:1])
+
     def test_the_photo_prefix_is_the_copy_lanes(self):
         platform = aws_stack.contract()
         self.assertEqual(privacy.photo_prefixes(platform), ["media/listing-photo/sha256/"])

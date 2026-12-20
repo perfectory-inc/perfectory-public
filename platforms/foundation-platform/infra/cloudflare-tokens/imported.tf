@@ -148,7 +148,9 @@ locals {
         },
       ]
     }
-    "perfectory-lakekeeper-dev" = {
+    # The Lakekeeper canary's (aws-platform ci.canary, its value in the old dev rig's slot): account-wide R2, as
+    # Lakekeeper vends R2 credentials only from an account token. Named for what uses it (was perfectory-lakekeeper-dev).
+    "perfectory-ci-lakekeeper-canary" = {
       id       = "30c76e85c70b3f4ac6cf97e4a3ce3699"
       policies = [
         {
@@ -247,6 +249,11 @@ import {
   for_each = local.imported
   to       = cloudflare_account_token.imported[each.key]
   id       = "${local.edge.account_id}/${each.value.id}"
+}
+
+moved {
+  from = cloudflare_account_token.imported["perfectory-lakekeeper-dev"]
+  to   = cloudflare_account_token.imported["perfectory-ci-lakekeeper-canary"]
 }
 
 resource "cloudflare_account_token" "imported" {

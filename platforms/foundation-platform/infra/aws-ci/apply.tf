@@ -109,6 +109,14 @@ data "aws_iam_policy_document" "apply_services" {
     }
   }
 
+  # SQS by name, not whole: the queues the stacks make under the managed names (the photo purge's, infra/aws
+  # listing-api.tf). No message: what a queue carries is its consumers'.
+  statement {
+    sid       = "KeepTheQueues"
+    actions   = ["sqs:CreateQueue", "sqs:DeleteQueue", "sqs:GetQueueAttributes", "sqs:GetQueueUrl", "sqs:ListQueueTags", "sqs:SetQueueAttributes", "sqs:TagQueue", "sqs:UntagQueue"]
+    resources = [for name in local.ci.managed_names : "arn:aws:sqs:${local.region}:${local.account}:${name}-*"]
+  }
+
   # EventBridge Scheduler by name, not whole: the schedules the stacks make under the managed names in the default
   # group (the edge probe's, infra/aws edge-probe.tf).
   statement {

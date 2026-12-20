@@ -67,6 +67,12 @@ data "aws_iam_policy_document" "privacy_erase" {
     actions   = ["s3:DeleteObject"]
     resources = [for prefix in local.photo_prefixes : "${aws_s3_bucket.customer_photos.arn}/${prefix}*"]
   }
+  # The keys of the photos it deleted and of the markers it swept, for the listing API to purge from Cloudflare's cache.
+  statement {
+    sid       = "PurgeThePhotosItHid"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.listing_photo_purge.arn]
+  }
   statement {
     sid       = "StartTheZitadelErase"
     actions   = ["states:StartExecution"]

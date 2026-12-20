@@ -109,10 +109,28 @@ resource "aws_secretsmanager_secret_version" "photo_purge" {
   secret_string = cloudflare_account_token.photo_purge.value
 }
 
-# shortcut: people only until the purge's runtime role exists; its reader joins here with it.
+# People and the listing API's execution role, which injects it into the task that purges (infra/aws listing-api.tf).
+data "aws_iam_policy_document" "photo_purge_read" {
+  statement {
+    sid       = "OnlyPeopleAndThePurgeRead"
+    effect    = "Deny"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["*"]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "ArnNotLike"
+      variable = "aws:PrincipalArn"
+      values   = concat(local.people, ["arn:aws:iam::${local.account}:role/${local.contract.listing_api.task.execution_role}"])
+    }
+  }
+}
+
 resource "aws_secretsmanager_secret_policy" "photo_purge" {
   secret_arn          = aws_secretsmanager_secret.photo_purge.arn
-  policy              = data.aws_iam_policy_document.only_people_read.json
+  policy              = data.aws_iam_policy_document.photo_purge_read.json
   block_public_policy = true
 }
 
