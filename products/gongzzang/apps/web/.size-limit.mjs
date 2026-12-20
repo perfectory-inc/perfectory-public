@@ -1,7 +1,8 @@
 // Sizes only, through @size-limit/file. The app preset also measured run time in headless Chrome
 // (estimo -> puppeteer -> extract-zip, which has two unfixed advisories) and every check disabled that.
 // 455: direct listings (lister choice, business claim) took main from 447.8 to about 451.3.
-const PRODUCTION_BUNDLE_LIMIT = "455 KB";
+// 460: identity verification (popup, return page, the sign-up and next-login identity steps) took main past 455.5.
+const PRODUCTION_BUNDLE_LIMIT = "460 KB";
 const TURBOPACK_RUNTIME_LIMIT = "20 KB";
 
 const productionBundleCheck = {
