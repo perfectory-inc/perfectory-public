@@ -77,8 +77,8 @@ run "the_owner_is_found_at_the_org_domain" {
     error_message = "the Access grant goes to the owner"
   }
   assert {
-    condition     = zitadel_user_grant.platform_owner.user_id == "999999999999999999" && contains(zitadel_user_grant.platform_owner.role_keys, "Admin")
-    error_message = "the owner holds the platform's Admin role, the first listing reviewer"
+    condition     = zitadel_user_grant.platform_owner.user_id == "999999999999999999" && contains(zitadel_user_grant.platform_owner.role_keys, "Admin") && contains(zitadel_user_grant.platform_owner.role_keys, "BrokerVerifier")
+    error_message = "the owner holds the platform's Admin role and the office verifier role, the first listing reviewer and office verifier"
   }
   assert {
     condition     = alltrue([for app in zitadel_application_oidc.console : app.access_token_role_assertion])

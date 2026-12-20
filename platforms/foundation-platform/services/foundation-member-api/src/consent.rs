@@ -130,8 +130,10 @@ pub fn invalid(version: &Value) -> Option<String> {
 pub struct Staff {
     /// Verifies a staff token: the staff project alone.
     pub verifier: IdentityTokenVerifier,
-    /// The roles that may write and approve.
+    /// The roles that may write and approve terms (`x-member.terms_staff`).
     pub roles: BTreeSet<String>,
+    /// The roles that may put a member in an office or take them out (`x-member.office_staff`).
+    pub office_roles: BTreeSet<String>,
 }
 
 /// The staff member of the request, or the answer that refuses it: `503` when the service takes no staff tokens.

@@ -13,7 +13,9 @@
       "reason": "An office is claimed by a member's identity verification (본인인증): its name, which is compared with the roster and never kept, and the office's registration number. A member whose claims were refused this many times in the last 24 hours is refused before the verification is asked, so no one guesses a name and number pair by retrying."
     },
     "terms_staff": ["Admin", "Operator"],
-    "terms_staff_reason": "The staff roles (the staff project's, in a staff token the console relays) that write a terms draft and approve one in the console (owner 2026-12-20: managed in the admin, versions going up as a large company's do). Approval is two people's: never the writer of the revision approved, and an imported draft only after someone writes a revision."
+    "terms_staff_reason": "The staff roles (the staff project's, in a staff token the console relays) that write a terms draft and approve one in the console (owner 2026-12-20: managed in the admin, versions going up as a large company's do). Approval is two people's: never the writer of the revision approved, and an imported draft only after someone writes a revision.",
+    "office_staff": ["BrokerVerifier"],
+    "office_staff_reason": "Staff put a member in an office or take them out by documents they checked, when the identity verification cannot be had or the roster lists the office late (coordinator 2026-12-20): the same membership versions, verified_by staff, with the staff member's subject and the memo. A staff token reaches these routes alone (its own verifier, the staff project's audience), and only with this one platform project role (identity-platform member-applications.v1.json roles); every decision writes one audit event naming the office and the role, never the memo."
   },
   "title": "Members and customers",
   "$defs": {
@@ -179,6 +181,56 @@
       "x-member": { "request": true },
       "properties": {
         "approve": { "description": "받으면 true, 거절이면 false.", "type": "boolean", "x-member": { "pii": "none" } }
+      }
+    },
+    "StaffMemberLookup": {
+      "description": "직원이 서류의 휴대폰 번호로 회원을 찾는다(본인인증이 안 되거나 명부에 늦게 오르는 사무소의 수동 확인). 번호는 키 해시로만 찾고 남기지 않는다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["phone"],
+      "x-member": { "request": true },
+      "properties": {
+        "phone": { "description": "서류에 적힌 휴대폰 번호. 숫자만 비교한다.", "type": "string", "minLength": 1, "maxLength": 32, "x-member": { "pii": "contact" } }
+      }
+    },
+    "StaffBrokerageMembership": {
+      "description": "직원이 보는 회원 하나의 사무소 소속 하나(받은 것과 신청 중인 것). 이름·연락처·근거 메모는 싣지 않는다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["brokerage_id", "member_id", "sigungu_code", "registration_no", "role", "active", "pending", "verified_by", "since"],
+      "properties": {
+        "brokerage_id": { "description": "중개사무소 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
+        "member_id": { "description": "회원 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
+        "sigungu_code": { "description": "사무소의 시군구 코드.", "type": "string", "x-member": { "pii": "none" } },
+        "registration_no": { "description": "중개사무소 등록번호.", "type": "string", "x-member": { "pii": "none" } },
+        "role": { "description": "사무소에서의 역할.", "enum": ["representative", "broker", "assistant"], "x-member": { "pii": "none" } },
+        "active": { "description": "지금 소속이면 true.", "type": "boolean", "x-member": { "pii": "none" } },
+        "pending": { "description": "대표의 승인을 기다리는 신청이면 true.", "type": "boolean", "x-member": { "pii": "none" } },
+        "verified_by": { "description": "무엇으로 확인했나: registry 명부, vworld_live 실시간 등록부, staff 직원의 서류 확인. 예전 판은 null.", "enum": ["registry", "vworld_live", "staff", null], "x-member": { "pii": "none" } },
+        "since": { "description": "이 소속이 지금 모습이 된 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
+      }
+    },
+    "StaffBrokeragePlacement": {
+      "description": "직원이 서류를 확인하고 회원을 사무소에 넣는다(대표의 승인 없이 바로 소속). 사무소가 아직 없으면 만든다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sigungu_code", "registration_no", "role", "evidence"],
+      "x-member": { "request": true },
+      "properties": {
+        "sigungu_code": { "description": "사무소의 시군구 코드(5자리).", "type": "string", "pattern": "^[0-9]{5}$", "x-member": { "pii": "none" } },
+        "registration_no": { "description": "중개사무소 등록번호.", "type": "string", "minLength": 1, "maxLength": 64, "x-member": { "pii": "none" } },
+        "role": { "description": "사무소에서의 역할.", "enum": ["representative", "broker", "assistant"], "x-member": { "pii": "none" } },
+        "evidence": { "description": "근거: 확인한 서류와 확인 방법의 메모. 소속 판에만 남고 감사 기록에는 싣지 않으며, 탈퇴하면 소속 판과 함께 지운다.", "type": "string", "minLength": 1, "maxLength": 2000, "x-member": { "pii": "sensitive" } }
+      }
+    },
+    "StaffBrokerageRemoval": {
+      "description": "직원이 서류를 확인하고 회원을 사무소에서 뺀다(신청 중이면 거절).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence"],
+      "x-member": { "request": true },
+      "properties": {
+        "evidence": { "description": "근거: 빼는 까닭과 확인한 것의 메모. 넣을 때와 같이 다룬다.", "type": "string", "minLength": 1, "maxLength": 2000, "x-member": { "pii": "sensitive" } }
       }
     },
     "ConsentRecipient": {

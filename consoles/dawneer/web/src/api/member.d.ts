@@ -350,6 +350,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/members/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 직원이 서류의 휴대폰 번호로 회원을 찾는다. 번호는 키 해시로만 비교하고, 찾은 것은 감사한다. */
+        post: operations["staffMemberLookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/members/{member_id}/brokerages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 회원 하나의 사무소 소속, 받은 것과 신청 중인 것. */
+        get: operations["staffMemberBrokerages"];
+        put?: never;
+        /** 직원이 서류를 확인하고 회원을 사무소에 넣는다(대표 승인 없이 바로 소속, 사무소가 없으면 만든다). 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다. 이미 그 역할로 속해 있으면 그대로 답한다. */
+        post: operations["staffPlaceInBrokerage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/members/{member_id}/brokerages/{brokerage_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 직원이 서류를 확인하고 회원을 사무소에서 뺀다(신청 중이면 거절). 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다. */
+        post: operations["staffRemoveFromBrokerage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -630,6 +682,66 @@ export interface components {
         NotificationsMarked: {
             /** @description 이번에 읽음이 된 알림 수. */
             marked: number;
+        };
+        /** @description 직원이 보는 회원 하나의 사무소 소속 하나(받은 것과 신청 중인 것). 이름·연락처·근거 메모는 싣지 않는다. */
+        StaffBrokerageMembership: {
+            /** @description 지금 소속이면 true. */
+            active: boolean;
+            /**
+             * Format: uuid
+             * @description 중개사무소 id.
+             */
+            brokerage_id: string;
+            /**
+             * Format: uuid
+             * @description 회원 id.
+             */
+            member_id: string;
+            /** @description 대표의 승인을 기다리는 신청이면 true. */
+            pending: boolean;
+            /** @description 중개사무소 등록번호. */
+            registration_no: string;
+            /**
+             * @description 사무소에서의 역할.
+             * @enum {unknown}
+             */
+            role: "representative" | "broker" | "assistant";
+            /** @description 사무소의 시군구 코드. */
+            sigungu_code: string;
+            /**
+             * Format: date-time
+             * @description 이 소속이 지금 모습이 된 때.
+             */
+            since: string;
+            /**
+             * @description 무엇으로 확인했나: registry 명부, vworld_live 실시간 등록부, staff 직원의 서류 확인. 예전 판은 null.
+             * @enum {unknown}
+             */
+            verified_by: "registry" | "vworld_live" | "staff" | null;
+        };
+        /** @description 직원이 서류를 확인하고 회원을 사무소에 넣는다(대표의 승인 없이 바로 소속). 사무소가 아직 없으면 만든다. */
+        StaffBrokeragePlacement: {
+            /** @description 근거: 확인한 서류와 확인 방법의 메모. 소속 판에만 남고 감사 기록에는 싣지 않으며, 탈퇴하면 소속 판과 함께 지운다. */
+            evidence: string;
+            /** @description 중개사무소 등록번호. */
+            registration_no: string;
+            /**
+             * @description 사무소에서의 역할.
+             * @enum {unknown}
+             */
+            role: "representative" | "broker" | "assistant";
+            /** @description 사무소의 시군구 코드(5자리). */
+            sigungu_code: string;
+        };
+        /** @description 직원이 서류를 확인하고 회원을 사무소에서 뺀다(신청 중이면 거절). */
+        StaffBrokerageRemoval: {
+            /** @description 근거: 빼는 까닭과 확인한 것의 메모. 넣을 때와 같이 다룬다. */
+            evidence: string;
+        };
+        /** @description 직원이 서류의 휴대폰 번호로 회원을 찾는다(본인인증이 안 되거나 명부에 늦게 오르는 사무소의 수동 확인). 번호는 키 해시로만 찾고 남기지 않는다. */
+        StaffMemberLookup: {
+            /** @description 서류에 적힌 휴대폰 번호. 숫자만 비교한다. */
+            phone: string;
         };
         /** @description 초안의 마지막 개정에 대한 결정: 승인(그 개정을 쓰지 않은 직원만, 게시)이나 철회. */
         TermsDecision: {
@@ -1869,6 +1981,229 @@ export interface operations {
                 content?: never;
             };
             /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    staffMemberLookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffMemberLookup"];
+            };
+        };
+        responses: {
+            /** @description 그 번호를 지금 연락처로 가진 회원들. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberRef"][];
+                };
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 번호에 숫자가 없다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    staffMemberBrokerages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 소속들. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffBrokerageMembership"][];
+                };
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 회원이 없거나 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    staffPlaceInBrokerage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffBrokeragePlacement"];
+            };
+        };
+        responses: {
+            /** @description 그 회원의 그 사무소 소속. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffBrokerageMembership"];
+                };
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 회원이 없거나 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 시군구 코드·등록번호·역할·근거 중 받지 않는 것이 있다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    staffRemoveFromBrokerage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                member_id: string;
+                brokerage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffBrokerageRemoval"];
+            };
+        };
+        responses: {
+            /** @description 뺐다. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그 회원은 이 사무소에 속해 있지도 신청하지도 않았다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 근거가 비었거나 너무 길다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -1,7 +1,7 @@
-"""A listing's reviewers are roles of the platform project, by the same keys.
+"""A listing's reviewers, and the member API's office verifier, are roles of the platform project, by the same keys.
 
-What failing this prevents: the listing contract naming a reviewer role the platform Zitadel does not
-define (or spells otherwise), so no token ever carries it and nothing is ever published, with every review answered 403.
+What failing this prevents: a contract naming a staff role the platform Zitadel does not define (or spells otherwise),
+so no token ever carries it and every review or office placement is answered 403.
 """
 
 import json
@@ -27,6 +27,13 @@ class AListingsReviewersAreRolesOfThePlatformProject(unittest.TestCase):
         reviewers = set(contract["x-listing"]["reviewers"])
         self.assertTrue(reviewers)
         self.assertLessEqual(reviewers, {role["key"] for role in applications["roles"]})
+        member = json.loads(
+            (PLATFORM / "config" / "member.contract.json").read_text(encoding="utf-8")
+        )
+        self.assertLessEqual(
+            set(member["x-member"]["office_staff"]),
+            {role["key"] for role in applications["roles"]},
+        )
 
 
 if __name__ == "__main__":

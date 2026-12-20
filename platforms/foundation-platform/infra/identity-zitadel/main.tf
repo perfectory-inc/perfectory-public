@@ -295,13 +295,13 @@ resource "zitadel_application_oidc" "console" {
   dev_mode                    = false
 }
 
-# The owner holds the platform's Admin role, so the first reviewer exists without a hand step; other staff are given
-# Operator by a grant in Zitadel, as Access's are.
+# The owner holds the platform's Admin role and the office verifier role, so the first reviewer and verifier exist
+# without a hand step; other staff are given Operator or BrokerVerifier by a grant in Zitadel, as Access's are.
 resource "zitadel_user_grant" "platform_owner" {
   org_id     = local.org_id
   project_id = zitadel_project.platform.id
   user_id    = one(local.owner_ids)
-  role_keys  = [zitadel_project_role.member["Admin"].role_key]
+  role_keys  = [zitadel_project_role.member["Admin"].role_key, zitadel_project_role.member["BrokerVerifier"].role_key]
   lifecycle {
     precondition {
       condition     = length(local.owner_ids) == 1

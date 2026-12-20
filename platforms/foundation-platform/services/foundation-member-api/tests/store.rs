@@ -14,6 +14,7 @@ use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::link::Logins;
 use foundation_member_api::roster::PgRealEstateBrokerRoster;
+use foundation_member_api::staff::StaffBrokeragePlacement;
 use foundation_member_api::{
     canary, erasure,
     identity::{IdentityError, IdentityVerifier, VerifiedPerson},
@@ -1363,6 +1364,86 @@ async fn a_person_who_left_signs_up_again_and_the_rejoin_check_finds_them() -> T
         let stays = member(&pool, "synthetic-stays", false).await?;
         verified(&pool, stays, "ci-stays").await?;
         assert_eq!(queries.rejoined(&pool, stays).await?, None);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn staff_put_a_member_in_an_office_and_take_them_out_on_the_documents_they_checked(
+) -> TestResult {
+    run_in_disposable_database("member_staff_office", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query(
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
+        )
+        .execute(&pool)
+        .await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        let broker = member(&pool, "synthetic-staff-broker", false).await?;
+        let gone = member(&pool, "synthetic-staff-gone", true).await?;
+        // Found by the phone on the documents, and the lookup is audited as the staff member's.
+        let found = queries.staff_lookup(&pool, &TestVault, "staff-1", "010-0000-0000").await?;
+        assert!(found.iter().any(|m| m["member_id"] == broker.to_string()));
+        assert!(found.iter().all(|m| m["member_id"] != gone.to_string()), "a member who left is not found");
+        let placement = StaffBrokeragePlacement {
+            sigungu_code: ROSTER_KEY.0.to_owned(),
+            registration_no: ROSTER_KEY.1.to_owned(),
+            role: "broker".to_owned(),
+            evidence: "합성 등록증 사본 확인".to_owned(),
+        };
+        assert!(queries.staff_place(&pool, "staff-1", gone, &placement).await?.is_none());
+        let placed = queries
+            .staff_place(&pool, "staff-1", broker, &placement)
+            .await?
+            .ok_or("a member is placed")?;
+        assert_eq!(placed["verified_by"], "staff");
+        assert_eq!(placed["active"], true);
+        // Placing again in the same role adds no version.
+        queries.staff_place(&pool, "staff-1", broker, &placement).await?;
+        let brokerage_id = Uuid::parse_str(placed["brokerage_id"].as_str().ok_or("no office")?)?;
+        let versions: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM member.brokerage_membership_version WHERE brokerage_id = $1 AND member_id = $2",
+        )
+        .bind(brokerage_id)
+        .bind(broker)
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(versions, 1);
+        let (subject, memo): (Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT staff_subject, staff_evidence FROM member.brokerage_membership_current \
+             WHERE brokerage_id = $1 AND member_id = $2",
+        )
+        .bind(brokerage_id)
+        .bind(broker)
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!((subject.as_deref(), memo.as_deref()), (Some("staff-1"), Some("합성 등록증 사본 확인")));
+        assert_eq!(queries.staff_brokerages(&pool, broker).await?.ok_or("a member")?.len(), 1);
+        assert!(queries.staff_remove(&pool, "staff-2", broker, brokerage_id, "합성 폐업 확인").await?);
+        assert!(queries.staff_brokerages(&pool, broker).await?.ok_or("a member")?.is_empty());
+        assert!(
+            !queries.staff_remove(&pool, "staff-2", broker, brokerage_id, "합성 폐업 확인").await?,
+            "nothing left to take out"
+        );
+        // The audit names who and which office, never the memo.
+        let audited: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT action, actor_subject, after::text FROM member.audit_event WHERE source = 'member' \
+             AND (action LIKE 'brokerage.staff_%' OR action = 'staff.member_lookup') ORDER BY event_id",
+        )
+        .fetch_all(&pool)
+        .await?;
+        let actions: Vec<(&str, &str)> = audited.iter().map(|(a, s, _)| (a.as_str(), s.as_str())).collect();
+        assert_eq!(
+            actions,
+            [
+                ("staff.member_lookup", "staff:staff-1"),
+                ("brokerage.staff_place", "staff:staff-1"),
+                ("brokerage.staff_remove", "staff:staff-2")
+            ]
+        );
+        assert!(audited.iter().all(|(_, _, after)| !after.contains("합성")));
         Ok(())
     })
     .await
