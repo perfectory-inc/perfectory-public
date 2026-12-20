@@ -50,7 +50,8 @@ data "aws_iam_policy_document" "member_api_execution" {
     sid     = "InjectItsSecrets"
     actions = ["secretsmanager:GetSecretValue"]
     resources = [aws_secretsmanager_secret.foundation_member.arn, data.aws_secretsmanager_secret.member_api_tunnel.arn,
-    aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.identity_member_link.arn]
+    aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.identity_member_link.arn,
+    aws_secretsmanager_secret.source[local.member_api.business_registry_key].arn]
   }
 }
 
@@ -321,6 +322,8 @@ resource "aws_ecs_task_definition" "member_api" {
         { name = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:member_api_audience::" },
         # The staff project, for the console's staff routes alone: terms drafts and approvals, office placements (contract identity.audiences).
         { name = "FOUNDATION_PLATFORM_MEMBER_API_STAFF_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
+        # A business owner's claim asks the National Tax Service with the data.go.kr key (contract member_api.business_registry_key).
+        { name = local.member_api.business_registry_key, valueFrom = aws_secretsmanager_secret.source[local.member_api.business_registry_key].arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:token::" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_ORGANIZATION", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:organization::" },
       ]

@@ -100,6 +100,8 @@ locals {
     # The data API's engine key (contract data_api.engine_key_source): data-api.tf makes its value, its execution role
     # injects it.
     data_api = name == local.contract.data_api.engine_key_source
+    # The tax office's key (contract member_api.business_registry_key): the member API's execution role injects it.
+    member_api = name == local.contract.member_api.business_registry_key
   } }
 }
 
@@ -169,6 +171,7 @@ data "aws_iam_policy_document" "source_secret" {
         # The staff task's own map-edit writer token (contract staff.map_edit_write_slot): its execution role injects it.
         each.value.slot == local.contract.staff.map_edit_write_slot ? ["arn:aws:iam::${local.contract.account.id}:role/${local.project}-staff-execution"] : [],
         each.value.data_api ? [aws_iam_role.data_api_execution.arn] : [],
+        each.value.member_api ? [aws_iam_role.member_api_execution.arn] : [],
       )
     }
   }

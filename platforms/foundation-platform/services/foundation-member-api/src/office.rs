@@ -201,14 +201,7 @@ impl Queries {
         let Some(member_id) = self.member_id(pool, zitadel_sub).await? else {
             return Ok(Claim::NotAMember);
         };
-        let failures: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM member.brokerage_claim_failure \
-             WHERE member_id = $1 AND failed_at > now() - interval '1 day'",
-        )
-        .bind(member_id)
-        .fetch_one(pool)
-        .await?;
-        if failures >= self.claim_failures_per_day {
+        if self.claims_refused_today(pool, member_id).await? {
             return Ok(Claim::TooManyFailures);
         }
         let Some(identity) = identity else {

@@ -133,6 +133,15 @@ async fn members(tokens: &[(&str, Uuid)], office: Uuid, brokers: &[Uuid]) -> Moc
     server
 }
 
+/// The member service's answer that `member` represents `business` (`GET /v1/businesses/{b}/members/{m}`).
+async fn represents(server: &MockServer, business: Uuid, member: Uuid) {
+    Mock::given(method("GET"))
+        .and(path(format!("/v1/businesses/{business}/members/{member}")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "business_id": business })))
+        .mount(server)
+        .await;
+}
+
 fn fields() -> Value {
     json!({
         "primary_pnu": "9999910100100010000",
@@ -238,6 +247,8 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
             &[broker, colleague],
         )
         .await;
+        let firm = Uuid::now_v7();
+        represents(&members, firm, owner).await;
         let app = app(pool.clone(), &issuer, &members)?;
         let (owner_t, stranger_t, broker_t, reviewer_t, colleague_t) = (
             Some(tokens.0.as_str()),
@@ -252,11 +263,19 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         assert_eq!(ask(&app, Method::POST, "/v1/listings", reviewer_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
         let foreign = format!("/v1/listings?brokerage_id={office}");
         assert_eq!(ask(&app, Method::POST, &foreign, owner_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
+        // A member lists by one office or one business they are of (직거래), never by neither or both.
+        let direct = format!("/v1/listings?business_id={firm}");
+        let both = format!("/v1/listings?brokerage_id={office}&business_id={firm}");
+        for uri in ["/v1/listings", both.as_str()] {
+            assert_eq!(ask(&app, Method::POST, uri, owner_t, None, Some(&fields())).await?.0, StatusCode::UNPROCESSABLE_ENTITY);
+        }
+        assert_eq!(ask(&app, Method::POST, &direct, stranger_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
 
         // A broker drafts it, listed by their office, and owns it.
         let (created, tag, draft) = ask(&app, Method::POST, &foreign, broker_t, None, Some(&fields())).await?;
         assert_eq!((created, tag.as_deref()), (StatusCode::CREATED, Some("\"1\"")));
         assert_eq!((draft["status"].as_str(), draft["version"].as_i64()), (Some("draft"), Some(1)));
+        assert_eq!(draft["transaction_method"].as_str(), Some("brokerage"), "an office's listing is brokered");
         let id = draft["listing_id"].as_str().ok_or("no id")?.to_owned();
         let (held_by, held_office): (Option<Uuid>, Option<Uuid>) =
             sqlx::query_as("SELECT owner_member_id, brokerage_id FROM listing.listing_current WHERE listing_id = $1::uuid")
@@ -268,7 +287,8 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         assert_eq!(ask(&app, Method::GET, &one, None, None, None).await?.0, StatusCode::NOT_FOUND);
 
         // The second listing: drafted by the owner alone, no office.
-        let (_, _, mine) = ask(&app, Method::POST, "/v1/listings", owner_t, None, Some(&fields())).await?;
+        let (_, _, mine) = ask(&app, Method::POST, &direct, owner_t, None, Some(&fields())).await?;
+        assert_eq!(mine["transaction_method"].as_str(), Some("direct"), "a business's listing is direct");
         let mine = format!("/v1/listings/{}", mine["listing_id"].as_str().ok_or("no id")?);
         // A stranger sees none of it; a write names its version, and only the newest.
         assert_eq!(ask(&app, Method::PUT, &mine, stranger_t, Some("\"1\""), Some(&fields())).await?.0, StatusCode::NOT_FOUND);
@@ -360,6 +380,23 @@ async fn offices(server: &MockServer, token: &str, held: &[Uuid]) {
         .await;
 }
 
+/// The member service's answer to `token`'s own businesses (`GET /v1/members/me/businesses`).
+async fn businesses(server: &MockServer, token: &str, held: &[Uuid]) {
+    let held: Vec<Value> = held
+        .iter()
+        .map(|business| json!({ "business_id": business }))
+        .collect();
+    Mock::given(method("GET"))
+        .and(path("/v1/members/me/businesses"))
+        .and(with_header(
+            "authorization",
+            format!("Bearer {token}").as_str(),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(held))
+        .mount(server)
+        .await;
+}
+
 /// The listing ids of a list's page, in its order, and its next cursor.
 fn page(body: &Value) -> (Vec<String>, Option<String>) {
     let ids = body["listings"]
@@ -405,6 +442,9 @@ async fn a_members_list_pages_reads_only_their_offices_and_keeps_a_rejection_unt
             .mount(&members)
             .await;
         offices(&members, &owner_t, &[office]).await;
+        let firm = Uuid::now_v7();
+        represents(&members, firm, owner).await;
+        businesses(&members, &owner_t, &[firm]).await;
         offices(&members, &colleague_t, &[office]).await;
         offices(&members, &outsider_t, &[other]).await;
         let app = app(pool.clone(), &issuer, &members)?;
@@ -415,8 +455,9 @@ async fn a_members_list_pages_reads_only_their_offices_and_keeps_a_rejection_unt
         // The owner lists one listing by the office and two of their own; the outsider one by another office.
         let (_, _, by_office) =
             ask(&app, Method::POST, &format!("/v1/listings?brokerage_id={office}"), owner_t, None, Some(&fields())).await?;
-        let (_, _, first) = ask(&app, Method::POST, "/v1/listings", owner_t, None, Some(&fields())).await?;
-        let (_, _, second) = ask(&app, Method::POST, "/v1/listings", owner_t, None, Some(&fields())).await?;
+        let direct = format!("/v1/listings?business_id={firm}");
+        let (_, _, first) = ask(&app, Method::POST, &direct, owner_t, None, Some(&fields())).await?;
+        let (_, _, second) = ask(&app, Method::POST, &direct, owner_t, None, Some(&fields())).await?;
         let (_, _, foreign) =
             ask(&app, Method::POST, &format!("/v1/listings?brokerage_id={other}"), outsider_t, None, Some(&fields())).await?;
         let (by_office, first, second, foreign) = (id(&by_office)?, id(&first)?, id(&second)?, id(&foreign)?);
@@ -444,6 +485,9 @@ async fn a_members_list_pages_reads_only_their_offices_and_keeps_a_rejection_unt
         assert_eq!(page(&body), (vec![by_office.clone()], None));
         let (_, _, body) = ask(&app, Method::GET, "/v1/listings/mine?scope=office", outsider_t, None, None).await?;
         assert_eq!(page(&body), (vec![foreign.clone()], None));
+        // The business's listings are its representatives' too.
+        let (_, _, body) = ask(&app, Method::GET, "/v1/listings/mine?scope=office", owner_t, None, None).await?;
+        assert_eq!(page(&body), (vec![second.clone(), first.clone(), by_office.clone()], None));
         // A colleague edits the office's listing; no one edits a listing they are no party to.
         let (edited, _, _) =
             ask(&app, Method::PUT, &format!("/v1/listings/{by_office}"), colleague_t, Some("\"1\""), Some(&fields())).await?;
@@ -492,12 +536,13 @@ async fn without_its_audit_event_no_version_is_kept() -> TestResult<()> {
         let issuer = issuer().await;
         let owner = Uuid::now_v7();
         let owner_t = token(&issuer.uri(), "owner-sub", &[])?;
-        let members = members(&[(owner_t.as_str(), owner)], Uuid::now_v7(), &[]).await;
+        let office = Uuid::now_v7();
+        let members = members(&[(owner_t.as_str(), owner)], office, &[owner]).await;
         let app = app(pool.clone(), &issuer, &members)?;
         let (status, _, _) = ask(
             &app,
             Method::POST,
-            "/v1/listings",
+            &format!("/v1/listings?brokerage_id={office}"),
             Some(&owner_t),
             None,
             Some(&fields()),
@@ -543,7 +588,7 @@ async fn a_listing_closed_past_its_period_leaves_with_its_events() -> TestResult
             listing["updated_at"] = now.clone();
             listing["published_at"] = now;
             listing["photos"] = json!(photos);
-            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(Uuid::now_v7()), None, None).await?);
+            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(Uuid::now_v7()), None, None, None).await?);
             sqlx::query("UPDATE listing.listing_version SET recorded_at = now() - make_interval(days => $2) WHERE listing_id = $1")
                 .bind(id)
                 .bind(age_days)
@@ -601,7 +646,7 @@ async fn erasure_closes_a_leaving_members_open_listings_once_and_audits_ids_only
             if status != "draft" {
                 listing["published_at"] = now;
             }
-            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(owner), None, Some(&older)).await?);
+            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(owner), None, None, Some(&older)).await?);
             ids.push(id);
         }
 

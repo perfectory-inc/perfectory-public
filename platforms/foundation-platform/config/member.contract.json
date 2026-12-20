@@ -10,7 +10,7 @@
     "roster_reason": "A broker office is a reference to the roster office of its key (sigungu_code, registration_no): a read joins the roster's current row (retired_by_load_id IS NULL) for the office's name and standing, so a closed office reads as closed the day the roster says so.",
     "claims": {
       "failures_per_day": 5,
-      "reason": "An office is claimed by a member's identity verification (본인인증): its name, which is compared with the roster and never kept, and the office's registration number. A member whose claims were refused this many times in the last 24 hours is refused before the verification is asked, so no one guesses a name and number pair by retrying."
+      "reason": "An office, or a business, is claimed by a member's identity verification (본인인증): its name, which is compared with the roster or the National Tax Service's record and never kept, and the office's registration number or the business's number and opening date. One limit counts both kinds of refused claims. A member whose claims were refused this many times in the last 24 hours is refused before the verification is asked, so no one guesses a name and number pair by retrying."
     },
     "terms_staff": ["Admin", "Operator"],
     "terms_staff_reason": "The staff roles (the staff project's, in a staff token the console relays) that write a terms draft and approve one in the console (owner 2026-12-20: managed in the admin, versions going up as a large company's do). Approval is two people's: never the writer of the revision approved, and an imported draft only after someone writes a revision.",
@@ -59,6 +59,31 @@
         "status_code": { "description": "명부의 영업 상태 코드.", "type": ["string", "null"], "x-member": { "pii": "none" } },
         "status_name": { "description": "명부의 영업 상태 이름 (영업·휴업·폐업 등).", "type": ["string", "null"], "x-member": { "pii": "none" } },
         "members": { "description": "지금 소속된 회원.", "type": "array", "items": { "$ref": "#/$defs/BrokerageMembership" }, "x-member": { "pii": "none" } }
+      }
+    },
+    "BusinessClaim": {
+      "description": "사업자 인증: 국세청 사업자등록 진위확인으로 사업자번호·개업일·대표자명을 맞춘다. 대표자명은 본인인증 결과의 실명이고(폼의 이름이 아니다), 비교에만 쓰고 남기지 않는다. 계속사업자만 들고 휴업·폐업이면 거절한다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["business_no", "start_date", "identity_token"],
+      "x-member": { "request": true },
+      "properties": {
+        "business_no": { "description": "사업자등록번호 10자리(하이픈 없이).", "type": "string", "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
+        "start_date": { "description": "사업자등록증의 개업일. 비교에만 쓰고 남기지 않는다.", "type": "string", "format": "date", "x-member": { "pii": "identity" } },
+        "identity_token": { "description": "본인인증 결과 토큰. 회원 서비스가 본인인증 기관에서 풀어 CI 와 실명을 받는다.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
+      }
+    },
+    "BusinessMembership": {
+      "description": "회원 하나가 사업자 하나의 대표로 인증됨. 대표자명은 싣지 않는다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["business_id", "member_id", "business_no", "verified_by", "since"],
+      "properties": {
+        "business_id": { "description": "사업자 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
+        "member_id": { "description": "회원 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
+        "business_no": { "description": "사업자등록번호 10자리.", "type": "string", "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
+        "verified_by": { "description": "확인한 곳: nts 국세청 진위확인, staff 직원이 서류 확인.", "enum": ["nts", "staff"], "x-member": { "pii": "none" } },
+        "since": { "description": "이 소속이 지금 모습이 된 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
       }
     },
     "BrokerageMembership": {

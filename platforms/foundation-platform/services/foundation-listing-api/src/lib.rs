@@ -82,18 +82,19 @@ const NEWEST: &str = concat!(
 pub const VERSION_APPENDED: &str = "listing.version.appended.v1";
 
 /// A listing's next version and its outbox event, in one statement: its columns from the document, the rest
-/// as `attributes`, and who holds it (its owner and office, never published; the newest version's when not given);
+/// as `attributes`, and who holds it (its owner and office or business, never published; the newest version's when not given);
 /// the event carries the whole version to the lakehouse's history, and its owner to the member service, which tells
 /// them what review made of it (the listing service writes nothing of a member). Nothing is written unless the version is one past the listing's newest (the first is 1).
 const APPEND: &str = "WITH input AS (SELECT $1::jsonb AS l),
     appended AS (
         INSERT INTO listing.listing_version
             (listing_id, version, status, published_at, updated_at, primary_pnu, place_id, contract, attributes,
-             owner_member_id, brokerage_id)
+             owner_member_id, brokerage_id, business_id)
         SELECT (l->>'listing_id')::uuid, (l->>'version')::integer, l->>'status',
             (l->>'published_at')::timestamptz, (l->>'updated_at')::timestamptz, l->>'primary_pnu',
             l->>'place_id', $5, l - $2::text[],
-            coalesce($6::uuid, newest.owner_member_id), coalesce($7::uuid, newest.brokerage_id)
+            coalesce($6::uuid, newest.owner_member_id), coalesce($7::uuid, newest.brokerage_id),
+            coalesce($8::uuid, newest.business_id)
         FROM input LEFT JOIN listing.listing_current AS newest ON newest.listing_id = (l->>'listing_id')::uuid
         WHERE (l->>'version')::integer = 1 + coalesce(
             (SELECT max(version) FROM listing.listing_version WHERE listing_id = (l->>'listing_id')::uuid), 0)
@@ -183,11 +184,13 @@ pub struct Held {
     pub owner: Option<Uuid>,
     /// The office it is listed by.
     pub brokerage: Option<Uuid>,
+    /// The business it is listed by directly.
+    pub business: Option<Uuid>,
     /// The contract `$id` it was written under.
     pub contract: String,
 }
 
-/// The newest version of `listing_id` with its owner and office, or `None`.
+/// The newest version of `listing_id` with its owner and office or business, or `None`.
 ///
 /// # Errors
 /// The store cannot be read.
@@ -195,17 +198,18 @@ pub async fn held(pool: &PgPool, listing_id: Uuid) -> anyhow::Result<Option<Held
     let query = concat!(
         "SELECT ",
         shaped!(),
-        ", owner_member_id, brokerage_id, contract FROM listing.listing_current WHERE listing_id = $1"
+        ", owner_member_id, brokerage_id, business_id, contract FROM listing.listing_current WHERE listing_id = $1"
     );
     Ok(
-        sqlx::query_as::<_, (Value, Option<Uuid>, Option<Uuid>, String)>(query)
+        sqlx::query_as::<_, (Value, Option<Uuid>, Option<Uuid>, Option<Uuid>, String)>(query)
             .bind(listing_id)
             .fetch_optional(pool)
             .await?
-            .map(|(document, owner, brokerage, contract)| Held {
+            .map(|(document, owner, brokerage, business, contract)| Held {
                 document,
                 owner,
                 brokerage,
+                business,
                 contract,
             }),
     )
@@ -223,8 +227,8 @@ const REJECTION: &str = "(SELECT r.reason FROM listing.rejection_reason AS r \
 pub enum Mine<'a> {
     /// Those the member owns.
     Owned(Uuid),
-    /// Those listed by one of these offices.
-    ByOffices(&'a [Uuid]),
+    /// Those listed by one of these offices or businesses: the member's colleagues'.
+    ByOffices(&'a [Uuid], &'a [Uuid]),
 }
 
 /// A page of a member's listings (`mine`), at most `limit` after `after`.
@@ -240,14 +244,14 @@ pub async fn members_listings(
     after: Option<(i64, Uuid)>,
     limit: i64,
 ) -> anyhow::Result<Vec<(Value, Option<String>, i64, Uuid)>> {
-    let (owner, offices): (Option<Uuid>, &[Uuid]) = match mine {
-        Mine::Owned(owner) => (Some(owner), &[]),
-        Mine::ByOffices(offices) => (None, offices),
+    let (owner, offices, businesses): (Option<Uuid>, &[Uuid], &[Uuid]) = match mine {
+        Mine::Owned(owner) => (Some(owner), &[], &[]),
+        Mine::ByOffices(offices, businesses) => (None, offices, businesses),
     };
     let query = format!(
         "SELECT {}, {REJECTION}, stamp, listing_id FROM (SELECT *, \
          floor(extract(epoch FROM updated_at) * 1000000)::bigint AS stamp FROM listing.listing_current \
-         WHERE owner_member_id = $1 OR brokerage_id = ANY($2)) AS c \
+         WHERE owner_member_id = $1 OR brokerage_id = ANY($2) OR business_id = ANY($6)) AS c \
          WHERE $3::bigint IS NULL OR (stamp, listing_id) < ($3, $4) ORDER BY stamp DESC, listing_id DESC LIMIT $5",
         shaped!()
     );
@@ -257,6 +261,7 @@ pub async fn members_listings(
         .bind(after.map(|(stamp, _)| stamp))
         .bind(after.map(|(_, id)| id))
         .bind(limit)
+        .bind(businesses)
         .fetch_all(pool)
         .await?)
 }
@@ -304,7 +309,7 @@ pub async fn in_review(
 
 /// Appends `listing` in `connection` as its listing's next version with its event, after the contract checks it.
 ///
-/// It is held by `owner` and `brokerage`, and records `recorded` as its contract (an erasure keeps the closed
+/// It is held by `owner` and `brokerage` or `business`, and records `recorded` as its contract (an erasure keeps the closed
 /// version's), this contract's `$id` when `None`; `false` when its version is not one past its listing's newest.
 ///
 /// # Errors
@@ -315,6 +320,7 @@ pub async fn append_in(
     listing: &Value,
     owner: Option<Uuid>,
     brokerage: Option<Uuid>,
+    business: Option<Uuid>,
     recorded: Option<&str>,
 ) -> anyhow::Result<bool> {
     let violations = contract.violations(listing);
@@ -329,6 +335,7 @@ pub async fn append_in(
         .bind(recorded.unwrap_or(&contract.id))
         .bind(owner)
         .bind(brokerage)
+        .bind(business)
         .execute(connection)
         .await?
         .rows_affected();
@@ -345,6 +352,7 @@ pub async fn append(pool: &PgPool, contract: &Contract, listing: &Value) -> anyh
         &mut *pool.acquire().await?,
         contract,
         listing,
+        None,
         None,
         None,
         None,

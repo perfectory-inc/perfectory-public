@@ -12,6 +12,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_member_api::business::{
+    BusinessClaim, BusinessClaimed, BusinessRefusal, BusinessRegistry, Registered,
+};
 use foundation_member_api::link::Logins;
 use foundation_member_api::roster::PgRealEstateBrokerRoster;
 use foundation_member_api::staff::StaffBrokeragePlacement;
@@ -601,6 +604,134 @@ async fn an_office_is_claimed_by_its_verified_representative_and_others_wait_for
         let read = queries.brokerage(&pool, office).await?.ok_or("no office")?;
         assert_eq!(read["office_name"], "합성 중개사무소");
         assert_eq!(read["members"].as_array().map(Vec::len), Some(2));
+        Ok(())
+    })
+    .await
+}
+
+/// A tax office without the tax office: `99999000NN` opened 2020-01-01 under `합성 대표` stands as its last digit says
+/// (1 open, 2 suspended, 3 closed), anything else is no match.
+struct FakeRegistry;
+
+#[async_trait]
+impl BusinessRegistry for FakeRegistry {
+    async fn validate(
+        &self,
+        business_no: &str,
+        start_date: chrono::NaiveDate,
+        name: &str,
+    ) -> anyhow::Result<Registered> {
+        let opened =
+            chrono::NaiveDate::from_ymd_opt(2020, 1, 1).ok_or_else(|| anyhow::anyhow!("a date"))?;
+        Ok(
+            match (
+                business_no.strip_prefix("99999000"),
+                start_date == opened && name == "합성 대표",
+            ) {
+                (Some("01"), true) => Registered::Open,
+                (Some("02"), true) => Registered::Suspended,
+                (Some("03"), true) => Registered::Closed,
+                _ => Registered::NoMatch,
+            },
+        )
+    }
+}
+
+fn business_claim(business_no: &str, start_date: &str, token: &str) -> BusinessClaim {
+    BusinessClaim {
+        business_no: business_no.to_owned(),
+        start_date: start_date.to_owned(),
+        identity_token: token.to_owned(),
+    }
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_it_open(
+) -> TestResult {
+    run_in_disposable_database("member_business_claim", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query(
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
+        )
+        .execute(&pool)
+        .await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        let owner = member(&pool, "synthetic-sub-1", false).await?;
+        verified(&pool, owner, "synthetic-ci-1").await?;
+        let claim = |sub: &'static str, no: &'static str, date: &'static str, token: &'static str| {
+            let (queries, pool) = (&queries, &pool);
+            async move {
+                queries
+                    .claim_business(pool, Some(&FakeRegistry), Some(&FakeIdentity), &TestVault, sub, &business_claim(no, date, token))
+                    .await
+            }
+        };
+        assert!(matches!(
+            queries
+                .claim_business(&pool, None, Some(&FakeIdentity), &TestVault, "synthetic-sub-1", &business_claim("9999900001", "2020-01-01", "x"))
+                .await?,
+            BusinessClaimed::Unavailable
+        ));
+        assert!(matches!(claim("no-such-sub", "9999900001", "2020-01-01", "synthetic-ci-1|합성 대표").await?, BusinessClaimed::NotAMember));
+        // Another person's verification, a malformed number, the wrong 대표 and a closed business are refused.
+        assert!(matches!(
+            claim("synthetic-sub-1", "9999900001", "2020-01-01", "synthetic-ci-2|합성 대표").await?,
+            BusinessClaimed::Refused(BusinessRefusal::IdentityMismatch)
+        ));
+        assert!(matches!(
+            claim("synthetic-sub-1", "99999-00001", "2020-01-01", "synthetic-ci-1|합성 대표").await?,
+            BusinessClaimed::Refused(BusinessRefusal::Invalid)
+        ));
+        assert!(matches!(
+            claim("synthetic-sub-1", "9999900001", "2020-01-01", "synthetic-ci-1|다른 이름").await?,
+            BusinessClaimed::Refused(BusinessRefusal::NoMatch)
+        ));
+        assert!(matches!(
+            claim("synthetic-sub-1", "9999900003", "2020-01-01", "synthetic-ci-1|합성 대표").await?,
+            BusinessClaimed::Refused(BusinessRefusal::Closed)
+        ));
+        for _ in 0..2 {
+            let BusinessClaimed::Joined(membership) =
+                claim("synthetic-sub-1", "9999900001", "2020-01-01", "synthetic-ci-1|합성 대표").await?
+            else {
+                return Err("the open business's owner did not join".into());
+            };
+            assert_eq!(membership["member_id"], owner.to_string());
+            assert_eq!(membership["business_no"], "9999900001");
+            assert_eq!(membership["verified_by"], "nts");
+        }
+        // The second claim added nothing.
+        let versions: Vec<(i32, bool, String)> =
+            sqlx::query_as("SELECT version, active, verified_by FROM member.business_membership_version")
+                .fetch_all(&pool)
+                .await?;
+        assert_eq!(versions, vec![(1, true, "nts".to_owned())]);
+        let business: Uuid = sqlx::query_scalar("SELECT business_id FROM member.business").fetch_one(&pool).await?;
+        assert!(queries.business_membership(&pool, business, owner).await?.is_some());
+        assert!(queries.business_membership(&pool, business, Uuid::now_v7()).await?.is_none());
+        let mine = queries.businesses(&pool, "synthetic-sub-1").await?.ok_or("no member")?;
+        assert_eq!(mine.len(), 1);
+        assert!(queries.businesses(&pool, "no-such-sub").await?.is_none());
+
+        // The four refusals count with office claims toward one limit: the next refusal stops the member first.
+        claim("synthetic-sub-1", "9999900002", "2020-01-01", "synthetic-ci-1|합성 대표").await?;
+        assert!(matches!(
+            claim("synthetic-sub-1", "9999900001", "2020-01-01", "synthetic-ci-1|합성 대표").await?,
+            BusinessClaimed::TooManyFailures
+        ));
+        let audited: Vec<String> = sqlx::query_scalar(
+            "SELECT action FROM member.audit_event WHERE source = 'member' AND action LIKE 'business.%' ORDER BY event_id",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(
+            audited,
+            [
+                "business.claim_refused", "business.claim_refused", "business.claim_refused", "business.claim_refused",
+                "business.claim", "business.claim_refused",
+            ]
+        );
         Ok(())
     })
     .await
@@ -1236,7 +1367,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "deleted": {
                     "notification_read": 2, "notification": 2, "interest_version": 1,
                     "brokerage_membership_version": 1, "brokerage_claim_failure": 0, "identity_verification": 1,
-                    "contact_version": 1 } }),
+                    "business_membership_version": 0, "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
                 serde_json::json!({ "member_id": the_canary, "skipped": "canary" }),
             ]

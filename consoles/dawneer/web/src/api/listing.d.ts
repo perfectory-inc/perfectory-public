@@ -14,7 +14,7 @@ export interface paths {
         /** 게시된 매물, 필터가 남긴 것을 id 가 새것부터 쪽마다. */
         get: operations["listings"];
         put?: never;
-        /** 새 매물: 첫 판은 초안, 부른 회원이 소유자. */
+        /** 새 매물: 첫 판은 초안, 부른 회원이 소유자. 사무소(brokerage_id) 하나나 사업자(business_id, 직거래) 하나가 낸다. */
         post: operations["createListing"];
         delete?: never;
         options?: never;
@@ -29,7 +29,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 부른 회원의 매물마다 가장 새 판(상태와 상관없이), 가장 최근에 쓴 것부터 쪽으로, 아직 다시 검토를 요청하지 않은 반려면 그 사유와 함께. scope=office 면 부른 회원이 소속된 사무소들의 매물. */
+        /** 부른 회원의 매물마다 가장 새 판(상태와 상관없이), 가장 최근에 쓴 것부터 쪽으로, 아직 다시 검토를 요청하지 않은 반려면 그 사유와 함께. scope=office 면 부른 회원이 소속된 사무소들과 대표인 사업자들의 매물. */
         get: operations["myListings"];
         put?: never;
         post?: never;
@@ -540,7 +540,7 @@ export interface components {
         };
         /**
          * Listing
-         * @description 쓰기의 본문: 매물의 필드. listing_id·version·status·published_at·updated_at·place_id 는 서비스가 정한다.
+         * @description 쓰기의 본문: 매물의 필드. listing_id·version·status·published_at·updated_at·place_id 는 서비스가 정하고, transaction_method 는 내는 쪽을 따른다(사무소면 brokerage, 사업자면 direct).
          */
         ListingFields: {
             /** @description 대표 자산의 종류. */
@@ -601,11 +601,6 @@ export interface components {
             sale_price_krw?: number;
             /** @description 태그. */
             tags?: string[];
-            /**
-             * @description 직거래인가 중개인가.
-             * @enum {unknown}
-             */
-            transaction_method: "direct" | "brokerage";
         } & (unknown & unknown);
         ListingPage: {
             listings: components["schemas"]["Listing"][];
@@ -731,6 +726,8 @@ export interface operations {
             query?: {
                 /** @description 매물을 내는 사무소. 부른 회원이 그 소속이어야 한다. */
                 brokerage_id?: string;
+                /** @description 자기 매물을 직접 내는 사업자. 부른 회원이 국세청으로 확인된 그 대표여야 한다. */
+                business_id?: string;
             };
             header?: never;
             path?: never;
@@ -758,14 +755,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 회원이 아니거나 그 사무소의 소속이 아니다. */
+            /** @description 회원이 아니거나 그 사무소의 소속·그 사업자의 대표가 아니다. */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 본문이 계약에 맞지 않다. */
+            /** @description 본문이 계약에 맞지 않거나, 사무소와 사업자 중 하나만 이름 대지 않았다. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -784,7 +781,7 @@ export interface operations {
     myListings: {
         parameters: {
             query?: {
-                /** @description own(기본): 소유한 매물. office: 소속 사무소들이 낸 매물(그 사무소 소속은 매물의 당사자). */
+                /** @description own(기본): 소유한 매물. office: 소속 사무소들과 대표인 사업자들이 낸 매물(그 소속·대표는 매물의 당사자). */
                 scope?: "own" | "office";
                 /** @description 한 쪽의 매물 수, 1~200(기본 50). */
                 limit?: number;

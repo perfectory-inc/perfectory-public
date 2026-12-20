@@ -55,7 +55,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA member TO foundation_member;
 GRANT INSERT ON TABLE member.member, member.member_version, member.contact_version, member.brokerage,
     member.brokerage_membership_version, member.interest_version, member.notification, member.notification_read,
     member.consent_terms, member.consent_terms_draft, member.consent_terms_decision, member.consent,
-    member.brokerage_claim_failure TO foundation_member;
+    member.brokerage_claim_failure, member.business, member.business_membership_version TO foundation_member;
 -- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member).
 GRANT INSERT ON TABLE member.identity_verification TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
@@ -75,7 +75,7 @@ GRANT EXECUTE ON FUNCTION
 
 -- The erasure run (config/privacy-retention.contract.json, kinds member_contact and member_activity) is the only role that
 -- deletes in the schema member: it reads who left and deletes a left member's contact, interests, notifications and their
--- read marks, brokerage memberships and refused office claims (the member API's `erase`). It reads those tables because a DELETE's WHERE does.
+-- read marks, brokerage and business memberships and refused claims (the member API's `erase`). It reads those tables because a DELETE's WHERE does.
 -- The erasure ledger, not the database, says who left: a member a restore took back gets its leaving version again,
 -- with one audit event of source erasure (member.leave) in the same transaction.
 GRANT USAGE ON SCHEMA member TO foundation_member_erase;
@@ -83,7 +83,7 @@ GRANT SELECT ON TABLE member.member TO foundation_member_erase;
 GRANT SELECT, INSERT ON TABLE member.member_version TO foundation_member_erase;
 GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification,
     member.notification_read, member.brokerage_membership_version, member.identity_verification,
-    member.brokerage_claim_failure TO foundation_member_erase;
+    member.brokerage_claim_failure, member.business_membership_version TO foundation_member_erase;
 -- Before it deletes a verification it keeps the HMAC apart for the rejoin check (rejoin_check).
 GRANT SELECT, INSERT, DELETE ON TABLE member.left_identity TO foundation_member_erase;
 -- A leaving member's consents go once the leaving is older than consent_record's days.
