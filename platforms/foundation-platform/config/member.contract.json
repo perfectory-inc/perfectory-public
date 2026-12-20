@@ -164,7 +164,8 @@
         "brokerage_id": { "description": "중개사무소 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "member_id": { "description": "신청한 회원 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "role": { "description": "명부가 말하는 사무소에서의 역할: 소속 공인중개사, 중개보조원.", "enum": ["broker", "assistant"], "x-member": { "pii": "none" } },
-        "requested_at": { "description": "신청한 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
+        "requested_at": { "description": "신청한 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
+        "contact_hint": { "description": "대표가 누구의 신청인지 알아보게 가린 이메일(h***@g***.com): 앞 글자와 최상위 도메인만 보여 연락처가 되지 못한다. 신청 목록에만 있고, 이메일이 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } }
       }
     },
     "BrokerageDecision": {

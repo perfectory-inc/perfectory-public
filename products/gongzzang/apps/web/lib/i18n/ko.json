@@ -1022,7 +1022,8 @@
     },
     "requests": {
       "title": "들어오려는 신청",
-      "item": "{role} · {at} 신청",
+      "item": "{who} · {role} · {at} 신청",
+      "unknown": "이메일 없는 회원",
       "approve": "승인",
       "refuse": "거절",
       "error": "처리하지 못했어요. 잠시 후 다시 해 주세요."

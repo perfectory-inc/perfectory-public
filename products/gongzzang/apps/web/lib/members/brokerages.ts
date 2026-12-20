@@ -25,9 +25,11 @@ const RequestSchema = z.object({
   member_id: z.string(),
   role: z.enum(BROKERAGE_ROLES),
   requested_at: z.string(),
+  /** 가린 이메일(h***@g***.com) — 신청 목록에만 있어요. */
+  contact_hint: z.string().nullish(),
 });
 
-/** 대표 승인을 기다리는 신청. 이름은 없어요(회원 서비스가 실명을 남기지 않아요). */
+/** 대표 승인을 기다리는 신청. 이름 대신 가린 이메일만 있어요(회원 서비스가 실명을 남기지 않아요). */
 export type BrokerageRequest = z.infer<typeof RequestSchema>;
 
 /** 인증 결과: 대표면 바로 소속(`joined`), 그 밖의 소속은 대표 승인 대기(`requested`). */

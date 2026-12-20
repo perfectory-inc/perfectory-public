@@ -60,6 +60,9 @@ pub struct BrokerageRequest {
     pub role: String,
     /// When they asked (RFC 3339).
     pub requested_at: String,
+    /// Their masked email (`h***@g***.com`), so the representative knows whom they let in; only in the list.
+    #[serde(default)]
+    pub contact_hint: Option<String>,
 }
 
 /// What a brokerage claim came to (`claimBrokerage`'s answers).
