@@ -323,6 +323,7 @@ pub fn router(state: AppState) -> Router {
             "/v1/listings/{listing_id}",
             get(listing).put(write::edit).post(write::act),
         )
+        .route("/v1/listings/{listing_id}/newest", get(write::newest_one))
         .route("/v1/review/listings", get(write::review_queue))
         .route("/v1/review/listings/{listing_id}", get(write::review_one))
         .with_state(state)

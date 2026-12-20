@@ -91,6 +91,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/listings/{listing_id}/newest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 매물 하나의 가장 새 판(상태와 상관없이)과 그 사진마다 짧은 수명의 서명된 GET: 소유자·사무소 소속·검토자만. 고치기는 listing.version 을 If-Match 에 "<판>" 으로 적는다. */
+        get: operations["newestListing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/listings/{listing_id}:close": {
         parameters: {
             query?: never;
@@ -908,6 +925,72 @@ export interface operations {
             };
             /** @description If-Match 가 없다. */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·회원 서비스·저장소가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    newestListing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 가장 새 판과 사진 주소. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * Format: date-time
+                         * @description url 들이 끝나는 때. 사진이 없으면 null.
+                         */
+                        expires_at: string | null;
+                        listing: components["schemas"]["Listing"];
+                        /** @description listing.photos 의 순서대로. */
+                        photos: {
+                            key: string;
+                            /**
+                             * Format: uri
+                             * @description 서명된 GET.
+                             */
+                            url: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 매물이 없거나, 부른 이가 그 매물의 소유자·사무소 소속·검토자가 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 계약에 맞지 않다. */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

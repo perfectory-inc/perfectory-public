@@ -483,6 +483,63 @@ pub async fn review_one(
     }
 }
 
+/// `GET /v1/listings/{listing_id}/newest`: a listing's newest version for its parties, with its photos' signed GETs.
+///
+/// Whatever its status; the parties are its owner, a member of its office and a reviewer, and anyone else is `404`.
+pub async fn newest_one(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(listing_id): Path<Uuid>,
+) -> Response {
+    let writes = match writes(&state) {
+        Ok(writes) => writes,
+        Err(refusal) => return refusal,
+    };
+    let caller = match caller(writes, &headers).await {
+        Ok(caller) => caller,
+        Err(refusal) => return refusal,
+    };
+    let held = match held(&state.pool, listing_id).await {
+        Ok(Some(held)) => held,
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!(%listing_id, error = format!("{error:#}"), "a listing read failed");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+    };
+    match parties(writes, &caller, held.owner, held.brokerage).await {
+        Ok(parties) if parties.is_empty() => return StatusCode::NOT_FOUND.into_response(),
+        Ok(_) => {}
+        Err(refusal) => return refusal,
+    }
+    let keys: Vec<&str> = held.document["photos"]
+        .as_array()
+        .map(|photos| photos.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let (photos, expires_at) = if keys.is_empty() {
+        (Vec::new(), None)
+    } else {
+        let Some(store) = state.photos.as_deref() else {
+            return status(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "this service takes no photos",
+            );
+        };
+        match crate::photo::signed(store, &keys).await {
+            Ok((photos, expires_at)) => (photos, Some(expires_at)),
+            Err(error) => {
+                tracing::error!(%listing_id, error = format!("{error:#}"), "the photo store failed");
+                return status(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "the photo store did not answer",
+                );
+            }
+        }
+    };
+    Json(json!({ "listing": held.document, "photos": photos, "expires_at": expires_at }))
+        .into_response()
+}
+
 /// The tag of `version`.
 fn etag(version: i64) -> HeaderValue {
     HeaderValue::from_str(&format!("\"{version}\"")).unwrap_or(HeaderValue::from_static("\"\""))
@@ -998,6 +1055,26 @@ pub fn operations(document: &mut Value, lifecycle: &Lifecycle) {
         operation["operationId"] = json!(format!("{action}Listing"));
         paths[format!("/v1/listings/{{listing_id}}:{action}")]["post"] = operation;
     }
+    paths["/v1/listings/{listing_id}/newest"]["get"] = json!({
+        "operationId": "newestListing",
+        "summary": "매물 하나의 가장 새 판(상태와 상관없이)과 그 사진마다 짧은 수명의 서명된 GET: 소유자·사무소 소속·검토자만. 고치기는 listing.version 을 If-Match 에 \"<판>\" 으로 적는다.",
+        "security": [{ "member": [] }],
+        "parameters": [id.clone()],
+        "responses": refused(json!({
+            "200": { "description": "가장 새 판과 사진 주소.", "content": { "application/json": { "schema": {
+                "type": "object", "required": ["listing", "photos", "expires_at"], "additionalProperties": false,
+                "properties": {
+                    "listing": { "$ref": "#/components/schemas/Listing" },
+                    "photos": { "type": "array", "description": "listing.photos 의 순서대로.", "items": {
+                        "type": "object", "required": ["key", "url"], "additionalProperties": false,
+                        "properties": { "key": { "type": "string" }, "url": { "type": "string", "format": "uri", "description": "서명된 GET." } }
+                    } },
+                    "expires_at": { "type": ["string", "null"], "format": "date-time", "description": "url 들이 끝나는 때. 사진이 없으면 null." }
+                }
+            } } } },
+            "404": { "description": "그런 매물이 없거나, 부른 이가 그 매물의 소유자·사무소 소속·검토자가 아니다." }
+        }))
+    });
     review_operations(paths);
 }
 
