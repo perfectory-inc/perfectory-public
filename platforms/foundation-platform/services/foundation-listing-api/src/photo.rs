@@ -246,6 +246,32 @@ fn failed(error: &impl std::fmt::Display, what: &str) -> Response {
     )
 }
 
+/// Presigned GETs of `keys`, each `{ key, url }` in their order, and when they end: how a listing's parties see its
+/// photos before (or without) the public address a published listing's photos have.
+///
+/// # Errors
+/// The photo store's keys cannot be had or a GET cannot be signed.
+pub async fn signed(
+    photos: &Photos,
+    keys: &[&str],
+) -> anyhow::Result<(Vec<Value>, chrono::DateTime<chrono::Utc>)> {
+    let expires = Duration::from_secs(photos.rules.url_seconds);
+    let mut signed = Vec::with_capacity(keys.len());
+    for key in keys {
+        let presigned = photos
+            .storage
+            .client()
+            .get_object()
+            .bucket(photos.storage.bucket_name())
+            .key(*key)
+            .presigned(PresigningConfig::expires_in(expires)?)
+            .await
+            .map_err(|error| anyhow!("{}", aws_sdk_s3::error::DisplayErrorContext(error)))?;
+        signed.push(json!({ "key": key, "url": presigned.uri() }));
+    }
+    Ok((signed, chrono::Utc::now() + expires))
+}
+
 /// `POST /v1/listings/photos`: a presigned PUT for one file.
 pub async fn upload(
     State(state): State<AppState>,
