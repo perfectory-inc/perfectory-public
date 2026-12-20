@@ -829,7 +829,7 @@ async fn a_major_version_is_asked_again_at_sign_in_and_a_minor_one_carries_the_a
     run_in_disposable_database("member_consent_pending", |pool| async move {
         MIGRATOR.run(&pool).await?;
         sqlx::query(
-            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('member', session_user, true)",
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
         )
         .execute(&pool)
         .await?;
@@ -969,7 +969,7 @@ async fn a_terms_draft_is_approved_by_another_staff_member_and_never_changed_aft
     run_in_disposable_database("member_terms_drafts", |pool| async move {
         MIGRATOR.run(&pool).await?;
         sqlx::query(
-            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('member', session_user, true)",
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
         )
         .execute(&pool)
         .await?;
@@ -1063,7 +1063,7 @@ async fn a_terms_draft_is_approved_by_another_staff_member_and_never_changed_aft
             Decided::Recorded(_)
         ));
         let steps: Vec<String> = sqlx::query_scalar(
-            "SELECT action FROM audit.event WHERE source = 'member' AND action LIKE 'terms.%' ORDER BY occurred_at, event_id",
+            "SELECT action FROM member.audit_event WHERE source = 'member' AND action LIKE 'terms.%' ORDER BY occurred_at, event_id",
         )
         .fetch_all(&pool)
         .await?;
