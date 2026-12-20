@@ -31,14 +31,14 @@
     },
     {
       "key": "naver",
-      "kind": "oauth",
+      "kind": "oidc",
       "name": "Naver",
-      "authorization_endpoint": "https://nid.naver.com/oauth2.0/authorize",
-      "token_endpoint": "https://nid.naver.com/oauth2.0/token",
-      "id_attribute": "id",
-      "scopes": [],
+      "issuer": "https://nid.naver.com",
+      "scopes": [
+        "openid"
+      ],
       "auto_linking": "AUTO_LINKING_OPTION_UNSPECIFIED",
-      "auto_linking_reason": "Naver does not say the address is verified, so it does not link an account. Its user endpoint is the contract's identity.member_login.naver_userinfo, which answers Naver's profile flat (its id at the top)."
+      "auto_linking_reason": "Naver's ID token holds only sub (its discovery's claims_supported), no address, so nothing links an account; Login V2 asks the member's name and e-mail on its complete-registration form at the first sign-in. The sub is the same value as Naver's profile API response.id (naver/naveridlogin-API issue 92), so earlier links stay."
     }
   ]
 }

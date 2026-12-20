@@ -127,11 +127,6 @@ variable "member_idps" {
   sensitive   = true
 }
 
-variable "naver_userinfo_url" {
-  description = "Naver's flat user endpoint (the contract's identity.member_login.naver_userinfo, infra/identity-edge)."
-  type        = string
-}
-
 variable "principal_policy" {
   description = "platforms/identity-platform/config/workload-principal-policy.v1.json, as read."
   type        = string
@@ -453,7 +448,7 @@ locals {
   member_ready = { for key, _ in local.member_providers : key => nonsensitive(
     try(local.member_clients["${key}_client_id"], "") != "" && try(local.member_clients["${key}_client_secret"], "") != ""
   ) }
-  member_kind = { for kind in ["google", "oidc", "oauth"] : kind => {
+  member_kind = { for kind in ["google", "oidc"] : kind => {
     for key, provider in local.member_providers : key => provider if provider.kind == kind && local.member_ready[key]
   } }
 }
@@ -490,24 +485,6 @@ resource "zitadel_org_idp_oidc" "member" {
   auto_linking        = each.value.auto_linking
 }
 
-resource "zitadel_org_idp_oauth" "member" {
-  for_each               = local.member_kind.oauth
-  org_id                 = zitadel_org.members.id
-  name                   = each.value.name
-  authorization_endpoint = each.value.authorization_endpoint
-  token_endpoint         = each.value.token_endpoint
-  user_endpoint          = var.naver_userinfo_url
-  id_attribute           = each.value.id_attribute
-  client_id              = local.member_clients["${each.key}_client_id"]
-  client_secret          = local.member_clients["${each.key}_client_secret"]
-  scopes                 = each.value.scopes
-  is_linking_allowed     = true
-  is_creation_allowed    = true
-  is_auto_creation       = true
-  is_auto_update         = true
-  auto_linking           = each.value.auto_linking
-}
-
 # The five decisions are the policy file's; every other field is the staff policy's (the v4.21.0 instance default).
 resource "zitadel_login_policy" "members" {
   org_id                        = zitadel_org.members.id
@@ -532,7 +509,6 @@ resource "zitadel_login_policy" "members" {
   idps = concat(
     [for idp in zitadel_org_idp_google.member : idp.id],
     [for idp in zitadel_org_idp_oidc.member : idp.id],
-    [for idp in zitadel_org_idp_oauth.member : idp.id],
   )
 }
 
