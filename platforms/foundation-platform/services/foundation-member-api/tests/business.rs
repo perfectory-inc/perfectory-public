@@ -8,9 +8,10 @@
 use async_trait::async_trait;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::business::{
-    Asked, BusinessClaim, BusinessClaimed, BusinessDecided, BusinessRefusal, BusinessRegistry,
-    Registered, StaffBusinessDecision, StaffBusinessPlacement,
+    Asked, BusinessClaim, BusinessClaimed, BusinessRefusal, BusinessRegistry, Registered,
+    StaffBusinessPlacement,
 };
+use foundation_member_api::business_review::{BusinessDecided, StaffBusinessDecision};
 use foundation_member_api::identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson};
 use foundation_member_api::vault::Vault;
 use foundation_member_api::{schema, Queries};

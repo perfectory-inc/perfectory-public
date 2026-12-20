@@ -26,6 +26,7 @@ use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
 pub mod business;
+pub mod business_review;
 pub mod canary;
 mod consent;
 pub mod erasure;
@@ -707,6 +708,8 @@ pub struct AppState {
 }
 
 /// The routes.
+// One route table: splitting it would only scatter the routes.
+#[allow(clippy::too_many_lines)]
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
@@ -791,10 +794,13 @@ pub fn router(state: AppState) -> Router {
             "/v1/staff/members/{member_id}/businesses/{business_id}/remove",
             post(business::staff_remove),
         )
-        .route("/v1/staff/business-requests", get(business::staff_requests))
+        .route(
+            "/v1/staff/business-requests",
+            get(business_review::staff_requests),
+        )
         .route(
             "/v1/staff/business-requests/{claim_id}/decision",
-            post(business::staff_decide),
+            post(business_review::staff_decide),
         )
         .route("/v1/brokerages/{brokerage_id}", get(brokerage))
         .route(
@@ -1126,6 +1132,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
         paths.extend(office::openapi_paths());
         paths.extend(staff::openapi_paths());
         paths.extend(business::openapi_paths());
+        paths.extend(business_review::openapi_paths());
         paths.extend(identity::openapi_paths());
     }
     publish(&mut document);
