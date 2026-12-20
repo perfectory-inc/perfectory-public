@@ -48,6 +48,11 @@ const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
 	staffMemberBrokerages: (c) => c.staffMemberBrokerages(ID),
 	staffPlaceMember: (c) => c.staffPlaceMember(ID, {} as never),
 	staffRemoveMember: (c) => c.staffRemoveMember(ID, ID, "x"),
+	staffMemberBusinesses: (c) => c.staffMemberBusinesses(ID),
+	staffPlaceMemberInBusiness: (c) =>
+		c.staffPlaceMemberInBusiness(ID, {} as never),
+	staffRemoveMemberFromBusiness: (c) =>
+		c.staffRemoveMemberFromBusiness(ID, ID, "x"),
 };
 
 describe("relayed routes", () => {

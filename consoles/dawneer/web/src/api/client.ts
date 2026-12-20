@@ -1,10 +1,14 @@
 // The screens' only way to the platforms: the Dawneer server's own routes.
 // The browser holds no token. Reads go to `/api/foundation/...`; every write carries the session's
 // CSRF value, and a decision carries an idempotency key so a retry cannot decide twice.
-import type { components } from "./foundation";
+
 import type { components as CatalogComponents } from "./catalog";
 import type { components as DataCatalogComponents } from "./data-catalog";
-import type { components as ListingComponents, operations as ListingOperations } from "./listing";
+import type { components } from "./foundation";
+import type {
+	components as ListingComponents,
+	operations as ListingOperations,
+} from "./listing";
 import type { components as MemberComponents } from "./member";
 
 type Schemas = components["schemas"];
@@ -27,7 +31,8 @@ export type ComplexPage = CatalogSchemas["IndustrialComplexListResponse"];
 type DataCatalogSchemas = DataCatalogComponents["schemas"];
 export type CatalogEntity = DataCatalogSchemas["DataCatalogEntity"];
 export type CatalogSearchPage = DataCatalogSchemas["DataCatalogSearchPage"];
-export type CatalogNeighbourhood = DataCatalogSchemas["DataCatalogNeighbourhood"];
+export type CatalogNeighbourhood =
+	DataCatalogSchemas["DataCatalogNeighbourhood"];
 export type AwsLane = DataCatalogSchemas["AwsLane"];
 export type AwsLanes = DataCatalogSchemas["AwsLanes"];
 export type RunNowRequest = DataCatalogSchemas["RunNowRequest"];
@@ -38,7 +43,8 @@ export type AuditImportStatus = DataCatalogSchemas["AuditImportStatusPage"];
 /** A listing version as the listing API writes it (its contract). */
 export type Listing = ListingComponents["schemas"]["Listing"];
 /** The review queue: listings waiting for review, oldest submission first. */
-export type ReviewListingPage = ListingOperations["reviewListings"]["responses"][200]["content"]["application/json"];
+export type ReviewListingPage =
+	ListingOperations["reviewListings"]["responses"][200]["content"]["application/json"];
 
 /** A terms version the member service published (its contract): its wording never changes once published. */
 export type ConsentTerms = MemberComponents["schemas"]["ConsentTerms"];
@@ -47,9 +53,15 @@ export type TermsDraft = MemberComponents["schemas"]["TermsDraft"];
 /** Approving publishes the revision on its effective date; withdrawing ends the draft. */
 export type TermsDecision = MemberComponents["schemas"]["TermsDecision"];
 /** A member's place in a brokerage office, as staff see it: `verified_by` says how it was checked. */
-export type StaffBrokerageMembership = MemberComponents["schemas"]["StaffBrokerageMembership"];
+export type StaffBrokerageMembership =
+	MemberComponents["schemas"]["StaffBrokerageMembership"];
 /** Staff put a member in an office on the documents they checked; `evidence` is that memo. */
-export type StaffBrokeragePlacement = MemberComponents["schemas"]["StaffBrokeragePlacement"];
+export type StaffBrokeragePlacement =
+	MemberComponents["schemas"]["StaffBrokeragePlacement"];
+export type BusinessMembership =
+	MemberComponents["schemas"]["BusinessMembership"];
+export type StaffBusinessPlacement =
+	MemberComponents["schemas"]["StaffBusinessPlacement"];
 
 /**
  * The parts of `GET /catalog/v1/pipeline-graph` this console reads. The document has no OpenAPI
@@ -58,61 +70,64 @@ export type StaffBrokeragePlacement = MemberComponents["schemas"]["StaffBrokerag
  * the registry or the overlay may leave them out.
  */
 export interface PipelineGraph {
-  nodes: {
-    id: string;
-    /** `source_group`, `silver_table`, `reference_table`, `intelligence_table`, `gold_table`, `serving_surface`, `serving_group`. */
-    type?: string;
-    title?: string;
-    description?: string;
-    table_name?: string;
-    /** For a serving surface, what kind (`tiles`, `r2_baked_documents`, …). */
-    surface_kind?: string;
-    /** The registry's own status (`implemented`, `planned`, `waiting`, …). */
-    status?: string;
-    /** Why no scheduled job writes this lakehouse dataset: `on_event`, `not_started`, `needs_job`, `replaced`. */
-    unscheduled?: string;
-    runtime_bindings?: { kind: string; value: string }[];
-  }[];
-  edges?: { id: string; from: string; to: string }[];
-  runtime?: {
-    database_ready?: boolean;
-    nodes?: Record<
-      string,
-      {
-        status?: string;
-        reason?: string;
-        observed?: { finished_at_unix_seconds?: number; recorded_at_unix_seconds?: number };
-      }
-    >;
-  };
+	nodes: {
+		id: string;
+		/** `source_group`, `silver_table`, `reference_table`, `intelligence_table`, `gold_table`, `serving_surface`, `serving_group`. */
+		type?: string;
+		title?: string;
+		description?: string;
+		table_name?: string;
+		/** For a serving surface, what kind (`tiles`, `r2_baked_documents`, …). */
+		surface_kind?: string;
+		/** The registry's own status (`implemented`, `planned`, `waiting`, …). */
+		status?: string;
+		/** Why no scheduled job writes this lakehouse dataset: `on_event`, `not_started`, `needs_job`, `replaced`. */
+		unscheduled?: string;
+		runtime_bindings?: { kind: string; value: string }[];
+	}[];
+	edges?: { id: string; from: string; to: string }[];
+	runtime?: {
+		database_ready?: boolean;
+		nodes?: Record<
+			string,
+			{
+				status?: string;
+				reason?: string;
+				observed?: {
+					finished_at_unix_seconds?: number;
+					recorded_at_unix_seconds?: number;
+				};
+			}
+		>;
+	};
 }
 
 /** The complex list's filters, as Foundation names them. */
 export interface ComplexFilter {
-  q?: string;
-  sidoCode?: string;
-  /** Development stage codes, comma-separated. */
-  developmentStage?: string;
-  page?: number;
-  size?: number;
-  sort?: "name_asc" | "area_desc" | "official_complex_code_asc";
+	q?: string;
+	sidoCode?: string;
+	/** Development stage codes, comma-separated. */
+	developmentStage?: string;
+	page?: number;
+	size?: number;
+	sort?: "name_asc" | "area_desc" | "official_complex_code_asc";
 }
 
 export interface SessionInfo {
-  sub: string;
-  name: string;
-  email: string;
-  csrf: string;
+	sub: string;
+	name: string;
+	email: string;
+	csrf: string;
 }
 
 /** A response the platform refused, with its message for the screen. */
 export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
+	constructor(
+		readonly status: number,
+		message: string,
+	) {
+		super(message);
+	}
 }
 
 /** Thrown when there is no session; the screen sends the browser to sign in. */
@@ -126,275 +141,397 @@ export type Fetch = typeof fetch;
 const browserFetch: Fetch = (input, init) => fetch(input, init);
 
 async function readError(response: Response): Promise<string> {
-  const text = await response.text();
-  try {
-    const body = JSON.parse(text) as { error?: string };
-    return body.error ?? text;
-  } catch {
-    return text || response.statusText;
-  }
+	const text = await response.text();
+	try {
+		const body = JSON.parse(text) as { error?: string };
+		return body.error ?? text;
+	} catch {
+		return text || response.statusText;
+	}
 }
 
 export class DawneerClient {
-  constructor(
-    private readonly session: SessionInfo,
-    private readonly fetchImpl: Fetch = browserFetch,
-  ) {}
+	constructor(
+		private readonly session: SessionInfo,
+		private readonly fetchImpl: Fetch = browserFetch,
+	) {}
 
-  private async call<T>(
-    path: string,
-    init: RequestInit & { idempotencyKey?: string } = {},
-    api: "foundation" | "data-catalog" | "listing" | "member" = "foundation",
-  ): Promise<T> {
-    const headers = new Headers(init.headers);
-    const method = init.method ?? "GET";
-    if (method !== "GET") {
-      headers.set("x-dawneer-csrf", this.session.csrf);
-      headers.set("content-type", "application/json");
-    }
-    if (init.idempotencyKey) headers.set("idempotency-key", init.idempotencyKey);
-    const response = await this.fetchImpl(`/api/${api}/${path}`, {
-      ...init,
-      method,
-      headers,
-      credentials: "same-origin",
-    });
-    if (response.status === 401) throw new NotSignedIn();
-    if (!response.ok) throw new ApiError(response.status, await readError(response));
-    if (response.status === 204) return undefined as T;
-    return (await response.json()) as T;
-  }
+	private async call<T>(
+		path: string,
+		init: RequestInit & { idempotencyKey?: string } = {},
+		api: "foundation" | "data-catalog" | "listing" | "member" = "foundation",
+	): Promise<T> {
+		const headers = new Headers(init.headers);
+		const method = init.method ?? "GET";
+		if (method !== "GET") {
+			headers.set("x-dawneer-csrf", this.session.csrf);
+			headers.set("content-type", "application/json");
+		}
+		if (init.idempotencyKey)
+			headers.set("idempotency-key", init.idempotencyKey);
+		const response = await this.fetchImpl(`/api/${api}/${path}`, {
+			...init,
+			method,
+			headers,
+			credentials: "same-origin",
+		});
+		if (response.status === 401) throw new NotSignedIn();
+		if (!response.ok)
+			throw new ApiError(response.status, await readError(response));
+		if (response.status === 204) return undefined as T;
+		return (await response.json()) as T;
+	}
 
-  listItems(filter: {
-    kind?: ReviewKind;
-    status?: ReviewStatus;
-    prefix?: string;
-    undecidedOnly?: boolean;
-    actionableOnly?: boolean;
-    after?: string;
-    limit?: number;
-  }): Promise<ReviewItemPage> {
-    const query = new URLSearchParams();
-    if (filter.kind) query.set("kind", filter.kind);
-    if (filter.status) query.set("status", filter.status);
-    if (filter.prefix) query.set("prefix", filter.prefix);
-    if (filter.undecidedOnly) query.set("undecided_only", "true");
-    if (filter.actionableOnly) query.set("actionable_only", "true");
-    if (filter.after) query.set("after", filter.after);
-    query.set("limit", String(filter.limit ?? 50));
-    return this.call(`lineage-review/items?${query.toString()}`);
-  }
+	listItems(filter: {
+		kind?: ReviewKind;
+		status?: ReviewStatus;
+		prefix?: string;
+		undecidedOnly?: boolean;
+		actionableOnly?: boolean;
+		after?: string;
+		limit?: number;
+	}): Promise<ReviewItemPage> {
+		const query = new URLSearchParams();
+		if (filter.kind) query.set("kind", filter.kind);
+		if (filter.status) query.set("status", filter.status);
+		if (filter.prefix) query.set("prefix", filter.prefix);
+		if (filter.undecidedOnly) query.set("undecided_only", "true");
+		if (filter.actionableOnly) query.set("actionable_only", "true");
+		if (filter.after) query.set("after", filter.after);
+		query.set("limit", String(filter.limit ?? 50));
+		return this.call(`lineage-review/items?${query.toString()}`);
+	}
 
-  getItem(itemId: string): Promise<ReviewItem> {
-    return this.call(`lineage-review/items/${encodeURIComponent(itemId)}`);
-  }
+	getItem(itemId: string): Promise<ReviewItem> {
+		return this.call(`lineage-review/items/${encodeURIComponent(itemId)}`);
+	}
 
-  claim(itemId: string): Promise<ReviewClaim> {
-    return this.call(`lineage-review/items/${encodeURIComponent(itemId)}/claim`, { method: "POST" });
-  }
+	claim(itemId: string): Promise<ReviewClaim> {
+		return this.call(
+			`lineage-review/items/${encodeURIComponent(itemId)}/claim`,
+			{ method: "POST" },
+		);
+	}
 
-  release(itemId: string): Promise<void> {
-    return this.call(`lineage-review/items/${encodeURIComponent(itemId)}/release`, { method: "POST" });
-  }
+	release(itemId: string): Promise<void> {
+		return this.call(
+			`lineage-review/items/${encodeURIComponent(itemId)}/release`,
+			{ method: "POST" },
+		);
+	}
 
-  /** Checks a decision with the platform's own rules without storing it. */
-  dryRun(itemId: string, decision: DecisionRequest): Promise<DecisionResponse> {
-    return this.call(`lineage-review/items/${encodeURIComponent(itemId)}/decisions?dry_run=true`, {
-      method: "POST",
-      body: JSON.stringify(decision),
-    });
-  }
+	/** Checks a decision with the platform's own rules without storing it. */
+	dryRun(itemId: string, decision: DecisionRequest): Promise<DecisionResponse> {
+		return this.call(
+			`lineage-review/items/${encodeURIComponent(itemId)}/decisions?dry_run=true`,
+			{
+				method: "POST",
+				body: JSON.stringify(decision),
+			},
+		);
+	}
 
-  decide(itemId: string, decision: DecisionRequest, idempotencyKey: string): Promise<DecisionResponse> {
-    return this.call(`lineage-review/items/${encodeURIComponent(itemId)}/decisions`, {
-      method: "POST",
-      body: JSON.stringify(decision),
-      idempotencyKey,
-    });
-  }
+	decide(
+		itemId: string,
+		decision: DecisionRequest,
+		idempotencyKey: string,
+	): Promise<DecisionResponse> {
+		return this.call(
+			`lineage-review/items/${encodeURIComponent(itemId)}/decisions`,
+			{
+				method: "POST",
+				body: JSON.stringify(decision),
+				idempotencyKey,
+			},
+		);
+	}
 
+	/** What the map serves right now: one entry per publication unit (read-only). */
+	tileManifest(): Promise<TileManifest> {
+		return this.call("vector-tiles/runtime-manifest");
+	}
 
-  /** What the map serves right now: one entry per publication unit (read-only). */
-  tileManifest(): Promise<TileManifest> {
-    return this.call("vector-tiles/runtime-manifest");
-  }
+	listComplexes(filter: ComplexFilter): Promise<ComplexPage> {
+		const query = new URLSearchParams();
+		if (filter.q) query.set("q", filter.q);
+		if (filter.sidoCode) query.set("sido_code", filter.sidoCode);
+		if (filter.developmentStage)
+			query.set("development_stage", filter.developmentStage);
+		if (filter.sort) query.set("sort", filter.sort);
+		query.set("page", String(filter.page ?? 0));
+		query.set("size", String(filter.size ?? 50));
+		return this.call(`complexes?${query.toString()}`);
+	}
 
-  listComplexes(filter: ComplexFilter): Promise<ComplexPage> {
-    const query = new URLSearchParams();
-    if (filter.q) query.set("q", filter.q);
-    if (filter.sidoCode) query.set("sido_code", filter.sidoCode);
-    if (filter.developmentStage) query.set("development_stage", filter.developmentStage);
-    if (filter.sort) query.set("sort", filter.sort);
-    query.set("page", String(filter.page ?? 0));
-    query.set("size", String(filter.size ?? 50));
-    return this.call(`complexes?${query.toString()}`);
-  }
+	/** Datasets whose name or description matches, best first (read-only). */
+	searchCatalog(
+		text: string,
+		start = 0,
+		count = 20,
+	): Promise<CatalogSearchPage> {
+		const query = new URLSearchParams({
+			q: text,
+			start: String(start),
+			count: String(count),
+		});
+		return this.call(`search?${query.toString()}`, {}, "data-catalog");
+	}
 
-  /** Datasets whose name or description matches, best first (read-only). */
-  searchCatalog(text: string, start = 0, count = 20): Promise<CatalogSearchPage> {
-    const query = new URLSearchParams({ q: text, start: String(start), count: String(count) });
-    return this.call(`search?${query.toString()}`, {}, "data-catalog");
-  }
+	/** One dataset or job with its columns and one step of lineage either way. */
+	catalogEntity(urn: string): Promise<CatalogNeighbourhood> {
+		return this.call(
+			`entity?${new URLSearchParams({ urn }).toString()}`,
+			{},
+			"data-catalog",
+		);
+	}
 
-  /** One dataset or job with its columns and one step of lineage either way. */
-  catalogEntity(urn: string): Promise<CatalogNeighbourhood> {
-    return this.call(`entity?${new URLSearchParams({ urn }).toString()}`, {}, "data-catalog");
-  }
+	/** Every AWS lane the job list declares; their runs are Dagster's own screen. */
+	lanes(): Promise<AwsLanes> {
+		return this.call("lanes", {}, "data-catalog");
+	}
 
-  /** Every AWS lane the job list declares; their runs are Dagster's own screen. */
-  lanes(): Promise<AwsLanes> {
-    return this.call("lanes", {}, "data-catalog");
-  }
+	/** Runs one lane once now; recorded with who and why. */
+	runLaneNow(laneId: string, request: RunNowRequest): Promise<RunNowRecorded> {
+		return this.call(
+			`lanes/${encodeURIComponent(laneId)}/run-now`,
+			{ method: "POST", body: JSON.stringify(request) },
+			"data-catalog",
+		);
+	}
 
-  /** Runs one lane once now; recorded with who and why. */
-  runLaneNow(laneId: string, request: RunNowRequest): Promise<RunNowRecorded> {
-    return this.call(`lanes/${encodeURIComponent(laneId)}/run-now`, { method: "POST", body: JSON.stringify(request) }, "data-catalog");
-  }
+	/** One page of the audit chain, newest first; `query` is `auditQuery`'s. */
+	auditEvents(query: URLSearchParams): Promise<AuditEventPage> {
+		return this.call(`audit/events?${query.toString()}`, {}, "data-catalog");
+	}
 
-  /** One page of the audit chain, newest first; `query` is `auditQuery`'s. */
-  auditEvents(query: URLSearchParams): Promise<AuditEventPage> {
-    return this.call(`audit/events?${query.toString()}`, {}, "data-catalog");
-  }
+	/** Each importer's cursor and the newest digest of the chain. */
+	auditImportStatus(): Promise<AuditImportStatus> {
+		return this.call("audit/import-status", {}, "data-catalog");
+	}
 
-  /** Each importer's cursor and the newest digest of the chain. */
-  auditImportStatus(): Promise<AuditImportStatus> {
-    return this.call("audit/import-status", {}, "data-catalog");
-  }
+	/** The filtered chain as JSON Lines or CSV, oldest first; the export itself is recorded. */
+	async exportAudit(query: URLSearchParams): Promise<Blob> {
+		const response = await this.fetchImpl(
+			`/api/data-catalog/audit/events/export?${query.toString()}`,
+			{
+				method: "GET",
+				credentials: "same-origin",
+			},
+		);
+		if (response.status === 401) throw new NotSignedIn();
+		if (!response.ok)
+			throw new ApiError(response.status, await readError(response));
+		return response.blob();
+	}
 
-  /** The filtered chain as JSON Lines or CSV, oldest first; the export itself is recorded. */
-  async exportAudit(query: URLSearchParams): Promise<Blob> {
-    const response = await this.fetchImpl(`/api/data-catalog/audit/events/export?${query.toString()}`, {
-      method: "GET",
-      credentials: "same-origin",
-    });
-    if (response.status === 401) throw new NotSignedIn();
-    if (!response.ok) throw new ApiError(response.status, await readError(response));
-    return response.blob();
-  }
+	/** The pipeline graph with Foundation's live check of collection, loads and delivery. */
+	pipelineGraph(): Promise<PipelineGraph> {
+		return this.call("pipeline-graph");
+	}
 
-  /** The pipeline graph with Foundation's live check of collection, loads and delivery. */
-  pipelineGraph(): Promise<PipelineGraph> {
-    return this.call("pipeline-graph");
-  }
+	getComplex(complexId: string): Promise<Complex> {
+		return this.call(`complexes/${encodeURIComponent(complexId)}`);
+	}
 
-  getComplex(complexId: string): Promise<Complex> {
-    return this.call(`complexes/${encodeURIComponent(complexId)}`);
-  }
+	/** Listings waiting for review, oldest submission first. */
+	reviewListings(cursor?: string): Promise<ReviewListingPage> {
+		const query = new URLSearchParams({ limit: "50" });
+		if (cursor) query.set("cursor", cursor);
+		return this.call(`review/listings?${query.toString()}`, {}, "listing");
+	}
 
-  /** Listings waiting for review, oldest submission first. */
-  reviewListings(cursor?: string): Promise<ReviewListingPage> {
-    const query = new URLSearchParams({ limit: "50" });
-    if (cursor) query.set("cursor", cursor);
-    return this.call(`review/listings?${query.toString()}`, {}, "listing");
-  }
+	/** One listing's newest version, whatever its state. */
+	reviewListing(listingId: string): Promise<Listing> {
+		return this.call(
+			`review/listings/${encodeURIComponent(listingId)}`,
+			{},
+			"listing",
+		);
+	}
 
-  /** One listing's newest version, whatever its state. */
-  reviewListing(listingId: string): Promise<Listing> {
-    return this.call(`review/listings/${encodeURIComponent(listingId)}`, {}, "listing");
-  }
+	/** Publishes the version the reviewer read; its ETag is the version number (412 when it moved). */
+	publishListing(listingId: string, version: number): Promise<Listing> {
+		return this.call(
+			`listings/${encodeURIComponent(listingId)}:publish`,
+			{ method: "POST", headers: { "if-match": `"${version}"` } },
+			"listing",
+		);
+	}
 
-  /** Publishes the version the reviewer read; its ETag is the version number (412 when it moved). */
-  publishListing(listingId: string, version: number): Promise<Listing> {
-    return this.call(
-      `listings/${encodeURIComponent(listingId)}:publish`,
-      { method: "POST", headers: { "if-match": `"${version}"` } },
-      "listing",
-    );
-  }
+	/** Every terms version the member service published, the latest effective date first (announced ones too). */
+	termsVersions(): Promise<ConsentTerms[]> {
+		return this.call("consents/terms/versions", {}, "member");
+	}
 
-  /** Every terms version the member service published, the latest effective date first (announced ones too). */
-  termsVersions(): Promise<ConsentTerms[]> {
-    return this.call("consents/terms/versions", {}, "member");
-  }
+	/** Every terms draft, newest first, with its latest revision and decision. */
+	termsDrafts(): Promise<TermsDraft[]> {
+		return this.call("consents/terms/drafts", {}, "member");
+	}
 
-  /** Every terms draft, newest first, with its latest revision and decision. */
-  termsDrafts(): Promise<TermsDraft[]> {
-    return this.call("consents/terms/drafts", {}, "member");
-  }
+	/** Starts a draft with its first revision. */
+	newTermsDraft(version: ConsentTerms): Promise<TermsDraft> {
+		return this.call(
+			"consents/terms/drafts",
+			{ method: "POST", body: JSON.stringify(version) },
+			"member",
+		);
+	}
 
-  /** Starts a draft with its first revision. */
-  newTermsDraft(version: ConsentTerms): Promise<TermsDraft> {
-    return this.call("consents/terms/drafts", { method: "POST", body: JSON.stringify(version) }, "member");
-  }
+	/** Adds a revision to an undecided draft; earlier revisions stay. */
+	reviseTermsDraft(
+		draftId: string,
+		version: ConsentTerms,
+	): Promise<TermsDraft> {
+		return this.call(
+			`consents/terms/drafts/${encodeURIComponent(draftId)}/revisions`,
+			{ method: "POST", body: JSON.stringify(version) },
+			"member",
+		);
+	}
 
-  /** Adds a revision to an undecided draft; earlier revisions stay. */
-  reviseTermsDraft(draftId: string, version: ConsentTerms): Promise<TermsDraft> {
-    return this.call(
-      `consents/terms/drafts/${encodeURIComponent(draftId)}/revisions`,
-      { method: "POST", body: JSON.stringify(version) },
-      "member",
-    );
-  }
+	/** Approves or withdraws the revision the staff member read; the writer of that revision cannot approve it. */
+	decideTermsDraft(
+		draftId: string,
+		decision: TermsDecision,
+	): Promise<TermsDraft> {
+		return this.call(
+			`consents/terms/drafts/${encodeURIComponent(draftId)}/decision`,
+			{ method: "POST", body: JSON.stringify(decision) },
+			"member",
+		);
+	}
 
-  /** Approves or withdraws the revision the staff member read; the writer of that revision cannot approve it. */
-  decideTermsDraft(draftId: string, decision: TermsDecision): Promise<TermsDraft> {
-    return this.call(
-      `consents/terms/drafts/${encodeURIComponent(draftId)}/decision`,
-      { method: "POST", body: JSON.stringify(decision) },
-      "member",
-    );
-  }
+	/** The members whose contact holds the phone number on the documents (the lookup is audited as the staff's). */
+	staffLookupMember(phone: string): Promise<{ member_id: string }[]> {
+		return this.call(
+			"staff/members/lookup",
+			{ method: "POST", body: JSON.stringify({ phone }) },
+			"member",
+		);
+	}
 
-  /** The members whose contact holds the phone number on the documents (the lookup is audited as the staff's). */
-  staffLookupMember(phone: string): Promise<{ member_id: string }[]> {
-    return this.call("staff/members/lookup", { method: "POST", body: JSON.stringify({ phone }) }, "member");
-  }
+	/** The offices a member is in, or waits for. */
+	staffMemberBrokerages(memberId: string): Promise<StaffBrokerageMembership[]> {
+		return this.call(
+			`staff/members/${encodeURIComponent(memberId)}/brokerages`,
+			{},
+			"member",
+		);
+	}
 
-  /** The offices a member is in, or waits for. */
-  staffMemberBrokerages(memberId: string): Promise<StaffBrokerageMembership[]> {
-    return this.call(`staff/members/${encodeURIComponent(memberId)}/brokerages`, {}, "member");
-  }
+	/** Puts a member in an office on the documents the staff checked. */
+	staffPlaceMember(
+		memberId: string,
+		placement: StaffBrokeragePlacement,
+	): Promise<StaffBrokerageMembership> {
+		return this.call(
+			`staff/members/${encodeURIComponent(memberId)}/brokerages`,
+			{ method: "POST", body: JSON.stringify(placement) },
+			"member",
+		);
+	}
 
-  /** Puts a member in an office on the documents the staff checked. */
-  staffPlaceMember(memberId: string, placement: StaffBrokeragePlacement): Promise<StaffBrokerageMembership> {
-    return this.call(
-      `staff/members/${encodeURIComponent(memberId)}/brokerages`,
-      { method: "POST", body: JSON.stringify(placement) },
-      "member",
-    );
-  }
+	/** Takes a member out of an office, with the memo of why. */
+	staffRemoveMember(
+		memberId: string,
+		brokerageId: string,
+		evidence: string,
+	): Promise<void> {
+		return this.call(
+			`staff/members/${encodeURIComponent(memberId)}/brokerages/${encodeURIComponent(brokerageId)}/remove`,
+			{ method: "POST", body: JSON.stringify({ evidence }) },
+			"member",
+		);
+	}
 
-  /** Takes a member out of an office, with the memo of why. */
-  staffRemoveMember(memberId: string, brokerageId: string, evidence: string): Promise<void> {
-    return this.call(
-      `staff/members/${encodeURIComponent(memberId)}/brokerages/${encodeURIComponent(brokerageId)}/remove`,
-      { method: "POST", body: JSON.stringify({ evidence }) },
-      "member",
-    );
-  }
+	/** The businesses a member represents (직거래). */
+	staffMemberBusinesses(memberId: string): Promise<BusinessMembership[]> {
+		return this.call(
+			`staff/members/${encodeURIComponent(memberId)}/businesses`,
+			{},
+			"member",
+		);
+	}
 
-  /** Rejects the version the reviewer read, with the reason the audit chain keeps. */
-  rejectListing(listingId: string, version: number, reason: string): Promise<Listing> {
-    return this.call(
-      `listings/${encodeURIComponent(listingId)}:reject`,
-      { method: "POST", headers: { "if-match": `"${version}"` }, body: JSON.stringify({ reason }) },
-      "listing",
-    );
-  }
+	/** Puts a member in a business as its 대표 on the documents the staff checked. */
+	staffPlaceMemberInBusiness(
+		memberId: string,
+		placement: StaffBusinessPlacement,
+	): Promise<BusinessMembership> {
+		return this.call(
+			`staff/members/${encodeURIComponent(memberId)}/businesses`,
+			{ method: "POST", body: JSON.stringify(placement) },
+			"member",
+		);
+	}
 
-  rule(decisionId: string, request: ApprovalRequest): Promise<StewardDecision> {
-    return this.call(`lineage-review/decisions/${encodeURIComponent(decisionId)}/approval`, {
-      method: "POST",
-      body: JSON.stringify(request),
-    });
-  }
+	/** Takes a member out of a business, with the memo of why. */
+	staffRemoveMemberFromBusiness(
+		memberId: string,
+		businessId: string,
+		evidence: string,
+	): Promise<void> {
+		return this.call(
+			`staff/members/${encodeURIComponent(memberId)}/businesses/${encodeURIComponent(businessId)}/remove`,
+			{ method: "POST", body: JSON.stringify({ evidence }) },
+			"member",
+		);
+	}
+
+	/** Rejects the version the reviewer read, with the reason the audit chain keeps. */
+	rejectListing(
+		listingId: string,
+		version: number,
+		reason: string,
+	): Promise<Listing> {
+		return this.call(
+			`listings/${encodeURIComponent(listingId)}:reject`,
+			{
+				method: "POST",
+				headers: { "if-match": `"${version}"` },
+				body: JSON.stringify({ reason }),
+			},
+			"listing",
+		);
+	}
+
+	rule(decisionId: string, request: ApprovalRequest): Promise<StewardDecision> {
+		return this.call(
+			`lineage-review/decisions/${encodeURIComponent(decisionId)}/approval`,
+			{
+				method: "POST",
+				body: JSON.stringify(request),
+			},
+		);
+	}
 }
 
 /** Who is signed in, or null. */
-export async function loadSession(fetchImpl: Fetch = browserFetch): Promise<SessionInfo | null> {
-  const response = await fetchImpl("/api/session", { credentials: "same-origin" });
-  if (response.status === 401) return null;
-  if (!response.ok) throw new ApiError(response.status, await readError(response));
-  return (await response.json()) as SessionInfo;
+export async function loadSession(
+	fetchImpl: Fetch = browserFetch,
+): Promise<SessionInfo | null> {
+	const response = await fetchImpl("/api/session", {
+		credentials: "same-origin",
+	});
+	if (response.status === 401) return null;
+	if (!response.ok)
+		throw new ApiError(response.status, await readError(response));
+	return (await response.json()) as SessionInfo;
 }
 
 /** Ends the session and returns where to send the browser. */
-export async function signOut(session: SessionInfo, fetchImpl: Fetch = browserFetch): Promise<string> {
-  const response = await fetchImpl("/auth/logout", {
-    method: "POST",
-    headers: { "x-dawneer-csrf": session.csrf },
-    credentials: "same-origin",
-  });
-  const body = (await response.json().catch(() => ({}))) as { end_session_url?: string | null };
-  return body.end_session_url ?? "/";
+export async function signOut(
+	session: SessionInfo,
+	fetchImpl: Fetch = browserFetch,
+): Promise<string> {
+	const response = await fetchImpl("/auth/logout", {
+		method: "POST",
+		headers: { "x-dawneer-csrf": session.csrf },
+		credentials: "same-origin",
+	});
+	const body = (await response.json().catch(() => ({}))) as {
+		end_session_url?: string | null;
+	};
+	return body.end_session_url ?? "/";
 }

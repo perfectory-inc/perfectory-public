@@ -739,6 +739,14 @@ pub fn router(state: AppState) -> Router {
             "/v1/staff/members/{member_id}/brokerages/{brokerage_id}/remove",
             post(staff::remove),
         )
+        .route(
+            "/v1/staff/members/{member_id}/businesses",
+            get(business::staff_memberships).post(business::staff_place),
+        )
+        .route(
+            "/v1/staff/members/{member_id}/businesses/{business_id}/remove",
+            post(business::staff_remove),
+        )
         .route("/v1/brokerages/{brokerage_id}", get(brokerage))
         .route(
             "/v1/brokerages/{brokerage_id}/members/{member_id}",
