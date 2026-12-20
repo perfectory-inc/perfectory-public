@@ -117,7 +117,7 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
         self.assertTrue(any(on_member(statement) and grantees(statement) == {MEMBER_ROLE}
                             for _name, statement in statements()))
 
-    def test_outside_it_the_member_role_holds_nothing(self):
+    def test_outside_it_the_member_role_reads_the_report_events_alone(self):
         outside = set()
         for _name, statement in statements():
             if MEMBER_ROLE in grantees(statement) and not on_member(statement):
