@@ -349,6 +349,17 @@ def revert_target(blamed: dict[tuple[str, str], dict], stalled: dict[tuple[str, 
     return None if any(s["subject"].startswith('Revert "') for s in commits) else commits
 
 
+def launch_gate_on(repo: str) -> bool:
+    """Whether main's live rules hold the launch gate's merge queue (tools/github/main-launch-gate.json active). Then
+    every check this watches but the release build ran in the queue before main took the change, and main refuses the
+    workflow token's push: it names the culprit and reverts nothing. Unreadable counts as on, so no revert."""
+    try:
+        rules = api(f"repos/{repo}/rules/branches/main")
+    except GitHubUnreadable:
+        return True
+    return not isinstance(rules, list) or any(rule.get("type") == "merge_queue" for rule in rules)
+
+
 def reverted_already(repo: str, shas: list[str]) -> bool:
     """Whether main's recent history holds the revert of any of `shas` (once only); unreadable counts as yes, so no
     revert."""
@@ -434,6 +445,9 @@ def main(argv: list[str] | None = None) -> int:
     for (workflow, job), answer in sorted(blamed.items()):
         print(f"main-health: BLAME {workflow} / {job}: {json.dumps(answer, ensure_ascii=False)}")
     target = revert_target(blamed, stalled)
+    if target and launch_gate_on(repo):
+        print("main-health: the launch gate is on: no revert, the alert names the culprit")
+        target = None
     if target and reverted_already(repo, [s["full_sha"] for s in target]):
         # Reverted by an earlier run, whose workflows have not turned main green yet: no second revert job.
         target = None

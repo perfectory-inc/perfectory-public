@@ -54,6 +54,22 @@ pull request가 이 정책을 바꾸지 않는다.
 출시 전에는 PR·머지 큐·필수 검사가 없다. `w/<작업>` 가지에 push 해 영향받는 검사가 초록인 것을 보고,
 rebase 해서 main 에 push 한다. main push 도 그 push 가 옮긴 범위의 검사를 돌리고, 빨강은 `main-health` 가 알린다.
 
+## 출시 날 스위치 (launch gate)
+
+`main-launch-gate.json` 은 두 번째 main 규칙이다: PR(승인 0, squash)·필수 검사·머지 큐(ALLGREEN). 지금은
+`"enforcement": "disabled"` 이고, 이 한 단어가 스위치다. 필수 검사 목록은 손으로 고르지 않는다: main-health 가
+지켜보는 워크플로(`tools/ci/change-scope.json`) 중 PR 이 도는 것마다 `required/*` 끝 잡 하나이고,
+`scripts/guard/public-github-policy.sh` 가 파일과 워크플로가 같은지 본다. 켜는 날:
+
+```bash
+# 1. main-launch-gate.json 의 enforcement 를 active 로 바꾼 가지를 지금 방식으로 착지
+bash scripts/github/configure-public-repository.sh protect   # 2. 저장소 관리자: 넣고 다시 읽는다
+```
+
+켜지면 `ci_wait.py --land` 는 main 의 살아 있는 규칙을 읽어 PR 을 열고 머지 큐에 맡기며, `main-health` 는
+되돌리지 않고 알리기만 한다(큐가 무거운 검사까지 먼저 돌리고, 규칙이 워크플로 토큰의 main push 를 거절한다).
+끄려면 같은 파일을 `disabled` 로 두고 `protect`.
+
 ## Actions 허용 목록
 
 `selected-actions.json` 이 이 저장소에서 돌 수 있는 제3자 action 이다(정확한 SHA 하나씩, `verified_allowed` 꺼짐). 살아 있는 설정은

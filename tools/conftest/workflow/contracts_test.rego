@@ -484,7 +484,7 @@ test_the_aws_apply_runs_after_the_release_build_only_and_signs_nothing if {
 }
 
 test_the_aws_conditional_steps_are_admitted_only_with_their_exact_conditions if {
-	assume := {"name": "Assume the plan role", "if": "${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/') }}", "run": "echo"}
+	assume := {"name": "Assume the plan role", "if": "${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/')) || github.event_name == 'merge_group' }}", "run": "echo"}
 	accepted(one(with_job("test", "steps", [assume])))
 	refused(one(with_job("test", "steps", [object.union(assume, {"if": "${{ github.event_name == 'pull_request' }}"})])))
 	alarm := {"name": "Tell the alarm channel the apply failed", "if": "${{ failure() }}", "run": "echo"}

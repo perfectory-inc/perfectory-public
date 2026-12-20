@@ -42,6 +42,8 @@ NARROWED_EVENTS = frozenset({"pull_request"})
 # main checked on push), and in full every night.
 PRESUBMIT_REF = "refs/heads/w/"
 MAIN_REF = "refs/heads/main"
+# The job whose `required/<area>` context the launch gate requires (tools/github/main-launch-gate.json).
+REQUIRED_JOB = "required"
 # The verification tool every area CI runs lives outside every area.
 XTASK_RUN = re.compile(r"cargo\s+.*xtask\s+(verify|integration)")
 # xtask installs an area's Debian packages through scripts/ci/apt-install.sh (tools/xtask/src/process.rs).
@@ -185,8 +187,11 @@ def decide(
 def presubmit(event: str, base: str, head: str, ref: str, root: Path = ROOT) -> tuple[str, str]:
     """(event, base) as every selector compares: a push to a worker branch (`PRESUBMIT_REF`) is a pull request
     based on its merge base with main, a push to main (`MAIN_REF`) one based on the commit it moved main from (its
-    `before`); any other event is as given. No merge base, or no `before`: a push with no base, which runs
+    `before`), and the launch gate's merge-queue run one based on the main it builds on (it is that push, before it
+    happens); any other event is as given. No merge base, or no `before`: a push with no base, which runs
     everything."""
+    if event == "merge_group":
+        return ("pull_request", base) if base and set(base) != {"0"} else ("push", "")
     if event == "push" and ref == MAIN_REF:
         return ("pull_request", base) if base and set(base) != {"0"} else (event, "")
     if event != "push" or not ref.startswith(PRESUBMIT_REF):
@@ -294,6 +299,13 @@ def check_workflow(workflow: str, text: str) -> list[str]:
         if job == "scope":
             continue
         needs = re.search(r"^    needs: \[([^\]]*)\]", block, re.MULTILINE)
+        if job == REQUIRED_JOB:
+            # The launch gate's one context: it waits for every job, skipped ones too, and always reports.
+            if not needs or {n.strip() for n in needs.group(1).split(",")} != set(jobs) - {REQUIRED_JOB}:
+                errors.append(f"{workflow}: job `{REQUIRED_JOB}` must need every other job")
+            if "    if: ${{ always() }}\n" not in block:
+                errors.append(f"{workflow}: job `{REQUIRED_JOB}` must run `if: ${{{{ always() }}}}`")
+            continue
         if not needs or "scope" not in [n.strip() for n in needs.group(1).split(",")]:
             errors.append(f"{workflow}: job `{job}` must need `scope`")
         expected = job_if(job) if lists_skipped else SCOPE_IF

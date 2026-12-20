@@ -45,7 +45,8 @@ running) is not <ref>'s: every job checks out the release, so main's workflow wo
 and contracts (2026-12-02 03:13Z: release 9ceef878 under the workflow of e5ddb8ab, which asked its scripts for a flag
 and a contract key they did not have yet). The workflow is in the release's change scope, so the commit that changed
 it has a release of its own, and that one applies.
-`presubmit` (the aws-plan workflow): on a push to a worker branch (refs/heads/w/*), plan every stack
+`presubmit` (the aws-plan workflow): on a push to a worker branch (refs/heads/w/*) or the launch gate's merge-queue
+group (refs/heads/gh-readonly-queue/main/*), plan every stack
 of `ci.stacks` without the lock, with the newest release's images, and validate the edge stacks; the plans' names go
 to the job's summary. On any other event (the nightly run), where no plan role is given, validate every stack
 without credentials.
@@ -944,6 +945,8 @@ def gh(*args: str, payload: dict | None = None) -> str:
 
 # A worker branch: what the plan role trusts (contract ci.plan.branch_ref) and what change_scope.py calls a presubmit.
 WORKER_BRANCH = "refs/heads/w/"
+# The launch gate's merge-queue group (contract ci.plan.queue_ref), which the plan role trusts too.
+QUEUE_GROUP = "refs/heads/gh-readonly-queue/main/"
 
 
 def presubmit(ref: str) -> int:
@@ -951,12 +954,13 @@ def presubmit(ref: str) -> int:
     where a change is planned). The plan is made with main's newest release, so rebase onto main first: a plan made on
     an older main misses what main changed since (W136, 2026-12-15: #2368 and #2381 each fit the CI apply role's policy
     in their own plan and broke main's apply together)."""
-    event = os.environ.get("GITHUB_EVENT_NAME", "")
-    if event != "push" or not os.environ.get("GITHUB_REF", "").startswith(WORKER_BRANCH):
+    event, run_ref = os.environ.get("GITHUB_EVENT_NAME", ""), os.environ.get("GITHUB_REF", "")
+    if not ((event == "push" and run_ref.startswith(WORKER_BRANCH)) or (event == "merge_group" and run_ref.startswith(QUEUE_GROUP))):
         print(f"aws-stack: {event or 'a run outside GitHub'} gets no plan role; validating every stack", flush=True)
         return 0 if validate_every_stack() else 1
     if not os.environ.get("AWS_ACCESS_KEY_ID"):
-        raise fail("no plan role: the plan role trusts this repository's worker branches (refs/heads/w/*) only")
+        raise fail("no plan role: the plan role trusts this repository's worker branches (refs/heads/w/*) and main's "
+                   "merge-queue groups only")
     body, ok = plan_every_stack(newest(ref), sso_empty=True)
     # The edge stacks are not planned on a worker branch: their plan needs the edge tokens, which only main's
     # environment holds; they are validated, and the daily plan tells their drift.

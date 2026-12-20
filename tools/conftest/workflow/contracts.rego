@@ -78,7 +78,7 @@ conditional_steps := {
 	["Save apt package cache", apt_cache_save_if],
 	# The plan role only on a worker branch's push; the alarm when an AWS
 	# job failed.
-	["Assume the plan role", "${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/') }}"],
+	["Assume the plan role", "${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/')) || github.event_name == 'merge_group' }}"],
 	["Tell the alarm channel the apply failed", "${{ failure() }}"],
 	# The Lakekeeper canary reads its secret and runs only when prod's plan changes its inputs
 	# (terraform_data.canary_inputs, the 2026-12-03 addendum); the apply role again, for the alarm, when it failed (the

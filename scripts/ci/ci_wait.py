@@ -13,6 +13,8 @@ spent the 5,000-an-hour API limit every thread shares; one read an empty run lis
 - no run found, a GitHub error or the rate limit stops with exit 2: no answer is never a pass;
 - any run that did not succeed stops with exit 1 and names it;
 - `--land` then rebases onto origin/main and pushes HEAD to main, three tries when another thread moved main first;
+  once the launch gate is on (tools/github/main-launch-gate.json, read from main's live rules, not the file), it opens
+  the branch's pull request instead, asks GitHub to merge it through the merge queue, and waits until it is merged;
 - `--pre-push` (the pre-push hook, the refs on stdin) refuses any other push to main: 2026-12-20 a commit pushed
   straight to main never ran its branch's aws-plan, and its CI policy past 90% of its size limit failed main's apply.
 """
@@ -41,6 +43,10 @@ LAND_ENV = "PERFECTORY_LAND"
 
 class NoAnswer(Exception):
     """GitHub gave no verdict: an empty list, an error, the rate limit."""
+
+
+class QueueRefused(Exception):
+    """The merge queue dropped the pull request: a verdict, like a failed run."""
 
 
 def run(*args: str, check: bool = True, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -89,6 +95,31 @@ def land() -> str:
     raise NoAnswer(f"main moved under {LAND_TRIES} pushes in a row; run again")
 
 
+def gate_on() -> bool:
+    """Whether main's live rules hold the launch gate's merge queue; unreadable is no answer, never a guess."""
+    rules = json.loads(run("gh", "api", "repos/{owner}/{repo}/rules/branches/main").stdout or "null")
+    if not isinstance(rules, list):
+        raise NoAnswer("main's rules unreadable")
+    return any(rule.get("type") == "merge_queue" for rule in rules)
+
+
+def queue(branch: str) -> str:
+    """With the launch gate on, main takes a change only through a pull request the merge queue merges: open it (or
+    keep the open one), ask for the queue (GitHub enqueues it once its required checks pass), wait for the merge."""
+    state = json.loads(run("gh", "pr", "view", branch, "--json", "state", check=False).stdout or "{}").get("state")
+    if state != "OPEN":
+        run("gh", "pr", "create", "--base", "main", "--head", branch, "--fill-first")
+    run("gh", "pr", "merge", branch, "--auto", "--squash")
+    while True:
+        time.sleep(INTERVAL_SECONDS)
+        pr = json.loads(run("gh", "pr", "view", branch, "--json", "state,mergeCommit,autoMergeRequest").stdout)
+        if pr["state"] == "MERGED":
+            return pr["mergeCommit"]["oid"]
+        if pr["state"] == "CLOSED" or pr.get("autoMergeRequest") is None:
+            # GitHub turns auto-merge off when the queue drops the pull request (a failed group check).
+            raise QueueRefused(f"the merge queue did not merge {branch}'s pull request ({pr['state']}); see its checks")
+
+
 def pre_push(refs: str) -> int:
     """The pre-push hook: a push to main passes only from land(); git gives `<local ref> <sha> <remote ref> <sha>` lines."""
     if os.environ.get(LAND_ENV) == "ci_wait":
@@ -128,8 +159,11 @@ def main(argv: list[str] | None = None) -> int:
             print("ci-wait: FAIL " + "; ".join(failed), file=sys.stderr)
             return 1
         if args.land:
-            print(f"ci-wait: landed {land()[:10]} on main")
+            print(f"ci-wait: landed {(queue(branch) if gate_on() else land())[:10]} on main")
         return 0
+    except QueueRefused as error:
+        print(f"ci-wait: FAIL {error}", file=sys.stderr)
+        return 1
     except NoAnswer as error:
         print(f"ci-wait: STOP {error}", file=sys.stderr)
         return 2

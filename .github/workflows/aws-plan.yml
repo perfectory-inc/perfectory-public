@@ -16,6 +16,8 @@ on:
   # Every workflow runs on these; here they only validate: the plan role is a worker branch's.
   pull_request:
     branches: [main]
+  # The launch gate's merge queue (tools/github/main-launch-gate.json); nothing starts one while it is off.
+  merge_group:
   schedule:
     - cron: "41 18 * * *"
   workflow_dispatch:
@@ -46,8 +48,8 @@ jobs:
         id: select
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.merge_group.base_sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.merge_group.head_sha || github.event.after || github.sha }}
         run: python3 scripts/ci/change_scope.py select --workflow aws-plan.yml
 
   plan:
@@ -75,7 +77,7 @@ jobs:
         id: aws
         run: python3 scripts/ci/aws-role.py plan
       - name: Assume the plan role
-        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/') }}
+        if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/')) || github.event_name == 'merge_group' }}
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ steps.aws.outputs.plan }}
@@ -86,3 +88,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py presubmit --ref origin/main
+
+  # The one context the launch gate requires of this workflow (tools/github/main-launch-gate.json): every job passed or
+  # was not needed. A job the change scope skipped is skipped, not failed, so an untouched area is green.
+  required:
+    name: required/aws
+    needs: [scope, plan]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was not needed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in success|skipped) ;; *) echo "::error::a job of this workflow ended $result"; exit 1 ;; esac
+          done

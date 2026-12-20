@@ -729,6 +729,16 @@ class ThePresubmitAndTheAlarm(unittest.TestCase):
         plan.assert_called_once_with("a" * 40, sso_empty=True)
         self.assertIn("plans", summary.read_text(encoding="utf-8"))
 
+    def test_the_launch_gate_s_merge_queue_group_plans_like_a_worker_branch(self) -> None:
+        module = load()
+        ref = "refs/heads/gh-readonly-queue/main/pr-1-" + "b" * 40
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "merge_group", "GITHUB_REF": ref, "AWS_ACCESS_KEY_ID": "plan"}), \
+                mock.patch.object(module, "newest", return_value="a" * 40), \
+                mock.patch.object(module, "plan_every_stack", return_value=("plans", True)) as plan, \
+                mock.patch.object(module, "validate_every_stack", return_value=True), redirect_stdout(io.StringIO()):
+            self.assertEqual(module.main(["presubmit"]), 0)
+        plan.assert_called_once_with("a" * 40, sso_empty=True)
+
     def test_the_roots_no_stack_names_are_validated_and_their_tests_run(self) -> None:
         module = load()
         roots = module.task_roots()

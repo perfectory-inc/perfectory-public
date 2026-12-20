@@ -7,6 +7,8 @@ on:
     branches: ["w/**", main]
   pull_request:
     branches: [main]
+  # The launch gate's merge queue (tools/github/main-launch-gate.json); nothing starts one while it is off.
+  merge_group:
   # A new advisory reaches main without any commit. The daily run finds it before
   # the next pull request does, and the failed run carries the prepared fix:
   # cargo xtask npm open-advisory-fix-pr <run-id>.
@@ -130,8 +132,8 @@ jobs:
       - name: Repository guard and harness verification
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
         run: cargo xtask verify tooling
       # The scope selector's unit suite plants every refused shape
       # and its last test checks the repository's workflows against
@@ -162,7 +164,7 @@ jobs:
       - name: Repository OSV vulnerability ratchet
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: bash scripts/ci/osv-scan.sh
       # When the ratchet (or anything before it) fails, raise the npm floors the
       # report asks for, regenerate every lock with the pinned toolchain and keep

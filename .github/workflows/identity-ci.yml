@@ -6,6 +6,8 @@ on:
   # Unfiltered: a run narrows itself.
   pull_request:
     branches: [main]
+  # The launch gate's merge queue (tools/github/main-launch-gate.json); nothing starts one while it is off.
+  merge_group:
   # A pull request verifies only the crates it reaches; every night
   # main verifies every crate.
   # Each nightly has its own minute (17:07 to 17:58 UTC, Foundation's 16 jobs first): at one shared
@@ -56,8 +58,8 @@ jobs:
         working-directory: .
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
         run: python3 scripts/ci/change_scope.py select --workflow identity-ci.yml
 
   rust-quality:
@@ -93,8 +95,8 @@ jobs:
         working-directory: ${{ github.workspace }}
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
         run: cargo xtask verify identity --affected
       # The OpenAPI determinism check and the supply-chain policy are steps of this job.
       # As jobs of their own each held a runner for 4-8 s of work behind 30-60 s of setup.
@@ -174,8 +176,8 @@ jobs:
         working-directory: ${{ github.workspace }}
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.after || github.sha }}
+          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
         run: cargo xtask integration identity postgres --affected
 
   compose-smoke:
@@ -285,3 +287,20 @@ jobs:
       - name: Clean Compose resources
         if: always()
         run: timeout --foreground 120s docker compose down -v --remove-orphans
+
+  # The one context the launch gate requires of this workflow (tools/github/main-launch-gate.json): every job passed or
+  # was not needed. A job the change scope skipped is skipped, not failed, so an untouched area is green.
+  required:
+    name: required/identity
+    needs: [scope, rust-quality, live-contracts, compose-smoke]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was not needed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in success|skipped) ;; *) echo "::error::a job of this workflow ended $result"; exit 1 ;; esac
+          done

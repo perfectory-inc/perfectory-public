@@ -20,6 +20,8 @@ repository_identity="$policy_dir/repository-identity.json"
 cache_policy="$policy_dir/actions-cache-policy.json"
 budget_policy="$policy_dir/billing-budget-policy.json"
 main_policy="$policy_dir/main-ruleset.json"
+# The launch gate: pull request, required checks and merge queue, its `enforcement` the one switch (disabled until launch).
+launch_gate="$policy_dir/main-launch-gate.json"
 branch_firewall="$policy_dir/non-main-branch-firewall.json"
 tag_firewall="$policy_dir/tag-firewall.json"
 # The deployment environments: each one's settings and deployment branch policies.
@@ -44,7 +46,7 @@ for required_file in \
   "$json_helper" "$repository_identity_validator" \
   "$cache_checker" "$budget_checker" \
   "$repository_identity" "$cache_policy" "$budget_policy" \
-  "$main_policy" "$branch_firewall" "$tag_firewall" \
+  "$main_policy" "$launch_gate" "$branch_firewall" "$tag_firewall" \
   "$environments_policy"; do
   [ -f "$required_file" ] || {
     echo "FAIL public-repository-config: missing $required_file" >&2
@@ -379,16 +381,19 @@ case "$mode" in
     verify_ruleset "$tag_firewall"
     apply_ruleset "$main_policy"
     verify_ruleset "$main_policy"
-    verify_effective_ruleset_set "$main_policy" "$branch_firewall" "$tag_firewall"
+    apply_ruleset "$launch_gate"
+    verify_ruleset "$launch_gate"
+    verify_effective_ruleset_set "$main_policy" "$launch_gate" "$branch_firewall" "$tag_firewall"
     verify_no_legacy_branch_protection
     ;;
   verify)
     verify_base_settings disabled
     verify_environments
     verify_ruleset "$main_policy"
+    verify_ruleset "$launch_gate"
     verify_ruleset "$branch_firewall"
     verify_ruleset "$tag_firewall"
-    verify_effective_ruleset_set "$main_policy" "$branch_firewall" "$tag_firewall"
+    verify_effective_ruleset_set "$main_policy" "$launch_gate" "$branch_firewall" "$tag_firewall"
     verify_no_legacy_branch_protection
     ;;
   environments)

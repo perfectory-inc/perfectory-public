@@ -9,6 +9,7 @@ required_files=(
   .gitattributes
   THIRD_PARTY_NOTICES.md
   tools/github/main-ruleset.json
+  tools/github/main-launch-gate.json
   tools/github/non-main-branch-firewall.json
   tools/github/tag-firewall.json
   tools/github/actions-policy.json
@@ -223,6 +224,42 @@ require(rules == {
     "non_fast_forward": {"type": "non_fast_forward"},
     "required_linear_history": {"type": "required_linear_history"},
 }, "main ruleset must keep exactly deletion, non_fast_forward and required_linear_history")
+
+# The launch gate (S72): a second main ruleset, off until launch day, whose `enforcement` is the one switch. Its
+# required contexts are not a hand list: they are the `required/*` job of every gating workflow a pull request runs
+# (tools/ci/change-scope.json, the workflows main-health watches), each of which also runs in the merge queue.
+gate = load("main-launch-gate.json")
+require(gate.get("name") == "perfectory-public-main-launch-gate"
+        and gate.get("target") == "branch"
+        and gate.get("enforcement") in ("disabled", "active")
+        and gate.get("bypass_actors") == [],
+        "launch gate identity/enforcement/bypass drift")
+require(gate.get("conditions") == main.get("conditions"), "launch gate must target what the main ruleset targets")
+gate_rules = {rule["type"]: rule.get("parameters") for rule in gate.get("rules", [])}
+require(set(gate_rules) == {"pull_request", "required_status_checks", "merge_queue"},
+        "launch gate must hold exactly pull_request, required_status_checks and merge_queue")
+require(gate_rules["pull_request"].get("allowed_merge_methods") == ["squash"]
+        and gate_rules["pull_request"].get("required_approving_review_count") == 0,
+        "launch gate pull requests merge by squash with no approval (one maintainer)")
+require(gate_rules["merge_queue"].get("grouping_strategy") == "ALLGREEN"
+        and gate_rules["merge_queue"].get("merge_method") == "SQUASH",
+        "launch gate merge queue merges only all-green groups, by squash")
+scope = json.loads(open("tools/ci/change-scope.json", encoding="utf-8").read())
+derived = set()
+for workflow in sorted(set(scope["workflows"]) | set(scope["unscoped"])):
+    text = open(f".github/workflows/{workflow}", encoding="utf-8").read()
+    on = re.search(r"^on:\n(.*?)^\S", text, re.S | re.M).group(1)
+    if not re.search(r"^  pull_request:", on, re.M):
+        continue
+    require(bool(re.search(r"^  merge_group:", on, re.M)), f"{workflow}: a required workflow also runs in the merge queue (merge_group)")
+    names = re.findall(r"^    name: (required/\S+)\s*$", text, re.M)
+    require(len(names) == 1, f"{workflow}: a required workflow has exactly one required/* job, found {names}")
+    derived.update(names)
+checks = gate_rules["required_status_checks"]
+require({c["context"] for c in checks.get("required_status_checks", [])} == derived,
+        f"launch gate required contexts must be the gating workflows' required/* jobs: {sorted(derived)}")
+require(all(c.get("integration_id") == 15368 for c in checks.get("required_status_checks", [])),
+        "launch gate contexts come from the GitHub Actions app (15368) only")
 
 branch = load("non-main-branch-firewall.json")
 require(branch == {

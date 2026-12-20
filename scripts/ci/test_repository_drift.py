@@ -98,9 +98,16 @@ class RulesetTest(unittest.TestCase):
 
     def test_enforcement_off_is_drift(self) -> None:
         rulesets = [live(policy) for policy in policies()]
-        rulesets[1]["enforcement"] = "disabled"
+        rulesets[0]["enforcement"] = "disabled"
         found = ruleset_drift(policies(), summaries(rulesets), rulesets)
         self.assertTrue(any("`enforcement`" in line for line in found))
+
+    def test_the_launch_gate_switched_on_by_hand_is_drift(self) -> None:
+        # The file is the switch (tools/github/main-launch-gate.json); GitHub's toggle alone is drift.
+        rulesets = [live(policy) for policy in policies()]
+        [gate] = [r for r in rulesets if r["name"] == "perfectory-public-main-launch-gate"]
+        gate["enforcement"] = "active"
+        self.assertTrue(ruleset_drift(policies(), summaries(rulesets), rulesets))
 
 
 class PulseTest(unittest.TestCase):

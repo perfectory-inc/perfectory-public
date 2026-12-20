@@ -293,6 +293,14 @@ class MainTest(unittest.TestCase):
         with unittest.mock.patch.object(mh, "api", side_effect=mh.GitHubUnreadable("403")):
             self.assertTrue(mh.reverted_already("o/r", [sha]))
 
+    def test_with_the_launch_gate_on_or_unreadable_rules_nothing_is_reverted(self) -> None:
+        with unittest.mock.patch.object(mh, "api", return_value=[{"type": "pull_request"}, {"type": "merge_queue"}]):
+            self.assertTrue(mh.launch_gate_on("o/r"))
+        with unittest.mock.patch.object(mh, "api", return_value=[{"type": "deletion"}]):
+            self.assertFalse(mh.launch_gate_on("o/r"))
+        with unittest.mock.patch.object(mh, "api", side_effect=mh.GitHubUnreadable("502")):
+            self.assertTrue(mh.launch_gate_on("o/r"))
+
     def test_the_compiler_cache_fill_failing_on_main_is_a_warning_not_red(self) -> None:
         """The fill gates nothing; its failure is seen, and main stays green."""
         fill = dict(seen(1, "fail", "main"), file="ci-compiler-cache-fill.yml")
