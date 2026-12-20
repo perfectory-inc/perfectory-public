@@ -184,8 +184,9 @@ locals {
     # The erasure run's Zitadel task (privacy.tf): its Zitadel's and the admin token.
     erase = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn]
     # The old Gongzzang members' import task (member-import.tf): its Zitadel's, the import machine user's token, the
-    # import's database role and the restored copy's address. No admin token.
-    member_import = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_member_import.arn, aws_secretsmanager_secret.foundation_member_import.arn, aws_secretsmanager_secret.member_import_source.arn]
+    # import's database role, the restored copy's address and the tax office's key (an old business's standing). No
+    # admin token.
+    member_import = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_member_import.arn, aws_secretsmanager_secret.foundation_member_import.arn, aws_secretsmanager_secret.member_import_source.arn, aws_secretsmanager_secret.source[local.contract.member_api.business_registry_key].arn]
   }
 }
 

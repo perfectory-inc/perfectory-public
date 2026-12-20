@@ -7,7 +7,8 @@
 //! user, and the erasure run takes it as a subject), with no password and an unverified e-mail whose code is not sent:
 //! the first sign-in verifies it. In the store they become a person with a sealed contact and the HMAC of their CI.
 //! One person (one CI) is one member; an e-mail is one member's, and another who gave it goes without (see [`settle`]).
-//! Consents are not moved: the sign-up asks again. A later run appends what changed, and records a leaving
+//! Consents are not moved: the sign-up asks again. Their offices follow without verifying again (see
+//! [`import_offices`]); the old documents do not. A later run appends what changed, and records a leaving
 //! (in the erasure ledger first, as `DELETE /v1/members/me` does) for a member the old service no longer holds as
 //! active. Then every member is read back and compared with the copy. Only counts leave the command.
 
@@ -16,6 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{bail, ensure, Context};
 use async_trait::async_trait;
 use base64::Engine as _;
+use catalog_application::verify_real_estate_broker::BrokerRegister;
+use catalog_domain::real_estate_broker::{name_key, BrokerVerifyQuery};
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::settings::non_blank;
 use serde_json::{json, Value};
@@ -23,7 +26,10 @@ use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
+    business::{self, BusinessStatus, NtsRegistry, Registered, NTS_VALIDATE_URL},
     erasure::{self, ErasureLedger},
+    office::role,
+    roster::PgRealEstateBrokerRoster,
     vault::{phone_digits, Vault},
 };
 
@@ -194,6 +200,10 @@ pub struct Report {
     pub skipped: BTreeMap<String, u64>,
     /// Members read back and found as the copy holds them.
     pub compared: u64,
+    /// Office memberships of brokers this run added, by the roster.
+    pub brokerages: u64,
+    /// Business memberships of 대표 this run added, by the tax office's standing.
+    pub businesses: u64,
 }
 
 /// The import's settings.
@@ -229,6 +239,9 @@ pub struct ImportSettings {
     /// The erasure ledger (`s3://<bucket>/<requests prefix>`).
     #[arg(long = "erasure-ledger", env = foundation_shared_kernel::settings::names::MEMBER_API_ERASURE_LEDGER, value_parser = non_blank)]
     pub erasure_ledger: String,
+    /// The data.go.kr service key the tax office's standing of an old business is asked with.
+    #[arg(long = "data-go-kr-service-key", env = "DATA_GO_KR_SERVICE_KEY", hide_env_values = true, value_parser = non_blank)]
+    pub data_go_kr_service_key: String,
 }
 
 /// The contract.
@@ -784,7 +797,325 @@ async fn compare(
     Ok((compared, emailless))
 }
 
-/// Runs `import-gongzzang`: checks the copy against the contract, reads it, imports.
+/// An old broker's place in an old office: the office's registration number (중개사무소 등록번호) and the name their
+/// newest identity verification returned, which is compared and never kept. No `Debug`: the name is personal.
+pub struct OldBroker {
+    /// The old service's user id.
+    pub user_id: Uuid,
+    /// The old office's registration number.
+    pub registration_no: Option<String>,
+    /// The name their newest identity verification returned.
+    pub verified_name: Option<String>,
+}
+
+/// An old business the user registered: its number, its 상호 and 대표 as they gave them, whether the old service held
+/// it verified and open, and the name the user's newest identity verification returned (compared, never kept).
+pub struct OldBusiness {
+    /// The old service's user id, of who registered it.
+    pub user_id: Uuid,
+    /// The business registration number as given.
+    pub business_no: Option<String>,
+    /// The 상호 as given.
+    pub company_name: Option<String>,
+    /// The 대표's name as given.
+    pub representative_name: Option<String>,
+    /// The name their newest identity verification returned.
+    pub verified_name: Option<String>,
+    /// The old service held the registration verified, and the business neither closed nor withdrawn.
+    pub held: bool,
+}
+
+/// The old memberships the import reads.
+#[derive(Default)]
+pub struct OldOffices {
+    /// Every old broker's place in an office.
+    pub brokers: Vec<OldBroker>,
+    /// Every business an old user registered.
+    pub businesses: Vec<OldBusiness>,
+}
+
+/// The name the newest identity verification of the user in the column `$user` returned.
+macro_rules! verified_name_of {
+    ($user:literal) => {
+        concat!(
+            "(SELECT nullif(btrim(p.verified_name), '') FROM gz_core.user_pass_verification p WHERE p.user_id = ",
+            $user,
+            " ORDER BY p.version DESC LIMIT 1)"
+        )
+    };
+}
+
+/// The old brokers' places and the old businesses, as [`OldOffices`].
+///
+/// # Errors
+/// The copy cannot be read.
+pub async fn read_offices(source: &PgPool) -> anyhow::Result<OldOffices> {
+    let brokers: Vec<(Uuid, Option<String>, Option<String>)> = sqlx::query_as(concat!(
+        "SELECT m.user_id, nullif(btrim(o.broker_registration_number), ''), ",
+        verified_name_of!("m.user_id"),
+        " FROM gz_core.broker_office_member m JOIN gz_core.broker_office o ON o.id = m.broker_office_id \
+         ORDER BY m.user_id, o.id"
+    ))
+    .fetch_all(source)
+    .await?;
+    let businesses: Vec<(
+        Uuid,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        bool,
+    )> = sqlx::query_as(concat!(
+        "SELECT o.user_id, nullif(btrim(o.business_registration_number), ''), o.company_name, \
+                    o.representative_name, ",
+        verified_name_of!("o.user_id"),
+        ", coalesce(o.business_registration_verified AND o.active, false) \
+                    AND o.closed_at IS NULL AND o.withdrawn_at IS NULL \
+             FROM gz_core.business_office o ORDER BY o.user_id, o.id"
+    ))
+    .fetch_all(source)
+    .await?;
+    Ok(OldOffices {
+        brokers: brokers
+            .into_iter()
+            .map(|(user_id, registration_no, verified_name)| OldBroker {
+                user_id,
+                registration_no,
+                verified_name,
+            })
+            .collect(),
+        businesses: businesses
+            .into_iter()
+            .map(
+                |(user_id, business_no, company_name, representative_name, verified_name, held)| {
+                    OldBusiness {
+                        user_id,
+                        business_no,
+                        company_name,
+                        representative_name,
+                        verified_name,
+                        held,
+                    }
+                },
+            )
+            .collect(),
+    })
+}
+
+/// Whether a 상호 names a brokerage: a broker's office is a brokerage, never a business that lists its own property.
+fn is_brokerage_name(name: &str) -> bool {
+    let name: String = name.chars().filter(|c| !c.is_whitespace()).collect();
+    ["공인중개사사무소", "부동산중개"]
+        .iter()
+        .any(|word| name.contains(word))
+}
+
+/// A business registration number's ten digits, or `None` when it has not ten.
+fn business_digits(number: &str) -> Option<String> {
+    let digits: String = number.chars().filter(char::is_ascii_digit).collect();
+    (digits.len() == 10
+        && number
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == '-' || c.is_whitespace()))
+    .then_some(digits)
+}
+
+fn skip(report: &mut Report, why: &str) {
+    *report.skipped.entry(why.to_owned()).or_default() += 1;
+}
+
+/// Puts the members the import made, and who have not left, in their old offices without verifying again (owner
+/// 2026-12-21): a broker where the roster finds the name their old identity verification returned under the old
+/// office's registration number, in the role the roster gives; a business's 대표 when the old service held the
+/// business verified and open, their verified name is its 대표's, its 상호 names no brokerage and the tax office holds
+/// it open. A member already active there is left as they are; anyone else is counted skipped by why, and verifies as
+/// a new member does.
+///
+/// # Errors
+/// The roster or the store cannot be read or written.
+pub async fn import_offices(
+    pool: &PgPool,
+    roster: &dyn BrokerRegister,
+    registry: &dyn BusinessStatus,
+    offices: &OldOffices,
+    report: &mut Report,
+) -> anyhow::Result<()> {
+    let made: BTreeMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT gongzzang_user_id, member_id FROM member.gongzzang_import",
+    )
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .collect();
+    let left = left_members(pool).await?;
+    let member = |user_id: &Uuid, report: &mut Report, kind: &str| {
+        let found = made
+            .get(user_id)
+            .filter(|_| !left.contains(user_id))
+            .copied();
+        if found.is_none() {
+            skip(report, &format!("{kind}:not_a_member"));
+        }
+        found
+    };
+    for broker in &offices.brokers {
+        let Some(member_id) = member(&broker.user_id, report, "broker") else {
+            continue;
+        };
+        let Some(name) = broker.verified_name.as_deref() else {
+            skip(report, "broker:no_identity");
+            continue;
+        };
+        let Ok(query) = BrokerVerifyQuery::parse(name, None, broker.registration_no.as_deref())
+        else {
+            skip(report, "broker:invalid_number");
+            continue;
+        };
+        let found = roster
+            .find(&query)
+            .await
+            .map_err(|error| anyhow::anyhow!(error.0))?;
+        let Some((found, sigungu_code)) =
+            found.and_then(|found| found.sigungu_code.clone().map(|code| (found, code)))
+        else {
+            skip(report, "broker:no_match");
+            continue;
+        };
+        let role = role(&found);
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) VALUES ($1, $2, $3) \
+             ON CONFLICT (sigungu_code, registration_no) DO NOTHING",
+        )
+        .bind(Uuid::now_v7())
+        .bind(&sigungu_code)
+        .bind(&found.registration_no)
+        .execute(&mut *tx)
+        .await?;
+        let brokerage_id: Uuid = sqlx::query_scalar(
+            "SELECT brokerage_id FROM member.brokerage WHERE sigungu_code = $1 AND registration_no = $2",
+        )
+        .bind(&sigungu_code)
+        .bind(&found.registration_no)
+        .fetch_one(&mut *tx)
+        .await?;
+        let now: Option<(i32, bool)> = sqlx::query_as(
+            "SELECT version, active FROM member.brokerage_membership_current WHERE brokerage_id = $1 AND member_id = $2",
+        )
+        .bind(brokerage_id)
+        .bind(member_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if now.is_some_and(|(_, active)| active) {
+            skip(report, "broker:already_held");
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO member.brokerage_membership_version \
+             (brokerage_id, member_id, version, role, active, pending, verified_by, verified_roster_member_id) \
+             VALUES ($1, $2, $3, $4, true, false, 'gongzzang-import', $5)",
+        )
+        .bind(brokerage_id)
+        .bind(member_id)
+        .bind(now.map_or(1, |(version, _)| version + 1))
+        .bind(role)
+        .bind(found.roster_member_id)
+        .execute(&mut *tx)
+        .await?;
+        audit(
+            &mut tx,
+            member_id,
+            "create",
+            &json!({ "brokerage_id": brokerage_id, "role": role }),
+        )
+        .await?;
+        tx.commit().await?;
+        report.brokerages += 1;
+    }
+    for old in &offices.businesses {
+        let Some(member_id) = member(&old.user_id, report, "business") else {
+            continue;
+        };
+        if !old.held {
+            skip(report, "business:not_verified_before");
+            continue;
+        }
+        let (Some(verified), Some(representative)) = (
+            old.verified_name.as_deref().and_then(name_key),
+            old.representative_name.as_deref().and_then(name_key),
+        ) else {
+            skip(report, "business:no_identity");
+            continue;
+        };
+        if verified != representative {
+            skip(report, "business:not_representative");
+            continue;
+        }
+        let Some(business_no) = old.business_no.as_deref().and_then(business_digits) else {
+            skip(report, "business:invalid_number");
+            continue;
+        };
+        if old.company_name.as_deref().is_some_and(is_brokerage_name) {
+            skip(report, "business:brokerage_name");
+            continue;
+        }
+        let standing: Option<(i32, bool)> = sqlx::query_as(
+            "SELECT s.version, s.active FROM member.business_membership_current s \
+             JOIN member.business b USING (business_id) WHERE b.business_no = $1 AND s.member_id = $2",
+        )
+        .bind(&business_no)
+        .bind(member_id)
+        .fetch_optional(pool)
+        .await?;
+        if standing.is_some_and(|(_, active)| active) {
+            skip(report, "business:already_held");
+            continue;
+        }
+        match registry.status(&business_no).await {
+            Ok(Registered::Open) => {}
+            Ok(Registered::Suspended) => {
+                skip(report, "business:suspended");
+                continue;
+            }
+            Ok(Registered::Closed) => {
+                skip(report, "business:closed");
+                continue;
+            }
+            Ok(Registered::NoMatch) => {
+                skip(report, "business:unregistered");
+                continue;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the tax office could not be asked of an old business");
+                skip(report, "business:tax_office_unavailable");
+                continue;
+            }
+        }
+        let mut tx = pool.begin().await?;
+        let business_id = business::business(&mut tx, &business_no).await?;
+        sqlx::query(
+            "INSERT INTO member.business_membership_version (business_id, member_id, version, active, verified_by) \
+             VALUES ($1, $2, $3, true, 'gongzzang-import')",
+        )
+        .bind(business_id)
+        .bind(member_id)
+        .bind(standing.map_or(1, |(version, _)| version + 1))
+        .execute(&mut *tx)
+        .await?;
+        audit(
+            &mut tx,
+            member_id,
+            "create",
+            &json!({ "business_id": business_id }),
+        )
+        .await?;
+        tx.commit().await?;
+        report.businesses += 1;
+    }
+    Ok(())
+}
+
+/// Runs `import-gongzzang`: checks the copy against the contract, reads it, imports the members, then their offices.
 ///
 /// # Errors
 /// The contract, the copy, Zitadel, the vault, the ledger or the store fails; see [`import`].
@@ -797,6 +1128,7 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
         .context("the restored copy does not connect")?;
     check_columns(&source, &contract).await?;
     let members = read_members(&source, &contract).await?;
+    let offices = read_offices(&source).await?;
     source.close().await;
     let pool = PgPoolOptions::new()
         // A one-off task's share of the connection budget (database.connection_budget one_off).
@@ -821,7 +1153,11 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
             .to_owned(),
     )?;
     let ledger = erasure::S3Ledger::new(&settings.erasure_ledger).await?;
-    import(&pool, &vault, &directory, &ledger, &members).await
+    let mut report = import(&pool, &vault, &directory, &ledger, &members).await?;
+    let roster = PgRealEstateBrokerRoster::new(pool.clone());
+    let registry = NtsRegistry::new(NTS_VALIDATE_URL, settings.data_go_kr_service_key.clone())?;
+    import_offices(&pool, &roster, &registry, &offices, &mut report).await?;
+    Ok(report)
 }
 
 #[cfg(test)]
@@ -838,6 +1174,23 @@ mod tests {
             ci: Some((ci.to_owned(), chrono::DateTime::UNIX_EPOCH)),
             last_active: chrono::DateTime::from_timestamp(i64::from(day) * 86_400, 0),
         }
+    }
+
+    #[test]
+    fn a_brokerage_is_no_business_and_a_business_number_has_ten_digits() {
+        assert!(super::is_brokerage_name("예시 공인중개사 사무소"));
+        assert!(super::is_brokerage_name("예시부동산중개법인"));
+        assert!(!super::is_brokerage_name("예시상사"));
+        assert_eq!(
+            super::business_digits("999-99-00001").as_deref(),
+            Some("9999900001")
+        );
+        assert_eq!(
+            super::business_digits(" 9999900001 ").as_deref(),
+            Some("9999900001")
+        );
+        assert_eq!(super::business_digits("99999"), None);
+        assert_eq!(super::business_digits("999-99-0000x1"), None);
     }
 
     #[test]

@@ -95,27 +95,19 @@ impl NtsRegistry {
     }
 }
 
-#[async_trait::async_trait]
-impl BusinessRegistry for NtsRegistry {
-    async fn validate(
-        &self,
-        business_no: &str,
-        start_date: NaiveDate,
-        name: &str,
-    ) -> anyhow::Result<Registered> {
-        // No fixed spacing: the provider's slow-down signals set the pace, and a member does not wait past it.
-        if !self.rate.acquire_by(Instant::now() + ANSWER_WITHIN).await {
+impl NtsRegistry {
+    /// Posts `body` to the operation at `url` under the provider's pace, waiting for it at most `within`, and reads its
+    /// JSON answer.
+    async fn ask(&self, url: &str, body: &Value, within: Duration) -> anyhow::Result<Value> {
+        // No fixed spacing: the provider's slow-down signals set the pace.
+        if !self.rate.acquire_by(Instant::now() + within).await {
             anyhow::bail!("the tax office asked to slow down");
         }
         let sent = self
             .client
-            .post(&self.url)
+            .post(url)
             .query(&[("serviceKey", self.service_key.as_str())])
-            .json(&json!({ "businesses": [{
-                "b_no": business_no,
-                "start_dt": start_date.format("%Y%m%d").to_string(),
-                "p_nm": name,
-            }] }))
+            .json(body)
             .send()
             .await;
         record_response(&self.rate, &sent);
@@ -128,11 +120,70 @@ impl BusinessRegistry for NtsRegistry {
         })?;
         let status = response.status();
         anyhow::ensure!(status.is_success(), "the tax office answered {status}");
-        let answer: Value = response
+        response
             .json()
             .await
-            .map_err(|_| anyhow::anyhow!("the tax office answered no JSON"))?;
-        registered(&answer)
+            .map_err(|_| anyhow::anyhow!("the tax office answered no JSON"))
+    }
+}
+
+#[async_trait::async_trait]
+impl BusinessRegistry for NtsRegistry {
+    async fn validate(
+        &self,
+        business_no: &str,
+        start_date: NaiveDate,
+        name: &str,
+    ) -> anyhow::Result<Registered> {
+        // A member does not wait past ANSWER_WITHIN.
+        let body = json!({ "businesses": [{
+            "b_no": business_no,
+            "start_dt": start_date.format("%Y%m%d").to_string(),
+            "p_nm": name,
+        }] });
+        registered(&self.ask(&self.url, &body, ANSWER_WITHIN).await?)
+    }
+}
+
+/// The tax office's standing of a business by its number alone (상태조회), for one whose opening date nobody holds:
+/// it says nothing of who represents it.
+#[async_trait::async_trait]
+pub trait BusinessStatus: Send + Sync {
+    /// The standing of `business_no`: `NoMatch` when the tax office holds no such number.
+    ///
+    /// # Errors
+    /// The record could not be asked, or answered what it does not document.
+    async fn status(&self, business_no: &str) -> anyhow::Result<Registered>;
+}
+
+/// The status operation of the tax office's API.
+pub const NTS_STATUS_URL: &str = "https://api.odcloud.kr/api/nts-businessman/v1/status";
+
+/// The longest a run that no person waits on waits for the tax office to let it ask again.
+const RUN_WAITS_WITHIN: Duration = Duration::from_secs(60);
+
+#[async_trait::async_trait]
+impl BusinessStatus for NtsRegistry {
+    async fn status(&self, business_no: &str) -> anyhow::Result<Registered> {
+        let body = json!({ "b_no": [business_no] });
+        standing(&self.ask(NTS_STATUS_URL, &body, RUN_WAITS_WITHIN).await?)
+    }
+}
+
+/// The standing an answer of the status operation gives, or why it is not one it documents.
+fn standing(answer: &Value) -> anyhow::Result<Registered> {
+    anyhow::ensure!(
+        answer["status_code"] == "OK",
+        "the tax office answered status_code {}",
+        answer["status_code"]
+    );
+    match answer["data"][0]["b_stt_cd"].as_str() {
+        Some("01") => Ok(Registered::Open),
+        Some("02") => Ok(Registered::Suspended),
+        Some("03") => Ok(Registered::Closed),
+        // An unregistered number answers an empty code.
+        Some("") => Ok(Registered::NoMatch),
+        other => anyhow::bail!("the tax office answered b_stt_cd {other:?}"),
     }
 }
 
@@ -882,6 +933,13 @@ mod tests {
         // What it does not document is no refusal: the claim is unavailable and not counted.
         assert!(registered(&json!({ "status_code": "BAD_JSON_REQUEST" })).is_err());
         assert!(registered(&json!({ "status_code": "OK", "data": [] })).is_err());
+        let status = |code: &str| json!({ "status_code": "OK", "data": [{ "b_no": "9999900001", "b_stt_cd": code }] });
+        assert_eq!(standing(&status("01")).ok(), Some(Registered::Open));
+        assert_eq!(standing(&status("02")).ok(), Some(Registered::Suspended));
+        assert_eq!(standing(&status("03")).ok(), Some(Registered::Closed));
+        assert_eq!(standing(&status("")).ok(), Some(Registered::NoMatch));
+        assert!(standing(&status("09")).is_err());
+        assert!(standing(&json!({ "status_code": "OK", "data": [] })).is_err());
         let unknown = json!({ "status_code": "OK", "data": [{ "valid": "01", "status": { "b_stt_cd": "" } }] });
         assert!(registered(&unknown).is_err());
     }
