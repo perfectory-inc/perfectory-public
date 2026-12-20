@@ -977,6 +977,7 @@
       ],
       "role_suffixes_reason": "the only suffix of a table name is a generated companion `<table>__<role>`, which its parent's contract declares; __current holds a versioned table's current rows.",
       "singular_words_ending_in_s": [
+        "address",
         "gas",
         "loss",
         "statistics"
