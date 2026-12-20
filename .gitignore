@@ -51,6 +51,8 @@ docs/superpowers/
 /products/gongzzang/apps/web/lib/platform-hosts.json
 /platforms/foundation-platform/config/public-services.v1.json
 /products/gongzzang/apps/web/lib/listings/listing-filters.json
+/products/gongzzang/apps/web/lib/listings/listing-report.json
+/consoles/dawneer/web/src/lib/listing-report.json
 /tools/host-memory-budget.contract.json
 /platforms/foundation-platform/contracts/schema-registry/registry.json
 /platforms/foundation-platform/docs/catalog/pipeline-graph.v1.example.json

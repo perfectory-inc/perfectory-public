@@ -125,16 +125,6 @@
       "lifting_type": {
         "hoist": "호이스트",
         "crane": "크레인"
-      },
-      "ReportReason": {
-        "fake_listing": "없는 매물·미끼 매물",
-        "already_traded": "이미 거래된 매물",
-        "wrong_price": "가격이 달라요",
-        "wrong_location": "위치가 달라요",
-        "wrong_details": "면적·층·용도 같은 정보가 달라요",
-        "wrong_lister": "중개사·사업자 정보가 달라요",
-        "inappropriate_content": "부적절한 내용",
-        "other": "기타"
       }
     },
     "card": {

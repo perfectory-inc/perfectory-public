@@ -49,7 +49,6 @@ export function ReportListingButton({ listingId }: { listingId: string }) {
 
 function ReportDialog({ listingId }: { listingId: string }) {
   const t = useTranslations("listings.report");
-  const tValues = useTranslations("listings.values.ReportReason");
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [memo, setMemo] = useState("");
@@ -91,9 +90,9 @@ function ReportDialog({ listingId }: { listingId: string }) {
               <SelectValue placeholder={t("reasonPlaceholder")} />
             </SelectTrigger>
             <SelectContent>
-              {REPORT_REASONS.map((code) => (
+              {REPORT_REASONS.map(({ code, label }) => (
                 <SelectItem key={code} value={code}>
-                  {tValues(code)}
+                  {label}
                 </SelectItem>
               ))}
             </SelectContent>

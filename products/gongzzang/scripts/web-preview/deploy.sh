@@ -86,8 +86,13 @@ cp "$hosts_json" "$work/generated/products/gongzzang/apps/web/lib/platform-hosts
 python3 "$repo/scripts/catalog/declared_definitions.py" show --root "$repo" --rev "$commit" \
   --path products/gongzzang/apps/web/lib/listings/listing-filters.json \
   >"$work/generated/products/gongzzang/apps/web/lib/listings/listing-filters.json"
+# The report form's reasons and their words, generated from the listing contract.
+python3 "$repo/scripts/catalog/declared_definitions.py" show --root "$repo" --rev "$commit" \
+  --path products/gongzzang/apps/web/lib/listings/listing-report.json \
+  >"$work/generated/products/gongzzang/apps/web/lib/listings/listing-report.json"
 tar -rf "$work/src.tar" -C "$work/generated" products/gongzzang/apps/web/lib/platform-hosts.json \
-  products/gongzzang/apps/web/lib/listings/listing-filters.json
+  products/gongzzang/apps/web/lib/listings/listing-filters.json \
+  products/gongzzang/apps/web/lib/listings/listing-report.json
 docker run -i --rm --env-file "$work/build.env" "$NODE_VERIFY_IMAGE" bash -c "
     set -euo pipefail
     mkdir /src && tar -xf - -C /src

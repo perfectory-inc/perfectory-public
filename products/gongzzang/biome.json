@@ -23,6 +23,7 @@
       "!apps/web/lib/api/*.generated.ts",
       "apps/web/lib/api/api-proxy-client.generated.ts",
       "!apps/web/lib/listings/listing-filters.json",
+      "!apps/web/lib/listings/listing-report.json",
       "!pnpm-lock.yaml"
     ]
   },

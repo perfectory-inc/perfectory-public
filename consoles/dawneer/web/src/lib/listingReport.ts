@@ -1,32 +1,27 @@
-// What the report screens say: the listing contract's reasons and decisions (x-listing.report) in its words.
+// What the report screens say: the listing contract's reasons and decisions (x-listing.report) in its words, as
+// scripts/catalog/declared_definitions.py writes them into listing-report.json.
 import type { ListingReport, ReportDecision } from "../api/client";
+import vocabulary from "./listing-report.json";
 
-export const REPORT_REASON_LABEL: Record<ListingReport["reason"], string> = {
-  fake_listing: "없는 매물·미끼 매물",
-  already_traded: "이미 거래된 매물",
-  wrong_price: "가격이 달라요",
-  wrong_location: "위치가 달라요",
-  wrong_details: "면적·층·용도 같은 정보가 달라요",
-  wrong_lister: "중개사·사업자 정보가 달라요",
-  inappropriate_content: "부적절한 내용",
-  other: "기타",
-};
+type Restrict = (typeof vocabulary.decisions)[number] & { days?: number[] };
 
-export const DECISION_LABEL: Record<ReportDecision["decision"], string> = {
-  dismiss: "기각",
-  take_down: "매물 내림",
-  warn: "경고",
-  restrict: "게시 제한",
-};
+export const REPORT_REASON_LABEL = Object.fromEntries(
+  vocabulary.reasons.map((reason) => [reason.code, reason.label]),
+) as Record<ListingReport["reason"], string>;
+
+export const DECISION_LABEL = Object.fromEntries(
+  vocabulary.decisions.map((decision) => [decision.decision, decision.label]),
+) as Record<ReportDecision["decision"], string>;
 
 /** How long a restriction may last, the contract's days. */
-export const RESTRICT_DAYS = [7, 30, 90] as const satisfies readonly NonNullable<ReportDecision["days"]>[];
+export const RESTRICT_DAYS: readonly number[] =
+  (vocabulary.decisions as Restrict[]).find((decision) => decision.decision === "restrict")?.days ?? [];
 
 /** A decision's request: a note unless it dismisses, and days only when it restricts. */
 export function decisionRequest(
   decision: ReportDecision["decision"],
   note: string,
-  days: (typeof RESTRICT_DAYS)[number],
+  days: number,
 ): ReportDecision {
   const trimmed = note.trim();
   return {

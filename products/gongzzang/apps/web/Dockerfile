@@ -1,6 +1,6 @@
 # The Gongzzang web as the platform account runs it: Next's standalone server. CI builds it into the signed release
 # with the other AWS images (scripts/deploy/aws-images-build.py), after scripts/ci/generate-declared.sh wrote the
-# web's generated files (lib/platform-hosts.json, lib/listings/listing-filters.json). One image serves every
+# web's generated files (lib/platform-hosts.json, lib/listings/listing-filters.json, lib/listings/listing-report.json). One image serves every
 # environment: what differs between them is read at run time (lib/env.ts), never inlined at build.
 FROM node:24.20.0-bookworm@sha256:be23f54a88d34e8824c741b19b91064094f92c1c97b194144bfc8b50d67258e2 AS builder
 WORKDIR /app

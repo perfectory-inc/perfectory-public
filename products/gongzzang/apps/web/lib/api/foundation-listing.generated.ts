@@ -1173,7 +1173,7 @@ export interface operations {
                 "application/json": {
                     memo?: string | null;
                     /** @enum {unknown} */
-                    reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "inappropriate_content" | "other";
+                    reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "disguised_broker" | "inappropriate_content" | "other";
                 };
             };
         };
@@ -1749,7 +1749,7 @@ export interface operations {
                             /** Format: uuid */
                             owner_member_id?: string | null;
                             /** @enum {unknown} */
-                            reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "inappropriate_content" | "other";
+                            reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "disguised_broker" | "inappropriate_content" | "other";
                             /** Format: uuid */
                             report_id: string;
                             /** Format: date-time */
@@ -1839,7 +1839,7 @@ export interface operations {
                             /** Format: uuid */
                             owner_member_id?: string | null;
                             /** @enum {unknown} */
-                            reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "inappropriate_content" | "other";
+                            reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "disguised_broker" | "inappropriate_content" | "other";
                             /** Format: uuid */
                             report_id: string;
                             /** Format: date-time */
@@ -1882,7 +1882,7 @@ export interface operations {
                             /** Format: uuid */
                             owner_member_id?: string | null;
                             /** @enum {unknown} */
-                            reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "inappropriate_content" | "other";
+                            reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "disguised_broker" | "inappropriate_content" | "other";
                             /** Format: uuid */
                             report_id: string;
                             /** Format: date-time */
@@ -1986,7 +1986,7 @@ export interface operations {
                             /** Format: uuid */
                             owner_member_id?: string | null;
                             /** @enum {unknown} */
-                            reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "inappropriate_content" | "other";
+                            reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "disguised_broker" | "inappropriate_content" | "other";
                             /** Format: uuid */
                             report_id: string;
                             /** Format: date-time */
@@ -2029,7 +2029,7 @@ export interface operations {
                             /** Format: uuid */
                             owner_member_id?: string | null;
                             /** @enum {unknown} */
-                            reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "inappropriate_content" | "other";
+                            reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "disguised_broker" | "inappropriate_content" | "other";
                             /** Format: uuid */
                             report_id: string;
                             /** Format: date-time */
