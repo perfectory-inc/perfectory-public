@@ -48,7 +48,10 @@ export function BusinessClaim(): React.ReactElement {
 
   const claim = useMutation({
     mutationFn: async (verification: Promise<string | null>) =>
-      claimBusiness({ businessNo, startDate, tradeName, address }, await identityToken(verification)),
+      claimBusiness(
+        { businessNo, startDate, tradeName, address },
+        await identityToken(verification),
+      ),
     onMutate: () => setRefusal(null),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: BUSINESSES_QUERY_KEY }),
     onError: async (error) => {
