@@ -1,0 +1,9 @@
+[Unit]
+Description=Hindsight daily backup (pg_dump to the R2 backup bucket)
+After=hindsight.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/agent-memory
+ExecStart=/usr/bin/python3 %h/agent-memory/backup.py
+MemoryMax=1G

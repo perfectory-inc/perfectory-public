@@ -1,0 +1,21 @@
+# Strata serving Qwen4 on 127.0.0.1:11437 for Open WebUI and Hindsight, as a user unit so it comes back
+# after a reboot (the perfectory login lingers). `strata launch --no-tui` starts its runtime host and
+# returns once it serves; the host stays in this unit's cgroup until --stop.
+[Unit]
+Description=Strata model server (Qwen4 35B-A3B Balanced, 127.0.0.1:11437)
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The first load reads 22.6 GB from disk; 2026-12-10 it took about six minutes.
+TimeoutStartSec=1200
+ExecStart=%h/strata-trial/control/bin/strata launch --model balanced --family qwen4-35b-a3b --ple q4 --context 32k --vision off --tune skip --access local --port 11437 --no-tui --yes --restart
+ExecStop=%h/strata-trial/control/bin/strata launch --stop
+# The engine peaked at 27.9 GB while loading (VmHWM, 2026-12-20) and holds 4.6 GB serving; a decided
+# bound, since the model file is mapped and the kernel reads its pages again instead of killing.
+MemoryHigh=29G
+MemoryMax=32G
+
+[Install]
+WantedBy=default.target

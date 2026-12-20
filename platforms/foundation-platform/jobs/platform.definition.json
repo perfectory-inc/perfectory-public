@@ -791,10 +791,22 @@
             "what": "the identity signed-OIDC smoke's containers",
             "script": "platforms/foundation-platform/scripts/smoke/identity-foundation-signed-oidc.sh",
             "why": "A disposable cross-repository smoke an operator runs by hand (no unit, timer or workflow starts it); it removes every container it starts on exit. Its Zitadel, Postgres and relays are not measured in this shape, so they are not capped here; it must not run beside the Spark loads."
+          },
+          {
+            "what": "strata.service (the perfectory login's user unit, tools/agent-memory/systemd)",
+            "why": "The local model Open WebUI and the agent-memory project's Hindsight call (Qwen4 35B-A3B, measured peak 27.9 GB on 2026-12-20). Capped by its own unit (MemoryHigh 29G, MemoryMax 32G), not rendered from this file: systemd_units covers the platform's units only, and this is a developer tool. It replaced the hand-started strata launch of 2026-12-10, which had no cap."
           }
         ]
       },
-      "projects": [],
+      "projects": [
+        {
+          "name": "agent-memory",
+          "files": [
+            "tools/agent-memory/compose.yml"
+          ],
+          "profiles": null
+        }
+      ],
       "one_shot_contracts": [],
       "systemd_units": {
         "rule": "Every systemd unit file under `units` has one entry here, and nowhere else states its memory: scripts/ci/unit_memory.py renders its MemoryHigh= (memory_high_of_max of the cap, the soft bound where the kernel throttles and reclaims before it kills), MemoryMax= (memory_max, the hard cap) and OOMScoreAdjust= (its class's) into the unit, and every-container-has-a-memory-cap.sh refuses a unit file without an entry, a unit whose lines differ from its rendering, and a cap that alone, beside every service that stays up and host_reserved, would not fit physical_memory. memory_max is at least memory_max_over_peak times measured_peak (the highest `memory peak` systemd logged for the unit file's runs, page cache included), unless headroom_why says why a decided bound is closer; a unit with no peak yet says in measured why, and its first runs under the cap log one. A unit that starts containers holds only its script: the containers are the Docker daemon's cgroups, capped by compose or their contract.",
@@ -1039,7 +1051,7 @@
           "status": "retiring"
         }
       },
-      "buckets_reason": "a data bucket is <owner>-<purpose>-<environment>, environment prod or dev, the one place a bucket name is spelled (the hyphens are DNS's: rule 3); the owner is the name's part before -<purpose>-<environment>. perfectory-sccache (CI's compiler cache, infra/lakehouse-bucket/ci-compiler-cache.tf) is a tooling bucket and outside these rules; other repositories' buckets are not listed.",
+      "buckets_reason": "a data bucket is <owner>-<purpose>-<environment>, environment prod or dev, the one place a bucket name is spelled (the hyphens are DNS's: rule 3); the owner is the name's part before -<purpose>-<environment>. perfectory-sccache (CI's compiler cache, infra/lakehouse-bucket/ci-compiler-cache.tf) and perfectory-agent-memory-backups (ai-server's Hindsight backups, infra/lakehouse-bucket/agent-memory-backups.tf) are tooling buckets and outside these rules; other repositories' buckets are not listed.",
       "areas": {
         "bronze": {
           "bucket": "foundation-platform-lakehouse-prod",

@@ -1,0 +1,13 @@
+# Strata listens on 127.0.0.1 only (Open WebUI reaches it there); this opens it to the agent-memory
+# compose network alone, on that network's gateway address, through systemd-socket-proxyd.
+[Unit]
+Description=Strata for the agent-memory network
+
+[Socket]
+# ListenStream=<AGENT_MEMORY_GATEWAY>:11437 comes from the host's drop-in strata-for-memory.socket.d/listen.conf
+# (README.md), so the address stays host configuration; without it the socket does not start.
+# The address exists only once the compose network does.
+FreeBind=yes
+
+[Install]
+WantedBy=sockets.target

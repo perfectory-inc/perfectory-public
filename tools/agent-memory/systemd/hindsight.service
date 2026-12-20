@@ -1,0 +1,16 @@
+# Hindsight and its database (../compose.yml) as a user unit, after the Strata it calls.
+[Unit]
+Description=Hindsight agent memory (docker compose, agent-memory)
+Wants=strata.service strata-for-memory.socket
+After=strata.service strata-for-memory.socket
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=%h/agent-memory
+ExecStart=/usr/bin/docker compose --env-file %h/agent-memory/.env -f %h/agent-memory/compose.yml up -d --wait
+ExecStop=/usr/bin/docker compose --env-file %h/agent-memory/.env -f %h/agent-memory/compose.yml stop
+TimeoutStartSec=600
+
+[Install]
+WantedBy=default.target

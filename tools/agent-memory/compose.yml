@@ -1,0 +1,77 @@
+# Agent memory on ai-server: Hindsight (its API, MCP endpoint and UI, with the local embedder and reranker
+# baked into the image) and its pgvector database. A developer tool, not part of any release: the
+# perfectory login runs it as a user unit (systemd/hindsight.service, no sudo). README.md says how.
+#
+# The LLM it calls is the host's Strata (Qwen4, OpenAI-compatible, no paid API); Strata listens on
+# 127.0.0.1 only, so systemd/strata-for-memory.socket forwards this network's gateway to it. The
+# network's subnet and gateway are the host's choice, in its .env, like the bind address.
+# Published ports default to loopback; the host's .env sets HINDSIGHT_BIND_IP to its LAN address
+# (no router forward, so the internal network only), and every request needs HINDSIGHT_API_KEY.
+name: agent-memory
+services:
+  db:
+    image: pgvector/pgvector:pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+    restart: unless-stopped
+    mem_limit: 1g
+    environment:
+      POSTGRES_USER: hindsight
+      POSTGRES_PASSWORD: ${HINDSIGHT_DB_PASSWORD:?set in the host .env}
+      POSTGRES_DB: hindsight
+    volumes:
+      - pg_data:/var/lib/postgresql/18/docker
+    networks: [memory]
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+
+  hindsight:
+    image: images.hindsight.ai/hindsight:1.3.3@sha256:02d0e7a6abf72f3cc20e86bc2baf2086492064fafeec3c8bbf438313c7cbabfd
+    restart: unless-stopped
+    # Outlasts the image's own 60 s shutdown wait (start-all.sh).
+    stop_grace_period: 75s
+    # About 2 GB for the API and its local models (upstream installation.md); knowledge banks are not used.
+    mem_limit: 6g
+    depends_on:
+      db: {condition: service_started}
+    ports:
+      - "${HINDSIGHT_BIND_IP:-127.0.0.1}:8888:8888"
+      - "${HINDSIGHT_BIND_IP:-127.0.0.1}:9999:9999"
+    environment:
+      HINDSIGHT_API_DATABASE_URL: postgresql://hindsight:${HINDSIGHT_DB_PASSWORD:?set in the host .env}@db:5432/hindsight
+      HINDSIGHT_API_LLM_PROVIDER: openai
+      HINDSIGHT_API_LLM_BASE_URL: http://${AGENT_MEMORY_GATEWAY:?set in the host .env}:11437/v1
+      # Strata asks for no key; the provider requires one to be set.
+      HINDSIGHT_API_LLM_API_KEY: ${HINDSIGHT_LLM_API_KEY:?set in the host .env}
+      HINDSIGHT_API_LLM_MODEL: qwen4-35b-a3b-balanced # gitleaks:allow (a model name, not a key)
+      # Grammar-enforced JSON: Strata honours response_format json_schema (measured 2026-12-20).
+      HINDSIGHT_API_LLM_STRICT_SCHEMA: "true"
+      # Strata serves a 32k context; the upstream default asks for 65k output tokens.
+      HINDSIGHT_API_RETAIN_MAX_COMPLETION_TOKENS: "16000"
+      HINDSIGHT_API_EMBEDDINGS_PROVIDER: local
+      HINDSIGHT_API_RERANKER_PROVIDER: local
+      # The models are in the image; nothing is fetched from HuggingFace at run time.
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      HINDSIGHT_API_OTEL_TRACES_ENABLED: "false"
+      # LLM call records keep timings and sizes, not the prompts and answers.
+      HINDSIGHT_API_LLM_TRACE_DETAIL: metadata
+      HINDSIGHT_API_WORKER_ID: ai-server
+      # Upstream accepts every request by default; this checks each one against the key.
+      HINDSIGHT_API_TENANT_EXTENSION: hindsight_api.extensions.builtin.tenant:ApiKeyTenantExtension
+      HINDSIGHT_API_TENANT_API_KEY: ${HINDSIGHT_API_KEY:?set in the host .env}
+      HINDSIGHT_CP_DATAPLANE_API_KEY: ${HINDSIGHT_API_KEY:?set in the host .env}
+      HINDSIGHT_CP_ACCESS_KEY: ${HINDSIGHT_UI_KEY:?set in the host .env}
+    networks: [memory]
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+
+networks:
+  memory:
+    ipam:
+      config:
+        - subnet: ${AGENT_MEMORY_SUBNET:?set in the host .env}
+          gateway: ${AGENT_MEMORY_GATEWAY:?set in the host .env}
+
+volumes:
+  pg_data: {}
