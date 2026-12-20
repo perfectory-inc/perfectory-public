@@ -106,6 +106,16 @@ variable "member_org_name" {
   type        = string
 }
 
+variable "member_project_name" {
+  description = "The members' project, in their organization, which holds the member apps (the contract's identity.zitadel.member_project)."
+  type        = string
+}
+
+variable "audiences" {
+  description = "The contract's identity.audiences, as JSON: each service that takes a member's token and the projects (members, staff) whose tokens it accepts."
+  type        = string
+}
+
 variable "member_login_policy" {
   description = "platforms/identity-platform/config/member-login-policy.v1.json, as read."
   type        = string
@@ -172,6 +182,7 @@ locals {
   # Only the consoles served at an https origin: a loopback one (dev_mode) is a data host's SSH-tunnel console.
   consoles   = { for app in jsondecode(var.console_applications).applications : app.name => app if !app.dev_mode }
   members    = { for app in jsondecode(var.member_applications).applications : app.name => app }
+  audiences  = { for service, kinds in jsondecode(var.audiences) : service => kinds if service != "reason" }
   roles      = { for role in jsondecode(var.member_applications).roles : role.key => role }
   login      = jsondecode(var.login_policy)
   principals = { for principal in jsondecode(var.principal_policy).principals : principal.service_slug => principal }
@@ -290,8 +301,8 @@ resource "zitadel_user_grant" "platform_owner" {
 # ID token, which the web reads its session from, and the roles in the access token, which the product API checks.
 resource "zitadel_application_oidc" "member" {
   for_each                    = local.members
-  org_id                      = local.org_id
-  project_id                  = zitadel_project.platform.id
+  org_id                      = zitadel_org.members.id
+  project_id                  = zitadel_project.members.id
   name                        = each.key
   redirect_uris               = each.value.redirect_uris
   post_logout_redirect_uris   = each.value.post_logout_redirect_uris
@@ -413,6 +424,14 @@ resource "zitadel_org" "members" {
   name = var.member_org_name
 }
 
+# The member apps' project, the members' own: a member's token names it and not the staff project, so no staff service
+# (which takes the staff project alone) accepts one. It holds no role: a member's rights are the product's.
+resource "zitadel_project" "members" {
+  org_id                 = zitadel_org.members.id
+  name                   = var.member_project_name
+  project_role_assertion = false
+}
+
 locals {
   member_login     = jsondecode(var.member_login_policy)
   member_providers = { for provider in local.member_login.providers : provider.key => provider }
@@ -511,9 +530,10 @@ output "results" {
     error_message = local.owner_found
   }
   value = merge({
-    project_id    = zitadel_project.platform.id
-    member_org_id = zitadel_org.members.id
-    owner_subject = one(local.owner_ids)
+    project_id        = zitadel_project.platform.id
+    member_project_id = zitadel_project.members.id
+    member_org_id     = zitadel_org.members.id
+    owner_subject     = one(local.owner_ids)
     consoles = { for name, app in zitadel_application_oidc.console : name => {
       client_id     = app.client_id
       client_secret = app.client_secret
@@ -533,6 +553,8 @@ output "results" {
     { for name, app in zitadel_application_oidc.console : "${name}_client_secret" => app.client_secret },
     # A member app's client, likewise: an id only, a public client has no secret.
     { for name, app in zitadel_application_oidc.member : "${name}_client_id" => app.client_id },
+    # Each member-token service's audiences, <service>_audience (contract identity.audiences).
+    { for service, kinds in local.audiences : "${service}_audience" => join(",", [for kind in kinds : kind == "members" ? zitadel_project.members.id : zitadel_project.platform.id]) },
   )
 }
 

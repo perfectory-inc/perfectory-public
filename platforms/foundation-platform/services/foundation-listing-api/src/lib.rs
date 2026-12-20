@@ -639,7 +639,8 @@ pub struct ListingApiSettings {
     /// The issuer of the members' sign-in tokens; with the audience and the member service, the service takes writes.
     #[arg(long = "oidc-issuer", env = "FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER", value_parser = non_blank)]
     pub oidc_issuer: Option<String>,
-    /// The audience of those tokens (the platform project).
+    /// The audiences those tokens may name, comma-separated (contract identity.audiences: the members' project for a
+    /// member's write, the staff one for a reviewer's).
     #[arg(long = "oidc-audience", env = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", value_parser = non_blank)]
     pub oidc_audience: Option<String>,
     /// The member service's origin (`https://member-api.…`).

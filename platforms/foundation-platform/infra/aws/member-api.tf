@@ -257,7 +257,7 @@ resource "aws_ecs_task_definition" "member_api" {
       ]
       secrets = [
         { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_member.arn}:password::" },
-        { name = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:member_api_audience::" },
       ]
       # The image has Python and no curl: the health route, which reads nothing.
       healthCheck      = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.member_api_service.api_port}/healthz', timeout=4)"], startPeriod = 15 })
@@ -300,5 +300,6 @@ resource "aws_ecs_service" "member_api" {
     assign_public_ip = false
   }
   wait_for_steady_state = true
-  depends_on            = [aws_iam_role_policy.member_api_execution, terraform_data.database_bootstrap]
+  # The identity configuration writes the results' <service>_audience its task reads; it runs first.
+  depends_on = [aws_iam_role_policy.member_api_execution, terraform_data.database_bootstrap, terraform_data.identity_config]
 }
