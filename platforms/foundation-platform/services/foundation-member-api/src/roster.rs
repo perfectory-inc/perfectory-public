@@ -1,5 +1,5 @@
 //! The Postgres 부동산중개업 roster, `member.real_estate_broker_member` and `_office`: the member service's copy of
-//! the published roster, which the roster lane loads (real_estate_broker_lookup_load).
+//! the published roster, which the roster lane loads (`real_estate_broker_lookup_load`).
 
 use async_trait::async_trait;
 use catalog_application::verify_real_estate_broker::{BrokerRegister, BrokerRegisterError};

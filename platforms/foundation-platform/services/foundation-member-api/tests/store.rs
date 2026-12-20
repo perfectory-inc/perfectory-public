@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
-use foundation_member_api::roster::PgRealEstateBrokerRoster;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::link::Logins;
+use foundation_member_api::roster::PgRealEstateBrokerRoster;
 use foundation_member_api::{
     canary, erasure,
     identity::{IdentityError, IdentityVerifier, VerifiedPerson},
