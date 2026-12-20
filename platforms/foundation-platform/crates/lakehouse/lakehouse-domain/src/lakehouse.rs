@@ -87,8 +87,9 @@ pub enum LakehouseRowVersions {
         /// The column naming a row's edition: it groups rows into editions.
         edition_column: &'static str,
         /// What orders the editions: each edition's maximum of these columns, compared in turn,
-        /// then the commit that appended it. Not the edition id, which is not in time order
-        /// (Hudi's ordering field, applied per edition).
+        /// then the load that appended it ([`LOAD_STAMP`], when the table has it: an edition
+        /// appended again is read as its newest load). Not the edition id, which is not in time
+        /// order (Hudi's ordering field, applied per edition).
         newest_first: &'static [&'static str],
         /// Columns whose values each hold their own editions (empty: the table is one group).
         per: &'static [&'static str],
@@ -217,6 +218,16 @@ impl LakehouseTableContract {
                 .map(|column| text(row, column))
                 .collect::<Vec<_>>()
         };
+        // A load is the unit, as in [`Self::newest_edition_sql`]: the edition and its load stamp.
+        let load = self.load_stamp();
+        let unit_of = |row| {
+            let mut unit = text(row, edition_column);
+            if let Some(stamp) = load {
+                unit.push('\u{1f}');
+                unit.push_str(&text(row, stamp));
+            }
+            unit
+        };
         // Each edition's maxima, per group. Text order: the columns are ISO dates, `YYYYMMDD` and
         // instants, whose text order is their time order.
         let mut maxima: std::collections::BTreeMap<(Vec<String>, String), Vec<String>> =
@@ -224,10 +235,11 @@ impl LakehouseTableContract {
         for row in rows {
             let order: Vec<String> = newest_first
                 .iter()
+                .chain(&load)
                 .map(|column| text(row, column))
                 .collect();
             let entry = maxima
-                .entry((group_of(row), text(row, edition_column)))
+                .entry((group_of(row), unit_of(row)))
                 .or_insert_with(|| order.clone());
             for (held, value) in entry.iter_mut().zip(order) {
                 if value > *held {
@@ -263,11 +275,23 @@ impl LakehouseTableContract {
             .filter(|row| {
                 newest
                     .get(&group_of(row))
-                    .is_some_and(|(_, editions)| editions[0] == text(row, edition_column))
+                    .is_some_and(|(_, editions)| editions[0] == unit_of(row))
             })
             .collect())
     }
+
+    /// What a commit stamps on every row it appends ([`LOAD_STAMP`]), when the table has it: the
+    /// newest-edition reads tell two loads of one edition apart by it.
+    fn load_stamp(&self) -> Option<&'static str> {
+        self.columns
+            .iter()
+            .any(|column| column.name == LOAD_STAMP)
+            .then_some(LOAD_STAMP)
+    }
 }
+
+/// The column a commit stamps on every row it appends, one instant per load.
+pub const LOAD_STAMP: &str = "ingested_at_utc";
 
 /// Why [`LakehouseTableContract::newest_edition_rows`] names no newest edition.
 #[derive(Debug, Eq, PartialEq, thiserror::Error)]

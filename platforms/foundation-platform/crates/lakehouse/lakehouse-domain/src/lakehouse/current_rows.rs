@@ -151,8 +151,11 @@ impl LakehouseTableContract {
         else {
             return None;
         };
-        let partition = |extra: Option<&str>| -> String {
-            let columns: Vec<&str> = per.iter().copied().chain(extra).collect();
+        // A load is the unit: an edition appended again (a reload, a re-derivation) is a newer load
+        // of it, and only the newest load of the newest edition is read.
+        let load = self.load_stamp();
+        let partition = |extra: &[&str]| -> String {
+            let columns: Vec<&str> = per.iter().chain(extra).copied().collect();
             if columns.is_empty() {
                 String::new()
             } else {
@@ -165,13 +168,14 @@ impl LakehouseTableContract {
             .map(|(index, column)| {
                 format!(
                     "max({column}) OVER ({}) AS {EDITION_NEWEST}_{index}",
-                    partition(Some(edition_column))
+                    partition(&[&[edition_column][..], load.as_slice()].concat())
                 )
             })
             .collect::<Vec<_>>()
             .join(", ");
         let order = (0..newest_first.len())
             .map(|index| format!("{EDITION_NEWEST}_{index} DESC NULLS LAST"))
+            .chain(load.iter().map(|stamp| format!("{stamp} DESC NULLS LAST")))
             .collect::<Vec<_>>()
             .join(", ");
         let predicate = self
@@ -181,7 +185,7 @@ impl LakehouseTableContract {
             "SELECT {columns} FROM (SELECT *, dense_rank() OVER ({partition} ORDER BY {order}) AS {EDITION_RANK} \
              FROM (SELECT *, {maxima} FROM {source})) WHERE {EDITION_RANK} = 1 AND ({filter}){predicate}",
             columns = columns.join(", "),
-            partition = partition(None),
+            partition = partition(&[]),
         ))
     }
 
