@@ -665,41 +665,24 @@ pub async fn run() -> anyhow::Result<()> {
     finish(&mut conn, appended).await
 }
 
-/// The services' own audit tables, which each service writes in the transaction it audits.
-const SERVICE_AUDIT_TABLES: [&str; 2] = ["listing.audit_event", "member.audit_event"];
-
-/// One statement per batch: a table's oldest unchained rows are marked chained and appended through `audit.append`
-/// together, so a row is chained exactly when the chain holds it. Answers how many rows the chain gained.
-fn chain_statement(table: &str) -> String {
-    format!(
-        "WITH due AS (
-            UPDATE {table} SET chained_at = now()
-             WHERE event_id IN (SELECT event_id FROM {table} WHERE chained_at IS NULL
-                                 ORDER BY occurred_at, event_id LIMIT {BATCH} FOR UPDATE SKIP LOCKED)
-            RETURNING *)
-         SELECT count(*), count(audit.append(event_id, occurred_at, source, source_event_id, action, operation,
-             actor_kind, actor_staff_id, actor_subject, actor_external, actor_verified, on_behalf_of, object_type,
-             object_id, before, after, reason, applied_via_kind, applied_via_ref, result, error, change_id))
-         FROM due"
-    )
-}
-
-/// Appends every unchained row of the services' audit tables to the chain.
+/// Takes every unchained audit event of the listing and member services into the chain, a batch per call of
+/// `audit.chain_service_events` (which reads their tables; the importer holds no right on them).
 async fn chain_service_events(conn: &mut PgConnection) -> anyhow::Result<u64> {
+    let batch = i32::try_from(BATCH)?;
     let mut appended = 0;
-    for table in SERVICE_AUDIT_TABLES {
-        loop {
-            let (taken, added): (i64, i64) = sqlx::query_as(&chain_statement(table))
+    loop {
+        let (taken, added): (i64, i64) =
+            sqlx::query_as("SELECT taken, appended FROM audit.chain_service_events($1)")
+                .bind(batch)
                 .fetch_one(&mut *conn)
                 .await
-                .with_context(|| format!("failed to chain {table}"))?;
-            appended += u64::try_from(added)?;
-            if taken < i64::try_from(BATCH)? {
-                break;
-            }
+                .context("failed to chain the services' audit events")?;
+        appended += u64::try_from(added)?;
+        // Each table gives at most a batch; fewer than a batch from both means both are drained.
+        if taken < i64::from(batch) {
+            return Ok(appended);
         }
     }
-    Ok(appended)
 }
 
 /// The check every import ends with, and its one line.
