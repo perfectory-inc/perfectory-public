@@ -7,7 +7,8 @@ follows the restore (the restore's runbook runs it before traffic comes back):
 
 1. the member API's `erase <member_id…>` as the erasure role foundation_member_erase: takes every id as left (it
    appends the leaving a restore took back), deletes its contact, interests, notifications and memberships, one JSON
-   line a member (`skipped: unknown` for an id the store never had);
+   line a member (`skipped: unknown` for an id the store never had), then ends the kinds the member store keeps after
+   a leaving once past their days (`--keep <kind>=<days>`, kept(terms, "member")), every day, also with no leaving;
 2. the listing API's `erase-owner <member_id…>` as foundation_listing_eraser for every erased member: closes each
    listing whose newest version is still open (a copy of it, status closed), so a restore's reopened listing closes
    again;
@@ -70,15 +71,25 @@ def overdue(requests, results, erased, now, days):
 # ---------------------------------------------------------------- the stores
 
 
-def rejoin_days(terms):
-    """How long a leaving's CI HMAC stays for the rejoin check: rejoin_check's days."""
-    return next(kind["days"] for kind in terms["kinds"] if kind["kind"] == "rejoin_check")
+def owner(kind):
+    """The store a kind belongs to: its first store's schema (member, listing, gongzzang, cloudwatch)."""
+    return kind["stores"][0].split(".", 1)[0]
+
+
+def kept(terms, store):
+    """{kind: days} of each kind `store` keeps after a leaving (on_leave keep), which that store's own run ends."""
+    return {kind["kind"]: kind["days"] for kind in terms["kinds"] if kind["on_leave"] == "keep" and owner(kind) == store}
+
+
+def keep_arguments(days):
+    return [argument for kind, count in sorted(days.items()) for argument in ("--keep", f"{kind}={count}")]
 
 
 def erase_members(members, url, days, run=subprocess.run):
-    """The member API's `erase` as the erasure role, ending the rejoin checks older than `days`: {member_id: its line}."""
+    """The member API's `erase` as the erasure role, ending each kept kind past its `days` ({kind: days}):
+    {member_id: its line}."""
     env = {**os.environ, collect_lane.env_name("MEMBER_API_DATABASE_URL"): url}
-    done = run([os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", MEMBER_API), "erase", "--rejoin-days", str(days), *members],
+    done = run([os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", MEMBER_API), "erase", *keep_arguments(days), *members],
                env=env, capture_output=True, text=True, check=False)
     if done.returncode != 0:
         raise RuntimeError(f"erase exited {done.returncode}: {collect_lane.redact(done.stderr[-2000:])}")
@@ -232,8 +243,8 @@ def definitions(platform=None, terms=None):
         s3 = session.client("s3")
         now = datetime.datetime.now(datetime.timezone.utc)
         requests, results = ledger(s3, bucket, entries)
-        lines = (erase_members(sorted(requests), database_url(session.client("secretsmanager"), platform), rejoin_days(terms))
-                 if requests else {})
+        lines = erase_members(sorted(requests), database_url(session.client("secretsmanager"), platform),
+                              kept(terms, "member"))
         erased = {member for member, line in lines.items() if "skipped" not in line}
         closed = (erase_owners(sorted(erased), database_url(session.client("secretsmanager"), platform, "listing_eraser"))
                   if erased else {"listings_closed": 0})

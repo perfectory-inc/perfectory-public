@@ -529,6 +529,60 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
     .await
 }
 
+/// What the erasure run passes for this store: each kept kind's days (`config/privacy-retention.contract.json`).
+fn keep() -> Vec<(String, u16)> {
+    vec![
+        ("rejoin_check".to_owned(), 365),
+        ("consent_record".to_owned(), 1095),
+    ]
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_leaving_members_consents_end_after_their_period() -> TestResult {
+    run_in_disposable_database("member_consent_expiry", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let old = member(&pool, "sub-old", false).await?;
+        let recent = member(&pool, "sub-recent", false).await?;
+        let staying = member(&pool, "sub-staying", false).await?;
+        sqlx::query(
+            "INSERT INTO member.member_version (member_id, version, kind, contact_id, left_at)
+             SELECT member_id, 2, kind, contact_id, now() - make_interval(days => $3)
+             FROM member.member_version WHERE member_id = $1 AND version = 1
+             UNION ALL
+             SELECT member_id, 2, kind, contact_id, now() - make_interval(days => $4)
+             FROM member.member_version WHERE member_id = $2 AND version = 1",
+        )
+        .bind(old)
+        .bind(recent)
+        .bind(1096)
+        .bind(1094)
+        .execute(&pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO member.consent_terms (terms_id, kind, effective_from, body)
+             VALUES ('third-party-1', 'third_party', current_date, '{}');
+             INSERT INTO member.consent (consent_id, member_id, terms_id, given)
+             SELECT gen_random_uuid(), member_id, 'third-party-1', true FROM member.member",
+        )
+        .execute(&pool)
+        .await?;
+        assert!(erasure::erase(&pool, &[], &keep()).await?.is_empty());
+        let mut kept: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM member.consent")
+            .fetch_all(&pool)
+            .await?;
+        kept.sort();
+        let mut want = vec![recent, staying];
+        want.sort();
+        assert_eq!(
+            kept, want,
+            "only a leaving past its period loses its consents"
+        );
+        Ok(())
+    })
+    .await
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_rejoin_check_ends_after_its_period() -> TestResult {
@@ -546,7 +600,7 @@ async fn a_rejoin_check_ends_after_its_period() -> TestResult {
         .execute(&pool)
         .await?;
         // The run ends old checks even on a day no one is erased.
-        assert!(erasure::erase(&pool, &[], 365).await?.is_empty());
+        assert!(erasure::erase(&pool, &[], &keep()).await?.is_empty());
         let kept: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM member.left_identity")
             .fetch_all(&pool)
             .await?;
@@ -618,7 +672,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         assert_eq!(versions, [(1, false), (2, true)], "a second leaving appends nothing");
 
         let unknown = Uuid::now_v7();
-        let lines = erasure::erase(&pool, &[leaving, unknown, leaving], 365).await?;
+        let lines = erasure::erase(&pool, &[leaving, unknown, leaving], &keep()).await?;
         assert_eq!(
             lines,
             [
@@ -647,7 +701,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             .bind(leaving)
             .execute(&pool)
             .await?;
-        let lines = erasure::erase(&pool, &[leaving], 365).await?;
+        let lines = erasure::erase(&pool, &[leaving], &keep()).await?;
         assert_eq!(lines[0]["left_at_restored"], serde_json::json!(true));
         assert!(lines[0]["deleted"]
             .as_object()

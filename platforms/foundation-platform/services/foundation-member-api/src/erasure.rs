@@ -168,25 +168,73 @@ pub struct EraseSettings {
     /// The `foundation` database as the erasure role (`foundation_member_erase`).
     #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::MEMBER_API_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
-    /// Days a leaving's CI HMAC stays for the rejoin check: `rejoin_check`'s days in
-    /// `config/privacy-retention.contract.json`, which the erasure run passes.
-    #[arg(long = "rejoin-days")]
-    pub rejoin_days: u16,
-    /// The members who left, by the erasure ledger.
-    #[arg(required = true)]
+    /// `<kind>=<days>` for each kind of `config/privacy-retention.contract.json` this store keeps after a leaving
+    /// (`on_leave: keep`), which the erasure run passes: each must be one of [`EXPIRIES`], and every one of them given.
+    #[arg(long = "keep", value_parser = kept)]
+    pub keep: Vec<(String, u16)>,
+    /// The members who left, by the erasure ledger; none on a day with no leaving, when the run only ends the kept
+    /// kinds past their period.
     pub members: Vec<Uuid>,
 }
 
-/// Erases each of `members`, one line each in the order given: what it deleted, or `skipped: unknown` for an id the
-/// store never had. Then deletes every rejoin check older than `rejoin_days`, whoever left.
+/// The kinds this store keeps after a leaving, by their retention contract name, and what ends each.
+///
+/// Each ends once its days (`$1`) are past: the rejoin checks by when the member left, a leaving member's consents once
+/// their leaving is that old (the newest leaving: a restore's re-appended one never moves it later).
+pub const EXPIRIES: [(&str, &str); 2] = [
+    (
+        "rejoin_check",
+        "DELETE FROM member.left_identity WHERE left_at < now() - make_interval(days => $1)",
+    ),
+    (
+        "consent_record",
+        "DELETE FROM member.consent WHERE member_id IN (SELECT member_id FROM member.member_version \
+         GROUP BY member_id HAVING max(left_at) < now() - make_interval(days => $1))",
+    ),
+];
+
+/// `<kind>=<days>`.
+fn kept(raw: &str) -> Result<(String, u16), String> {
+    let (kind, days) = raw
+        .split_once('=')
+        .ok_or_else(|| format!("{raw:?} is not <kind>=<days>"))?;
+    let days = days
+        .parse()
+        .map_err(|_| format!("{raw:?}: the days are not a number"))?;
+    Ok((kind.to_owned(), days))
+}
+
+/// Each of [`EXPIRIES`] with its days from `keep`, refused unless `keep` names each of them once and nothing else.
+fn expiries(keep: &[(String, u16)]) -> anyhow::Result<Vec<(&'static str, &'static str, u16)>> {
+    let given: BTreeSet<&str> = keep.iter().map(|(kind, _)| kind.as_str()).collect();
+    let known: BTreeSet<&str> = EXPIRIES.iter().map(|(kind, _)| *kind).collect();
+    if given != known || given.len() != keep.len() {
+        bail!("--keep names {given:?}; this store ends exactly {known:?}, once each");
+    }
+    Ok(EXPIRIES
+        .iter()
+        .filter_map(|(kind, statement)| {
+            keep.iter()
+                .find(|(given, _)| given == kind)
+                .map(|(_, days)| (*kind, *statement, *days))
+        })
+        .collect())
+}
+
+/// Erases each of `members`, then ends each kept kind's rows past its days in `keep` ([`EXPIRIES`]).
+///
+/// One line a member in the order given: what it deleted, or `skipped: unknown` for an id the store never had. The
+/// expiries run whoever left, also on a day with no member.
 ///
 /// # Errors
-/// The store refuses a read or a write (the members before it are erased; a second run finishes the rest).
+/// `keep` is not exactly [`EXPIRIES`]' kinds, or the store refuses a read or a write (the members before it are
+/// erased; a second run finishes the rest).
 pub async fn erase(
     pool: &PgPool,
     members: &[Uuid],
-    rejoin_days: u16,
+    keep: &[(String, u16)],
 ) -> anyhow::Result<Vec<Value>> {
+    let expiries = expiries(keep)?;
     let mut seen = BTreeSet::new();
     let mut lines = Vec::new();
     for &member_id in members.iter().filter(|member| seen.insert(**member)) {
@@ -253,15 +301,15 @@ pub async fn erase(
         }
         lines.push(line);
     }
-    let expired = sqlx::query(
-        "DELETE FROM member.left_identity WHERE left_at < now() - make_interval(days => $1)",
-    )
-    .bind(i32::from(rejoin_days))
-    .execute(pool)
-    .await
-    .context("ending the rejoin checks past their period")?
-    .rows_affected();
-    tracing::info!(expired, "rejoin checks past their period deleted");
+    for (kind, statement, days) in expiries {
+        let expired = sqlx::query(statement)
+            .bind(i32::from(days))
+            .execute(pool)
+            .await
+            .with_context(|| format!("ending {kind} past its period"))?
+            .rows_affected();
+        tracing::info!(kind, expired, "kept rows past their period deleted");
+    }
     Ok(lines)
 }
 
@@ -276,12 +324,51 @@ pub async fn run(settings: &EraseSettings) -> anyhow::Result<Vec<Value>> {
         .connect(&settings.database_url)
         .await
         .context("the member store does not connect")?;
-    erase(&pool, &settings.members, settings.rejoin_days).await
+    erase(&pool, &settings.members, &settings.keep).await
 }
 
 #[cfg(test)]
 mod tests {
-    use super::ledger_location;
+    use super::{expiries, kept, ledger_location};
+
+    #[test]
+    fn the_kept_kinds_are_exactly_the_stores_expiries() {
+        let keep = |pairs: &[(&str, u16)]| -> Vec<(String, u16)> {
+            pairs
+                .iter()
+                .map(|(kind, days)| ((*kind).to_owned(), *days))
+                .collect()
+        };
+        let given = expiries(&keep(&[("consent_record", 1095), ("rejoin_check", 365)]));
+        assert_eq!(
+            given.ok().map(|all| all
+                .iter()
+                .map(|(kind, _, days)| (*kind, *days))
+                .collect::<Vec<_>>()),
+            Some(vec![("rejoin_check", 365), ("consent_record", 1095)])
+        );
+        assert!(
+            expiries(&keep(&[("rejoin_check", 365)])).is_err(),
+            "one missing"
+        );
+        assert!(expiries(&keep(&[
+            ("rejoin_check", 365),
+            ("consent_record", 1),
+            ("rejoin_check", 2)
+        ]))
+        .is_err());
+        assert!(expiries(&keep(&[
+            ("rejoin_check", 365),
+            ("consent_record", 1),
+            ("other", 2)
+        ]))
+        .is_err());
+        assert_eq!(
+            kept("rejoin_check=365"),
+            Ok(("rejoin_check".to_owned(), 365))
+        );
+        assert!(kept("rejoin_check").is_err() && kept("rejoin_check=x").is_err());
+    }
 
     #[test]
     fn the_ledger_is_an_s3_prefix() {
