@@ -58,6 +58,40 @@ resource "cloudflare_account_token" "photo_purge" {
   }]
 }
 
+# The edge stacks' apply token (GitHub environment cloudflare-prod, PERFECTORY_CI_EDGE_APPLY_TOKEN), made by hand before
+# this stack and imported with the permissions it held (2026-12-20); an edit of its policies keeps its value.
+# gongzzang.app's zone joined for the product's DNS record and its mail (infra/identity-edge gongzzang-edge.tf).
+import {
+  to = cloudflare_account_token.edge_apply
+  id = "${local.edge.account_id}/6651819ab7ae590bf365b00c59f08fbd"
+}
+
+resource "cloudflare_account_token" "edge_apply" {
+  account_id = local.edge.account_id
+  name       = "perfectory-ci-edge-apply"
+  policies = [
+    {
+      effect            = "allow"
+      permission_groups = [for name in ["Zone WAF Write", "Zone Settings Write", "Zone Read", "Workers Routes Write", "DNS Write"] : { id = one(local.group_ids[name]) }]
+      resources         = jsonencode({ (local.zone["perfectory.io"]) = "*" })
+    },
+    {
+      effect = "allow"
+      permission_groups = [for name in [
+        "Workers R2 Storage Write", "Cloudflare Tunnel Write", "Access: Service Tokens Write",
+        "Access: Organizations, Identity Providers, and Groups Write", "Workers Scripts Write", "Workers Scripts Read",
+        "Account Settings Read", "Access: Apps and Policies Write", "Email Routing Addresses Write",
+      ] : { id = one(local.group_ids[name]) }]
+      resources = jsonencode({ "com.cloudflare.api.account.${local.edge.account_id}" = "*" })
+    },
+    {
+      effect            = "allow"
+      permission_groups = [for name in ["Zone Read", "Zone Settings Write", "DNS Write", "Email Routing Rules Write"] : { id = one(local.group_ids[name]) }]
+      resources         = jsonencode({ (local.zone["gongzzang.app"]) = "*" })
+    },
+  ]
+}
+
 resource "aws_secretsmanager_secret" "photo_purge" {
   name        = local.tokens.photo_purge_secret
   description = "The Cloudflare token that purges listing photos from perfectory.io's cache; made by infra/cloudflare-tokens."
