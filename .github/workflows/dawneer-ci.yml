@@ -138,6 +138,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Every job passed or was not needed
+        # No checkout here: the workflow's default directory may not exist, the workspace does.
+        working-directory: ${{ github.workspace }}
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
