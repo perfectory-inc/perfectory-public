@@ -1,8 +1,8 @@
 -- The names text search serves (gold.search_name), one row a name.
 --
 -- Input: search_complexes, search_complex_shapes, search_region_shapes, search_dongs (the newest
--- 법정동 edition), search_factories, search_roads: each source's current rows; search_road_addresses
--- (roads.sql).
+-- 법정동 edition), search_factories, search_roads, search_dong_moves (each code and the code in force it
+-- is now): each source's current rows; search_road_addresses (roads.sql).
 -- Output: built, the table's content columns then row_digest.
 
 -- A name's 초성 (one column the index searches): each Hangul syllable's
@@ -38,6 +38,18 @@ SELECT region_cd AS code, full_name,
 FROM search_dongs
 WHERE status = '@exists@' AND regexp_full_match(coalesce(region_cd, ''), '[0-9]{10}');
 
+-- A 법정동 is also found by its former names: the name of each code that moved into it, where the name
+-- differs (강원도 for 강원특별자치도, a dong merged into its neighbour), so an old address finds the one in force.
+CREATE OR REPLACE TEMP TABLE search_former_names AS
+SELECT m.current_code AS code, to_json(list_sort(list_distinct(list(o.name))))::VARCHAR AS aliases_json
+FROM search_dong_moves m
+JOIN (SELECT region_cd AS code,
+             coalesce(nullif(trim(lowest_name), ''), list_last(string_split(trim(full_name), ' '))) AS name
+      FROM search_dongs) o ON o.code = m.code
+JOIN search_dong_levels d ON d.code = m.current_code
+WHERE m.current_code IS NOT NULL AND m.code <> m.current_code AND coalesce(o.name, '') NOT IN ('', d.name)
+GROUP BY m.current_code;
+
 -- A complex is also asked for by the words people say for it: its name with 산업단지 said as 공단 or
 -- 산단 (남동국가산업단지 → 남동공단, 남동산단).
 CREATE OR REPLACE TEMP TABLE search_rows AS
@@ -52,10 +64,11 @@ FROM search_complexes c
 LEFT JOIN search_complex_points p USING (complex_id)
 WHERE coalesce(trim(c.name), '') <> ''
 UNION ALL
-SELECT 'region:' || d.code, 'region', d.name, d.full_name, '[]',
+SELECT 'region:' || d.code, 'region', d.name, d.full_name, coalesce(f.aliases_json, '[]'),
        left(d.code, 2), CASE WHEN d.level <> 'sido' THEN left(d.code, 5) END, d.code,
        NULL, NULL, p.lon, p.lat
 FROM search_dong_levels d
+LEFT JOIN search_former_names f ON f.code = d.code
 LEFT JOIN search_region_points p
   ON (d.level = 'sido' AND p.scope_kind = 'sido' AND p.canonical_code = left(d.code, 2))
   OR (d.level = 'sigungu' AND p.scope_kind = 'sigungu' AND p.canonical_code = left(d.code, 5))

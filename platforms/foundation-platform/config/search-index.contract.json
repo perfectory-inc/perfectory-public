@@ -75,8 +75,30 @@
       "minWordSizeForTypos": {
         "oneTypo": 2,
         "twoTypos": 8
-      }
+      },
+      "disableOnNumbers": true
+    },
+    "synonyms": {
+      "서울": ["서울특별시"],
+      "부산": ["부산광역시"],
+      "대구": ["대구광역시"],
+      "인천": ["인천광역시"],
+      "광주": ["광주광역시"],
+      "대전": ["대전광역시"],
+      "울산": ["울산광역시"],
+      "세종": ["세종특별자치시"],
+      "세종시": ["세종특별자치시"],
+      "경기": ["경기도"],
+      "강원": ["강원특별자치도"],
+      "충북": ["충청북도"],
+      "충남": ["충청남도"],
+      "전북": ["전북특별자치도"],
+      "전남": ["전라남도"],
+      "경북": ["경상북도"],
+      "경남": ["경상남도"],
+      "제주": ["제주특별자치도"],
+      "제주도": ["제주특별자치도"]
     }
   },
-  "settings_reason": "Owner 2026-12-16 (coordinator-approved Korean settings): a two-syllable word takes one typo (oneTypo 2: 남똥 finds 남동, measured), 초성 is its own searchable column, the words said for a complex are `aliases`. A name is found by its kind and filtered by 시도/시군구; results nearest the map's centre first (_geo)."
+  "settings_reason": "Owner 2026-12-16 (coordinator-approved Korean settings): a two-syllable word takes one typo (oneTypo 2: 남똥 finds 남동, measured), 초성 is its own searchable column, the words said for a complex are `aliases`. A name is found by its kind and filtered by 시도/시군구; results nearest the map's centre first (_geo). Owner 2026-12-20 (every address found): a number is never a typo of another (disableOnNumbers: 12번길 is not 13번길), and the words said for a 시도 (경기, 충북, 제주도) are its synonyms; a 법정동's former names are its aliases (the build reads them from the code-current moves), so no second list of names lives here."
 }
