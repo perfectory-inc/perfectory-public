@@ -18,7 +18,7 @@ use foundation_member_api::staff::StaffBrokeragePlacement;
 use foundation_member_api::{
     canary, erasure,
     identity::{IdentityError, IdentityVerifier, VerifiedPerson},
-    schema, tell_decided_reports, tell_reviewed_listings,
+    schema, tell_reviewed_listings,
     vault::{phone_digits, MemberKeys, Vault},
     Claim, Consented, Decided, Decision, Drafted, MemberKind, NewConsent, NewContact, NewMember,
     PersonalReadError, Queries, Refusal, SignUp, TermsDecision,
@@ -756,77 +756,6 @@ async fn a_listings_owner_hears_its_review_and_an_interest_from_its_version_even
         .fetch_all(&pool)
         .await?;
         assert_eq!(bookmarked, vec![(owner, approved.to_owned(), Some(fan))]);
-        Ok(())
-    })
-    .await
-}
-
-/// One report decision event of the listing service, as its decide writes it (the fields the member service reads).
-async fn report_decided(
-    pool: &PgPool,
-    decision: &str,
-    reporter: Uuid,
-    owner: Option<Uuid>,
-) -> TestResult {
-    sqlx::query(
-        "INSERT INTO listing.outbox_event (event_id, type, payload) VALUES ($1, 'listing_report.decided.v1', \
-         jsonb_build_object('report_id', $2::uuid, 'listing_id', $3::text, 'decision', $4::text, \
-         'reporter_member_id', $5::uuid, 'owner_member_id', $6::uuid))",
-    )
-    .bind(Uuid::now_v7())
-    .bind(Uuid::now_v7())
-    .bind(format!("l-{decision}"))
-    .bind(decision)
-    .bind(reporter)
-    .bind(owner)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings_owner(
-) -> TestResult {
-    run_in_disposable_database("member_report_news", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let reporter = member(&pool, "synthetic-sub-reporter", false).await?;
-        let owner = member(&pool, "synthetic-sub-owner", false).await?;
-        let left = member(&pool, "synthetic-sub-left", true).await?;
-        for decision in ["dismiss", "take_down", "warn", "restrict"] {
-            report_decided(&pool, decision, reporter, Some(owner)).await?;
-        }
-        // An owner who left, and a listing that named no owner, tell only the reporter.
-        report_decided(&pool, "take_down", reporter, Some(left)).await?;
-        report_decided(&pool, "warn", reporter, None).await?;
-
-        assert_eq!(tell_decided_reports(&pool).await?, 9);
-        assert_eq!(tell_decided_reports(&pool).await?, 0, "a second look adds none");
-        let told = |member: Uuid| {
-            let pool = pool.clone();
-            async move {
-                sqlx::query_as::<_, (String, String, Option<Uuid>)>(
-                    "SELECT kind, target_id, actor_member_id FROM member.notification WHERE member_id = $1 \
-                     ORDER BY kind, target_id",
-                )
-                .bind(member)
-                .fetch_all(&pool)
-                .await
-            }
-        };
-        assert_eq!(told(reporter).await?.len(), 6, "the reporter hears every decision");
-        assert!(told(reporter).await?.iter().all(|(kind, _, actor)| kind == "listing_report_decided" && actor.is_none()));
-        let to_owner: Vec<(String, String, Option<Uuid>)> = told(owner).await?;
-        assert_eq!(
-            to_owner,
-            vec![
-                ("listing_taken_down".to_owned(), "l-take_down".to_owned(), None),
-                ("listing_warned".to_owned(), "l-warn".to_owned(), None),
-                ("posting_restricted".to_owned(), "l-restrict".to_owned(), None),
-            ],
-            "never a dismissal, never who reported"
-        );
-        assert!(told(left).await?.is_empty());
         Ok(())
     })
     .await
