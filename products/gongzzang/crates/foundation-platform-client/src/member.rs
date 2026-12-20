@@ -24,7 +24,7 @@ pub struct MemberInterest {
 pub struct MemberNotification {
     /// The notification's id.
     pub notification_id: String,
-    /// `listing_approved`, `listing_rejected` or `listing_bookmarked`.
+    /// One of the member contract's `Notification.kind`s.
     pub kind: String,
     /// The kind of what it is about.
     pub target_kind: String,

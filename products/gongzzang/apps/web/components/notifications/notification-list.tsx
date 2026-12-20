@@ -30,6 +30,10 @@ export function NotificationList(): React.ReactElement {
       case "listing_approved":
       case "listing_rejected":
       case "listing_bookmarked":
+      case "listing_report_decided":
+      case "listing_taken_down":
+      case "listing_warned":
+      case "posting_restricted":
         return tKind(kind);
       default:
         return tKind("other");
