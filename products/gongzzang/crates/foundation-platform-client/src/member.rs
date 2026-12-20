@@ -96,6 +96,35 @@ pub struct BrokerageRequest {
     pub contact_hint: Option<String>,
 }
 
+/// The member a sign-in is (`MemberRef` of the member contract): no personal value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberRef {
+    /// The member's id.
+    pub member_id: String,
+    /// Whether they hold an identity verification: an old Gongzzang member imported without a CI does not, and
+    /// verifies once at their next sign-in.
+    pub identity_verified: bool,
+}
+
+/// What recording a member's identity verification came to (`recordIdentityVerification`'s answers).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IdentityRecorded {
+    /// The member holds the verification (204).
+    Verified,
+    /// Another member holds it: this sign-in's logins are theirs now and this member left; sign in again (409
+    /// `linked`).
+    Linked,
+    /// The member who holds it left and is being erased; a day later (409 `leaving`).
+    Leaving,
+    /// Refused (422): `identity_refused` (the agency did not take the token) or `identity_mismatch` (the member holds
+    /// another person's verification).
+    Refused(String),
+    /// The sign-in has no member, or they left (404).
+    NotAMember,
+    /// The agency, the sign-in directory or the erasure ledger could not be reached, or is not set up yet (503).
+    Unavailable,
+}
+
 /// A started identity verification (`IdentityVerification` of the member contract): the agency's window and the handle
 /// the result token is sent back with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -422,6 +451,72 @@ impl MemberApiClient {
         Self::json(response).await
     }
 
+    /// The member `token` signs in as and whether they hold an identity verification, or `None` when they have not
+    /// signed up (or left).
+    ///
+    /// # Errors
+    /// The call failed or the token was refused.
+    pub async fn member_ref(&self, token: &str) -> Result<Option<MemberRef>, MemberApiError> {
+        let response = self
+            .send(Call {
+                operation: "member_ref",
+                method: Method::GET,
+                path: "v1/members/me/id",
+                query: &[],
+                token,
+                body: None,
+                retry: true,
+            })
+            .await?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        Ok(Some(Self::json(response).await?))
+    }
+
+    /// Records the identity verification `identity_token` names for the member `token` signs in as, who has none (an
+    /// old Gongzzang member imported without a CI). Sent once: the token may be good for one redemption.
+    ///
+    /// # Errors
+    /// The call failed or its answer does not parse.
+    pub async fn record_identity(
+        &self,
+        token: &str,
+        identity_token: &str,
+    ) -> Result<IdentityRecorded, MemberApiError> {
+        #[derive(Deserialize)]
+        struct Outcome {
+            result: String,
+        }
+        let body = serde_json::json!({ "identity_token": identity_token });
+        let response = self
+            .send(Call {
+                operation: "record_identity",
+                method: Method::POST,
+                path: "v1/members/me/identity",
+                query: &[],
+                token,
+                body: Some(&body),
+                retry: false,
+            })
+            .await?;
+        match response.status() {
+            StatusCode::NO_CONTENT => Ok(IdentityRecorded::Verified),
+            StatusCode::NOT_FOUND => Ok(IdentityRecorded::NotAMember),
+            StatusCode::SERVICE_UNAVAILABLE => Ok(IdentityRecorded::Unavailable),
+            StatusCode::CONFLICT => Ok(
+                match Self::decode::<Outcome>(response).await?.result.as_str() {
+                    "linked" => IdentityRecorded::Linked,
+                    _ => IdentityRecorded::Leaving,
+                },
+            ),
+            StatusCode::UNPROCESSABLE_ENTITY => Ok(IdentityRecorded::Refused(
+                Self::decode::<Outcome>(response).await?.result,
+            )),
+            status => Err(MemberApiError::Status(status)),
+        }
+    }
+
     /// Starts an identity verification for the member `token` signs in as, its window sending the person back to
     /// `return_url`.
     ///
@@ -625,17 +720,17 @@ impl MemberApiClient {
         token: &str,
         name: Option<&str>,
         email: Option<&str>,
-        identity_token: Option<&str>,
+        identity_token: &str,
     ) -> Result<SignedUp, MemberApiError> {
         #[derive(Deserialize)]
         struct Outcome {
             result: Option<String>,
         }
-        let mut body =
-            serde_json::json!({ "kind": "person", "contact": { "name": name, "email": email } });
-        if let Some(identity_token) = identity_token {
-            body["identity_token"] = serde_json::Value::from(identity_token);
-        }
+        let body = serde_json::json!({
+            "kind": "person",
+            "contact": { "name": name, "email": email },
+            "identity_token": identity_token,
+        });
         let response = self
             .send(Call {
                 operation: "sign_up",
@@ -644,7 +739,7 @@ impl MemberApiClient {
                 query: &[],
                 token,
                 body: Some(&body),
-                retry: identity_token.is_none(),
+                retry: false,
             })
             .await?;
         let status = response.status();
@@ -657,7 +752,7 @@ impl MemberApiClient {
         } else {
             None
         };
-        signed_up(status, result.as_deref(), identity_token.is_some())
+        signed_up(status, result.as_deref())
     }
 
     /// The current terms version of each kind, for anyone.
@@ -949,11 +1044,7 @@ pub enum MemberApiConfigError {
 }
 
 /// What the member service's answer to a sign-up means; a 503 is an answer only when a verification went with it.
-fn signed_up(
-    status: StatusCode,
-    result: Option<&str>,
-    verified: bool,
-) -> Result<SignedUp, MemberApiError> {
+fn signed_up(status: StatusCode, result: Option<&str>) -> Result<SignedUp, MemberApiError> {
     match status {
         StatusCode::CREATED => Ok(SignedUp::Created),
         StatusCode::CONFLICT => Ok(match result {
@@ -962,7 +1053,7 @@ fn signed_up(
             _ => SignedUp::AlreadyMember,
         }),
         StatusCode::UNPROCESSABLE_ENTITY => Ok(SignedUp::IdentityRefused),
-        StatusCode::SERVICE_UNAVAILABLE if verified => Ok(SignedUp::Unavailable),
+        StatusCode::SERVICE_UNAVAILABLE => Ok(SignedUp::Unavailable),
         status => Err(MemberApiError::Status(status)),
     }
 }
@@ -986,32 +1077,29 @@ mod tests {
     }
 
     #[test]
-    fn a_sign_up_answer_reads_linked_and_leaving_and_a_503_only_with_a_verification() {
-        let read = |status, result, verified| signed_up(status, result, verified).ok();
+    fn a_sign_up_answer_reads_linked_and_leaving_and_a_503_as_no_agency() {
+        let read = |status, result| signed_up(status, result).ok();
+        assert_eq!(read(StatusCode::CREATED, None), Some(SignedUp::Created));
         assert_eq!(
-            read(StatusCode::CREATED, None, false),
-            Some(SignedUp::Created)
-        );
-        assert_eq!(
-            read(StatusCode::CONFLICT, None, false),
+            read(StatusCode::CONFLICT, None),
             Some(SignedUp::AlreadyMember)
         );
         assert_eq!(
-            read(StatusCode::CONFLICT, Some("linked"), true),
+            read(StatusCode::CONFLICT, Some("linked")),
             Some(SignedUp::Linked)
         );
         assert_eq!(
-            read(StatusCode::CONFLICT, Some("leaving"), true),
+            read(StatusCode::CONFLICT, Some("leaving")),
             Some(SignedUp::Leaving)
         );
         assert_eq!(
-            read(StatusCode::UNPROCESSABLE_ENTITY, None, true),
+            read(StatusCode::UNPROCESSABLE_ENTITY, None),
             Some(SignedUp::IdentityRefused)
         );
         assert_eq!(
-            read(StatusCode::SERVICE_UNAVAILABLE, None, true),
+            read(StatusCode::SERVICE_UNAVAILABLE, None),
             Some(SignedUp::Unavailable)
         );
-        assert_eq!(read(StatusCode::SERVICE_UNAVAILABLE, None, false), None);
+        assert_eq!(read(StatusCode::BAD_REQUEST, None), None);
     }
 }

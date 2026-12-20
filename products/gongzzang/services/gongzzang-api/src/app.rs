@@ -207,12 +207,16 @@ async fn async_main() -> Result<(), StartupError> {
     let membership_state = routes::membership::MembershipState {
         members: members.clone(),
     };
-    // 가입 전이라 회원 확인 없이 로그인만 확인해요.
+    // 가입 전이라 회원 확인 없이 로그인만 확인해요(본인인증 기록도: 본인인증 전 회원은 아직 온전한 회원이 아니에요).
     let sign_up_router: Router<()> = Router::new()
         .route("/me/membership", get(routes::membership::membership))
         .route(
             "/me/sign-up",
             axum::routing::post(routes::membership::sign_up),
+        )
+        .route(
+            "/me/identity",
+            axum::routing::post(routes::membership::record_identity),
         )
         .with_state(membership_state.clone())
         .layer(middleware::from_fn_with_state(

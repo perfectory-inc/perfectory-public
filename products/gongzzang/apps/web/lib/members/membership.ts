@@ -42,7 +42,12 @@ const TermsSchema = z.object({
 
 export type ConsentTerms = z.infer<typeof TermsSchema>;
 
-const MembershipSchema = z.object({ member: z.boolean(), terms: z.array(TermsSchema) });
+const MembershipSchema = z.object({
+  member: z.boolean(),
+  /** 본인인증을 가진 회원인가. 회원인데 false 면 옛 공짱에서 CI 없이 가져온 회원이라 한 번 본인인증해요. */
+  identity_verified: z.boolean(),
+  terms: z.array(TermsSchema),
+});
 
 /** 회원이 아니면 `terms` 는 가입 때 답할 지금의 판 전부, 회원이면 아직 답하지 않은 판. */
 export type Membership = z.infer<typeof MembershipSchema>;
@@ -78,15 +83,30 @@ export type SignUpResult =
   | { readonly kind: "leaving" }
   | { readonly kind: "refused"; readonly message: string | null };
 
-/** `POST /me/sign-up` — 고른 판 id 와(있으면) 본인인증 결과 토큰으로 가입해요. 고르지 않은 선택 판은 거부로 남아요. */
+/** `POST /me/sign-up` — 고른 판 id 와 본인인증 결과 토큰으로 가입해요. 고르지 않은 선택 판은 거부로 남아요. */
 export async function signUp(
   consents: readonly string[],
-  identityToken?: string,
+  identityToken: string,
 ): Promise<SignUpResult> {
+  return answered(() =>
+    apiProxyClient.signUp.post({ json: { consents, identity_token: identityToken } }),
+  );
+}
+
+/**
+ * `POST /me/identity` — 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증해요. 다른 회원이 그
+ * 본인인증을 가졌으면 이 로그인 수단을 그 회원에 붙여 `linked`(다시 로그인)예요.
+ */
+export async function recordIdentity(identityToken: string): Promise<SignUpResult> {
+  return answered(() =>
+    apiProxyClient.identityRecord.post({ json: { identity_token: identityToken } }),
+  );
+}
+
+/** 가입·본인인증 기록의 답: 이어 붙였거나 탈퇴 처리 중이면 그 종류, 그 밖의 거절은 공짱 API 의 사유. */
+async function answered(call: () => Promise<unknown>): Promise<SignUpResult> {
   try {
-    await apiProxyClient.signUp.post({
-      json: identityToken ? { consents, identity_token: identityToken } : { consents },
-    });
+    await call();
     return { kind: "joined" };
   } catch (error) {
     if (!isHTTPError(error)) throw error;

@@ -133,6 +133,11 @@ export const API_PROXY_CLIENT_OPERATIONS = {
     targetPath: "me/sign-up",
     methods: ["POST"],
   },
+  identityRecord: {
+    sourcePolicyId: "gongzzang.api_proxy.identity_record",
+    targetPath: "me/identity",
+    methods: ["POST"],
+  },
   consentsAnswer: {
     sourcePolicyId: "gongzzang.api_proxy.consents_answer",
     targetPath: "me/consents",
@@ -282,6 +287,12 @@ export const apiProxyClient = {
       api.post("me/sign-up", toJsonRequestOptions(options)),
     postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
       api.post("me/sign-up", toJsonRequestOptions(options)).json<T>(),
+  },
+  identityRecord: {
+    post: (options?: ApiProxyJsonRequestOptions) =>
+      api.post("me/identity", toJsonRequestOptions(options)),
+    postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
+      api.post("me/identity", toJsonRequestOptions(options)).json<T>(),
   },
   consentsAnswer: {
     post: (options?: ApiProxyJsonRequestOptions) =>

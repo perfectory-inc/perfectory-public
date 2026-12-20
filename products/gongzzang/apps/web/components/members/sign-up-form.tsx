@@ -6,6 +6,8 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
+import { claimRefusal } from "@/lib/members/brokerages";
+import { identityRefusal, identityToken, verifyIdentity } from "@/lib/members/identity";
 import { type ConsentTerms, requiredAllChosen, signUp } from "@/lib/members/membership";
 import { API, ROUTES } from "@/lib/routes";
 import { TermsChoice } from "./terms-choice";
@@ -20,14 +22,20 @@ export function SignUpForm({
   readonly terms: readonly ConsentTerms[];
 }): React.ReactElement {
   const t = useTranslations("membership.signUp");
+  const tIdentity = useTranslations("identity");
   const router = useRouter();
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [failure, setFailure] = useState<string | null>(null);
 
   const join = useMutation({
-    // shortcut: sign-up goes without 본인인증 (the contract's token is optional; asking it before NICE's values exist
-    // would refuse every sign-up with 503); the brokerage and business claims ask it. Add `verifyIdentity` here once
-    // one person must be one member from the first sign-in.
-    mutationFn: () => signUp([...chosen]),
+    mutationFn: async (verification: Promise<string | null>) =>
+      signUp([...chosen], await identityToken(verification)),
+    onMutate: () => setFailure(null),
+    // The window was blocked or not finished, or the API refused to start one (`본인인증 준비 중` before NICE's values).
+    onError: async (error) => {
+      const stopped = identityRefusal(error);
+      setFailure(stopped ? tIdentity(stopped) : await claimRefusal(error));
+    },
     onSuccess: (result) => {
       if (result.kind === "joined") {
         router.replace(ROUTES.listings.index as Route);
@@ -38,7 +46,8 @@ export function SignUpForm({
 
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    join.mutate();
+    // The verification window opens in the click itself, or the browser blocks it.
+    join.mutate(verifyIdentity());
   }
 
   const result = join.data;
@@ -63,7 +72,7 @@ export function SignUpForm({
       )}
       {(result?.kind === "refused" || join.isError) && (
         <p role="alert" className="text-sm text-[var(--color-error)]">
-          {(result?.kind === "refused" && result.message) || t("error")}
+          {(result?.kind === "refused" && result.message) || failure || t("error")}
         </p>
       )}
       <Button type="submit" disabled={join.isPending || !requiredAllChosen(terms, chosen)}>

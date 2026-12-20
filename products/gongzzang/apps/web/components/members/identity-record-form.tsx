@@ -1,0 +1,75 @@
+"use client";
+
+import { Button } from "@gongzzang/ui";
+import { useMutation } from "@tanstack/react-query";
+import type { Route } from "next";
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { type FormEvent, useState } from "react";
+import { claimRefusal } from "@/lib/members/brokerages";
+import { identityRefusal, identityToken, verifyIdentity } from "@/lib/members/identity";
+import { recordIdentity } from "@/lib/members/membership";
+import { API, ROUTES } from "@/lib/routes";
+
+/**
+ * 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)의 한 번뿐인 본인인증. 다른 회원이 그 본인인증을 가졌으면 이
+ * 로그인 수단이 그 회원에 붙었다고 알리고 다시 로그인하게 해요.
+ */
+export function IdentityRecordForm(): React.ReactElement {
+  const t = useTranslations("identity.record");
+  const tIdentity = useTranslations("identity");
+  const router = useRouter();
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const record = useMutation({
+    mutationFn: async (verification: Promise<string | null>) =>
+      recordIdentity(await identityToken(verification)),
+    onMutate: () => setFailure(null),
+    onError: async (error) => {
+      const stopped = identityRefusal(error);
+      setFailure(stopped ? tIdentity(stopped) : await claimRefusal(error));
+    },
+    onSuccess: (result) => {
+      if (result.kind === "joined") {
+        router.replace(ROUTES.listings.index as Route);
+        router.refresh();
+      }
+    },
+  });
+
+  function submit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    // The verification window opens in the click itself, or the browser blocks it.
+    record.mutate(verifyIdentity());
+  }
+
+  const result = record.data;
+  if (result?.kind === "linked") {
+    // This sign-in's logins now belong to the member who holds the verification; signing in again picks them up.
+    return (
+      <form action={API.auth.logout} method="POST" className="flex flex-col gap-3">
+        <p role="status" className="text-sm text-[var(--color-ink)]">
+          {t("linked")}
+        </p>
+        <Button type="submit">{t("signInAgain")}</Button>
+      </form>
+    );
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+      {result?.kind === "leaving" && (
+        <p role="alert" className="text-sm text-[var(--color-error)]">
+          {t("leaving")}
+        </p>
+      )}
+      {(result?.kind === "refused" || record.isError) && (
+        <p role="alert" className="text-sm text-[var(--color-error)]">
+          {(result?.kind === "refused" && result.message) || failure || t("error")}
+        </p>
+      )}
+      <Button type="submit" disabled={record.isPending}>
+        {t("submit")}
+      </Button>
+    </form>
+  );
+}

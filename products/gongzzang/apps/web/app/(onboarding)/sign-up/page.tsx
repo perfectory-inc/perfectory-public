@@ -10,7 +10,13 @@ import { requireSession } from "@/lib/session/require-session";
 export default async function SignUpPage(): Promise<React.ReactElement> {
   const membership = await fetchServerMembership(await requireSession());
   if (membership.member) {
-    redirect((membership.terms.length > 0 ? ROUTES.consents : ROUTES.listings.index) as Route);
+    redirect(
+      (!membership.identity_verified
+        ? ROUTES.identity
+        : membership.terms.length > 0
+          ? ROUTES.consents
+          : ROUTES.listings.index) as Route,
+    );
   }
   const t = await getTranslations("membership.signUp");
   return (

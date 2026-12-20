@@ -323,6 +323,14 @@
       "rate_profile": "api_proxy.privileged_write"
     },
     {
+      "id": "gongzzang.api_proxy.identity_record",
+      "target_path_kind": "exact",
+      "target_path": "me/identity",
+      "methods": ["POST"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
       "id": "gongzzang.api_proxy.consents_answer",
       "target_path_kind": "exact",
       "target_path": "me/consents",
@@ -529,6 +537,15 @@
     {
       "id": "gongzzang.backend.sign_up",
       "path": "/me/sign-up",
+      "methods": ["POST"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
+      "id": "gongzzang.backend.identity_record",
+      "path": "/me/identity",
       "methods": ["POST"],
       "router_group": "protected",
       "exposure_class": "authenticated_user",

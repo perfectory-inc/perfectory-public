@@ -11,6 +11,7 @@ import { requireSession } from "@/lib/session/require-session";
 // cast: typed route generation (next build) 전 단계에서도 타입 오류 없이 redirect 가능
 const SIGN_UP_ROUTE = ROUTES.signUp as Route;
 const CONSENTS_ROUTE = ROUTES.consents as Route;
+const IDENTITY_ROUTE = ROUTES.identity as Route;
 const LISTINGS_ROUTE = ROUTES.listings.index as Route;
 const COMPLEXES_ROUTE = ROUTES.complexes.index as Route;
 const BOOKMARKS_ROUTE = ROUTES.me.bookmarks as Route;
@@ -26,6 +27,10 @@ export default async function AuthenticatedLayout({ children }: { children: Reac
     const membership = await fetchServerMembership(await requireSession()).catch(() => null);
     if (membership && !membership.member) {
       redirect(SIGN_UP_ROUTE);
+    }
+    // One person is one member: a member imported from the old Gongzzang without a CI verifies once.
+    if (membership && !membership.identity_verified) {
+      redirect(IDENTITY_ROUTE);
     }
     if (membership && membership.terms.length > 0) {
       redirect(CONSENTS_ROUTE);

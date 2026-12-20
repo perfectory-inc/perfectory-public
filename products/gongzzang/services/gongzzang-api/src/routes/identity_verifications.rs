@@ -43,7 +43,7 @@ pub async fn start_identity_verification(
         )),
         IdentityVerificationStarted::Unavailable => Err(problem(
             "identity-unavailable",
-            "지금은 본인인증을 할 수 없어요. 잠시 후 다시 해 주세요",
+            super::membership::IDENTITY_UNAVAILABLE,
             StatusCode::SERVICE_UNAVAILABLE,
             None,
         )),
