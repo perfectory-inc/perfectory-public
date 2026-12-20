@@ -503,6 +503,16 @@
         ]
       },
       {
+        "name": "migrations-apply-on-postgres-self-test",
+        "paths": []
+      },
+      {
+        "name": "migrations-apply-on-postgres",
+        "paths": [
+          "**/migrations/*.sql"
+        ]
+      },
+      {
         "name": "unique-package-names",
         "paths": [
           "**/Cargo.toml"

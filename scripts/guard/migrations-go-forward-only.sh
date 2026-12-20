@@ -7,11 +7,13 @@
 # moving the other to a free version is the fix. And one PostgreSQL refuses as merged: a migration runs in
 # one transaction and sqlx records only a success, so no database holds it, and correcting it in place is the
 # only fix (2026-12-21: 20261224100000 indexed a STABLE function and every deploy stopped on it). The guard
-# proves the refusal itself: it applies the area's migrations as merged, in version order, on an empty
-# PostGIS (the platform compose file's image), and the edited one must be the first refused; it fails when it
-# cannot run PostgreSQL.
+# proves the refusal itself with the one PostgreSQL proof (scripts/ci/migrations-postgres-refusal.sh): the area's
+# migrations as merged, in version order, on an empty PostGIS, and the edited one must be the first refused; it
+# fails when it cannot run PostgreSQL. A migration PostgreSQL refuses is kept off main by migrations-apply-on-postgres.
 # Without a base (CHANGE_SCOPE_BASE) there is nothing to compare and it passes.
 set -euo pipefail
+# The one PostgreSQL proof; its self-test puts a stand-in.
+refused="${MIGRATIONS_REFUSAL_PROVER:-$(cd "$(dirname "$0")/../ci" && pwd)/migrations-postgres-refusal.sh}"
 cd "${1:-$(dirname "$0")/../..}"
 base="${CHANGE_SCOPE_BASE:-}"
 head="${CHANGE_SCOPE_HEAD:-HEAD}"
@@ -28,34 +30,7 @@ shared="$(git ls-tree -r --name-only "$base" | sed -nE 's#(^|.*/)migrations/([0-
 edited="$(printf '%s\n' "$changes" | awk -F'\t' -v shared=" $shared " '
   NF && $1 != "A" { n = split($2, part, "/"); if (index(shared, " " substr(part[n], 1, 14) " ") == 0) print }')"
 
-# Reads files on stdin and applies them in order, each in one transaction as sqlx does (unless it opens with
-# sqlx's no-transaction line), on an empty PostGIS: prints the first PostgreSQL refuses, nothing when it takes
-# them all; fails when it cannot run one. Over TCP: the image's init server listens on its socket alone.
-postgres_refusal() {
-  local container="migrations-go-forward-only-$$" file first_line single
-  command -v docker >/dev/null || return 1
-  source tools/container-images.env || return 1
-  bash scripts/ci/docker-pull.sh "$MIGRATION_PROOF_IMAGE" >/dev/null || return 1
-  docker run --pull=never -d --rm --name "$container" -e POSTGRES_HOST_AUTH_METHOD=trust "$MIGRATION_PROOF_IMAGE" \
-    >/dev/null || return 1
-  # shellcheck disable=SC2064 # the container is this call's
-  trap "docker rm -f $container >/dev/null 2>&1 || true" RETURN
-  for _ in $(seq 120); do
-    docker exec "$container" pg_isready -q -h 127.0.0.1 -U postgres && break
-    sleep 1
-  done
-  docker exec "$container" pg_isready -q -h 127.0.0.1 -U postgres || return 1
-  while IFS= read -r file; do
-    single=--single-transaction first_line=
-    IFS= read -r first_line <"$file" || true
-    [[ "$first_line" == "-- no-transaction"* ]] && single=
-    docker exec -i "$container" psql -q -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres $single \
-      >/dev/null 2>&1 <"$file" || { printf '%s\n' "$file"; return 0; }
-  done
-}
-
 # The edits PostgreSQL proves no database holds; any other edit stays refused.
-refused="${MIGRATIONS_REFUSAL_PROVER:-postgres_refusal}"
 unproven=""
 while IFS=$'\t' read -r status path; do
   [ -n "$status" ] || continue
