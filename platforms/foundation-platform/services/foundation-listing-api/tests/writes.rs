@@ -15,7 +15,7 @@ use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_identity_token::IdentityTokenVerifier;
 use foundation_listing_api::{
     append_in,
-    erase::{erase_owners, photos_past_retention, Erased, EXPIRES},
+    erase::{erase_owners, photos_past_retention, Erased, EXPIRES, REPORTS_EXPIRE},
     filter::Queryables,
     router, schema,
     write::{Lifecycle, Members, Writes},
@@ -513,9 +513,9 @@ async fn without_its_audit_event_no_version_is_kept() -> TestResult<()> {
     .await
 }
 
-/// The erasure run's `--keep`: the contract's `listing_advertisement` days.
+/// The erasure run's `--keep`: the contract's `listing_advertisement` and `dispute_record` days.
 fn keep() -> Vec<(String, u16)> {
-    vec![(EXPIRES.to_owned(), 183)]
+    vec![(EXPIRES.to_owned(), 183), (REPORTS_EXPIRE.to_owned(), 1095)]
 }
 
 #[tokio::test]
@@ -770,6 +770,23 @@ async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restrict
         .fetch_all(&pool)
         .await?;
         assert_eq!(events, [("listing_report.decided.v1".to_owned(), 2), ("listing_report.filed.v1".to_owned(), 2)]);
+
+        // A decided report leaves once its period from the decision ends, with its decision and its events.
+        let ended: i32 = sqlx::query_scalar("SELECT listing.listing_reports_past_retention(1)").fetch_one(&pool).await?;
+        assert_eq!(ended, 0, "decided today");
+        sqlx::query("UPDATE listing.listing_report_decision SET decided_at = now() - interval '2 days' WHERE report_id = $1::uuid")
+            .bind(&first)
+            .execute(&pool)
+            .await?;
+        let ended: i32 = sqlx::query_scalar("SELECT listing.listing_reports_past_retention(1)").fetch_one(&pool).await?;
+        assert_eq!(ended, 1);
+        let left: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM listing.listing_report), \
+                    (SELECT count(*) FROM listing.outbox_event WHERE type LIKE 'listing_report.%')",
+        )
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(left, (1, 2), "the other report and its two events stay");
         Ok(())
     })
     .await

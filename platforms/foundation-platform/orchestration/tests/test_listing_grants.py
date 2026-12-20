@@ -28,13 +28,14 @@ HELD = {
 
 ERASER_ROLE = "foundation_listing_eraser"
 # The erasure role: closes a leaving owner's listings (a version, its outbox event, its audit event); it deletes only
-# through the function that removes a listing closed past its retention.
+# through the functions that remove a listing closed past its retention and a report decided past its own.
 ERASER_HELD = {
     "SCHEMA listing": "USAGE",
     "TABLE listing.listing_current": "SELECT",
     "TABLE listing.listing_version": "SELECT, INSERT",
     "TABLE listing.outbox_event": "INSERT",
-    "FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer)": "EXECUTE",
+    "FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer), "
+    "listing.listing_reports_past_retention(integer)": "EXECUTE",
     "FUNCTION listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "
     "text, jsonb, jsonb, text, text, text, text, text, uuid)": "EXECUTE",
 }

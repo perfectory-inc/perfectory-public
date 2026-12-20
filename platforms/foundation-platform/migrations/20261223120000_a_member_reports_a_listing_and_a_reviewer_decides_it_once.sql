@@ -54,3 +54,28 @@ SELECT event_id,
     occurred_at
 FROM listing.outbox_event
 WHERE type = 'listing_report.decided.v1';
+
+-- A decided report is kept for its period from its decision (dispute_record), then leaves with its decision and its
+-- events; a report still waiting for its decision is never deleted. The listing erasure role calls this from
+-- erase-owner and holds no DELETE. Answers how many reports left.
+CREATE FUNCTION listing.listing_reports_past_retention(keep_days integer) RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, listing, pg_temp AS $$
+DECLARE
+    gone uuid[];
+BEGIN
+    IF keep_days IS NULL OR keep_days < 1 THEN
+        RAISE EXCEPTION 'a retention is a positive number of days' USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+    SELECT coalesce(array_agg(report_id), '{}') INTO gone
+      FROM listing.listing_report_decision
+     WHERE decided_at < now() - make_interval(days => keep_days);
+    DELETE FROM listing.outbox_event
+     WHERE type IN ('listing_report.filed.v1', 'listing_report.decided.v1')
+       AND (payload->>'report_id')::uuid = ANY (gone);
+    DELETE FROM listing.listing_report_decision WHERE report_id = ANY (gone);
+    DELETE FROM listing.listing_report WHERE report_id = ANY (gone);
+    RETURN cardinality(gone);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION listing.listing_reports_past_retention(integer) FROM PUBLIC;

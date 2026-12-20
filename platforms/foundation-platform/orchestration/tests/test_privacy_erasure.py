@@ -80,12 +80,13 @@ class TheStores(unittest.TestCase):
 
     def test_erase_owner_closes_the_erased_members_listings_or_the_run_fails(self):
         days = privacy.kept(privacy.retention(), "listing")
-        self.assertEqual(days, {"listing_advertisement": 183})
+        self.assertEqual(days, {"dispute_record": 1095, "listing_advertisement": 183})
 
         def run(command, env, **_):
-            self.assertEqual(command[:4], [privacy.LISTING_API, "erase-owner", "--keep", "listing_advertisement=183"])
+            self.assertEqual(command[:6], [privacy.LISTING_API, "erase-owner", "--keep", "dispute_record=1095",
+                                           "--keep", "listing_advertisement=183"])
             self.assertIn("FOUNDATION_PLATFORM_LISTING_ERASE_DATABASE_URL", env)
-            out = json.dumps({"owners": len(command) - 4, "listings_closed": 3, "already_closed": 1, "listings_expired": 2})
+            out = json.dumps({"owners": len(command) - 6, "listings_closed": 3, "already_closed": 1, "listings_expired": 2})
             return type("Done", (), {"returncode": 0, "stdout": out + "\n", "stderr": ""})
 
         self.assertEqual(privacy.erase_owners(["m1", "m2"], "postgres://x", days, run=run)["listings_closed"], 3)

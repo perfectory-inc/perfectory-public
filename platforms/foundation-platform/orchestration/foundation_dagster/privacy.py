@@ -10,10 +10,11 @@ follows the restore (the restore's runbook runs it before traffic comes back):
    appends the leaving a restore took back), deletes its contact, interests, notifications and memberships, one JSON
    line a member (`skipped: unknown` for an id the store never had), then ends the kinds the member store keeps after
    a leaving once past their days (`--keep <kind>=<days>`, kept(terms, "member")), every day, also with no leaving;
-2. the listing API's `erase-owner --keep listing_advertisement=<days> <member_id…>` as foundation_listing_eraser for
+2. the listing API's `erase-owner --keep dispute_record=<days> --keep listing_advertisement=<days> <member_id…>` as foundation_listing_eraser for
    every erased member: closes each listing whose newest version is still open (a copy of it, status closed), so a
    restore's reopened listing closes again, then deletes every listing closed longer ago than its days with its outbox
-   events, every day. Before it, `erase-owner --photos` names the photo keys only those listings name, and the run
+   events, and every report decided longer ago than its days, every day. Before it, `erase-owner --photos` names the
+   photo keys only those listings name, and the run
    deletes them from R2 (its own alias of the credential vendor, the photo prefix alone) and from the copy bucket (its
    role alone may delete there), so a run that fails between leaves the listings for the next run to finish. After it,
    `erase-owner --shown-photos` names the photos a version the public sees names, and the run deletes every other
@@ -353,6 +354,7 @@ def definitions(platform=None, terms=None):
                                            "skipped": len(lines) - len(erased), "results_written": len(written),
                                            "listings_closed": closed["listings_closed"],
                                            "listings_expired": closed["listings_expired"],
+                                           "reports_expired": closed["reports_expired"],
                                            "photos_deleted": len(ours), "photos_elsewhere": len(photos) - len(ours),
                                            "markers_deleted": markers})
 

@@ -39,6 +39,18 @@ def listing_expiry():
     return found.group(1) if found else None
 
 
+def report_expiry():
+    """The kind the listing API's erase-owner ends for reports (erase.rs REPORTS_EXPIRE)."""
+    found = re.search(r'pub const REPORTS_EXPIRE: &str = "([a-z_]+)";', text(LISTING_ERASURE))
+    return found.group(1) if found else None
+
+
+def report_function_deletes(table):
+    """Whether the migration's listing_reports_past_retention deletes from `table`."""
+    return any("listing.listing_reports_past_retention" in text(path) and f"DELETE FROM {table} " in text(path)
+               for path in MIGRATIONS)
+
+
 def listing_function_deletes(table):
     """Whether the migration's listings_past_retention deletes from `table`."""
     return any("listing.listings_past_retention" in text(path) and f"DELETE FROM {table}" in text(path)
@@ -53,6 +65,9 @@ def expiry_of(store, kind, platform):
     if store in ("listing.listing_version", "listing.outbox_event"):
         return ("listing.listings_past_retention via erase-owner"
                 if listing_expiry() == name and listing_function_deletes(store) else None)
+    if store in ("listing.listing_report", "listing.listing_report_decision"):
+        return ("listing.listing_reports_past_retention via erase-owner"
+                if report_expiry() == name and report_function_deletes(store) else None)
     if store == "silver.listing_version":
         # Derived from listing.outbox_event alone: a version whose event is gone is forgotten.
         return "the listing version load's forget" if "forget_start" in text(LISTING_LOAD) else None

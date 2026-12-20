@@ -110,13 +110,14 @@ GRANT EXECUTE ON FUNCTION
 -- erase-owner closes a leaving owner's listings with a version, its outbox event and one audit event of source erasure
 -- (listing.erase). Deleting a closed listing once its period ends comes with its own narrow function, not a DELETE:
 -- listing.photos_past_retention names its photos for the erasure run to delete first, then
--- listing.listings_past_retention deletes its versions and their outbox events.
+-- listing.listings_past_retention deletes its versions and their outbox events. A decided report leaves once its own
+-- period (dispute_record) ends through listing.listing_reports_past_retention.
 GRANT USAGE ON SCHEMA listing TO foundation_listing_eraser;
 GRANT SELECT ON TABLE listing.listing_current TO foundation_listing_eraser;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_eraser;
 GRANT INSERT ON TABLE listing.outbox_event TO foundation_listing_eraser;
-GRANT EXECUTE ON FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer)
-    TO foundation_listing_eraser;
+GRANT EXECUTE ON FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer),
+    listing.listing_reports_past_retention(integer) TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION
     listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)

@@ -10,6 +10,9 @@
 //! events (the lakehouse copy follows them). Before it, the erasure run asks `erase-owner --photos` for the photo keys
 //! only those listings name (`listing.photos_past_retention`, which changes nothing) and deletes them from the photo
 //! store and its copy, so a run that fails between leaves the listings for the next run.
+//!
+//! Last, every report decided longer ago than the reports' kept kind's days (`dispute_record`) leaves with its
+//! decision and its events through `listing.listing_reports_past_retention`; a report still waiting stays.
 
 use std::collections::BTreeSet;
 
@@ -33,8 +36,8 @@ pub struct EraseSettings {
     /// `PGPASSWORD` when the URL has none.
     #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::LISTING_ERASE_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
-    /// `<kind>=<days>` for the kind of `config/privacy-retention.contract.json` this store keeps after a closing,
-    /// which the erasure run passes: exactly [`EXPIRES`], once.
+    /// `<kind>=<days>` for each kind of `config/privacy-retention.contract.json` this store keeps, which the erasure
+    /// run passes: [`EXPIRES`] and [`REPORTS_EXPIRE`], each at most once and nothing else.
     #[arg(long = "keep", value_parser = kept)]
     pub keep: Vec<(String, u16)>,
     /// Print only the photo keys the listings past their period alone name, as one JSON list, and change nothing.
@@ -50,6 +53,8 @@ pub struct EraseSettings {
 
 /// The kind this store keeps after a listing closes, by its retention contract name.
 pub const EXPIRES: &str = "listing_advertisement";
+/// The kind this store keeps a report as after its decision.
+pub const REPORTS_EXPIRE: &str = "dispute_record";
 
 /// One `<kind>=<days>`.
 fn kept(raw: &str) -> Result<(String, u16), String> {
@@ -67,12 +72,20 @@ fn kept(raw: &str) -> Result<(String, u16), String> {
     Ok((kind.to_owned(), days))
 }
 
-/// [`EXPIRES`]' days from `keep`, refused unless `keep` names it once and nothing else.
-fn expiry_days(keep: &[(String, u16)]) -> anyhow::Result<u16> {
-    match keep {
-        [(kind, days)] if kind == EXPIRES => Ok(*days),
-        _ => bail!("--keep names {keep:?}; this store ends exactly {EXPIRES}, once"),
+/// `kind`'s days from `keep`, refused unless `keep` names only this store's kinds, each at most once, and `kind`.
+fn expiry_days(keep: &[(String, u16)], kind: &str) -> anyhow::Result<u16> {
+    let mut seen = BTreeSet::new();
+    for (named, _) in keep {
+        if ![EXPIRES, REPORTS_EXPIRE].contains(&named.as_str()) || !seen.insert(named) {
+            bail!(
+                "--keep names {keep:?}; this store ends {EXPIRES} and {REPORTS_EXPIRE}, each once"
+            );
+        }
     }
+    keep.iter()
+        .find(|(named, _)| named == kind)
+        .map(|(_, days)| *days)
+        .with_context(|| format!("--keep names no {kind}"))
 }
 
 /// What a run did: the run prints it as one JSON line.
@@ -86,12 +99,15 @@ pub struct Erased {
     pub already_closed: usize,
     /// The listings, anyone's, that left whole: closed longer ago than their period.
     pub listings_expired: usize,
+    /// The reports that left with their decision: decided longer ago than their period.
+    pub reports_expired: usize,
 }
 
-/// Closes every listing `members` own, then deletes every listing closed longer ago than [`EXPIRES`]' days in `keep`.
+/// Closes every listing `members` own, then deletes every listing closed longer ago than [`EXPIRES`]' days in `keep`
+/// and every report decided longer ago than [`REPORTS_EXPIRE`]' days.
 ///
 /// # Errors
-/// `keep` is not exactly [`EXPIRES`], the store refuses a read or a write, a listing's status has no `erase` in the
+/// `keep` does not name both kinds once and nothing else, the store refuses a read or a write, a listing's status has no `erase` in the
 /// contract, or another write changed a listing while it was closed (a second run finishes it).
 pub async fn erase_owners(
     pool: &PgPool,
@@ -100,7 +116,8 @@ pub async fn erase_owners(
     members: &[Uuid],
     keep: &[(String, u16)],
 ) -> anyhow::Result<Erased> {
-    let days = expiry_days(keep)?;
+    let days = expiry_days(keep, EXPIRES)?;
+    let report_days = expiry_days(keep, REPORTS_EXPIRE)?;
     let members: Vec<Uuid> = members
         .iter()
         .copied()
@@ -163,18 +180,24 @@ pub async fn erase_owners(
         .await
         .context("ending the listings past their period")?;
     erased.listings_expired = expired.len();
+    let reports: i32 = sqlx::query_scalar("SELECT listing.listing_reports_past_retention($1)")
+        .bind(i32::from(report_days))
+        .fetch_one(pool)
+        .await
+        .context("ending the reports past their period")?;
+    erased.reports_expired = usize::try_from(reports).unwrap_or_default();
     Ok(erased)
 }
 
 /// The photo keys only the listings past [`EXPIRES`]' days in `keep` name, sorted; changes nothing.
 ///
 /// # Errors
-/// `keep` is not exactly [`EXPIRES`], or the store refuses the read.
+/// `keep` names another kind or one twice, or no [`EXPIRES`], or the store refuses the read.
 pub async fn photos_past_retention(
     pool: &PgPool,
     keep: &[(String, u16)],
 ) -> anyhow::Result<Vec<String>> {
-    let days = expiry_days(keep)?;
+    let days = expiry_days(keep, EXPIRES)?;
     sqlx::query_scalar("SELECT listing.photos_past_retention($1)")
         .bind(i32::from(days))
         .fetch_one(pool)
@@ -220,13 +243,23 @@ mod tests {
                 .map(|(kind, days)| ((*kind).to_owned(), *days))
                 .collect()
         };
-        assert_eq!(expiry_days(&keep(&[(EXPIRES, 183)])).ok(), Some(183));
-        assert!(expiry_days(&[]).is_err(), "missing");
+        let both = keep(&[(EXPIRES, 183), (REPORTS_EXPIRE, 1095)]);
+        assert_eq!(expiry_days(&both, EXPIRES).ok(), Some(183));
+        assert_eq!(expiry_days(&both, REPORTS_EXPIRE).ok(), Some(1095));
+        assert_eq!(
+            expiry_days(&keep(&[(EXPIRES, 183)]), EXPIRES).ok(),
+            Some(183),
+            "the photos read needs only the listings' kind"
+        );
+        assert!(expiry_days(&[], EXPIRES).is_err(), "missing");
         assert!(
-            expiry_days(&keep(&[(EXPIRES, 1), (EXPIRES, 2)])).is_err(),
+            expiry_days(&keep(&[(EXPIRES, 1), (EXPIRES, 2)]), EXPIRES).is_err(),
             "twice"
         );
-        assert!(expiry_days(&keep(&[("other", 2)])).is_err(), "another kind");
+        assert!(
+            expiry_days(&keep(&[(EXPIRES, 1), ("other", 2)]), EXPIRES).is_err(),
+            "another kind"
+        );
         assert!(kept("listing_advertisement=0").is_err());
         assert_eq!(
             kept("listing_advertisement=183"),
