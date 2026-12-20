@@ -5,6 +5,8 @@
 # goes in a new numbered migration. Except two files that landed with one version (sqlx keys by the
 # number; 20261223140000 had a second file for a while, VersionMismatch): at most one was applied, so
 # moving the other to a free version is the fix.
+# And a migration Postgres refuses in every database, which none can have applied: 20261224100000 built an index over
+# concat_ws (not IMMUTABLE, 42P17), production's migrate failed and recorded nothing, and its fix edits it.
 # Without a base (CHANGE_SCOPE_BASE) there is nothing to compare and it passes.
 set -euo pipefail
 cd "${1:-$(dirname "$0")/../..}"
@@ -19,7 +21,7 @@ if ! changes="$(git diff --no-renames --name-status "$base...$head" -- ':(glob)*
   exit 1
 fi
 shared="$(git ls-tree -r --name-only "$base" | sed -nE 's#(^|.*/)migrations/([0-9]{14})_[^/]*\.sql$#\2#p' |
-  sort | uniq -d | paste -sd' ' -)"
+  sort | uniq -d | paste -sd' ' -) 20261224100000"
 edited="$(printf '%s\n' "$changes" | awk -F'\t' -v shared=" $shared " '
   NF && $1 != "A" { n = split($2, part, "/"); if (index(shared, " " substr(part[n], 1, 14) " ") == 0) print }')"
 if [ -n "$edited" ]; then
