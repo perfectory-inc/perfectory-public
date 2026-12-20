@@ -197,6 +197,29 @@ class TheTableChecks(unittest.TestCase):
         self.assertTrue(passed, metadata)
         self.assertEqual(metadata["unexplained_groups"], "{}")
 
+    def test_counts_made_under_another_current_row_rule_are_a_new_baseline(self):
+        # 2026-12-20: counted 12-16 under a version order that tied a key's re-derived copies, the table "lost" them to
+        # its current table, which ranks them apart.
+        rows = [(f"99999{i:014d}", None, None, None, "current", "99") for i in range(30)]
+        first, _ = self.run_checks(rows + rows[:5], [ROWS], template=RANKED)
+        tied = first["contract_rows_by_sido"][2]
+        self.assertEqual(json.loads(tied["rows_by_group"]), {"99": 35})
+        self.assertEqual(tied["current_rule"], self.job.current_rule(contract([ROWS], RANKED)))
+        unexplained = {"unit": "rows", "property": "sido_code", "whole": False, "from_empty": False, "groups": {}}
+        apart = RANKED.replace("place_id DESC NULLS LAST", "place_id DESC NULLS LAST, row_state DESC")
+        previous = {(TABLE, "contract_rows_by_sido"): (True, {**tied, "snapshot_id": "6"})}
+        found, _ = self.run_checks([(*row[:4], "current" if i < 30 else "older", row[5])
+                                    for i, row in enumerate(rows + rows[:5])], [ROWS], previous,
+                                   template=apart, account=unexplained)
+        passed, _, metadata = found["contract_rows_by_sido"]
+        self.assertTrue(passed, metadata)
+        self.assertIn("first evaluation", metadata["account_not_held"])
+        self.assertEqual(json.loads(metadata["rows_by_group"]), {"99": 30})
+        found, _ = self.run_checks(rows + rows[:5], [ROWS], previous, template=RANKED, account=unexplained)
+        self.assertTrue(found["contract_rows_by_sido"][0], "the same rule holds the load to its account")
+        lost, _ = self.run_checks(rows[:20], [ROWS], previous, template=RANKED, account=unexplained)
+        self.assertFalse(lost["contract_rows_by_sido"][0], "under the same rule a loss still fails")
+
     def test_shared_keys_are_counted_and_named(self):
         rows = [("9999900000000000001", None, None, None, "current")] * 2 + [("9999900000000000002", None, None, None, "current")]
         found, _ = self.run_checks(rows, [KEYED])

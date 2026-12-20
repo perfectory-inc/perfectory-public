@@ -465,6 +465,19 @@ def current_rows_of(contract):
     return "{current}" if ruled else "{source}"
 
 
+# The metadata label of the current-row rule a table check counted under (the contract's `currentRowsSql`, hashed).
+CURRENT_RULE = "current_rule"
+
+
+def current_rule(contract):
+    """The digest of the table's current-row rule, "none" for a table that keeps no versions per key: counts made under
+    another rule are of other rows (2026-12-20: silver.industrial_complex_notice_detail, counted 12-16 under a version
+    order without the commit time, held 760 re-derived copies as current that the current table rightly does not)."""
+    rule = next((item["value"] for item in contract.get("customProperties") or [] if item["property"] == CURRENT_ROWS),
+                None)
+    return "none" if rule is None else hashlib.sha256(rule.encode()).hexdigest()[:16]
+
+
 # A check whose table's current table is not built yet (the answer's `held`): judged nothing, as a load
 # Dagster holds (definitions.HELD); alerts.NOT_JUDGED in its metadata raises no alarm.
 NOT_JUDGED = "not run"
@@ -524,9 +537,13 @@ def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, p
         if answer.get("error"):
             raise RuntimeError(f"{physical} could not be described: {answer['error']}")
         snapshot = answer["snapshot_id"]
+        rule = current_rule(contract)
         for check, spec in rules.items():
             fingerprint = hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:16]
             previous = previous_of.get((physical, check))
+            if previous is not None and previous[1].get(CURRENT_RULE, rule) != rule:
+                # Its counts are of the rows another rule chose: this evaluation is the baseline again.
+                previous = None
             severity = table_health.severity(HEALTH_GATES[check])
             # A run's account of the rows is evidence the last count did not have: the rows check counts again.
             accounted = check == ROWS_BY_SIDO and accounts is not None and bool(accounts(physical))
@@ -534,10 +551,10 @@ def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, p
                     and previous[1].get("rules") == fingerprint and not accounted):
                 passed, values = previous
                 publish(physical, check, passed, severity,
-                        {name: value for name, value in values.items() if name != RESTATED_FROM})
+                        {**{name: value for name, value in values.items() if name != RESTATED_FROM}, CURRENT_RULE: rule})
                 outcome(totals, passed, severity == "ERROR", f"{contract['id']} {check} (unchanged since snapshot {snapshot})")
                 continue
-            counted.append((contract, physical, snapshot, check, spec, fingerprint, previous, severity,
+            counted.append((contract, physical, snapshot, check, spec, fingerprint, rule, previous, severity,
                             health_sql(check, spec, current_rows_of(contract))))
     renumbered, renumbering = {}, "read"
     if any(item[3] == ROWS_BY_SIDO for item in counted):
@@ -549,7 +566,7 @@ def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, p
     for start in range(0, len(counted), REGION_TABLES_PER_RUN):
         batch = counted[start:start + REGION_TABLES_PER_RUN]
         answers = read([(physical, sql, snapshot) for _, physical, snapshot, *_, sql in batch])
-        for (contract, physical, snapshot, check, spec, fingerprint, previous, severity, _), answer in zip(
+        for (contract, physical, snapshot, check, spec, fingerprint, rule, previous, severity, _), answer in zip(
                 batch, answers, strict=True):
             if answer.get("error"):
                 raise RuntimeError(f"{physical} could not be counted for {check}: {answer['error']}")
@@ -564,7 +581,8 @@ def check_table_health(paths, totals, read=lakehouse, latest=last_evaluations, p
                 findings["renumbering"] = renumbering
             publish(physical, check, passed, severity,
                     {"contract": contract["id"], **findings, "acceptance_gate": HEALTH_GATES[check],
-                     "snapshot_id": "none" if snapshot is None else str(snapshot), "rules": fingerprint})
+                     "snapshot_id": "none" if snapshot is None else str(snapshot), "rules": fingerprint,
+                     CURRENT_RULE: rule})
             outcome(totals, passed, severity == "ERROR", f"{contract['id']} {check} {'passed' if passed else 'failed'}")
 
 
