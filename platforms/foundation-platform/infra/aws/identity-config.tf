@@ -289,13 +289,18 @@ resource "aws_ecs_task_definition" "identity_config" {
         "printenv CONFIG_MAIN > main.tf; printenv CONFIG_LOCK > .terraform.lock.hcl;",
         "export PG_CONN_STR=\"postgres://$DATABASE_USER:$DATABASE_PASSWORD@$DATABASE_HOST:$DATABASE_PORT/$DATABASE_NAME?sslmode=require\";",
         "tofu init -input=false -no-color -lockfile=readonly;",
-        "tofu apply -input=false -no-color -auto-approve;",
+        # The sign-in proof walks the public issuer, which is the service's Zitadel: it runs after the service has
+        # its new definition (identity.tf identity_sign_in_proof, PROOF_ONLY=1), never before, where an old service
+        # that fails it would block the very update that fixes it (2026-12-21: a pool of 5 could not be raised).
+        "if [ \"$PROOF_ONLY\" = 1 ]; then tofu apply -input=false -no-color -auto-approve -target=terraform_data.console_sign_in_proof; exit 0; fi;",
+        "tofu apply -input=false -no-color -auto-approve -exclude=terraform_data.console_sign_in_proof;",
         "tofu output -json results > /results/results.json; tofu output -json access > /results/access.json;",
         "tofu output -json load_clients > /results/load.json; tofu output -json member_import > /results/member_import.json;",
         "tofu output -json member_link > /results/member_link.json",
       ])]
       # The owner-put slots' current versions too: a put makes a new revision, and so a new run, and no service reads it.
       environment = concat(local.identity_config_inputs, [
+        { name = "PROOF_ONLY", value = "0" },
         {
           name  = "MEMBER_IDPS_VERSION"
           value = one([for version in data.aws_secretsmanager_secret_versions.identity_member_idps.versions : version.version_id if contains(version.version_stages, "AWSCURRENT")])
@@ -326,7 +331,7 @@ resource "aws_ecs_task_definition" "identity_config" {
       essential  = true
       entryPoint = ["/bin/sh", "-c"]
       command = [join(" ", [
-        "set -eu; test -s /results/results.json; test -s /results/access.json; test -s /results/load.json; test -s /results/member_import.json; test -s /results/member_link.json;",
+        "set -eu; if [ \"$PROOF_ONLY\" = 1 ]; then echo 'identity sign-in proof: every web app reached the login page'; exit 0; fi; test -s /results/results.json; test -s /results/access.json; test -s /results/load.json; test -s /results/member_import.json; test -s /results/member_link.json;",
         "grep -Eq '\"owner_subject\": *\"[0-9]{6,32}\"' /results/results.json || { echo 'identity config: the results name no owner subject (a Zitadel user id); stored nothing'; exit 1; };",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$RESULTS_SECRET\" --secret-string file:///results/results.json --query VersionId --output text > /dev/null;",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$ACCESS_SECRET\" --secret-string file:///results/access.json --query VersionId --output text > /dev/null;",
@@ -336,6 +341,7 @@ resource "aws_ecs_task_definition" "identity_config" {
         "rm -f /results/results.json /results/access.json /results/load.json /results/member_import.json /results/member_link.json; echo 'identity config: stored the results, the Access client, the load clients and the member import and member link tokens'",
       ])]
       environment = [
+        { name = "PROOF_ONLY", value = "0" },
         { name = "REGION", value = local.contract.region },
         { name = "RESULTS_SECRET", value = aws_secretsmanager_secret.identity_results.arn },
         { name = "ACCESS_SECRET", value = aws_secretsmanager_secret.access_client.arn },

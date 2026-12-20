@@ -419,12 +419,14 @@ resource "zitadel_application_oidc" "member" {
   dev_mode                    = false
 }
 
-# The console's sign-in, walked without credentials each time the configuration runs (2026-12-11: a sign-in through the
+# The console's sign-in, walked without credentials after each update of the service (2026-12-11: a sign-in through the
 # console's old relay died after the authorize step, because Login V2's page was never relayed, while every check
 # stopped before it): the console app's authorize at the public issuer, as Dawneer's browser opens it, must be
 # redirected into the issuer's own login (Login V2, an authRequest) and that page must answer 2xx. Anything else fails
-# the configuration, and so the apply. Each member app's is walked the same way; a public client must send a PKCE
-# challenge, so every walk sends RFC 7636's example one (the walk stops at the login page and redeems no code).
+# the apply. The walk reaches the service's Zitadel, so it runs alone after the service's update (infra/aws identity.tf
+# identity_sign_in_proof, -target), and the configuration's run leaves it out (-exclude). Each member app's is walked
+# the same way; a public client must send a PKCE challenge, so every walk sends RFC 7636's example one (the walk stops
+# at the login page and redeems no code).
 resource "terraform_data" "console_sign_in_proof" {
   for_each         = merge(zitadel_application_oidc.console, zitadel_application_oidc.member)
   triggers_replace = [each.value.client_id, plantimestamp()]

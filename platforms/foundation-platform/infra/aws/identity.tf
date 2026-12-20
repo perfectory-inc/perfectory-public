@@ -595,3 +595,25 @@ resource "aws_ecs_service" "identity" {
     ignore_changes = [desired_count]
   }
 }
+
+# Every web app's sign-in walked at the public issuer (identity-zitadel console_sign_in_proof), once the service runs
+# its new definition: the configuration's own run leaves the walk out, so a service the walk would fail is never kept
+# from the update that fixes it (2026-12-21). The configuration's definition runs again with PROOF_ONLY=1: its own
+# Zitadel and OpenTofu apply that one resource, and store writes nothing. A failed walk fails the apply.
+resource "terraform_data" "identity_sign_in_proof" {
+  triggers_replace = [aws_ecs_service.identity.task_definition, terraform_data.identity_config.id]
+  provisioner "local-exec" {
+    interpreter = ["bash"]
+    command     = "${path.module}/pre-deploy.sh"
+    environment = merge(local.identity_run_environment, {
+      TASK_DEFINITION = "${aws_ecs_task_definition.identity_config.family}:${aws_ecs_task_definition.identity_config.revision}"
+      SECURITY_GROUP  = join(",", [aws_security_group.tasks.id, aws_security_group.identity_mail.id])
+      OVERRIDES       = jsonencode({ containerOverrides = [for name in ["apply", "store"] : { name = name, environment = [{ name = "PROOF_ONLY", value = "1" }] }] })
+    })
+  }
+  depends_on = [aws_ecs_service.identity]
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
+}

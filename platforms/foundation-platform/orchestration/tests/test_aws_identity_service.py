@@ -374,8 +374,8 @@ class IdentityOnAws(unittest.TestCase):
 
 
 class TheConsoleSignIn(unittest.TestCase):
-    """W130c (2026-12-11): every check stopped before the login page while sign-in died after authorize. Each config
-    run walks the console app's authorize at the public issuer into the issuer's own Login V2 page, fail closed."""
+    """W130c (2026-12-11): every check stopped before the login page while sign-in died after authorize. Each service
+    update walks the console app's authorize at the public issuer into the issuer's own Login V2 page, fail closed."""
 
     def test_the_sign_in_is_walked_into_the_issuers_login_page(self) -> None:
         main = (aws_stack.PLATFORM / "infra" / "identity-zitadel" / "main.tf").read_text(encoding="utf-8")
@@ -387,6 +387,22 @@ class TheConsoleSignIn(unittest.TestCase):
         self.assertIn('https://$ISSUER/oauth/v2/authorize?response_type=code&scope=openid&client_id=$CLIENT&redirect_uri=$REDIRECT', proof)
         self.assertIn("location: (/[^/]|https://$ISSUER/)[^ ]*authRequest=", proof)
         self.assertIn("exit 1", proof)
+
+    def test_the_walk_runs_after_the_service_update_never_before_it(self) -> None:
+        """2026-12-21: a pool of 5 hung every login; the walk ran inside the configuration, before the service took
+        the definition that raised it, so the broken service kept its own fix out. The configuration leaves the walk
+        out; a run of the same definition after the service's update applies only the walk and stores nothing."""
+        infra = aws_stack.PLATFORM / "infra" / "aws"
+        config = (infra / "identity-config.tf").read_text(encoding="utf-8")
+        self.assertIn("tofu apply -input=false -no-color -auto-approve -exclude=terraform_data.console_sign_in_proof;", config)
+        self.assertIn('if [ \\"$PROOF_ONLY\\" = 1 ]; then tofu apply -input=false -no-color -auto-approve -target=terraform_data.console_sign_in_proof; exit 0; fi;', config)
+        self.assertEqual(config.count('{ name = "PROOF_ONLY", value = "0" }'), 2)
+        service = (infra / "identity.tf").read_text(encoding="utf-8")
+        proof = service.split('resource "terraform_data" "identity_sign_in_proof"', 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("depends_on = [aws_ecs_service.identity]", proof)
+        self.assertIn("aws_ecs_service.identity.task_definition", proof)
+        self.assertIn('for name in ["apply", "store"] : { name = name, environment = [{ name = "PROOF_ONLY", value = "1" }] }', proof)
+        self.assertIn("aws_ecs_task_definition.identity_config.family", proof)
 
 
 class TheSmtpTestMail(unittest.TestCase):
