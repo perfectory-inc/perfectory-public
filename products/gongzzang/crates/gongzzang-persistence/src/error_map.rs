@@ -39,26 +39,6 @@ pub fn map_sqlx_err<E: MapFromSqlx>(e: SqlxError) -> E {
     E::database(e.to_string())
 }
 
-// Listing domain RepoError
-impl MapFromSqlx for listing_domain::repository::RepoError {
-    fn conflict() -> Self {
-        Self::Conflict
-    }
-    fn database(msg: String) -> Self {
-        Self::Database(msg)
-    }
-}
-
-// ListingPhoto domain RepoError
-impl MapFromSqlx for listing_photo_domain::repository::RepoError {
-    fn conflict() -> Self {
-        Self::Conflict
-    }
-    fn database(msg: String) -> Self {
-        Self::Database(msg)
-    }
-}
-
 // `AuditLog` domain `RepoError` — no `Conflict` variant
 impl MapFromSqlx for audit_log_domain::repository::RepoError {
     fn conflict() -> Self {
@@ -143,9 +123,9 @@ mod tests {
     fn io_error_maps_to_database() {
         let io = std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "test");
         let e = SqlxError::Io(io);
-        let err: listing_domain::repository::RepoError = map_sqlx_err(e);
+        let err: analysis_report_domain::repository::RepoError = map_sqlx_err(e);
         match err {
-            listing_domain::repository::RepoError::Database(s) => {
+            analysis_report_domain::repository::RepoError::Database(s) => {
                 assert!(s.contains("test") || s.contains("ConnectionRefused"));
             }
             _ => panic!("expected Database variant"),
@@ -153,12 +133,12 @@ mod tests {
     }
 
     #[test]
-    fn protocol_error_maps_to_database_for_listing() {
+    fn protocol_error_maps_to_database() {
         let e = SqlxError::Protocol("bad protocol".into());
-        let err: listing_domain::repository::RepoError = map_sqlx_err(e);
+        let err: analysis_report_domain::repository::RepoError = map_sqlx_err(e);
         assert!(matches!(
             err,
-            listing_domain::repository::RepoError::Database(_)
+            analysis_report_domain::repository::RepoError::Database(_)
         ));
     }
 }

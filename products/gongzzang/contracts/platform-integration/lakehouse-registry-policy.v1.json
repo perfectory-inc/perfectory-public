@@ -36,15 +36,6 @@
       "namespace_id": "gongzzang_r2_production",
       "allowed_object_prefixes": ["bronze/source=court-auction/"],
       "registry_required": true
-    },
-    {
-      "qualified_name": "gongzzang.gold.listing_photo_media",
-      "layer": "gold",
-      "asset_kind": "media_set",
-      "namespace_id": "gongzzang_r2_production",
-      "allowed_object_prefixes": ["media/listing-photo/"],
-      "max_object_bytes": 50000000,
-      "registry_required": true
     }
   ],
   "forbidden_unowned_root_prefix_writes": ["bronze/", "silver/", "gold/"],

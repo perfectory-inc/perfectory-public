@@ -5,9 +5,9 @@
 //! Pattern (`PgRepository::save`):
 //!
 //! ```ignore
-//! let before_state = read_listing_json(&mut tx, &id).await?;  // None if INSERT
-//! upsert_listing(&mut tx, listing).await?;
-//! let after_state = read_listing_json(&mut tx, &id).await?;   // 항상 Some
+//! let before_state = read_analysis_report_json(&mut tx, &id).await?;  // None if INSERT
+//! upsert_analysis_report(&mut tx, report).await?;
+//! let after_state = read_analysis_report_json(&mut tx, &id).await?;   // 항상 Some
 //! let after_with_meta = merge_metadata(after_state, ctx.metadata.as_ref());
 //! insert_audit_log(... before_state, after_with_meta ...).await?;
 //! ```
@@ -20,35 +20,7 @@ use sqlx::{Postgres, Row, Transaction};
 
 use crate::error_map::map_sqlx_err;
 use analysis_report_domain::repository::RepoError as AnalysisReportRepoError;
-use listing_domain::repository::RepoError as ListingRepoError;
-use listing_photo_domain::repository::RepoError as ListingPhotoRepoError;
-use shared_kernel::id::{AnalysisReportMarker, Id, ListingMarker, ListingPhotoMarker};
-
-/// `Listing` row → JSON.
-pub async fn read_listing_json(
-    tx: &mut Transaction<'_, Postgres>,
-    id: &Id<ListingMarker>,
-) -> Result<Option<Value>, ListingRepoError> {
-    let row = sqlx::query(r"select to_jsonb(t.*) as snap from listing t where id = $1")
-        .bind(id.as_str())
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(map_sqlx_err::<ListingRepoError>)?;
-    Ok(row.and_then(|r| r.try_get::<Option<Value>, _>("snap").ok().flatten()))
-}
-
-/// `ListingPhoto` row → JSON.
-pub async fn read_listing_photo_json(
-    tx: &mut Transaction<'_, Postgres>,
-    id: &Id<ListingPhotoMarker>,
-) -> Result<Option<Value>, ListingPhotoRepoError> {
-    let row = sqlx::query("select to_jsonb(t.*) as snap from listing_photo t where id = $1")
-        .bind(id.as_str())
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(map_sqlx_err::<ListingPhotoRepoError>)?;
-    Ok(row.and_then(|r| r.try_get::<Option<Value>, _>("snap").ok().flatten()))
-}
+use shared_kernel::id::{AnalysisReportMarker, Id};
 
 /// `AnalysisReport` row → JSON. `target_pnus char(19)[]` 은 `to_jsonb` 가 array
 /// 로 안전하게 처리.

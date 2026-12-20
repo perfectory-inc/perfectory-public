@@ -973,7 +973,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ulid",
- "utoipa",
  "uuid",
 ]
 
@@ -1000,13 +999,10 @@ dependencies = [
  "analysis-report-domain",
  "async-trait",
  "audit-log-domain",
- "bigdecimal",
  "chrono",
  "featured-content-domain",
  "gongzzang-outbox",
  "gongzzang-workspace-hack",
- "listing-domain",
- "listing-photo-domain",
  "listing-report-domain",
  "outbox-event-domain",
  "serde_json",
@@ -1036,7 +1032,6 @@ dependencies = [
  "futures-util",
  "getrandom 0.2.17",
  "getrandom 0.4.3",
- "indexmap",
  "libc",
  "log",
  "memchr",
@@ -1468,8 +1463,6 @@ checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.1",
- "serde",
- "serde_core",
 ]
 
 [[package]]
@@ -1626,32 +1619,6 @@ name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
-
-[[package]]
-name = "listing-domain"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "gongzzang-workspace-hack",
- "serde",
- "serde_json",
- "shared-kernel",
- "thiserror 1.0.69",
-]
-
-[[package]]
-name = "listing-photo-domain"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "gongzzang-workspace-hack",
- "serde",
- "serde_json",
- "shared-kernel",
- "thiserror 1.0.69",
-]
 
 [[package]]
 name = "listing-report-domain"
@@ -2989,7 +2956,6 @@ dependencies = [
  "serde_json",
  "thiserror 1.0.69",
  "ulid",
- "utoipa",
  "uuid",
 ]
 
@@ -3793,31 +3759,6 @@ name = "utf8parse"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
-
-[[package]]
-name = "utoipa"
-version = "5.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8bde15df68e80b16c7d16b9616e80770ad158988daa56a27dccd1e55558b0160"
-dependencies = [
- "indexmap",
- "serde",
- "serde_json",
- "utoipa-gen",
-]
-
-[[package]]
-name = "utoipa-gen"
-version = "5.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ba0b99ee52df3028635d93840c797102da61f8a7bb3cf751032455895b52ef8"
-dependencies = [
- "proc-macro2",
- "quote",
- "regex",
- "syn 2.0.119",
- "uuid",
-]
 
 [[package]]
 name = "uuid"

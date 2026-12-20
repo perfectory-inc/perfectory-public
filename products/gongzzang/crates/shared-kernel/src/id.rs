@@ -26,13 +26,6 @@ impl IdPrefix for ListingMarker {
     const PREFIX: &'static str = "lst";
 }
 
-/// `ListingPhoto` aggregate ID marker.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ListingPhotoMarker;
-impl IdPrefix for ListingPhotoMarker {
-    const PREFIX: &'static str = "lph";
-}
-
 /// `AnalysisReport` aggregate ID marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct AnalysisReportMarker;
@@ -231,13 +224,6 @@ mod tests {
         let id: Id<ListingMarker> = Id::new();
         assert_eq!(id.as_str().len(), 30);
         assert!(id.as_str().starts_with("lst_"));
-    }
-
-    #[test]
-    fn new_listing_photo_id_has_lph_prefix() {
-        let id: Id<ListingPhotoMarker> = Id::new();
-        assert_eq!(id.as_str().len(), 30);
-        assert!(id.as_str().starts_with("lph_"));
     }
 
     #[test]

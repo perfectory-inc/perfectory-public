@@ -49,9 +49,6 @@ sqlx migrate run --source migrations
 monorepo_root="$(cd "$repo_root/../.." && pwd)"
 (cd "$monorepo_root" && cargo xtask integration gongzzang postgres)
 
-PGPASSWORD="${POSTGRES_PASSWORD:-ci_only_changeme}" psql -h localhost -U "${POSTGRES_USER:-gongzzang}" -d "${POSTGRES_DB:-gongzzang}" \
-  -c 'truncate listing, listing_photo cascade;'
-
 cargo build --package gongzzang-api --release
 
 api_pid=""

@@ -86,16 +86,6 @@
   },
   "path_ownership": [
     {
-      "path": "crates/listing-domain",
-      "owner": "gongzzang",
-      "classification": "product_domain"
-    },
-    {
-      "path": "crates/listing-photo-domain",
-      "owner": "gongzzang",
-      "classification": "product_domain"
-    },
-    {
       "path": "crates/analysis-report-domain",
       "owner": "gongzzang",
       "classification": "product_domain"

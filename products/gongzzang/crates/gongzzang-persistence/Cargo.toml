@@ -12,8 +12,6 @@ integration = []
 
 [dependencies]
 shared-kernel = { path = "../shared-kernel", version = "0.1.0" }
-listing-domain = { path = "../listing-domain", version = "0.1.0" }
-listing-photo-domain = { path = "../listing-photo-domain", version = "0.1.0" }
 admin-action-domain = { path = "../admin-action-domain", version = "0.1.0" }
 audit-log-domain = { path = "../audit-log-domain", version = "0.1.0" }
 listing-report-domain = { path = "../listing-report-domain", version = "0.1.0" }
@@ -27,7 +25,6 @@ async-trait = { workspace = true }
 tracing = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }
-bigdecimal = "0.4"
 gongzzang-workspace-hack.workspace = true
 
 [dev-dependencies]

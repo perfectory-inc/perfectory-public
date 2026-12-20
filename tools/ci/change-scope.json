@@ -67,7 +67,6 @@
       "paths": [
         "products/gongzzang/apps/web/**",
         "products/gongzzang/packages/ui/**",
-        "products/gongzzang/packages/api-types/**",
         "products/gongzzang/migrations/**",
         "products/gongzzang/pnpm-workspace.yaml",
         "products/gongzzang/turbo.json",

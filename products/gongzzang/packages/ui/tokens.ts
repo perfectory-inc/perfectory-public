@@ -3,8 +3,6 @@
 // JS 측 design token SSOT. CSS variable 정의 (packages/ui/tokens/*.css) 와
 // *반드시 동기화*. 변경 시 양쪽 모두 update.
 
-import type { ListingType } from "@gongzzang/api-types";
-
 /**
  * Viewport breakpoints (px).
  *
@@ -43,22 +41,9 @@ export const MEDIA_QUERIES_MAX = {
 // Listing domain colors
 // CSS variable 동기화: packages/ui/tokens/listings.css
 // 사용처: SVG fill/stroke, Mapbox/MapLibre paint property (CSS var 못 받음).
-// 도메인 어휘: 루트 GLOSSARY.md (factory=공장 등)
 // ────────────────────────────────────────────────────────────────────────────
 
-/** 매물 타입별 핀 색상 (Tailwind 600 hue scale). */
-export const LISTING_TYPE_COLORS = {
-  factory: "#dc2626", // red-600
-  warehouse: "#2563eb", // blue-600
-  office: "#059669", // emerald-600
-  knowledge_industry_center: "#7c3aed", // violet-600
-  industrial_land: "#ea580c", // orange-600
-  logistics_center: "#0891b2", // cyan-600
-} as const satisfies Record<ListingType, string>;
-
-export type ListingTypeKey = keyof typeof LISTING_TYPE_COLORS;
-
-/** 미지/누락 listing_type 의 fallback (gray-500). */
+/** 매물 점 색상 (gray-500). */
 export const LISTING_TYPE_COLOR_FALLBACK = "#6b7280";
 
 /** 지도 layer fill/outline 색상. parcels(core) / admin / complex / zoning(규제 구역 갈래별). */

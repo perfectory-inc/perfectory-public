@@ -5,7 +5,7 @@
 //! 1. `save` (INSERT) — `listing_report` + `audit_log` 1행 (`resource_kind = 'listing_report'`)
 //! 2. anonymous reporter (`reporter_id` `None`) round-trip
 //! 3. `find_open` — terminal (`Confirmed`) 제외, `Open` 만 잔존 검증
-//! 4. `find_by_listing` — listing FK 로 모든 신고 조회 (terminal 포함)
+//! 4. `find_by_listing` — 매물 id 로 모든 신고 조회 (terminal 포함)
 //! 5. 상태·처리자 이력 — 덮어써도 `listing_report_status_history` 에 남고 수정·삭제 거부
 
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
@@ -14,58 +14,26 @@
 mod common;
 
 use chrono::Utc;
-use gongzzang_persistence::listing::PgListingRepository;
 use gongzzang_persistence::listing_report::PgListingReportRepository;
-use listing_domain::entity::Listing;
-use listing_domain::repository::ListingRepository;
 use listing_report_domain::entity::ListingReport;
 use listing_report_domain::reason::ListingReportReason;
 use listing_report_domain::repository::ListingReportRepository;
-use shared_kernel::area::AreaM2;
-use shared_kernel::description::Description;
 use shared_kernel::id::{Id, ListingMarker};
-use shared_kernel::listing_title::ListingTitle;
-use shared_kernel::listing_type::ListingType;
 use shared_kernel::member::MemberId;
-use shared_kernel::money::MoneyKrw;
 use shared_kernel::mutation::MutationContext;
-use shared_kernel::pnu::Pnu;
-use shared_kernel::transaction_type::TransactionType;
 
 use common::{setup_test_pool, test_ctx, truncate_all};
 
-/// `Listing` 시드 (합성 회원 소유) — `listing_report.listing_id` `FK` 충족.
-async fn seed_listing_with_owner(pool: &sqlx::PgPool) -> (MemberId, Id<ListingMarker>) {
-    let now = Utc::now();
-    let owner_id = common::member();
-
-    let listing_repo = PgListingRepository::new(pool.clone());
-    let listing = Listing::try_new_draft(
-        Id::new(),
-        owner_id,
-        Pnu::try_new("9999900101100070000").unwrap(),
-        ListingType::Factory,
-        TransactionType::Sale,
-        MoneyKrw::try_new(100_000_000).unwrap(),
-        None,
-        None,
-        AreaM2::try_new(100.00).unwrap(),
-        ListingTitle::try_new("report test").unwrap(),
-        Description::try_new("").unwrap(),
-        now,
-    )
-    .expect("listing");
-    let listing_id = listing.id.clone();
-    listing_repo.save(&listing, test_ctx()).await.unwrap();
-
-    (owner_id, listing_id)
+/// 합성 신고자와 신고할 매물 id. 매물은 플랫폼 매물 서비스에 있어 여기엔 id 만 있어요.
+fn reporter_and_listing() -> (MemberId, Id<ListingMarker>) {
+    (common::member(), Id::new())
 }
 
 #[tokio::test]
 async fn save_inserts_report_audit_outbox_in_one_tx() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let (reporter_id, listing_id) = seed_listing_with_owner(&pool).await;
+    let (reporter_id, listing_id) = reporter_and_listing();
     let repo = PgListingReportRepository::new(pool.clone());
 
     let report = ListingReport::try_new(
@@ -117,7 +85,7 @@ async fn save_inserts_report_audit_outbox_in_one_tx() {
 async fn save_with_anonymous_reporter() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let (_, listing_id) = seed_listing_with_owner(&pool).await;
+    let (_, listing_id) = reporter_and_listing();
     let repo = PgListingReportRepository::new(pool.clone());
 
     let report = ListingReport::try_new(
@@ -153,7 +121,7 @@ async fn save_with_anonymous_reporter() {
 async fn find_open_excludes_terminal_status() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let (reporter_id, listing_id) = seed_listing_with_owner(&pool).await;
+    let (reporter_id, listing_id) = reporter_and_listing();
     let admin_id = common::member();
     let repo = PgListingReportRepository::new(pool.clone());
 
@@ -212,7 +180,7 @@ async fn find_open_excludes_terminal_status() {
 async fn find_by_listing_returns_all_reports() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let (reporter_id, listing_id) = seed_listing_with_owner(&pool).await;
+    let (reporter_id, listing_id) = reporter_and_listing();
     let repo = PgListingReportRepository::new(pool.clone());
 
     // 3가지 사유로 신고 3건
@@ -251,7 +219,7 @@ async fn find_by_listing_returns_all_reports() {
 async fn every_status_and_its_handler_are_kept() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let (reporter_id, listing_id) = seed_listing_with_owner(&pool).await;
+    let (reporter_id, listing_id) = reporter_and_listing();
     let admin_id = common::member();
     let repo = PgListingReportRepository::new(pool.clone());
 
@@ -312,7 +280,7 @@ async fn every_status_and_its_handler_are_kept() {
 async fn a_report_closed_past_its_retention_leaves_with_its_history() {
     let pool = setup_test_pool().await;
     truncate_all(&pool).await;
-    let (reporter_id, listing_id) = seed_listing_with_owner(&pool).await;
+    let (reporter_id, listing_id) = reporter_and_listing();
     let admin_id = common::member();
     let repo = PgListingReportRepository::new(pool.clone());
     let mut ids = Vec::new();

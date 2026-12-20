@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FeaturedContentTargetKind {
-    /// 매물 (`listing` 테이블).
+    /// 매물 (플랫폼 매물 서비스의 `listing_id`).
     Listing,
     /// 산업단지 (`industrial_complex` 테이블).
     IndustrialComplex,

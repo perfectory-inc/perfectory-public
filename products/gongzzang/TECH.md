@@ -19,7 +19,7 @@
 | ORM/SQL | **SQLx** (compile-time SQL 검증) | |
 | 지도 | **Naver Maps SDK** (한국어/한국 시장) | |
 | 인증 IdP | **Zitadel** (Go, API-first, 가벼움) | |
-| API 계약 | **REST + OpenAPI 3.1** (utoipa + openapi-typescript) | |
+| API 계약 | **REST + OpenAPI 3.1** (플랫폼 문서 + openapi-typescript) | |
 | 캐시 | **moka (L1) + Valkey (L2)** | |
 | 검색 | **PostgreSQL FTS** (Phase 1) → **Meilisearch** (Phase 3) | |
 | 임베딩 | **Gemini Embedding 2 + pgvector** (Phase 3+) | |
@@ -63,10 +63,9 @@ V-World·data.go.kr Catalog 원천은 Foundation Platform 이 소유하고 공�
 gongzzang/
 ├── apps/web/                   TS / Next.js 사용자 사이트 (UI만, 비즈니스 로직 0)
 ├── services/gongzzang-api/     Rust HTTP API 서버 (Axum)
-├── crates/                     Rust 라이브러리: <기능>-<층> (예: listing-domain), shared-kernel,
+├── crates/                     Rust 라이브러리: <기능>-<층> (예: listing-report-domain), shared-kernel,
 │                               gongzzang-persistence, gongzzang-outbox, repo-guard 등
 ├── packages/                   TS 라이브러리
-│   ├── api-types/              OpenAPI 생성 타입
 │   └── ui/                     디자인 토큰·기본 부품
 ├── contracts/                  코드가 읽는 경계·연동 계약(JSON)
 ├── infra/                      로컬 Docker·Zitadel·엣지 정책 생성물
@@ -94,7 +93,7 @@ crates/*-domain → crates/shared-kernel 만 (다른 기능 import 금지)
 | 사용자 데이터 | PostgreSQL `user` 테이블 | Valkey 8 세션 (Redis protocol) |
 | 공공 API raw | DB `raw_response JSONB` | Valkey 8 캐시 (Redis protocol) |
 | 비즈니스 규칙 | `crates/*-domain` Rust 코드 | 테스트, 문서 |
-| API 계약 | Rust + utoipa | `openapi.json` (자동), TS 타입 (자동) |
+| API 계약 | 플랫폼 `generated/openapi/*.json` | TS 타입 (자동) |
 | DB 스키마 | `migrations/*.sql` | Rust 타입 (sqlx 자동) |
 | 도메인 용어 | 루트 `GLOSSARY.md` | 모든 코드/UI/문서 |
 

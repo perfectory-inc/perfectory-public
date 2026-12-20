@@ -28,10 +28,6 @@ sql_true() {
 "$SQLX_BIN" migrate run --source migrations
 
 EXPECTED_TABLES=(
-  listing
-  listing_photo
-  listing_photo_content_address
-  listing_view_event
   analysis_report
   audit_log
   outbox_event
@@ -40,7 +36,6 @@ EXPECTED_TABLES=(
   listing_report_status_history
   featured_content
   system_alert
-  listing_status_price_history
   # Sessions, denied tokens, refresh locks and rate windows (owner decision 8: no Valkey).
   web_session
   denied_token
@@ -69,8 +64,13 @@ FORBIDDEN_TABLES=(
   parcel_external_data
   pipeline_run
   pipeline_schedule
-  # A listing's review is the platform listing service's.
+  # A listing, its review and its photos are the platform listing service's.
   listing_review_queue
+  listing
+  listing_photo
+  listing_photo_content_address
+  listing_view_event
+  listing_status_price_history
 )
 
 for t in "${FORBIDDEN_TABLES[@]}"; do
@@ -101,30 +101,18 @@ if [ "$IDX_COUNT" -lt 18 ]; then
   exit 1
 fi
 
-GEOM_COLUMN_COUNT=$(psql "$DATABASE_URL" -t -A -c "select count(*) from information_schema.columns where table_schema='public' and table_name='listing' and column_name='geom_point';")
-if [ "$GEOM_COLUMN_COUNT" != "0" ]; then
-  echo "FAIL: listing.geom_point must be absent from baseline schema, got $GEOM_COLUMN_COUNT" >&2
-  exit 1
-fi
-
-GEOM_INDEX_COUNT=$(psql "$DATABASE_URL" -t -A -c "select count(*) from pg_indexes where schemaname='public' and tablename='listing' and indexname='listing_geom_gist_idx';")
-if [ "$GEOM_INDEX_COUNT" != "0" ]; then
-  echo "FAIL: listing_geom_gist_idx must be absent from baseline schema, got $GEOM_INDEX_COUNT" >&2
-  exit 1
-fi
-
-if ! sql_true "select 1 from pg_constraint where conrelid='listing'::regclass and conname='listing_transaction_fields_chk';"; then
-  echo "FAIL: listing_transaction_fields_chk missing (V003_01)" >&2
-  exit 1
-fi
-
 if ! sql_true "select 1 from pg_constraint where conrelid='featured_content'::regclass and conname='featured_content_time_bound_chk';"; then
   echo "FAIL: featured_content_time_bound_chk missing (V003_03)" >&2
   exit 1
 fi
 
+if ! sql_true "select 1 from pg_constraint where conrelid='featured_content'::regclass and conname='featured_content_listing_target_is_platform_listing_id';"; then
+  echo "FAIL: a featured listing must be named by its platform listing id" >&2
+  exit 1
+fi
+
 # People are the member service's member_id (uuid, no FK); gongzzang keeps no person table.
-NON_UUID_PEOPLE=$(psql "$DATABASE_URL" -t -A -c "select count(*) from information_schema.columns where table_schema='public' and (table_name, column_name) in (('listing','owner_id'),('admin_action','admin_id'),('audit_log','actor_id'),('listing_report','handler_id')) and data_type <> 'uuid';")
+NON_UUID_PEOPLE=$(psql "$DATABASE_URL" -t -A -c "select count(*) from information_schema.columns where table_schema='public' and (table_name, column_name) in (('admin_action','admin_id'),('audit_log','actor_id'),('listing_report','handler_id')) and data_type <> 'uuid';")
 if [ "$NON_UUID_PEOPLE" != "0" ]; then
   echo "FAIL: person columns must be uuid member ids, $NON_UUID_PEOPLE are not" >&2
   exit 1

@@ -7,12 +7,12 @@ last_reviewed: 2026-11-05
 
 # shared-kernel
 
-공짱 도메인 공유 값 객체 (Pnu, Money, Area, BusinessNumber 등) crate예요. 모듈 목록 정본은 `src/lib.rs`.
+공짱 도메인 공유 값 객체 (Pnu, BusinessNumber 등) crate예요. 모듈 목록 정본은 `src/lib.rs`.
 
 ## 책임
 
-- BC 간 공통 어휘 (Pnu, Money, Id prefix marker, `DomainEvent`, `MutationContext`, ...)
-- *Aggregate*는 각 capability crate에 속해요 (예: `crates/listing-domain`)
+- BC 간 공통 어휘 (Pnu, Id prefix marker, `DomainEvent`, `MutationContext`, ...)
+- *Aggregate*는 각 capability crate에 속해요 (예: `crates/listing-report-domain`)
 - DB·HTTP·외부 API 의존 없음 — 순수 값 객체만
 
 ## 의존
@@ -23,7 +23,6 @@ last_reviewed: 2026-11-05
 - `serde` / `serde_json` — 직렬화 (DB·HTTP 양쪽)
 - `thiserror` — 에러 enum
 - `regex` + `std::sync::LazyLock` — `Email` 검증
-- `utoipa` — API 스키마 derive
 
 ## 추가/변경 흐름
 

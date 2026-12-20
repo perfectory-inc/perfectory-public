@@ -44,7 +44,7 @@ async fn save_inserts_featured_content_and_audit_in_one_transaction() {
     let admin = common::member();
     let repo = PgFeaturedContentRepository::new(pool.clone());
     let featured_content = make_featured(
-        "lst_test123",
+        "00000000-0000-7000-8000-000000000001",
         FeaturedContentFeatureKind::HomepageFeatured,
         10,
         -3600,
@@ -79,7 +79,7 @@ async fn save_inserts_featured_content_and_audit_in_one_transaction() {
         .await
         .unwrap()
         .expect("present");
-    assert_eq!(fetched.target_id, "lst_test123");
+    assert_eq!(fetched.target_id, "00000000-0000-7000-8000-000000000001");
     assert_eq!(fetched.weight, 10);
 }
 
@@ -92,21 +92,21 @@ async fn find_active_filters_by_time_window_and_feature_kind() {
 
     for featured_content in [
         make_featured(
-            "lst_active",
+            "00000000-0000-7000-8000-000000000002",
             FeaturedContentFeatureKind::HomepageFeatured,
             5,
             -3600,
             7200,
         ),
         make_featured(
-            "lst_future",
+            "00000000-0000-7000-8000-000000000003",
             FeaturedContentFeatureKind::HomepageFeatured,
             5,
             7200,
             3600,
         ),
         make_featured(
-            "lst_other_kind",
+            "00000000-0000-7000-8000-000000000004",
             FeaturedContentFeatureKind::SearchTop,
             99,
             -3600,
@@ -126,7 +126,7 @@ async fn find_active_filters_by_time_window_and_feature_kind() {
         .await
         .unwrap();
     assert_eq!(results.len(), 1);
-    assert_eq!(results[0].target_id, "lst_active");
+    assert_eq!(results[0].target_id, "00000000-0000-7000-8000-000000000002");
 }
 
 /// 산업단지 대상은 lakehouse complex id(UUIDv5)만 — Catalog id(UUIDv7)는 거부.

@@ -31,12 +31,11 @@ pub async fn setup_test_pool() -> PgPool {
 
 /// 테스트 격리: 각 테스트 시작 전 모든 도메인 테이블 truncate.
 ///
-/// `FK CASCADE` 활용 — `listing_photo` 가 `listing` 의 `FK on delete cascade` 라
-/// `cascade` 옵션으로 한꺼번에 비워요. `audit_log` 는 `V002` immutable 트리거가
+/// `cascade` 옵션으로 이어진 표까지 한꺼번에 비워요. `audit_log` 는 `V002` immutable 트리거가
 /// `UPDATE`/`DELETE` 만 차단하고 `TRUNCATE` (DDL) 는 통과해요.
 pub async fn truncate_all(pool: &PgPool) {
     sqlx::query(
-        r"truncate listing, listing_photo, listing_photo_content_address, audit_log, outbox_event, admin_action, listing_report, featured_content, system_alert, analysis_report cascade",
+        r"truncate audit_log, outbox_event, admin_action, listing_report, featured_content, system_alert, analysis_report cascade",
     )
     .execute(pool)
     .await

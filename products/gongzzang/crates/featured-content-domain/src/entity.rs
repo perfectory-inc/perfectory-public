@@ -31,7 +31,7 @@ pub struct FeaturedContent {
     pub id: Id<FeaturedContentMarker>,
     /// 대상 종류 (3값).
     pub target_kind: FeaturedContentTargetKind,
-    /// 대상 ID (varchar(50), polymorphic — `Listing` 의 30자 ID 또는 외부 ID).
+    /// 대상 ID (varchar(50), polymorphic — 매물은 플랫폼 매물 id(UUID), 그 밖은 외부 ID).
     pub target_id: String,
     /// 노출 슬롯 종류 (4값).
     pub feature_kind: FeaturedContentFeatureKind,
@@ -128,7 +128,7 @@ mod tests {
     fn make_fc(starts: DateTime<Utc>, ends: DateTime<Utc>) -> FeaturedContent {
         FeaturedContent::try_new(
             FeaturedContentTargetKind::Listing,
-            "lst_01HXY3NK0Z9F6S1B2C3D4E5F6G",
+            "00000000-0000-7000-8000-000000000001",
             FeaturedContentFeatureKind::HomepageFeatured,
             5,
             starts,

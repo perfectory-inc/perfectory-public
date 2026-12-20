@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true
 publish.workspace = true
-description = "공짱 도메인 공유 값 객체 — Pnu, Money, Area 등 BC 간 공통 타입."
+description = "공짱 도메인 공유 값 객체 — Pnu 등 BC 간 공통 타입."
 
 [dependencies]
 ulid = { workspace = true }
@@ -15,7 +15,6 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 geo-types = { workspace = true }
 regex = { workspace = true }
-utoipa = { workspace = true }
 uuid = { workspace = true }
 gongzzang-workspace-hack.workspace = true
 

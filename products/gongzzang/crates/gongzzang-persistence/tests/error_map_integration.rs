@@ -5,8 +5,8 @@
 
 mod common;
 
+use analysis_report_domain::repository::RepoError;
 use gongzzang_persistence::error_map::map_sqlx_err;
-use listing_domain::repository::RepoError;
 
 use common::setup_test_pool;
 

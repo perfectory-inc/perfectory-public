@@ -18,7 +18,6 @@
     "api:generate": "openapi-typescript ../../../../platforms/foundation-platform/generated/openapi/catalog.v1.json -o lib/api/foundation-catalog.generated.ts && openapi-typescript ../../../../platforms/foundation-platform/generated/openapi/listing.v1.json -o lib/api/foundation-listing.generated.ts && openapi-typescript ../../../../platforms/foundation-platform/generated/openapi/data.v1.json -o lib/api/foundation-data.generated.ts"
   },
   "dependencies": {
-    "@gongzzang/api-types": "workspace:*",
     "@gongzzang/ui": "workspace:*",
     "@hookform/resolvers": "^5.9.1",
     "@opentelemetry/api": "^1.9.1",

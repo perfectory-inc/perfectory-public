@@ -3,8 +3,6 @@ resolver = "2"
 members = [
     "crates/gongzzang-workspace-hack",
     "crates/shared-kernel",
-    "crates/listing-domain",
-    "crates/listing-photo-domain",
     "crates/analysis-report-domain",
     "crates/audit-log-domain",
     "crates/outbox-event-domain",
@@ -51,7 +49,6 @@ print_stderr = "deny"
 
 [workspace.dependencies]
 gongzzang-workspace-hack = { path = "crates/gongzzang-workspace-hack" }
-utoipa = { version = "5", features = ["axum_extras", "chrono", "uuid"] }
 async-trait = "0.1"
 # Every program's command line.
 clap = { version = "4.6", features = ["derive", "env"] }

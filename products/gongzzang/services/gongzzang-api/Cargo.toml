@@ -31,7 +31,6 @@ thiserror = { workspace = true }
 ulid = { workspace = true }
 sentry = { workspace = true }
 subtle = "2"
-utoipa = { workspace = true }
 gongzzang-workspace-hack.workspace = true
 
 [dev-dependencies]
