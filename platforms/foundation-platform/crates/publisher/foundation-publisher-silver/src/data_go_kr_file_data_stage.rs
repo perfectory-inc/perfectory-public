@@ -937,6 +937,10 @@ pub struct PlaceInputs<'a> {
 
 /// The address link: one offer per row of its address columns, placed on the served parcels.
 ///
+/// shortcut: its merge of the columns is `place_identity_stage::place_addresses`'s, written twice so
+/// the file lanes' code versions do not move with no row changed; call that in the next change that
+/// moves this lane.
+///
 /// Returns the statement that makes `file_link` of the placed rows.
 fn address_link(
     stage: &DuckDbParquetStage,

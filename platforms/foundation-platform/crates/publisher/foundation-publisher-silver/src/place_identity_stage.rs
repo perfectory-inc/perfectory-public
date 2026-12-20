@@ -359,5 +359,60 @@ pub fn place_offered(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
         .context("DuckDB failed to place the rows")
 }
 
+/// Places each row of `input` (a relation with `_row`) by its addresses.
+///
+/// `cells` holds one SQL expression of `input` per address column, the first column first: the first column's 지번 PNU, else
+/// the first column's road key; when no column offers either, the first reason that is not an empty
+/// column. Leaves `place_address_offers(_row, jibun_pnu, legal_dong_code, road_at, reason)` and what
+/// [`place_offered`] leaves; `place_rows` is `input`'s rows with no code and no address.
+///
+/// # Errors
+/// Returns a `DuckDB` failure.
+pub fn place_addresses(
+    stage: &DuckDbParquetStage,
+    input: &str,
+    cells: &[String],
+    pins: &PlacePins,
+    title_contract: &LakehouseTableContract,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(!cells.is_empty(), "no address column to place by");
+    let width = cells.len();
+    // One place row per address column, the columns of a row side by side.
+    let offered = cells
+        .iter()
+        .enumerate()
+        .map(|(index, cell)| {
+            format!(
+                "SELECT _row * {width} + {index} AS _row, NULL::VARCHAR AS pnu, coalesce({cell}, '') AS address FROM {input}"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" UNION ALL ");
+    let connection = stage.connection();
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE place_rows AS {offered}"
+    ))?;
+    offers(stage)?;
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE place_column_offers AS SELECT * FROM place_offers;
+         CREATE OR REPLACE TEMP TABLE place_address_offers AS
+         SELECT _row // {width} AS _row,
+                arg_min(jibun_pnu, _row) FILTER (WHERE jibun_pnu IS NOT NULL) AS jibun_pnu,
+                arg_min(jibun_code, _row) FILTER (WHERE jibun_pnu IS NOT NULL) AS legal_dong_code,
+                min(_row) FILTER (WHERE road_name IS NOT NULL) AS road_at,
+                coalesce(arg_min(reason, _row) FILTER (WHERE reason IS NOT NULL AND reason <> 'no_address'),
+                         arg_min(reason, _row) FILTER (WHERE reason IS NOT NULL)) AS reason
+         FROM place_column_offers GROUP BY 1;
+         CREATE OR REPLACE TEMP TABLE place_offers AS
+         SELECT f._row, f.jibun_pnu, f.legal_dong_code AS jibun_code,
+                CASE WHEN f.jibun_pnu IS NULL AND f.road_at IS NULL THEN f.reason END AS reason,
+                r.road_sido, r.road_sigungu, r.road_name, r.road_main_no, r.road_sub_no
+         FROM place_address_offers f LEFT JOIN place_column_offers r ON r._row = f.road_at;
+         CREATE OR REPLACE TEMP TABLE place_rows AS SELECT _row, NULL::VARCHAR AS pnu, NULL::VARCHAR AS address FROM {input};"
+    ))?;
+    read_served(stage, pins, title_contract)?;
+    place_offered(stage)
+}
+
 #[cfg(test)]
 mod tests;

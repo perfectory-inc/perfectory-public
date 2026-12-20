@@ -75,6 +75,34 @@ impl LakehouseReader {
             .with_context(|| format!("failed to read the current table of {}", table.table_name))
     }
 
+    /// The catalog the reader pins its tables in.
+    pub(crate) const fn catalog(&self) -> &IcebergRestCatalog {
+        &self.catalog
+    }
+
+    /// Runs `work` on the reader's `DuckDB` stage: the steps of a part that stages its own tables
+    /// (`place_identity_stage`) beside the reads.
+    pub(crate) fn with_stage<T>(
+        &self,
+        work: impl FnOnce(&DuckDbParquetStage) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        let stage = self
+            .stage
+            .lock()
+            .map_err(|_| anyhow::anyhow!("an earlier read panicked"))?;
+        work(&stage)
+    }
+
+    /// Runs the statements `sql` on the reader's `DuckDB` (temporary tables of the run).
+    pub(crate) fn execute(&self, sql: &str) -> anyhow::Result<()> {
+        self.with_stage(|stage| {
+            stage
+                .connection()
+                .execute_batch(sql)
+                .context("DuckDB refused the statements")
+        })
+    }
+
     /// The rows `sql` answers, each one JSON object.
     pub(crate) fn json_rows(&self, sql: &str) -> anyhow::Result<Vec<serde_json::Value>> {
         let stage = self
