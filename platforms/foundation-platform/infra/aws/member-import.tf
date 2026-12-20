@@ -69,6 +69,12 @@ data "aws_iam_policy_document" "member_import" {
     actions   = ["s3:GetObject"]
     resources = ["${replace(local.member_import_documents, "s3://", "arn:aws:s3:::")}*"]
   }
+  # Each certificate it keeps is read once, as an upload is (certificate::read_imported; owner 2026-12-21).
+  statement {
+    sid       = "ReadACertificate"
+    actions   = ["textract:DetectDocumentText"]
+    resources = ["*"]
+  }
   statement {
     sid       = "RecordALeaving"
     actions   = ["s3:PutObject"]

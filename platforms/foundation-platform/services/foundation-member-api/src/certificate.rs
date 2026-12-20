@@ -7,6 +7,7 @@
 //! them when they are erased. What the certificate says is ruled here ([`read`]) from Textract's lines; the 대표's
 //! birth date or resident number is never taken, and the text is not kept.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use anyhow::Context as _;
@@ -30,9 +31,10 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::business::{Asked, BusinessRegistry, Registered};
 use crate::inbox::{list, no_member, unsigned};
 use crate::staff::{failed, is_member, staff_subject};
-use crate::vault::MemberKeys;
+use crate::vault::{MemberKeys, Vault};
 use crate::{answer, audit, subject, uuid_parameter, AppState, Queries};
 
 /// The most a photo may be: Textract's limit for one synchronous call.
@@ -196,6 +198,24 @@ pub fn read(lines: &[String]) -> Reading {
         sectors,
         items,
     }
+}
+
+/// The 대표 names the certificate writes, each without spaces (Textract may space a name's letters; `외 1명` left
+/// out): only compared with the member's verified name, never kept.
+fn representatives(lines: &[String]) -> Vec<String> {
+    let Some(value) = field(lines, &["대표자"], 40) else {
+        return Vec::new();
+    };
+    let named = value.split(" 외").next().unwrap_or_default();
+    named
+        .split([',', '·', '/', '('])
+        .map(|name| {
+            name.chars()
+                .filter(|c| !c.is_whitespace() && *c != ')')
+                .collect::<String>()
+        })
+        .filter(|name| !name.is_empty())
+        .collect()
 }
 
 /// Why a certificate read no number: Textract found no text, or no 등록번호 in it.
@@ -430,6 +450,226 @@ impl Queries {
     }
 }
 
+/// What reading the old Gongzzang's certificates came to: counts alone.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct ImportedReading {
+    /// Certificates sent to Textract (one paid page each).
+    pub read: u64,
+    /// Of them, those whose 등록번호 was read.
+    pub business_no: u64,
+    /// Those whose 개업연월일 was read.
+    pub start_date: u64,
+    /// Those whose 대표자 was read.
+    pub name: u64,
+    /// Those the tax office's 진위확인 found as read (01).
+    pub valid: u64,
+    /// Business memberships raised from the import's to the tax office's (`verified_by` nts).
+    pub verified: u64,
+    /// Certificates whose membership stays as the import left it, by why.
+    pub not_verified: BTreeMap<String, u64>,
+}
+
+/// Reads each certificate the old Gongzzang's import kept and nobody has read, once.
+///
+/// Of members who have not left; what it says is a new row beside the unread one (the table is append-only). Owner
+/// 2026-12-21: when the tax office
+/// finds its number, opening date and 대표 (01) for a business the member holds by the import, the membership is
+/// raised to the tax office's, asked with the member's own verified name, which the certificate must name as its 대표;
+/// otherwise it stays as it is, and nobody is asked to verify again.
+///
+/// # Errors
+/// The store cannot be read or written, or a photo cannot be read. Textract down stops the reading (counted).
+pub async fn read_imported(
+    pool: &PgPool,
+    vault: &dyn Vault,
+    files: &dyn MemberKeys,
+    reader: &dyn TextReader,
+    registry: &dyn BusinessRegistry,
+) -> anyhow::Result<ImportedReading> {
+    let waiting: Vec<(Uuid, String, String, String, i32)> = sqlx::query_as(
+        "SELECT c.member_id, c.object_key, c.sha256, c.media_type, c.bytes FROM member.business_certificate c \
+         JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
+         WHERE c.source = 'gongzzang-import' AND c.unread_reason = 'not_read' AND NOT EXISTS \
+         (SELECT FROM member.business_certificate r WHERE r.member_id = c.member_id \
+          AND r.object_key = c.object_key AND r.unread_reason IS DISTINCT FROM 'not_read') \
+         ORDER BY c.recorded_at, c.certificate_id",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut report = ImportedReading::default();
+    for (member_id, object, sha256, media_type, bytes) in waiting {
+        let photo = files.object(member_id, &object).await?;
+        let lines = match reader.lines(&photo).await {
+            Ok(lines) => lines,
+            Err(error) => {
+                tracing::warn!(
+                    error = format!("{error:#}"),
+                    "an imported certificate was not read"
+                );
+                *report
+                    .not_verified
+                    .entry("reader_unavailable".to_owned())
+                    .or_default() += 1;
+                break;
+            }
+        };
+        report.read += 1;
+        let (reading, reason, names) = lines.map_or_else(
+            || (Reading::default(), Some("unreadable"), Vec::new()),
+            |lines| {
+                let reading = read(&lines);
+                let reason = unread_reason(&lines, &reading);
+                (reading, reason, representatives(&lines))
+            },
+        );
+        report.business_no += u64::from(reading.business_no.is_some());
+        report.start_date += u64::from(reading.start_date.is_some());
+        report.name += u64::from(!names.is_empty());
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO member.business_certificate (certificate_id, member_id, object_key, sha256, media_type, \
+             bytes, business_no, unread_reason, trade_name, start_date, address, sectors, items, source) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'gongzzang-import')",
+        )
+        .bind(Uuid::now_v7())
+        .bind(member_id)
+        .bind(&object)
+        .bind(&sha256)
+        .bind(&media_type)
+        .bind(bytes)
+        .bind(&reading.business_no)
+        .bind(reason)
+        .bind(&reading.trade_name)
+        .bind(reading.start_date)
+        .bind(&reading.address)
+        .bind(&reading.sectors)
+        .bind(&reading.items)
+        .execute(&mut *tx)
+        .await?;
+        crate::import::audit(
+            &mut tx,
+            member_id,
+            "modify",
+            &json!({ "certificate_read": true }),
+        )
+        .await?;
+        tx.commit().await?;
+        if let Err(why) = raise(
+            pool,
+            vault,
+            registry,
+            member_id,
+            &reading,
+            &names,
+            &mut report,
+        )
+        .await?
+        {
+            *report.not_verified.entry(why.to_owned()).or_default() += 1;
+        }
+    }
+    Ok(report)
+}
+
+/// Raises `member_id`'s imported membership of the business `reading` names to the tax office's when the certificate
+/// names the member's verified name among its 대표 (`names`) and the tax office finds the number, opening date and that
+/// name (01), unless another member represents the business by a check of its own; otherwise why not.
+async fn raise(
+    pool: &PgPool,
+    vault: &dyn Vault,
+    registry: &dyn BusinessRegistry,
+    member_id: Uuid,
+    reading: &Reading,
+    names: &[String],
+    report: &mut ImportedReading,
+) -> anyhow::Result<Result<(), &'static str>> {
+    let Some(business_no) = reading.business_no.as_deref() else {
+        return Ok(Err("no_number"));
+    };
+    let Some(start_date) = reading.start_date else {
+        return Ok(Err("no_start_date"));
+    };
+    if names.is_empty() {
+        return Ok(Err("no_name"));
+    }
+    let held: Option<(Uuid, i32)> = sqlx::query_as(
+        "SELECT s.business_id, s.version FROM member.business_membership_current s \
+         JOIN member.business b USING (business_id) \
+         WHERE b.business_no = $1 AND s.member_id = $2 AND s.active AND s.verified_by = 'gongzzang-import'",
+    )
+    .bind(business_no)
+    .bind(member_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some((business_id, version)) = held else {
+        return Ok(Err("not_an_imported_business"));
+    };
+    // The name their identity verification returned (a member without one gave theirs: not a verified name).
+    let contact: Option<(Uuid, Option<Vec<u8>>, bool)> = sqlx::query_as(
+        "SELECT c.contact_id, c.name, EXISTS (SELECT FROM member.identity_verification i WHERE i.member_id = v.member_id) \
+         FROM member.member_current v JOIN member.contact_current c ON c.contact_id = v.contact_id \
+         WHERE v.member_id = $1",
+    )
+    .bind(member_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some((contact_id, Some(sealed), true)) = contact else {
+        return Ok(Err("no_identity"));
+    };
+    let verified = vault.open(member_id, "name", contact_id, &sealed).await?;
+    let verified = verified.trim();
+    let key: String = verified.chars().filter(|c| !c.is_whitespace()).collect();
+    if !names.contains(&key) {
+        return Ok(Err("not_the_representative"));
+    }
+    let asked = Asked {
+        business_no,
+        start_date,
+        name: verified,
+        trade_name: "",
+        address: "",
+    };
+    match registry.validate(&asked).await {
+        Ok(Registered::Open | Registered::Suspended) => report.valid += 1,
+        Ok(Registered::Closed) => {
+            report.valid += 1;
+            return Ok(Err("closed"));
+        }
+        Ok(Registered::NoMatch) => return Ok(Err("tax_office_02")),
+        Err(error) => {
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "the tax office could not be asked of an imported certificate"
+            );
+            return Ok(Err("tax_office_unavailable"));
+        }
+    }
+    let mut tx = pool.begin().await?;
+    // A member who represents it by the tax office's or staff's check keeps it: this is no claim to take its place.
+    if crate::business::represented_by_another(&mut tx, business_no, member_id).await? {
+        return Ok(Err("represented_by_another"));
+    }
+    sqlx::query(
+        "INSERT INTO member.business_membership_version (business_id, member_id, version, active, verified_by) \
+         VALUES ($1, $2, $3, true, 'nts')",
+    )
+    .bind(business_id)
+    .bind(member_id)
+    .bind(version + 1)
+    .execute(&mut *tx)
+    .await?;
+    crate::import::audit(
+        &mut tx,
+        member_id,
+        "modify",
+        &json!({ "business_id": business_id, "verified_by": "nts" }),
+    )
+    .await?;
+    tx.commit().await?;
+    report.verified += 1;
+    Ok(Ok(()))
+}
+
 /// The `OpenAPI` paths of a member's certificate.
 #[must_use]
 pub fn openapi_paths() -> serde_json::Map<String, Value> {
@@ -481,7 +721,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
 mod tests {
     use chrono::NaiveDate;
 
-    use super::{labelled, read, unread_reason, Reading};
+    use super::{labelled, read, representatives, unread_reason, Reading};
 
     fn lines(text: &str) -> Vec<String> {
         text.lines().map(str::to_owned).collect()
@@ -496,6 +736,21 @@ mod tests {
         assert_eq!(labelled("상호:가나", "상호").as_deref(), Some("가나"));
         assert_eq!(labelled("상 호", "상호").as_deref(), Some(""));
         assert_eq!(labelled("대 표 자 : 홍길동", "상호"), None);
+    }
+
+    #[test]
+    fn the_representatives_are_read_spaced_and_each_alone() {
+        assert_eq!(representatives(&lines("대 표 자 : 김 예 시")), ["김예시"]);
+        assert_eq!(
+            representatives(&lines("대표자 : 김예시 외 1명")),
+            ["김예시"]
+        );
+        assert_eq!(
+            representatives(&lines("대 표 자 : 김예시, 이예시")),
+            ["김예시", "이예시"]
+        );
+        assert_eq!(representatives(&lines("대 표 자 :\n김예시")), ["김예시"]);
+        assert!(representatives(&lines("상 호 : 예시 금속")).is_empty());
     }
 
     // A synthetic certificate as Textract's lines (no real business).
