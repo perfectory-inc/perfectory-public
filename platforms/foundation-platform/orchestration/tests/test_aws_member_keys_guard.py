@@ -33,6 +33,11 @@ class TheGuard(unittest.TestCase):
         self.assertEqual(body("aws_s3_bucket_policy.member_keys_guard", ROOT_STACK)["bucket"],
                          "${local.contract.member_api.contact_keys.bucket}")
 
+    def test_the_fixed_layers_main_check_can_read_the_guard_it_plans(self) -> None:
+        # main's "needs no SSO apply" plan runs as the iam role; without this the bucket policy's refresh is a 403.
+        read = statements("data.aws_iam_policy_document.iam", ROOT_STACK)["ReadTheMemberKeyBucketsGuard"]
+        self.assertEqual((read["actions"], read["resources"]), (["s3:GetBucketPolicy"], ["${local.member_keys_bucket}"]))
+
 
 if __name__ == "__main__":
     unittest.main()
