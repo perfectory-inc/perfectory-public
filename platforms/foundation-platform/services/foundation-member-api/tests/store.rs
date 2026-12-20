@@ -17,7 +17,7 @@ use foundation_member_api::roster::PgRealEstateBrokerRoster;
 use foundation_member_api::staff::StaffBrokeragePlacement;
 use foundation_member_api::{
     canary, erasure,
-    identity::{self, IdentityError, IdentityVerifier, Recorded, Started, VerifiedPerson},
+    identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson},
     schema, tell_reviewed_listings,
     vault::{phone_digits, MemberKeys, Vault},
     Claim, Consented, Decided, Decision, Drafted, MemberKind, NewConsent, NewContact, NewMember,
@@ -1326,72 +1326,6 @@ async fn one_person_is_one_member_and_a_second_sign_in_joins_its_logins() -> Tes
         assert!(matches!(up("synthetic-kakao", other.clone()).await?, SignUp::AlreadyMember));
         assert!(matches!(up("synthetic-google", other).await?, SignUp::Joined(_)));
         assert!(logins.taken().is_empty());
-        Ok(())
-    })
-    .await
-}
-
-/// The erasure ledger, as the members it was told about.
-#[derive(Default)]
-struct Requested(std::sync::Mutex<Vec<Uuid>>);
-
-#[async_trait]
-impl erasure::ErasureLedger for Requested {
-    async fn request(&self, member_id: Uuid) -> anyhow::Result<()> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(member_id);
-        Ok(())
-    }
-}
-
-#[tokio::test]
-#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_holder() -> TestResult
-{
-    run_in_disposable_database("member_record_identity", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
-        let (queries, logins, ledger) = (Queries::from_contract(&schema()?)?, Moved::default(), Requested::default());
-        // Imported from the old Gongzzang without a CI: no verification until they record one.
-        let imported = member(&pool, "synthetic-imported", false).await?;
-        assert_eq!(queries.member_ref(&pool, "synthetic-imported").await?, Some((imported, false)));
-        let one = TestVault.identity("ci-one").await?;
-        let record = |member_id: Uuid, sub: &'static str, ci: Vec<u8>| {
-            let (pool, logins, ledger) = (&pool, &logins, &ledger);
-            async move { identity::record(pool, logins, ledger, member_id, sub, &ci).await }
-        };
-        assert_eq!(record(imported, "synthetic-imported", one.clone()).await?, Recorded::Verified);
-        assert_eq!(queries.member_ref(&pool, "synthetic-imported").await?, Some((imported, true)));
-        // Again with the same person: as it is; with another person: refused.
-        assert_eq!(record(imported, "synthetic-imported", one.clone()).await?, Recorded::Verified);
-        let other = TestVault.identity("ci-other").await?;
-        assert_eq!(record(imported, "synthetic-imported", other).await?, Recorded::Mismatch);
-        // A second imported account of the same person: its logins join the holder and it leaves, a duplicate.
-        let duplicate = member(&pool, "synthetic-duplicate", false).await?;
-        assert_eq!(record(duplicate, "synthetic-duplicate", one.clone()).await?, Recorded::Linked);
-        assert_eq!(logins.taken(), [("synthetic-duplicate".to_owned(), "synthetic-imported".to_owned())]);
-        assert_eq!(*ledger.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner), [duplicate]);
-        assert!(queries.member_id(&pool, "synthetic-duplicate").await?.is_none());
-        // The holder left today: the verification waits a day for the erasure run.
-        let leaving = member(&pool, "synthetic-leaving", true).await?;
-        verified(&pool, leaving, "ci-leaving").await?;
-        let late = member(&pool, "synthetic-late", false).await?;
-        assert_eq!(
-            record(late, "synthetic-late", TestVault.identity("ci-leaving").await?).await?,
-            Recorded::Leaving
-        );
-        let events: Vec<String> = sqlx::query_scalar(
-            "SELECT action FROM member.audit_event WHERE source = 'member' AND action IN ('member.verify', 'member.link', 'member.withdraw') ORDER BY event_id",
-        )
-        .fetch_all(&pool)
-        .await?;
-        assert_eq!(events, ["member.verify", "member.withdraw", "member.link"]);
         Ok(())
     })
     .await
