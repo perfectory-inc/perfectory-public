@@ -252,8 +252,6 @@ fn expiries(keep: &[(String, u16)]) -> anyhow::Result<Vec<(&'static str, &'stati
 /// # Errors
 /// `keep` is not exactly [`EXPIRIES`]' kinds, the store refuses a read or a write, or a key is not deleted (the members
 /// before it are erased; a second run finishes the rest).
-// One member's erasure, statement after statement.
-#[allow(clippy::too_many_lines)]
 pub async fn erase(
     pool: &PgPool,
     keys: &dyn MemberKeys,
@@ -305,14 +303,6 @@ pub async fn erase(
         .execute(&mut *tx)
         .await
         .context("keeping the rejoin check")?;
-        // A certificate's photo goes with its row, before the row is gone and the photo's key with it.
-        let objects: Vec<String> = sqlx::query_scalar(
-            "SELECT object_key FROM member.business_certificate WHERE member_id = $1",
-        )
-        .bind(member_id)
-        .fetch_all(&mut *tx)
-        .await
-        .context("reading the certificates' photos")?;
         let mut deleted = serde_json::Map::new();
         // A notification's reads go before it; a notification the member caused goes with theirs.
         for (table, statement) in [
@@ -347,7 +337,6 @@ pub async fn erase(
                 .rows_affected();
             deleted.insert(table.to_owned(), json!(rows));
         }
-        keys.forget(&objects).await?;
         tx.commit().await?;
         keys.shred(member_id).await?;
         let mut line =

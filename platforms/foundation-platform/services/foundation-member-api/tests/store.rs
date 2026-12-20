@@ -108,16 +108,7 @@ impl MemberKeys for Shredded {
             .push(member_id);
         Ok(())
     }
-    async fn keep(
-        &self,
-        member_id: Uuid,
-        name: &str,
-        _: Vec<u8>,
-        _: &str,
-    ) -> anyhow::Result<String> {
-        Ok(format!("members/{member_id}/{name}"))
-    }
-    async fn forget(&self, _: &[String]) -> anyhow::Result<()> {
+    async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<()> {
         Ok(())
     }
 }

@@ -54,19 +54,17 @@ pub trait MemberKeys: Send + Sync {
     async fn get(&self, member_id: Uuid) -> anyhow::Result<Option<Vec<u8>>>;
     /// Keeps `wrapped` as `member_id`'s key unless they have one: false when one was there first.
     async fn create(&self, member_id: Uuid, wrapped: &[u8]) -> anyhow::Result<bool>;
-    /// Deletes `member_id`'s key; a member without one is a success.
+    /// Deletes `member_id`'s key and every object kept beside it; a member without one is a success.
     async fn shred(&self, member_id: Uuid) -> anyhow::Result<()>;
     /// Keeps `body` as `member_id`'s object `name` beside their key, outside every database backup (a certificate's
-    /// photo): the object's key, which [`MemberKeys::forget`] takes.
+    /// photo), until [`MemberKeys::shred`].
     async fn keep(
         &self,
         member_id: Uuid,
         name: &str,
         body: Vec<u8>,
         media_type: &str,
-    ) -> anyhow::Result<String>;
-    /// Deletes the objects `keep` answered; one already gone is a success.
-    async fn forget(&self, objects: &[String]) -> anyhow::Result<()>;
+    ) -> anyhow::Result<()>;
 }
 
 /// Makes a member's data key and opens a wrapped one, each bound to the member.
@@ -256,13 +254,32 @@ impl MemberKeys for S3MemberKeys {
     }
 
     async fn shred(&self, member_id: Uuid) -> anyhow::Result<()> {
-        self.client
-            .delete_object()
+        // Every object listed under the member, so one kept without its row (a write that failed after it) goes too.
+        let mut listed = self
+            .client
+            .list_objects_v2()
             .bucket(&self.bucket)
-            .key(self.object(member_id))
-            .send()
-            .await
-            .context("deleting a member's key")?;
+            .prefix(format!("{}/", self.object(member_id)))
+            .into_paginator()
+            .send();
+        let mut objects = vec![self.object(member_id)];
+        while let Some(page) = listed.next().await {
+            let page = page.context("listing a member's objects")?;
+            objects.extend(
+                page.contents()
+                    .iter()
+                    .filter_map(|object| object.key().map(str::to_owned)),
+            );
+        }
+        for key in objects {
+            self.client
+                .delete_object()
+                .bucket(&self.bucket)
+                .key(key)
+                .send()
+                .await
+                .context("deleting a member's key or object")?;
+        }
         Ok(())
     }
 
@@ -272,7 +289,7 @@ impl MemberKeys for S3MemberKeys {
         name: &str,
         body: Vec<u8>,
         media_type: &str,
-    ) -> anyhow::Result<String> {
+    ) -> anyhow::Result<()> {
         let key = format!("{}/{name}", self.object(member_id));
         self.client
             .put_object()
@@ -285,20 +302,6 @@ impl MemberKeys for S3MemberKeys {
             .send()
             .await
             .context("keeping a member's object")?;
-        Ok(key)
-    }
-
-    async fn forget(&self, objects: &[String]) -> anyhow::Result<()> {
-        for key in objects {
-            anyhow::ensure!(key.starts_with(&self.prefix), "{key} is no member's object");
-            self.client
-                .delete_object()
-                .bucket(&self.bucket)
-                .key(key)
-                .send()
-                .await
-                .context("deleting a member's object")?;
-        }
         Ok(())
     }
 }
@@ -503,12 +506,8 @@ mod tests {
             Ok(())
         }
 
-        async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<String> {
+        async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<()> {
             anyhow::bail!("sealing keeps no object")
-        }
-
-        async fn forget(&self, _: &[String]) -> anyhow::Result<()> {
-            anyhow::bail!("sealing deletes no object")
         }
     }
 

@@ -120,6 +120,17 @@ data "aws_iam_policy_document" "member_keys_shred" {
     actions   = ["s3:DeleteObject"]
     resources = ["${aws_s3_bucket.member_keys.arn}/${local.contact_keys.prefix}*"]
   }
+  # And every object kept beside it (a certificate's photo), which it finds by listing the member's prefix.
+  statement {
+    sid       = "ListALeftMembersObjects"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.member_keys.arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["${local.contact_keys.prefix}*"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "privacy_erase_keys" {

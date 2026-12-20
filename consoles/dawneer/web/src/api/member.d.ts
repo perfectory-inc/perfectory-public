@@ -1920,6 +1920,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description 지난 하루 올린 등록증이 x-member.certificates.per_day 에 닿았다(한 장마다 유료 읽기). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description 로그인 토큰의 서명 키를 읽지 못했거나 문서 읽기(Textract)에 닿지 못했다. 아무것도 남기지 않는다. */
             503: {
                 headers: {

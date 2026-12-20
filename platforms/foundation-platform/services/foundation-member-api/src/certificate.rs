@@ -235,6 +235,11 @@ pub async fn upload(State(state): State<AppState>, headers: HeaderMap, photo: By
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
         Err(error) => return failed("the member read", &error),
     };
+    match certificates_today(&state, member_id).await {
+        Ok(false) => {}
+        Ok(true) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+        Err(error) => return failed("the day's certificates read", &error.into()),
+    }
     let lines = match state.reader.lines(&photo).await {
         Ok(Some(lines)) => lines,
         Ok(None) => {
@@ -258,6 +263,18 @@ pub async fn upload(State(state): State<AppState>, headers: HeaderMap, photo: By
     }
 }
 
+/// Whether `member_id` uploaded `x-member.certificates.per_day` certificates in the last day: each is a paid read.
+async fn certificates_today(state: &AppState, member_id: Uuid) -> sqlx::Result<bool> {
+    let today: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM member.business_certificate \
+         WHERE member_id = $1 AND recorded_at > now() - interval '1 day'",
+    )
+    .bind(member_id)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(today >= state.queries.certificates_per_day)
+}
+
 /// Keeps `photo` and what was read in it as `member_id`'s certificate: the certificate as `BusinessCertificate`.
 async fn keep(
     state: &AppState,
@@ -277,57 +294,42 @@ async fn keep(
         });
     let bytes = i32::try_from(photo.len()).context("a photo past i32")?;
     let mut tx = state.pool.begin().await?;
-    let object = state
+    let object = format!("certificates/{certificate_id}");
+    sqlx::query(
+        "INSERT INTO member.business_certificate (certificate_id, member_id, object_key, sha256, media_type, bytes, \
+         business_no, unread_reason, trade_name, start_date, address, sectors, items) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+    )
+    .bind(certificate_id)
+    .bind(member_id)
+    .bind(&object)
+    .bind(&sha256)
+    .bind(media_type)
+    .bind(bytes)
+    .bind(&reading.business_no)
+    .bind(reason)
+    .bind(&reading.trade_name)
+    .bind(reading.start_date)
+    .bind(&reading.address)
+    .bind(&reading.sectors)
+    .bind(&reading.items)
+    .execute(&mut *tx)
+    .await?;
+    audit(
+        &mut tx,
+        "business.certificate",
+        &format!("member:{member_id}"),
+        &member_id.to_string(),
+        &json!({ "certificate_id": certificate_id }),
+    )
+    .await?;
+    // The row waits for the photo: a photo not kept leaves no row. A photo whose row then fails stays until its member
+    // is erased, which deletes every object under them (MemberKeys::shred).
+    state
         .files
-        .keep(
-            member_id,
-            &format!("certificates/{certificate_id}"),
-            photo.into(),
-            media_type,
-        )
+        .keep(member_id, &object, photo.into(), media_type)
         .await?;
-    let kept = async {
-        sqlx::query(
-            "INSERT INTO member.business_certificate (certificate_id, member_id, object_key, sha256, media_type, bytes, \
-             business_no, unread_reason, trade_name, start_date, address, sectors, items) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
-        )
-        .bind(certificate_id)
-        .bind(member_id)
-        .bind(&object)
-        .bind(&sha256)
-        .bind(media_type)
-        .bind(bytes)
-        .bind(&reading.business_no)
-        .bind(reason)
-        .bind(&reading.trade_name)
-        .bind(reading.start_date)
-        .bind(&reading.address)
-        .bind(&reading.sectors)
-        .bind(&reading.items)
-        .execute(&mut *tx)
-        .await?;
-        audit(
-            &mut tx,
-            "business.certificate",
-            &format!("member:{member_id}"),
-            &member_id.to_string(),
-            &json!({ "certificate_id": certificate_id }),
-        )
-        .await?;
-        tx.commit().await
-    }
-    .await;
-    if let Err(error) = kept {
-        // A photo with no row would outlive its member's erasure, which deletes the photos its rows name.
-        if let Err(orphan) = state.files.forget(std::slice::from_ref(&object)).await {
-            tracing::error!(
-                error = format!("{orphan:#}"),
-                "a certificate's photo with no row stays"
-            );
-        }
-        return Err(error.into());
-    }
+    tx.commit().await?;
     let mut certificate = serde_json::to_value(reading)?;
     certificate["certificate_id"] = json!(certificate_id);
     certificate["unread_reason"] = json!(reason);
@@ -354,6 +356,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
                     "404": no_member(),
                     "413": { "description": "10MB 를 넘는다." },
                     "415": { "description": "JPEG·PNG·PDF 가 아니다." },
+                    "429": { "description": "지난 하루 올린 등록증이 x-member.certificates.per_day 에 닿았다(한 장마다 유료 읽기)." },
                     "422": { "description": "result empty 빈 본문, unreadable 읽을 수 없는 문서(여러 쪽 PDF·암호 PDF·깨진 파일). 아무것도 남기지 않는다." },
                     "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나 문서 읽기(Textract)에 닿지 못했다. 아무것도 남기지 않는다." }
                 }

@@ -90,6 +90,8 @@ pub struct Queries {
     recipient_contacts: String,
     /// The refused office claims a member may have in a day (`x-member.claims.failures_per_day`).
     claim_failures_per_day: i64,
+    /// The certificate photos a member may upload in a day (`x-member.certificates.per_day`).
+    certificates_per_day: i64,
     /// The words of a broker office's trade name (`x-member.broker_office.trade_name_words`).
     broker_office_words: Vec<String>,
     /// The roster's name of an open office's standing (`x-member.broker_office.open_status_name`).
@@ -191,6 +193,11 @@ impl Queries {
                 .and_then(Value::as_i64)
                 .filter(|cap| *cap > 0)
                 .context("config/member.contract.json has no positive x-member.claims.failures_per_day")?,
+            certificates_per_day: schema
+                .pointer("/x-member/certificates/per_day")
+                .and_then(Value::as_i64)
+                .filter(|cap| *cap > 0)
+                .context("config/member.contract.json has no positive x-member.certificates.per_day")?,
             broker_office_words: enumerated(schema, "/x-member/broker_office/trade_name_words")?,
             broker_office_open: schema
                 .pointer("/x-member/broker_office/open_status_name")

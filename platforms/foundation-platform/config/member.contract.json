@@ -12,6 +12,10 @@
       "failures_per_day": 5,
       "reason": "An office, or a business, is claimed by a member's identity verification (본인인증): its name, which is compared with the roster or the National Tax Service's record and never kept, and the office's registration number or the business's number and opening date. One limit counts both kinds of refused claims. A member whose claims were refused this many times in the last 24 hours is refused before the verification is asked, so no one guesses a name and number pair by retrying."
     },
+    "certificates": {
+      "per_day": 5,
+      "reason": "A member's registration certificate photos (BusinessCertificate) are read by Amazon Textract as they are uploaded, a paid call each (0.0015 USD a page in Seoul) and a photo kept: per_day bounds what one member makes in a day (429 past it), enough for a retake or two of each of a few businesses."
+    },
     "broker_office": {
       "trade_name_words": ["공인중개사사무소", "부동산중개"],
       "open_status_name": "영업중",
