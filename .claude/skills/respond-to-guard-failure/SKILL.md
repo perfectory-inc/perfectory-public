@@ -51,6 +51,7 @@ that fail most often.
   migration main already has (a database that applied it refuses the next deploy:
   sqlx VersionMismatch / VersionMissing; 20261223140000 blocked every deploy for hours).
   Fix: restore the file byte for byte from main and put the change in a new migration.
+  Allowed: moving one of two files that share a version to a free version (only one was applied).
   The main auto-revert also refuses a commit that touches a migration: it alerts and the
   thread fixes forward.
 
