@@ -945,14 +945,6 @@ pub async fn create(
     let Some(transition) = writes.lifecycle.find("create", None) else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    match crate::report::restricted(&state.pool, member, params.brokerage_id).await {
-        Ok(None) => {}
-        Ok(Some(until)) => return crate::report::refused_until(until),
-        Err(error) => {
-            tracing::error!(error = format!("{error:#}"), "a restriction read failed");
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        }
-    }
     let (held, refused) =
         match (params.brokerage_id, params.business_id) {
             (Some(brokerage), None) => (
@@ -972,6 +964,17 @@ pub async fn create(
         Ok(true) => {}
         Ok(false) => return status(StatusCode::FORBIDDEN, refused),
         Err(error) => return unavailable(error),
+    }
+    // Only after the tie is known: a stranger learns nothing of an office's or a business's restriction.
+    match crate::report::restricted(&state.pool, member, params.brokerage_id, params.business_id)
+        .await
+    {
+        Ok(None) => {}
+        Ok(Some(until)) => return crate::report::refused_until(until),
+        Err(error) => {
+            tracing::error!(error = format!("{error:#}"), "a restriction read failed");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
     }
     let mut document = match fields(&body) {
         Ok(fields) => fields,
@@ -1155,10 +1158,10 @@ async fn transition(
             &format!("the caller may not {action} this listing"),
         );
     }
-    // A restricted owner or office submits nothing for review (a reviewer's own transitions are not theirs).
+    // A restricted owner, office or business submits nothing for review (a reviewer's own transitions are not theirs).
     if transition.to == "in_review" {
         if let Some(member) = caller.member {
-            match crate::report::restricted(&state.pool, member, brokerage).await {
+            match crate::report::restricted(&state.pool, member, brokerage, business).await {
                 Ok(None) => {}
                 Ok(Some(until)) => return crate::report::refused_until(until),
                 Err(error) => {
