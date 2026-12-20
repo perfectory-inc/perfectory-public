@@ -12,7 +12,6 @@ use sha2::Sha256;
 use crate::{
     broadcaster::{EventBroadcaster, EventEnvelope},
     errors::PublishError,
-    worker::OutboxScope,
 };
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -45,7 +44,7 @@ impl EventBroadcaster for WebhookBroadcaster {
                 "event_id": event.event_id,
                 "event_type": event.event_type,
                 "occurred_at": event.occurred_at.to_rfc3339_opts(SecondsFormat::Secs, true),
-                "scope": scope_name(event.scope),
+                "scope": event.scope.label(),
                 "payload": event.payload,
             });
             let body_text = serde_json::to_string(&body).map_err(|error| {
@@ -61,10 +60,7 @@ impl EventBroadcaster for WebhookBroadcaster {
                     "x-foundation-platform-event-type",
                     event.event_type.as_str(),
                 )
-                .header(
-                    "x-foundation-platform-outbox-scope",
-                    scope_name(event.scope),
-                );
+                .header("x-foundation-platform-outbox-scope", event.scope.label());
             if let Some(signature) = signature {
                 request = request
                     .header("x-foundation-platform-timestamp", timestamp)
@@ -96,7 +92,7 @@ impl EventBroadcaster for WebhookBroadcaster {
                 endpoint = endpoint.name,
                 event_id = %event.event_id,
                 event_type = %event.event_type,
-                scope = scope_name(event.scope),
+                scope = event.scope.label(),
                 "outbox event delivered to webhook endpoint"
             );
         }
@@ -273,12 +269,6 @@ fn hmac_sha256(
         mac.update(part);
     }
     Ok(mac.finalize().into_bytes())
-}
-
-const fn scope_name(scope: OutboxScope) -> &'static str {
-    match scope {
-        OutboxScope::Catalog => "catalog",
-    }
 }
 
 #[cfg(test)]

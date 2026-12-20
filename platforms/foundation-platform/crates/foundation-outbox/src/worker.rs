@@ -20,20 +20,29 @@ const QUARANTINE_CONSUMER_KEY: &str = "outbox-publisher";
 pub enum OutboxScope {
     /// Catalog schema outbox.
     Catalog,
+    /// The listing service's own outbox.
+    Listing,
 }
 
 impl OutboxScope {
+    /// Every outbox the relay polls.
+    pub const ALL: [Self; 2] = [Self::Catalog, Self::Listing];
+
     /// Returns the fully qualified outbox table name.
     #[must_use]
     pub const fn table_qualified(self) -> &'static str {
         match self {
             Self::Catalog => "catalog.outbox_event",
+            Self::Listing => "listing.outbox_event",
         }
     }
 
-    const fn label(self) -> &'static str {
+    /// The scope's name, as receivers see it.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
         match self {
             Self::Catalog => "catalog",
+            Self::Listing => "listing",
         }
     }
 }

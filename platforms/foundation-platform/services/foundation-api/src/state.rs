@@ -1005,6 +1005,9 @@ pub const OUTBOX_QUEUE_METRICS_SQL: &str = "SELECT scope,
              FROM (
                  SELECT 'catalog' AS scope, published_at, retry_count, occurred_at
                  FROM catalog.outbox_event
+                 UNION ALL
+                 SELECT 'listing' AS scope, published_at, retry_count, occurred_at
+                 FROM listing.outbox_event
              ) outbox
              GROUP BY scope
              ORDER BY scope ASC";

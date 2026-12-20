@@ -15,12 +15,19 @@ pub(super) async fn run_publisher() -> anyhow::Result<()> {
         .context("failed to connect to database")?;
     // The tile release writes the runtime manifest, so the relay
     // delivers every event to its receivers and writes no object.
-    let catalog_broadcaster = fallback_broadcaster()?;
+    let broadcaster = fallback_broadcaster()?;
     let config = PublisherConfig::default();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
-    let catalog_worker = OutboxWorker::new(pool, catalog_broadcaster, config, OutboxScope::Catalog);
-    let catalog_task = tokio::spawn(async move { catalog_worker.run(shutdown_rx).await });
+    let tasks: Vec<_> = OutboxScope::ALL
+        .into_iter()
+        .map(|scope| {
+            let worker =
+                OutboxWorker::new(pool.clone(), broadcaster.clone(), config.clone(), scope);
+            let shutdown = shutdown_rx.clone();
+            tokio::spawn(async move { worker.run(shutdown).await })
+        })
+        .collect();
 
     tokio::signal::ctrl_c()
         .await
@@ -29,7 +36,9 @@ pub(super) async fn run_publisher() -> anyhow::Result<()> {
         .send(true)
         .context("failed to send shutdown signal")?;
 
-    catalog_task.await.context("catalog worker task failed")??;
+    for task in tasks {
+        task.await.context("outbox worker task failed")??;
+    }
 
     Ok(())
 }
@@ -70,35 +79,37 @@ pub(super) async fn run_publisher_once() -> anyhow::Result<()> {
         .context("failed to connect to database")?;
     // The tile release writes the runtime manifest, so the relay
     // delivers every event to its receivers and writes no object.
-    let catalog_broadcaster = fallback_broadcaster()?;
+    let broadcaster = fallback_broadcaster()?;
     let config = PublisherConfig::default();
     let max_retries = config.max_retries;
-    let catalog_stats = OutboxWorker::new(
-        pool.clone(),
-        catalog_broadcaster,
-        config,
-        OutboxScope::Catalog,
-    )
-    .tick()
-    .await
-    .context("catalog outbox publish-once tick failed")?;
-    tracing::info!(
-        catalog_published = catalog_stats.published,
-        catalog_retried = catalog_stats.retried,
-        catalog_dead_lettered = catalog_stats.dead_lettered,
-        "outbox publish-once succeeded"
-    );
-    let pending = queue_left(&pool, max_retries).await?;
-    // What the tick did and what it left, into the run's
+    let (mut delivered, mut retried, mut quarantined, mut pending) = (0, 0, 0, 0_i64);
+    for scope in OutboxScope::ALL {
+        let stats = OutboxWorker::new(pool.clone(), broadcaster.clone(), config.clone(), scope)
+            .tick()
+            .await
+            .with_context(|| format!("{} outbox publish-once tick failed", scope.label()))?;
+        tracing::info!(
+            scope = scope.label(),
+            published = stats.published,
+            retried = stats.retried,
+            dead_lettered = stats.dead_lettered,
+            "outbox publish-once succeeded"
+        );
+        delivered += stats.published;
+        retried += stats.retried;
+        quarantined += stats.dead_lettered;
+        pending += queue_left(&pool, scope, max_retries).await?;
+    }
+    // What the ticks did and what they left, into the run's
     // materialization; the AWS asset warns when pending grows or a row was quarantined.
     let summary = serde_json::json!({
-        "delivered": catalog_stats.published,
-        "retried": catalog_stats.retried,
-        "quarantined": catalog_stats.dead_lettered,
+        "delivered": delivered,
+        "retried": retried,
+        "quarantined": quarantined,
         "pending": pending,
     });
     foundation_publisher_core::pipes::outcome(
-        if catalog_stats.published > 0 {
+        if delivered > 0 {
             "changed"
         } else {
             "unchanged"
@@ -108,16 +119,21 @@ pub(super) async fn run_publisher_once() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The catalog outbox's rows after a tick that a relay still owes: unpublished and under the retry
-/// limit.
-async fn queue_left(pool: &PgPool, max_retries: i32) -> anyhow::Result<i64> {
-    sqlx::query_scalar(
-        "SELECT count(*) FROM catalog.outbox_event WHERE published_at IS NULL AND retry_count < $1",
-    )
+/// An outbox's rows after a tick that a relay still owes: unpublished and under the retry limit.
+async fn queue_left(pool: &PgPool, scope: OutboxScope, max_retries: i32) -> anyhow::Result<i64> {
+    sqlx::query_scalar(&format!(
+        "SELECT count(*) FROM {} WHERE published_at IS NULL AND retry_count < $1",
+        scope.table_qualified()
+    ))
     .bind(max_retries)
     .fetch_one(pool)
     .await
-    .context("failed to count what the catalog outbox still owes")
+    .with_context(|| {
+        format!(
+            "failed to count what the {} outbox still owes",
+            scope.label()
+        )
+    })
 }
 
 pub(super) fn write_r2_smoke_metrics(

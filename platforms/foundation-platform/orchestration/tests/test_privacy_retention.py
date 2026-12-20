@@ -49,11 +49,11 @@ def expiry_of(store, kind, platform):
     name = kind["kind"]
     if store.startswith("member."):
         return "member API erase EXPIRIES" if name in member_expiries() else None
-    if store in ("listing.listing_version", "catalog.outbox_event"):
+    if store in ("listing.listing_version", "listing.outbox_event"):
         return ("listing.listings_past_retention via erase-owner"
                 if listing_expiry() == name and listing_function_deletes(store) else None)
     if store == "silver.listing_version":
-        # Derived from catalog.outbox_event alone: a version whose event is gone is forgotten.
+        # Derived from listing.outbox_event alone: a version whose event is gone is forgotten.
         return "the listing version load's forget" if "forget_start" in text(LISTING_LOAD) else None
     if store == "media.listing_photo":
         run = text(PRIVACY_RUN)
