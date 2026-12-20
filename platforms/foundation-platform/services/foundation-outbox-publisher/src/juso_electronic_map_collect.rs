@@ -11,7 +11,9 @@
 //! the first measured run spent its whole window cap on 300 empty days of 2020 (W61). An answer is a run of records, a 100-byte header
 //! and a zip each; a record with a blank file name is one day's own answer and carries no file (the
 //! provider's own client reads it so). An answer the collector cannot read is kept, as received, in
-//! the run directory's `quarantine/` before the run fails, so its real shape is evidence. Every zip lands, byte for byte, in the Bronze of every kind its request code
+//! the run directory's `quarantine/` before the run fails, so its real shape is evidence. A live run then measures every
+//! base zip not measured yet (`bronze_object_members`, the names inside it beside the ledger), the ones it just landed
+//! included: the road address Silver lane picks each 시도's zip by those names. Every zip lands, byte for byte, in the Bronze of every kind its request code
 //! serves (`jusogokr__<kind>`), its object named by the provider's file name, retry flag and making
 //! date, so landing a file twice is the committer's idempotent success. The cursor moves past a
 //! window only after all of its files are committed.
@@ -39,7 +41,8 @@ use collection_domain::{
     SourceCatalogEntry, SourcePayloadFormat,
 };
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
-use foundation_outbox::{ObjectStorageService, ObjectStorageStreamingService};
+use foundation_outbox::{ObjectStorageService, ObjectStorageStreamingService, R2ObjectStorage};
+use foundation_publisher_collection::bronze_object_members::{self, RunConfig};
 use foundation_publisher_core::ledger_pool;
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
 use serde::Deserialize;
@@ -1035,6 +1038,24 @@ async fn collect_code(
 /// Returns an error when the configuration is invalid, the provider refuses the key or a code, an
 /// answer is not the contract's, a Bronze commit fails, or the manifest or a cursor cannot be
 /// written. A refusal stops every ask at once; a provider failure stops only its code.
+/// Measures every base zip of the ledger not measured yet: `{selected, zip, members, failed}`.
+async fn measure_base(base: &BaseContract) -> anyhow::Result<JsonValue> {
+    let members = RunConfig::for_sources([source_slug(PROVIDER, &base.source)?.as_str()])?;
+    let pool =
+        ledger_pool::connect_concurrent(&settings::required("DATABASE_URL")?, members.concurrency)
+            .await
+            .context("cannot connect to the Foundation database for the base measurement")?;
+    let storage = R2ObjectStorage::from_env()
+        .context("cannot configure the lakehouse for the base measurement")?;
+    let summary =
+        bronze_object_members::run_with(&pool, std::sync::Arc::new(storage), &members).await;
+    pool.close().await;
+    let summary = summary?;
+    Ok(
+        json!({"selected": summary.selected, "zip": summary.zip, "members": summary.members, "failed": summary.failed}),
+    )
+}
+
 pub async fn run() -> anyhow::Result<()> {
     let contract = source_contract()?;
     let base = BaseContract::of(&contract)?;
@@ -1110,6 +1131,18 @@ pub async fn run() -> anyhow::Result<()> {
     let base_landed = base_manifest["landed"]
         .as_array()
         .is_some_and(|landed| !landed.is_empty());
+    let measured = if live.is_some() {
+        let summary = measure_base(&base).await?;
+        if summary["failed"].as_u64().unwrap_or(0) > 0 {
+            failed.push(format!(
+                "{} base zip(s) not measured; the next run measures them",
+                summary["failed"]
+            ));
+        }
+        Some(summary)
+    } else {
+        None
+    };
     let start = Instant::now();
     let budget = Duration::from_secs(contract.backfill.run_time_budget_seconds);
     for (index, request_code) in contract
@@ -1157,7 +1190,7 @@ pub async fn run() -> anyhow::Result<()> {
         &manifest_path,
         &json!({"schema_version": MANIFEST_SCHEMA, "collected_at_utc": now.to_rfc3339(), "inert": false,
                 "requests": requests, "rate": config.rate.evidence(), "bytes": bytes, "files": landed, "asked": asked, "stops": stops,
-                "refused": refused, "failed": failed, "base": base_manifest}),
+                "refused": refused, "failed": failed, "base": base_manifest, "base_measured": measured}),
     )?;
     if let Some(refused) = refused {
         bail!("juso refused the approval key or a request code ({refused}); every ask stopped");
