@@ -100,6 +100,13 @@ GRANT USAGE ON SCHEMA member TO foundation_member_import;
 GRANT SELECT ON TABLE member.member_current, member.contact_current TO foundation_member_import;
 GRANT SELECT, INSERT ON TABLE member.member, member.member_version, member.contact_version,
     member.identity_verification, member.gongzzang_import TO foundation_member_import;
+-- With them, their offices (owner 2026-12-21: no verifying again): it reads the roster to find a broker at the old
+-- office's registration number, and adds the office and an active membership version of a member it made
+-- (verified_by gongzzang-import); the same trigger holds it to those members.
+GRANT SELECT ON TABLE member.real_estate_broker_member, member.real_estate_broker_office,
+    member.brokerage_membership_current, member.business_membership_current TO foundation_member_import;
+GRANT SELECT, INSERT ON TABLE member.brokerage, member.business, member.brokerage_membership_version,
+    member.business_membership_version TO foundation_member_import;
 GRANT EXECUTE ON FUNCTION
     member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)

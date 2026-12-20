@@ -13,6 +13,7 @@ const ROLE_LABEL: Record<StaffBrokeragePlacement["role"], string> = {
 const VERIFIED_LABEL: Record<string, string> = {
 	registry: "명부",
 	vworld_live: "브이월드 조회",
+	"gongzzang-import": "옛 공짱에서 옮김",
 	staff: "직원 확인",
 };
 

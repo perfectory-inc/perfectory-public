@@ -39,6 +39,11 @@ IMPORT_GRANTS = {
     "GRANT SELECT ON TABLE member.member_current, member.contact_current TO foundation_member_import",
     "GRANT SELECT, INSERT ON TABLE member.member, member.member_version, member.contact_version, "
     "member.identity_verification, member.gongzzang_import TO foundation_member_import",
+    # Their offices (owner 2026-12-21): the roster read, an office or business and a membership version added.
+    "GRANT SELECT ON TABLE member.real_estate_broker_member, member.real_estate_broker_office, "
+    "member.brokerage_membership_current, member.business_membership_current TO foundation_member_import",
+    "GRANT SELECT, INSERT ON TABLE member.brokerage, member.business, member.brokerage_membership_version, "
+    "member.business_membership_version TO foundation_member_import",
     "GRANT EXECUTE ON FUNCTION member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
     "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_import",
 }

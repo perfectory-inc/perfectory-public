@@ -590,10 +590,10 @@ export interface components {
              */
             since: string;
             /**
-             * @description 확인한 곳: nts 국세청 진위확인, staff 직원이 서류 확인.
+             * @description 확인한 곳: nts 국세청 진위확인, staff 직원이 서류 확인, gongzzang-import 옛 공짱에서 옮김(국세청 상태조회와 옛 대표 이름).
              * @enum {unknown}
              */
-            verified_by: "nts" | "staff";
+            verified_by: "nts" | "staff" | "gongzzang-import";
         };
         /** @description 회원이 동의서 판 하나에 준 지금의 동의 또는 철회. */
         Consent: {
@@ -821,10 +821,10 @@ export interface components {
              */
             since: string;
             /**
-             * @description 무엇으로 확인했나: registry 명부, vworld_live 실시간 등록부, staff 직원의 서류 확인. 예전 판은 null.
+             * @description 무엇으로 확인했나: registry 명부, vworld_live 실시간 등록부, staff 직원의 서류 확인, gongzzang-import 옛 공짱에서 옮김(명부 대조). 예전 판은 null.
              * @enum {unknown}
              */
-            verified_by: "registry" | "vworld_live" | "staff" | null;
+            verified_by: "registry" | "vworld_live" | "staff" | "gongzzang-import" | null;
         };
         /** @description 직원이 서류를 확인하고 회원을 사무소에 넣는다(대표의 승인 없이 바로 소속). 사무소가 아직 없으면 만든다. */
         StaffBrokeragePlacement: {

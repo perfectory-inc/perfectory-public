@@ -3,19 +3,23 @@
 //! verification; an active member becomes a Zitadel user and a person with a sealed contact and a CI HMAC, once; one
 //! person (one CI) is one member and a shared e-mail one member's; a second run finds them unchanged, a changed e-mail
 //! is a new contact version, a member the copy no longer holds as active is a leaving written to the ledger first,
-//! once, and nothing of a member who left is written again.
+//! once, and nothing of a member who left is written again. Their offices follow without verifying again: a broker
+//! where the roster finds them, a business's 대표 when the tax office holds it open, once.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use tokio::sync::Mutex;
 
 use async_trait::async_trait;
+use catalog_application::verify_real_estate_broker::{BrokerRegister, BrokerRegisterError};
+use catalog_domain::real_estate_broker::{BrokerMatch, BrokerVerifyQuery};
 use chrono::{TimeZone, Utc};
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::{
+    business::{BusinessStatus, Registered},
     canary,
     erasure::ErasureLedger,
-    import::{self, Directory, OldMember, Report},
+    import::{self, Directory, OldBroker, OldBusiness, OldMember, OldOffices, Report},
     vault::{phone_digits, Vault},
 };
 use serde_json::json;
@@ -159,6 +163,46 @@ const fn counted(imported: u64, changed: u64, unchanged: u64, left: u64, compare
         email_dropped: 2,
         skipped: BTreeMap::new(),
         compared,
+        brokerages: 0,
+        businesses: 0,
+    }
+}
+
+/// The roster: 홍길동 is the 대표 of office 99999-0000-00001, nobody else is anywhere.
+struct TestRoster;
+
+#[async_trait]
+impl BrokerRegister for TestRoster {
+    async fn find(
+        &self,
+        query: &BrokerVerifyQuery,
+    ) -> Result<Option<BrokerMatch>, BrokerRegisterError> {
+        Ok((query.name_key == "홍길동").then(|| BrokerMatch {
+            member_kind_name: Some("공인중개사".to_owned()),
+            position_name: Some("대표".to_owned()),
+            registration_no: "99999-0000-00001".to_owned(),
+            office_name: Some("예시공인중개사사무소".to_owned()),
+            office_status_name: Some("영업".to_owned()),
+            data_reference_date: None,
+            sigungu_code: Some("99999".to_owned()),
+            roster_member_id: Some(1),
+        }))
+    }
+}
+
+/// The tax office: 9999900001 is open, 9999900002 closed, and every number it is asked is counted.
+#[derive(Default)]
+struct TestTaxOffice(Mutex<u32>);
+
+#[async_trait]
+impl BusinessStatus for TestTaxOffice {
+    async fn status(&self, business_no: &str) -> anyhow::Result<Registered> {
+        *self.0.lock().await += 1;
+        Ok(match business_no {
+            "9999900001" => Registered::Open,
+            "9999900002" => Registered::Closed,
+            _ => Registered::NoMatch,
+        })
     }
 }
 
@@ -253,6 +297,94 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_old_office_follows_its_member_without_verifying_again() -> TestResult {
+    run_in_disposable_database("member_import_offices", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let importer = as_import_role(&pool).await?;
+        let (vault, directory, ledger) = (TestVault, TestDirectory::default(), TestLedger::default());
+        let members = [
+            person(1, true, Some("one@example.com"), 1, 9),
+            person(2, true, Some("two@example.com"), 2, 9),
+        ];
+        import::import(&importer, &vault, &directory, &ledger, &members).await?;
+        let broker = |n: u128, name: Option<&str>| OldBroker {
+            user_id: Uuid::from_u128(n),
+            registration_no: Some("99999-0000-00001".to_owned()),
+            verified_name: name.map(str::to_owned),
+        };
+        let business = |n: u128, no: &str, company: &str, representative: &str, held: bool| OldBusiness {
+            user_id: Uuid::from_u128(n),
+            business_no: Some(no.to_owned()),
+            company_name: Some(company.to_owned()),
+            representative_name: Some(representative.to_owned()),
+            verified_name: Some("홍길동".to_owned()),
+            held,
+        };
+        let offices = OldOffices {
+            brokers: vec![
+                broker(1, Some("홍길동")),
+                // The roster finds another name nowhere; a user the import did not make is nobody's.
+                broker(2, Some("김철수")),
+                broker(2, None),
+                broker(9, Some("홍길동")),
+            ],
+            businesses: vec![
+                business(2, "999-99-00001", "예시상사", "홍길동", true),
+                business(2, "9999900002", "예시공업", "홍길동", true),
+                business(2, "9999900003", "예시 공인중개사 사무소", "홍길동", true),
+                business(2, "9999900004", "예시물산", "김철수", true),
+                business(2, "9999900005", "예시유통", "홍길동", false),
+                business(2, "99999", "예시건설", "홍길동", true),
+            ],
+        };
+        let tax_office = TestTaxOffice::default();
+        let mut report = Report::default();
+        import::import_offices(&importer, &TestRoster, &tax_office, &offices, &mut report).await?;
+        assert_eq!((report.brokerages, report.businesses), (1, 1));
+        let skipped: Vec<(&str, u64)> = report.skipped.iter().map(|(why, n)| (why.as_str(), *n)).collect();
+        assert_eq!(
+            skipped,
+            [
+                ("broker:no_identity", 1),
+                ("broker:no_match", 1),
+                ("broker:not_a_member", 1),
+                ("business:brokerage_name", 1),
+                ("business:closed", 1),
+                ("business:invalid_number", 1),
+                ("business:not_representative", 1),
+                ("business:not_verified_before", 1),
+            ]
+        );
+        assert_eq!(*tax_office.0.lock().await, 2, "only who passed every other check is asked");
+        let joined: Vec<(String, String, bool, Option<i64>)> = sqlx::query_as(
+            "SELECT role, verified_by, pending, verified_roster_member_id FROM member.brokerage_membership_current",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(joined, [("representative".to_owned(), "gongzzang-import".to_owned(), false, Some(1))]);
+        assert_eq!(
+            count(&pool, "SELECT count(*) FROM member.business_membership_current WHERE active AND verified_by = 'gongzzang-import'").await?,
+            1
+        );
+        assert_eq!(
+            count(&pool, "SELECT count(*) FROM member.audit_event WHERE source = 'member_import' AND (after ? 'brokerage_id' OR after ? 'business_id')").await?,
+            2
+        );
+
+        // A second run finds them in their offices and asks the tax office nothing more.
+        let mut again = Report::default();
+        import::import_offices(&importer, &TestRoster, &tax_office, &offices, &mut again).await?;
+        assert_eq!((again.brokerages, again.businesses), (0, 0));
+        assert_eq!(again.skipped.get("broker:already_held"), Some(&1));
+        assert_eq!(again.skipped.get("business:already_held"), Some(&1));
+        assert_eq!(*tax_office.0.lock().await, 3, "the closed one is asked again, the held one not");
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_old_user_is_bound_only_to_a_member_the_import_makes() -> TestResult {
     run_in_disposable_database("member_import_bind", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -299,6 +431,19 @@ async fn the_copy_is_read_as_the_contract_says_or_not_at_all() -> TestResult {
                  phone_number text, verified_at timestamptz);
              CREATE TABLE gz_core.terms_version (id uuid, type text);
              CREATE TABLE gz_core.user_terms_agreement (user_id uuid, terms_version_id uuid, agreed_at timestamptz);
+             CREATE TABLE gz_core.broker_office (id uuid, broker_registration_number text);
+             CREATE TABLE gz_core.broker_office_member (user_id uuid, broker_office_id uuid);
+             CREATE TABLE gz_core.business_office (id uuid, user_id uuid, business_registration_number text,
+                 company_name text, representative_name text, business_registration_verified boolean, active boolean,
+                 closed_at timestamptz, withdrawn_at timestamptz);
+             INSERT INTO gz_core.broker_office VALUES ('00000000-0000-0000-0000-0000000000b1', ' 99999-0000-00001 ');
+             INSERT INTO gz_core.broker_office_member VALUES
+                 ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000b1');
+             INSERT INTO gz_core.business_office VALUES
+                 ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-000000000001', '9999900001',
+                  '예시상사', '홍길동', true, true, NULL, NULL),
+                 ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-000000000001', '9999900002',
+                  '예시공업', '홍길동', NULL, true, NULL, NULL);
              INSERT INTO gz_core.users VALUES
                  ('00000000-0000-0000-0000-000000000001', true, '길동', '홍', ' member@example.com ', 'Members', '2099-01-05'),
                  ('00000000-0000-0000-0000-000000000002', false, NULL, NULL, NULL, 'Members', NULL),
@@ -346,6 +491,13 @@ async fn the_copy_is_read_as_the_contract_says_or_not_at_all() -> TestResult {
         assert_eq!(member.ci.as_ref().map(|(ci, _)| ci.as_str()), Some("synthetic-ci"), "the newest verification");
         assert_eq!(member.last_active, Some(Utc.with_ymd_and_hms(2099, 1, 5, 0, 0, 0).unwrap()));
         assert!(!members[1].active && members[1].email.is_none(), "the staff's realm is not read");
+
+        let offices = import::read_offices(&pool).await?;
+        let broker = &offices.brokers[0];
+        assert_eq!(broker.registration_no.as_deref(), Some("99999-0000-00001"));
+        assert_eq!(broker.verified_name.as_deref(), Some("홍길동"), "the newest verification's name");
+        let held: Vec<bool> = offices.businesses.iter().map(|business| business.held).collect();
+        assert_eq!(held, [true, false], "a registration the old service never verified is not held");
         Ok(())
     })
     .await

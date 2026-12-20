@@ -125,6 +125,8 @@ resource "aws_ecs_task_definition" "member_import" {
         { name = "FOUNDATION_PLATFORM_MEMBER_IMPORT_SOURCE_DATABASE_URL", valueFrom = aws_secretsmanager_secret.member_import_source.arn },
         { name = "ZITADEL_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_member_import.arn}:token::" },
         { name = "ZITADEL_ORGANIZATION", valueFrom = "${aws_secretsmanager_secret.identity_member_import.arn}:organization::" },
+        # An old business's standing is asked of the National Tax Service with the member API's data.go.kr key.
+        { name = local.contract.member_api.business_registry_key, valueFrom = aws_secretsmanager_secret.source[local.contract.member_api.business_registry_key].arn },
       ]
       dependsOn        = [{ containerName = "zitadel", condition = "HEALTHY" }]
       logConfiguration = local.identity_logs
