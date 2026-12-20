@@ -691,7 +691,7 @@ async fn erasure_closes_a_leaving_members_open_listings_once_and_audits_ids_only
             assert_eq!(keys(before), Some(vec!["status".to_owned(), "version".to_owned()]));
             assert_eq!(
                 keys(after),
-                Some(vec!["brokerage_id".to_owned(), "status".to_owned(), "version".to_owned()])
+                Some(vec!["brokerage_id".to_owned(), "business_id".to_owned(), "status".to_owned(), "version".to_owned()])
             );
         }
         let closes: i64 = sqlx::query_scalar(

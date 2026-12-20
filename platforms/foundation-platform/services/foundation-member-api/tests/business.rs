@@ -31,8 +31,13 @@ impl Vault for TestVault {
     async fn lookup(&self, _: &str) -> anyhow::Result<Vec<u8>> {
         anyhow::bail!("a business claim looks up no phone")
     }
+    // 32 bytes, the stored hash's length, folded from the CI.
     async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>> {
-        Ok(format!("ci:{ci}").into_bytes())
+        let mut hmac = [0_u8; 32];
+        for (at, byte) in ci.bytes().enumerate() {
+            hmac[at % 32] ^= byte;
+        }
+        Ok(hmac.to_vec())
     }
 }
 
