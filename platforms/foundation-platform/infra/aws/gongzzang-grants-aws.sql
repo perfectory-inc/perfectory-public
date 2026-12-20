@@ -22,3 +22,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON web_session, denied_token, single_flight
 -- function only its owner, the migrator, may replace. The API keeps the months by them and cannot shorten them.
 SELECT format('CREATE OR REPLACE FUNCTION public.audit_log_keep_days() RETURNS integer LANGUAGE sql STABLE AS %L',
               format('SELECT %s', :'audit_log_keep_days'::integer)) \gexec
+-- listing_report's retention the same way: dispute_record's days after a report closed (gongzzang.tf --set
+-- listing_report_keep_days).
+SELECT format('CREATE OR REPLACE FUNCTION public.listing_report_keep_days() RETURNS integer LANGUAGE sql STABLE AS %L',
+              format('SELECT %s', :'listing_report_keep_days'::integer)) \gexec
