@@ -40,6 +40,10 @@ pub struct EraseSettings {
     /// Print only the photo keys the listings past their period alone name, as one JSON list, and change nothing.
     #[arg(long, conflicts_with = "members")]
     pub photos: bool,
+    /// Print only the photo keys a version the public sees names (the photos whose markers stay), as one JSON list,
+    /// and change nothing: the erasure run deletes every other marker after it closes and deletes listings.
+    #[arg(long, conflicts_with_all = ["members", "photos"])]
+    pub shown_photos: bool,
     /// The members who left; none on a day with no leaving, when the run only ends the listings past their period.
     pub members: Vec<Uuid>,
 }
@@ -189,6 +193,9 @@ pub async fn run(settings: &EraseSettings) -> anyhow::Result<serde_json::Value> 
         .context("the listing store does not connect")?;
     if settings.photos {
         return Ok(json!(photos_past_retention(&pool, &settings.keep).await?));
+    }
+    if settings.shown_photos {
+        return Ok(json!(crate::photo::shown_photos(&pool, None).await?));
     }
     let erased = erase_owners(
         &pool,

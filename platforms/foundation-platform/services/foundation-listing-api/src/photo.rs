@@ -12,7 +12,7 @@
 // formatting arguments.
 #![allow(clippy::result_large_err, clippy::literal_string_with_formatting_args)]
 
-use std::time::Duration;
+use std::{collections::BTreeSet, time::Duration};
 
 use anyhow::{anyhow, bail, Context};
 use aws_credential_types::provider::{error::CredentialsError, future, ProvideCredentials};
@@ -27,6 +27,7 @@ use foundation_outbox::R2ObjectStorage;
 use foundation_shared_kernel::{MediaFormat, Sha256Hex};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{write, AppState};
@@ -49,6 +50,7 @@ pub struct Photos {
     rules: Rules,
     upload_form: String,
     photo_form: String,
+    marker_form: String,
 }
 
 impl Photos {
@@ -107,6 +109,7 @@ impl Photos {
             rules,
             upload_form: form("listing_photo_upload")?,
             photo_form: form("listing_photo")?,
+            marker_form: form("listing_photo_public")?,
         })
     }
 
@@ -119,6 +122,14 @@ impl Photos {
         self.photo_form
             .replace("{sha256}", hash.as_str())
             .replace("{extension}", format.extension())
+    }
+
+    /// The marker of the photo `key` (the naming contract's `listing_photo_public`: the same file name under the
+    /// marker head), or `None` for a key that is no listing photo's.
+    fn marker_key(&self, key: &str) -> Option<String> {
+        let name = key.strip_prefix(head(&self.photo_form))?;
+        (!name.is_empty() && !name.contains('/'))
+            .then(|| format!("{}{name}", head(&self.marker_form)))
     }
 
     /// The format of `media_type` when the contract takes it.
@@ -244,6 +255,160 @@ fn failed(error: &impl std::fmt::Display, what: &str) -> Response {
         StatusCode::SERVICE_UNAVAILABLE,
         "the photo store did not answer",
     )
+}
+
+/// A key form's fixed head, up to its first placeholder.
+fn head(form: &str) -> &str {
+    form.split('{').next().unwrap_or(form)
+}
+
+/// The photos among `keys` (all when `None`) that a version the public sees names: the photos the parcel edge may
+/// serve. The rule of what the public sees is the store's one ([`crate::shown`]).
+///
+/// # Errors
+/// The store refuses the read.
+pub async fn shown_photos(
+    pool: &PgPool,
+    keys: Option<&[String]>,
+) -> anyhow::Result<BTreeSet<String>> {
+    let query = format!(
+        "SELECT DISTINCT photo FROM ({}) AS shown, \
+         jsonb_array_elements_text(coalesce(shown.attributes->'photos', '[]')) AS photo \
+         WHERE $1::text[] IS NULL OR photo = ANY($1)",
+        crate::shown("listing.listing_version", "")
+    );
+    Ok(sqlx::query_scalar::<_, String>(&query)
+        .bind(keys)
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .collect())
+}
+
+/// Puts the marker of each of `keys` a shown version names and deletes the marker of each other: after a write that
+/// may change what the public sees of a listing, over every photo any of its versions names.
+///
+/// # Errors
+/// The store refuses the read, or the photo store a put or a delete.
+pub async fn mark(photos: &Photos, pool: &PgPool, keys: &[String]) -> anyhow::Result<()> {
+    let shown = shown_photos(pool, Some(keys)).await?;
+    for key in keys {
+        let Some(marker) = photos.marker_key(key) else {
+            continue;
+        };
+        let bucket = photos.storage.bucket_name();
+        if shown.contains(key) {
+            photos
+                .storage
+                .client()
+                .put_object()
+                .bucket(bucket)
+                .key(&marker)
+                .send()
+                .await?;
+        } else {
+            photos
+                .storage
+                .client()
+                .delete_object()
+                .bucket(bucket)
+                .key(&marker)
+                .send()
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+/// After a publish or a close of `listing_id` (its new `status`): marks every photo its versions name.
+///
+/// Only those writes change what the public sees of it. A failure is logged, not answered: the write stands, and the
+/// next start's [`reconcile`] (and the erasure run's sweep of stale markers) makes the markers right.
+pub async fn marked_after(state: &AppState, listing_id: Uuid, status: &str) {
+    let Some(photos) = state.photos.as_deref() else {
+        return;
+    };
+    if !matches!(status, "published" | "closed") {
+        return;
+    }
+    let named = sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT photo FROM listing.listing_version, \
+         jsonb_array_elements_text(coalesce(attributes->'photos', '[]')) AS photo WHERE listing_id = $1",
+    )
+    .bind(listing_id)
+    .fetch_all(&state.pool)
+    .await;
+    let marked = match named {
+        Ok(named) => mark(photos, &state.pool, &named).await,
+        Err(error) => Err(error.into()),
+    };
+    if let Err(error) = marked {
+        tracing::error!(%listing_id, error = format!("{error:#}"), "the photo markers were not made");
+    }
+}
+
+/// Makes the markers what the store says: a marker for every shown photo, none for any other.
+///
+/// Run at the service's start, so a mark a write failed to make (and the photos of listings written before markers)
+/// is made then.
+///
+/// # Errors
+/// The store refuses the read, or the photo store a list, a put or a delete.
+pub async fn reconcile(photos: &Photos, pool: &PgPool) -> anyhow::Result<(usize, usize)> {
+    let bucket = photos.storage.bucket_name();
+    let (photo_head, marker_head) = (head(&photos.photo_form), head(&photos.marker_form));
+    // Listed before the store is read: a marker a publish puts meanwhile is not listed, so it is never deleted here.
+    let mut listed = Vec::new();
+    let mut pages = photos
+        .storage
+        .client()
+        .list_objects_v2()
+        .bucket(bucket)
+        .prefix(marker_head)
+        .into_paginator()
+        .send();
+    while let Some(page) = pages.next().await {
+        listed.extend(
+            page?
+                .contents()
+                .iter()
+                .filter_map(|object| object.key().map(str::to_owned)),
+        );
+    }
+    let shown = shown_photos(pool, None).await?;
+    let mut kept = BTreeSet::new();
+    let mut deleted = 0;
+    for marker in listed {
+        let photo = format!("{photo_head}{}", &marker[marker_head.len()..]);
+        if shown.contains(&photo) {
+            kept.insert(photo);
+        } else {
+            photos
+                .storage
+                .client()
+                .delete_object()
+                .bucket(bucket)
+                .key(marker)
+                .send()
+                .await?;
+            deleted += 1;
+        }
+    }
+    let mut put = 0;
+    for photo in shown.difference(&kept) {
+        if let Some(marker) = photos.marker_key(photo) {
+            photos
+                .storage
+                .client()
+                .put_object()
+                .bucket(bucket)
+                .key(marker)
+                .send()
+                .await?;
+            put += 1;
+        }
+    }
+    Ok((put, deleted))
 }
 
 /// Presigned GETs of `keys`, each `{ key, url }` in their order, and when they end: how a listing's parties see its
@@ -539,6 +704,12 @@ mod tests {
             format!("media/listing-photo/sha256/{}.jpg", "a".repeat(64))
         );
         assert_eq!(photos.format("image/jpeg"), Some(MediaFormat::Jpeg));
+        let key = photos.photo_key(&hash, MediaFormat::Jpeg);
+        assert_eq!(
+            photos.marker_key(&key).as_deref(),
+            Some(format!("media/listing-photo/public/{}.jpg", hash.as_str()).as_str())
+        );
+        assert_eq!(photos.marker_key(&photos.upload_key(upload)), None);
         assert_eq!(photos.format("application/pdf"), None);
         Ok(())
     }

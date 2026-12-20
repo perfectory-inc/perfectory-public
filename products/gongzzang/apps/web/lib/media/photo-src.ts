@@ -1,6 +1,7 @@
 // The one way the web names a stored photo and its display sizes: every photo the screens show — 공매, 경매
 // and 매물 — is stored once under its content hash in a media store
-// (`<prefix>/display/sha256/<hex>.<ext>`). Its display sizes are made at the edge when it is viewed:
+// (`<prefix>/<folder>/sha256/<hex>.<ext>`: display, or listing-photo for a customer's listing photo, which the edge
+// serves only while a published listing names it). Its display sizes are made at the edge when it is viewed:
 // Cloudflare's image transformation of the stored file, at a width and in a format of the contract's
 // list (`config/r2-connections.contract.json` `parcel_media.display`), and the zone's WAF rule lets
 // only those through (`infra/cdn/photos.tf`). A store is where it is served from and its key prefix;
@@ -16,8 +17,12 @@ export type MediaStore =
   | { readonly base: string; readonly prefix: string }
   | { readonly file: (file: StoredFile) => string };
 
-/** A stored file: its content hash and the extension it was stored under. */
-export type StoredFile = { readonly sha256: string; readonly media_format: string };
+/** A stored file: its content hash, the extension it was stored under, and its folder (`display` when unnamed). */
+export type StoredFile = {
+  readonly sha256: string;
+  readonly media_format: string;
+  readonly folder?: "display" | "listing-photo";
+};
 
 /**
  * The display sizes the edge makes: each width (longest side; `scale-down` never makes
@@ -40,18 +45,28 @@ function root(store: PublicStore): string {
 }
 
 /**
- * A listing photo's key (`<prefix>/display/sha256/<hex>.<ext>`, the shared media store the import writes
- * to) as the stored file it names; `null` for a key of any other shape.
+ * A listing photo's key (`<prefix>/listing-photo/sha256/<hex>.<ext>`, or an old one in the shared `display` folder) as
+ * the stored file it names; `null` for a key of any other shape.
  */
 export function storedPhoto(key: string): StoredFile | null {
-  const match = /\/display\/sha256\/([0-9a-f]{64})\.([a-z0-9]+)$/.exec(key);
-  return match ? { sha256: match[1] as string, media_format: match[2] as string } : null;
+  const match = /\/(display|listing-photo)\/sha256\/([0-9a-f]{64})\.([a-z0-9]+)$/.exec(key);
+  return match
+    ? {
+        folder: match[1] as "display" | "listing-photo",
+        sha256: match[2] as string,
+        media_format: match[3] as string,
+      }
+    : null;
+}
+
+function storedPath(file: StoredFile): string {
+  return `${file.folder ?? "display"}/sha256/${file.sha256}.${file.media_format}`;
 }
 
 /** The URL of a stored file itself (a photo's original, a map, a PDF). */
 export function mediaFileSrc(store: MediaStore, file: StoredFile): string {
   if ("file" in store) return store.file(file);
-  return `${root(store)}/display/sha256/${file.sha256}.${file.media_format}`;
+  return `${root(store)}/${storedPath(file)}`;
 }
 
 /** The widths the edge makes in one format: the contract's, up to that format's own limit. */
@@ -78,7 +93,7 @@ function sizedSrc(
   const options = `width=${width},fit=${PHOTO_DISPLAY.fit},format=${format}`;
   const base = store.base.replace(/\/$/, "");
   const prefix = store.prefix.replace(/^\/|\/$/g, "");
-  return `${base}/cdn-cgi/image/${options}/${prefix}/display/sha256/${file.sha256}.${file.media_format}`;
+  return `${base}/cdn-cgi/image/${options}/${prefix}/${storedPath(file)}`;
 }
 
 /**

@@ -119,6 +119,26 @@ class TheStores(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             privacy.delete_objects(Store([{"Key": "k0", "Code": "AccessDenied"}]), "b", ["k0"])
 
+    def test_a_marker_stays_only_beside_a_photo_a_shown_version_names(self):
+        def run(command, **_):
+            self.assertEqual(command[2:], ["--shown-photos"])
+            return type("Done", (), {"returncode": 0, "stdout": '["media/listing-photo/sha256/a.jpg"]\n', "stderr": ""})
+
+        shown = lambda: privacy.shown_photos("postgres://x", run=run)  # noqa: E731
+
+        class Store:
+            def get_paginator(self, name):
+                assert name == "list_objects_v2"
+                return self
+
+            def paginate(self, Bucket, Prefix):
+                assert (Bucket, Prefix) == ("b", privacy.marker_prefix())
+                return [{"Contents": [{"Key": f"{Prefix}a.jpg"}, {"Key": f"{Prefix}b.png"}]}, {}]
+
+        self.assertEqual(privacy.marker_prefix(), "media/listing-photo/public/")
+        self.assertEqual(privacy.stale_markers(Store(), "b", privacy.marker_prefix(), "media/listing-photo/sha256/", shown),
+                         ["media/listing-photo/public/b.png"])
+
     def test_the_photo_prefix_is_the_copy_lanes(self):
         platform = aws_stack.contract()
         self.assertEqual(privacy.photo_prefixes(platform), ["media/listing-photo/sha256/"])
