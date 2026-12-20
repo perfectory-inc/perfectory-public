@@ -62,11 +62,44 @@ pub struct BusinessMembership {
     pub since: String,
 }
 
+/// A business claim the tax office confirmed and what it came to (`BusinessClaimState` of the member contract).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BusinessClaimState {
+    /// The claim's id.
+    pub claim_id: String,
+    /// The business registration number, ten digits.
+    pub business_no: String,
+    /// The trade name the tax office confirmed.
+    pub trade_name: String,
+    /// `checking` (its address is being placed, minutes), `joined`, `broker_office` (refused: claim the office
+    /// instead) or `represented` (another member is its 대표: staff decide).
+    pub state: String,
+    /// When it was claimed (RFC 3339).
+    pub claimed_at: String,
+    /// When it was decided; none while checking.
+    pub decided_at: Option<String>,
+}
+
+/// What a business claim asks the tax office, as the certificate writes it (`BusinessClaim` less the token).
+#[derive(Debug, Clone, Copy)]
+pub struct BusinessClaim<'a> {
+    /// The business registration number, ten digits.
+    pub business_no: &'a str,
+    /// The opening date (`YYYY-MM-DD`).
+    pub start_date: &'a str,
+    /// The trade name.
+    pub trade_name: &'a str,
+    /// The business's address.
+    pub address: &'a str,
+}
+
 /// What a business claim came to (`claimBusiness`'s answers).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BusinessClaimed {
-    /// The member represents the business now (200).
+    /// The member represents the business already (200).
     Joined(BusinessMembership),
+    /// The tax office confirmed it: checking, or left to staff (202).
+    Claimed(BusinessClaimState),
     /// The sign-in has no member, or they left (404).
     NotAMember,
     /// The member has no identity verification on record (403).
@@ -549,17 +582,41 @@ impl MemberApiClient {
         }
     }
 
-    /// Claims the business `business_no` opened on `start_date` (`YYYY-MM-DD`) for the member `token` signs in as, by
-    /// the identity verification `identity_token` names: its name is compared with the tax office's 대표 and never
-    /// kept. Sent once: the token may be good for one redemption.
+    /// The member `token` signs in as's newest business claims, the newest first; none when they have not signed up.
+    ///
+    /// # Errors
+    /// The call failed or the token was refused.
+    pub async fn business_claims(
+        &self,
+        token: &str,
+    ) -> Result<Vec<BusinessClaimState>, MemberApiError> {
+        let response = self
+            .send(Call {
+                operation: "business_claims",
+                method: Method::GET,
+                path: "v1/members/me/business-claims",
+                query: &[],
+                token,
+                body: None,
+                retry: true,
+            })
+            .await?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(Vec::new());
+        }
+        Self::json(response).await
+    }
+
+    /// Claims the business `claim` names for the member `token` signs in as, by the identity verification
+    /// `identity_token` names: its name is compared with the tax office's 대표 and never kept, and the trade name and
+    /// the address must be the certificate's. Sent once: the token may be good for one redemption.
     ///
     /// # Errors
     /// The call failed or its answer does not parse.
     pub async fn claim_business(
         &self,
         token: &str,
-        business_no: &str,
-        start_date: &str,
+        claim: &BusinessClaim<'_>,
         identity_token: &str,
     ) -> Result<BusinessClaimed, MemberApiError> {
         #[derive(Deserialize)]
@@ -567,8 +624,10 @@ impl MemberApiClient {
             result: String,
         }
         let body = serde_json::json!({
-            "business_no": business_no,
-            "start_date": start_date,
+            "business_no": claim.business_no,
+            "start_date": claim.start_date,
+            "trade_name": claim.trade_name,
+            "address": claim.address,
             "identity_token": identity_token,
         });
         let response = self
@@ -584,6 +643,7 @@ impl MemberApiClient {
             .await?;
         match response.status() {
             StatusCode::OK => Ok(BusinessClaimed::Joined(Self::decode(response).await?)),
+            StatusCode::ACCEPTED => Ok(BusinessClaimed::Claimed(Self::decode(response).await?)),
             StatusCode::NOT_FOUND => Ok(BusinessClaimed::NotAMember),
             StatusCode::FORBIDDEN => Ok(BusinessClaimed::NotVerified),
             StatusCode::TOO_MANY_REQUESTS => Ok(BusinessClaimed::TooManyFailures),

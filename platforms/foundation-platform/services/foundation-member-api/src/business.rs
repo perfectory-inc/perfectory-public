@@ -1,8 +1,11 @@
 //! A member's business, for the business owner who lists their own property without a broker.
 //!
-//! Its 대표 joins it when the National Tax Service confirms the business number, the opening date and the 대표's name: the name is the
-//! member's identity verification's (본인인증), compared and never kept, and the business must be open. Refused claims
-//! count against the member's day with an office claim's (`x-member.claims`).
+//! A claim is the National Tax Service's 진위확인 of the business number, the opening date, the 대표's name, the trade
+//! name and the address together: the name is the member's identity verification's (본인인증), compared and never kept,
+//! and the business must be open. A confirmed claim waits, kept with the business's facts, until the lane
+//! `business_claim_place` places its address; then [`Queries::decide_placed_claims`] refuses a broker office's
+//! (`x-member.broker_office`), leaves one whose business another member represents to staff, and puts the member in
+//! the others. Refused claims count against the member's day with an office claim's (`x-member.claims`).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -15,6 +18,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use catalog_domain::real_estate_broker::unit_key;
 use chrono::NaiveDate;
 use outbound_http_infrastructure::{record_response, ProviderRate};
 use serde::Deserialize;
@@ -37,11 +41,16 @@ pub struct BusinessClaim {
     pub business_no: String,
     /// The opening date on the registration certificate (`YYYY-MM-DD`).
     pub start_date: String,
+    /// The trade name as the certificate writes it.
+    pub trade_name: String,
+    /// The business's address as the certificate writes it.
+    pub address: String,
     /// The identity verification's result token.
     pub identity_token: String,
 }
 
-/// What the tax office's record says of a business number, its opening date and its 대표's name.
+/// What the tax office's record says of a business number, its opening date, its 대표's name, its trade name and its
+/// address.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Registered {
     /// They match, and the business is open (계속사업자).
@@ -50,23 +59,32 @@ pub enum Registered {
     Suspended,
     /// They match, and the business is closed (폐업자).
     Closed,
-    /// The record does not hold that number with that opening date and name.
+    /// The record does not hold that number with that opening date, name, trade name and address.
     NoMatch,
+}
+
+/// What a claim asks the tax office: all must match.
+pub struct Asked<'a> {
+    /// The business number, ten digits.
+    pub business_no: &'a str,
+    /// The opening date.
+    pub start_date: NaiveDate,
+    /// The 대표's name.
+    pub name: &'a str,
+    /// The trade name.
+    pub trade_name: &'a str,
+    /// The address.
+    pub address: &'a str,
 }
 
 /// The tax office's record of businesses.
 #[async_trait::async_trait]
 pub trait BusinessRegistry: Send + Sync {
-    /// Whether the record holds `business_no` opened on `start_date` with `name` as its 대표, and its standing.
+    /// Whether the record holds the business `asked` names, every value matching, and its standing.
     ///
     /// # Errors
     /// The record could not be asked, or answered what it does not document.
-    async fn validate(
-        &self,
-        business_no: &str,
-        start_date: NaiveDate,
-        name: &str,
-    ) -> anyhow::Result<Registered>;
+    async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered>;
 }
 
 /// The National Tax Service's 진위확인 (`api.odcloud.kr nts-businessman/v1/validate`), at the pace it answers.
@@ -132,17 +150,15 @@ impl NtsRegistry {
 
 #[async_trait::async_trait]
 impl BusinessRegistry for NtsRegistry {
-    async fn validate(
-        &self,
-        business_no: &str,
-        start_date: NaiveDate,
-        name: &str,
-    ) -> anyhow::Result<Registered> {
-        // A member does not wait past ANSWER_WITHIN.
+    async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered> {
+        // A member does not wait past ANSWER_WITHIN. p_nm2 stays out: it is a foreign 대표's Korean name, never a
+        // second 대표's (v1.1.0's notes).
         let body = json!({ "businesses": [{
-            "b_no": business_no,
-            "start_dt": start_date.format("%Y%m%d").to_string(),
-            "p_nm": name,
+            "b_no": asked.business_no,
+            "start_dt": asked.start_date.format("%Y%m%d").to_string(),
+            "p_nm": asked.name,
+            "b_nm": asked.trade_name,
+            "b_adr": asked.address,
         }] });
         registered(&self.ask(&self.url, &body, ANSWER_WITHIN).await?)
     }
@@ -248,13 +264,13 @@ fn registered(answer: &Value) -> anyhow::Result<Registered> {
 /// Why a business claim was refused, counted against the member's day.
 #[derive(Debug, PartialEq, Eq)]
 pub enum BusinessRefusal {
-    /// The number or the date is not one the record could hold.
+    /// The number or the date is not one the record could hold, or the trade name or the address is empty or too long.
     Invalid,
     /// The verification agency refused the token.
     IdentityRefused,
     /// The verification names another person than the member's own.
     IdentityMismatch,
-    /// The record does not hold that number with that opening date and name.
+    /// The record does not hold that number with that opening date, name, trade name and address.
     NoMatch,
     /// The business is suspended.
     Suspended,
@@ -280,8 +296,10 @@ impl BusinessRefusal {
 /// What a business claim came to.
 #[derive(Debug)]
 pub enum BusinessClaimed {
-    /// The member represents the business: the membership as it now stands.
+    /// The member represents the business already: the membership as it stands.
     Joined(Value),
+    /// The tax office confirmed it: the claim as it stands (`BusinessClaimState`), checking or left to staff.
+    Claimed(Value),
     /// The sign-in has no member, or they left.
     NotAMember,
     /// The member has no identity verification on record to compare with.
@@ -300,6 +318,7 @@ impl BusinessClaimed {
     pub const fn outcome(&self) -> &'static str {
         match self {
             Self::Joined(_) => "joined",
+            Self::Claimed(_) => "claimed",
             Self::NotAMember => "not_a_member",
             Self::NotVerified => "not_verified",
             Self::TooManyFailures => "too_many_failures",
@@ -321,7 +340,9 @@ pub(crate) fn business_membership_object(alias: &str) -> String {
 impl Queries {
     /// Claims the business `claim` names for the member `zitadel_sub`, by the identity verification its token redeems:
     /// its CI must be the member's own on record, and the tax office must hold the business with its name as the
-    /// 대표, open. A claim already standing adds no version.
+    /// 대표 and the claim's trade name and address, open. A business the member represents already answers its
+    /// membership; a confirmed claim is kept, checking, or left to staff at once when another member represents the
+    /// business.
     ///
     /// # Errors
     /// The store cannot be read or written, or the vault cannot make the CI's HMAC.
@@ -368,16 +389,37 @@ impl Queries {
             return refuse(pool, member_id, BusinessRefusal::IdentityMismatch).await;
         }
         let business_no = claim.business_no.trim();
-        let (true, Ok(start_date)) = (
-            business_no.len() == 10 && business_no.bytes().all(|b| b.is_ascii_digit()),
+        let (trade_name, address) = (claim.trade_name.trim(), claim.address.trim());
+        let (true, true, true, Ok(start_date)) = (
+            ten_digits(business_no),
+            (1..=200).contains(&trade_name.chars().count()),
+            (1..=300).contains(&address.chars().count()),
             NaiveDate::parse_from_str(claim.start_date.trim(), "%Y-%m-%d"),
         ) else {
             return refuse(pool, member_id, BusinessRefusal::Invalid).await;
         };
+        let statement = format!(
+            "SELECT {} FROM member.business_membership_current s JOIN member.business b USING (business_id) \
+             WHERE b.business_no = $1 AND s.member_id = $2 AND s.active",
+            business_membership_object("s")
+        );
+        let standing: Option<Value> = sqlx::query_scalar(&statement)
+            .bind(business_no)
+            .bind(member_id)
+            .fetch_optional(pool)
+            .await?;
+        if let Some(membership) = standing {
+            return Ok(BusinessClaimed::Joined(membership));
+        }
         let registered = registry
-            .validate(business_no, start_date, &person.name)
+            .validate(&Asked {
+                business_no,
+                start_date,
+                name: &person.name,
+                trade_name,
+                address,
+            })
             .await;
-        drop(person);
         let refusal = match registered {
             Ok(Registered::Open) => None,
             Ok(Registered::NoMatch) => Some(BusinessRefusal::NoMatch),
@@ -394,21 +436,164 @@ impl Queries {
         if let Some(refusal) = refusal {
             return refuse(pool, member_id, refusal).await;
         }
+        // The roster offices whose 대표 is this person: all that is kept of the name (x-member.broker_office).
+        let named_offices: Vec<String> = sqlx::query_scalar(
+            "SELECT sigungu_code || ':' || registration_no FROM member.real_estate_broker_office \
+             WHERE retired_by_load_id IS NULL AND regexp_replace($1, '\\s', '', 'g') = ANY (regexp_split_to_array( \
+                   regexp_replace(coalesce(representative_name, ''), '\\s', '', 'g'), '[,·/]'))",
+        )
+        .bind(&person.name)
+        .fetch_all(pool)
+        .await?;
+        drop(person);
+        let claim_id = Uuid::now_v7();
         let mut tx = pool.begin().await?;
-        let business_id = business(&mut tx, business_no).await?;
-        place(&mut tx, business_id, member_id, None).await?;
-        let statement = format!(
-            "SELECT {} FROM member.business_membership_current s JOIN member.business b USING (business_id) \
-             WHERE s.business_id = $1 AND s.member_id = $2",
-            business_membership_object("s")
-        );
-        let membership = sqlx::query_scalar(&statement)
-            .bind(business_id)
-            .bind(member_id)
-            .fetch_one(&mut *tx)
-            .await?;
+        sqlx::query(
+            "INSERT INTO member.business_claim \
+             (claim_id, member_id, business_no, start_date, trade_name, address, address_unit, named_offices) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(claim_id)
+        .bind(member_id)
+        .bind(business_no)
+        .bind(start_date)
+        .bind(trade_name)
+        .bind(address)
+        .bind(unit_key(address))
+        .bind(&named_offices)
+        .execute(&mut *tx)
+        .await?;
+        audit(
+            &mut tx,
+            "business.claim",
+            &format!("member:{member_id}"),
+            &member_id.to_string(),
+            &json!({ "claim_id": claim_id }),
+        )
+        .await?;
+        if represented_by_another(&mut tx, business_no, member_id).await? {
+            decide(&mut tx, claim_id, member_id, &Decided::Represented).await?;
+        }
+        let state = claim_state(&mut tx, claim_id).await?;
         tx.commit().await?;
-        Ok(BusinessClaimed::Joined(membership))
+        Ok(BusinessClaimed::Claimed(state))
+    }
+
+    /// The member's ten newest business claims, the newest first, or `None` when the sign-in token's person is no
+    /// member.
+    ///
+    /// # Errors
+    /// The store cannot be read.
+    pub async fn business_claims(
+        &self,
+        pool: &PgPool,
+        zitadel_sub: &str,
+    ) -> anyhow::Result<Option<Vec<Value>>> {
+        let Some(member_id) = self.member_id(pool, zitadel_sub).await? else {
+            return Ok(None);
+        };
+        let statement = format!(
+            "SELECT {CLAIM_STATE} FROM member.business_claim c \
+             LEFT JOIN member.business_claim_decision d USING (claim_id) \
+             WHERE c.member_id = $1 ORDER BY c.recorded_at DESC LIMIT 10"
+        );
+        Ok(Some(
+            sqlx::query_scalar(&statement)
+                .bind(member_id)
+                .fetch_all(pool)
+                .await?,
+        ))
+    }
+
+    /// Decides each claim whose address the lane `business_claim_place` placed and that has no decision yet, the
+    /// oldest first, up to a page: a broker office's is refused (`x-member.broker_office`), one whose business another
+    /// member represents is left to staff, and the member of any other joins its business. How many were decided.
+    ///
+    /// # Errors
+    /// The store cannot be read or written.
+    pub async fn decide_placed_claims(&self, pool: &PgPool) -> anyhow::Result<usize> {
+        let placed: Vec<PlacedClaim> =
+            sqlx::query_as(
+                "SELECT c.claim_id, c.member_id, c.business_no, c.trade_name, c.address_unit, c.named_offices, \
+                        p.place_id \
+                 FROM member.business_claim c JOIN member.business_claim_place p USING (claim_id) \
+                 WHERE NOT EXISTS (SELECT FROM member.business_claim_decision d WHERE d.claim_id = c.claim_id) \
+                 ORDER BY c.recorded_at LIMIT 100",
+            )
+            .fetch_all(pool)
+            .await?;
+        let decided = placed.len();
+        for PlacedClaim {
+            claim_id,
+            member_id,
+            business_no,
+            trade_name,
+            address_unit: unit,
+            named_offices: named,
+            place_id,
+        } in placed
+        {
+            let mut tx = pool.begin().await?;
+            let office = match (place_id, unit) {
+                (Some(place_id), Some(unit)) => {
+                    self.broker_office(&mut tx, &place_id, &unit, &trade_name, &named)
+                        .await?
+                }
+                _ => None,
+            };
+            let decided = if let Some((sigungu_code, registration_no, matched_by)) = office {
+                Decided::BrokerOffice {
+                    sigungu_code,
+                    registration_no,
+                    matched_by,
+                }
+            } else if represented_by_another(&mut tx, &business_no, member_id).await? {
+                Decided::Represented
+            } else {
+                Decided::Joined(business_no)
+            };
+            decide(&mut tx, claim_id, member_id, &decided).await?;
+            tx.commit().await?;
+        }
+        Ok(decided)
+    }
+
+    /// The open roster office at `place_id` and `unit` that makes a claim of `trade_name` a broker office's: by a word
+    /// of the trade name, else by its 대표 among `named` (x-member.broker_office). Its key and what matched.
+    async fn broker_office(
+        &self,
+        tx: &mut sqlx::PgConnection,
+        place_id: &str,
+        unit: &str,
+        trade_name: &str,
+        named: &[String],
+    ) -> sqlx::Result<Option<(String, String, &'static str)>> {
+        let compact: String = trade_name.chars().filter(|c| !c.is_whitespace()).collect();
+        let by_name = self
+            .broker_office_words
+            .iter()
+            .any(|word| compact.contains(word.as_str()));
+        let office: Option<(String, String)> = sqlx::query_as(
+            "SELECT sigungu_code, registration_no FROM member.real_estate_broker_office \
+             WHERE retired_by_load_id IS NULL AND status_name = $1 AND place_id = $2 AND address_unit = $3 \
+               AND ($4 OR sigungu_code || ':' || registration_no = ANY ($5)) \
+             ORDER BY sigungu_code, registration_no LIMIT 1",
+        )
+        .bind(&self.broker_office_open)
+        .bind(place_id)
+        .bind(unit)
+        .bind(by_name)
+        .bind(named)
+        .fetch_optional(&mut *tx)
+        .await?;
+        Ok(office.map(|(sigungu_code, registration_no)| {
+            let matched_by = if by_name {
+                "trade_name"
+            } else {
+                "representative"
+            };
+            (sigungu_code, registration_no, matched_by)
+        }))
     }
 
     /// The businesses the sign-in token's member represents now, or `None` when its person is no member.
@@ -530,7 +715,7 @@ pub(crate) async fn place(
     let version = now.map_or(1, |(version, _)| version + 1);
     let (action, actor) = match staff {
         Some((subject, _)) => ("business.staff_place", format!("staff:{subject}")),
-        None => ("business.claim", format!("member:{member_id}")),
+        None => ("business.join", format!("member:{member_id}")),
     };
     // A staff memo stays on the version; the event names that version and that it has one.
     audit(
@@ -575,6 +760,139 @@ pub(crate) async fn place(
     }
     Ok(true)
 }
+
+/// A claim as `BusinessClaimState`, of `member.business_claim c` left-joined to `member.business_claim_decision d`.
+const CLAIM_STATE: &str = "jsonb_build_object('claim_id', c.claim_id, 'business_no', c.business_no, \
+    'trade_name', c.trade_name, 'state', coalesce(d.outcome, 'checking'), 'claimed_at', c.recorded_at, \
+    'decided_at', d.decided_at)";
+
+/// The claim `claim_id` as it stands.
+async fn claim_state(tx: &mut sqlx::PgConnection, claim_id: Uuid) -> sqlx::Result<Value> {
+    sqlx::query_scalar(&format!(
+        "SELECT {CLAIM_STATE} FROM member.business_claim c \
+         LEFT JOIN member.business_claim_decision d USING (claim_id) WHERE c.claim_id = $1"
+    ))
+    .bind(claim_id)
+    .fetch_one(&mut *tx)
+    .await
+}
+
+/// Whether a member other than `member_id` represents the business `business_no` now: a claim then waits for staff,
+/// and the 대표 standing stays (owner 2026-12-21). The old Gongzzang's import's 대표 is none: a verified claim takes
+/// its place (`place`).
+async fn represented_by_another(
+    tx: &mut sqlx::PgConnection,
+    business_no: &str,
+    member_id: Uuid,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM member.business_membership_current s JOIN member.business b USING (business_id) \
+         WHERE b.business_no = $1 AND s.member_id <> $2 AND s.active AND s.verified_by <> 'gongzzang-import')",
+    )
+    .bind(business_no)
+    .bind(member_id)
+    .fetch_one(&mut *tx)
+    .await
+}
+
+/// A confirmed claim the lane placed, waiting for its decision.
+#[derive(sqlx::FromRow)]
+struct PlacedClaim {
+    claim_id: Uuid,
+    member_id: Uuid,
+    business_no: String,
+    trade_name: String,
+    address_unit: Option<String>,
+    named_offices: Vec<String>,
+    place_id: Option<String>,
+}
+
+/// What a confirmed claim came to.
+enum Decided {
+    /// The member joins the business of this number.
+    Joined(String),
+    /// The roster office of this key at the claim's address makes it a broker office's, by this match.
+    BrokerOffice {
+        sigungu_code: String,
+        registration_no: String,
+        matched_by: &'static str,
+    },
+    /// Another member represents the business: staff decide.
+    Represented,
+}
+
+/// Records what the claim `claim_id` of `member_id` came to, once, with its audit event, and puts the member in the
+/// business when it joins. A claim decided already is left as it is.
+async fn decide(
+    tx: &mut sqlx::PgConnection,
+    claim_id: Uuid,
+    member_id: Uuid,
+    decided: &Decided,
+) -> anyhow::Result<()> {
+    let (outcome, office) = match decided {
+        Decided::Joined(_) => ("joined", None),
+        Decided::BrokerOffice {
+            sigungu_code,
+            registration_no,
+            matched_by,
+        } => (
+            "broker_office",
+            Some((sigungu_code, registration_no, *matched_by)),
+        ),
+        Decided::Represented => ("represented", None),
+    };
+    let recorded = sqlx::query(
+        "INSERT INTO member.business_claim_decision \
+         (claim_id, outcome, office_sigungu_code, office_registration_no, matched_by) \
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (claim_id) DO NOTHING",
+    )
+    .bind(claim_id)
+    .bind(outcome)
+    .bind(office.map(|(sigungu, _, _)| sigungu))
+    .bind(office.map(|(_, registration, _)| registration))
+    .bind(office.map(|(_, _, matched_by)| matched_by))
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if recorded == 0 {
+        return Ok(());
+    }
+    audit(
+        &mut *tx,
+        "business.claim_decided",
+        "member:system",
+        &member_id.to_string(),
+        &json!({ "claim_id": claim_id, "outcome": outcome }),
+    )
+    .await?;
+    if let Decided::Joined(business_no) = decided {
+        let business_id = business(&mut *tx, business_no).await?;
+        place(&mut *tx, business_id, member_id, None).await?;
+    }
+    Ok(())
+}
+
+/// Decides the placed business claims every [`DECIDE_EVERY`] while the service runs; a pass that fails is tried again at
+/// the next.
+pub async fn decide_claims(pool: PgPool, queries: std::sync::Arc<Queries>) {
+    let mut every = tokio::time::interval(DECIDE_EVERY);
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        every.tick().await;
+        match queries.decide_placed_claims(&pool).await {
+            Ok(0) => {}
+            Ok(decided) => tracing::info!(decided, "business claims decided"),
+            Err(error) => tracing::warn!(
+                error = format!("{error:#}"),
+                "business claims were not decided"
+            ),
+        }
+    }
+}
+
+/// How often the placed claims are looked for: the lane places a claim within minutes of it, so seconds more are
+/// nothing to a member watching '확인 중'.
+const DECIDE_EVERY: Duration = Duration::from_secs(15);
 
 /// Counts a refused claim against the member's day, with its audit event, and answers it.
 async fn refuse(
@@ -624,6 +942,7 @@ pub async fn claim(
     tracing::info!(outcome, "a business claim");
     match claimed {
         Ok(BusinessClaimed::Joined(membership)) => Json(membership).into_response(),
+        Ok(BusinessClaimed::Claimed(state)) => (StatusCode::ACCEPTED, Json(state)).into_response(),
         Ok(BusinessClaimed::NotAMember) => StatusCode::NOT_FOUND.into_response(),
         Ok(BusinessClaimed::NotVerified) => StatusCode::FORBIDDEN.into_response(),
         Ok(BusinessClaimed::TooManyFailures) => StatusCode::TOO_MANY_REQUESTS.into_response(),
@@ -635,6 +954,25 @@ pub async fn claim(
             .into_response(),
         Err(error) => {
             tracing::error!(error = format!("{error:#}"), "a business claim failed");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// `GET /v1/members/me/business-claims`: the caller's newest business claims and what each came to.
+pub async fn claims(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let subject = match subject(&state, &headers).await {
+        Ok(subject) => subject,
+        Err(refused) => return refused.into_response(),
+    };
+    match state.queries.business_claims(&state.pool, &subject).await {
+        Ok(Some(claims)) => Json(claims).into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!(
+                error = format!("{error:#}"),
+                "the member's business claims read failed"
+            );
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -889,6 +1227,8 @@ pub async fn staff_remove(
 
 /// The `OpenAPI` paths of a member's business.
 #[must_use]
+// One JSON literal, one path after another.
+#[allow(clippy::too_many_lines)]
 pub fn openapi_paths() -> serde_json::Map<String, Value> {
     let (unsigned, no_member, unavailable) = (unsigned(), no_member(), unavailable());
     let staff_security = json!([{ "staffToken": [] }]);
@@ -912,17 +1252,31 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
             },
             "post": {
                 "operationId": "claimBusiness",
-                "summary": "사업자 인증: 국세청 진위확인으로 사업자번호·개업일·대표자명(본인인증 실명)을 맞추고, 계속사업자면 그 사업자의 대표로 든다. 이미 그렇게 서 있으면 그대로 답한다.",
+                "summary": "사업자 인증 신청: 국세청 진위확인으로 사업자번호·개업일·대표자명(본인인증 실명)·상호·사업장 주소를 모두 맞추고 계속사업자면 신청을 남긴다(202, 확인 중). 주소를 장소로 놓은 뒤 몇 분 안에 대표로 들거나, 중개사무소라 거절되거나, 다른 대표가 있어 직원 확인으로 간다(GET /v1/members/me/business-claims). 이미 대표로 서 있으면 그 소속을 답한다.",
                 "security": [{ "memberToken": [] }],
                 "requestBody": body("BusinessClaim"),
                 "responses": {
-                    "200": answer("지금의 사업자 소속.", "BusinessMembership"),
+                    "200": answer("이미 대표로 서 있는 사업자 소속.", "BusinessMembership"),
+                    "202": answer("국세청이 맞다고 한 신청(checking, 또는 다른 대표가 있으면 represented).", "BusinessClaimState"),
                     "401": unsigned,
                     "403": { "description": "본인인증한 회원이 아니다(비교할 본인인증 기록이 없다)." },
                     "404": no_member,
-                    "422": { "description": "거절했다(result: invalid 번호나 날짜 형식이 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 국세청 기록과 번호·개업일·대표자명이 맞지 않음, suspended 휴업, closed 폐업). 하루 실패 수에 센다." },
+                    "422": { "description": "거절했다(result: invalid 번호·날짜 형식이 틀리거나 상호·주소가 비었거나 김, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 국세청 기록과 번호·개업일·대표자명·상호·주소 중 하나가 맞지 않음(등록증에 적힌 그대로 적어야 한다), suspended 휴업, closed 폐업). 하루 실패 수에 센다." },
                     "429": { "description": "지난 하루 거절이 너무 많다(x-member.claims.failures_per_day, 사무소 청구와 함께 센다). 본인인증을 묻지도 않는다." },
                     "503": { "description": "로그인 토큰의 서명 키, 본인인증 기관이나 국세청에 묻지 못했다. 실패로 세지 않는다." }
+                }
+            }
+        },
+        "/v1/members/me/business-claims": {
+            "get": {
+                "operationId": "myBusinessClaims",
+                "summary": "부른 회원의 최근 사업자 인증 신청 열 건과 각각의 결과, 새것부터.",
+                "security": [{ "memberToken": [] }],
+                "responses": {
+                    "200": list("신청과 결과.", "BusinessClaimState"),
+                    "401": unsigned,
+                    "404": no_member,
+                    "503": unavailable
                 }
             }
         },
