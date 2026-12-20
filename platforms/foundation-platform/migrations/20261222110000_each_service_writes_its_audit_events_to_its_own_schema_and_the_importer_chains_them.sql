@@ -177,17 +177,18 @@ REVOKE ALL ON FUNCTION member.audit(uuid, timestamptz, text, text, text, text, t
 
 -- Marks up to p_limit unchained rows of each service's table chained and records them; answers how many it marked and
 -- how many the chain gained (a row it already holds, by (source, source_event_id), is marked and not added twice).
+-- A plain row lock, not a claim: Dagster runs the importer, and a run that waits finds the rows already chained.
 CREATE FUNCTION audit.chain_service_events(p_limit integer) RETURNS TABLE (taken bigint, appended bigint)
 LANGUAGE sql SECURITY DEFINER SET search_path = audit, pg_temp AS $$
     WITH l AS (
         UPDATE listing.audit_event SET chained_at = now()
          WHERE event_id IN (SELECT event_id FROM listing.audit_event WHERE chained_at IS NULL
-                             ORDER BY occurred_at, event_id LIMIT p_limit FOR UPDATE SKIP LOCKED)
+                             ORDER BY occurred_at, event_id LIMIT p_limit FOR UPDATE)
         RETURNING *),
     m AS (
         UPDATE member.audit_event SET chained_at = now()
          WHERE event_id IN (SELECT event_id FROM member.audit_event WHERE chained_at IS NULL
-                             ORDER BY occurred_at, event_id LIMIT p_limit FOR UPDATE SKIP LOCKED)
+                             ORDER BY occurred_at, event_id LIMIT p_limit FOR UPDATE)
         RETURNING *),
     due AS (SELECT * FROM l UNION ALL SELECT * FROM m)
     SELECT count(*), count(audit.record(
