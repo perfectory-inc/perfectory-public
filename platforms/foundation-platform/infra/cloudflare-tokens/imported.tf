@@ -1,7 +1,7 @@
 # The account's tokens made by hand before this stack (dashboard, 2026-12-20: GET /accounts/{id}/tokens without values),
 # imported with exactly what each held: an edit of a token's policies keeps its value, so whoever holds one keeps it.
 # Each permission group by its id (the API's name beside it, which the API calls cosmetic). Not here: the token maker
-# (it would edit itself), and round-grass-01b8 and wispy-salad-fe06, whose owner nobody knows (contract tokens_reason).
+# (it would edit itself).
 locals {
   imported = {
     "AGENCY-PUBLIC-ASSETS" = {

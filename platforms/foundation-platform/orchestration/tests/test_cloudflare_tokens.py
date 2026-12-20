@@ -70,10 +70,9 @@ class TheTokenStack(unittest.TestCase):
         for name in ("edge_apply", "imported"):
             self.assertEqual(tokens[name]["lifecycle"], [{"prevent_destroy": True}], name)
         imported = (stack / "imported.tf").read_text(encoding="utf-8")
-        # Never the maker itself, nor a token kept by name above, nor one whose name is generated (nobody owns those).
+        # Never the maker itself, nor a token kept by name above.
         for name in ("perfectory-token-maker", "perfectory-ci-edge-apply", "perfectory-photo-purge"):
             self.assertNotIn(f'"{name}" = {{', imported, name)
-        self.assertNotRegex(imported, r'"[a-z]+-[a-z]+-[0-9a-f]{4}" = \{')
         self.assertIn('"perfectory-ci-tofu-state" = {', imported)
 
 

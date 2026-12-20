@@ -154,6 +154,7 @@ last_reviewed: 2026-12-20
 | S71 | GitHub Actions·캐시 예산 0 USD 고정 | 유료 분·큰 러너 | CI 대기가 일을 막을 때 | 사용량 비례 | `scripts/github/check-billing-budgets.sh` |
 | S74 | 노트북 사전 검사는 바뀐 크레이트 하나만 clippy(빈 메모리 4 GB) | 전체 검사 | 개발 장비를 늘릴 때 | 0 | `scripts/ci/verify_change.py` |
 | S75 | 비싼 전국 실행은 사람이 비용을 승인하고, 레인 하나는 코드 판마다 하루 한 번 | 변경분만 자동 실행 | 1월 전국 실행 뒤 | run 마다 0.01~0.15 | `platforms/foundation-platform/config/aws-platform.contract.json` (`checks.launch`) |
+| S86 | Cloudflare·AWS 에 손으로 만든 것·안 쓰는 자원·코드 밖 자원이 남아 있을 수 있다(2026-12-20 Cloudflare 토큰은 전부 코드로, 주인 모르는 임시 토큰 둘은 지움) | 두 계정 전수 조사: 코드(OpenTofu 상태) 밖 자원 목록을 뽑아 코드로 들이거나 지우고, 그 뒤 매일 드리프트 검사로 다시 생기지 않게 | 출시 뒤(사장 12-20: "나중에 Cloudflare 와 AWS 둘 다 완전히 깔끔하게") | 0, 안 쓰는 자원만큼 절감 | `platforms/foundation-platform/infra/cloudflare-tokens` |
 
 ### 코드 속 지름길
 
