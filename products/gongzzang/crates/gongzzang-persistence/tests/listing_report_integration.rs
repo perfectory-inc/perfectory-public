@@ -307,3 +307,86 @@ async fn every_status_and_its_handler_are_kept() {
         assert!(err.to_string().contains("append-only"), "{err}");
     }
 }
+
+#[tokio::test]
+async fn a_report_closed_past_its_retention_leaves_with_its_history() {
+    let pool = setup_test_pool().await;
+    truncate_all(&pool).await;
+    let (reporter_id, listing_id) = seed_listing_with_owner(&pool).await;
+    let admin_id = common::member();
+    let repo = PgListingReportRepository::new(pool.clone());
+    let mut ids = Vec::new();
+    for close in [true, true, false] {
+        let mut report = ListingReport::try_new(
+            listing_id.clone(),
+            Some(reporter_id),
+            ListingReportReason::Spam,
+            None,
+            Utc::now(),
+        )
+        .expect("report");
+        repo.save(&report, test_ctx()).await.unwrap();
+        if close {
+            report
+                .mark_confirmed(admin_id, "checked".to_owned(), Utc::now())
+                .expect("confirmed");
+            repo.save(&report, test_ctx()).await.unwrap();
+        }
+        ids.push(report.id.as_str().to_owned());
+    }
+    // The first closed past the period, the open one made as long ago: only the first leaves.
+    sqlx::query(
+        "update listing_report set resolved_at = now() - interval '1096 days' where id = $1;",
+    )
+    .bind(&ids[0])
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "update listing_report set created_at = now() - interval '2000 days' where id = $1",
+    )
+    .bind(&ids[2])
+    .execute(&pool)
+    .await
+    .unwrap();
+    let removed: i32 = sqlx::query_scalar("select listing_reports_past_retention()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(removed, 0, "with no days set (local, tests) nothing leaves");
+    sqlx::query(
+        "create or replace function listing_report_keep_days() returns integer language sql stable \
+         as $$ select 1095 $$",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let removed: i32 = sqlx::query_scalar("select listing_reports_past_retention()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "create or replace function listing_report_keep_days() returns integer language sql stable \
+         as $$ select null::integer $$",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(removed, 1);
+    let mut left: Vec<String> = sqlx::query_scalar("select id::text from listing_report")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    left.sort();
+    let mut want = vec![ids[1].clone(), ids[2].clone()];
+    want.sort();
+    assert_eq!(left, want);
+    let history: i64 = sqlx::query_scalar(
+        "select count(*) from listing_report_status_history where report_id = $1",
+    )
+    .bind(&ids[0])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(history, 0, "its history leaves with it");
+}

@@ -1,7 +1,8 @@
 //! The expired rows of the tables the web's sessions and this API's limits live in (migration
-//! `..._sessions_tokens_locks_and_rate_windows_live_in_postgres`), and `audit_log`'s months (migration
-//! `..._audit_log_is_kept_by_month`). Every reader already treats an expired row as absent; a month of
-//! `audit_log` leaves whole once the retention is past it, and the months ahead exist before a row needs them.
+//! `..._sessions_tokens_locks_and_rate_windows_live_in_postgres`), `audit_log`'s months (migration
+//! `..._audit_log_is_kept_by_month`) and the closed listing reports past their retention (migration
+//! `..._a_closed_listing_report_leaves_after_its_retention`). Every reader already treats an expired row as absent; a
+//! month of `audit_log` leaves whole once the retention is past it, and the months ahead exist before a row needs them.
 
 use std::time::Duration;
 
@@ -28,8 +29,22 @@ pub async fn keep_audit_months(pool: &PgPool) -> Result<i32, sqlx::Error> {
         .await
 }
 
-/// Every [`EVERY`], for as long as the process runs: deletes every expired row of [`TABLES`] and keeps
-/// `audit_log`'s months ([`keep_audit_months`]). A failed pass is logged and the next one tries again.
+/// Deletes the listing reports closed longer ago than their retention, with their status history. Returns how many.
+/// The days are the database's own (`listing_report_keep_days()`, set by the rollout from the retention contract's
+/// `dispute_record`): this API cannot shorten them, and a report still open is never deleted.
+///
+/// # Errors
+///
+/// The database's error.
+pub async fn end_closed_reports(pool: &PgPool) -> Result<i32, sqlx::Error> {
+    sqlx::query_scalar("SELECT listing_reports_past_retention()")
+        .fetch_one(pool)
+        .await
+}
+
+/// Every [`EVERY`], for as long as the process runs: deletes every expired row of [`TABLES`], keeps
+/// `audit_log`'s months ([`keep_audit_months`]) and ends the closed reports past retention ([`end_closed_reports`]).
+/// A failed pass is logged and the next one tries again.
 pub async fn sweep_expired(pool: PgPool) {
     let mut every = tokio::time::interval(EVERY);
     loop {
@@ -44,6 +59,11 @@ pub async fn sweep_expired(pool: PgPool) {
             Ok(0) => {}
             Ok(dropped) => tracing::info!(dropped, "audit_log months past retention dropped"),
             Err(error) => tracing::warn!(error = %error, "audit_log months were not kept"),
+        }
+        match end_closed_reports(&pool).await {
+            Ok(0) => {}
+            Ok(removed) => tracing::info!(removed, "closed listing reports past retention deleted"),
+            Err(error) => tracing::warn!(error = %error, "closed listing reports were not ended"),
         }
     }
 }

@@ -131,6 +131,8 @@ locals {
   # the migrate task's grants step writes it into the database (gongzzang-grants-aws.sql), where the API cannot change it.
   gongzzang_retention_kinds = jsondecode(file("${path.module}/../../config/privacy-retention.contract.json")).kinds
   gongzzang_audit_keep_days = one([for kind in local.gongzzang_retention_kinds : kind.days if contains(kind.stores, "gongzzang.audit_log")])
+  # How long a closed listing report stays (dispute_record), the same way.
+  gongzzang_report_keep_days = one([for kind in local.gongzzang_retention_kinds : kind.days if contains(kind.stores, "gongzzang.listing_report")])
 }
 
 resource "aws_ecs_task_definition" "gongzzang" {
@@ -279,7 +281,7 @@ resource "aws_ecs_task_definition" "gongzzang_migrate" {
     # The migrator's password is alphanumeric, so it stands in the URL as it is.
     command = [step.sql == null
       ? "export DATABASE_URL=\"postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE?sslmode=require\" && exec /usr/local/bin/gongzzang-migrate"
-    : "printf '%s' \"$STEP_SQL\" | psql --no-psqlrc --set ON_ERROR_STOP=1 --set db_name=${local.gongzzang_database.name} --set audit_log_keep_days=${local.gongzzang_audit_keep_days} --file -"]
+    : "printf '%s' \"$STEP_SQL\" | psql --no-psqlrc --set ON_ERROR_STOP=1 --set db_name=${local.gongzzang_database.name} --set audit_log_keep_days=${local.gongzzang_audit_keep_days} --set listing_report_keep_days=${local.gongzzang_report_keep_days} --file -"]
     environment = concat(local.database_address, [
       { name = "PGUSER", value = step.user },
       { name = "PGDATABASE", value = step.database },
