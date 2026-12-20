@@ -5,10 +5,12 @@
 # apply before the service moves; the step stays tainted and the next apply runs it again.
 # terraform_data.database_bootstrap and .database_migrate in foundation-database.tf run this.
 # Prints task and container names and exit codes, never a log line: a failed psql statement can quote a password.
-# An execution role the same apply has just made is not yet one ECS can assume (IAM is eventually
-# consistent: the first hardening apply, 2026-11-27, failed this way one second after making the role).
-# RunTask answers that one case with a ClientException naming the role, and only that answer is asked
-# again, within the same declared wait.
+# Starting it is asked again, with a wait that starts at the contract's ecs.task_start.backoff.first_seconds and grows
+# rate times to at most max_seconds, within the declared wait, in three cases: an execution role the same apply has
+# just made is not yet one ECS can assume (IAM is eventually consistent: the first hardening apply, 2026-11-27, failed
+# this way one second after making the role); Fargate refuses the start ("Capacity is unavailable at this time");
+# and the task is not RUNNING within ecs.task_start.timeout_seconds (aws-apply 2026-12-20: a migrate task PENDING for
+# 60 minutes), when no container of it has run, so it is stopped first and holds no lock.
 #
 # Environment (from foundation-database.tf): REGION, CLUSTER, SUBNETS (comma-separated), SECURITY_GROUP (comma-separated),
 # TASK_DEFINITION (family:revision) and WAIT_MINUTES (the contract's database.one_off_wait_minutes). OVERRIDES, when
@@ -21,26 +23,72 @@ answer="$(mktemp)"
 trap 'rm -f "$answer"' EXIT
 overrides=()
 if [ -n "${OVERRIDES:-}" ]; then overrides=(--overrides "$OVERRIDES"); fi
-start_deadline=$((SECONDS + WAIT_MINUTES * 60))
-until task="$(aws ecs run-task --region "$REGION" --cluster "$CLUSTER" --task-definition "$TASK_DEFINITION" \
-  --launch-type FARGATE --started-by perfectory-platform-rollout "${overrides[@]}" \
-  --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SECURITY_GROUP],assignPublicIp=DISABLED}" \
-  --query 'tasks[0].taskArn' --output text 2>"$answer")"; do
-  if ! grep -q 'unable to assume the role' "$answer" || ((SECONDS >= start_deadline)); then
+policy="$(python3 -c 'import json, sys
+start = json.load(open(sys.argv[1], encoding="utf-8"))["ecs"]["task_start"]
+print(start["timeout_seconds"], start["backoff"]["first_seconds"], start["backoff"]["rate"], start["backoff"]["max_seconds"])' \
+  "$(dirname "${BASH_SOURCE[0]}")/../../config/aws-platform.contract.json")"
+read -r start_timeout pause rate most <<<"$policy"
+deadline=$((SECONDS + WAIT_MINUTES * 60))
+
+# Waits and grows the wait, or fails when the next start would come after the declared wait.
+again() {
+  if ((SECONDS + pause >= deadline)); then
+    printf 'FAIL pre-deploy: %s: %s, and the declared %s minutes are spent\n' "$TASK_DEFINITION" "$1" "$WAIT_MINUTES" >&2
+    exit 1
+  fi
+  printf 'pre-deploy: %s: %s; starting it again in %s s\n' "$TASK_DEFINITION" "$1" "$pause"
+  sleep "$pause"
+  pause=$((pause * rate > most ? most : pause * rate))
+}
+
+while :; do
+  # shellcheck disable=SC2016 # the backticks are a JMESPath literal for the AWS CLI, not a command substitution
+  if ! started="$(aws ecs run-task --region "$REGION" --cluster "$CLUSTER" --task-definition "$TASK_DEFINITION" \
+    --launch-type FARGATE --started-by perfectory-platform-rollout "${overrides[@]}" \
+    --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SECURITY_GROUP],assignPublicIp=DISABLED}" \
+    --query '[tasks[0].taskArn, join(`; `, failures[].reason)]' --output text 2>"$answer")"; then
+    if grep -q 'unable to assume the role' "$answer"; then
+      again 'ECS cannot yet assume its execution role (IAM propagation)'
+      continue
+    fi
     cat "$answer" >&2
     exit 1
   fi
-  printf 'pre-deploy: ECS cannot yet assume the execution role of %s (IAM propagation); asking again\n' "$TASK_DEFINITION"
-  sleep 15
+  IFS=$'\t' read -r task refused <<<"$started"
+  if [ -z "$task" ] || [ "$task" = None ]; then
+    case "$refused" in
+      *'Capacity is unavailable'*) again "Fargate refused the start ($refused)"; continue ;;
+    esac
+    printf 'FAIL pre-deploy: %s did not start: %s\n' "$TASK_DEFINITION" "${refused:-no task and no reason}" >&2
+    exit 1
+  fi
+  printf 'pre-deploy: %s started (task %s)\n' "$TASK_DEFINITION" "${task##*/}"
+  # Until it runs: PROVISIONING, PENDING and ACTIVATING run no container yet.
+  asked=$SECONDS
+  while :; do
+    status="$(aws ecs describe-tasks --region "$REGION" --cluster "$CLUSTER" --tasks "$task" \
+      --query '[tasks[0].lastStatus, tasks[0].stopCode]' --output text)"
+    IFS=$'\t' read -r status stop <<<"$status"
+    case "$status" in PROVISIONING | PENDING | ACTIVATING) ;; *) break ;; esac
+    ((SECONDS - asked >= start_timeout)) && break
+    sleep 15
+  done
+  case "$status" in
+    PROVISIONING | PENDING | ACTIVATING)
+      aws ecs stop-task --region "$REGION" --cluster "$CLUSTER" --task "$task" \
+        --reason "not RUNNING within ${start_timeout} s; pre-deploy starts it again" >/dev/null
+      again "task ${task##*/} was still $status after $start_timeout s (stopped)"
+      continue
+      ;;
+  esac
+  if [ "$stop" = TaskFailedToStart ]; then
+    again "task ${task##*/} failed to start"
+    continue
+  fi
+  break
 done
-if [ -z "$task" ] || [ "$task" = None ]; then
-  printf 'FAIL pre-deploy: %s did not start\n' "$TASK_DEFINITION" >&2
-  exit 1
-fi
-printf 'pre-deploy: %s started (task %s)\n' "$TASK_DEFINITION" "${task##*/}"
 
-# Poll until the task has stopped, up to the declared wait (the CLI's own waiter gives up after 10 minutes).
-deadline=$((SECONDS + WAIT_MINUTES * 60))
+# Poll until the task has stopped, within the declared wait (the CLI's own waiter gives up after 10 minutes).
 while :; do
   status="$(aws ecs describe-tasks --region "$REGION" --cluster "$CLUSTER" --tasks "$task" \
     --query 'tasks[0].lastStatus' --output text)"

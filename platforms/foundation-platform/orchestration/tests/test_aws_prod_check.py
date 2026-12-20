@@ -245,6 +245,57 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                                     "stop_code": "EssentialContainerExited",
                                     "containers": [{"name": "api", "exit": 1, "reason": None}, {"name": "cloudflared", "exit": None, "reason": None}]})
 
+    def test_ecs_events_names_each_run_task_call_and_why_ecs_refused_it(self):
+        refused = {"requestParameters": {"startedBy": "perfectory-platform-rollout", "launchType": "FARGATE",
+                                         "taskDefinition": "synthetic-migrate:3",
+                                         "networkConfiguration": {"awsvpcConfiguration": {"subnets": ["subnet-c"]}}},
+                   "responseElements": {"tasks": [], "failures": [{"reason": "Capacity is unavailable at this time"}]}}
+        placed = {"requestParameters": {"taskDefinition": "arn:aws:ecs:r:a:task-definition/synthetic-check:9",
+                                        "capacityProviderStrategy": [{"capacityProvider": "FARGATE_SPOT", "weight": 1}]},
+                  "responseElements": {"tasks": [{"availabilityZone": "ap-northeast-2c"}], "failures": []}}
+
+        class Trail:
+            asked = []
+
+            def get_paginator(self, name):
+                assert name == "lookup_events"
+                trail = self
+
+                class Pages:
+                    def paginate(self, **request):
+                        trail.asked.append(request)
+                        return iter([{"Events": [{"EventTime": "t1", "CloudTrailEvent": json.dumps(refused)},
+                                                 {"EventTime": "t2", "CloudTrailEvent": json.dumps(placed)}]}])
+                return Pages()
+
+        trail = Trail()
+        code, lines = run(["ecs-events", '{"hours": 2, "limit": 1}'], clients={"cloudtrail": trail})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0], {"at": "t1", "started_by": "perfectory-platform-rollout", "task_definition": "synthetic-migrate:3",
+                                    "capacity": "FARGATE", "subnets": ["subnet-c"], "zones": [], "error": None, "message": None,
+                                    "failures": ["Capacity is unavailable at this time"]})
+        self.assertEqual(lines[-1], {"check": "ecs-events", "ok": True, "rows": 1}, "the limit stops it")
+        self.assertEqual(trail.asked[0]["LookupAttributes"], [{"AttributeKey": "EventName", "AttributeValue": "RunTask"}])
+        code, lines = run(["ecs-events", '{"limit": 5}'], clients={"cloudtrail": trail})
+        self.assertEqual(lines[1]["capacity"], ["FARGATE_SPOT"])
+        self.assertEqual(lines[1]["zones"], ["ap-northeast-2c"])
+        self.assertEqual(lines[1]["task_definition"], "synthetic-check:9")
+
+    def test_ecs_events_with_a_task_says_when_it_started_and_why_it_stopped(self):
+        task = {"createdAt": "c", "startedAt": "s", "stoppedAt": "e", "lastStatus": "STOPPED", "availabilityZone": "ap-northeast-2c",
+                "launchType": "FARGATE", "stopCode": "TaskFailedToStart", "stoppedReason": "Timeout waiting for network interface"}
+
+        class TaskEcs:
+            def describe_tasks(self, cluster, tasks):
+                assert tasks == ["0123abcd"]
+                return {"tasks": [task]}
+
+        code, lines = run(["ecs-events", '{"task": "0123abcd"}'], clients={"ecs": TaskEcs()})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0], {"task": "0123abcd", "createdAt": "c", "startedAt": "s", "stoppedAt": "e", "status": "STOPPED",
+                                    "zone": "ap-northeast-2c", "capacity": "FARGATE", "stop_code": "TaskFailedToStart",
+                                    "stopped": "Timeout waiting for network interface"})
+
     def test_cost_prints_30_days_by_service_then_the_month_to_date_and_its_forecast(self):
         ce = Ce()
         ce.pages["get_cost_and_usage"] = [
@@ -1383,7 +1434,7 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
 
 class TheReadsAreOneSet(unittest.TestCase):
     def test_the_reader_policy_only_reads_and_the_check_task_holds_it_alone(self):
-        reads = ("Describe", "Get", "List", "Filter", "StartQuery", "StopQuery")
+        reads = ("Describe", "Get", "List", "Filter", "Lookup", "StartQuery", "StopQuery")
         for sid, statement in statements("data.aws_iam_policy_document.reader", STACK).items():
             self.assertEqual(statement.get("effect", "Allow"), "Allow", sid)
             for action in statement["actions"]:

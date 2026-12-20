@@ -35,6 +35,18 @@ data "aws_iam_policy_document" "reader" {
       values   = [local.contract.region]
     }
   }
+  # CloudTrail's event history of the account's calls (check ecs-events: RunTask and ECS's refusals); it has no
+  # resource of its own.
+  statement {
+    sid       = "ReadTheCallHistory"
+    actions   = ["cloudtrail:LookupEvents"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [local.contract.region]
+    }
+  }
   # Cost Explorer has one endpoint (us-east-1) and no resource of its own; its anomaly monitors and subscriptions
   # are read as a list.
   statement {
@@ -408,6 +420,18 @@ resource "aws_iam_role_policy" "check_launcher" {
 
 # JSONata (Step Functions' query language since 2024-11): the check's name must be one of the contract's and its
 # arguments a string; the task gets that name and those arguments as its command, at the check's size, and nothing else.
+# A start ECS refuses (Fargate's "Capacity is unavailable at this time") is asked again by the contract's rule
+# (ecs.task_start): a check's own failure is States.TaskFailed, not this, and is not asked again.
+locals {
+  task_start_retry = [{
+    ErrorEquals     = ["ECS.AmazonECSException"]
+    IntervalSeconds = local.contract.ecs.task_start.backoff.first_seconds
+    BackoffRate     = local.contract.ecs.task_start.backoff.rate
+    MaxDelaySeconds = local.contract.ecs.task_start.backoff.max_seconds
+    MaxAttempts     = local.contract.ecs.task_start.backoff.attempts
+  }]
+}
+
 resource "aws_sfn_state_machine" "check" {
   name     = local.contract.ci.check.launcher
   role_arn = aws_iam_role.check_launcher.arn
@@ -474,6 +498,7 @@ resource "aws_sfn_state_machine" "check" {
               # An inline Map stops every instance when one fails (a tolerated failure share is the distributed Map's alone):
               # an instance's failure is its result instead, its error and the stopped task in the cause, and the
               # others run to their end.
+              Retry = local.task_start_retry
               Catch = [{ ErrorEquals = ["States.ALL"], Output = "{% $states.errorOutput %}", Next = "AnInstanceThatFailed" }]
               End   = true
             }
@@ -508,7 +533,8 @@ resource "aws_sfn_state_machine" "check" {
             }]
           }
         }
-        End = true
+        Retry = local.task_start_retry
+        End   = true
       }
     }
   })
