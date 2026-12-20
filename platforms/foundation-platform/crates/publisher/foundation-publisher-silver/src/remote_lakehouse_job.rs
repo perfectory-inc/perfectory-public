@@ -49,7 +49,7 @@ pub async fn run_silver_refresh() -> anyhow::Result<()> {
 }
 
 /// The shell quoting the cleanup's tests write their fake Docker with.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
