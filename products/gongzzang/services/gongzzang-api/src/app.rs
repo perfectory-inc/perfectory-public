@@ -4,10 +4,6 @@ use std::sync::Arc;
 
 use axum::routing::get;
 use axum::{middleware, Router};
-use gongzzang_persistence::listing::PgListingRepository;
-use gongzzang_persistence::listing_photo::PgListingPhotoRepository;
-use listing_domain::repository::ListingRepository;
-use listing_photo_domain::repository::ListingPhotoRepository;
 use product_identity_infrastructure::middleware::{auth_layer, AuthState};
 use tower_http::trace::TraceLayer;
 
@@ -18,9 +14,8 @@ use crate::backend_rate_limit::{
 use crate::route_policy::RoutePolicies;
 use crate::settings::Settings;
 use crate::startup::{
-    build_client_ip_source, build_internal_auth_secret, build_photo_download_issuer,
-    build_photo_upload_issuer, build_verifier, connect_postgres, is_production_env,
-    required_setting, StartupError,
+    build_client_ip_source, build_internal_auth_secret, build_verifier, connect_postgres,
+    is_production_env, required_setting, StartupError,
 };
 use crate::{http, routes, session_store, startup, traffic_auth_policy};
 
@@ -43,23 +38,9 @@ async fn async_main() -> Result<(), StartupError> {
 
     let pool = connect_postgres(&database_url).await?;
 
-    let listing_repo: Arc<dyn ListingRepository> = Arc::new(PgListingRepository::new(pool.clone()));
-    let photo_repo: Arc<dyn ListingPhotoRepository> =
-        Arc::new(PgListingPhotoRepository::new(pool.clone()));
-
-    let photo_upload_issuer = build_photo_upload_issuer(is_production)?;
-    let photo_download_issuer = build_photo_download_issuer(is_production)?;
-    let photo_object_verifier = startup::build_photo_object_verifier(is_production)?;
-
     let (members, member_directory) = startup::build_members(dev_mode)?;
     let listings_state = routes::listings::ListingsState {
         listing_api: startup::build_listing_api()?,
-        listing_repo,
-        photo_repo,
-        photo_upload_issuer,
-        photo_download_issuer,
-        photo_object_verifier,
-        members: members.clone(),
     };
 
     let verifier = build_verifier(dev_mode, is_production)?;
@@ -123,19 +104,6 @@ async fn async_main() -> Result<(), StartupError> {
         .route(
             "/listings",
             axum::routing::post(routes::listings::create_listing),
-        )
-        .route(
-            "/listings/{id}/photos",
-            axum::routing::post(routes::listings::request_photo_upload),
-        )
-        .route(
-            "/listings/{listing_id}/photos/{photo_id}",
-            get(routes::listings::get_photo_download_redirect)
-                .delete(routes::listings::delete_photo),
-        )
-        .route(
-            "/listings/{listing_id}/photos/{photo_id}/confirm",
-            axum::routing::post(routes::listings::confirm_photo_upload),
         )
         .with_state(listings_state.clone())
         .layer(middleware::from_fn_with_state(

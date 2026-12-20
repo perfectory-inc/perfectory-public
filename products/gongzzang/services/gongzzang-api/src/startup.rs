@@ -6,7 +6,6 @@ use product_identity_infrastructure::verifier::{JwtVerifier, Verifier};
 use sqlx::postgres::PgPoolOptions;
 
 use crate::http::client_address::{parse_client_ip_source, CLIENT_IP_SOURCE_ENV};
-use crate::photo_upload;
 use crate::routes;
 use crate::settings::Settings;
 use foundation_platform_client::{ListingApiClient, MemberApiClient};
@@ -90,107 +89,6 @@ pub fn is_production_env() -> bool {
     let settings = Settings::from_env();
     settings.app_env.as_deref() == Some("production")
         || settings.node_env.as_deref() == Some("production")
-}
-
-pub fn build_photo_upload_issuer(
-    is_production: bool,
-) -> Result<Arc<dyn photo_upload::ListingPhotoUploadUrlIssuer>, StartupError> {
-    build_photo_upload_issuer_from_config_result(
-        is_production,
-        photo_upload::ListingPhotoUploadConfig::from_env(),
-    )
-}
-
-pub fn build_photo_upload_issuer_from_config_result(
-    is_production: bool,
-    config_result: Result<
-        photo_upload::ListingPhotoUploadConfig,
-        photo_upload::ListingPhotoUploadConfigError,
-    >,
-) -> Result<Arc<dyn photo_upload::ListingPhotoUploadUrlIssuer>, StartupError> {
-    match config_result {
-        Ok(config) => Ok(Arc::new(photo_upload::R2ListingPhotoUploadUrlIssuer::new(
-            config,
-        ))),
-        Err(error) if is_production => Err(production_config_error(format!(
-            "listing photo upload R2 config missing — production cannot issue mock upload URLs: {error}"
-        ))),
-        Err(error) => {
-            tracing::warn!(
-                error = %error,
-                "listing photo upload R2 config missing — upload URL issuing disabled in dev"
-            );
-            Ok(Arc::new(photo_upload::DisabledListingPhotoUploadUrlIssuer))
-        }
-    }
-}
-
-pub fn build_photo_download_issuer(
-    is_production: bool,
-) -> Result<Arc<dyn photo_upload::ListingPhotoDownloadUrlIssuer>, StartupError> {
-    build_photo_download_issuer_from_config_result(
-        is_production,
-        photo_upload::ListingPhotoUploadConfig::from_env(),
-    )
-}
-
-pub fn build_photo_download_issuer_from_config_result(
-    is_production: bool,
-    config_result: Result<
-        photo_upload::ListingPhotoUploadConfig,
-        photo_upload::ListingPhotoUploadConfigError,
-    >,
-) -> Result<Arc<dyn photo_upload::ListingPhotoDownloadUrlIssuer>, StartupError> {
-    match config_result {
-        Ok(config) => Ok(Arc::new(
-            photo_upload::R2ListingPhotoDownloadUrlIssuer::new(config),
-        )),
-        Err(error) if is_production => Err(production_config_error(format!(
-            "listing photo download R2 config missing: {error}"
-        ))),
-        Err(error) => {
-            tracing::warn!(
-                error = %error,
-                "listing photo download R2 config missing - photo download disabled in dev"
-            );
-            Ok(Arc::new(
-                photo_upload::DisabledListingPhotoDownloadUrlIssuer,
-            ))
-        }
-    }
-}
-
-pub fn build_photo_object_verifier(
-    is_production: bool,
-) -> Result<Arc<dyn photo_upload::ListingPhotoObjectVerifier>, StartupError> {
-    build_photo_object_verifier_from_config_result(
-        is_production,
-        photo_upload::ListingPhotoUploadConfig::from_env(),
-    )
-}
-
-pub fn build_photo_object_verifier_from_config_result(
-    is_production: bool,
-    config_result: Result<
-        photo_upload::ListingPhotoUploadConfig,
-        photo_upload::ListingPhotoUploadConfigError,
-    >,
-) -> Result<Arc<dyn photo_upload::ListingPhotoObjectVerifier>, StartupError> {
-    match config_result {
-        Ok(config) => Ok(Arc::new(photo_upload::R2ListingPhotoObjectVerifier::new(
-            config,
-        ))),
-        Err(error) if is_production => Err(production_config_error(format!(
-            "listing photo object verifier R2 config missing: {error}"
-        ))),
-        Err(error) => {
-            tracing::warn!(
-                error = %error,
-                "listing photo object verifier R2 config missing - upload confirmation disabled in dev"
-            );
-            Ok(Arc::new(photo_upload::DisabledListingPhotoObjectVerifier))
-        }
-    }
 }
 
 #[allow(clippy::disallowed_types)] // JWKS client is owned by the auth boundary, not Catalog integration.

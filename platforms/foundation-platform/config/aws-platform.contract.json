@@ -3508,13 +3508,9 @@
     },
     "placed_secret": "perfectory-platform/gongzzang-placed",
     "placed": {
-      "NAVER_MAPS_CLIENT_ID": "naver_maps_client_id",
-      "LISTING_PHOTO_R2_ACCOUNT_ID": "listing_photo_r2_account_id",
-      "LISTING_PHOTO_R2_ACCESS_KEY": "listing_photo_r2_access_key",
-      "LISTING_PHOTO_R2_SECRET_KEY": "listing_photo_r2_secret_key"
+      "NAVER_MAPS_CLIENT_ID": "naver_maps_client_id"
     },
-    "placed_reason": "The values only the owner has, one key each of one slot the stack names and never writes, put once as a source's key is (collect.source_secrets_reason): the Naver Maps client id the web's pages carry and the listing photos' R2 account and key. The API calls the platform with the member's own sign-in token alone, so no workload token is placed. Until the slot holds them the task does not start. 0.40 USD a month.",
-    "listing_photo_bucket": "gongzzang-lakehouse-prod",
+    "placed_reason": "The values only the owner has, one key each of one slot the stack names and never writes, put once as a source's key is (collect.source_secrets_reason): the Naver Maps client id the web's pages carry (listing photos are the platform listing API's, listing_api.photos). The API calls the platform with the member's own sign-in token alone, so no workload token is placed. Until the slot holds them the task does not start. 0.40 USD a month.",
     "client_result": "gongzzang_client_id",
     "client_result_reason": "The web's OIDC client: the member application gongzzang (identity-platform config/member-applications.v1.json), whose id the identity config task writes to the identity results as <name>_client_id (infra/identity-zitadel results); the audience is the results' project_id, as the member API's.",
     "tunnel": "perfectory-gongzzang",

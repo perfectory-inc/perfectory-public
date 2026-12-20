@@ -64,7 +64,7 @@ Cargo 워크스페이스 멤버의 정본은 [`Cargo.toml`](./Cargo.toml) `[work
   운영(감사 기록·아웃박스 이벤트·관리자 조치·사업자 확인·매물 검토·
   매물 신고·추천 콘텐츠·시스템 경보)
 - 지원 크레이트 — `gongzzang-persistence`·`gongzzang-outbox`·`foundation-platform-client`·
-  `product-identity-infrastructure`·`circuit-breaker`·`gongzzang-r2-object-storage`·`repo-guard`
+  `product-identity-infrastructure`·`circuit-breaker`·`repo-guard`
   (+ hakari `gongzzang-workspace-hack`)
 - `services/` — [`gongzzang-api`](./services/gongzzang-api/README.md)(HTTP API)
 

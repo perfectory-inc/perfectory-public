@@ -57,22 +57,6 @@
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {
-      "source_policy_id": "gongzzang.api_proxy.listing_photos_collection",
-      "reason": "key_strategy_not_representable_in_wafv2"
-    },
-    {
-      "source_policy_id": "gongzzang.api_proxy.listing_photo_read_delete",
-      "reason": "key_strategy_not_representable_in_wafv2"
-    },
-    {
-      "source_policy_id": "gongzzang.api_proxy.listing_photo_delete",
-      "reason": "key_strategy_not_representable_in_wafv2"
-    },
-    {
-      "source_policy_id": "gongzzang.api_proxy.listing_photo_confirm",
-      "reason": "key_strategy_not_representable_in_wafv2"
-    },
-    {
       "source_policy_id": "gongzzang.api_proxy.notifications_list",
       "reason": "key_strategy_not_representable_in_wafv2"
     },

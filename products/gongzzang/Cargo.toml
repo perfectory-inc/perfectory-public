@@ -15,7 +15,6 @@ members = [
     "crates/product-identity-infrastructure",
     "crates/foundation-platform-client",
     "crates/circuit-breaker",
-    "crates/gongzzang-r2-object-storage",
     "crates/gongzzang-persistence",
     "crates/gongzzang-outbox",
     "crates/repo-guard",
@@ -54,7 +53,6 @@ print_stderr = "deny"
 gongzzang-workspace-hack = { path = "crates/gongzzang-workspace-hack" }
 utoipa = { version = "5", features = ["axum_extras", "chrono", "uuid"] }
 async-trait = "0.1"
-aws-sdk-s3 = { version = "=1.157.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
 # Every program's command line.
 clap = { version = "4.6", features = ["derive", "env"] }
 # SP-Obs T5: Sentry SDK — env-driven, silent disabled if no SENTRY_DSN

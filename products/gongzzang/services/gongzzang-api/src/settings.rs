@@ -34,18 +34,6 @@ pub struct Settings {
     /// Shared secret of `/internal/auth/event`.
     #[arg(long, env = "INTERNAL_AUTH_SECRET", hide_env_values = true)]
     pub internal_auth_secret: Option<String>,
-    /// Listing photo bucket access key.
-    #[arg(long, env = "LISTING_PHOTO_R2_ACCESS_KEY", hide_env_values = true)]
-    pub listing_photo_r2_access_key: Option<String>,
-    /// Listing photo bucket account.
-    #[arg(long, env = "LISTING_PHOTO_R2_ACCOUNT_ID")]
-    pub listing_photo_r2_account_id: Option<String>,
-    /// Listing photo bucket.
-    #[arg(long, env = "LISTING_PHOTO_R2_BUCKET")]
-    pub listing_photo_r2_bucket: Option<String>,
-    /// Listing photo bucket secret key.
-    #[arg(long, env = "LISTING_PHOTO_R2_SECRET_KEY", hide_env_values = true)]
-    pub listing_photo_r2_secret_key: Option<String>,
     /// `production` also makes the server production.
     #[arg(long, env = "NODE_ENV")]
     pub node_env: Option<String>,

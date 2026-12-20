@@ -38,26 +38,6 @@ export const API_PROXY_CLIENT_OPERATIONS = {
     targetPath: "listings/:id/bookmark",
     methods: ["POST", "DELETE"],
   },
-  listingPhotosCollection: {
-    sourcePolicyId: "gongzzang.api_proxy.listing_photos_collection",
-    targetPath: "listings/:id/photos",
-    methods: ["POST"],
-  },
-  listingPhotoReadDelete: {
-    sourcePolicyId: "gongzzang.api_proxy.listing_photo_read_delete",
-    targetPath: "listings/:listing_id/photos/:photo_id",
-    methods: ["GET"],
-  },
-  listingPhotoDelete: {
-    sourcePolicyId: "gongzzang.api_proxy.listing_photo_delete",
-    targetPath: "listings/:listing_id/photos/:photo_id",
-    methods: ["DELETE"],
-  },
-  listingPhotoConfirm: {
-    sourcePolicyId: "gongzzang.api_proxy.listing_photo_confirm",
-    targetPath: "listings/:listing_id/photos/:photo_id/confirm",
-    methods: ["POST"],
-  },
   notificationsList: {
     sourcePolicyId: "gongzzang.api_proxy.notifications_list",
     targetPath: "me/notifications",
@@ -113,74 +93,6 @@ export const apiProxyClient = {
       api.delete(`listings/${encodePathParam(params.id)}/bookmark`, options),
     deleteJson: <T>(params: { readonly id: string }, options?: ApiProxyRequestOptions) =>
       api.delete(`listings/${encodePathParam(params.id)}/bookmark`, options).json<T>(),
-  },
-  listingPhotosCollection: {
-    post: (params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>
-      api.post(`listings/${encodePathParam(params.id)}/photos`, toJsonRequestOptions(options)),
-    postJson: <T>(params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>
-      api
-        .post(`listings/${encodePathParam(params.id)}/photos`, toJsonRequestOptions(options))
-        .json<T>(),
-  },
-  listingPhotoReadDelete: {
-    get: (
-      params: { readonly listing_id: string; readonly photo_id: string },
-      options?: ApiProxyRequestOptions,
-    ) =>
-      api.get(
-        `listings/${encodePathParam(params.listing_id)}/photos/${encodePathParam(params.photo_id)}`,
-        options,
-      ),
-    getJson: <T>(
-      params: { readonly listing_id: string; readonly photo_id: string },
-      options?: ApiProxyRequestOptions,
-    ) =>
-      api
-        .get(
-          `listings/${encodePathParam(params.listing_id)}/photos/${encodePathParam(params.photo_id)}`,
-          options,
-        )
-        .json<T>(),
-  },
-  listingPhotoDelete: {
-    delete: (
-      params: { readonly listing_id: string; readonly photo_id: string },
-      options?: ApiProxyRequestOptions,
-    ) =>
-      api.delete(
-        `listings/${encodePathParam(params.listing_id)}/photos/${encodePathParam(params.photo_id)}`,
-        options,
-      ),
-    deleteJson: <T>(
-      params: { readonly listing_id: string; readonly photo_id: string },
-      options?: ApiProxyRequestOptions,
-    ) =>
-      api
-        .delete(
-          `listings/${encodePathParam(params.listing_id)}/photos/${encodePathParam(params.photo_id)}`,
-          options,
-        )
-        .json<T>(),
-  },
-  listingPhotoConfirm: {
-    post: (
-      params: { readonly listing_id: string; readonly photo_id: string },
-      options?: ApiProxyJsonRequestOptions,
-    ) =>
-      api.post(
-        `listings/${encodePathParam(params.listing_id)}/photos/${encodePathParam(params.photo_id)}/confirm`,
-        toJsonRequestOptions(options),
-      ),
-    postJson: <T>(
-      params: { readonly listing_id: string; readonly photo_id: string },
-      options?: ApiProxyJsonRequestOptions,
-    ) =>
-      api
-        .post(
-          `listings/${encodePathParam(params.listing_id)}/photos/${encodePathParam(params.photo_id)}/confirm`,
-          toJsonRequestOptions(options),
-        )
-        .json<T>(),
   },
   notificationsList: {
     get: (options?: ApiProxyRequestOptions) => api.get("me/notifications", options),

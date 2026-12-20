@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use foundation_platform_client::{MemberApiClient, MemberApiError};
-use product_identity_infrastructure::middleware::AuthenticatedUser;
 
 use crate::http::problem::{problem, ProblemResponse};
 
@@ -51,24 +50,4 @@ pub fn refused(error: &MemberApiError) -> ProblemResponse {
             )
         }
     }
-}
-
-/// 중개사는 회원 서비스에서 중개사무소에 속한 회원이에요(토큰 역할이 아니에요). 소속이 없으면 403.
-pub async fn require_brokerage(
-    members: &Members,
-    auth: &AuthenticatedUser,
-) -> Result<(), ProblemResponse> {
-    let brokerages = client(members)?
-        .brokerages(auth.token.as_str())
-        .await
-        .map_err(|error| refused(&error))?;
-    if brokerages.is_empty() {
-        return Err(problem(
-            "forbidden",
-            "중개사무소 소속이 필요해요",
-            StatusCode::FORBIDDEN,
-            None,
-        ));
-    }
-    Ok(())
 }

@@ -13,7 +13,6 @@ mod http {
 }
 
 mod observability;
-mod photo_upload;
 
 mod backend_authorization;
 mod backend_rate_limit;

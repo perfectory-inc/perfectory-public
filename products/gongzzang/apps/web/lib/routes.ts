@@ -51,10 +51,6 @@ export const API = {
   },
   proxy: {
     base: API_PROXY_BASE,
-    listingPhoto: (listingId: string, photoId: string) =>
-      `${API_PROXY_BASE}/listings/${encodeURIComponent(listingId)}/photos/${encodeURIComponent(
-        photoId,
-      )}` as const,
   },
 } as const;
 

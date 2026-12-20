@@ -156,13 +156,9 @@ resource "aws_ecs_task_definition" "gongzzang" {
         # The tunnel's edge writes the caller's address (cloudflared forwards Cloudflare's headers).
         { name = "CLIENT_IP_SOURCE", value = "CfConnectingIp" },
         { name = "FOUNDATION_PLATFORM_API_BASE_URL", value = "https://${local.contract.api_edge.hostname}" },
-        { name = "LISTING_PHOTO_R2_BUCKET", value = local.gongzzang.listing_photo_bucket },
       ]
       secrets = concat(local.gongzzang_shared_secrets, [
         { name = "PGPASSWORD", valueFrom = "${local.gongzzang_secret}:api::" },
-        { name = "LISTING_PHOTO_R2_ACCOUNT_ID", valueFrom = "${local.gongzzang_placed}:${local.gongzzang.placed.LISTING_PHOTO_R2_ACCOUNT_ID}::" },
-        { name = "LISTING_PHOTO_R2_ACCESS_KEY", valueFrom = "${local.gongzzang_placed}:${local.gongzzang.placed.LISTING_PHOTO_R2_ACCESS_KEY}::" },
-        { name = "LISTING_PHOTO_R2_SECRET_KEY", valueFrom = "${local.gongzzang_placed}:${local.gongzzang.placed.LISTING_PHOTO_R2_SECRET_KEY}::" },
       ])
       # The image is Debian with bash and no curl: the liveness route over bash's own TCP.
       healthCheck      = merge(local.health_check, { command = ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${local.gongzzang_service.api_port} && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"], startPeriod = 15 })
