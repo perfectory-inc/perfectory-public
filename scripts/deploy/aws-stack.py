@@ -248,9 +248,11 @@ def workers_subdomain(c: dict, stack: dict) -> str:
     return value
 
 
-# The IAM pipeline's stack records the commit whose files it applied (its newest change, last_change), so no run applies
-# an older one over it (W133, 2026-12-09: aws-apply applied its release's infra/aws-ci, older than #2104's, which the
-# coordinator had applied, and every plan failed). Applied from the checkout's HEAD: main, never the release.
+# A stack records the commit it was applied from, so no run applies an older one over it. The IAM pipeline's: the newest
+# change to its files up to the checkout's HEAD (main, never the release; W133, 2026-12-09: aws-apply applied its
+# release's infra/aws-ci, older than #2104's, which the coordinator had applied, and every plan failed). A stack that
+# runs a release: that release (variables), its files and its images together (2026-12-21: a rerun of an old aws-apply
+# run applied its old release, and identity went back to a five-connection pool).
 SOURCE_VARIABLE = "source_commit"
 
 
@@ -276,7 +278,7 @@ def source_verdict(recorded: str | None, candidate: str) -> str:
     if ancestor(candidate, recorded):
         return "skip"
     raise fail(f"the state records {recorded}, which is neither older nor newer than {candidate} in main's history: "
-               "apply infra/aws-ci from a commit of main and the next run compares again")
+               "apply the stack from a commit of main and the next run compares again")
 
 
 def recorded_source(stack_dir: pathlib.Path, env: dict, inputs: pathlib.Path) -> str | None:
@@ -338,6 +340,10 @@ def variables(c: dict, stack: dict, commit: str | None, runtime_commit: str | No
         values |= {name: release[name] for name in wanted if name in RELEASE_VARIABLES}
         if "code_location_image" in wanted:
             values["code_location_image"] = release["dagster_image"]
+    if SOURCE_VARIABLE in wanted and RELEASE_VARIABLES & set(stack["variables"]):
+        if not commit:
+            raise fail("this stack records the release it runs: give --commit")
+        values[SOURCE_VARIABLE] = commit
     # The AI node's association runs the playbook of this commit (infra/aws ai-node.tf).
     if COMMIT_VARIABLE in wanted:
         if not commit:

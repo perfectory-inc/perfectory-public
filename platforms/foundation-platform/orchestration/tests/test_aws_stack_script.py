@@ -313,6 +313,7 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
         self.assertEqual(values["budget_alert_emails"], ["owner@example.invalid"])
         self.assertEqual((values["vpc_cidr"], values["slack_team_id"], values["slack_channel_id"]), ("198.51.100.0/24", "T0SECRET00", "C0SECRET00"))
         self.assertEqual({name: values[name] for name in release}, release)
+        self.assertEqual(values["source_commit"], "1" * 40)
         printed = out.getvalue().splitlines()
         self.assertEqual(sorted(printed), sorted(f"::add-mask::{value}" for value in ["owner@example.invalid", "198.51.100.0/24", "T0SECRET00", "C0SECRET00"]))
 
@@ -336,8 +337,29 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
             values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["platform"], "1" * 40, None, pathlib.Path("."))
         self.assertEqual(sorted(values), ["ai_node_commit", "console_image", "dagster_image", "dagster_service_image",
                                           "gongzzang_api_image", "gongzzang_web_image", "identity_image", "maintenance_image",
-                                          "matching_image", "raon_image", "runtime_image", "tiles_image"])
+                                          "matching_image", "raon_image", "runtime_image", "source_commit", "tiles_image"])
         self.assertEqual(values["ai_node_commit"], "2" * 40)
+
+    def test_the_platform_stack_records_the_release_it_runs_so_an_older_one_applies_nothing(self) -> None:
+        # 2026-12-21: a rerun of an old aws-apply run applied its old release (files and images), and identity went
+        # back to a five-connection pool. The platform records the release, not its files' newest change: an older
+        # release with the same files would still carry older images.
+        stack = self.contract["ci"]["stacks"]["platform"]
+        self.assertIn("source_commit", stack["variables"])
+        with mock.patch.object(self.module, "images", return_value={}), \
+                mock.patch.object(self.module, "node_commit", return_value="2" * 40), \
+                mock.patch.object(self.module, "last_change", side_effect=AssertionError("the files' newest change")), \
+                mock.patch.dict(os.environ, {f"TF_VAR_{name}": "x" for name in stack["variables"] if name != "source_commit"}):
+            os.environ.pop("TF_VAR_source_commit", None)
+            self.assertEqual(self.module.variables(self.contract, stack, "3" * 40, None, pathlib.Path(".")), {"source_commit": "3" * 40})
+            with self.assertRaisesRegex(SystemExit, "--commit"):
+                self.module.variables(self.contract, stack, None, None, pathlib.Path("."))
+        main = (self.module.PLATFORM / "infra" / "aws" / "main.tf").read_text(encoding="utf-8")
+        self.assertIn('output "source_commit" {\n  value = var.source_commit\n}', main)
+        # The apply compares the record with this release in main's history, so its checkout holds that history.
+        workflow = (self.module.ROOT / ".github" / "workflows" / "aws-apply.yml").read_text(encoding="utf-8")
+        platform_job = workflow.split("aws-stack.py apply platform", 1)[0].rsplit("actions/checkout@", 1)[1]
+        self.assertIn("fetch-depth: 0", platform_job)
 
     def test_the_ai_node_runs_the_newest_commit_that_changed_its_files(self) -> None:
         git = ["git", "-C", str(self.module.ROOT)]

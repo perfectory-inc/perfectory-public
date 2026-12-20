@@ -3,7 +3,9 @@
 # task definition its newest completed deployment replaced and waits until it is stable. ECS rolls back only a
 # deployment that has not completed (the circuit breaker: tasks that do not start or stay healthy; deployment alarms:
 # within the bake time; StopServiceDeployment: PENDING or IN_PROGRESS), and lifecycle hooks need blue/green behind a
-# load balancer or Service Connect; the check runs after the deployment completed. The service then differs from the
+# load balancer or Service Connect; the check runs after the deployment completed. Deployment alarms on the edge probe's
+# sign-in alarm do not replace it: ECS ignores the alarms for a whole deployment when one is already in ALARM at its start
+# (the fix after a broken sign-in), and the probe walks the public issuer, old and new copies alike. The service then differs from the
 # state, so the next apply deploys the definition again and checks it again.
 #
 # Environment: REGION, CLUSTER, SERVICE. AWS_PROFILE is the applier's.

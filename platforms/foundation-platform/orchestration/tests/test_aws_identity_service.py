@@ -294,12 +294,39 @@ class IdentityOnAws(unittest.TestCase):
         # 2026-12-08: cloudflared had no health check, so the service stood 1/1 for hours while the tunnel could not
         # reach Cloudflare's edge. Every essential container is checked; the apply waits for the service's steady state.
         definitions = body("aws_ecs_task_definition.identity")["container_definitions"]
-        names = re.findall(r'^      name\s+= "([a-z]+)"', definitions, re.MULTILINE)
-        self.assertEqual(names, ["zitadel", "login", "cloudflared"])
+        names = re.findall(r'^      name\s+= "([a-z-]+)"', definitions, re.MULTILINE)
+        self.assertEqual(names, ["zitadel", "login", "sign-in-proof", "cloudflared"])
         for index, name in enumerate(names):
             start = definitions.index(f'"{name}"')
             end = definitions.index(f'"{names[index + 1]}"', start) if index + 1 < len(names) else len(definitions)
-            self.assertIn("healthCheck", definitions[start:end], name)
+            # The sign-in proof runs once and exits (the next test); every container that keeps running is checked.
+            if name != "sign-in-proof":
+                self.assertIn("healthCheck", definitions[start:end], name)
+
+    def test_a_copy_takes_traffic_only_after_its_own_sign_in_walked(self) -> None:
+        # 2026-12-21 (owner: the sign-in must never break): cloudflared joined the tunnel as soon as Login answered its
+        # health check, so a copy whose sign-in failed took members' traffic. It now waits for the proof's exit 0, and
+        # a proof that fails stops the task, so the circuit breaker keeps the last definition that came up.
+        definitions = body("aws_ecs_task_definition.identity")["container_definitions"]
+        proof = definitions[definitions.index('"sign-in-proof"'):definitions.index('name      = "cloudflared"')]
+        tunnel = definitions[definitions.index('name      = "cloudflared"'):]
+        self.assertIn('dependsOn   = [{ containerName = "sign-in-proof", condition = "SUCCESS" }]', tunnel)
+        self.assertIn("essential  = false", proof)
+        self.assertIn('dependsOn        = [{ containerName = "login", condition = "HEALTHY" }]', proof)
+        self.assertIn('valueFrom = aws_ssm_parameter.identity_sign_in_probe.arn', proof)
+        self.assertIn('command    = ["-e", local.identity_sign_in_walk]', proof)
+        walk = body("local.identity_sign_in_walk")
+        # The edge probe's walk (edge-probe/handler.py sign_in): its PKCE example, its redirects, an empty list fails.
+        self.assertIn("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", walk)
+        self.assertIn("[302, 303].includes(status)", walk)
+        self.assertIn("process.exit(1)", walk)
+        self.assertIn("no web app to walk", walk)
+        breaker = body("aws_ecs_service.identity")["deployment_circuit_breaker"]
+        self.assertEqual(breaker, [{"enable": "${local.deployment_circuit_breaker.enable}", "rollback": "${local.deployment_circuit_breaker.rollback}"}])
+        policy = (aws_stack.PLATFORM / "infra" / "aws" / "identity.tf").read_text(encoding="utf-8")
+        execution = policy.split('data "aws_iam_policy_document" "identity_execution"', 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('for_each = each.key == "service" ? [aws_ssm_parameter.identity_sign_in_probe.arn] : []', execution)
+        self.assertIn('actions   = ["ssm:GetParameters"]', execution)
         tunnel = definitions[definitions.index('"cloudflared"'):]
         self.assertIn('command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"]', tunnel)
         self.assertIs(body("aws_ecs_service.identity")["wait_for_steady_state"], True)
