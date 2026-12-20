@@ -395,9 +395,12 @@ fn each_group_reads_its_own_newest_edition() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     connection.execute_batch(
         "CREATE TABLE silver_court_auction_item_schedule (court_office_code VARCHAR, case_no VARCHAR, \
-           property_seq VARCHAR, source_snapshot_id VARCHAR); \
+           property_seq VARCHAR, source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMPTZ); \
          INSERT INTO silver_court_auction_item_schedule VALUES \
-           ('c', '1', '1', '2099-01-01'), ('c', '1', '1', '2099-01-02'), ('c', '2', '1', '2099-01-01');",
+           ('c', '1', '1', '2099-01-01', '2099-01-01T00:00:00Z'), \
+           ('c', '1', '1', '2099-01-02', '2099-01-02T00:00:00Z'), \
+           ('c', '2', '1', '2099-01-01', '2099-01-01T00:00:00Z'), \
+           ('c', '2', '1', '2099-01-01', '2099-01-03T00:00:00Z');",
     )?;
     let contract = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
         "silver.court_auction_item_schedule",
@@ -414,7 +417,7 @@ fn each_group_reads_its_own_newest_edition() -> anyhow::Result<()> {
         .prepare(&format!("SELECT * FROM ({sql}) ORDER BY 1"))?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    // Each case its own newest edition.
+    // Each case its own newest edition, an edition loaded twice read once (its newest load).
     assert_eq!(
         picked,
         [
