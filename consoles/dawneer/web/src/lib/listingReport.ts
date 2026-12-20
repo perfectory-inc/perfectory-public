@@ -13,15 +13,18 @@ export const DECISION_LABEL = Object.fromEntries(
   vocabulary.decisions.map((decision) => [decision.decision, decision.label]),
 ) as Record<ReportDecision["decision"], string>;
 
+/** How many days a restriction lasts: one of the contract's. */
+export type RestrictDays = NonNullable<ReportDecision["days"]>;
+
 /** How long a restriction may last, the contract's days. */
-export const RESTRICT_DAYS: readonly number[] =
-  (vocabulary.decisions as Restrict[]).find((decision) => decision.decision === "restrict")?.days ?? [];
+export const RESTRICT_DAYS = ((vocabulary.decisions as Restrict[]).find((decision) => decision.decision === "restrict")
+  ?.days ?? []) as readonly RestrictDays[];
 
 /** A decision's request: a note unless it dismisses, and days only when it restricts. */
 export function decisionRequest(
   decision: ReportDecision["decision"],
   note: string,
-  days: number,
+  days: RestrictDays,
 ): ReportDecision {
   const trimmed = note.trim();
   return {

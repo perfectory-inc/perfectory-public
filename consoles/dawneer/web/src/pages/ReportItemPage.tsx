@@ -10,6 +10,7 @@ import {
   decisionRequest,
   REPORT_REASON_LABEL,
   RESTRICT_DAYS,
+  type RestrictDays,
   reportRefusal,
 } from "../lib/listingReport";
 
@@ -27,7 +28,7 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
   });
   const [decision, setDecision] = useState<ReportDecision["decision"]>("dismiss");
   const [note, setNote] = useState("");
-  const [days, setDays] = useState<number>(RESTRICT_DAYS[0] ?? 0);
+  const [days, setDays] = useState<RestrictDays>(RESTRICT_DAYS[0] ?? 7);
   const [notice, setNotice] = useState<string | null>(null);
   const decide = useMutation({
     mutationFn: () => client.decideReport(reportId, decisionRequest(decision, note, days)),
@@ -129,7 +130,7 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
                 <select
                   className="ml-2 rounded border border-slate-300 p-1"
                   value={days}
-                  onChange={(e) => setDays(Number(e.target.value))}
+                  onChange={(e) => setDays(Number(e.target.value) as RestrictDays)}
                 >
                   {RESTRICT_DAYS.map((d) => (
                     <option key={d} value={d}>
