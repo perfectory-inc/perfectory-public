@@ -55,6 +55,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/consents/terms/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 직원: 약관 초안마다 마지막 개정과 결정(열림·승인·철회). 승인된 판은 시행일부터 회원에게 보인다. */
+        get: operations["termsDrafts"];
+        put?: never;
+        /** 직원: 새 약관 초안(개정 1). 판은 승인되기 전까지 회원에게 보이지 않는다. */
+        post: operations["newTermsDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/consents/terms/drafts/{draft_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 직원: 마지막 개정을 승인(게시, 시행일부터 지금의 판)하거나 초안을 철회. 승인은 그 개정을 쓰지 않은 다른 직원만, 가져온 초안은 누군가 개정을 쓴 뒤에만. */
+        post: operations["decideTermsDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/consents/terms/drafts/{draft_id}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 직원: 열린 초안의 다음 개정. 앞 개정은 그대로 남는다. */
+        post: operations["reviseTermsDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/consents/terms/versions": {
         parameters: {
             query?: never;
@@ -579,6 +631,47 @@ export interface components {
             /** @description 이번에 읽음이 된 알림 수. */
             marked: number;
         };
+        /** @description 초안의 마지막 개정에 대한 결정: 승인(그 개정을 쓰지 않은 직원만, 게시)이나 철회. */
+        TermsDecision: {
+            /**
+             * @description approved 는 게시, withdrawn 은 초안을 끝낸다.
+             * @enum {unknown}
+             */
+            decision: "approved" | "withdrawn";
+            /** @description 결정하는 개정: 초안의 마지막 개정. */
+            revision: number;
+        };
+        /** @description 약관 초안: 직원이 더니어에서 쓴 마지막 개정과 결정. 승인된 개정은 판으로 게시되고 시행일부터 지금의 판이다. 개정·결정·게시된 판은 고치지 않고 쌓기만 한다. */
+        TermsDraft: {
+            /**
+             * Format: date-time
+             * @description 결정한 시각.
+             */
+            decided_at: string | null;
+            /** @description 결정한 직원(토큰의 sub). */
+            decided_by: string | null;
+            /**
+             * @description 결정: 열린 초안은 null.
+             * @enum {unknown}
+             */
+            decision: "approved" | "withdrawn" | null;
+            /**
+             * Format: uuid
+             * @description 초안 id.
+             */
+            draft_id: string;
+            /** @description 마지막 개정 번호(1부터). */
+            revision: number;
+            /** @description 마지막 개정의 판. */
+            version: components["schemas"]["ConsentTerms"];
+            /**
+             * Format: date-time
+             * @description 마지막 개정을 쓴 시각.
+             */
+            written_at: string;
+            /** @description 마지막 개정을 쓴 직원(토큰의 sub). 처음 가져온 초안은 import. */
+            written_by: string;
+        };
         /** @description 안 읽은 알림 수 (배지). */
         UnreadNotifications: {
             /** @description 안 읽은 알림 수. 1000 에서 멈춘다 (그 값은 그 이상). */
@@ -669,6 +762,235 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ConsentTerms"][];
                 };
+            };
+        };
+    };
+    termsDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 초안들, 마지막에 쓴 것부터. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermsDraft"][];
+                };
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 약관을 쓰고 승인하는 역할(x-member.terms_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰을 받도록 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    newTermsDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentTerms"];
+            };
+        };
+        responses: {
+            /** @description 쓴 초안. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermsDraft"];
+                };
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 약관을 쓰고 승인하는 역할(x-member.terms_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 판의 모양이 아니다: 종류, id, 날짜, 제목·본문, 제3자 제공 판의 받는 자와 중대한 변경. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰을 받도록 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    decideTermsDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TermsDecision"];
+            };
+        };
+        responses: {
+            /** @description 결정한 초안. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermsDraft"];
+                };
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 역할이 없거나, 그 개정을 쓴 사람이 승인했다(두 사람 승인). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 초안이 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 결정된 초안이거나, 마지막 개정이 아니거나, 그 판 id 가 이미 게시됐다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 시행일이 오늘보다 앞이거나 【확인 필요】·법률 검토 전 표시가 남았다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰을 받도록 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reviseTermsDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentTerms"];
+            };
+        };
+        responses: {
+            /** @description 쓴 초안. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermsDraft"];
+                };
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 약관을 쓰고 승인하는 역할(x-member.terms_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 초안이 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 결정된 초안이다: 바꾸려면 새 초안. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 판의 모양이 아니다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰을 받도록 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -17,10 +17,10 @@ use foundation_member_api::link::Logins;
 use foundation_member_api::{
     canary, erasure,
     identity::{IdentityError, IdentityVerifier, VerifiedPerson},
-    publish_terms, schema, tell_reviewed_listings, terms,
+    schema, tell_reviewed_listings,
     vault::{phone_digits, MemberKeys, Vault},
-    Claim, Consented, Decision, MemberKind, NewConsent, NewContact, NewMember, PersonalReadError,
-    Queries, Refusal, SignUp,
+    Claim, Consented, Decided, Decision, Drafted, MemberKind, NewConsent, NewContact, NewMember,
+    PersonalReadError, Queries, Refusal, SignUp, TermsDecision,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -762,7 +762,7 @@ async fn a_listings_owner_hears_its_review_and_an_interest_from_its_version_even
 
 /// An old, the current and a later third-party version, a marketing one, and two terms of service: a major old one
 /// and a minor current one.
-fn synthetic_terms() -> String {
+fn synthetic_terms() -> serde_json::Value {
     let third_party = |id: &str, from: &str, recipients: &[&str]| {
         let recipients: Vec<_> = recipients
             .iter()
@@ -775,15 +775,53 @@ fn synthetic_terms() -> String {
         serde_json::json!({ "terms_id": id, "kind": kind, "title": "합성 판", "effective_from": from, "major": major,
             "body": "합성 전문", "recipients": [], "refusal_right": "", "refusal_consequence": "" })
     };
-    serde_json::json!({ "terms": [
+    serde_json::json!([
         third_party("third-party-old", "2000-01-01", &["recipient-a"]),
-        third_party("third-party-now", "2001-01-01", &["recipient-a", "recipient-b"]),
-        third_party("third-party-later", "2999-01-01", &["recipient-a", "recipient-c"]),
+        third_party(
+            "third-party-now",
+            "2001-01-01",
+            &["recipient-a", "recipient-b"]
+        ),
+        third_party(
+            "third-party-later",
+            "2999-01-01",
+            &["recipient-a", "recipient-c"]
+        ),
         other("marketing-now", "marketing", "2001-01-01", false),
         other("tos-old", "terms_of_service", "2000-01-01", true),
         other("tos-now", "terms_of_service", "2001-01-01", false)
-    ] })
-    .to_string()
+    ])
+}
+
+/// Publishes `versions` as the console does, each a draft one staff member wrote and another approved; the store
+/// takes an approval of a past day (the service refuses one).
+async fn publish(pool: &PgPool, versions: &serde_json::Value) -> TestResult {
+    for version in versions.as_array().ok_or("no versions")? {
+        let draft_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO member.consent_terms_draft (draft_id, revision, terms_id, kind, effective_from, body, written_by) \
+             VALUES ($1, 1, $2->>'terms_id', $2->>'kind', ($2->>'effective_from')::date, $2, 'synthetic-writer')",
+        )
+        .bind(draft_id)
+        .bind(version)
+        .execute(pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO member.consent_terms_decision (draft_id, revision, decision, decided_by) \
+             VALUES ($1, 1, 'approved', 'synthetic-approver')",
+        )
+        .bind(draft_id)
+        .execute(pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO member.consent_terms (terms_id, kind, effective_from, body) \
+             VALUES ($1->>'terms_id', $1->>'kind', ($1->>'effective_from')::date, $1)",
+        )
+        .bind(version)
+        .execute(pool)
+        .await?;
+    }
+    Ok(())
 }
 
 #[tokio::test]
@@ -797,7 +835,7 @@ async fn a_major_version_is_asked_again_at_sign_in_and_a_minor_one_carries_the_a
         )
         .execute(&pool)
         .await?;
-        publish_terms(&pool, &terms(&synthetic_terms())?).await?;
+        publish(&pool, &synthetic_terms()).await?;
         let queries = Queries::from_contract(&schema()?)?;
         let consenting = member(&pool, "synthetic-sub-consenting", false).await?;
         let old_only = member(&pool, "synthetic-sub-old", false).await?;
@@ -854,13 +892,7 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
         )
         .execute(&pool)
         .await?;
-        let versions = terms(&synthetic_terms())?;
-        publish_terms(&pool, &versions).await?;
-        publish_terms(&pool, &versions).await?;
-        // A published version never changes: saying something else is refused.
-        let mut changed = versions.clone();
-        changed[1]["recipients"][0]["purpose"] = serde_json::Value::from("다른 목적");
-        assert!(publish_terms(&pool, &changed).await.is_err());
+        publish(&pool, &synthetic_terms()).await?;
 
         let queries = Queries::from_contract(&schema()?)?;
         let current = queries.current_terms(&pool).await?;
@@ -928,6 +960,116 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
         assert_eq!(audited.iter().filter(|(action, _)| action == "member.consent").count(), 5);
         let read = audited.iter().find(|(action, _)| action == "customer.read").ok_or("no read")?;
         assert_eq!(read.1["member_ids"], serde_json::json!([consenting.to_string()]));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_terms_draft_is_approved_by_another_staff_member_and_never_changed_after() -> TestResult {
+    run_in_disposable_database("member_terms_drafts", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query(
+            "INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('member', session_user, true)",
+        )
+        .execute(&pool)
+        .await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        // The four imported drafts wait for a staff member's revision: no one approves the import.
+        let imported = queries.terms_drafts(&pool).await?;
+        assert_eq!(imported.as_array().map(Vec::len), Some(4));
+        let tos = imported
+            .as_array()
+            .and_then(|drafts| drafts.iter().find(|d| d["version"]["kind"] == "terms_of_service"))
+            .ok_or("no imported terms of service")?;
+        let tos_id: Uuid = tos["draft_id"].as_str().ok_or("no id")?.parse()?;
+        let approve = |revision| TermsDecision { revision, decision: "approved".to_owned() };
+        assert!(matches!(
+            queries.decide_terms(&pool, tos_id, &approve(1), "synthetic-approver").await?,
+            Decided::OwnRevision
+        ));
+
+        let mut version = serde_json::json!({ "terms_id": "marketing-2999-01", "kind": "marketing", "title": "합성 마케팅",
+            "effective_from": "2999-01-01", "major": false, "body": "합성 전문 【확인 필요: 법인명】", "recipients": [],
+            "refusal_right": "", "refusal_consequence": "" });
+        let Drafted::Written(written) = queries.write_terms_draft(&pool, None, &version, "synthetic-writer").await? else {
+            return Err("the draft was not written".into());
+        };
+        let draft_id: Uuid = written["draft_id"].as_str().ok_or("no id")?.parse()?;
+        assert_eq!(written["revision"], 1);
+        // Its writer never approves it; a value left to confirm keeps it from approval.
+        assert!(matches!(
+            queries.decide_terms(&pool, draft_id, &approve(1), "synthetic-writer").await?,
+            Decided::OwnRevision
+        ));
+        assert!(matches!(
+            queries.decide_terms(&pool, draft_id, &approve(1), "synthetic-approver").await?,
+            Decided::NotReady(_)
+        ));
+        version["body"] = serde_json::Value::from("합성 전문");
+        let Drafted::Written(revised) =
+            queries.write_terms_draft(&pool, Some(draft_id), &version, "synthetic-reviser").await?
+        else {
+            return Err("the revision was not written".into());
+        };
+        assert_eq!(revised["revision"], 2);
+        assert!(matches!(
+            queries.decide_terms(&pool, draft_id, &approve(1), "synthetic-approver").await?,
+            Decided::Conflict(_)
+        ));
+        let Decided::Recorded(approved) =
+            queries.decide_terms(&pool, draft_id, &approve(2), "synthetic-writer").await?
+        else {
+            return Err("the approval was not recorded".into());
+        };
+        assert_eq!(approved["decision"], "approved");
+        // Published, announced before its day, and never changed: a decided draft takes no revision, the store refuses
+        // a rewrite, and a version is published only by an approval.
+        let versions = queries.terms_versions(&pool).await?;
+        assert_eq!(versions[0]["terms_id"], "marketing-2999-01");
+        assert!(matches!(
+            queries.write_terms_draft(&pool, Some(draft_id), &version, "synthetic-reviser").await?,
+            Drafted::Decided
+        ));
+        for rewrite in [
+            "UPDATE member.consent_terms SET effective_from = '2998-01-01'",
+            "DELETE FROM member.consent_terms",
+            "UPDATE member.consent_terms_draft SET written_by = 'someone'",
+            "DELETE FROM member.consent_terms_decision",
+        ] {
+            assert!(sqlx::query(rewrite).execute(&pool).await.is_err(), "{rewrite}");
+        }
+        assert!(sqlx::query(
+            "INSERT INTO member.consent_terms (terms_id, kind, effective_from, body) \
+             VALUES ('marketing-unapproved', 'marketing', '2999-01-01', '{}'::jsonb)",
+        )
+        .execute(&pool)
+        .await
+        .is_err());
+        // Withdrawn ends a draft; a version for a past day is refused.
+        let mut past = version.clone();
+        past["terms_id"] = serde_json::Value::from("marketing-2000-01");
+        past["effective_from"] = serde_json::Value::from("2000-01-01");
+        let Drafted::Written(old) = queries.write_terms_draft(&pool, None, &past, "synthetic-writer").await? else {
+            return Err("the past draft was not written".into());
+        };
+        let old_id: Uuid = old["draft_id"].as_str().ok_or("no id")?.parse()?;
+        assert!(matches!(
+            queries.decide_terms(&pool, old_id, &approve(1), "synthetic-approver").await?,
+            Decided::NotReady(_)
+        ));
+        let withdraw = TermsDecision { revision: 1, decision: "withdrawn".to_owned() };
+        assert!(matches!(
+            queries.decide_terms(&pool, old_id, &withdraw, "synthetic-writer").await?,
+            Decided::Recorded(_)
+        ));
+        let steps: Vec<String> = sqlx::query_scalar(
+            "SELECT action FROM audit.event WHERE source = 'member' AND action LIKE 'terms.%' ORDER BY occurred_at, event_id",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(steps, ["terms.draft", "terms.revise", "terms.approve", "terms.draft", "terms.withdraw"]);
         Ok(())
     })
     .await

@@ -149,7 +149,6 @@ platforms/foundation-platform/services/foundation-listing-api/src/filter.rs:1
 platforms/foundation-platform/services/foundation-listing-api/src/lib.rs:1
 platforms/foundation-platform/services/foundation-listing-api/src/photo.rs:1
 platforms/foundation-platform/services/foundation-listing-api/tests/writes.rs:1
-platforms/foundation-platform/services/foundation-member-api/src/consent.rs:1
 platforms/foundation-platform/services/foundation-member-api/src/import.rs:1
 platforms/foundation-platform/services/foundation-member-api/src/lib.rs:1
 platforms/foundation-platform/services/foundation-member-api/tests/import.rs:2
