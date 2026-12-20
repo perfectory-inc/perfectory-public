@@ -53,7 +53,7 @@ pub struct StaffBrokerageRemoval {
 const ROLES: [&str; 3] = ["representative", "broker", "assistant"];
 
 /// The memo, trimmed, when the contract takes it (1 to 2000 characters).
-fn evidence(memo: &str) -> Option<&str> {
+pub(crate) fn evidence(memo: &str) -> Option<&str> {
     let memo = memo.trim();
     (1..=2000).contains(&memo.chars().count()).then_some(memo)
 }
@@ -75,7 +75,7 @@ const STAFF_MEMBERSHIP: &str = "jsonb_build_object('brokerage_id', s.brokerage_i
      'pending', s.pending, 'verified_by', s.verified_by, 'since', s.recorded_at)";
 
 /// Whether `member_id` is a member now (not left), the canary aside.
-async fn is_member(tx: &mut sqlx::PgConnection, member_id: Uuid) -> sqlx::Result<bool> {
+pub(crate) async fn is_member(tx: &mut sqlx::PgConnection, member_id: Uuid) -> sqlx::Result<bool> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM member.member_current \
          WHERE member_id = $1 AND left_at IS NULL AND member_id <> member.canary_id())",
@@ -289,7 +289,10 @@ impl Queries {
 
 /// The staff member's subject, when the request's token is a staff token holding the role; otherwise the refusal:
 /// `503` with no staff verifier configured, `401` for no token or one that does not verify, `403` without the role.
-async fn staff_subject(state: &AppState, headers: &HeaderMap) -> Result<String, StatusCode> {
+pub(crate) async fn staff_subject(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<String, StatusCode> {
     let access = state
         .staff
         .as_deref()
@@ -308,7 +311,7 @@ async fn staff_subject(state: &AppState, headers: &HeaderMap) -> Result<String, 
 }
 
 /// The answer to a staff write or read that failed.
-fn failed(what: &str, error: &anyhow::Error) -> Response {
+pub(crate) fn failed(what: &str, error: &anyhow::Error) -> Response {
     tracing::error!(what, error = format!("{error:#}"), "a staff request failed");
     StatusCode::INTERNAL_SERVER_ERROR.into_response()
 }

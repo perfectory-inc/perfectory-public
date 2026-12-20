@@ -1,11 +1,13 @@
 //! A business claim on the migrated schema with a synthetic member and a fake tax office: the member's own identity
 //! verification and an open business make them its 대표 once; another person, a malformed number, the wrong 대표 and a
-//! closed or suspended business are refused and counted with office claims toward one daily limit.
+//! closed or suspended business are refused and counted with office claims toward one daily limit. Staff put a member
+//! in a business on documents they checked, and take them out, each with one audit event and never the memo.
 
 use async_trait::async_trait;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::business::{
     BusinessClaim, BusinessClaimed, BusinessRefusal, BusinessRegistry, Registered,
+    StaffBusinessPlacement,
 };
 use foundation_member_api::identity::{IdentityError, IdentityVerifier, VerifiedPerson};
 use foundation_member_api::vault::Vault;
@@ -203,6 +205,57 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
                 "business.claim", "business.claim_refused",
             ]
         );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn staff_put_a_member_in_a_business_and_take_them_out_on_the_documents_they_checked(
+) -> TestResult {
+    run_in_disposable_database("member_staff_business", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)")
+            .execute(&pool)
+            .await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        let owner = member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+        let placement = StaffBusinessPlacement {
+            business_no: "9999900009".to_owned(),
+            evidence: "합성 사업자등록증 사본 확인".to_owned(),
+        };
+        assert!(queries.staff_place_business(&pool, "staff-1", Uuid::now_v7(), &placement).await?.is_none());
+        for _ in 0..2 {
+            let membership = queries
+                .staff_place_business(&pool, "staff-1", owner, &placement)
+                .await?
+                .ok_or("the member was not placed")?;
+            assert_eq!(membership["verified_by"], "staff");
+            assert_eq!(membership["business_no"], "9999900009");
+        }
+        let business: Uuid = sqlx::query_scalar("SELECT business_id FROM member.business").fetch_one(&pool).await?;
+        assert_eq!(queries.staff_businesses(&pool, owner).await?.map(|b| b.len()), Some(1));
+        assert!(queries.business_membership(&pool, business, owner).await?.is_some());
+        assert!(queries.staff_remove_business(&pool, "staff-1", owner, business, "합성 폐업 확인").await?);
+        assert!(!queries.staff_remove_business(&pool, "staff-1", owner, business, "합성 폐업 확인").await?);
+        assert!(queries.business_membership(&pool, business, owner).await?.is_none());
+        let versions: Vec<(i32, bool, Option<String>)> = sqlx::query_as(
+            "SELECT version, active, staff_subject FROM member.business_membership_version ORDER BY version",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(versions, [(1, true, Some("staff-1".to_owned())), (2, false, Some("staff-1".to_owned()))]);
+        // The audit names who and which business, never the memo.
+        let audited: Vec<(String, String)> = sqlx::query_as(
+            "SELECT action, after::text FROM member.audit_event WHERE source = 'member' AND action LIKE 'business.%' \
+             ORDER BY event_id",
+        )
+        .fetch_all(&pool)
+        .await?;
+        let actions: Vec<&str> = audited.iter().map(|(action, _)| action.as_str()).collect();
+        assert_eq!(actions, ["business.staff_place", "business.staff_remove"]);
+        assert!(audited.iter().all(|(_, after)| !after.contains("합성")));
         Ok(())
     })
     .await

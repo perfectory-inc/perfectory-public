@@ -162,6 +162,35 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
             Literal("remove"),
         ],
     ),
+    (
+        Method::GET,
+        &[
+            Literal("staff"),
+            Literal("members"),
+            Uuid,
+            Literal("businesses"),
+        ],
+    ),
+    (
+        Method::POST,
+        &[
+            Literal("staff"),
+            Literal("members"),
+            Uuid,
+            Literal("businesses"),
+        ],
+    ),
+    (
+        Method::POST,
+        &[
+            Literal("staff"),
+            Literal("members"),
+            Uuid,
+            Literal("businesses"),
+            Uuid,
+            Literal("remove"),
+        ],
+    ),
 ];
 
 /// Whether `method path` (path relative to `/catalog/v1/`) may be relayed.
@@ -388,6 +417,10 @@ mod tests {
         assert!(member_allowed(
             &Method::POST,
             &format!("staff/members/{member}/brokerages/{member}/remove")
+        ));
+        assert!(member_allowed(
+            &Method::POST,
+            &format!("staff/members/{member}/businesses/{member}/remove")
         ));
         assert!(
             !member_allowed(&Method::POST, "staff/members/not-a-uuid/brokerages"),

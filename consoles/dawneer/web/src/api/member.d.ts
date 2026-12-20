@@ -437,6 +437,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/members/{member_id}/businesses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 회원 하나가 지금 대표로 있는 사업자들. */
+        get: operations["staffMemberBusinesses"];
+        put?: never;
+        /** 직원이 서류(사업자등록증·대표 신분)를 확인하고 회원을 사업자의 대표로 넣는다(국세청 조회가 안 될 때, 사업자가 없으면 만든다). 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다. 이미 대표면 그대로 답한다. */
+        post: operations["staffPlaceInBusiness"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/members/{member_id}/businesses/{business_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 직원이 서류를 확인하고 회원을 사업자의 대표에서 뺀다. 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다. */
+        post: operations["staffRemoveFromBusiness"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -807,6 +842,18 @@ export interface components {
         };
         /** @description 직원이 서류를 확인하고 회원을 사무소에서 뺀다(신청 중이면 거절). */
         StaffBrokerageRemoval: {
+            /** @description 근거: 빼는 까닭과 확인한 것의 메모. 넣을 때와 같이 다룬다. */
+            evidence: string;
+        };
+        /** @description 직원이 서류(사업자등록증·대표 신분 확인)를 확인하고 회원을 사업자의 대표로 넣는다. 국세청 조회가 안 될 때를 위한 것이다. 사업자가 아직 없으면 만든다. */
+        StaffBusinessPlacement: {
+            /** @description 사업자등록번호 10자리(하이픈 없이). */
+            business_no: string;
+            /** @description 근거: 확인한 서류와 확인 방법의 메모. 소속 판에만 남고 감사 기록에는 싣지 않으며, 탈퇴하면 소속 판과 함께 지운다. */
+            evidence: string;
+        };
+        /** @description 직원이 서류를 확인하고 회원을 사업자의 대표에서 뺀다(폐업·대표 교체 등). */
+        StaffBusinessRemoval: {
             /** @description 근거: 빼는 까닭과 확인한 것의 메모. 넣을 때와 같이 다룬다. */
             evidence: string;
         };
@@ -2399,6 +2446,177 @@ export interface operations {
                 content?: never;
             };
             /** @description 그 회원은 이 사무소에 속해 있지도 신청하지도 않았다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 근거가 비었거나 너무 길다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    staffMemberBusinesses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 사업자 소속들. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessMembership"][];
+                };
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 회원이 없거나 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    staffPlaceInBusiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffBusinessPlacement"];
+            };
+        };
+        responses: {
+            /** @description 그 회원의 그 사업자 소속. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessMembership"];
+                };
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 회원이 없거나 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 사업자번호나 근거를 받지 않는다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    staffRemoveFromBusiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                member_id: string;
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffBusinessRemoval"];
+            };
+        };
+        responses: {
+            /** @description 뺐다. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그 회원은 이 사업자의 대표가 아니다. */
             404: {
                 headers: {
                     [name: string]: unknown;
