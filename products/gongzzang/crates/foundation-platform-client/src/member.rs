@@ -38,6 +38,32 @@ pub struct MemberNotification {
     pub created_at: String,
 }
 
+/// A member's place in a brokerage (`BrokerageMembership` of the member contract).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrokerageMembership {
+    /// The brokerage's id.
+    pub brokerage_id: String,
+    /// `representative`, `broker` or `assistant`.
+    pub role: String,
+    /// When the place came to stand as it does (RFC 3339).
+    pub since: String,
+}
+
+/// What a brokerage claim came to (`claimBrokerage`'s answers).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BrokerageClaimed {
+    /// The member holds the place now.
+    Joined(BrokerageMembership),
+    /// The sign-in has no member, or they left (404).
+    NotAMember,
+    /// The question is wrong: a name and one of the two numbers (422).
+    Invalid,
+    /// No one on the roster by that name and number (422 `no_match`).
+    NoMatch,
+    /// Found only in the live register; the roster takes the office in a day or two (409).
+    OfficeNotInRoster,
+}
+
 /// Why a member API call gave no answer.
 #[derive(Debug, Error)]
 pub enum MemberApiError {
@@ -148,6 +174,13 @@ impl MemberApiClient {
         if !response.status().is_success() {
             return Err(MemberApiError::Status(response.status()));
         }
+        Self::decode(response).await
+    }
+
+    /// The body, whatever the status.
+    async fn decode<T: serde::de::DeserializeOwned>(
+        response: reqwest::Response,
+    ) -> Result<T, MemberApiError> {
         response
             .json()
             .await
@@ -179,19 +212,18 @@ impl MemberApiClient {
         Ok(Some(Self::json::<MemberRef>(response).await?.member_id))
     }
 
-    /// The ids of the brokerages the member `token` signs in as belongs to; none when they have not
-    /// signed up. A broker is a member who holds an office here, not a role in the token.
+    /// The brokerages the member `token` signs in as belongs to; none when they have not signed up.
+    /// A broker is a member who holds an office here, not a role in the token.
     ///
     /// # Errors
     /// The call failed or the token was refused.
-    pub async fn brokerages(&self, token: &str) -> Result<Vec<String>, MemberApiError> {
-        #[derive(Deserialize)]
-        struct Membership {
-            brokerage_id: String,
-        }
+    pub async fn brokerages(
+        &self,
+        token: &str,
+    ) -> Result<Vec<BrokerageMembership>, MemberApiError> {
         #[derive(Deserialize)]
         struct Member {
-            brokerages: Vec<Membership>,
+            brokerages: Vec<BrokerageMembership>,
         }
         let response = self
             .send(Call {
@@ -206,12 +238,53 @@ impl MemberApiClient {
         if response.status() == StatusCode::NOT_FOUND {
             return Ok(Vec::new());
         }
-        Ok(Self::json::<Member>(response)
-            .await?
-            .brokerages
-            .into_iter()
-            .map(|membership| membership.brokerage_id)
-            .collect())
+        Ok(Self::json::<Member>(response).await?.brokerages)
+    }
+
+    /// Joins the member `token` signs in as to the brokerage the broker roster finds them in, by
+    /// their name and their 자격증번호 or the office's 등록번호; the values are checked, never kept.
+    ///
+    /// # Errors
+    /// The call failed, was refused or its answer does not parse.
+    pub async fn claim_brokerage(
+        &self,
+        token: &str,
+        name: &str,
+        license_no: Option<&str>,
+        registration_no: Option<&str>,
+    ) -> Result<BrokerageClaimed, MemberApiError> {
+        #[derive(Deserialize)]
+        struct Refusal {
+            result: Option<String>,
+        }
+        let body = serde_json::json!({
+            "name": name,
+            "license_no": license_no,
+            "registration_no": registration_no,
+        });
+        let response = self
+            .send(Call {
+                operation: "claim_brokerage",
+                method: Method::POST,
+                path: "v1/members/me/brokerages",
+                query: &[],
+                token,
+                body: Some(&body),
+            })
+            .await?;
+        match response.status() {
+            StatusCode::NOT_FOUND => Ok(BrokerageClaimed::NotAMember),
+            StatusCode::CONFLICT => Ok(BrokerageClaimed::OfficeNotInRoster),
+            StatusCode::UNPROCESSABLE_ENTITY => {
+                let refusal: Refusal = Self::decode(response).await?;
+                Ok(if refusal.result.as_deref() == Some("no_match") {
+                    BrokerageClaimed::NoMatch
+                } else {
+                    BrokerageClaimed::Invalid
+                })
+            }
+            _ => Ok(BrokerageClaimed::Joined(Self::json(response).await?)),
+        }
     }
 
     /// Signs the person `token` signs in as up, a person with their own contact; one who already is a member

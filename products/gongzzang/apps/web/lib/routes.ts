@@ -36,6 +36,8 @@ export const ROUTES = {
   me: {
     notifications: "/me/notifications",
     bookmarks: "/me/bookmarks",
+    /** 중개사 인증 (`(authenticated)/me/brokerage/page.tsx`). */
+    brokerage: "/me/brokerage",
   },
 } as const;
 

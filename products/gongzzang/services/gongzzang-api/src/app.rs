@@ -175,6 +175,28 @@ async fn async_main() -> Result<(), StartupError> {
             auth_layer,
         ));
 
+    let brokerages_state = routes::brokerages::BrokeragesState {
+        members: members.clone(),
+    };
+    let brokerages_router: Router<()> = Router::new()
+        .route(
+            "/me/brokerages",
+            get(routes::brokerages::list_my_brokerages).post(routes::brokerages::claim_brokerage),
+        )
+        .with_state(brokerages_state)
+        .layer(middleware::from_fn_with_state(
+            backend_authorization_state.clone(),
+            enforce_backend_roles,
+        ))
+        .layer(middleware::from_fn_with_state(
+            backend_rate_limit_state.clone(),
+            enforce_backend_rate_limit,
+        ))
+        .layer(middleware::from_fn_with_state(
+            auth_state.clone(),
+            auth_layer,
+        ));
+
     let notifications_state = routes::notifications::NotificationsState { members };
     let notifications_router: Router<()> = Router::new()
         .route(
@@ -215,6 +237,7 @@ async fn async_main() -> Result<(), StartupError> {
         .merge(protected)
         .merge(listings_router)
         .merge(bookmarks_router)
+        .merge(brokerages_router)
         .merge(notifications_router)
         .merge(internal)
         .layer(client_ip_source.into_extension())

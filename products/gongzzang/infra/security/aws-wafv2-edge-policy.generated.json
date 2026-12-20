@@ -91,6 +91,14 @@
     {
       "source_policy_id": "gongzzang.api_proxy.my_bookmarks",
       "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.my_brokerages",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.brokerage_claim",
+      "reason": "key_strategy_not_representable_in_wafv2"
     }
   ],
   "service_identity_rules": []

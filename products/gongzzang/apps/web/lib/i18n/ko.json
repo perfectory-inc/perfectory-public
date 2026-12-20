@@ -66,7 +66,8 @@
   "listingForm": {
     "page": {
       "title": "매물 등록",
-      "description": "매물 정보를 정확하게 입력해 주세요. 등록 후 검토 요청을 보내면 관리자가 확인해요."
+      "description": "매물 정보를 정확하게 입력해 주세요. 등록 후 검토 요청을 보내면 관리자가 확인해요.",
+      "brokerageLink": "중개사 인증이 아직이면 먼저 해 주세요"
     },
     "submitSuccess": "매물이 등록되었어요 ({id})",
     "submitErrorFallback": "등록 중 오류가 발생했어요",
@@ -996,6 +997,29 @@
     },
     "errors": {
       "fetchFailed": "산업단지 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
+    }
+  },
+  "brokerage": {
+    "page": {
+      "title": "중개사 인증",
+      "description": "중개사 명부에서 본인을 찾아 중개사무소 소속으로 올려요. 소속이 있어야 매물을 올릴 수 있어요."
+    },
+    "loading": "불러오는 중...",
+    "loadError": "중개사무소 소속을 불러오지 못했어요.",
+    "verified": "인증된 중개사무소",
+    "role": {
+      "representative": "대표 공인중개사",
+      "broker": "소속 공인중개사",
+      "assistant": "중개보조원"
+    },
+    "claim": {
+      "name": "명부에 오른 이름",
+      "kind": "찾을 번호",
+      "license": "공인중개사 자격증번호",
+      "registration": "중개사무소 등록번호",
+      "submit": "인증하기",
+      "done": "중개사 인증이 끝났어요.",
+      "error": "인증하지 못했어요. 잠시 후 다시 해 주세요."
     }
   }
 }
