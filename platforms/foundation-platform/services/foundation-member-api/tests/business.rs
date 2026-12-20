@@ -98,7 +98,7 @@ async fn member(pool: &PgPool, sub: &str, ci: &str) -> TestResult<Uuid> {
 }
 
 /// A tax office without the tax office: `99999000NN` opened 2020-01-01 under `합성 대표` at an address of 예시시 stands
-/// as its last digit says (1, 4 and 5 open, 2 suspended, 3 closed), anything else is no match.
+/// as its last digit says (1, 4, 5 and 6 open, 2 suspended, 3 closed), anything else is no match.
 struct FakeRegistry;
 
 #[async_trait]
@@ -112,7 +112,7 @@ impl BusinessRegistry for FakeRegistry {
             && asked.address.starts_with("예시도 예시시");
         Ok(
             match (asked.business_no.strip_prefix("99999000"), matches) {
-                (Some("01" | "04" | "05"), true) => Registered::Open,
+                (Some("01" | "04" | "05" | "06"), true) => Registered::Open,
                 (Some("02"), true) => Registered::Suspended,
                 (Some("03"), true) => Registered::Closed,
                 _ => Registered::NoMatch,
@@ -331,6 +331,16 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
         .fetch_one(&pool)
         .await?;
         assert_eq!(matched, ("합성-1".to_owned(), "representative".to_owned()));
+        // An address the resolver cannot place, for a roster office's 대표: staff check it, never passed unchecked.
+        let BusinessClaimed::Claimed(unplaced) =
+            claim("synthetic-sub-1", "9999900006", "2020-01-01", "synthetic-ci-1|합성 대표").await?
+        else {
+            return Err("the claim was not kept".into());
+        };
+        placed(&pool, unplaced["claim_id"].as_str().ok_or("no id")?, None).await?;
+        assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
+        let newest = queries.business_claims(&pool, "synthetic-sub-1").await?.ok_or("no member")?;
+        assert_eq!(newest[0]["state"], "address_unchecked");
 
         // The four refusals count with office claims toward one limit: the next refusal stops the member first.
         claim("synthetic-sub-1", "9999900002", "2020-01-01", "synthetic-ci-1|합성 대표").await?;
@@ -349,7 +359,7 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
                 "business.claim_refused", "business.claim_refused", "business.claim_refused", "business.claim_refused",
                 "business.claim", "business.claim_decided", "business.join", "business.import_superseded", "business.claim", "business.claim_decided",
                 "business.claim", "business.claim", "business.claim_decided", "business.claim_decided", "business.join",
-                "business.claim_refused",
+                "business.claim", "business.claim_decided", "business.claim_refused",
             ]
         );
         Ok(())

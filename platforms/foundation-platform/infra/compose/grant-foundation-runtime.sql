@@ -81,6 +81,10 @@ GRANT USAGE ON SCHEMA member TO foundation_api;
 GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member,
     member.real_estate_broker_lookup_load TO foundation_api;
 GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api;
+-- Each roster run first places the business claims that wait for a place with the same resolver: it reads a waiting
+-- claim's address and adds its place once; the member service decides the claim.
+GRANT SELECT (claim_id, address, recorded_at) ON TABLE member.business_claim TO foundation_api;
+GRANT SELECT, INSERT ON TABLE member.business_claim_place TO foundation_api;
 -- The listing outbox's relay, foundation-api's background task (listing_relay.rs; on AWS the staff role, a member of
 -- this role), delivers the listing service's version events to the member service's inbox, once by event id: it adds
 -- rows and reads none. Its report decision events go to member.listing_report_event the same way.

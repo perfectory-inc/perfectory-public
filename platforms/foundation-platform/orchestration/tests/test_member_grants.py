@@ -58,6 +58,13 @@ RESTORE_CHECK_GRANTS = {
 # events reach it in its own inbox, member.listing_event and member.listing_report_event).
 OUTSIDE = set()
 RUNTIME_ROLE = "foundation_api"
+# The code server's observer executes the business claims' head (collect.observed_sources business_claims) and reads no
+# claim.
+OBSERVER_ROLE = "foundation_operator_requests"
+OBSERVER_GRANTS = {
+    "GRANT USAGE ON SCHEMA member TO foundation_operator_requests",
+    "GRANT EXECUTE ON FUNCTION member.business_claim_head() TO foundation_operator_requests",
+}
 # The roster lane, which runs as the runtime role, loads the member service's copy of the broker roster, and the listing
 # relay (foundation-api, through the role) adds the listing events to the member service's inbox; nothing else.
 RUNTIME_GRANTS = {
@@ -65,6 +72,8 @@ RUNTIME_GRANTS = {
     "GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member, "
     "member.real_estate_broker_lookup_load TO foundation_api",
     "GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api",
+    "GRANT SELECT (claim_id, address, recorded_at) ON TABLE member.business_claim TO foundation_api",
+    "GRANT SELECT, INSERT ON TABLE member.business_claim_place TO foundation_api",
     "GRANT INSERT ON TABLE member.listing_event, member.listing_report_event TO foundation_api",
 }
 
@@ -91,7 +100,7 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
     def test_no_other_role_is_granted_anything_on_it(self):
         for name, statement in statements():
             if on_member(statement) and grantees(statement) not in (
-                    {ERASE_ROLE}, {IMPORT_ROLE}, {RESTORE_CHECK_ROLE}, {RUNTIME_ROLE}):
+                    {ERASE_ROLE}, {IMPORT_ROLE}, {RESTORE_CHECK_ROLE}, {RUNTIME_ROLE}, {OBSERVER_ROLE}):
                 self.assertEqual(grantees(statement), {MEMBER_ROLE}, f"{name}: {statement}")
 
     def test_on_it_the_member_role_adds_and_never_rewrites(self):
@@ -118,6 +127,11 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
         runtime = {statement.rstrip(";") for _name, statement in statements()
                    if RUNTIME_ROLE in grantees(statement) and on_member(statement)}
         self.assertEqual(runtime, RUNTIME_GRANTS)
+
+    def test_the_observer_executes_the_claims_head_alone(self):
+        observer = {statement.rstrip(";") for _name, statement in statements()
+                    if OBSERVER_ROLE in grantees(statement) and on_member(statement)}
+        self.assertEqual(observer, OBSERVER_GRANTS)
 
     def test_the_member_role_is_granted_on_it(self):
         self.assertTrue(any(on_member(statement) and grantees(statement) == {MEMBER_ROLE}

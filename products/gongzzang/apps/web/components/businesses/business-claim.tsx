@@ -24,6 +24,7 @@ const STATE_KEY = {
   joined: "joined",
   broker_office: "brokerOffice",
   represented: "represented",
+  address_unchecked: "addressUnchecked",
 } as const satisfies Record<BusinessClaimState["state"], string>;
 
 /** 내 사업자, 최근 신청의 결과와 사업자 인증 신청 폼. 확인 중이면 끝날 때까지 다시 읽어요. */

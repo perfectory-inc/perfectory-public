@@ -37,7 +37,7 @@ CREATE TABLE member.business_claim_place (
 
 CREATE TABLE member.business_claim_decision (
     claim_id uuid PRIMARY KEY REFERENCES member.business_claim (claim_id),
-    outcome text NOT NULL CHECK (outcome IN ('joined', 'broker_office', 'represented')),
+    outcome text NOT NULL CHECK (outcome IN ('joined', 'broker_office', 'represented', 'address_unchecked')),
     -- The roster office a broker office's claim matched, and by what.
     office_sigungu_code text,
     office_registration_no text,
@@ -50,3 +50,12 @@ CREATE TABLE member.business_claim_decision (
 
 -- The place lane's reader asks which claims wait for a place; the decision asks which placed claims wait for one.
 CREATE INDEX business_claim_recorded ON member.business_claim (recorded_at);
+
+-- The claims' head for the code server's observer (contract collect.observed_sources business_claims): how many claims
+-- and the newest one's time. A new claim moves it, and the roster lane, which places the waiting claims, starts.
+CREATE FUNCTION member.business_claim_head() RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = member, pg_temp AS $$
+    SELECT count(*) || ':' || coalesce(max(recorded_at)::text, '') FROM member.business_claim
+$$;
+
+REVOKE ALL ON FUNCTION member.business_claim_head() FROM PUBLIC;
