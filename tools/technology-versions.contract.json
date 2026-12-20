@@ -67,6 +67,8 @@
     "python:3.14.10-slim-trixie": "sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604",
     "rust:1.99.1-bookworm": "sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c434daa3dfba888d63e",
     "ubuntu:24.04": "sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391",
-    "valkey/valkey:8-alpine": "sha256:c3b7a10e8080c9de0c61791a78c791b293fa440e791d7b67bcd2be968f3446a7"
+    "valkey/valkey:8-alpine": "sha256:c3b7a10e8080c9de0c61791a78c791b293fa440e791d7b67bcd2be968f3446a7",
+    "images.hindsight.ai/hindsight:1.3.3": "sha256:02d0e7a6abf72f3cc20e86bc2baf2086492064fafeec3c8bbf438313c7cbabfd",
+    "pgvector/pgvector:pg18": "sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d"
   }
 }

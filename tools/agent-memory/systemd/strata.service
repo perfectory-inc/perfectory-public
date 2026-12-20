@@ -12,8 +12,8 @@ RemainAfterExit=yes
 TimeoutStartSec=1200
 ExecStart=%h/strata-trial/control/bin/strata launch --model balanced --family qwen4-35b-a3b --ple q4 --context 32k --vision off --tune skip --access local --port 11437 --no-tui --yes --restart
 ExecStop=%h/strata-trial/control/bin/strata launch --stop
-# The engine peaked at 27.9 GB while loading (VmHWM, 2026-12-20) and holds 4.6 GB serving; a decided
-# bound, since the model file is mapped and the kernel reads its pages again instead of killing.
+# Serving, the cgroup holds about 16 GB it cannot give back (0.7 GB anon, 15.3 GB shared memory; 2026-12-20) and
+# the rest is the model file's page cache, which MemoryHigh reclaims instead of killing.
 MemoryHigh=29G
 MemoryMax=32G
 

@@ -8,8 +8,9 @@ After=strata.service strata-for-memory.socket
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=%h/agent-memory
-ExecStart=/usr/bin/docker compose --env-file %h/agent-memory/.env -f %h/agent-memory/compose.yml up -d --wait
-ExecStop=/usr/bin/docker compose --env-file %h/agent-memory/.env -f %h/agent-memory/compose.yml stop
+# sg: the user manager keeps the groups it started with, and it may predate the login's docker membership.
+ExecStart=/usr/bin/sg docker -c "docker compose --env-file %h/agent-memory/.env -f %h/agent-memory/compose.yml up -d --wait"
+ExecStop=/usr/bin/sg docker -c "docker compose --env-file %h/agent-memory/.env -f %h/agent-memory/compose.yml stop"
 TimeoutStartSec=600
 
 [Install]
