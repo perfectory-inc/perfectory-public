@@ -1,0 +1,8 @@
+[Unit]
+Description=Forward the agent-memory network to Strata on 127.0.0.1:11437
+Requires=strata-for-memory.socket
+After=strata-for-memory.socket strata.service
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:11437
+MemoryMax=64M
