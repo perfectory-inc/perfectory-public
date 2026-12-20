@@ -12,12 +12,10 @@ import {
   fetchMyBusinesses,
   formatBusinessNo,
 } from "@/lib/members/businesses";
-import { identityRefusal, identityToken, verifyIdentity } from "@/lib/members/identity";
 
 /** 내 사업자와 사업자 인증 폼. 인증되면 목록이 다시 읽혀 바로 직거래 매물을 낼 수 있어요. */
 export function BusinessClaim(): React.ReactElement {
   const t = useTranslations("business");
-  const tIdentity = useTranslations("identity");
   const queryClient = useQueryClient();
   const businesses = useQuery({ queryKey: BUSINESSES_QUERY_KEY, queryFn: fetchMyBusinesses });
   const [businessNo, setBusinessNo] = useState("");
@@ -25,20 +23,17 @@ export function BusinessClaim(): React.ReactElement {
   const [refusal, setRefusal] = useState<string | null>(null);
 
   const claim = useMutation({
-    mutationFn: async (verification: Promise<string | null>) =>
-      claimBusiness(businessNo, startDate, await identityToken(verification)),
+    // shortcut: no 본인인증 step on the web yet, so no result token goes; the member service answers 503 (no
+    // verification adapter) till the PASS step lands and hands its token here, as the brokerage claim does.
+    mutationFn: () => claimBusiness(businessNo, startDate, ""),
     onMutate: () => setRefusal(null),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: BUSINESSES_QUERY_KEY }),
-    onError: async (error) => {
-      const stopped = identityRefusal(error);
-      setRefusal(stopped ? tIdentity(stopped) : ((await claimRefusal(error)) ?? t("claim.error")));
-    },
+    onError: async (error) => setRefusal((await claimRefusal(error)) ?? t("claim.error")),
   });
 
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    // The verification window opens in the click itself, or the browser blocks it.
-    claim.mutate(verifyIdentity());
+    claim.mutate();
   }
 
   if (businesses.isLoading) {

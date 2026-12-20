@@ -23,8 +23,6 @@ export const ROUTES = {
   signUp: "/sign-up",
   /** 중대한 변경으로 다시 묻는 약관 (`(onboarding)/consents/page.tsx`). */
   consents: "/consents",
-  /** 본인인증 창이 끝나고 돌아오는 화면 (`(onboarding)/identity-return/page.tsx`): 거래 번호를 연 화면에 알리고 닫혀요. */
-  identityReturn: "/identity-return",
   /** `/profile` (top-level route — `(authenticated)/profile/page.tsx`). M3 cutover
    * 후 `/me/profile` 로 이동 가능하나 현재는 legacy 위치. */
   profile: "/profile",

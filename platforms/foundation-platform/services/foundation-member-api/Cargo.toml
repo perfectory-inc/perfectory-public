@@ -11,7 +11,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-aes-gcm = { workspace = true }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 aws-config = { workspace = true }
@@ -26,7 +25,7 @@ clap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 uuid = { workspace = true }
@@ -41,4 +40,3 @@ foundation-workspace-hack.workspace = true
 [dev-dependencies]
 async-trait = { workspace = true }
 foundation-disposable-database = { workspace = true }
-wiremock = { workspace = true }

@@ -17,7 +17,7 @@ use foundation_member_api::roster::PgRealEstateBrokerRoster;
 use foundation_member_api::staff::StaffBrokeragePlacement;
 use foundation_member_api::{
     canary, erasure,
-    identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson},
+    identity::{IdentityError, IdentityVerifier, VerifiedPerson},
     schema, tell_reviewed_listings,
     vault::{phone_digits, MemberKeys, Vault},
     Claim, Consented, Decided, Decision, Drafted, MemberKind, NewConsent, NewContact, NewMember,
@@ -181,14 +181,7 @@ struct FakeIdentity;
 
 #[async_trait]
 impl IdentityVerifier for FakeIdentity {
-    async fn start(&self, _subject: &str, return_url: &str) -> Result<Started, IdentityError> {
-        Ok(Started {
-            auth_url: format!("{return_url}#window"),
-            handle: "handle".to_owned(),
-        })
-    }
-
-    async fn verify(&self, _subject: &str, token: &str) -> Result<VerifiedPerson, IdentityError> {
+    async fn verify(&self, token: &str) -> Result<VerifiedPerson, IdentityError> {
         let (ci, name) = token.split_once('|').ok_or(IdentityError::Refused)?;
         Ok(VerifiedPerson {
             ci: ci.to_owned(),

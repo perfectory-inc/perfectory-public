@@ -11,7 +11,6 @@
 locals {
   member_api         = local.contract.member_api
   member_api_service = local.member_api.service
-  browser_origins    = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).browser_origins.origins
   member_api_logs = {
     logDriver = "awslogs"
     options = {
@@ -25,44 +24,6 @@ locals {
 # The tunnel's secret, which infra/identity-edge makes, by its full ARN, as the listing task names its (listing-api.tf).
 data "aws_secretsmanager_secret" "member_api_tunnel" {
   name = local.member_api.tunnel_secret
-}
-
-# The identity verification agency's client (NICE 통합인증, contract member_api.identity_agency_secret): `{}` until the
-# owner's contract gives its client id and secret, and the service then answers verification with 503 (fail-closed).
-# Written once as `{}`: the values are put in the secret, never in this repository (NICE's guide forbids a public one).
-resource "aws_secretsmanager_secret" "member_api_identity_agency" {
-  name        = local.member_api.identity_agency_secret
-  description = "NICE 통합인증 client of the member API: {\"client_id\", \"client_secret\"}, or {} before the contract."
-}
-
-resource "aws_secretsmanager_secret_version" "member_api_identity_agency" {
-  secret_id                = aws_secretsmanager_secret.member_api_identity_agency.id
-  secret_string_wo         = "{}"
-  secret_string_wo_version = 1
-}
-
-data "aws_iam_policy_document" "member_api_identity_agency" {
-  statement {
-    sid       = "OnlyTheMemberApiReads"
-    effect    = "Deny"
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = ["*"]
-    principals {
-      type        = "*"
-      identifiers = ["*"]
-    }
-    condition {
-      test     = "ArnNotEquals"
-      variable = "aws:PrincipalArn"
-      values   = ["arn:aws:iam::${local.contract.account.id}:role/${local.member_api.task.execution_role}"]
-    }
-  }
-}
-
-resource "aws_secretsmanager_secret_policy" "member_api_identity_agency" {
-  secret_arn          = aws_secretsmanager_secret.member_api_identity_agency.arn
-  policy              = data.aws_iam_policy_document.member_api_identity_agency.json
-  block_public_policy = true
 }
 
 resource "aws_cloudwatch_log_group" "member_api" {
@@ -90,7 +51,7 @@ data "aws_iam_policy_document" "member_api_execution" {
     actions = ["secretsmanager:GetSecretValue"]
     resources = [aws_secretsmanager_secret.foundation_member.arn, data.aws_secretsmanager_secret.member_api_tunnel.arn,
     aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.identity_member_link.arn,
-    aws_secretsmanager_secret.source[local.member_api.business_registry_key].arn, aws_secretsmanager_secret.member_api_identity_agency.arn]
+    aws_secretsmanager_secret.source[local.member_api.business_registry_key].arn]
   }
 }
 
@@ -354,8 +315,6 @@ resource "aws_ecs_task_definition" "member_api" {
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER", value = "s3://${aws_s3_bucket.audit.id}/${local.erasure_ledger.requests_prefix}" },
         # Account linking: Zitadel's API by its private name (identity-internal.tf).
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_URL", value = local.identity_internal_url },
-        # A verification's window sends the person back to the Gongzzang web alone: its https origins of the one browser list.
-        { name = "FOUNDATION_PLATFORM_MEMBER_API_IDENTITY_RETURN_ORIGINS", value = join(",", [for origin in local.browser_origins : origin if startswith(origin, "https://")]) },
         { name = "AWS_REGION", value = local.contract.region },
       ]
       secrets = [
@@ -367,7 +326,6 @@ resource "aws_ecs_task_definition" "member_api" {
         { name = local.member_api.business_registry_key, valueFrom = aws_secretsmanager_secret.source[local.member_api.business_registry_key].arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:token::" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_ORGANIZATION", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:organization::" },
-        { name = "FOUNDATION_PLATFORM_MEMBER_API_IDENTITY_AGENCY", valueFrom = aws_secretsmanager_secret.member_api_identity_agency.arn },
       ]
       # The image has Python and no curl: the health route, which reads nothing.
       healthCheck      = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.member_api_service.api_port}/healthz', timeout=4)"], startPeriod = 15 })
@@ -416,5 +374,5 @@ resource "aws_ecs_service" "member_api" {
     configuration = local.identity_configuration
   }
   # The identity configuration writes the results' <service>_audience its task reads; it runs first.
-  depends_on = [aws_iam_role_policy.member_api_execution, aws_secretsmanager_secret_version.member_api_identity_agency, terraform_data.database_bootstrap, terraform_data.identity_config]
+  depends_on = [aws_iam_role_policy.member_api_execution, terraform_data.database_bootstrap, terraform_data.identity_config]
 }

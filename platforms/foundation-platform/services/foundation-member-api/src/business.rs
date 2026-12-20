@@ -256,7 +256,7 @@ impl Queries {
         let (Some(registry), Some(identity)) = (registry, identity) else {
             return Ok(BusinessClaimed::Unavailable);
         };
-        let person = match identity.verify(zitadel_sub, &claim.identity_token).await {
+        let person = match identity.verify(&claim.identity_token).await {
             Ok(person) => person,
             Err(IdentityError::Refused) => {
                 return refuse(pool, member_id, BusinessRefusal::IdentityRefused).await

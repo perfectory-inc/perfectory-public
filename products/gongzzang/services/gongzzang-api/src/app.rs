@@ -186,10 +186,6 @@ async fn async_main() -> Result<(), StartupError> {
             "/me/businesses",
             get(routes::businesses::list_my_businesses).post(routes::businesses::claim_business),
         )
-        .route(
-            "/me/identity-verifications",
-            axum::routing::post(routes::identity_verifications::start_identity_verification),
-        )
         .with_state(brokerages_state)
         .layer(middleware::from_fn_with_state(
             backend_authorization_state.clone(),

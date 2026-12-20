@@ -96,27 +96,6 @@ pub struct BrokerageRequest {
     pub contact_hint: Option<String>,
 }
 
-/// A started identity verification (`IdentityVerification` of the member contract): the agency's window and the handle
-/// the result token is sent back with.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct IdentityVerification {
-    /// The agency's window the browser opens.
-    pub auth_url: String,
-    /// Sealed to the member and the window: the result token's first part, before `.` and the window's id.
-    pub handle: String,
-}
-
-/// What starting an identity verification came to (`startIdentityVerification`'s answers).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum IdentityVerificationStarted {
-    /// The window to open (201).
-    Started(IdentityVerification),
-    /// The return URL is not one of our apps' (422).
-    ReturnUrlRefused,
-    /// No agency configured yet, or it could not be asked (503).
-    Unavailable,
-}
-
 /// What a brokerage claim came to (`claimBrokerage`'s answers).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrokerageClaimed {
@@ -420,38 +399,6 @@ impl MemberApiClient {
             return Ok(Vec::new());
         }
         Self::json(response).await
-    }
-
-    /// Starts an identity verification for the member `token` signs in as, its window sending the person back to
-    /// `return_url`.
-    ///
-    /// # Errors
-    /// The call failed or its answer does not parse.
-    pub async fn start_identity_verification(
-        &self,
-        token: &str,
-        return_url: &str,
-    ) -> Result<IdentityVerificationStarted, MemberApiError> {
-        let body = serde_json::json!({ "return_url": return_url });
-        let response = self
-            .send(Call {
-                operation: "start_identity_verification",
-                method: Method::POST,
-                path: "v1/members/me/identity-verifications",
-                query: &[],
-                token,
-                body: Some(&body),
-                retry: false,
-            })
-            .await?;
-        match response.status() {
-            StatusCode::CREATED => Ok(IdentityVerificationStarted::Started(
-                Self::decode(response).await?,
-            )),
-            StatusCode::UNPROCESSABLE_ENTITY => Ok(IdentityVerificationStarted::ReturnUrlRefused),
-            StatusCode::SERVICE_UNAVAILABLE => Ok(IdentityVerificationStarted::Unavailable),
-            status => Err(MemberApiError::Status(status)),
-        }
     }
 
     /// Claims the business `business_no` opened on `start_date` (`YYYY-MM-DD`) for the member `token` signs in as, by

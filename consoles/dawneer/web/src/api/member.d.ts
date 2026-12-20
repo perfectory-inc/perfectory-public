@@ -282,23 +282,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/members/me/identity-verifications": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 본인인증 시작: 본인인증 기관(NICE)의 창 주소와 이 로그인에 봉인된 handle 을 준다. 창이 돌려준 web_transaction_id 를 붙인 "<handle>.<web_transaction_id>" 가 가입·사업자·사무소 청구의 identity_token 이다(10분 안, 한 번). */
-        post: operations["startIdentityVerification"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/members/me/interests": {
         parameters: {
             query?: never;
@@ -517,7 +500,7 @@ export interface components {
         };
         /** @description 사무소 들기: 본인인증 결과의 실명과 중개사무소 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 바로 대표로 들고, 소속공인중개사·중개보조원이면 그 사무소 대표의 승인을 기다린다. 실명은 비교에만 쓰고 남기지 않는다. */
         BrokerageClaim: {
-            /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번. */
+            /** @description 본인인증 결과 토큰. 회원 서비스가 본인인증 기관에서 풀어 CI 와 실명을 받는다. */
             identity_token: string;
             /** @description 중개사무소 등록번호 (법정 게시 정보). */
             registration_no: string;
@@ -579,7 +562,7 @@ export interface components {
         BusinessClaim: {
             /** @description 사업자등록번호 10자리(하이픈 없이). */
             business_no: string;
-            /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번. */
+            /** @description 본인인증 결과 토큰. 회원 서비스가 본인인증 기관에서 풀어 CI 와 실명을 받는다. */
             identity_token: string;
             /**
              * Format: date
@@ -691,24 +674,6 @@ export interface components {
             /** @description 연락용 전화번호. */
             phone: string | null;
         };
-        /** @description 시작한 본인인증: 브라우저가 여는 본인인증 기관(NICE)의 창과, 이 로그인에 봉인된 handle. 서버에 남는 것은 없다(handle 이 상태를 싣는다). */
-        IdentityVerification: {
-            /**
-             * Format: uri
-             * @description 본인인증 기관의 창 주소.
-             */
-            auth_url: string;
-            /** @description 이 로그인과 본인인증 창에 봉인된 값(10분, 암호문이라 읽을 수 있는 개인 값이 없다). 창이 돌려준 web_transaction_id 와 "." 로 이어 identity_token 으로 보낸다. */
-            handle: string;
-        };
-        /** @description 본인인증 시작: 본인인증 창이 끝나고 사람을 돌려보낼 우리 앱의 주소. */
-        IdentityVerificationStart: {
-            /**
-             * Format: uri
-             * @description 본인인증 창이 web_transaction_id 를 붙여 돌려보낼 주소. 우리 앱(browser_origins)의 https 주소만 받는다.
-             */
-            return_url: string;
-        };
         /** @description 회원이 관심 둔 것 하나 (공짱의 찜). 대상은 id 로만 가리키고 이름은 대상의 도메인에서 읽는다. */
         Interest: {
             /**
@@ -777,7 +742,7 @@ export interface components {
         NewMember: {
             /** @description 회원 자신의 연락처. */
             contact: components["schemas"]["NewContact"];
-            /** @description 본인인증 결과 토큰(선택) "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 를 받고 그 HMAC 만 남긴다. 한 사람은 한 회원: 그 본인인증의 회원이 이미 있으면 새 회원을 만들지 않고 이 로그인 수단을 그 회원에 붙인다. */
+            /** @description 본인인증 결과 토큰(선택). 회원 서비스가 본인인증 기관에서 풀어 CI 를 받고 그 HMAC 만 남긴다. 한 사람은 한 회원: 그 본인인증의 회원이 이미 있으면 새 회원을 만들지 않고 이 로그인 수단을 그 회원에 붙인다. */
             identity_token?: string;
             /**
              * @description 회원 종류: 개인 또는 법인.
@@ -1951,51 +1916,6 @@ export interface operations {
                 content?: never;
             };
             /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    startIdentityVerification: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["IdentityVerificationStart"];
-            };
-        };
-        responses: {
-            /** @description 본인인증 창과 handle. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IdentityVerification"];
-                };
-            };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description result return_url_refused: 돌아갈 주소가 우리 앱(browser_origins)의 것이 아니다. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했거나, 본인인증 기관이 아직 설정되지 않았거나(계약 전 값 없음) 닿지 못했다. */
             503: {
                 headers: {
                     [name: string]: unknown;
