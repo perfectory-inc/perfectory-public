@@ -1279,7 +1279,8 @@
         "read_prefixes": ["media/display/", "media/listing-photo/sha256/"],
         "summary_checks": {
           "missing": {"field": "missing", "description": "Every media key a Silver index names is in the store: a missing one is a broken photo or attachment on a page. The run's summary names the first keys (missing_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."},
-          "retire_failed": {"field": "retire_failed", "description": "Every key a retired list names that the run chose to delete was deleted: a failed one is a customer photo still on the public store (media.reconcile.retired_key_list_tables, item 12); the next run tries it again. The run's summary names the first keys (retire_failed_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."}
+          "retire_failed": {"field": "retire_failed", "description": "Every key a retired list names that the run chose to delete was deleted: a failed one is a customer photo still on the public store (media.reconcile.retired_key_list_tables, item 12); the next run tries it again. The run's summary names the first keys (retire_failed_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."},
+          "orphans": {"field": "orphans", "description": "Every stored media object older than media.reconcile.orphan_min_age_hours is named by an index row: an orphan is storage nobody serves, a file whose Bronze line never landed (2026-10-26: a collector stopped at its time limit before its commit). The run's summary names the first keys (orphan_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."}
         }
       },
       "search_name_index_sync": {
