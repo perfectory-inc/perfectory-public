@@ -264,7 +264,7 @@ fn batch_environment_names() -> anyhow::Result<Vec<&'static str>> {
         vworld_password_name, vworld_username_name,
     };
     use foundation_publisher_core::runtime_environment::{
-        EXECUTION_CONTEXT_ENV, PRELAUNCH_SHARED_ENV, RUNTIME_ENVIRONMENT_ENV,
+        EXECUTION_CONTEXT_ENV, RUNTIME_ENVIRONMENT_ENV,
     };
     let mut names = vec![
         "PATH",
@@ -283,7 +283,6 @@ fn batch_environment_names() -> anyhow::Result<Vec<&'static str>> {
         foundation_shared_kernel::settings::names::VWORLD_DATASET_FILE_USER_AGENT,
         RUNTIME_ENVIRONMENT_ENV,
         EXECUTION_CONTEXT_ENV,
-        PRELAUNCH_SHARED_ENV,
         foundation_shared_kernel::settings::names::PROVIDER_ACQUISITION_STAGING_DIR,
         foundation_shared_kernel::settings::names::BRONZE_OBJECT_STORAGE_DRIVER,
         foundation_shared_kernel::settings::names::R2_LAKEHOUSE_ACCOUNT_ID,

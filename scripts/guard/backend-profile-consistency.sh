@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Prevents environment/profile drift between developer templates, CI, and the runtime policy.
-# The pre-launch shared profile is intentionally explicit; after launch the same files may move
-# together to the local/development profile, but mixed tuples are never valid.
+# A developer profile is local with the dev bucket alone: production is written by its operational tasks.
 set -euo pipefail
 
 root="${1:-$(cd "$(dirname "$0")/../.." && pwd -P)}"
@@ -23,20 +22,19 @@ value_from_file() {
 
 check_profile_file() {
   local file="$1"
-  local runtime context acknowledgement bucket catalog_driver bronze_driver
+  local runtime context bucket catalog_driver bronze_driver
   runtime="$(value_from_file "$file" FOUNDATION_PLATFORM_RUNTIME_ENV || true)"
   context="$(value_from_file "$file" FOUNDATION_PLATFORM_EXECUTION_CONTEXT || true)"
-  acknowledgement="$(value_from_file "$file" FOUNDATION_PLATFORM_PRELAUNCH_SHARED || true)"
   bucket="$(value_from_file "$file" FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET || true)"
   catalog_driver="$(value_from_file "$file" FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER || true)"
   bronze_driver="$(value_from_file "$file" FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER || true)"
 
-  case "${runtime}|${context}|${acknowledgement}|${bucket}|${catalog_driver}|${bronze_driver}" in
-    'production|developer|1|foundation-platform-lakehouse-prod|r2|r2'|'local|developer|0|foundation-platform-lakehouse-dev|r2|r2')
+  case "${runtime}|${context}|${bucket}|${catalog_driver}|${bronze_driver}" in
+    'local|developer|foundation-platform-lakehouse-dev|r2|r2')
       ;;
     *)
       echo "FAIL backend-profile: invalid Foundation profile in $file" >&2
-      echo "  runtime=$runtime context=$context prelaunch=$acknowledgement bucket=$bucket catalog_driver=$catalog_driver bronze_driver=$bronze_driver" >&2
+      echo "  runtime=$runtime context=$context bucket=$bucket catalog_driver=$catalog_driver bronze_driver=$bronze_driver" >&2
       fail=1
       ;;
   esac
@@ -64,11 +62,6 @@ if [ -f "$workflow" ]; then
     echo "FAIL backend-profile: foundation CI must set runtime=ci and execution_context=ci for integration and compose smoke" >&2
     fail=1
   fi
-fi
-
-if ! grep -Fq 'FOUNDATION_PLATFORM_PRELAUNCH_SHARED' docs/technology-stack.md; then
-  echo "FAIL backend-profile: docs/technology-stack.md must document the pre-launch acknowledgement" >&2
-  fail=1
 fi
 
 # Every operational Bronze write must cross the shared runtime/bucket preflight at the storage

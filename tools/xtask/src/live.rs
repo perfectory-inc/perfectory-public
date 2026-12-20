@@ -7,9 +7,9 @@
 //! - `r2-lakehouse`: the opt-in live Cloudflare R2 and R2 Data Catalog lanes. No emulator: R2 is the
 //!   backend everywhere, so a missing setting is an error, never a skip. Settings come from the
 //!   process, then from `FOUNDATION_PLATFORM_R2_LIVE_ENV_FILE` (default the area's `.env.local`), parsed
-//!   without ever being executed; the process wins. The lane is admitted only for ci/ci, or
-//!   production/developer with both production approvals, with the write confirmation and a
-//!   smoke-bucket marker equal to the bucket. Not local/developer: its target, the dev bucket's R2 Data
+//!   without ever being executed; the process wins. The lane is admitted only for ci/ci, with the
+//!   write confirmation and a smoke-bucket marker equal to the bucket; never production, which its
+//!   operational tasks alone write. Not local/developer: its target, the dev bucket's R2 Data
 //!   Catalog, is off since 2026-12-03; the bucket is the Lakekeeper canary's warehouse.
 
 use std::collections::BTreeMap;
@@ -171,22 +171,13 @@ fn admit_r2_lane(settings: &BTreeMap<String, String>) -> Result<(), String> {
             )
             .to_owned())
         }
-        (Some("production"), Some("developer")) => {
-            if get("FOUNDATION_PLATFORM_R2_LIVE_ALLOW_PRODUCTION") != Some("1") {
-                return Err(
-                    "production requires FOUNDATION_PLATFORM_R2_LIVE_ALLOW_PRODUCTION=1".to_owned(),
-                );
-            }
-            if get("FOUNDATION_PLATFORM_PRELAUNCH_SHARED") != Some("1") {
-                return Err("production requires FOUNDATION_PLATFORM_PRELAUNCH_SHARED=1".to_owned());
-            }
-        }
-        _ => {
+        (Some("production"), _) => {
             return Err(
-                "runtime/context must be ci/ci or explicitly approved production/developer"
+                "production is written by its operational tasks alone, never by a live lane"
                     .to_owned(),
             )
         }
+        _ => return Err("runtime/context must be ci/ci".to_owned()),
     }
     if get("FOUNDATION_PLATFORM_R2_LIVE_WRITE_CONFIRM") != Some("1") {
         return Err("FOUNDATION_PLATFORM_R2_LIVE_WRITE_CONFIRM=1 is required".to_owned());
@@ -304,8 +295,8 @@ mod tests {
     }
 
     #[test]
-    fn production_needs_both_approvals() {
-        let production = |s: &mut BTreeMap<String, String>| {
+    fn production_is_never_a_live_lane_target() {
+        assert!(refused(|s| {
             s.insert(
                 "FOUNDATION_PLATFORM_RUNTIME_ENV".into(),
                 "production".into(),
@@ -314,20 +305,8 @@ mod tests {
                 "FOUNDATION_PLATFORM_EXECUTION_CONTEXT".into(),
                 "developer".into(),
             );
-            s.insert("FOUNDATION_PLATFORM_PRELAUNCH_SHARED".into(), "1".into());
-        };
-        assert!(refused(production).contains("FOUNDATION_PLATFORM_R2_LIVE_ALLOW_PRODUCTION=1"));
-        let mut approved = ready();
-        production(&mut approved);
-        approved.insert(
-            "FOUNDATION_PLATFORM_R2_LIVE_ALLOW_PRODUCTION".into(),
-            "1".into(),
-        );
-        assert_eq!(admit_r2_lane(&approved), Ok(()));
-        approved.remove("FOUNDATION_PLATFORM_PRELAUNCH_SHARED");
-        assert!(admit_r2_lane(&approved)
-            .unwrap_err()
-            .contains("PRELAUNCH_SHARED=1"));
+        })
+        .contains("operational tasks alone"));
         assert!(refused(|s| {
             s.insert(
                 "FOUNDATION_PLATFORM_EXECUTION_CONTEXT".into(),

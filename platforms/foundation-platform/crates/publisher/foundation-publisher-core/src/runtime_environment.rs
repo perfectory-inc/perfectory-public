@@ -1,9 +1,9 @@
 //! Runtime environment policy for operational backend selection.
 //!
 //! The canonical developer environment uses a dedicated Cloudflare R2 bucket, not a local
-//! object-store emulator. Before launch (scale-ledger S73), a developer process may explicitly target production
-//! through the guarded pre-launch acknowledgement. Unit tests may still use fakes, but live
-//! operational commands must make both their backend target and process context explicit.
+//! object-store emulator; production is written by the deployed operational tasks alone, never by a developer
+//! process. Unit tests may still use fakes, but live operational commands must make both their backend target
+//! and process context explicit.
 
 use anyhow::{bail, Context};
 use foundation_shared_kernel::settings::{self, non_blank};
@@ -16,21 +16,17 @@ pub const RUNTIME_ENVIRONMENT_ENV: &str =
 /// Environment variable identifying where the process is executing, independently of its backend target.
 pub const EXECUTION_CONTEXT_ENV: &str =
     foundation_shared_kernel::settings::names::EXECUTION_CONTEXT;
-/// Explicit acknowledgement required when a developer process targets production before launch.
-pub const PRELAUNCH_SHARED_ENV: &str = "FOUNDATION_PLATFORM_PRELAUNCH_SHARED";
 
 /// The runtime context an operational command runs under.
 ///
-/// The backend it targets, where the process runs, and the pre-launch acknowledgement. Optional to clap,
-/// so a command that needs none parses it too; [`Self::checked`] requires the first two.
+/// The backend it targets and where the process runs. Optional to clap, so a command that needs none parses
+/// it too; [`Self::checked`] requires both.
 #[derive(clap::Args, Clone, Debug, Default)]
 pub struct RuntimeContext {
     #[arg(id = "runtime_context_environment", long = "runtime-env", env = RUNTIME_ENVIRONMENT_ENV, value_parser = non_blank)]
     environment: Option<String>,
     #[arg(long = "execution-context", env = EXECUTION_CONTEXT_ENV, value_parser = non_blank)]
     execution_context: Option<String>,
-    #[arg(long = "prelaunch-shared", env = PRELAUNCH_SHARED_ENV, value_parser = non_blank)]
-    prelaunch_shared: Option<String>,
 }
 
 impl RuntimeContext {
@@ -44,7 +40,7 @@ impl RuntimeContext {
         })?)
     }
 
-    /// The runtime environment, checked against where the process runs and the pre-launch acknowledgement.
+    /// The runtime environment, checked against where the process runs.
     ///
     /// # Errors
     /// Fails when either is not set or unusable, or when they do not go together.
@@ -54,12 +50,7 @@ impl RuntimeContext {
             ExecutionContext::parse(self.execution_context.as_deref().with_context(|| {
                 format!("{EXECUTION_CONTEXT_ENV} is required for operational commands")
             })?)?;
-        let prelaunch_shared = match self.prelaunch_shared.as_deref() {
-            None | Some("0") => false,
-            Some("1") => true,
-            Some(other) => bail!("{PRELAUNCH_SHARED_ENV} must be 0 or 1, got '{other}'"),
-        };
-        validate_execution_context(environment, context, prelaunch_shared)?;
+        validate_execution_context(environment, context)?;
         Ok(environment)
     }
 }
@@ -78,8 +69,8 @@ pub enum RuntimeEnvironment {
     Production,
 }
 
-/// Process location/role. This is deliberately separate from [`RuntimeEnvironment`]: a developer
-/// process may temporarily target production before launch, but it must say so explicitly.
+/// Process location/role. This is deliberately separate from [`RuntimeEnvironment`]: the pair decides
+/// what may run where, and a developer process never targets production.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ExecutionContext {
     /// A command launched from a developer workstation.
@@ -147,9 +138,8 @@ impl RuntimeEnvironment {
 
     /// Reads and validates both the backend target and the process context.
     ///
-    /// A developer process targeting production is accepted only with the explicit pre-launch
-    /// acknowledgement. This prevents a copied production bucket from silently becoming a
-    /// developer default while preserving the requested pre-launch sharing policy.
+    /// A developer process targeting production is refused, so a copied production bucket or key
+    /// cannot make a workstation write production data.
     pub fn from_env_with_execution_context() -> anyhow::Result<Self> {
         settings::load::<RuntimeContext>()?.checked()
     }
@@ -189,31 +179,21 @@ impl RuntimeEnvironment {
     }
 }
 
-/// Parses the explicit pre-launch acknowledgement flag.
 /// Validates the relationship between process location and backend target.
 ///
-/// The pre-launch acknowledgement is intentionally narrow: it is valid only for a developer
-/// process targeting production. CI and deployed services must use their own normal contexts.
+/// # Errors
+///
+/// Fails for a developer process targeting production (a developer uses the dev bucket's `local`
+/// profile), a CI runtime outside CI, and a local runtime inside CI.
 pub fn validate_execution_context(
     environment: RuntimeEnvironment,
     context: ExecutionContext,
-    prelaunch_shared: bool,
 ) -> anyhow::Result<()> {
-    if prelaunch_shared
-        && !(matches!(environment, RuntimeEnvironment::Production)
-            && matches!(context, ExecutionContext::Developer))
-    {
-        bail!(
-            "{PRELAUNCH_SHARED_ENV}=1 is valid only for developer execution targeting production"
-        );
-    }
-
     if matches!(environment, RuntimeEnvironment::Production)
         && matches!(context, ExecutionContext::Developer)
-        && !prelaunch_shared
     {
         bail!(
-            "developer execution targeting production requires {PRELAUNCH_SHARED_ENV}=1 until launch"
+            "a developer process cannot target production: use {RUNTIME_ENVIRONMENT_ENV}=local with the dev bucket; production is written by its operational tasks alone"
         );
     }
 
@@ -324,43 +304,24 @@ mod tests {
     }
 
     #[test]
-    fn developer_production_requires_explicit_prelaunch_acknowledgement() {
+    fn only_an_operational_task_targets_production() {
         assert!(validate_execution_context(
             RuntimeEnvironment::Production,
-            ExecutionContext::Developer,
-            false,
+            ExecutionContext::Developer
         )
         .is_err());
         assert!(validate_execution_context(
             RuntimeEnvironment::Production,
-            ExecutionContext::Developer,
-            true,
+            ExecutionContext::Service
         )
         .is_ok());
-        assert!(validate_execution_context(
-            RuntimeEnvironment::Production,
-            ExecutionContext::Service,
-            false,
-        )
-        .is_ok());
-        assert!(validate_execution_context(
-            RuntimeEnvironment::Local,
-            ExecutionContext::Developer,
-            false,
-        )
-        .is_ok());
-    }
-
-    #[test]
-    fn prelaunch_acknowledgement_cannot_leak_to_other_contexts() {
-        assert!(validate_execution_context(
-            RuntimeEnvironment::Local,
-            ExecutionContext::Developer,
-            true,
-        )
-        .is_err());
         assert!(
-            validate_execution_context(RuntimeEnvironment::Ci, ExecutionContext::Ci, true,)
+            validate_execution_context(RuntimeEnvironment::Local, ExecutionContext::Developer)
+                .is_ok()
+        );
+        assert!(validate_execution_context(RuntimeEnvironment::Ci, ExecutionContext::Ci).is_ok());
+        assert!(
+            validate_execution_context(RuntimeEnvironment::Ci, ExecutionContext::Developer)
                 .is_err()
         );
     }

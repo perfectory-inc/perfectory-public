@@ -27,7 +27,7 @@ last_reviewed: 2026-12-20
 | S31 | 메일은 SES 샌드박스, DMARC p=none | SES 운영 승인, DMARC 강제(none → quarantine 25%·100% → reject) | 출시 전: SES 운영 승인에 며칠 걸리고, 승인 전에는 회원에게 메일이 가지 않는다 | 0 | `platforms/foundation-platform/infra/aws-mail-root` |
 | S32 | Zitadel 마스터키의 AWS 밖 사본 없음 | 오프사이트 키 보관과 분기 복원 연습 | 출시 전: 실사용자가 생긴 뒤 키를 잃으면 모든 신원을 잃는다 | 약 1 | `platforms/foundation-platform/infra/aws/identity.tf` |
 | S72 | main 에 직접 push, PR·머지 큐·필수 검사 없음 | PR, 머지 큐, 필수 검사 | 출시 날: 그때부터 main 이 곧 운영이다 | 0 | `scripts/guard/public-github-policy.sh`, `platforms/foundation-platform/infra/aws-ci-root/roles.tf` |
-| S73 | 개발 프로세스가 운영 R2·카탈로그에 쓸 수 있다(`FOUNDATION_PLATFORM_PRELAUNCH_SHARED`) | 개발 버킷의 local 프로필 | 외부 출시 전: 출시 뒤에는 개발 쓰기가 운영 데이터를 바꾼다 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/runtime_environment.rs` |
+| S73 | **끝남 2026-12-20**: 개발 프로세스는 개발 버킷의 local 프로필만 쓰고, 운영을 가리키면 런타임 정책이 거절한다(예전: 출시 전 공유 스위치로 운영 R2·카탈로그에 썼다) | 개발 버킷의 local 프로필, 운영 쓰기는 운영 작업 역할만 | 외부 출시 전: 출시 뒤에는 개발 쓰기가 운영 데이터를 바꾼다 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/runtime_environment.rs` |
 | S76 | 보존 기간이 모두 법무 확인 전 제안값 | 법무가 확정한 보존표 | 출시 전: 회원 데이터가 쌓인 뒤 기간이 바뀌면 이미 쌓인 것을 다시 지워야 한다 | 0 | `platforms/foundation-platform/config/privacy-retention.contract.json` |
 | S77 | 동의 문구가 비어 있다 | 게시한 약관 | 출시 전: 문구 없이는 동의를 받을 수 없다 | 0 | 더니어 「약관」(회원 서비스 DB, 첫 초안 넷이 법률 검토 대기) |
 | S78 | 회원 연락처 KMS 키를 모두가 같이 쓴다(사람별 암호 삭제 안 됨, 백업은 1년 안에 만료) | 사람별·묶음별 키 | 출시 전: 연락처가 쌓인 뒤 키를 나누면 모두 다시 암호화해야 한다 | 키마다 1 | `platforms/foundation-platform/infra/aws/member-api.tf` |

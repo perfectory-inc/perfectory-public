@@ -251,8 +251,7 @@ mod tests {
 
     use super::preflight;
     use crate::runtime_environment::{
-        ExecutionContext, RuntimeEnvironment, EXECUTION_CONTEXT_ENV, PRELAUNCH_SHARED_ENV,
-        RUNTIME_ENVIRONMENT_ENV,
+        ExecutionContext, RuntimeEnvironment, EXECUTION_CONTEXT_ENV, RUNTIME_ENVIRONMENT_ENV,
     };
 
     const WRITER_SECRET: &str =
@@ -262,16 +261,13 @@ mod tests {
     fn r2_env(runtime: RuntimeEnvironment, bucket: &str) -> BTreeMap<String, String> {
         [
             (RUNTIME_ENVIRONMENT_ENV, runtime.wire_name()),
+            // Production is the operational task's; a developer writes the dev bucket alone.
             (
                 EXECUTION_CONTEXT_ENV,
-                ExecutionContext::Developer.wire_name(),
-            ),
-            (
-                PRELAUNCH_SHARED_ENV,
-                if matches!(runtime, RuntimeEnvironment::Production) {
-                    "1"
+                if matches!(runtime, RuntimeEnvironment::Local) {
+                    ExecutionContext::Developer.wire_name()
                 } else {
-                    "0"
+                    ExecutionContext::Service.wire_name()
                 },
             ),
             (

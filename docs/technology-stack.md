@@ -21,13 +21,12 @@ local/CI/staging/production에서 어떤 backend를 바라보는지를 한 곳�
    Valkey 다.
 5. `local/CI 전용`과 `production 선정·배선 완료`를 같은 상태로 기록하지 않는다.
 
-출시 전 임시 운영 정책: 개발자 PC에서 실행하더라도 현재 private `.env.local`은
-`FOUNDATION_PLATFORM_RUNTIME_ENV=production`으로 명시하고, 이미 존재하는 production R2와
-Iceberg REST 카탈로그를 공유한다. `FOUNDATION_PLATFORM_EXECUTION_CONTEXT=developer`와
-`FOUNDATION_PLATFORM_PRELAUNCH_SHARED=1`도 함께 요구한다. 이는 `local` 환경의 정의를 바꾸는 것이 아니다. Postgres,
-Valkey, Identity, Spark/Trino compute처럼 실제 production endpoint가 레포에 없는
-백엔드는 로컬 구성을 유지하며, 주소를 추측해 운영에 연결하지 않는다. 외부 출시 전에
-`runtime=local`과 전용 dev R2로 되돌리고 나머지 비운영 백엔드도 분리한다.
+개발자 PC의 프로세스는 `FOUNDATION_PLATFORM_RUNTIME_ENV=local`,
+`FOUNDATION_PLATFORM_EXECUTION_CONTEXT=developer`와 개발 버킷(`foundation-platform-lakehouse-dev`)만 쓴다.
+운영 R2·카탈로그는 운영 작업(`EXECUTION_CONTEXT=service`)만 쓰고, 운영을 가리키는 개발자 프로세스는
+런타임 정책이 거절한다(`runtime_environment.rs`, `scripts/guard/backend-profile-consistency.sh`).
+Postgres, Valkey, Identity처럼 운영 endpoint가 레포에 없는 백엔드는 로컬 구성을 쓰며, 주소를 추측해
+운영에 연결하지 않는다.
 
 상태는 다음처럼 표시한다.
 
