@@ -13,17 +13,14 @@ rules:
     languages: [rust]
     severity: ERROR
     message: >-
-      Builds an aws-sdk-s3 client or config outside its area's R2 read path. Read R2 through
-      foundation-outbox's R2ObjectStorage (foundation-platform) or gongzzang-r2-object-storage
-      (gongzzang).
+      Builds an aws-sdk-s3 client or config outside the R2 read path. Read R2 through
+      foundation-outbox's R2ObjectStorage.
     paths:
-      # Areas share no Cargo path dependency, so each area that talks to R2 has its
-      # own one place: foundation-outbox's R2 client and its read policy (r2/read_retry.rs), and
-      # gongzzang's gongzzang-r2-object-storage crate (its client builder and the same policy).
+      # One place builds an R2 client: foundation-outbox's, with its read policy (r2/read_retry.rs). Gongzzang talks
+      # to no object store; its listing photos are the platform listing API's.
       exclude:
         - /platforms/foundation-platform/crates/foundation-outbox/src/object_storage/r2.rs
         - /platforms/foundation-platform/crates/foundation-outbox/src/object_storage/r2/
-        - /products/gongzzang/crates/gongzzang-r2-object-storage/
         # Not R2: the member API's one AWS S3 client (s3_at), for the leaving request it writes once (If-None-Match) to
         # the audit bucket's erasure ledger (config/privacy-retention.contract.json ledger), and for the members' data
         # keys in their own bucket (aws-platform.contract.json member_api.contact_keys), never a lake object.

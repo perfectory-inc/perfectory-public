@@ -16,13 +16,14 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context};
 use aws_credential_types::provider::{error::CredentialsError, future, ProvideCredentials};
-use aws_sdk_s3::{config::Credentials, presigning::PresigningConfig, Client};
+use aws_sdk_s3::{config::Credentials, presigning::PresigningConfig};
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
+use foundation_outbox::R2ObjectStorage;
 use foundation_shared_kernel::{MediaFormat, Sha256Hex};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -44,8 +45,7 @@ struct Rules {
 
 /// Where photos are put and what they may be.
 pub struct Photos {
-    client: Client,
-    bucket: String,
+    storage: R2ObjectStorage,
     rules: Rules,
     upload_form: String,
     photo_form: String,
@@ -97,21 +97,13 @@ impl Photos {
         };
         // Keys are renewed a URL's life before they expire, so no URL is signed with keys that end before it does.
         let renew = Duration::from_secs(rules.url_seconds + 60);
-        let config = aws_sdk_s3::Config::builder()
-            .behavior_version(aws_sdk_s3::config::BehaviorVersion::latest())
-            .identity_cache(
-                aws_sdk_s3::config::IdentityCache::lazy()
-                    .buffer_time(renew)
-                    .build(),
-            )
-            .region(aws_sdk_s3::config::Region::new("auto"))
-            .endpoint_url(endpoint)
-            .force_path_style(true)
-            .credentials_provider(credentials)
-            .build();
         Ok(Self {
-            client: Client::from_conf(config),
-            bucket: bucket.to_owned(),
+            storage: R2ObjectStorage::from_provider(
+                bucket.to_owned(),
+                endpoint.to_owned(),
+                credentials,
+                renew,
+            ),
             rules,
             upload_form: form("listing_photo_upload")?,
             photo_form: form("listing_photo")?,
@@ -278,9 +270,10 @@ pub async fn upload(
     let presigned = match PresigningConfig::expires_in(expires) {
         Ok(config) => {
             photos
-                .client
+                .storage
+                .client()
                 .put_object()
-                .bucket(&photos.bucket)
+                .bucket(photos.storage.bucket_name())
                 .key(photos.upload_key(upload_id))
                 .content_type(&new.media_type)
                 .checksum_sha256(checksum(&hash))
@@ -327,9 +320,10 @@ pub async fn confirm(
     };
     let upload = photos.upload_key(upload_id);
     let head = match photos
-        .client
+        .storage
+        .client()
         .head_object()
-        .bucket(&photos.bucket)
+        .bucket(photos.storage.bucket_name())
         .key(&upload)
         .send()
         .await
@@ -377,9 +371,10 @@ pub async fn confirm(
     let key = photos.photo_key(&hash, format);
     // The key is its bytes': one already there is this file, and a copy racing this one writes the same bytes.
     let existing = photos
-        .client
+        .storage
+        .client()
         .head_object()
-        .bucket(&photos.bucket)
+        .bucket(photos.storage.bucket_name())
         .key(&key)
         .send()
         .await;
@@ -391,11 +386,12 @@ pub async fn confirm(
                 .is_some_and(aws_sdk_s3::operation::head_object::HeadObjectError::is_not_found) =>
         {
             let copied = photos
-                .client
+                .storage
+                .client()
                 .copy_object()
-                .bucket(&photos.bucket)
+                .bucket(photos.storage.bucket_name())
                 .key(&key)
-                .copy_source(format!("{}/{upload}", photos.bucket))
+                .copy_source(format!("{}/{upload}", photos.storage.bucket_name()))
                 .send()
                 .await;
             if let Err(error) = copied {

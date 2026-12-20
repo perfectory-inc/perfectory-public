@@ -2791,6 +2791,7 @@ dependencies = [
  "foundation-disposable-database",
  "foundation-http-validators",
  "foundation-identity-token",
+ "foundation-outbox",
  "foundation-publisher-core",
  "foundation-publisher-silver",
  "foundation-shared-kernel",

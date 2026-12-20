@@ -74,13 +74,14 @@ describe("api proxy route", () => {
   it("matches the policy on the path it forwards, so dot segments cannot reach another route", async () => {
     // A template takes free segments; ".." in them used to match it and then resolve to a
     // different backend path when the HTTP client normalized the URL.
-    const response = await GET(
-      new NextRequest("http://localhost:3000/api/proxy/listings/%2e%2e/photos/%2e%2e", {
+    const response = await POST(
+      new NextRequest("http://localhost:3000/api/proxy/listings/%2e%2e/bookmark", {
+        method: "POST",
         headers: { cookie: "sid=sid_1" },
       }),
       {
         params: Promise.resolve({
-          path: ["listings", "..", "photos", ".."],
+          path: ["listings", "..", "bookmark"],
         }),
       },
     );
@@ -123,7 +124,7 @@ describe("api proxy route", () => {
     );
   });
 
-  it("preserves image responses as binary", async () => {
+  it("preserves binary responses as bytes", async () => {
     getSessionMock.mockResolvedValueOnce(session());
     const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xdb]);
     apiMock.mockResolvedValueOnce(
@@ -137,12 +138,12 @@ describe("api proxy route", () => {
     );
 
     const response = await GET(
-      new NextRequest("http://localhost:3000/api/proxy/listings/lst_1/photos/lph_1", {
+      new NextRequest("http://localhost:3000/api/proxy/me/bookmarks", {
         headers: { cookie: "sid=sid_1" },
       }),
       {
         params: Promise.resolve({
-          path: ["listings", "lst_1", "photos", "lph_1"],
+          path: ["me", "bookmarks"],
         }),
       },
     );
@@ -151,7 +152,7 @@ describe("api proxy route", () => {
     expect(response.headers.get("content-type")).toBe("image/jpeg");
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
     expect(apiMock).toHaveBeenCalledWith(
-      "listings/lst_1/photos/lph_1",
+      "me/bookmarks",
       expect.objectContaining({
         headers: expect.objectContaining({
           Authorization: "Bearer access-token-1",
@@ -162,10 +163,10 @@ describe("api proxy route", () => {
 
   it("rejects authenticated proxy paths without a valid session", async () => {
     const response = await GET(
-      new NextRequest("http://localhost:3000/api/proxy/listings/lst_private_1/photos/lph_1"),
+      new NextRequest("http://localhost:3000/api/proxy/me/bookmarks"),
       {
         params: Promise.resolve({
-          path: ["listings", "lst_private_1", "photos", "lph_1"],
+          path: ["me", "bookmarks"],
         }),
       },
     );

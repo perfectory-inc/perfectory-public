@@ -34,6 +34,7 @@ foundation-publisher-core = { workspace = true }
 foundation-publisher-silver = { workspace = true }
 foundation-http-validators = { workspace = true }
 foundation-identity-token = { workspace = true }
+foundation-outbox = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 lakehouse-domain = { workspace = true }
 lakehouse-infrastructure = { workspace = true }

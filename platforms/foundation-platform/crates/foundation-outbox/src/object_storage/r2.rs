@@ -30,9 +30,12 @@ pub use written::r2_bytes_written;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use aws_credential_types::Credentials;
+use aws_credential_types::{
+    provider::{ProvideCredentials, SharedCredentialsProvider},
+    Credentials,
+};
 use aws_sdk_s3::{
-    config::{retry::RetryConfig, timeout::TimeoutConfig, BehaviorVersion, Region},
+    config::{retry::RetryConfig, timeout::TimeoutConfig, BehaviorVersion, IdentityCache, Region},
     Client,
 };
 use foundation_shared_kernel::settings;
@@ -268,24 +271,58 @@ impl R2ObjectStorage {
     /// Creates an R2 storage adapter from explicit configuration.
     #[must_use]
     pub fn from_config(config: R2ObjectStorageConfig) -> Self {
-        let credentials = Credentials::new(
-            config.access_key_id,
-            config.secret_access_key,
-            config.session_token,
-            None,
-            "foundation-platform-r2",
-        );
-        let storage_config = aws_sdk_s3::Config::builder();
-        let storage_config = match config.credential_process {
-            Some(command) => storage_config.credentials_provider(
+        let credentials = match config.credential_process {
+            Some(command) => SharedCredentialsProvider::new(
                 aws_config::credential_process::CredentialProcessProvider::new(command),
             ),
-            None => storage_config.credentials_provider(credentials),
+            None => SharedCredentialsProvider::new(Credentials::new(
+                config.access_key_id,
+                config.secret_access_key,
+                config.session_token,
+                None,
+                "foundation-platform-r2",
+            )),
         };
+        Self::build(
+            aws_sdk_s3::Config::builder().credentials_provider(credentials),
+            config.region,
+            config.endpoint,
+            config.bucket_name,
+            config.namespace,
+        )
+    }
+
+    /// An adapter on `bucket_name` in production whose keys `credentials` gives and renews (a vendor's temporary
+    /// keys), asked again `renew_before` ahead of their expiry so nothing signed with them outlives them.
+    #[must_use]
+    pub fn from_provider(
+        bucket_name: String,
+        endpoint: String,
+        credentials: impl ProvideCredentials + 'static,
+        renew_before: Duration,
+    ) -> Self {
+        Self::build(
+            aws_sdk_s3::Config::builder()
+                .credentials_provider(credentials)
+                .identity_cache(IdentityCache::lazy().buffer_time(renew_before).build()),
+            "auto".to_owned(),
+            endpoint,
+            bucket_name,
+            R2KeyNamespace::Production,
+        )
+    }
+
+    fn build(
+        storage_config: aws_sdk_s3::config::Builder,
+        region: String,
+        endpoint: String,
+        bucket_name: String,
+        namespace: R2KeyNamespace,
+    ) -> Self {
         let storage_config = storage_config
             .behavior_version(BehaviorVersion::latest())
-            .region(Region::new(config.region))
-            .endpoint_url(config.endpoint)
+            .region(Region::new(region))
+            .endpoint_url(endpoint)
             .force_path_style(true)
             // Adaptive, not standard: R2 answers sustained concurrent writes with 429
             // ("Reduce your concurrent request rate") — measured live 2026-09-09, 32
@@ -297,8 +334,8 @@ impl R2ObjectStorage {
             .timeout_config(request_timeouts(Some(R2_FIRST_BYTE_TIMEOUT)))
             // Every request of this client is put in, and held to, its namespace.
             .interceptor(namespace::R2NamespaceInterceptor::new(
-                config.namespace,
-                config.bucket_name.clone(),
+                namespace,
+                bucket_name.clone(),
             ))
             // The bytes it landed, printed by the publisher when it exits (written.rs).
             .interceptor(written::R2WrittenBytesInterceptor)
@@ -306,10 +343,22 @@ impl R2ObjectStorage {
 
         Self {
             client: Client::from_conf(storage_config),
-            bucket_name: config.bucket_name,
-            namespace: config.namespace,
+            bucket_name,
+            namespace,
             read_policy: read_retry::R2ReadPolicy::ADR_0102,
         }
+    }
+
+    /// The S3 client, for a caller that presigns, reads the head of or copies an object itself.
+    #[must_use]
+    pub const fn client(&self) -> &Client {
+        &self.client
+    }
+
+    /// The bucket this client names.
+    #[must_use]
+    pub fn bucket_name(&self) -> &str {
+        &self.bucket_name
     }
 
     /// Creates an R2 storage adapter from the lakehouse writer settings in the environment.
