@@ -14,6 +14,7 @@ import {
   fetchBrokerageRequests,
   fetchMyBrokerages,
 } from "@/lib/members/brokerages";
+import { identityRefusal, identityToken, verifyIdentity } from "@/lib/members/identity";
 
 /**
  * 내 중개사무소 소속과 인증 폼. 대표로 인증되면 소속 목록이 다시 읽혀 바로 중개사로 보이고, 그 밖의 소속은
@@ -21,23 +22,27 @@ import {
  */
 export function BrokerageClaim(): React.ReactElement {
   const t = useTranslations("brokerage");
+  const tIdentity = useTranslations("identity");
   const queryClient = useQueryClient();
   const brokerages = useQuery({ queryKey: BROKERAGES_QUERY_KEY, queryFn: fetchMyBrokerages });
   const [registrationNo, setRegistrationNo] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
 
   const claim = useMutation({
-    // shortcut: no 본인인증 step on the web yet, so no result token goes; the member service answers 503 (no
-    // verification adapter) till the PASS step lands and hands its token here.
-    mutationFn: () => claimBrokerage(registrationNo, ""),
+    mutationFn: async (verification: Promise<string | null>) =>
+      claimBrokerage(registrationNo, await identityToken(verification)),
     onMutate: () => setRefusal(null),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: BROKERAGES_QUERY_KEY }),
-    onError: async (error) => setRefusal((await claimRefusal(error)) ?? t("claim.error")),
+    onError: async (error) => {
+      const stopped = identityRefusal(error);
+      setRefusal(stopped ? tIdentity(stopped) : ((await claimRefusal(error)) ?? t("claim.error")));
+    },
   });
 
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    claim.mutate();
+    // The verification window opens in the click itself, or the browser blocks it.
+    claim.mutate(verifyIdentity());
   }
 
   if (brokerages.isLoading) {
