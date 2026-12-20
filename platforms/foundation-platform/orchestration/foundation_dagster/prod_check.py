@@ -15,6 +15,11 @@ artifact, where a worker reads them with gh.
   definition), and for a service short of its desired count or with a failed rollout its newest events and why its
   newest stopped tasks stopped (each container's exit code and reason), the CloudWatch alarms in ALARM and Cost Anomaly Detection's monitors and subscriptions (a subscriber
   by its kind alone). No arguments.
+- ecs-events (coordinator 2026-12-20, Fargate's "Capacity is unavailable at this time"): the account's RunTask calls over
+  the last `hours` (1-24, CloudTrail's event history), newest first, at most `limit` (1-200): when, who started it,
+  its task definition, its capacity provider or launch type, its subnets, the zone ECS placed it in, and ECS's refusal
+  (the call's error, or each failure's reason). With `task` (a task id): that task's times from creation to its stop,
+  its zone and capacity, and why it stopped (ECS keeps a stopped task about an hour).
 - cost: Cost Explorer's unblended cost of the account in USD (W136, the owner asks for it often): the last 30 days by
   service, largest first, then their total; this month to date; Cost Explorer's forecast for the rest of the month and
   the month's end it makes (to date + forecast). The days are UTC, today excluded (Cost Explorer's end is exclusive).
@@ -231,6 +236,41 @@ def aws_describe(args, context):
             if not answer.get("NextPageToken"):
                 break
             request["NextPageToken"] = answer["NextPageToken"]
+
+
+def ecs_events(args, context):
+    """RunTask calls from CloudTrail, or one task's start and stop (module docstring)."""
+    hours, limit, task = bounded(args, "hours", 1, 24, 24), bounded(args, "limit", 1, 200, 100), named(args, "task")
+    if task is not None:
+        ecs = context.client("ecs")
+        for found in ecs.describe_tasks(cluster=context.env["CHECK_CLUSTER"], tasks=[task])["tasks"]:
+            yield {"task": task, **{key: str(found[key]) for key in (
+                "createdAt", "pullStartedAt", "pullStoppedAt", "startedAt", "stoppingAt", "stoppedAt") if key in found},
+                "status": found.get("lastStatus"), "zone": found.get("availabilityZone"),
+                "capacity": found.get("capacityProviderName") or found.get("launchType"),
+                "stop_code": found.get("stopCode"), "stopped": found.get("stoppedReason")}
+        return
+    end = datetime.datetime.fromtimestamp(context.now(), tz=datetime.timezone.utc)
+    pages = context.client("cloudtrail").get_paginator("lookup_events").paginate(
+        LookupAttributes=[{"AttributeKey": "EventName", "AttributeValue": "RunTask"}],
+        StartTime=end - datetime.timedelta(hours=hours), EndTime=end)
+    rows = 0
+    for page in pages:
+        for event in page["Events"]:
+            record = json.loads(event["CloudTrailEvent"])
+            request, response = record.get("requestParameters") or {}, record.get("responseElements") or {}
+            network = (request.get("networkConfiguration") or {}).get("awsvpcConfiguration") or {}
+            yield {"at": str(event["EventTime"]), "started_by": request.get("startedBy"),
+                   "task_definition": str(request.get("taskDefinition", "")).rsplit("/", 1)[-1],
+                   "capacity": [each.get("capacityProvider") for each in request.get("capacityProviderStrategy") or []]
+                   or request.get("launchType"),
+                   "subnets": network.get("subnets"),
+                   "zones": [placed.get("availabilityZone") for placed in response.get("tasks") or []],
+                   "error": record.get("errorCode"), "message": record.get("errorMessage"),
+                   "failures": [failure.get("reason") for failure in response.get("failures") or []]}
+            rows += 1
+            if rows >= limit:
+                return
 
 
 # The least a day's service and usage type is printed at: below it a line names cents.
@@ -1270,6 +1310,7 @@ def load_test(args, context):
 # The arguments each check takes; a key outside them is refused.
 CHECKS = {
     "aws-describe": (aws_describe, ()),
+    "ecs-events": (ecs_events, ("hours", "limit", "task")),
     "rightsizing": (rightsizing, ()),
     "cost": (cost, ("days",)),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
