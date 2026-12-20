@@ -104,8 +104,8 @@ const LISTING_ROUTES: &[(Method, &[Segment])] = &[
 
 /// The member service's terms: the browser asks `/api/member/<path>` and only these are relayed to
 /// `<api edge>/v1/<path>`: the published versions, and the drafts staff write and another staff member
-/// approves. The member API checks the staff role and the two-person rule; this list only narrows what a
-/// signed-in browser can ask for.
+/// approves; and a member staff put in a brokerage office, or take out, on the documents they checked. The member
+/// API checks the staff roles and the two-person rule; this list only narrows what a signed-in browser can ask for.
 const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
     (
         Method::GET,
@@ -127,6 +127,39 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
             Literal("drafts"),
             Uuid,
             OneOf(&["revisions", "decision"]),
+        ],
+    ),
+    (
+        Method::POST,
+        &[Literal("staff"), Literal("members"), Literal("lookup")],
+    ),
+    (
+        Method::GET,
+        &[
+            Literal("staff"),
+            Literal("members"),
+            Uuid,
+            Literal("brokerages"),
+        ],
+    ),
+    (
+        Method::POST,
+        &[
+            Literal("staff"),
+            Literal("members"),
+            Uuid,
+            Literal("brokerages"),
+        ],
+    ),
+    (
+        Method::POST,
+        &[
+            Literal("staff"),
+            Literal("members"),
+            Uuid,
+            Literal("brokerages"),
+            Uuid,
+            Literal("remove"),
         ],
     ),
 ];
@@ -350,6 +383,15 @@ mod tests {
         assert!(
             !member_allowed(&Method::GET, "members/me"),
             "a member's own routes are not the console's"
+        );
+        let member = "00000000-0000-5000-8000-000000000001";
+        assert!(member_allowed(
+            &Method::POST,
+            &format!("staff/members/{member}/brokerages/{member}/remove")
+        ));
+        assert!(
+            !member_allowed(&Method::POST, "staff/members/not-a-uuid/brokerages"),
+            "a staff route takes a member id alone"
         );
     }
 

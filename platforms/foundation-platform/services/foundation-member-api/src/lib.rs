@@ -34,6 +34,7 @@ mod inbox;
 pub mod link;
 mod office;
 pub mod roster;
+pub mod staff;
 pub mod vault;
 pub mod zitadel;
 
@@ -662,7 +663,8 @@ pub struct AppState {
     pub vault: Arc<dyn Vault>,
     /// Records a member's leaving before the store forgets them.
     pub ledger: Arc<dyn erasure::ErasureLedger>,
-    /// Staff who write and approve terms versions; none without the staff audience, and those routes answer `503`.
+    /// The staff routes' access (terms drafts and approvals, office placements); none without the staff audience, and
+    /// those routes answer `503`.
     pub staff: Option<Arc<Staff>>,
 }
 
@@ -720,6 +722,15 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/v1/members/me/notifications/{notification_id}/read",
             post(inbox::read),
+        )
+        .route("/v1/staff/members/lookup", post(staff::lookup))
+        .route(
+            "/v1/staff/members/{member_id}/brokerages",
+            get(staff::brokerages).post(staff::place),
+        )
+        .route(
+            "/v1/staff/members/{member_id}/brokerages/{brokerage_id}/remove",
+            post(staff::remove),
         )
         .route("/v1/brokerages/{brokerage_id}", get(brokerage))
         .route(
@@ -1042,7 +1053,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
             "schemas": schemas,
             "securitySchemes": {
                 "memberToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "회원의 로그인 토큰 (Zitadel)." },
-                "staffToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "직원의 토큰 (Zitadel 직원 프로젝트, 더니어가 옮긴다)." }
+                "staffToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "직원의 토큰 (Zitadel 직원 프로젝트, 더니어가 옮긴다). 경로마다 역할: 약관은 x-member.terms_staff, 사무소 소속은 x-member.office_staff." }
             }
         }
     });
@@ -1050,6 +1061,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
         paths.extend(inbox::openapi_paths());
         paths.extend(consent::openapi_paths());
         paths.extend(office::openapi_paths());
+        paths.extend(staff::openapi_paths());
     }
     publish(&mut document);
     Ok(document)
@@ -1150,6 +1162,13 @@ fn staff(settings: &MemberApiSettings, contract: &Value) -> anyhow::Result<Optio
         serde_json::from_value(contract["x-member"]["terms_staff"].clone())
             .context("config/member.contract.json x-member.terms_staff")?;
     ensure!(!roles.is_empty(), "x-member.terms_staff names no role");
+    let office_roles: std::collections::BTreeSet<String> =
+        serde_json::from_value(contract["x-member"]["office_staff"].clone())
+            .context("config/member.contract.json x-member.office_staff")?;
+    ensure!(
+        !office_roles.is_empty(),
+        "x-member.office_staff names no role"
+    );
     let verifier = IdentityTokenVerifier::new(
         &settings.oidc_issuer,
         audience.as_str(),
@@ -1157,7 +1176,11 @@ fn staff(settings: &MemberApiSettings, contract: &Value) -> anyhow::Result<Optio
         Duration::from_secs(5),
     )
     .map_err(|error| anyhow::anyhow!("the staff token verifier: {error}"))?;
-    Ok(Some(Arc::new(Staff { verifier, roles })))
+    Ok(Some(Arc::new(Staff {
+        verifier,
+        roles,
+        office_roles,
+    })))
 }
 
 /// Serves until the process is stopped.

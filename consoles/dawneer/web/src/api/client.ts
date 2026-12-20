@@ -46,6 +46,10 @@ export type ConsentTerms = MemberComponents["schemas"]["ConsentTerms"];
 export type TermsDraft = MemberComponents["schemas"]["TermsDraft"];
 /** Approving publishes the revision on its effective date; withdrawing ends the draft. */
 export type TermsDecision = MemberComponents["schemas"]["TermsDecision"];
+/** A member's place in a brokerage office, as staff see it: `verified_by` says how it was checked. */
+export type StaffBrokerageMembership = MemberComponents["schemas"]["StaffBrokerageMembership"];
+/** Staff put a member in an office on the documents they checked; `evidence` is that memo. */
+export type StaffBrokeragePlacement = MemberComponents["schemas"]["StaffBrokeragePlacement"];
 
 /**
  * The parts of `GET /catalog/v1/pipeline-graph` this console reads. The document has no OpenAPI
@@ -327,6 +331,34 @@ export class DawneerClient {
     return this.call(
       `consents/terms/drafts/${encodeURIComponent(draftId)}/decision`,
       { method: "POST", body: JSON.stringify(decision) },
+      "member",
+    );
+  }
+
+  /** The members whose contact holds the phone number on the documents (the lookup is audited as the staff's). */
+  staffLookupMember(phone: string): Promise<{ member_id: string }[]> {
+    return this.call("staff/members/lookup", { method: "POST", body: JSON.stringify({ phone }) }, "member");
+  }
+
+  /** The offices a member is in, or waits for. */
+  staffMemberBrokerages(memberId: string): Promise<StaffBrokerageMembership[]> {
+    return this.call(`staff/members/${encodeURIComponent(memberId)}/brokerages`, {}, "member");
+  }
+
+  /** Puts a member in an office on the documents the staff checked. */
+  staffPlaceMember(memberId: string, placement: StaffBrokeragePlacement): Promise<StaffBrokerageMembership> {
+    return this.call(
+      `staff/members/${encodeURIComponent(memberId)}/brokerages`,
+      { method: "POST", body: JSON.stringify(placement) },
+      "member",
+    );
+  }
+
+  /** Takes a member out of an office, with the memo of why. */
+  staffRemoveMember(memberId: string, brokerageId: string, evidence: string): Promise<void> {
+    return this.call(
+      `staff/members/${encodeURIComponent(memberId)}/brokerages/${encodeURIComponent(brokerageId)}/remove`,
+      { method: "POST", body: JSON.stringify({ evidence }) },
       "member",
     );
   }

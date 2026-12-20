@@ -10,6 +10,7 @@ import { ListingReviewItemPage } from "./pages/ListingReviewItemPage";
 import { ListingReviewListPage } from "./pages/ListingReviewListPage";
 import { ReviewItemPage } from "./pages/ReviewItemPage";
 import { ReviewListPage } from "./pages/ReviewListPage";
+import { OfficeMembersPage } from "./pages/OfficeMembersPage";
 import { TermsPage } from "./pages/TermsPage";
 import { TilesPage } from "./pages/TilesPage";
 
@@ -98,6 +99,8 @@ export function App() {
           <ListingReviewItemPage key={page.listingId} client={client} listingId={page.listingId} />
         ) : page.page === "terms" ? (
           <TermsPage client={client} me={current.sub} />
+        ) : page.page === "office-members" ? (
+          <OfficeMembersPage client={client} />
         ) : page.page === "audit" ? (
           <AuditPage
             key={`${page.actor}/${page.objectType}/${page.objectId}`}

@@ -130,6 +130,26 @@
 			"method": "POST",
 			"api": "member",
 			"path": "consents/terms/drafts/00000000-0000-5000-8000-000000000001/decision"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/members/lookup"
+		},
+		{
+			"method": "GET",
+			"api": "member",
+			"path": "staff/members/00000000-0000-5000-8000-000000000001/brokerages"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/members/00000000-0000-5000-8000-000000000001/brokerages"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/members/00000000-0000-5000-8000-000000000001/brokerages/00000000-0000-5000-8000-000000000001/remove"
 		}
 	]
 }

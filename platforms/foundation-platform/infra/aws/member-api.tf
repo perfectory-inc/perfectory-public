@@ -319,7 +319,7 @@ resource "aws_ecs_task_definition" "member_api" {
       secrets = [
         { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_member.arn}:password::" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:member_api_audience::" },
-        # The staff project, for the console's terms drafts and approvals alone (contract identity.audiences).
+        # The staff project, for the console's staff routes alone: terms drafts and approvals, office placements (contract identity.audiences).
         { name = "FOUNDATION_PLATFORM_MEMBER_API_STAFF_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:token::" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_ORGANIZATION", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:organization::" },
