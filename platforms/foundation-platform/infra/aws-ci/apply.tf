@@ -20,48 +20,8 @@ locals {
   fck_nat_image_owner = "568608671756"
 }
 
-# The services the stacks run on, and the states of the stacks CI applies (roles.tf attaches it to the apply role).
+# The services the stacks run on (roles.tf attaches it to the apply role).
 data "aws_iam_policy_document" "apply_services" {
-  # The states: read every one (the plan above), write only those of the stacks CI applies and their locks.
-  statement {
-    sid       = "WriteTheStatesCiApplies"
-    actions   = ["s3:PutObject", "s3:DeleteObject"]
-    resources = [for key in local.ci_state_keys : "${local.state_bucket}/${dirname(key)}/*"]
-  }
-
-  # The audit chain's bucket (infra/aws audit.tf), made and kept by its name. No bucket policy: the
-  # ceiling refuses one (NoSharingUserKeyOrTrust), and none is needed (only IAM policies of this account name the bucket).
-  statement {
-    sid       = "KeepTheAuditBucket"
-    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration"]
-    resources = [local.audit_bucket]
-  }
-  # The load test's results bucket (infra/aws check.tf), made and kept by its name, its objects
-  # expired by its lifecycle rule; no object in it is the apply role's.
-  statement {
-    sid       = "KeepTheLoadResultsBucket"
-    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
-    resources = [local.load_results_bucket]
-  }
-  # No object in it: the GitHub events are written by their own role (audit.tf),
-  # so the role the audit chain watches writes none of its own inputs.
-
-  # The work store's bucket (infra/aws work.tf, W140), made and kept by its name, its lifecycle included. No bucket policy
-  # (the ceiling refuses one), no object: the lanes' run roles write their own prefixes.
-  statement {
-    sid       = "KeepTheWorkBucket"
-    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
-    resources = [local.work_bucket]
-  }
-
-  # The customers' listing photos' copy (infra/aws customer-photos.tf), made and kept by its name: no bucket policy, no
-  # object, no delete.
-  statement {
-    sid       = "KeepTheCustomerPhotoCopy"
-    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
-    resources = [local.customer_photo_copy]
-  }
-
   # The VPC's S3 gateway endpoint (infra/aws work.tf, W140): the only endpoint the stacks make, so the three calls by
   # name, not the endpoint services or their connections.
   statement {
@@ -222,6 +182,51 @@ data "aws_iam_policy_document" "apply_services" {
     ]
     resources = ["*"]
   }
+}
+
+# What the stacks keep: the states of the stacks CI applies, their buckets by name and the platform's backups. Its own
+# policy, apart from the services' (2026-12-20: the customer photo copy's bucket took the services' to 5,651 of 6,144
+# characters and main's apply refused it), so each area grows within its own limit.
+data "aws_iam_policy_document" "apply_storage" {
+  # The states: read every one (the plan above), write only those of the stacks CI applies and their locks.
+  statement {
+    sid       = "WriteTheStatesCiApplies"
+    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    resources = [for key in local.ci_state_keys : "${local.state_bucket}/${dirname(key)}/*"]
+  }
+
+  # The audit chain's bucket (infra/aws audit.tf), made and kept by its name. No bucket policy: the
+  # ceiling refuses one (NoSharingUserKeyOrTrust), and none is needed (only IAM policies of this account name the bucket).
+  statement {
+    sid       = "KeepTheAuditBucket"
+    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration"]
+    resources = [local.audit_bucket]
+  }
+  # The load test's results bucket (infra/aws check.tf), made and kept by its name, its objects
+  # expired by its lifecycle rule; no object in it is the apply role's.
+  statement {
+    sid       = "KeepTheLoadResultsBucket"
+    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
+    resources = [local.load_results_bucket]
+  }
+  # No object in it: the GitHub events are written by their own role (audit.tf),
+  # so the role the audit chain watches writes none of its own inputs.
+
+  # The work store's bucket (infra/aws work.tf, W140), made and kept by its name, its lifecycle included. No bucket policy
+  # (the ceiling refuses one), no object: the lanes' run roles write their own prefixes.
+  statement {
+    sid       = "KeepTheWorkBucket"
+    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
+    resources = [local.work_bucket]
+  }
+
+  # The customers' listing photos' copy (infra/aws customer-photos.tf), made and kept by its name: no bucket policy, no
+  # object, no delete.
+  statement {
+    sid       = "KeepTheCustomerPhotoCopy"
+    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
+    resources = [local.customer_photo_copy]
+  }
 
   # The platform's backups (contract backup, infra/aws/backup.tf): its vaults, plan, selection and restore testing, in
   # the account's Region and the copy's (W130), by name: no job is started from here (a copy, a backup or a restore
@@ -257,32 +262,6 @@ data "aws_iam_policy_document" "apply_services" {
   }
 }
 
-# The by-PNU shadow read store and its read path (Rejected 2026-12-16): the project's DynamoDB
-# tables and the Region's HTTP APIs. Kept only until the platform apply has deleted the shadow's table and HTTP API
-# (this stack applies before the platform's in aws-apply.yml); the PR after that apply removes it. Its own policy, the apply role's tenth and last managed one (roles.tf): the
-# services' is at its size margin.
-data "aws_iam_policy_document" "apply_serving" {
-  statement {
-    sid       = "ManageTheProjectsTables"
-    actions   = ["dynamodb:CreateTable", "dynamodb:DeleteTable", "dynamodb:TagResource", "dynamodb:UntagResource", "dynamodb:UpdateContinuousBackups", "dynamodb:UpdateTable", "dynamodb:UpdateTimeToLive"]
-    resources = ["arn:aws:dynamodb:${local.contract.region}:${local.contract.account.id}:table/${local.contract.tags.project}-*"]
-  }
-  # API Gateway authorizes a resource's tags as their own action too, besides the HTTP verbs: a stage made with the
-  # provider's default tags asks apigateway:TagResource (aws-apply 2026-12-15 16:09Z, AccessDenied on /apis/<id>/stages).
-  # IAM's policy validation does not know that action yet (INVALID_ACTION for apigateway:TagResource and
-  # UntagResource, plan 2026-12-15 16:23Z), so the grant is the service's wildcard on the same resources: the HTTP verbs
-  # already give every write on them, and the wildcard adds the tag actions the runtime asks for.
-  statement {
-    sid       = "ManageTheHttpApis"
-    actions   = ["apigateway:*"]
-    resources = ["arn:aws:apigateway:${local.contract.region}::/apis", "arn:aws:apigateway:${local.contract.region}::/apis/*", "arn:aws:apigateway:${local.contract.region}::/tags/*"]
-    condition {
-      test     = "StringEquals"
-      variable = "aws:RequestedRegion"
-      values   = [local.contract.region]
-    }
-  }
-}
 
 # What watches the account and tells the team: the alarm channel, the budget, Cost Anomaly Detection and IAM Access
 # Analyzer (W141). Its own

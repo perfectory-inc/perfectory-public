@@ -26,10 +26,11 @@ class Fake:
     """Answers each command by its first words; records what ran."""
 
     def __init__(self, runs: str | list[str], branch: str = "w/t5-harness", push_error: str = "") -> None:
-        self.runs, self.branch, self.push_error, self.ran = runs, branch, push_error, []
+        self.runs, self.branch, self.push_error, self.ran, self.envs = runs, branch, push_error, [], {}
 
-    def __call__(self, args, **_kwargs):
+    def __call__(self, args, **kwargs):
         self.ran.append(" ".join(args[:4]))
+        self.envs[" ".join(args[:4])] = kwargs.get("env")
         if args[:3] == ["git", "branch", "--show-current"]:
             return answer(self.branch + "\n")
         if args[:2] == ["git", "rev-parse"]:
@@ -56,6 +57,17 @@ def listed(*conclusions: str) -> str:
 
 
 class CiWaitTest(unittest.TestCase):
+    def test_only_land_pushes_to_main(self) -> None:
+        fake = Fake(listed("success"))
+        self.assertEqual(main(fake, "--land"), 0)
+        self.assertEqual(fake.envs["git push origin HEAD:main"][ci_wait.LAND_ENV], "ci_wait")
+        to_main, to_branch = f"HEAD {SHA} refs/heads/main {SHA}\n", f"HEAD {SHA} refs/heads/w/t6 {SHA}\n"
+        with mock.patch.dict(ci_wait.os.environ, {}, clear=True), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ci_wait.pre_push(to_main), 1)
+            self.assertEqual(ci_wait.pre_push(to_branch), 0)
+        with mock.patch.dict(ci_wait.os.environ, {ci_wait.LAND_ENV: "ci_wait"}):
+            self.assertEqual(ci_wait.pre_push(to_main), 0)
+
     def test_all_passed_lands(self) -> None:
         fake = Fake(listed("success", "skipped"))
         self.assertEqual(main(fake, "--land"), 0)
