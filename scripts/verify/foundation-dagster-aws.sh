@@ -6,7 +6,8 @@
 # `dg check defs`, and what the change does to its definitions against its base (scripts/ci/dagster_defs_diff.py, a
 # review aid printed and added to the job summary). The default CI runner has no Dagster,
 # so those tests skip there ("requires dagster ..."); here the repository is mounted read-only and a test that still
-# skips for want of Dagster fails the run.
+# skips for want of Dagster fails the run. pytest-xdist spreads the tests over the runner's cores: one process took
+# 776 s of the job's 15 minutes (2026-12-20), each test building the location's definitions afresh.
 #
 # DEFS_SAME=1 makes it the proof of a move (the repository layout overhaul, coordinator 2026-12-18): any definition,
 # code version or default status that differs from the base fails it, and so does a base that lists nothing. CI runs
@@ -43,13 +44,14 @@ echo "foundation-dagster-aws: image ready in ${SECONDS}s"
 status=0
 docker run --pull=never --rm --network none -v "$ROOT:/repo:ro" -w /repo/platforms/foundation-platform \
   -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=orchestration -e HOME=/tmp foundation-dagster-aws-tests:local \
-  python -m unittest discover -v -s orchestration/tests -p 'test_dagster_*.py' >"$log" 2>&1 || status=$?
+  python -m pytest -n auto -p no:cacheprovider -q -rs --durations=10 -o 'python_files=test_dagster_*.py' orchestration/tests \
+  >"$log" 2>&1 || status=$?
 grep -v -E ' - dagster - (INFO|DEBUG) - ' "$log" | grep -v -E '^\s*$' || true
 if ((status)); then
   echo "foundation-dagster-aws: FAILED (exit $status)" >&2
   exit "$status"
 fi
-if grep -E "skipped '(requires|.*dagster)" "$log"; then
+if grep -E "^SKIPPED \[[0-9]+\] [^ ]+: (requires|.*dagster)" "$log"; then
   echo "foundation-dagster-aws: FAILED: the tests above skipped for want of the runtime this lane provides" >&2
   exit 1
 fi
