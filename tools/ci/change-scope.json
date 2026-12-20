@@ -12,6 +12,7 @@
         "platforms/foundation-platform/generated/openapi/catalog.v1.json",
         "platforms/foundation-platform/generated/openapi/data-catalog.v1.json",
         "platforms/foundation-platform/generated/openapi/listing.v1.json",
+        "platforms/foundation-platform/generated/openapi/member.v1.json",
         "platforms/foundation-platform/config/audit-events.contract.json",
         "tools/biome/**"
       ]
