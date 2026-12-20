@@ -24,8 +24,9 @@ export function SignUpForm({
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
 
   const join = useMutation({
-    // shortcut: no 본인인증 step on the web yet, so no result token goes (with one and no verification adapter the
-    // member service answers 503); the PASS step hands its token here once it lands.
+    // shortcut: sign-up goes without 본인인증 (the contract's token is optional; asking it before NICE's values exist
+    // would refuse every sign-up with 503); the brokerage and business claims ask it. Add `verifyIdentity` here once
+    // one person must be one member from the first sign-in.
     mutationFn: () => signUp([...chosen]),
     onSuccess: (result) => {
       if (result.kind === "joined") {
