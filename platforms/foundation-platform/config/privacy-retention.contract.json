@@ -64,7 +64,7 @@
       "on_leave": "keep",
       "days": 1095,
       "basis": "전자상거래법 시행령 제6조: consumer complaints and disputes, 3 years.",
-      "stores": ["gongzzang.listing_report"]
+      "stores": ["listing.listing_report", "listing.listing_report_decision", "gongzzang.listing_report"]
     },
     {
       "kind": "access_record",

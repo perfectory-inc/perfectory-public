@@ -12,6 +12,7 @@ mod copy;
 pub mod erase;
 pub mod filter;
 pub mod photo;
+pub mod report;
 pub mod write;
 
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
@@ -389,8 +390,15 @@ pub fn router(state: AppState) -> Router {
             get(listing).put(write::edit).post(write::act),
         )
         .route("/v1/listings/{listing_id}/newest", get(write::newest_one))
+        .route("/v1/listings/{listing_id}/reports", post(report::file))
         .route("/v1/review/listings", get(write::review_queue))
         .route("/v1/review/listings/{listing_id}", get(write::review_one))
+        .route("/v1/review/reports", get(report::review_queue))
+        // POST is the decision, `{report_id}:decide` (report::decide), as a listing's transition.
+        .route(
+            "/v1/review/reports/{report_id}",
+            get(report::review_one).post(report::decide),
+        )
         .with_state(state)
         // The edge keeps each body and asks again with its tag (foundation_http_validators).
         .layer(axum::middleware::from_fn(

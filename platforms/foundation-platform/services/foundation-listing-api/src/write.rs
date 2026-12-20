@@ -83,6 +83,8 @@ pub struct Lifecycle {
     pub transitions: Vec<Transition>,
     /// The role keys a reviewer's token holds one of.
     pub reviewers: BTreeSet<String>,
+    /// What a report may say and how a reviewer decides it.
+    pub report: crate::report::Reporting,
 }
 
 impl Lifecycle {
@@ -118,9 +120,12 @@ impl Lifecycle {
         {
             bail!("the contract declares no create transition");
         }
+        let report = serde_json::from_value(declared["report"].clone())
+            .context("config/listing.contract.json x-listing.report")?;
         Ok(Self {
             transitions,
             reviewers,
+            report,
         })
     }
 
@@ -285,19 +290,19 @@ pub struct Writes {
 }
 
 /// A verified caller.
-struct Caller {
+pub(crate) struct Caller {
     /// The token's subject: the audit event's actor.
-    subject: String,
+    pub(crate) subject: String,
     /// The member the token's person is, when one.
-    member: Option<Uuid>,
+    pub(crate) member: Option<Uuid>,
     /// The token holds a reviewer role.
-    reviewer: bool,
+    pub(crate) reviewer: bool,
 }
 
 /// An answer that ends the write.
-type Refusal = Response;
+pub(crate) type Refusal = Response;
 
-fn status(code: StatusCode, detail: &str) -> Refusal {
+pub(crate) fn status(code: StatusCode, detail: &str) -> Refusal {
     (code, Json(json!({ "detail": detail }))).into_response()
 }
 
@@ -311,7 +316,7 @@ fn unavailable(error: MemberError) -> Refusal {
     }
 }
 
-fn writes(state: &AppState) -> Result<&Writes, Refusal> {
+pub(crate) fn writes(state: &AppState) -> Result<&Writes, Refusal> {
     state.writes.as_deref().ok_or_else(|| {
         status(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -359,7 +364,7 @@ pub(crate) async fn member(state: &AppState, headers: &HeaderMap) -> Result<Opti
     Ok(caller(writes(state)?, headers).await?.member)
 }
 
-async fn caller(writes: &Writes, headers: &HeaderMap) -> Result<Caller, Refusal> {
+pub(crate) async fn caller(writes: &Writes, headers: &HeaderMap) -> Result<Caller, Refusal> {
     let (token, verified) = verified(writes, headers).await?;
     let reviewer = !verified.roles.is_disjoint(&writes.lifecycle.reviewers);
     // The member service takes a member's token alone: a reviewer's staff token is no member there.
@@ -428,7 +433,7 @@ fn if_match(headers: &HeaderMap) -> IfMatch {
 
 /// A read for review is a reviewer's: a token holding one of the contract's `reviewers` roles. It asks the member
 /// service nothing.
-async fn reviewer(state: &AppState, headers: &HeaderMap) -> Result<(), Refusal> {
+pub(crate) async fn reviewer(state: &AppState, headers: &HeaderMap) -> Result<String, Refusal> {
     let writes = writes(state)?;
     let (_, verified) = verified(writes, headers).await?;
     if verified.roles.is_disjoint(&writes.lifecycle.reviewers) {
@@ -437,21 +442,21 @@ async fn reviewer(state: &AppState, headers: &HeaderMap) -> Result<(), Refusal> 
             "only a reviewer reads listings for review",
         ));
     }
-    Ok(())
+    Ok(verified.subject)
 }
 
 /// The page a review list asks for.
 #[derive(Debug, Deserialize)]
 pub struct ReviewPage {
-    limit: Option<i64>,
-    cursor: Option<String>,
+    pub(crate) limit: Option<i64>,
+    pub(crate) cursor: Option<String>,
 }
 
 /// The most listings one review page holds, and how many it holds unasked.
-const REVIEW_LIMIT: (i64, i64) = (200, 50);
+pub(crate) const REVIEW_LIMIT: (i64, i64) = (200, 50);
 
 /// The key a review page starts after, `<microseconds>.<listing id>`, as the page before gave it.
-fn review_cursor(cursor: &str) -> Option<(i64, Uuid)> {
+pub(crate) fn review_cursor(cursor: &str) -> Option<(i64, Uuid)> {
     let (waited, id) = cursor.split_once('.')?;
     Some((waited.parse().ok()?, id.parse().ok()?))
 }
@@ -691,13 +696,38 @@ pub(crate) enum Actor<'a> {
     Erasure,
 }
 
-/// One audit event of `actor`'s source in `tx`.
+/// One audit event of `actor`'s source in `tx` for the listing `listing_id`, its action `listing.<action>`.
 #[allow(clippy::too_many_arguments)]
 async fn audit(
     tx: &mut PgConnection,
     action: &str,
     actor: Actor<'_>,
     listing_id: Uuid,
+    before: Option<&Value>,
+    after: &Value,
+    reason: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    audit_object(
+        tx,
+        "listing",
+        &format!("listing.{action}"),
+        actor,
+        &listing_id.to_string(),
+        before,
+        after,
+        reason,
+    )
+    .await
+}
+
+/// One audit event of `actor`'s source in `tx`: `action` on the object `object_type` `object_id`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn audit_object(
+    tx: &mut PgConnection,
+    object_type: &str,
+    action: &str,
+    actor: Actor<'_>,
+    object_id: &str,
     before: Option<&Value>,
     after: &Value,
     reason: Option<&str>,
@@ -710,20 +740,21 @@ async fn audit(
     };
     sqlx::query(
         "SELECT listing.audit($1, now(), $10, $2, $3, $4, $11, NULL, $5, NULL, \
-         $12, NULL, 'listing', $6, $7, $8, $9, NULL, NULL, 'succeeded', NULL, NULL)",
+         $12, NULL, $13, $6, $7, $8, $9, NULL, NULL, 'succeeded', NULL, NULL)",
     )
     .bind(event_id)
     .bind(event_id.to_string())
-    .bind(format!("listing.{action}"))
+    .bind(action)
     .bind(operation)
     .bind(subject)
-    .bind(listing_id.to_string())
+    .bind(object_id)
     .bind(before)
     .bind(after)
     .bind(reason)
     .bind(source)
     .bind(kind)
     .bind(verified)
+    .bind(object_type)
     .execute(&mut *tx)
     .await
     .map(|_| ())
@@ -852,6 +883,14 @@ pub async fn create(
     let Some(transition) = writes.lifecycle.find("create", None) else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
+    match crate::report::restricted(&state.pool, member, params.brokerage_id).await {
+        Ok(None) => {}
+        Ok(Some(until)) => return crate::report::refused_until(until),
+        Err(error) => {
+            tracing::error!(error = format!("{error:#}"), "a restriction read failed");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+    }
     if let Some(brokerage) = params.brokerage_id {
         match writes.members.holds(brokerage, member).await {
             Ok(true) => {}
@@ -1040,6 +1079,19 @@ async fn transition(
             &format!("the caller may not {action} this listing"),
         );
     }
+    // A restricted owner or office submits nothing for review (a reviewer's own transitions are not theirs).
+    if transition.to == "in_review" {
+        if let Some(member) = caller.member {
+            match crate::report::restricted(&state.pool, member, brokerage).await {
+                Ok(None) => {}
+                Ok(Some(until)) => return crate::report::refused_until(until),
+                Err(error) => {
+                    tracing::error!(%listing_id, error = format!("{error:#}"), "a restriction read failed");
+                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                }
+            }
+        }
+    }
     let (mut document, reason) = match change {
         Change::Fields(fields) => {
             let mut document = fields;
@@ -1186,6 +1238,7 @@ pub fn operations(document: &mut Value, lifecycle: &Lifecycle) {
     }
     member_reads(paths, &refused, &id);
     review_operations(paths);
+    crate::report::operations(paths, &lifecycle.report);
 }
 
 /// The reads of a member's own listings, for `operations`.

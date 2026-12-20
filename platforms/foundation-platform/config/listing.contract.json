@@ -27,6 +27,27 @@
     "transitions_reason": "A listing's life: every write is one of these, appending one version of the status `to` when the listing's newest is `from` (null: no listing yet) and the caller is one of `by`. owner: the member the newest version names its owner; broker: a member of the office it names (the member service's membership answers); reviewer: a token holding one of `reviewers`, the platform project's role keys (identity-platform config/member-applications.v1.json); system: the daily erasure run closing a leaving member's listings (`foundation-listing-api erase-owner`, config/privacy-retention.contract.json), never a route, its audit source erasure. `create` makes its caller the owner, and names an office only when the caller is its member. The listing service's routes, its audit actions (listing.<action>, config/audit-events.contract.json) and its OpenAPI operations are these; a test holds them to the status enum and the role list.",
     "photo_upload": { "media_types": ["image/jpeg", "image/png", "image/webp"], "max_bytes": 52428800, "url_seconds": 600 },
     "photo_upload_reason": "What a member may upload as a listing photo (the listing API's photo upload, src/photo.rs): the types every screen shows, a file of at most max_bytes (the old listings' import takes the same, gongzzang-listing-import.contract.json max_file_bytes), and a presigned PUT good for url_seconds, well inside the hour of the vendor's keys it is signed with. A listing names only the keys the confirm answers (photos' pattern: the naming contract's listing_photo form).",
+    "report": {
+      "reasons": [
+        { "code": "fake_listing", "label": "없는 매물·미끼 매물" },
+        { "code": "already_traded", "label": "이미 거래된 매물" },
+        { "code": "wrong_price", "label": "가격이 달라요" },
+        { "code": "wrong_location", "label": "위치가 달라요" },
+        { "code": "wrong_details", "label": "면적·층·용도 같은 정보가 달라요" },
+        { "code": "wrong_lister", "label": "중개사·사업자 정보가 달라요" },
+        { "code": "inappropriate_content", "label": "부적절한 내용" },
+        { "code": "other", "label": "기타" }
+      ],
+      "memo_max_chars": 1000,
+      "per_member_per_day": 10,
+      "decisions": [
+        { "decision": "dismiss", "label": "기각", "effect": "none" },
+        { "decision": "take_down", "label": "매물 내림", "effect": "close" },
+        { "decision": "warn", "label": "경고", "effect": "notify_owner" },
+        { "decision": "restrict", "label": "게시 제한", "effect": "restrict_posting", "days": [7, 30, 90] }
+      ]
+    },
+    "report_reason": "A member's report of a published listing (the listing service's src/report.rs) and a reviewer's one decision on it. reasons are the codes a report gives and the labels every screen shows (Gongzzang's report form, Dawneer's queue), from the generated OpenAPI; memo is the reporter's free text of at most memo_max_chars; a member reports a listing once while that report waits for its decision, and at most per_member_per_day reports in 24 hours. A decision is one of decisions: dismiss changes nothing; take_down closes the listing when it is published (the reviewer's close, in the decision's transaction); warn tells the owner; restrict also refuses the owner's, and the listing's office's, new listings and submits for one of days. The reporter hears the decision and the owner hears every one but dismiss (the member service's notifications). Reports and decisions are kept as dispute records (config/privacy-retention.contract.json dispute_record).",
     "places_reason": "Where a listing is: its place_id's current code in the place registry, and the centre of that parcel's boundary. The list's copy reads the registry at its head and the boundaries through their current table at theirs to answer bbox and f=geojson, and each place's current row of the place attributes table to judge the place queryables (the filter catalog's places section); the service's catalog principal is granted select on them (listing_api.reads)."
   },
   "title": "Listing",

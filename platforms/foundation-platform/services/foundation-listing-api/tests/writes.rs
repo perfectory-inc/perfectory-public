@@ -670,3 +670,107 @@ fn app_without_writes(pool: PgPool) -> TestResult<Router> {
         photos: None,
     }))
 }
+
+// One story, read top to bottom: a member reports a published listing once, a reviewer finds it waiting and takes the
+// listing down, another report restricts the owner, who then lists nothing until it ends.
+#[allow(clippy::too_many_lines)]
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restricts_its_owner(
+) -> TestResult<()> {
+    run_in_disposable_database("listing_reports", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('listing', session_user, true)")
+            .execute(&pool)
+            .await?;
+        let issuer = issuer().await;
+        let (owner, reporter, office) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let owner_token = token(&issuer.uri(), "owner-sub", &[])?;
+        let reporter_token = token(&issuer.uri(), "reporter-sub", &[])?;
+        let reviewer_token = token(&issuer.uri(), "reviewer-sub", &["Operator"])?;
+        let members = members(&[(owner_token.as_str(), owner), (reporter_token.as_str(), reporter)], office, &[]).await;
+        let app = app(pool.clone(), &issuer, &members)?;
+        let (owner_t, reporter_t, reviewer_t) =
+            (Some(owner_token.as_str()), Some(reporter_token.as_str()), Some(reviewer_token.as_str()));
+
+        // Two published listings of the owner.
+        let mut ids = Vec::new();
+        for _ in 0..2 {
+            let (_, _, draft) = ask(&app, Method::POST, "/v1/listings", owner_t, None, Some(&fields())).await?;
+            let one = format!("/v1/listings/{}", draft["listing_id"].as_str().ok_or("no id")?);
+            assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), owner_t, Some("\"1\""), None).await?.0, StatusCode::OK);
+            assert_eq!(ask(&app, Method::POST, &format!("{one}:publish"), reviewer_t, Some("\"2\""), None).await?.0, StatusCode::OK);
+            ids.push(one);
+        }
+        let reports = format!("{}/reports", ids[0]);
+        let fake = json!({ "reason": "fake_listing", "memo": "전화하니 없는 매물이래요" });
+
+        // Only a member reports, not the owner, with one of the contract's reasons; a draft is no one's to report.
+        assert_eq!(ask(&app, Method::POST, &reports, None, None, Some(&fake)).await?.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(ask(&app, Method::POST, &reports, owner_t, None, Some(&fake)).await?.0, StatusCode::FORBIDDEN);
+        assert_eq!(
+            ask(&app, Method::POST, &reports, reporter_t, None, Some(&json!({ "reason": "nope" }))).await?.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        let (filed, _, first) = ask(&app, Method::POST, &reports, reporter_t, None, Some(&fake)).await?;
+        assert_eq!(filed, StatusCode::CREATED);
+        let first = first["report_id"].as_str().ok_or("no report id")?.to_owned();
+        // A second report of the same listing waits behind the first.
+        assert_eq!(ask(&app, Method::POST, &reports, reporter_t, None, Some(&fake)).await?.0, StatusCode::CONFLICT);
+
+        // The reviewer finds it waiting; a member reads no queue.
+        assert_eq!(ask(&app, Method::GET, "/v1/review/reports", reporter_t, None, None).await?.0, StatusCode::FORBIDDEN);
+        let (_, _, queue) = ask(&app, Method::GET, "/v1/review/reports", reviewer_t, None, None).await?;
+        assert_eq!(queue["reports"][0]["report_id"].as_str(), Some(first.as_str()));
+        assert_eq!(queue["reports"][0]["memo"].as_str(), Some("전화하니 없는 매물이래요"));
+
+        // A decision other than dismiss gives its note; take_down closes the published listing; a second decision is refused.
+        let decide = format!("/v1/review/reports/{first}:decide");
+        assert_eq!(
+            ask(&app, Method::POST, &decide, reviewer_t, None, Some(&json!({ "decision": "take_down" }))).await?.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        let (decided, _, taken) = ask(&app, Method::POST, &decide, reviewer_t, None,
+            Some(&json!({ "decision": "take_down", "note": "현장 확인: 없는 매물" }))).await?;
+        assert_eq!((decided, taken["report"]["decision"]["decision"].as_str()), (StatusCode::OK, Some("take_down")));
+        assert_eq!(taken["listing"]["status"].as_str(), Some("closed"));
+        assert_eq!(ask(&app, Method::GET, &ids[0], None, None, None).await?.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            ask(&app, Method::POST, &decide, reviewer_t, None, Some(&json!({ "decision": "dismiss" }))).await?.0,
+            StatusCode::CONFLICT
+        );
+
+        // A report of the other listing restricts the owner for one of the contract's days.
+        let (_, _, second) = ask(&app, Method::POST, &format!("{}/reports", ids[1]), reporter_t, None,
+            Some(&json!({ "reason": "wrong_price" }))).await?;
+        let decide = format!("/v1/review/reports/{}:decide", second["report_id"].as_str().ok_or("no report id")?);
+        assert_eq!(
+            ask(&app, Method::POST, &decide, reviewer_t, None, Some(&json!({ "decision": "restrict", "note": "반복", "days": 5 }))).await?.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        let (restricted, _, held) = ask(&app, Method::POST, &decide, reviewer_t, None,
+            Some(&json!({ "decision": "restrict", "note": "반복 위반", "days": 7 }))).await?;
+        assert_eq!(restricted, StatusCode::OK);
+        assert_eq!(held["owner_restrictions"].as_array().map(Vec::len), Some(1));
+        // The restricted owner lists nothing new and submits nothing until it ends.
+        let (refused, _, why) = ask(&app, Method::POST, "/v1/listings", owner_t, None, Some(&fields())).await?;
+        assert_eq!(refused, StatusCode::FORBIDDEN);
+        assert!(why["detail"].as_str().is_some_and(|detail| detail.starts_with("posting is restricted until")));
+
+        // Each report and decision is one audit event and one outbox event; the take-down is a reviewer's close.
+        let actions: Vec<String> = sqlx::query_scalar(
+            "SELECT action FROM listing.audit_event WHERE source = 'listing' AND action NOT IN ('listing.create', 'listing.submit', 'listing.publish') ORDER BY event_id",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(actions, ["listing_report.file", "listing.close", "listing_report.decide", "listing_report.file", "listing_report.decide"]);
+        let events: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT type, count(*) FROM listing.outbox_event WHERE type LIKE 'listing_report.%' GROUP BY type ORDER BY type",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(events, [("listing_report.decided.v1".to_owned(), 2), ("listing_report.filed.v1".to_owned(), 2)]);
+        Ok(())
+    })
+    .await
+}

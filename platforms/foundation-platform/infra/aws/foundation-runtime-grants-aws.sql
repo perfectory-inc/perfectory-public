@@ -34,6 +34,9 @@ GRANT SELECT ON TABLE listing.listing_version, listing.listing_current TO founda
 -- Why review rejected a listing, for its owner: the reviewer's reason, read from its own audit events through this view.
 GRANT SELECT ON TABLE listing.rejection_reason TO foundation_listing;
 GRANT INSERT ON TABLE listing.listing_version, listing.outbox_event TO foundation_listing;
+-- A member's report of a listing and a reviewer's one decision on it, appended and never rewritten (x-listing.report).
+GRANT SELECT, INSERT ON TABLE listing.listing_report, listing.listing_report_decision TO foundation_listing;
+GRANT SELECT ON TABLE listing.posting_restriction TO foundation_listing;
 -- Its events were the catalog's outbox's until the listing service had its own: what it held there goes.
 REVOKE INSERT ON TABLE catalog.outbox_event FROM foundation_listing, foundation_listing_eraser;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_listing, foundation_listing_eraser;
@@ -60,6 +63,8 @@ REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
 -- store): it tells the owner of an approval, a rejection and an interest taken.
 GRANT USAGE ON SCHEMA listing TO foundation_member;
 GRANT SELECT ON TABLE listing.listing_version_event TO foundation_member;
+-- A report's decision, to tell its reporter and the listing's owner.
+GRANT SELECT ON TABLE listing.listing_report_event TO foundation_member;
 -- Its read audit: one event per answer that returns a person's values, written to its own
 -- member.audit_event through member.audit as source member (member.audit_writer names this role its writer), in the
 -- read's own transaction; the audit importer chains it.

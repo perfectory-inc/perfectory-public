@@ -12,13 +12,15 @@ import unittest
 from test_member_grants import grantees, statements
 
 LISTING_ROLE = "foundation_listing"
-# What the role holds: the store's read and append, a rejection's reason, the append of its outbox event, and its own
-# audit door.
+# What the role holds: the store's read and append, a rejection's reason, the append of its outbox event, the reports'
+# read and append with who is restricted, and its own audit door.
 HELD = {
     "SCHEMA listing": "USAGE",
     "TABLE listing.listing_version, listing.listing_current": "SELECT",
     "TABLE listing.rejection_reason": "SELECT",
     "TABLE listing.listing_version, listing.outbox_event": "INSERT",
+    "TABLE listing.listing_report, listing.listing_report_decision": "SELECT, INSERT",
+    "TABLE listing.posting_restriction": "SELECT",
     "FUNCTION listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "
     "text, jsonb, jsonb, text, text, text, text, text, uuid)": "EXECUTE",
 }

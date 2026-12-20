@@ -49,8 +49,9 @@ RESTORE_CHECK_GRANTS = {
     "GRANT EXECUTE ON FUNCTION member.canary_contact() TO platform_admin",
 }
 # What the member role holds outside the schema member.
-# The listing store's version events view: a listing's owner and review, to tell the owner (never the listing store).
-OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_version_event"}
+# The listing store's version events view: a listing's owner and review, to tell the owner (never the listing store);
+# and its report decisions' events view, to tell the reporter and the owner.
+OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_version_event", "TABLE listing.listing_report_event"}
 RUNTIME_ROLE = "foundation_api"
 # The roster lane, which runs as the runtime role, loads the member service's copy of the broker roster and touches
 # nothing else of the schema.

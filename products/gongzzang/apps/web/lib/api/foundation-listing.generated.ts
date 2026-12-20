@@ -125,6 +125,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/listings/{listing_id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 게시된 매물을 신고한다. 같은 매물에 결정을 기다리는 내 신고가 있으면 409, 하루 한도를 넘으면 429. */
+        post: operations["reportListing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/listings/{listing_id}:close": {
         parameters: {
             query?: never;
@@ -221,6 +238,57 @@ export interface paths {
         get: operations["reviewListing"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/review/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 결정을 기다리는 신고, 오래된 것부터. */
+        get: operations["reviewReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/review/reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 신고 하나와 그 결정, 매물의 가장 새 판, 같은 매물의 다른 신고, 소유자가 받은 게시 제한. */
+        get: operations["reviewReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/review/reports/{report_id}:decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 신고에 한 번 결정한다. take_down 은 게시 중인 매물을 같은 트랜잭션에서 닫고, restrict 는 소유자와 매물의 사무소가 days 일 동안 새 매물·제출을 못 한다. */
+        post: operations["decideReport"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1094,6 +1162,88 @@ export interface operations {
             };
         };
     };
+    reportListing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    memo?: string | null;
+                    /** @enum {unknown} */
+                    reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "inappropriate_content" | "other";
+                };
+            };
+        };
+        responses: {
+            /** @description 신고했다. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        report_id: string;
+                    };
+                };
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 회원이 아니거나 자기 매물이다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 게시된 매물이 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이 매물에 결정을 기다리는 내 신고가 있다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 사유가 계약에 없거나 메모가 너무 길다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 하루 신고 한도(10)를 넘었다. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·회원 서비스·저장소가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     closeListing: {
         parameters: {
             query?: never;
@@ -1539,6 +1689,367 @@ export interface operations {
             };
             /** @description 그런 매물이 없다. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·저장소가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reviewReports: {
+        parameters: {
+            query?: {
+                /** @description 한 쪽의 신고 수 (1~200, 기본 50). */
+                limit?: number;
+                /** @description 앞 쪽이 준 next_cursor. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 한 쪽. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description 다음 쪽의 cursor. 마지막 쪽이면 null. */
+                        next_cursor: string | null;
+                        reports: {
+                            /** Format: uuid */
+                            brokerage_id?: string | null;
+                            decision: null | {
+                                /** Format: date-time */
+                                decided_at: string;
+                                decided_by: string;
+                                /** @enum {unknown} */
+                                decision: "dismiss" | "take_down" | "warn" | "restrict";
+                                note?: string | null;
+                                /** Format: date-time */
+                                restrict_until?: string | null;
+                            };
+                            /** Format: uuid */
+                            listing_id: string;
+                            /** @description 신고한 사람이 본 판. */
+                            listing_version: number;
+                            memo?: string | null;
+                            /** Format: uuid */
+                            owner_member_id?: string | null;
+                            /** @enum {unknown} */
+                            reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "inappropriate_content" | "other";
+                            /** Format: uuid */
+                            report_id: string;
+                            /** Format: date-time */
+                            reported_at: string;
+                            /** Format: uuid */
+                            reporter_member_id: string;
+                            /** @description 이 매물의 신고 수 (이것 포함). */
+                            reports_of_listing: number;
+                        }[];
+                    };
+                };
+            };
+            /** @description limit 이나 cursor 가 맞지 않다. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 검토자(역할 claim 의 Operator·Admin)가 아니다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·저장소가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reviewReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 신고. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description 매물의 가장 새 판 (보관이 끝나 지워졌으면 null). */
+                        listing: null | components["schemas"]["Listing"];
+                        /** @description 같은 매물의 다른 신고, 오래된 것부터. */
+                        other_reports: {
+                            /** Format: uuid */
+                            brokerage_id?: string | null;
+                            decision: null | {
+                                /** Format: date-time */
+                                decided_at: string;
+                                decided_by: string;
+                                /** @enum {unknown} */
+                                decision: "dismiss" | "take_down" | "warn" | "restrict";
+                                note?: string | null;
+                                /** Format: date-time */
+                                restrict_until?: string | null;
+                            };
+                            /** Format: uuid */
+                            listing_id: string;
+                            /** @description 신고한 사람이 본 판. */
+                            listing_version: number;
+                            memo?: string | null;
+                            /** Format: uuid */
+                            owner_member_id?: string | null;
+                            /** @enum {unknown} */
+                            reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "inappropriate_content" | "other";
+                            /** Format: uuid */
+                            report_id: string;
+                            /** Format: date-time */
+                            reported_at: string;
+                            /** Format: uuid */
+                            reporter_member_id: string;
+                            /** @description 이 매물의 신고 수 (이것 포함). */
+                            reports_of_listing: number;
+                        }[];
+                        /** @description 소유자가 받은 게시 제한. */
+                        owner_restrictions: {
+                            /** Format: uuid */
+                            report_id: string;
+                            /** Format: date-time */
+                            until: string;
+                        }[];
+                        report: {
+                            /** Format: uuid */
+                            brokerage_id?: string | null;
+                            decision: null | {
+                                /** Format: date-time */
+                                decided_at: string;
+                                decided_by: string;
+                                /** @enum {unknown} */
+                                decision: "dismiss" | "take_down" | "warn" | "restrict";
+                                note?: string | null;
+                                /** Format: date-time */
+                                restrict_until?: string | null;
+                            };
+                            /** Format: uuid */
+                            listing_id: string;
+                            /** @description 신고한 사람이 본 판. */
+                            listing_version: number;
+                            memo?: string | null;
+                            /** Format: uuid */
+                            owner_member_id?: string | null;
+                            /** @enum {unknown} */
+                            reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "inappropriate_content" | "other";
+                            /** Format: uuid */
+                            report_id: string;
+                            /** Format: date-time */
+                            reported_at: string;
+                            /** Format: uuid */
+                            reporter_member_id: string;
+                            /** @description 이 매물의 신고 수 (이것 포함). */
+                            reports_of_listing: number;
+                        };
+                    };
+                };
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 검토자(역할 claim 의 Operator·Admin)가 아니다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 신고가 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·저장소가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    decideReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description restrict 의 기간 (일).
+                     * @enum {integer|null}
+                     */
+                    days?: 7 | 30 | 90 | null;
+                    /** @enum {unknown} */
+                    decision: "dismiss" | "take_down" | "warn" | "restrict";
+                    /** @description 직원 메모 (감사 기록에 남고 신고자·소유자에게는 안 보인다). dismiss 말고는 필수. */
+                    note?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description 결정한 뒤의 신고. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description 매물의 가장 새 판 (보관이 끝나 지워졌으면 null). */
+                        listing: null | components["schemas"]["Listing"];
+                        /** @description 같은 매물의 다른 신고, 오래된 것부터. */
+                        other_reports: {
+                            /** Format: uuid */
+                            brokerage_id?: string | null;
+                            decision: null | {
+                                /** Format: date-time */
+                                decided_at: string;
+                                decided_by: string;
+                                /** @enum {unknown} */
+                                decision: "dismiss" | "take_down" | "warn" | "restrict";
+                                note?: string | null;
+                                /** Format: date-time */
+                                restrict_until?: string | null;
+                            };
+                            /** Format: uuid */
+                            listing_id: string;
+                            /** @description 신고한 사람이 본 판. */
+                            listing_version: number;
+                            memo?: string | null;
+                            /** Format: uuid */
+                            owner_member_id?: string | null;
+                            /** @enum {unknown} */
+                            reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "inappropriate_content" | "other";
+                            /** Format: uuid */
+                            report_id: string;
+                            /** Format: date-time */
+                            reported_at: string;
+                            /** Format: uuid */
+                            reporter_member_id: string;
+                            /** @description 이 매물의 신고 수 (이것 포함). */
+                            reports_of_listing: number;
+                        }[];
+                        /** @description 소유자가 받은 게시 제한. */
+                        owner_restrictions: {
+                            /** Format: uuid */
+                            report_id: string;
+                            /** Format: date-time */
+                            until: string;
+                        }[];
+                        report: {
+                            /** Format: uuid */
+                            brokerage_id?: string | null;
+                            decision: null | {
+                                /** Format: date-time */
+                                decided_at: string;
+                                decided_by: string;
+                                /** @enum {unknown} */
+                                decision: "dismiss" | "take_down" | "warn" | "restrict";
+                                note?: string | null;
+                                /** Format: date-time */
+                                restrict_until?: string | null;
+                            };
+                            /** Format: uuid */
+                            listing_id: string;
+                            /** @description 신고한 사람이 본 판. */
+                            listing_version: number;
+                            memo?: string | null;
+                            /** Format: uuid */
+                            owner_member_id?: string | null;
+                            /** @enum {unknown} */
+                            reason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "inappropriate_content" | "other";
+                            /** Format: uuid */
+                            report_id: string;
+                            /** Format: date-time */
+                            reported_at: string;
+                            /** Format: uuid */
+                            reporter_member_id: string;
+                            /** @description 이 매물의 신고 수 (이것 포함). */
+                            reports_of_listing: number;
+                        };
+                    };
+                };
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 검토자(역할 claim 의 Operator·Admin)가 아니다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 신고가 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이미 결정했다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 결정·기간이 계약에 없거나 메모가 없다. */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

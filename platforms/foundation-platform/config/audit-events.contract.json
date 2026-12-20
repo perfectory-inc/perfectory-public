@@ -62,6 +62,8 @@
     { "action": "listing.publish", "source": "listing" },
     { "action": "listing.reject", "source": "listing" },
     { "action": "listing.close", "source": "listing" },
+    { "action": "listing_report.file", "source": "listing" },
+    { "action": "listing_report.decide", "source": "listing" },
     { "action": "member.leave", "source": "erasure" },
     { "action": "listing.erase", "source": "erasure" },
     { "action": "member.import", "source": "member_import" },
