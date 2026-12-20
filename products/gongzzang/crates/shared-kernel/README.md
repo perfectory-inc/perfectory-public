@@ -19,7 +19,6 @@ last_reviewed: 2026-11-05
 
 - `ulid` — domain ID 생성
 - `chrono` — 시각 (UTC 저장 + KST 표시)
-- `geo-types` — Geometry 좌표
 - `serde` / `serde_json` — 직렬화 (DB·HTTP 양쪽)
 - `thiserror` — 에러 enum
 - `regex` + `std::sync::LazyLock` — `Email` 검증

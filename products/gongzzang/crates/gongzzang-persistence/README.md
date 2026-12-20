@@ -20,7 +20,7 @@ last_reviewed: 2026-11-11
 ## 의존
 
 - 각 도메인 crate (`Cargo.toml` `[dependencies]`가 정본)와 `shared-kernel`.
-- `sqlx` (`postgres` + `chrono`), `geo-types`, `bigdecimal`.
+- `sqlx` (`postgres` + `chrono`), `bigdecimal`.
 
 ## 정책
 
