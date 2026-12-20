@@ -81,6 +81,12 @@ data "aws_iam_policy_document" "iam" {
     actions   = ["s3:GetAccelerateConfiguration", "s3:GetBucket*", "s3:GetEncryptionConfiguration", "s3:GetLifecycleConfiguration", "s3:GetReplicationConfiguration", "s3:ListBucket"]
     resources = [local.trail_bucket]
   }
+  # The member key bucket's guard (member-keys-guard.tf), as a refresh reads it; nothing else of that bucket.
+  statement {
+    sid       = "ReadTheMemberKeyBucketsGuard"
+    actions   = ["s3:GetBucketPolicy"]
+    resources = [local.member_keys_bucket]
+  }
   statement {
     sid       = "ReadTheStates"
     actions   = ["s3:ListBucket"]
