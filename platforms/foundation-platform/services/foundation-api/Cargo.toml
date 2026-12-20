@@ -24,7 +24,7 @@ reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync"] }
 tower = { workspace = true }
 tower-http = { workspace = true }
 tracing = { workspace = true }
@@ -35,6 +35,7 @@ uuid = { workspace = true }
 foundation-contracts       = { workspace = true }
 foundation-identity-token  = { workspace = true }
 foundation-shared-kernel   = { workspace = true }
+foundation-outbox          = { workspace = true }
 catalog-application              = { workspace = true }
 catalog-domain           = { workspace = true }
 catalog-infrastructure            = { workspace = true }

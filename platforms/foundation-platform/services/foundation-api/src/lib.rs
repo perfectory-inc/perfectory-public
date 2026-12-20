@@ -11,6 +11,7 @@ use tracing_subscriber::EnvFilter;
 mod environment;
 mod identity_authorization;
 mod identity_http_client;
+mod listing_relay;
 use foundation_identity_token as identity_token_verifier;
 mod map_edit_http_store;
 mod routes;
@@ -68,9 +69,14 @@ pub async fn run() -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     info!(?addr, "foundation-platform API listening");
 
+    let (stop_relay, relay_stopped) = tokio::sync::watch::channel(false);
+    let relay = tokio::spawn(listing_relay::run(state.database_pool(), relay_stopped));
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
+    // The relay finishes the delivery in flight; an undelivered row stays leased until its lease ends.
+    let _ = stop_relay.send(true);
+    relay.await??;
 
     Ok(())
 }

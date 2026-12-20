@@ -19,19 +19,9 @@ pub(super) async fn run_publisher() -> anyhow::Result<()> {
     let config = PublisherConfig::default();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
-    let tasks: Vec<_> = OutboxScope::ALL
-        .into_iter()
-        .map(|scope| {
-            let worker = OutboxWorker::new(
-                pool.clone(),
-                receiver(scope, &pool, &broadcaster),
-                config.clone(),
-                scope,
-            );
-            let shutdown = shutdown_rx.clone();
-            tokio::spawn(async move { worker.run(shutdown).await })
-        })
-        .collect();
+    // The catalog outbox; the listing outbox's relay is foundation-api's background task (listing_relay.rs).
+    let worker = OutboxWorker::new(pool, broadcaster, config, OutboxScope::Catalog);
+    let task = tokio::spawn(async move { worker.run(shutdown_rx).await });
 
     tokio::signal::ctrl_c()
         .await
@@ -40,9 +30,7 @@ pub(super) async fn run_publisher() -> anyhow::Result<()> {
         .send(true)
         .context("failed to send shutdown signal")?;
 
-    for task in tasks {
-        task.await.context("outbox worker task failed")??;
-    }
+    task.await.context("outbox worker task failed")??;
 
     Ok(())
 }
@@ -86,29 +74,21 @@ pub(super) async fn run_publisher_once() -> anyhow::Result<()> {
     let broadcaster = fallback_broadcaster()?;
     let config = PublisherConfig::default();
     let max_retries = config.max_retries;
-    let (mut delivered, mut retried, mut quarantined, mut pending) = (0, 0, 0, 0_i64);
-    for scope in OutboxScope::ALL {
-        let stats = OutboxWorker::new(
-            pool.clone(),
-            receiver(scope, &pool, &broadcaster),
-            config.clone(),
-            scope,
-        )
+    // The catalog outbox; the listing outbox's relay is foundation-api's background task (listing_relay.rs).
+    let scope = OutboxScope::Catalog;
+    let stats = OutboxWorker::new(pool.clone(), broadcaster, config, scope)
         .tick()
         .await
-        .with_context(|| format!("{} outbox publish-once tick failed", scope.label()))?;
-        tracing::info!(
-            scope = scope.label(),
-            published = stats.published,
-            retried = stats.retried,
-            dead_lettered = stats.dead_lettered,
-            "outbox publish-once succeeded"
-        );
-        delivered += stats.published;
-        retried += stats.retried;
-        quarantined += stats.dead_lettered;
-        pending += queue_left(&pool, scope, max_retries).await?;
-    }
+        .context("catalog outbox publish-once tick failed")?;
+    tracing::info!(
+        scope = scope.label(),
+        published = stats.published,
+        retried = stats.retried,
+        dead_lettered = stats.dead_lettered,
+        "outbox publish-once succeeded"
+    );
+    let (delivered, retried, quarantined) = (stats.published, stats.retried, stats.dead_lettered);
+    let pending = queue_left(&pool, scope, max_retries).await?;
     // What the ticks did and what they left, into the run's
     // materialization; the AWS asset warns when pending grows or a row was quarantined.
     let summary = serde_json::json!({
@@ -160,18 +140,6 @@ pub(super) fn write_r2_smoke_metrics(
     })?;
     fs::write(path, report.to_prometheus_metrics("live_r2_smoke"))
         .with_context(|| format!("failed to write R2 smoke metrics file {}", path.display()))
-}
-
-/// Who receives a scope's events: the listing outbox's go to the member service's inbox, the catalog's to `fallback`.
-fn receiver(
-    scope: OutboxScope,
-    pool: &PgPool,
-    fallback: &Arc<dyn EventBroadcaster>,
-) -> Arc<dyn EventBroadcaster> {
-    match scope {
-        OutboxScope::Listing => Arc::new(super::member_inbox::MemberInbox::new(pool.clone())),
-        OutboxScope::Catalog => fallback.clone(),
-    }
 }
 
 pub(super) fn fallback_broadcaster() -> anyhow::Result<Arc<dyn EventBroadcaster>> {
