@@ -29,19 +29,20 @@ bash "$legal_gate"
 # The ordered list of guards, and what each one reads, lives in
 # tools/ci/change-scope.json. On a pull request the selector keeps
 # the guards whose inputs changed; every other run is the whole list.
-guards="$(python3 "$root/scripts/ci/guard_scope.py" select)" || exit 1
+# Windows' Python ends its lines with \r\n, which would end each name with \r.
+guards="$(python3 "$root/scripts/ci/guard_scope.py" select | tr -d '\r')" || exit 1
 # A guard that compares compares against the base the selector used (change_scope.scope_env): a worker branch's
 # push stands for the pull request it replaced, based where it left main. The workflow names only a pull request's
 # base, so from 2026-12-16 (no pull requests) the comparing guards compared nothing on a branch push.
 scope="$(cd "$root" && python3 -c '
 import sys; sys.path.insert(0, "scripts/ci"); import change_scope
-event, base, _ = change_scope.scope_env(); print(f"{event}\t{base}")')" || exit 1
+event, base, _ = change_scope.scope_env(); print(f"{event}\t{base}", end="")')" || exit 1
 IFS=$'\t' read -r CHANGE_SCOPE_EVENT CHANGE_SCOPE_BASE <<<"$scope"
 export CHANGE_SCOPE_EVENT CHANGE_SCOPE_BASE
 # An `always` guard runs on every pull request and merge group, so it declares what it may cost:
 # on 2026-10-28 the memory-cap guard took 8.5 minutes, six times per merge group. Judged on CI
 # runners only; a laptop shell is several times slower and would refuse a push.
-budgets="$(python3 "$root/scripts/ci/guard_scope.py" budgets)" || exit 1
+budgets="$(python3 "$root/scripts/ci/guard_scope.py" budgets | tr -d '\r')" || exit 1
 rc=0
 for g in $guards; do
   started=$SECONDS
