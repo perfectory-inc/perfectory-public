@@ -332,6 +332,42 @@ class TheSignIn(unittest.TestCase):
         slow = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (200, None)}, clock, 6.0)
         self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=slow, clock=clock), ["the login page took 12.0 s, over 10 s"])
 
+    def test_every_web_app_is_walked_and_a_failure_names_its_app(self):
+        walked = []
+
+        def walk(issuer, app, within):
+            walked.append(app["client_id"])
+            return ["the login page answered 502, not 200"] if app["client_id"] == "2" else []
+
+        apps = {"gongzzang": {"client_id": "2"}, "dawneer": {"client_id": "1"}, "access": {"client_id": "3"}}
+        self.assertEqual(handler.sign_in_all(self.ISSUER, apps, 10, walk=walk),
+                         ["gongzzang: the login page answered 502, not 200"])
+        self.assertEqual(sorted(walked), ["1", "2", "3"])
+        self.assertEqual(len(handler.sign_in_all(self.ISSUER, {}, 10, walk=walk)), 1,
+                         "the parameter before the identity configuration wrote it walks nothing: a failure")
+
+    def test_the_sign_in_run_reads_the_members_api_onto_its_own_metric(self):
+        services = {"api_edge.member_api": {"hostname": "api.example.invalid", "enabled": True,
+                                            "health": {"kind": "http", "path": "/v1/consents/terms", "status": 200}},
+                    "web_preview": {"hostname": "web.example.invalid", "enabled": True,
+                                    "health": {"kind": "http", "path": "/", "status": 200}}}
+        ssm = mock.Mock(**{"get_parameter.return_value": {"Parameter": {"Value": "{}"}}})
+        cloudwatch = mock.Mock()
+        probed = {}
+        with mock.patch.dict(os.environ, {"METRIC_NAMESPACE": "ns", "SIGN_IN_PARAMETER": "p", "SIGN_IN_ISSUER": self.ISSUER,
+                                          "SIGN_IN_WITHIN_SECONDS": "10", "SIGN_IN_SERVICES": "api_edge.member_api"}), \
+                mock.patch.object(handler.boto3, "client", create=True, side_effect=lambda name: ssm if name == "ssm" else cloudwatch), \
+                mock.patch.object(handler, "enabled_services", return_value=services), \
+                mock.patch.object(handler, "load_probe"), \
+                mock.patch.object(handler, "probe_services",
+                                  side_effect=lambda _probe, wanted, _samples: probed.update(wanted) or {"api_edge.member_api": []}):
+            answer = handler.handler({"sign_in": True}, None)
+        self.assertEqual(sorted(probed), ["api_edge.member_api"], "only the services the contract names")
+        self.assertEqual(answer, {"failed": ["identity.sign_in"]})
+        data = [call.kwargs["MetricData"] for call in cloudwatch.put_metric_data.call_args_list]
+        self.assertEqual(data[1], [{"MetricName": "ServiceFailed", "Dimensions": [{"Name": "Service", "Value": "api_edge.member_api"}],
+                                    "Value": 0.0}], "no ServicesProbed: the quarter-hourly heartbeat stays its own")
+
     def test_the_sign_in_run_puts_its_own_metric_alone(self):
         cloudwatch = mock.Mock()
         with mock.patch.dict(os.environ, {"METRIC_NAMESPACE": "ns"}):
@@ -355,6 +391,9 @@ class TheSignIn(unittest.TestCase):
         main = (PLATFORM / "infra/identity-zitadel/main.tf").read_text(encoding="utf-8")
         output = main.split('output "sign_in_probe"', 1)[1].split("\n}\n", 1)[0]
         self.assertNotIn("secret", output)
+        for apps in ("zitadel_application_oidc.console", "zitadel_application_oidc.member", "zitadel_application_oidc.access"):
+            self.assertIn(apps, output, "every web app a person signs in through is walked")
+        self.assertIn("terraform_data.identity_config", text.split('resource "aws_lambda_function" "edge_probe"', 1)[1].split("\n}\n", 1)[0])
         contract = json.loads((PLATFORM / "config/aws-platform.contract.json").read_text(encoding="utf-8"))
         sign_in = contract["edge_probe"]["sign_in"]
         self.assertLessEqual(sign_in["within_seconds"], 30)

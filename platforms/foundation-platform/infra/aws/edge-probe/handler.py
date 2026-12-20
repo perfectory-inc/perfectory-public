@@ -1,5 +1,6 @@
 """The quarter-hourly edge probe from outside Cloudflare (coordinator 2026-12-19, edge-probe.tf), and every few minutes
-the sign-in (event {"sign_in": true}, contract edge_probe.sign_in: `sign_in`).
+the sign-in of every web app and the members' API reads of the sign-up (event {"sign_in": true}, contract
+edge_probe.sign_in: `sign_in_all`).
 
 What it watches is config/public-services.v1.json, generated from the contracts (scripts/catalog/declared_definitions.py
 `public_services`): every public service of the platform with its one health declaration. No service is named here.
@@ -194,12 +195,21 @@ def probe_tiles(probe) -> list[str]:
     return tiles.failures
 
 
-def put_metrics(results: dict[str, list[str]], cloudwatch=None) -> None:
-    namespace = os.environ["METRIC_NAMESPACE"]
-    data = [{"MetricName": "ServiceFailed", "Dimensions": [{"Name": "Service", "Value": name}], "Value": 1.0 if failures else 0.0}
+def service_data(results: dict[str, list[str]]) -> list[dict]:
+    return [{"MetricName": "ServiceFailed", "Dimensions": [{"Name": "Service", "Value": name}], "Value": 1.0 if failures else 0.0}
             for name, failures in sorted(results.items())]
-    data.append({"MetricName": "ServicesProbed", "Value": float(len(results))})
-    (cloudwatch or boto3.client("cloudwatch")).put_metric_data(Namespace=namespace, MetricData=data)
+
+
+def put_metrics(results: dict[str, list[str]], cloudwatch=None) -> None:
+    data = [*service_data(results), {"MetricName": "ServicesProbed", "Value": float(len(results))}]
+    (cloudwatch or boto3.client("cloudwatch")).put_metric_data(Namespace=os.environ["METRIC_NAMESPACE"], MetricData=data)
+
+
+def put_services(results: dict[str, list[str]], cloudwatch=None) -> None:
+    """The services' own metrics alone: ServicesProbed stays the quarter-hourly probe's heartbeat."""
+    if results:
+        (cloudwatch or boto3.client("cloudwatch")).put_metric_data(Namespace=os.environ["METRIC_NAMESPACE"],
+                                                                   MetricData=service_data(results))
 
 
 def put_sign_in(failures: list[str], cloudwatch=None) -> None:
@@ -208,13 +218,30 @@ def put_sign_in(failures: list[str], cloudwatch=None) -> None:
         {"MetricName": "ServiceFailed", "Dimensions": [{"Name": "Service", "Value": SIGN_IN}], "Value": 1.0 if failures else 0.0}])
 
 
+def sign_in_all(issuer: str, apps: dict[str, dict], within: float, walk=sign_in) -> list[str]:
+    """Every web app's sign-in (`apps`, identity-zitadel output sign_in_probe: name -> client id and redirect), each
+    failure named by its app; none to walk is a failure, as the parameter before the identity configuration wrote it."""
+    if not apps:
+        return ["no web app to walk: the identity configuration has not written the parameter"]
+    return [f"{name}: {failure}" for name, app in sorted(apps.items()) for failure in walk(issuer, app, within)]
+
+
 def handler(event, context):
     if (event or {}).get("sign_in"):
-        app = json.loads(boto3.client("ssm").get_parameter(Name=os.environ["SIGN_IN_PARAMETER"])["Parameter"]["Value"])
-        failures = sign_in(os.environ["SIGN_IN_ISSUER"], app, float(os.environ["SIGN_IN_WITHIN_SECONDS"]))
+        apps = json.loads(boto3.client("ssm").get_parameter(Name=os.environ["SIGN_IN_PARAMETER"])["Parameter"]["Value"])
+        failures = sign_in_all(os.environ["SIGN_IN_ISSUER"], apps, float(os.environ["SIGN_IN_WITHIN_SECONDS"]))
         put_sign_in(failures)
         print(json.dumps({"service": SIGN_IN, "failed": bool(failures), "failures": failures}, ensure_ascii=False), flush=True)
-        return {"failed": [SIGN_IN] if failures else []}
+        # The members' API reads of the sign-up (contract edge_probe.sign_in.services) by their declared health, on the
+        # services' own metrics and alarms: no PNU is in their paths.
+        wanted = set(filter(None, os.environ.get("SIGN_IN_SERVICES", "").split(",")))
+        results = probe_services(load_probe(), {name: service for name, service in enabled_services().items()
+                                                if name in wanted}, {})
+        put_services(results)
+        for name, service_failures in sorted(results.items()):
+            print(json.dumps({"service": name, "failed": bool(service_failures), "failures": service_failures},
+                             ensure_ascii=False), flush=True)
+        return {"failed": ([SIGN_IN] if failures else []) + sorted(name for name, found in results.items() if found)}
     probe = load_probe()
     with tempfile.TemporaryDirectory(prefix="edge-probe-") as directory:
         samples = fetch_samples(context.aws_request_id, pathlib.Path(directory))

@@ -91,13 +91,16 @@ resource "aws_lambda_function" "edge_probe" {
       SIGN_IN_ISSUER         = local.identity_issuer.host
       SIGN_IN_PARAMETER      = aws_ssm_parameter.identity_sign_in_probe.name
       SIGN_IN_WITHIN_SECONDS = tostring(local.edge_probe.sign_in.within_seconds)
+      SIGN_IN_SERVICES       = join(",", local.edge_probe.sign_in.services)
     }
   }
   logging_config {
     log_format = "Text"
     log_group  = aws_cloudwatch_log_group.edge_probe.name
   }
-  depends_on = [aws_iam_role_policy.edge_probe]
+  # After the identity configuration run that writes the apps it walks (identity-config.tf): a run of this code on the
+  # parameter's older shape is a false alarm.
+  depends_on = [aws_iam_role_policy.edge_probe, terraform_data.identity_config]
 }
 
 # EventBridge Scheduler, not a rule: a rule reaches a Lambda only through a resource policy on it, and lambda:AddPermission
@@ -189,7 +192,8 @@ resource "aws_cloudwatch_metric_alarm" "edge_probe_silent" {
 }
 
 # The sign-in walked every few minutes (contract edge_probe.sign_in): the same Lambda on a schedule of its own, which
-# reads only the issuer's authorize into its login page and puts ServiceFailed for identity.sign_in.
+# walks every web app's authorize into the issuer's login page and puts ServiceFailed for identity.sign_in, and reads the
+# members' API services the contract names by their declared health onto their own metrics.
 resource "aws_scheduler_schedule" "edge_probe_sign_in" {
   name                = "${local.edge_probe_name}-sign-in"
   description         = "The sign-in walked as a browser starts it."
@@ -215,7 +219,7 @@ resource "aws_scheduler_schedule" "edge_probe_sign_in" {
 # A sign-in that failed or was slow, or a check that stopped putting anything, in failing_periods periods in a row.
 resource "aws_cloudwatch_metric_alarm" "edge_probe_sign_in" {
   alarm_name          = "${local.edge_probe_name}-identity-sign-in"
-  alarm_description   = "The sign-in did not reach the login page within ${local.edge_probe.sign_in.within_seconds} s (or was not checked) for ${local.edge_probe.sign_in.failing_periods} runs in a row: members and staff cannot sign in. Log group ${aws_cloudwatch_log_group.edge_probe.name}."
+  alarm_description   = "A web app's sign-in did not reach the login page within ${local.edge_probe.sign_in.within_seconds} s (or was not checked) for ${local.edge_probe.sign_in.failing_periods} runs in a row: members or staff cannot sign in. Log group ${aws_cloudwatch_log_group.edge_probe.name} names the app."
   namespace           = local.edge_probe.namespace
   metric_name         = "ServiceFailed"
   dimensions          = { Service = "identity.sign_in" }
