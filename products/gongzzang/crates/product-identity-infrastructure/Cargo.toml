@@ -27,7 +27,7 @@ gongzzang-workspace-hack.workspace = true
 
 [dev-dependencies]
 aws-lc-rs = "1"
-base64 = "0.22"
+base64 = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]

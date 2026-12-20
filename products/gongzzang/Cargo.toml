@@ -49,6 +49,7 @@ print_stderr = "deny"
 [workspace.dependencies]
 gongzzang-workspace-hack = { path = "crates/gongzzang-workspace-hack" }
 async-trait = "0.1"
+base64 = "0.22"
 # Every program's command line.
 clap = { version = "4.6", features = ["derive", "env"] }
 # SP-Obs T5: Sentry SDK — env-driven, silent disabled if no SENTRY_DSN
