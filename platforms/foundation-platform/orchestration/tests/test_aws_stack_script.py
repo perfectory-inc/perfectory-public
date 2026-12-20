@@ -596,7 +596,7 @@ class RefusalsAndTheNewestRelease(unittest.TestCase):
         # The CI identity's fixed layer (ci.root) alone.
         module = load()
         sso = [name for name, stack in module.stacks(module.contract()).items() if stack["applied_by"] == "sso"]
-        self.assertEqual(sso, ["ci-root", "mail-root"])
+        self.assertEqual(sso, ["ci-root", "mail-root", "cloudflare-tokens"])
         self.assertEqual(module.stacks(module.contract())["ci-root"]["dir"], module.contract()["ci"]["root"]["dir"])
         # W130c: the SES SMTP user's key, in a state only the SSO roles decrypt: no CI role plans it either.
         self.assertEqual(module.stacks(module.contract())["mail-root"]["dir"], module.contract()["identity"]["smtp"]["dir"])
