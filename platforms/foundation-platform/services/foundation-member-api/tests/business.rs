@@ -116,6 +116,26 @@ impl BusinessRegistry for FakeRegistry {
     }
 }
 
+/// Another member the old Gongzzang's import placed as the 대표 of business `business_no`: the member and the business.
+async fn imported_representative(pool: &PgPool, business_no: &str) -> TestResult<(Uuid, Uuid)> {
+    let imported = member(pool, "synthetic-sub-2", "synthetic-ci-2").await?;
+    let business = Uuid::now_v7();
+    sqlx::query("INSERT INTO member.business (business_id, business_no) VALUES ($1, $2)")
+        .bind(business)
+        .bind(business_no)
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO member.business_membership_version (business_id, member_id, version, active, verified_by) \
+         VALUES ($1, $2, 1, true, 'gongzzang-import')",
+    )
+    .bind(business)
+    .bind(imported)
+    .execute(pool)
+    .await?;
+    Ok((imported, business))
+}
+
 fn business_claim(business_no: &str, start_date: &str, token: &str) -> BusinessClaim {
     BusinessClaim {
         business_no: business_no.to_owned(),
@@ -170,20 +190,7 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
             BusinessClaimed::Refused(BusinessRefusal::Closed)
         ));
         // The old Gongzzang's import placed another member as this business's 대표 without its opening date.
-        let imported = member(&pool, "synthetic-sub-2", "synthetic-ci-2").await?;
-        let business: Uuid = Uuid::now_v7();
-        sqlx::query("INSERT INTO member.business (business_id, business_no) VALUES ($1, '9999900001')")
-            .bind(business)
-            .execute(&pool)
-            .await?;
-        sqlx::query(
-            "INSERT INTO member.business_membership_version (business_id, member_id, version, active, verified_by) \
-             VALUES ($1, $2, 1, true, 'gongzzang-import')",
-        )
-        .bind(business)
-        .bind(imported)
-        .execute(&pool)
-        .await?;
+        let (imported, business) = imported_representative(&pool, "9999900001").await?;
         for _ in 0..2 {
             let BusinessClaimed::Joined(membership) =
                 claim("synthetic-sub-1", "9999900001", "2020-01-01", "synthetic-ci-1|합성 대표").await?
