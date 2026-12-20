@@ -12,7 +12,7 @@ last_reviewed: 2026-11-05
 ## 책임
 
 - BC 간 공통 어휘 (Pnu, Id prefix marker, `DomainEvent`, `MutationContext`, ...)
-- *Aggregate*는 각 capability crate에 속해요 (예: `crates/listing-report-domain`)
+- *Aggregate*는 각 capability crate에 속해요 (예: `crates/admin-action-domain`)
 - DB·HTTP·외부 API 의존 없음 — 순수 값 객체만
 
 ## 의존

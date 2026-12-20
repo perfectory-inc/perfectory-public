@@ -57,17 +57,6 @@ impl IdPrefix for AdminActionMarker {
     const PREFIX: &'static str = "ada";
 }
 
-/// `ListingReport` aggregate ID marker.
-///
-/// Spec § 5.5 `listing_report.id` inline comment (`lrp_...`).
-/// 매물 신고 — `open`/`investigating`/`confirmed`/`dismissed` 4-status workflow
-/// (no OCC — admin reports rarely conflict). 신고자(`reporter_id`) 는 익명 가능.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ListingReportMarker;
-impl IdPrefix for ListingReportMarker {
-    const PREFIX: &'static str = "lrp";
-}
-
 /// `FeaturedContent` aggregate ID marker.
 ///
 /// 홈페이지 추천/광고/스폰서 노출 콘텐츠 식별자.
@@ -231,13 +220,6 @@ mod tests {
         let id: Id<AdminActionMarker> = Id::new();
         assert_eq!(id.as_str().len(), 30);
         assert!(id.as_str().starts_with("ada_"));
-    }
-
-    #[test]
-    fn new_listing_report_id_has_lrp_prefix() {
-        let id: Id<ListingReportMarker> = Id::new();
-        assert_eq!(id.as_str().len(), 30);
-        assert!(id.as_str().starts_with("lrp_"));
     }
 
     #[test]

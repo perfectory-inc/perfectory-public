@@ -125,6 +125,16 @@
       "lifting_type": {
         "hoist": "호이스트",
         "crane": "크레인"
+      },
+      "ReportReason": {
+        "fake_listing": "없는 매물·미끼 매물",
+        "already_traded": "이미 거래된 매물",
+        "wrong_price": "가격이 달라요",
+        "wrong_location": "위치가 달라요",
+        "wrong_details": "면적·층·용도 같은 정보가 달라요",
+        "wrong_lister": "중개사·사업자 정보가 달라요",
+        "inappropriate_content": "부적절한 내용",
+        "other": "기타"
       }
     },
     "card": {
@@ -216,6 +226,23 @@
       "verified": "실소유 확인",
       "openParcel": "필지 정보 보기",
       "asset": "{kind} {n}"
+    },
+    "report": {
+      "open": "매물 신고",
+      "title": "이 매물을 신고할까요?",
+      "description": "검토자가 확인하고 결과를 알려 드려요.",
+      "reason": "사유",
+      "reasonPlaceholder": "사유를 골라 주세요",
+      "memo": "설명(선택)",
+      "cancel": "취소",
+      "send": "신고하기",
+      "done": "신고를 받았어요. 결과를 알려 드릴게요",
+      "error": "신고하지 못했어요. 잠시 뒤 다시 해 주세요",
+      "refused": {
+        "own": "내 매물은 신고할 수 없어요",
+        "already": "이미 신고한 매물이에요. 결과를 기다려 주세요",
+        "limit": "오늘은 더 신고할 수 없어요"
+      }
     }
   }
 }

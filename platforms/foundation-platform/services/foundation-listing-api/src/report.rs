@@ -54,8 +54,6 @@ pub enum Effect {
 pub struct ReportReason {
     /// Its code.
     pub code: String,
-    /// What every screen shows.
-    pub label: String,
 }
 
 /// A decision a reviewer may make.
@@ -63,8 +61,6 @@ pub struct ReportReason {
 pub struct Decision {
     /// Its name.
     pub decision: String,
-    /// What every screen shows.
-    pub label: String,
     /// What it does.
     pub effect: Effect,
     /// The days a restriction may last, for a restricting decision.
@@ -607,25 +603,13 @@ async fn take_down(
 }
 
 /// The report operations of `paths`: a member's report, and the reviewer's queue, report and decision.
-///
-/// The reasons and decisions are the contract's, with their labels (`x-labels`), so every screen reads them here.
 #[allow(clippy::too_many_lines)] // one JSON document per operation
 pub fn operations(paths: &mut Value, report: &Reporting) {
     let codes: Vec<&str> = report.reasons.iter().map(|r| r.code.as_str()).collect();
-    let reason_labels: serde_json::Map<String, Value> = report
-        .reasons
-        .iter()
-        .map(|r| (r.code.clone(), json!(r.label)))
-        .collect();
     let decisions: Vec<&str> = report
         .decisions
         .iter()
         .map(|d| d.decision.as_str())
-        .collect();
-    let decision_labels: serde_json::Map<String, Value> = report
-        .decisions
-        .iter()
-        .map(|d| (d.decision.clone(), json!(d.label)))
         .collect();
     let days: Vec<i64> = report
         .decisions
@@ -643,14 +627,14 @@ pub fn operations(paths: &mut Value, report: &Reporting) {
             "reporter_member_id": uuid,
             "owner_member_id": { "type": ["string", "null"], "format": "uuid" },
             "brokerage_id": { "type": ["string", "null"], "format": "uuid" },
-            "reason": { "enum": codes, "x-labels": reason_labels },
+            "reason": { "enum": codes },
             "memo": { "type": ["string", "null"] },
             "reported_at": { "type": "string", "format": "date-time" },
             "reports_of_listing": { "type": "integer", "description": "이 매물의 신고 수 (이것 포함)." },
             "decision": { "oneOf": [{ "type": "null" }, { "type": "object",
                 "required": ["decision", "decided_by", "decided_at"],
                 "properties": {
-                    "decision": { "enum": decisions, "x-labels": decision_labels },
+                    "decision": { "enum": decisions },
                     "note": { "type": ["string", "null"] },
                     "restrict_until": { "type": ["string", "null"], "format": "date-time" },
                     "decided_by": { "type": "string" },
@@ -691,7 +675,7 @@ pub fn operations(paths: &mut Value, report: &Reporting) {
         "requestBody": { "required": true, "content": { "application/json": { "schema": {
             "type": "object", "required": ["reason"], "additionalProperties": false,
             "properties": {
-                "reason": { "enum": codes, "x-labels": reason_labels },
+                "reason": { "enum": codes },
                 "memo": { "type": ["string", "null"], "maxLength": report.memo_max_chars }
             }
         } } } },
@@ -744,7 +728,7 @@ pub fn operations(paths: &mut Value, report: &Reporting) {
         "requestBody": { "required": true, "content": { "application/json": { "schema": {
             "type": "object", "required": ["decision"], "additionalProperties": false,
             "properties": {
-                "decision": { "enum": decisions, "x-labels": decision_labels },
+                "decision": { "enum": decisions },
                 "note": { "type": ["string", "null"], "description": "직원 메모 (감사 기록에 남고 신고자·소유자에게는 안 보인다). dismiss 말고는 필수." },
                 "days": { "type": ["integer", "null"], "enum": days.iter().map(|d| json!(d)).chain([Value::Null]).collect::<Vec<_>>(),
                           "description": "restrict 의 기간 (일)." }

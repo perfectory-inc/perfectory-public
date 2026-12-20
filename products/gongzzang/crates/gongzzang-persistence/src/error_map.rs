@@ -71,16 +71,6 @@ impl MapFromSqlx for admin_action_domain::repository::RepoError {
     }
 }
 
-// `ListingReport` domain `RepoError` — no `Conflict` variant
-impl MapFromSqlx for listing_report_domain::repository::RepoError {
-    fn conflict() -> Self {
-        Self::Database("unexpected conflict in listing_report".to_owned())
-    }
-    fn database(msg: String) -> Self {
-        Self::Database(msg)
-    }
-}
-
 // `FeaturedContent` domain `RepoError` — no `Conflict` variant
 impl MapFromSqlx for featured_content_domain::repository::RepoError {
     fn conflict() -> Self {
