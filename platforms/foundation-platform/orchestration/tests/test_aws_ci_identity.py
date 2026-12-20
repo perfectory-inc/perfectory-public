@@ -473,19 +473,13 @@ class TheIamPipelineRole(unittest.TestCase):
         self.assertEqual(iam["NeverAHandOverATrustOrAnAssume"]["actions"],
                          ["iam:PassRole", "iam:UpdateAssumeRolePolicy", "sts:AssumeRole", "sts:AssumeRoleWithWebIdentity"])
 
-    def test_it_reads_what_a_plan_of_either_layer_refreshes(self) -> None:
-        reads = {action for statement in iam_statements().values() if statement.get("effect", "Allow") == "Allow"
-                 for action in statement["actions"]}
-        for stack_dir in (CI_STACK, ROOT_STACK):
-            parsed = aws_stack.stack(stack_dir)
-            for kind in ("resource", "data"):
-                for type_ in parsed[kind]:
-                    service = service_of(type_)
-                    if service is not None:
-                        self.assertTrue(any(action.startswith(f"{service}:") and READ_VERB.match(action) for action in reads),
-                                        f"{stack_dir.name}: {kind} {type_} reads {service}")
-        self.assertLessEqual({"kms:ListAliases", "kms:DescribeKey", "access-analyzer:ValidatePolicy"}, reads)
-
+    def test_it_reads_as_the_plan_role_does_so_a_branchs_green_plan_is_mains_too(self) -> None:
+        # main's "needs no SSO apply" plan runs as this role, a branch's as the plan role; a hand-listed read here once
+        # missed the member key bucket's policy (2026-12-20, GetBucketPolicy 403 on main only).
+        self.assertEqual(body("local.read_roles", ROOT_STACK)["iam"], "${aws_iam_role.iam.name}")
+        reads = [statement for statement in iam_statements().values() if statement.get("effect", "Allow") == "Allow"
+                 and all(READ_VERB.match(action) for action in statement["actions"])]
+        self.assertEqual([statement["actions"] for statement in reads], [["access-analyzer:ValidatePolicy"]])
 
 class EachRoleTrustsOneSubject(unittest.TestCase):
     """Every CI role and its trust are the fixed layer's (infra/aws-ci-root roles.tf, iam.tf)."""
@@ -572,7 +566,7 @@ class TheReadsUnderReadOnlyAccess(unittest.TestCase):
     def test_the_plan_and_apply_roles_read_through_read_only_access_and_the_floor(self) -> None:
         self.assertEqual(ci()["read_only"]["policy"], "arn:aws:iam::aws:policy/ReadOnlyAccess")
         self.assertEqual(body("local.read_roles", ROOT_STACK),
-                         {"plan": "${aws_iam_role.plan.name}", "apply": "${aws_iam_role.apply.name}"})
+                         {"plan": "${aws_iam_role.plan.name}", "apply": "${aws_iam_role.apply.name}", "iam": "${aws_iam_role.iam.name}"})
         attachment = body("aws_iam_role_policy_attachment.reads", ROOT_STACK)
         for policy in ("local.read_only.policy", "aws_iam_policy.reads.arn"):
             self.assertIn(policy, attachment["for_each"])
@@ -769,11 +763,12 @@ class TheAiNode(unittest.TestCase):
 
     def test_every_ci_role_carries_the_guard_and_none_can_take_it_off(self) -> None:
         # Not in the ceiling (a boundary is one policy of 6,144 characters, and it is nearly full): this layer attaches
-        # the guard to every CI role, and the IAM pipeline role, which changes their attachments, never detaches it.
+        # the guard to every CI role and to the IAM pipeline role (which reads as the plan role does), and that role,
+        # which changes their attachments, never detaches it.
         guard = body("aws_iam_policy.ai_node_guard", ROOT_STACK)
         self.assertEqual((guard["path"], guard["policy"]), ("${local.ci.root.path}", "${data.aws_iam_policy_document.ai_node_guard.json}"))
         attached = body("aws_iam_role_policy_attachment.ai_node_guard", ROOT_STACK)
-        self.assertEqual(attached["for_each"], {role: f"${{aws_iam_role.{role}.name}}" for role in TheFixedLayer.CI_ROLES})
+        self.assertEqual(attached["for_each"], {role: f"${{aws_iam_role.{role}.name}}" for role in TheFixedLayer.CI_ROLES | {"iam"}})
         self.assertEqual(attached["policy_arn"], "${aws_iam_policy.ai_node_guard.arn}")
         detach = iam_statements()["NeverDetachTheFixedLayersPolicies"]
         self.assertEqual((detach["effect"], detach["actions"], detach["resources"]), ("Deny", ["iam:DetachRolePolicy"], ["*"]))

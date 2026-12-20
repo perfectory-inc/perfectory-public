@@ -108,7 +108,7 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
         # bucket listing (infra/aws-ci-root reads.tf).
         root = PLATFORM / "infra" / "aws-ci-root"
         self.assertEqual(aws_stack.body("local.read_roles", root),
-                         {"plan": "${aws_iam_role.plan.name}", "apply": "${aws_iam_role.apply.name}"})
+                         {"plan": "${aws_iam_role.plan.name}", "apply": "${aws_iam_role.apply.name}", "iam": "${aws_iam_role.iam.name}"})
         read_only = CONTRACT["ci"]["read_only"]
         self.assertEqual(read_only["policy"], "arn:aws:iam::aws:policy/ReadOnlyAccess")
         floor = aws_stack.statements("data.aws_iam_policy_document.reads", root)
