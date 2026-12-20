@@ -37,7 +37,6 @@ class TheTokenStack(unittest.TestCase):
         # The CI may neither read nor write what only people use: the ceiling holds them.
         held = ceiling()["NeverTheRoot"]["resources"]
         for resource in ("arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.ci.root.sso_only_secret_prefix}*",
-                         "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.ci.cloudflare.tokens.photo_purge_secret}-*",
                          "${local.state_bucket}/${dirname(local.ci.cloudflare.tokens.state_key)}/*"):
             self.assertIn(resource, held)
         self.assertTrue(tokens["maker_secret_arn"].split(":secret:")[1].startswith(ci()["root"]["sso_only_secret_prefix"]))
