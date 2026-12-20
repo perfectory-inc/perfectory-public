@@ -4,7 +4,8 @@
 //! industrial complexes (`gold.industrial_complex_profile`, its codes already the current ones) and
 //! their boundaries' centres, the 법정동 of the newest code list and the 읍면동 boundaries' centres, and
 //! the factories each parcel's Gold holds with its place id, and the road names of the 주소정보
-//! 전자지도's road addresses (`silver.juso_road_address`, `roads.sql`). The shared whole-table build diffs the
+//! 전자지도's road addresses (`silver.juso_road_address`, `roads.sql`). A 법정동 is also found by the names of
+//! the codes the code-current read model (`silver.legal_dong_code_current`) says moved into it. The shared whole-table build diffs the
 //! result by `name_id` and appends the names that moved and a removal marker for a name that left
 //! (`build.sql`).
 
@@ -25,7 +26,7 @@ use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "3";
+pub const CODE_VERSION: &str = "4";
 
 /// The table the build appends to.
 pub const TABLE: lakehouse_domain::TableName = lakehouse_domain::GOLD_SEARCH_NAME.table_name;
@@ -43,14 +44,18 @@ pub const FACTORIES: &str = "gold.parcel_factory";
 /// Every building's road address, from the 주소정보 전자지도.
 pub const ROADS: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_JUSO_ROAD_ADDRESS.table_name;
+/// Each 법정동 code and the one code in force it is now (the code-current read model).
+pub const DONG_MOVES: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LEGAL_DONG_CODE_CURRENT.table_name;
 /// What a build reads, each at its pin.
-pub const INPUTS: [&str; 6] = [
+pub const INPUTS: [&str; 7] = [
     COMPLEXES,
     COMPLEX_SHAPES,
     REGION_SHAPES,
     DONG_NAMES.as_str(),
     FACTORIES,
     ROADS.as_str(),
+    DONG_MOVES.as_str(),
 ];
 const BUILD_SQL: &str = include_str!("search_name_stage/build.sql");
 /// Every building's road address: `search_road_addresses(<road address table>)`.
@@ -59,7 +64,7 @@ const BUILD_SQL: &str = include_str!("search_name_stage/build.sql");
 pub const ROADS_SQL: &str = include_str!("search_name_stage/roads.sql");
 
 /// Each input, the temporary table [`load`] leaves it in, and the columns read.
-const READS: [(&str, &str, &[&str]); 6] = [
+const READS: [(&str, &str, &[&str]); 7] = [
     (
         COMPLEXES,
         "search_complexes",
@@ -101,6 +106,11 @@ const READS: [(&str, &str, &[&str]); 6] = [
             "building_sub_no",
             "underground",
         ],
+    ),
+    (
+        DONG_MOVES.as_str(),
+        "search_dong_moves",
+        &["code", "current_code"],
     ),
 ];
 

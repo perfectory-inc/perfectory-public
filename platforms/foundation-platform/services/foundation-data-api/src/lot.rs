@@ -1,4 +1,8 @@
-//! A lot number in a query (`고잔동 123-4`, `고잔동 산 12`) and the PNU prefix it names.
+//! A lot number in a query (`고잔동 123-4`, `고잔동 산 12`) and the PNU prefix it names; a building number
+//! after a road (`가나대로 12-3`, `가나대로 지하 12`) is read the same way.
+//!
+//! The ways people write one are read here and nowhere else: `번지` after it, full-width digits and dashes,
+//! spaces around the dash, `산` glued to the dong (`고잔동산12`), `지하` before a building number.
 //!
 //! A PNU is the legal-dong code (10 digits), the mountain digit (1 land, 2 산), the main number (4)
 //! and the sub number (4) (PNU contract), so a dong found by name and the number typed after it
@@ -11,6 +15,8 @@ pub struct Lot {
     pub place: String,
     /// `산` before the number.
     pub mountain: bool,
+    /// `지하` before the number: a building number underground, never a lot number.
+    pub underground: bool,
     /// The main number (본번).
     pub main: u16,
     /// The sub number (부번), when typed.
@@ -20,7 +26,9 @@ pub struct Lot {
 /// The lot number at the end of `query`, if it ends with one after a name.
 #[must_use]
 pub fn parse(query: &str) -> Option<Lot> {
+    let query = plain(query);
     let query = query.trim();
+    let query = query.strip_suffix("번지").unwrap_or(query).trim_end();
     let number_start = query
         .char_indices()
         .rev()
@@ -29,9 +37,20 @@ pub fn parse(query: &str) -> Option<Lot> {
         .map(|(at, _)| at)?;
     let (main, sub) = numbers(&query[number_start..])?;
     let head = query[..number_start].trim_end();
-    // `산` is the mountain mark only as a word of its own (`부산 12` is a name and a number).
+    // `산` is the mountain mark as a word of its own or glued to a dong or ri (`고잔동산12`); `부산 12`
+    // is a name and a number.
     let (head, mountain) = match head.strip_suffix('산') {
-        Some(rest) if rest.is_empty() || rest.ends_with(char::is_whitespace) => {
+        Some(rest)
+            if rest.is_empty()
+                || rest.ends_with(char::is_whitespace)
+                || rest.ends_with(['동', '리']) =>
+        {
+            (rest.trim_end(), true)
+        }
+        _ => (head, false),
+    };
+    let (head, underground) = match head.strip_suffix("지하") {
+        Some(rest) if !mountain && (rest.is_empty() || rest.ends_with(char::is_whitespace)) => {
             (rest.trim_end(), true)
         }
         _ => (head, false),
@@ -39,9 +58,31 @@ pub fn parse(query: &str) -> Option<Lot> {
     (!head.is_empty()).then(|| Lot {
         place: head.to_owned(),
         mountain,
+        underground,
         main,
         sub,
     })
+}
+
+/// `query` with full-width digits as digits, every dash as `-` and no space beside a dash.
+fn plain(query: &str) -> String {
+    let mut plain = String::with_capacity(query.len());
+    for character in query.chars() {
+        let character = match character {
+            '０'..='９' => {
+                char::from_digit(u32::from(character) - u32::from('０'), 10).unwrap_or(character)
+            }
+            '－' | '‐' | '‑' | '‒' | '–' | '—' | '―' | '−' => '-',
+            other => other,
+        };
+        if character == '-' {
+            plain.truncate(plain.trim_end().len());
+        } else if character.is_whitespace() && plain.ends_with('-') {
+            continue;
+        }
+        plain.push(character);
+    }
+    plain
 }
 
 /// `main` or `main-sub`, each one to four digits, the main number not zero.
@@ -106,9 +147,49 @@ mod tests {
         Lot {
             place: place.to_owned(),
             mountain,
+            underground: false,
             main,
             sub,
         }
+    }
+
+    #[test]
+    fn the_ways_people_write_a_lot_are_one_lot() {
+        let lot_123_4 = Some(lot("가상동", false, 123, Some(4)));
+        for written in [
+            "가상동 123-4번지",
+            "가상동 123 - 4",
+            "가상동 １２３－４",
+            "가상동 123–4 번지",
+        ] {
+            assert_eq!(parse(written), lot_123_4, "{written}");
+        }
+        assert_eq!(parse("가상동 12번지"), Some(lot("가상동", false, 12, None)));
+        assert_eq!(parse("가상동산12"), Some(lot("가상동", true, 12, None)));
+        assert_eq!(parse("가상리산 3-1"), Some(lot("가상리", true, 3, Some(1))));
+        assert_eq!(
+            parse("가상동 산 12번지"),
+            Some(lot("가상동", true, 12, None))
+        );
+    }
+
+    #[test]
+    fn jiha_before_a_number_is_an_underground_building_number() {
+        let underground = |place: &str, main, sub| Lot {
+            underground: true,
+            ..lot(place, false, main, sub)
+        };
+        assert_eq!(
+            parse("가나대로 지하 12"),
+            Some(underground("가나대로", 12, None))
+        );
+        assert_eq!(
+            parse("가나대로 지하12-3"),
+            Some(underground("가나대로", 12, Some(3)))
+        );
+        // A name ending in 지하 is a name.
+        assert_eq!(parse("가지하 5"), Some(lot("가지하", false, 5, None)));
+        assert_eq!(parse("지하 12"), None);
     }
 
     #[test]

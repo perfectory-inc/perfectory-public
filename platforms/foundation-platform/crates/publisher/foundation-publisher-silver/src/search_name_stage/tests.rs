@@ -32,7 +32,7 @@ fn load_local(connection: &Connection) -> anyhow::Result<()> {
         )
     };
     connection.execute_batch(&format!(
-        "CREATE TABLE search_complexes (complex_id VARCHAR, name VARCHAR, sido_code VARCHAR,            sigungu_code VARCHAR);          INSERT INTO search_complexes VALUES ('c1', '가상국가산업단지', '99', '99999'),            ('c2', '나상농공단지', '99', '99999'), ('c3', '', '99', '99999');          CREATE TABLE search_complex_shapes (complex_id VARCHAR, geometry_wkb BLOB, geometry_srid INTEGER);          INSERT INTO search_complex_shapes VALUES ('c1', {}, 4326);          CREATE TABLE search_region_shapes (scope_kind VARCHAR, canonical_code VARCHAR,            geometry_wkb BLOB, geometry_srid INTEGER);          INSERT INTO search_region_shapes VALUES ('legal_dong', '9999910100', {}, 4326);          CREATE TABLE search_dongs (region_cd VARCHAR, full_name VARCHAR, status VARCHAR,            lowest_name VARCHAR);          INSERT INTO search_dongs VALUES ('9900000000', '가상도', '존재', '가상도'),            ('9999900000', '가상도 하나시', '존재', '하나시'),            ('9999910100', '가상도 하나시 둘동', '존재', '둘동'),            ('9999910121', '가상도 하나시 둘동 셋리', '존재', NULL),            ('9999910200', '가상도 하나시 옛동', '폐지', '옛동');          CREATE TABLE search_factories (pnu VARCHAR, factories_json VARCHAR, place_id VARCHAR);          INSERT INTO search_factories VALUES ('9999910100100010000',            '{{\"records\": [{{\"company_name\": \"가상공업\", \"complex_name\": \"가상국가산업단지\", \"products\": \"x\"}},              {{\"company_name\": \"가상공업 \", \"complex_name\": null, \"products\": \"y\"}},              {{\"company_name\": \"나상정밀\", \"complex_name\": null, \"products\": null}}]}}', 'P-1');          CREATE TABLE search_roads (pnu VARCHAR, sigungu_code VARCHAR, road_name VARCHAR,            building_main_no INTEGER, building_sub_no INTEGER, underground BOOLEAN);          INSERT INTO search_roads VALUES ('9999910100100010000', '99999', '가나대로', 12, 0, false),            ('9999910100100020000', '99999', '가나대로', 12, 3, false),            ('9999910100100030000', '99999', '가나대로', 12, 0, true),            (NULL, '99999', '가나대로', 13, 0, false);",
+        "CREATE TABLE search_complexes (complex_id VARCHAR, name VARCHAR, sido_code VARCHAR,            sigungu_code VARCHAR);          INSERT INTO search_complexes VALUES ('c1', '가상국가산업단지', '99', '99999'),            ('c2', '나상농공단지', '99', '99999'), ('c3', '', '99', '99999');          CREATE TABLE search_complex_shapes (complex_id VARCHAR, geometry_wkb BLOB, geometry_srid INTEGER);          INSERT INTO search_complex_shapes VALUES ('c1', {}, 4326);          CREATE TABLE search_region_shapes (scope_kind VARCHAR, canonical_code VARCHAR,            geometry_wkb BLOB, geometry_srid INTEGER);          INSERT INTO search_region_shapes VALUES ('legal_dong', '9999910100', {}, 4326);          CREATE TABLE search_dongs (region_cd VARCHAR, full_name VARCHAR, status VARCHAR,            lowest_name VARCHAR);          INSERT INTO search_dongs VALUES ('9900000000', '가상도', '존재', '가상도'),            ('9999900000', '가상도 하나시', '존재', '하나시'),            ('9999910100', '가상도 하나시 둘동', '존재', '둘동'),            ('9999910121', '가상도 하나시 둘동 셋리', '존재', NULL),            ('9999910200', '가상도 하나시 옛동', '폐지', '옛동');          CREATE TABLE search_factories (pnu VARCHAR, factories_json VARCHAR, place_id VARCHAR);          INSERT INTO search_factories VALUES ('9999910100100010000',            '{{\"records\": [{{\"company_name\": \"가상공업\", \"complex_name\": \"가상국가산업단지\", \"products\": \"x\"}},              {{\"company_name\": \"가상공업 \", \"complex_name\": null, \"products\": \"y\"}},              {{\"company_name\": \"나상정밀\", \"complex_name\": null, \"products\": null}}]}}', 'P-1');          CREATE TABLE search_roads (pnu VARCHAR, sigungu_code VARCHAR, road_name VARCHAR,            building_main_no INTEGER, building_sub_no INTEGER, underground BOOLEAN);          INSERT INTO search_roads VALUES ('9999910100100010000', '99999', '가나대로', 12, 0, false),            ('9999910100100020000', '99999', '가나대로', 12, 3, false),            ('9999910100100030000', '99999', '가나대로', 12, 0, true),            (NULL, '99999', '가나대로', 13, 0, false);          CREATE TABLE search_dong_moves (code VARCHAR, current_code VARCHAR);          INSERT INTO search_dong_moves VALUES ('9999910200', '9999910100'), ('9999910100', '9999910100'),            ('9999900000', '9999900000');",
         square(127.1232, 36.1232),
         square(127.1238, 36.1238),
     ))?;
@@ -92,6 +92,21 @@ fn every_source_gives_its_names() -> anyhow::Result<()> {
         ],
         "a complex with no name, a 법정동 no longer in force and a repeated company are left out, \
          and a road is one name however many buildings stand on it"
+    );
+    let former: Vec<(&str, &str)> = found
+        .iter()
+        .filter(|row| row.0.starts_with("region:"))
+        .map(|row| (row.0.as_str(), row.2.as_str()))
+        .collect();
+    assert_eq!(
+        former,
+        [
+            ("region:9900000000", "[]"),
+            ("region:9999900000", "[]"),
+            ("region:9999910100", "[\"옛동\"]"),
+            ("region:9999910121", "[]"),
+        ],
+        "a 법정동 is found by the name of a code that moved into it, not by its own"
     );
     let road: (String, String) = connection.query_row(
         "SELECT name, display_name FROM built WHERE kind = 'road'",
