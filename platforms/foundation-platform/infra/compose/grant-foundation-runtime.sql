@@ -81,6 +81,9 @@ GRANT USAGE ON SCHEMA member TO foundation_api;
 GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member,
     member.real_estate_broker_lookup_load TO foundation_api;
 GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api;
+-- The outbox relay, which runs as the runtime role, delivers the listing service's version events to the member
+-- service's inbox (publisher member_inbox.rs), once by event id: it adds rows and reads none.
+GRANT INSERT ON TABLE member.listing_event TO foundation_api;
 -- What it held on them as catalog tables, beyond that, goes.
 REVOKE DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE member.real_estate_broker_office,
     member.real_estate_broker_member, member.real_estate_broker_lookup_load FROM foundation_api;
