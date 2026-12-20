@@ -734,7 +734,22 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
     }
     let photos = match (&settings.photo_vendor, &settings.photo_vendor_alias) {
         (Some(vendor), Some(alias)) => match photo::Photos::from_vendor(vendor, alias).await {
-            Ok(photos) => Some(Arc::new(photos)),
+            Ok(photos) => {
+                let photos = Arc::new(photos);
+                let (marking, store) = (Arc::clone(&photos), pool.clone());
+                tokio::spawn(async move {
+                    match photo::reconcile(&marking, &store).await {
+                        Ok((put, deleted)) => {
+                            tracing::info!(put, deleted, "the photo markers are the store's");
+                        }
+                        Err(error) => tracing::error!(
+                            error = format!("{error:#}"),
+                            "the photo markers were not reconciled"
+                        ),
+                    }
+                });
+                Some(photos)
+            }
             Err(error) => {
                 tracing::warn!(
                     error = format!("{error:#}"),

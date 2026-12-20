@@ -27,24 +27,28 @@ locals {
     local.contract.doors.catalog.origin_hostname,
     local.r2.parcel_by_pnu_gateway.section_packs.preview_worker.public_hostname,
   ]))
-  # The option prefixes the web's URL builder writes (photo-src.ts, held to the contract by its test).
+  # The option prefixes the web's URL builder writes (photo-src.ts, held to the contract by its test), on the shared
+  # store's photos and on the customers' listing photos the gateway serves while a published listing names them.
   photo_option_prefixes = sort(flatten([
-    for format in local.display.formats : [
-      for width in local.display.widths :
-      "/cdn-cgi/image/width=${width},fit=${local.display.fit},format=${format.format}/media/display/sha256/"
-      if width <= try(format.max_width, width)
+    for folder in ["display", local.r2.parcel_media.marked.folder] : [
+      for format in local.display.formats : [
+        for width in local.display.widths :
+        "/cdn-cgi/image/width=${width},fit=${local.display.fit},format=${format.format}/media/${folder}/sha256/"
+        if width <= try(format.max_width, width)
+      ]
     ]
   ]))
   # A stored photo's transformation path, exactly: an option prefix, the 64-hex hash, a dot and one of the
-  # stored formats the edge transforms. One clause per prefix and extension length, each with its exact
-  # length, so no character can be added to or taken from the source part of an allowed path.
-  photo_extensions = [for format in local.display.source_formats : ".${format}"]
-  photo_path_clauses = flatten([
-    for prefix in local.photo_option_prefixes : [
-      for size in sort(distinct([for extension in local.photo_extensions : tostring(length(extension))])) :
-      "(starts_with(raw.http.request.uri.path, \"${prefix}\") and len(raw.http.request.uri.path) eq ${length(prefix) + 64 + tonumber(size)})"
-    ]
-  ])
+  # stored formats the edge transforms. One clause per prefix, its length between the shortest and the longest
+  # extension's (4 and 5: no length between them is missing), so no character can be added to or taken from the
+  # source part of an allowed path. One clause per prefix, not per length: the rule stays well inside Cloudflare's
+  # 4,096 characters of an expression with both folders' prefixes.
+  photo_extensions        = [for format in local.display.source_formats : ".${format}"]
+  photo_extension_lengths = [for extension in local.photo_extensions : length(extension)]
+  photo_path_clauses = [
+    for prefix in local.photo_option_prefixes :
+    "(starts_with(raw.http.request.uri.path, \"${prefix}\") and len(raw.http.request.uri.path) ge ${length(prefix) + 64 + min(local.photo_extension_lengths...)} and len(raw.http.request.uri.path) le ${length(prefix) + 64 + max(local.photo_extension_lengths...)})"
+  ]
   # Block a transformation request unless it is on a photo host, its raw path is one of the clauses above
   # and ends with a stored format, and it has no query and none of `..`, `//`, `\`, `:` or a percent-encoding:
   # its source part is then a stored photo's own key, or a key the gateway does not have, so no URL makes

@@ -15,7 +15,9 @@ follows the restore (the restore's runbook runs it before traffic comes back):
    restore's reopened listing closes again, then deletes every listing closed longer ago than its days with its outbox
    events, every day. Before it, `erase-owner --photos` names the photo keys only those listings name, and the run
    deletes them from R2 (its own alias of the credential vendor, the photo prefix alone) and from the copy bucket (its
-   role alone may delete there), so a run that fails between leaves the listings for the next run to finish;
+   role alone may delete there), so a run that fails between leaves the listings for the next run to finish. After it,
+   `erase-owner --shown-photos` names the photos a version the public sees names, and the run deletes every other
+   photo's marker (r2-connections parcel_media.marked), so a closed or deleted listing's photos leave the parcel edge;
 3. Zitadel's DeleteUser for each erased member's subject the first time, or again when the member store lost rows
    again (Zitadel's database is on the same instance, so a restore brings both back), through the state machine that
    starts a one-off task beside its own Zitadel with its command fixed (infra/aws privacy.tf);
@@ -126,6 +128,11 @@ def listing_photos(url, days, run=subprocess.run):
     return erase_owner(["--photos", *keep_arguments(days)], url, run)
 
 
+def shown_photos(url, run=subprocess.run):
+    """The photo keys a version the public sees names (whose markers stay); the listing store changes nothing."""
+    return erase_owner(["--shown-photos"], url, run)
+
+
 def erase_owners(members, url, days, run=subprocess.run):
     """Closes the members' listings and deletes the listings past their period ({kind: days}): its counts."""
     counts = erase_owner([*keep_arguments(days), *members], url, run)
@@ -163,6 +170,32 @@ def delete_photos(session, platform, keys, run_id):
                                       platform["privacy"]["erase"]["vend_alias"], run_id)
     delete_objects(collect_lane.object_store(credentials), credentials["bucket"], keys)
     delete_objects(session.client("s3"), platform["customer_photos"]["copy_bucket"], keys)
+
+
+def marker_prefix():
+    """Where a shown listing photo's marker lives, beside the photo's own key (r2-connections parcel_media.marked)."""
+    return json.loads(collect_lane.R2_CONNECTIONS.read_text(encoding="utf-8"))["parcel_media"]["marked"]["marker_prefix"]
+
+
+def stale_markers(store, bucket, prefix, photo_prefix, shown):
+    """The markers under `prefix` whose photo (`photo_prefix` + the same name) no shown version names. The markers are
+    listed before `shown()` reads the store, so a marker a publish puts meanwhile is not listed and stays."""
+    listed = [each["Key"] for page in store.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix)
+              for each in page.get("Contents", [])]
+    named = set(shown())
+    return [key for key in listed if f"{photo_prefix}{key[len(prefix):]}" not in named]
+
+
+def delete_stale_markers(session, platform, shown, run_id):
+    """Deletes the marker of every photo no shown version names (`shown()`), with the run's own alias of the vendor:
+    their count."""
+    credentials = collect_lane.vended(session.client("lambda"), collect_lane.vendor_function(platform),
+                                      platform["privacy"]["erase"]["vend_alias"], run_id)
+    store = collect_lane.object_store(credentials)
+    [photo_prefix] = photo_prefixes(platform)
+    stale = stale_markers(store, credentials["bucket"], marker_prefix(), photo_prefix, shown)
+    delete_objects(store, credentials["bucket"], stale)
+    return len(stale)
 
 
 def database_url(client, platform, role="member_erase"):
@@ -306,6 +339,7 @@ def definitions(platform=None, terms=None):
         ours = [key for key in photos if key.startswith(tuple(photo_prefixes(platform)))]
         delete_photos(session, platform, ours, context.run_id)
         closed = erase_owners(sorted(erased), listing_url, listing_days)
+        markers = delete_stale_markers(session, platform, lambda: shown_photos(listing_url), context.run_id)
         subjects = sorted(line["zitadel_sub"] for line in lines.values() if changed(line, results))
         if subjects:
             delete_users(session.client("stepfunctions"), platform, subjects)
@@ -319,7 +353,8 @@ def definitions(platform=None, terms=None):
                                            "skipped": len(lines) - len(erased), "results_written": len(written),
                                            "listings_closed": closed["listings_closed"],
                                            "listings_expired": closed["listings_expired"],
-                                           "photos_deleted": len(ours), "photos_elsewhere": len(photos) - len(ours)})
+                                           "photos_deleted": len(ours), "photos_elsewhere": len(photos) - len(ours),
+                                           "markers_deleted": markers})
 
     sensor = AutomationConditionSensorDefinition(
         "privacy_erasure_automation", target=[key], run_tags=run_tags(platform),

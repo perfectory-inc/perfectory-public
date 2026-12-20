@@ -29,6 +29,7 @@ const pagesPolicy = packPolicy.read_path.request_cpu_budget.pages;
 // lakehouse bucket the lane already binds.
 const mediaPolicy = connectionContract.parcel_media;
 const mediaPath = new RegExp(`^/(?:${mediaPolicy.path_pattern})$`);
+const markedPath = new RegExp(`^/(?:${mediaPolicy.marked.path_pattern})$`);
 // The industrial-complex documents, on the same lane and bucket: the index, the one
 // replaced object, and the per-complex profiles, create-only and named by their artifact id.
 const complexPolicy = connectionContract.industrial_complex_documents;
@@ -472,7 +473,8 @@ function workerVersion(env: Env): string | null {
 /// not a media path (the request then falls through to the by-PNU lanes). Read only — never
 /// put/list/delete — so the Worker keeps its pack-only stance.
 async function serveMedia(request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response | null> {
-  if (LANE !== mediaPolicy.lane || url.search !== "" || !mediaPath.test(url.pathname)) return null;
+  const marked = markedPath.test(url.pathname);
+  if (LANE !== mediaPolicy.lane || url.search !== "" || !(marked || mediaPath.test(url.pathname))) return null;
   if (!["GET", "HEAD"].includes(request.method)) {
     return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
   }
@@ -486,11 +488,17 @@ async function serveMedia(request: Request, env: Env, ctx: ExecutionContext, url
     const cached = await caches.default.match(cacheRequest);
     if (cached !== undefined) return cached;
   }
+  // A customer's listing photo is served only while a published listing names it (its marker); asked only here, on
+  // a miss of the edge cache, so views add no R2 read.
+  if (marked) {
+    const marker = `${mediaPolicy.marked.marker_prefix}${key.slice(key.lastIndexOf("/") + 1)}`;
+    if ((await bucket.get(marker)) === null) return new Response(null, { status: 404 });
+  }
   const object = await bucket.get(key, { onlyIf: request.headers });
   if (object === null) return new Response(null, { status: 404 });
   const headers = new Headers();
   object.writeHttpMetadata(headers);
-  headers.set("Cache-Control", mediaPolicy.cache_control);
+  headers.set("Cache-Control", marked ? mediaPolicy.marked.cache_control : mediaPolicy.cache_control);
   headers.set("ETag", object.httpEtag);
   headers.set("X-Content-Type-Options", "nosniff");
   if (!("body" in object)) return new Response(null, { status: 304, headers });

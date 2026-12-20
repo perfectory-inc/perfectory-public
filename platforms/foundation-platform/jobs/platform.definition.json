@@ -167,6 +167,14 @@
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
         "path_pattern": "media/(?:display/sha256/[0-9a-f]{64}\\.(?:jpg|png|gif|webp|avif|pdf)|document/sha256/[0-9a-f]{64}\\.pdf)",
         "cache_control": "public, max-age=31536000, immutable",
+        "$marked": "고객 매물 사진(naming media.listing_photo)은 게시된 매물이 이름하는 동안만 공개 서빙한다: 매물 서비스가 게시된 판의 사진마다 빈 표시 객체(marker_prefix + 같은 파일 이름, naming media.listing_photo_public)를 두고, 어떤 공개 판도 그 사진을 이름하지 않게 되면(닫음·고침·지우기) 표시를 지운다. 게이트웨이는 엣지 캐시에 없을 때만 표시를 확인한다(보는 횟수마다 R2 읽기가 늘지 않게). 캐시 수명이 짧은 까닭: 닫힌 매물의 사진을 URL 마다 지우려면 존 캐시 지우기 토큰과 앞문 CloudFront 무효화(원본·변환 크기마다)가 매물 서비스에 있어야 해서, 대신 원본·변환·앞문 캐시가 모두 따르는 이 수명 안에 사라지게 한다(앞문 최소 TTL 0). 게시 전·비공개 사진은 매물 API 의 짧은 수명 서명 GET 으로만 본다.",
+        "marked": {
+          "path_pattern": "media/listing-photo/sha256/[0-9a-f]{64}\\.(?:jpg|png|webp)",
+          "folder": "listing-photo",
+          "marker_prefix": "media/listing-photo/public/",
+          "marker_edge_cache_seconds": 600,
+          "cache_control": "public, max-age=600, s-maxage=600"
+        },
         "$max_source_pixels": "받은 이미지를 디코딩하기 전에 거부하는 픽셀 상한(압축 폭탄; 실측 최대 원본 4000×3000 = 12 MP). 저장소가 BMP·TIFF 의 PNG 표시 원본을 만들 때 쓴다. 예전에는 renditions 안에 있었다.",
         "max_source_pixels": 50000000,
         "$display": "화면의 사진 크기는 볼 때 엣지에서 원본으로부터 만든다: Cloudflare 이미지 변환의 URL 꼴 `/cdn-cgi/image/width=<폭>,fit=scale-down,format=<형식>/media/display/sha256/<해시>.<확장자>`, 존 perfectory.io 의 사진 호스트(앞문의 원천 catalog-origin.perfectory.io 와 미리보기 호스트)에서. 이 목록이 셋을 정한다: 웹의 URL 만들기 하나(photo-src.ts, edge-contract.test.ts 가 대조), infra/cdn 의 존 설정(변환 켜기·허용 원천)과 WAF 규칙(이 폭 × 형식의 옵션 접두사만 /cdn-cgi/image/ 를 지난다: 한 달의 고유 변환 ≤ 본 원본 × 폭). 형식은 URL 이 이름한다: 앞문 CloudFront 의 캐시 키에 Accept 가 없어 format=auto 는 형식 하나로 굳는다; 화면의 <picture> 가 AVIF 다음 WebP 를 낸다. max_width 는 형식의 한계다(Cloudflare 의 AVIF 1,200 px: https://developers.cloudflare.com/images/get-started/limits/). monthly_budget_usd 는 계정의 예산 알림 문턱에서 지금의 사용량 지출 위에 얹는 이미지 몫이다(대시보드 설정 하나). 폭을 바꾸면 그달부터 새 고유 변환이다.",
@@ -1052,9 +1060,10 @@
             "document": "media/document/sha256/{sha256}.pdf",
             "rendition": "media/rendition/ladder={ladder}/{sha256}/{width}.{format}",
             "listing_photo": "media/listing-photo/sha256/{sha256}.{extension}",
-            "listing_photo_upload": "media/listing-photo/pending/{upload_id}"
+            "listing_photo_upload": "media/listing-photo/pending/{upload_id}",
+            "listing_photo_public": "media/listing-photo/public/{sha256}.{extension}"
           },
-          "reason": "one content-addressed store for every source; served by the parcel edge except received/ and listing-photo/. listing-photo/ is the customers' own listing photos (coordinator 2026-12-20, item 12), private: a customer's upload is put at listing_photo_upload (a presigned PUT that signs its sha256), the platform listing service at its confirm copies it to listing_photo, the key of its bytes, and deletes nothing; the bucket's lifecycle rule expires listing_photo_upload after a day, and only the erasure run deletes a listing_photo. The customer photo copy (aws-platform.contract.json customer_photos) keeps listing_photo on S3."
+          "reason": "one content-addressed store for every source; served by the parcel edge except received/ and listing-photo/. listing-photo/ is the customers' own listing photos (coordinator 2026-12-20, item 12), private: a customer's upload is put at listing_photo_upload (a presigned PUT that signs its sha256), the platform listing service at its confirm copies it to listing_photo, the key of its bytes, and deletes nothing; the bucket's lifecycle rule expires listing_photo_upload after a day, and only the erasure run deletes a listing_photo. listing_photo_public is an empty marker beside a listing_photo that a published listing names: the listing service puts it at a publish and deletes it when no shown version names the photo any more (and the erasure run with the photos it deletes), and the parcel edge serves a listing_photo only while its marker is there (r2-connections parcel_media.marked). The customer photo copy (aws-platform.contract.json customer_photos) keeps listing_photo on S3."
         },
         "serving": {
           "bucket": "foundation-platform-lakehouse-prod",

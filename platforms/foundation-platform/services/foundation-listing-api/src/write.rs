@@ -679,6 +679,14 @@ async fn written(
     }
     match commit(&state.pool, &writes.contract, &write).await {
         Ok(true) => {
+            if let Ok(listing_id) = serde_json::from_value(write.document["listing_id"].clone()) {
+                crate::photo::marked_after(
+                    state,
+                    listing_id,
+                    write.document["status"].as_str().unwrap_or_default(),
+                )
+                .await;
+            }
             let version = write.document["version"].as_i64().unwrap_or_default();
             let mut response = (created, Json(write.document)).into_response();
             response.headers_mut().insert(header::ETAG, etag(version));

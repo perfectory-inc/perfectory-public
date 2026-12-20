@@ -16,7 +16,8 @@ struct Cli {
 #[derive(clap::Subcommand)]
 enum Command {
     /// Closes every listing of the members who left and deletes the listings past their period, prints one JSON line
-    /// of what it did; with `--photos`, only the photo keys those listings alone name.
+    /// of what it did; with `--photos`, only the photo keys those listings alone name; with `--shown-photos`, only the
+    /// photo keys a version the public sees names.
     EraseOwner(foundation_listing_api::erase::EraseSettings),
 }
 

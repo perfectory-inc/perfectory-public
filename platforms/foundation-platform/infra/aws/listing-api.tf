@@ -10,8 +10,10 @@
 locals {
   listing_api         = local.contract.listing_api
   listing_api_service = local.listing_api.service
-  # The prefixes of the naming contract's upload and photo key forms (the part before their first {…}).
-  listing_photo_prefixes = [for form in ["listing_photo_upload", "listing_photo"] : regex("^[^{]*", jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.media.forms[form])]
+  # The prefixes of the naming contract's upload, photo and marker key forms (the part before their first {…}).
+  listing_photo_heads         = { for name, form in jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.media.forms : name => regex("^[^{]*", form) }
+  listing_photo_prefixes      = [for form in ["listing_photo_upload", "listing_photo", "listing_photo_public"] : local.listing_photo_heads[form]]
+  listing_photo_marker_prefix = local.listing_photo_heads.listing_photo_public
   listing_api_logs = {
     logDriver = "awslogs"
     options = {

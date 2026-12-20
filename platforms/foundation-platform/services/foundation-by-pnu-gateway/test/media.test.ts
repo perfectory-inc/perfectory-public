@@ -155,3 +155,32 @@ it("the building lane does not serve media (only the parcel edge does)", async (
 		await runtime.dispose();
 	}
 });
+
+// A customer's listing photo is public only while a published listing names it: the listing service puts its marker
+// at a publish and deletes it at a close, and the edge serves the photo only while the marker is there, for a short
+// time (no purge), checking the marker on a miss of its cache alone.
+it("serves a listing photo only while its marker is there, kept a short time", async () => {
+	const runtime = await startGateway("parcel");
+	try {
+		const bucket = await runtime.getR2Bucket(BINDING);
+		const photo = `media/listing-photo/sha256/${HASH}.jpg`;
+		const marker = `${MEDIA.marked.marker_prefix}${HASH}.jpg`;
+		await bucket.put(photo, BYTES, { httpMetadata: { contentType: "image/jpeg" } });
+		const get = () => runtime.dispatchFetch(`https://catalog.example.test/${photo}`);
+
+		expect((await get()).status).toBe(404);
+
+		await bucket.put(marker, new Uint8Array());
+		const shown = await get();
+		expect(shown.status).toBe(200);
+		expect(shown.headers.get("cache-control")).toBe(MEDIA.marked.cache_control);
+		expect(new Uint8Array(await shown.arrayBuffer())).toEqual(BYTES);
+
+		// The pending upload and the marker itself are never served.
+		for (const key of ["media/listing-photo/pending/u_1", marker]) {
+			expect((await runtime.dispatchFetch(`https://catalog.example.test/${key}`)).status, key).toBe(404);
+		}
+	} finally {
+		await runtime.dispose();
+	}
+});
