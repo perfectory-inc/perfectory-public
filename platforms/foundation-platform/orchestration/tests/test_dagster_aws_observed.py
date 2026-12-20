@@ -78,6 +78,39 @@ class TheStoreIsObservedByItsHead(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.observed.head(CONTRACT, ENTRY, Secrets(), lambda url, bearer: {"unit": "admin", "edits": []})
 
+    def test_a_store_in_the_database_is_observed_by_its_head_function_alone(self):
+        executed = []
+
+        class Cursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def execute(self, query):
+                executed.append(query)
+
+            def fetchone(self):
+                return ("3:2026-12-20 01:00:00+00",)
+
+        class Connection:
+            closed = False
+
+            def cursor(self):
+                return Cursor()
+
+            def close(self):
+                Connection.closed = True
+
+        entry = CONTRACT["collect"]["observed_sources"]["listing_store"]
+        version = self.observed.head(CONTRACT, entry, Secrets(), connect=Connection)
+        self.assertEqual(version.value, "3:2026-12-20 01:00:00+00")
+        self.assertEqual(executed, ["SELECT catalog.listing_version_head()"])
+        self.assertTrue(Connection.closed)
+        with self.assertRaises(ValueError):
+            self.observed.database_head("catalog.f(); DROP TABLE x", connect=Connection)
+
     def test_the_sensor_records_an_observation_only_when_the_head_moved(self):
         heads = iter(["admin:1,complex:0", "admin:1,complex:0", "admin:2,complex:0"])
         definitions = self.observed.definitions(["map_edit_store"], CONTRACT, secrets_factory=Secrets)
@@ -118,6 +151,9 @@ class TheFoldLanesStartOnTheirInputs(unittest.TestCase):
                              self.deps("gold.map_edit_stale"))
         self.assertNotIn("iceberg/silver/map_edit_ledger", self.deps("gold.map_edit_stale"))
         self.assertIn("iceberg/silver/map_edit_ledger", self.deps("gold.administrative_boundary"))
+
+    def test_the_listing_versions_follow_the_listing_store(self):
+        self.assertIn("observed/listing_store", self.deps("silver.listing_version"))
 
     def test_neither_fold_lane_has_a_beat(self):
         lanes = self.collect_lane.contract()["collect"]["lanes"]

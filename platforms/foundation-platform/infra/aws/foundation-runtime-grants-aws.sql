@@ -20,6 +20,9 @@ REVOKE INSERT ON TABLE catalog.operator_action FROM foundation_api;
 GRANT INSERT ON TABLE catalog.operator_action TO foundation_staff;
 GRANT USAGE ON SCHEMA catalog TO foundation_operator_requests;
 GRANT SELECT ON TABLE catalog.operator_action TO foundation_operator_requests;
+-- The same role is the code server's observer of the listing store (contract collect.observed_sources listing_store): it
+-- executes the function that gives the store's head, and reads no listing.
+GRANT EXECUTE ON FUNCTION catalog.listing_version_head() TO foundation_operator_requests;
 
 -- The listing service (root ADR-0658 §9, slice 6) connects as its own role: it reads the listing store, and appends a
 -- version with its outbox event (root ADR-0658 §4, slice 4) and never rewrites one. Each write is one audit event of
