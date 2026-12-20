@@ -499,7 +499,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.assertIn("Lane recovered", self.texts()[-1])
         self.assertIn("check `served_current` passed", self.texts()[-1])
 
-    def test_a_failed_check_is_sent_once_and_a_blocking_or_unjudged_one_is_not(self):
+    def test_a_failing_check_is_sent_once_until_it_passes_and_a_blocking_or_unjudged_one_is_not(self):
         # Coordinator 2026-12-09 (W135): the one route of every lane's checks. A blocking check fails its run, which
         # the run failure alarm sends; a check the run did not get to says so and is no finding.
         from dagster import (AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, Definitions, MaterializeResult,
@@ -538,10 +538,18 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         materialize([fold], instance=self.instance)
         cursor = tick(cursor)
         self.assertEqual(len(self.topic.messages), 1, "a check that judged nothing is no finding")
+        verdicts["newly_stale"] = (False, {"newly_stale": 3})
+        materialize([fold], instance=self.instance)
+        cursor = tick(cursor)
+        self.assertEqual(len(self.topic.messages), 1, "a check still failing on its next run is the same incident")
         verdicts["newly_stale"] = (True, {"newly_stale": 0})
         materialize([fold], instance=self.instance)
+        cursor = tick(cursor)
+        self.assertEqual(len(self.topic.messages), 2)
+        self.assertIn("passed again", self.topic.messages[-1][1]["content"]["title"])
+        materialize([fold], instance=self.instance)
         tick(cursor)
-        self.assertEqual(len(self.topic.messages), 1)
+        self.assertEqual(len(self.topic.messages), 2, "a check that keeps passing sends nothing")
 
     def test_the_checks_are_read_in_one_read_a_tick_and_a_running_one_alone(self):
         # W136 2026-12-11: read one by one, each sensor's 160 checks held the code server's 0.25 vCPU at its limit and
