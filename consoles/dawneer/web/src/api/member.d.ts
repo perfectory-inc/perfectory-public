@@ -212,6 +212,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/members/me/business-certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 사업자등록증 사진(JPEG·PNG, 또는 한 쪽짜리 PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 사진은 회원과 함께 지워진다. */
+        post: operations["uploadBusinessCertificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/members/me/business-claims": {
         parameters: {
             query?: never;
@@ -644,6 +661,34 @@ export interface components {
              * @enum {unknown}
              */
             role: "broker" | "assistant";
+        };
+        /** @description 회원이 올린 사업자등록증 사진 하나와 Amazon Textract 로 한 번 읽은 것. 사업자 인증 신청 칸을 채우는 데 쓰고, 업태·종목은 국세청 API 에 없어 공장 정보로 남긴다. 대표자 생년월일·주민번호와 사진의 글은 남기지 않는다. 사진은 회원의 데이터 키 옆(DB 백업 밖)에 두고 탈퇴하면 지운다. */
+        BusinessCertificate: {
+            /** @description 사업장 소재지. 못 읽었으면 null. */
+            address: string | null;
+            /** @description 읽은 등록번호 10자리. 못 읽었으면 null. */
+            business_no: string | null;
+            /**
+             * Format: uuid
+             * @description 등록증 id (UUID v7).
+             */
+            certificate_id: string;
+            /** @description 종목, 적힌 그대로. */
+            items: string[];
+            /** @description 업태, 적힌 그대로. */
+            sectors: string[];
+            /**
+             * Format: date
+             * @description 개업연월일. 못 읽었으면 null.
+             */
+            start_date: string | null;
+            /** @description 상호(법인은 법인명). 못 읽었으면 null. */
+            trade_name: string | null;
+            /**
+             * @description 등록번호를 못 읽은 까닭: no_text 글자를 찾지 못함, no_number 등록번호가 없음. 읽었으면 null.
+             * @enum {unknown}
+             */
+            unread_reason: "no_text" | "no_number" | null;
         };
         /** @description 사업자 인증 신청: 국세청 사업자등록 진위확인에 사업자번호·개업일·대표자명·상호·사업장 주소를 함께 보내 모두 맞아야(valid 01) 하고, 계속사업자여야 한다. 대표자명은 본인인증 결과의 실명이고(폼의 이름이 아니다) 비교에만 쓰고 남기지 않는다. 상호와 주소는 사업자등록증에 적힌 그대로 적는다(국세청은 공백만 무시하고 글자를 그대로 맞춘다). 맞으면 신청이 '확인 중'으로 남고, 주소를 장소로 놓아 중개사무소인지 본 뒤 대표로 든다(BusinessClaimState). */
         BusinessClaim: {
@@ -1808,6 +1853,74 @@ export interface operations {
                 content?: never;
             };
             /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    uploadBusinessCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/pdf": string;
+                "image/jpeg": string;
+                "image/png": string;
+            };
+        };
+        responses: {
+            /** @description 올린 등록증과 읽은 것(못 읽었으면 unread_reason). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessCertificate"];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 10MB 를 넘는다. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description JPEG·PNG·PDF 가 아니다. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description result empty 빈 본문, unreadable 읽을 수 없는 문서(여러 쪽 PDF·암호 PDF·깨진 파일). 아무것도 남기지 않는다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 토큰의 서명 키를 읽지 못했거나 문서 읽기(Textract)에 닿지 못했다. 아무것도 남기지 않는다. */
             503: {
                 headers: {
                     [name: string]: unknown;

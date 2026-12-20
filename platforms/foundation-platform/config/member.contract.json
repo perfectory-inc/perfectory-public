@@ -124,6 +124,22 @@
         "decided_at": { "description": "정해진 때(직원이 정했으면 그때). checking 이면 null.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } }
       }
     },
+    "BusinessCertificate": {
+      "description": "회원이 올린 사업자등록증 사진 하나와 Amazon Textract 로 한 번 읽은 것. 사업자 인증 신청 칸을 채우는 데 쓰고, 업태·종목은 국세청 API 에 없어 공장 정보로 남긴다. 대표자 생년월일·주민번호와 사진의 글은 남기지 않는다. 사진은 회원의 데이터 키 옆(DB 백업 밖)에 두고 탈퇴하면 지운다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["certificate_id", "business_no", "unread_reason", "trade_name", "start_date", "address", "sectors", "items"],
+      "properties": {
+        "certificate_id": { "description": "등록증 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
+        "business_no": { "description": "읽은 등록번호 10자리. 못 읽었으면 null.", "type": ["string", "null"], "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
+        "unread_reason": { "description": "등록번호를 못 읽은 까닭: no_text 글자를 찾지 못함, no_number 등록번호가 없음. 읽었으면 null.", "enum": ["no_text", "no_number", null], "x-member": { "pii": "none" } },
+        "trade_name": { "description": "상호(법인은 법인명). 못 읽었으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
+        "start_date": { "description": "개업연월일. 못 읽었으면 null.", "type": ["string", "null"], "format": "date", "x-member": { "pii": "none" } },
+        "address": { "description": "사업장 소재지. 못 읽었으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
+        "sectors": { "description": "업태, 적힌 그대로.", "type": "array", "items": { "type": "string" }, "x-member": { "pii": "none" } },
+        "items": { "description": "종목, 적힌 그대로.", "type": "array", "items": { "type": "string" }, "x-member": { "pii": "none" } }
+      }
+    },
     "BusinessMembership": {
       "description": "회원 하나가 사업자 하나의 대표로 인증됨. 대표자명은 싣지 않는다.",
       "type": "object",

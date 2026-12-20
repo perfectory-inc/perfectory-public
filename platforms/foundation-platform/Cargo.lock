@@ -895,6 +895,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-textract"
+version = "1.119.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66cfdd2500a00e8035bed40c97f8f546f1035913eda33d5177dd7c0273c80ba0"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "bytes",
+ "fastrand",
+ "http",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sigv4"
 version = "1.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2860,6 +2885,7 @@ dependencies = [
  "aws-lc-rs",
  "aws-sdk-kms",
  "aws-sdk-s3",
+ "aws-sdk-textract",
  "axum",
  "base64 0.22.1",
  "catalog-application",
@@ -2871,6 +2897,7 @@ dependencies = [
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "outbound-http-infrastructure",
+ "regex",
  "reqwest 0.12.28",
  "serde",
  "serde_json",

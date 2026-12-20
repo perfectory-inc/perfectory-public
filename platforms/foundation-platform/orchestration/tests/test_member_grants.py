@@ -30,7 +30,8 @@ ERASE_GRANTS = {
     "GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification, "
     "member.notification_read, member.brokerage_membership_version, member.identity_verification, "
     "member.brokerage_claim_failure, member.business_membership_version, member.listing_event, member.listing_report_event, "
-    "member.business_claim, member.business_claim_place, member.business_claim_decision, member.business_claim_review "
+    "member.business_claim, member.business_claim_place, member.business_claim_decision, member.business_claim_review, "
+    "member.business_certificate "
     "TO foundation_member_erase",
 }
 IMPORT_ROLE = "foundation_member_import"

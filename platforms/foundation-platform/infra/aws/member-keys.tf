@@ -68,7 +68,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "member_keys" {
   depends_on = [aws_s3_bucket_versioning.member_keys]
 }
 
-# Read and create a member's key, never rewrite or delete one: the member task's and the import's.
+# Read and create a member's key (and the member task a certificate's photo beside it), never rewrite or delete one:
+# the member task's and the import's.
 data "aws_iam_policy_document" "member_keys_use" {
   statement {
     sid       = "ReadAMembersKey"

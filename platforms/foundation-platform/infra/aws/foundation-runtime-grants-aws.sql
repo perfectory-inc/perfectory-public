@@ -64,6 +64,8 @@ GRANT INSERT ON TABLE member.member, member.member_version, member.contact_versi
 -- left to them.
 GRANT INSERT ON TABLE member.business_claim, member.business_claim_decision, member.business_claim_review
     TO foundation_member;
+-- A member's photo of their registration certificate and what Textract read in it.
+GRANT INSERT ON TABLE member.business_certificate TO foundation_member;
 -- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member).
 GRANT INSERT ON TABLE member.identity_verification TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
@@ -91,7 +93,8 @@ GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, m
     member.notification_read, member.brokerage_membership_version, member.identity_verification,
     member.brokerage_claim_failure, member.business_membership_version, member.listing_event,
     member.listing_report_event, member.business_claim, member.business_claim_place,
-    member.business_claim_decision, member.business_claim_review TO foundation_member_erase;
+    member.business_claim_decision, member.business_claim_review, member.business_certificate
+    TO foundation_member_erase;
 -- Before it deletes a verification it keeps the HMAC apart for the rejoin check (rejoin_check).
 GRANT SELECT, INSERT, DELETE ON TABLE member.left_identity TO foundation_member_erase;
 -- A leaving member's consents go once the leaving is older than consent_record's days.

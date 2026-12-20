@@ -10,7 +10,7 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::{bail, ensure, Context};
 use axum::{
-    extract::{Path, State},
+    extract::{DefaultBodyLimit, Path, State},
     http::{header::AUTHORIZATION, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -28,6 +28,7 @@ use uuid::Uuid;
 pub mod business;
 pub mod business_review;
 pub mod canary;
+pub mod certificate;
 mod consent;
 pub mod erasure;
 pub mod identity;
@@ -705,6 +706,10 @@ pub struct AppState {
     pub staff: Option<Arc<Staff>>,
     /// The tax office's record of businesses; none without the data.go.kr key, and a business claim is then unavailable.
     pub registry: Option<Arc<dyn business::BusinessRegistry>>,
+    /// Reads a registration certificate's photo (Textract).
+    pub reader: Arc<dyn certificate::TextReader>,
+    /// Keeps a member's files beside their data key, gone when they are erased (a certificate's photo).
+    pub files: Arc<dyn vault::MemberKeys>,
 }
 
 /// The routes.
@@ -743,6 +748,10 @@ pub fn router(state: AppState) -> Router {
             get(business::memberships).post(business::claim),
         )
         .route("/v1/members/me/business-claims", get(business::claims))
+        .route(
+            "/v1/members/me/business-certificates",
+            post(certificate::upload).layer(DefaultBodyLimit::max(certificate::MAX_BYTES)),
+        )
         .route("/v1/members/me/interests", get(inbox::interests))
         .route("/v1/consents/terms", get(consent::current_terms))
         .route("/v1/consents/terms/versions", get(consent::terms_versions))
@@ -1133,6 +1142,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
         paths.extend(staff::openapi_paths());
         paths.extend(business::openapi_paths());
         paths.extend(business_review::openapi_paths());
+        paths.extend(certificate::openapi_paths());
         paths.extend(identity::openapi_paths());
     }
     publish(&mut document);
@@ -1372,6 +1382,8 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
             vault,
             ledger: Arc::new(erasure::S3Ledger::new(&settings.erasure_ledger).await?),
             staff,
+            reader: Arc::new(certificate::Textract::new().await),
+            files: Arc::new(vault::S3MemberKeys::new(&settings.contact_keys).await?),
         }),
     )
     .await?;

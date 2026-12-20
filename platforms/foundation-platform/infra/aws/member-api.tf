@@ -146,6 +146,22 @@ resource "aws_iam_role_policy" "member_api" {
   policy = data.aws_iam_policy_document.member_api.json
 }
 
+# A member's registration certificate is read once as it is uploaded (services/foundation-member-api certificate.rs), its
+# photo sent in the call; Textract names no resource to hold it to.
+data "aws_iam_policy_document" "member_api_certificates" {
+  statement {
+    sid       = "ReadACertificate"
+    actions   = ["textract:DetectDocumentText"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "member_api_certificates" {
+  name   = "member-api-certificates"
+  role   = aws_iam_role.member_api.id
+  policy = data.aws_iam_policy_document.member_api_certificates.json
+}
+
 locals {
   # What the account's root does with a key: administer it, never use it (as the audit witness key's, audit.tf).
   member_key_administration = ["kms:CancelKeyDeletion", "kms:CreateAlias", "kms:DeleteAlias", "kms:Describe*",

@@ -56,6 +56,17 @@ pub trait MemberKeys: Send + Sync {
     async fn create(&self, member_id: Uuid, wrapped: &[u8]) -> anyhow::Result<bool>;
     /// Deletes `member_id`'s key; a member without one is a success.
     async fn shred(&self, member_id: Uuid) -> anyhow::Result<()>;
+    /// Keeps `body` as `member_id`'s object `name` beside their key, outside every database backup (a certificate's
+    /// photo): the object's key, which [`MemberKeys::forget`] takes.
+    async fn keep(
+        &self,
+        member_id: Uuid,
+        name: &str,
+        body: Vec<u8>,
+        media_type: &str,
+    ) -> anyhow::Result<String>;
+    /// Deletes the objects `keep` answered; one already gone is a success.
+    async fn forget(&self, objects: &[String]) -> anyhow::Result<()>;
 }
 
 /// Makes a member's data key and opens a wrapped one, each bound to the member.
@@ -252,6 +263,42 @@ impl MemberKeys for S3MemberKeys {
             .send()
             .await
             .context("deleting a member's key")?;
+        Ok(())
+    }
+
+    async fn keep(
+        &self,
+        member_id: Uuid,
+        name: &str,
+        body: Vec<u8>,
+        media_type: &str,
+    ) -> anyhow::Result<String> {
+        let key = format!("{}/{name}", self.object(member_id));
+        self.client
+            .put_object()
+            .bucket(&self.bucket)
+            .key(&key)
+            .content_type(media_type)
+            .body(body.into())
+            // The member task may only create (member-keys.tf): an object is never rewritten.
+            .if_none_match("*")
+            .send()
+            .await
+            .context("keeping a member's object")?;
+        Ok(key)
+    }
+
+    async fn forget(&self, objects: &[String]) -> anyhow::Result<()> {
+        for key in objects {
+            anyhow::ensure!(key.starts_with(&self.prefix), "{key} is no member's object");
+            self.client
+                .delete_object()
+                .bucket(&self.bucket)
+                .key(key)
+                .send()
+                .await
+                .context("deleting a member's object")?;
+        }
         Ok(())
     }
 }
@@ -454,6 +501,14 @@ mod tests {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .remove(&member_id);
             Ok(())
+        }
+
+        async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<String> {
+            anyhow::bail!("sealing keeps no object")
+        }
+
+        async fn forget(&self, _: &[String]) -> anyhow::Result<()> {
+            anyhow::bail!("sealing deletes no object")
         }
     }
 
