@@ -2,7 +2,7 @@
 //!
 //! - `install-cargo-deny` puts the cargo-deny release aqua.yaml pins on the GitHub Actions job's PATH;
 //!   aqua downloads and checks it against aqua-checksums.json.
-//! - `osv-gate [--report-path <path>] [repository]` scans every tracked `Cargo.lock` and `pnpm-lock.yaml`
+//! - `osv-gate [--report-path <path>] [repository]` scans every tracked lockfile (`OSV_LOCKFILES`: Cargo, pnpm, pip)
 //!   with the pinned OSV-Scanner under the one allow list `osv-scanner.toml`: an advisory it does not
 //!   list, or one whose `ignoreUntil` has passed, fails. Threat model: honest-mistake detection, not
 //!   unpublished flaws or a compromised OSV. It speaks for main's whole tree, so only the runs that report
@@ -81,6 +81,9 @@ fn install_cargo_deny(root: &Path) -> Result<(), String> {
     )
 }
 
+/// The tracked lockfiles OSV-Scanner reads, as `git ls-files` patterns; `scripts/ci/osv-scan.sh` LOCKFILES is the same.
+const OSV_LOCKFILES: [&str; 3] = ["*Cargo.lock", "*pnpm-lock.yaml", "*requirements*.txt"];
+
 /// Runs the OSV ratchet over `target`'s tracked lockfiles; whether the findings are the baseline's.
 pub(crate) fn osv_gate(root: &Path, target: &Path, report: Option<&Path>) -> Result<bool, String> {
     let target = std::path::absolute(target)
@@ -88,7 +91,8 @@ pub(crate) fn osv_gate(root: &Path, target: &Path, report: Option<&Path>) -> Res
     let listing = Command::new("git")
         .arg("-C")
         .arg(&target)
-        .args(["ls-files", "-z", "--", "*Cargo.lock", "*pnpm-lock.yaml"])
+        .args(["ls-files", "-z", "--"])
+        .args(OSV_LOCKFILES)
         .output()
         .map_err(|error| format!("cannot run git: {error}"))?;
     if !listing.status.success() {
@@ -103,7 +107,7 @@ pub(crate) fn osv_gate(root: &Path, target: &Path, report: Option<&Path>) -> Res
         .map(str::to_owned)
         .collect();
     if lockfiles.is_empty() {
-        return Err("no tracked Cargo.lock or pnpm-lock.yaml files".to_owned());
+        return Err(format!("no tracked lockfile ({})", OSV_LOCKFILES.join(" ")));
     }
     let scan = std::env::temp_dir().join(format!("xtask-osv-{}", std::process::id()));
     fs::create_dir_all(&scan).map_err(|error| error.to_string())?;
@@ -492,6 +496,20 @@ mod tests {
             false,
             "planted_required.sql fails on tables that hold rows\n"
         ));
+    }
+
+    #[test]
+    fn the_full_scan_and_the_change_scan_read_the_same_lockfiles() {
+        let script = fs::read_to_string(crate::process::repo_root().join("scripts/ci/osv-scan.sh"))
+            .expect("scripts/ci/osv-scan.sh");
+        let quoted: Vec<String> = OSV_LOCKFILES
+            .iter()
+            .map(|glob| format!("'{glob}'"))
+            .collect();
+        assert!(
+            script.contains(&format!("LOCKFILES=({})", quoted.join(" "))),
+            "osv-scan.sh LOCKFILES is not OSV_LOCKFILES"
+        );
     }
 
     #[test]

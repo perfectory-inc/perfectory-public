@@ -21,7 +21,9 @@ set -euo pipefail
 
 OSV_IMAGE="ghcr.io/google/osv-scanner-action:v2.7.1@sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243"
 REPORT=target/supply-chain/osv-report.json
-LOCKFILES=('*Cargo.lock' '*pnpm-lock.yaml' '*requirements.txt')
+# Every lockfile kind the repository tracks; tools/xtask/src/ci.rs OSV_LOCKFILES is the same list (its test).
+# OSV-Scanner reads any *.txt whose name holds `requirements` as pip's (uv pip compile's requirements-aws.txt and kin).
+LOCKFILES=('*Cargo.lock' '*pnpm-lock.yaml' '*requirements*.txt')
 
 work="${RUNNER_TEMP:?RUNNER_TEMP is unset; this runs in a GitHub Actions job}/osv"
 rm -rf "$work"
