@@ -1,14 +1,13 @@
 //! Every setting the Foundation API reads from the environment, declared once as a clap argument the
-//! environment gives. The `*_from_vars` builders, the handlers and the
-//! `VWorld` credential read only through [`lookup`], so [`NAMES`] and the naming contract's `VWorld`
-//! credential names are what the server reads; the builders' tests inject maps instead.
+//! environment gives. The `*_from_vars` builders and the handlers read only through [`lookup`], so
+//! [`NAMES`] is what the server reads; the builders' tests inject maps instead.
 //!
 //! One handler still reads by hand until it is converted: the lanes list (`lanes.rs`).
 
 use std::sync::OnceLock;
 
 /// The environment names the Foundation API reads, each a clap argument of the same id and
-/// environment name, besides the `VWorld` credential names the naming contract decides ([`declared`]).
+/// environment name.
 pub const NAMES: &[&str] = &[
     "DATABASE_URL",
     foundation_shared_kernel::settings::names::API_BIND_ADDR,
@@ -33,24 +32,13 @@ pub const NAMES: &[&str] = &[
     "ZITADEL_ISSUER_URL",
 ];
 
-/// Every name the server reads: [`NAMES`] and the `VWorld` credential names of the naming contract
-/// (canonical first, then deprecated aliases), which no file but the contract spells.
-fn declared() -> &'static [String] {
-    static ALL: OnceLock<Vec<String>> = OnceLock::new();
-    ALL.get_or_init(|| {
-        let mut all: Vec<String> = NAMES.iter().map(|name| (*name).to_owned()).collect();
-        all.extend(crate::vworld_broker_register::credential_names());
-        all
-    })
-}
-
 fn command() -> clap::Command {
     clap::Command::new("foundation-api")
         .no_binary_name(true)
-        .args(declared().iter().map(|name| {
-            clap::Arg::new(name.clone())
-                .long(name.clone())
-                .env(name.clone())
+        .args(NAMES.iter().map(|name| {
+            clap::Arg::new(*name)
+                .long(*name)
+                .env(*name)
                 .action(clap::ArgAction::Set)
                 .hide_env_values(true)
         }))
@@ -60,15 +48,12 @@ fn command() -> clap::Command {
 /// value is the builders' to refuse).
 ///
 /// The environment is read once, the first time a setting is asked for: it does not change for the
-/// life of the process, and handlers ask on every request. A name not [`declared`] is a
+/// life of the process, and handlers ask on every request. A name not in [`NAMES`] is a
 /// programming error: a debug build stops on it, a release build reads nothing.
 #[must_use]
 pub fn lookup(name: &str) -> Option<String> {
     static GIVEN: OnceLock<Option<clap::ArgMatches>> = OnceLock::new();
-    debug_assert!(
-        declared().iter().any(|declared| declared == name),
-        "undeclared setting {name}"
-    );
+    debug_assert!(NAMES.contains(&name), "undeclared setting {name}");
     GIVEN
         .get_or_init(|| {
             command()
