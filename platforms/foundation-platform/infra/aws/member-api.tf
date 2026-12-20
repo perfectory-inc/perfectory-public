@@ -31,11 +31,15 @@ data "aws_secretsmanager_secret" "member_api_tunnel" {
 # owner's contract gives its client id and secret, and the service then answers verification with 503 (fail-closed).
 # Written once as `{}`: the values are put in the secret, never in this repository (NICE's guide forbids a public one).
 # Imported, not created: the first apply made it, the revert's apply deleted it, and the reapply's create was refused
-# ("already scheduled for deletion") until it was restored by hand outside the state. Its name is its id (the read
-# describes it by name). Once in the state the import plans nothing.
+# ("already scheduled for deletion") until it was restored by hand outside the state. Its id is its ARN, whose suffix
+# AWS chose, so the import reads it by name. Once in the state the import plans nothing.
+data "aws_secretsmanager_secret" "member_api_identity_agency_restored" {
+  name = local.member_api.identity_agency_secret
+}
+
 import {
   to = aws_secretsmanager_secret.member_api_identity_agency
-  id = local.member_api.identity_agency_secret
+  id = data.aws_secretsmanager_secret.member_api_identity_agency_restored.arn
 }
 
 resource "aws_secretsmanager_secret" "member_api_identity_agency" {
