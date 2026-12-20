@@ -814,6 +814,8 @@ output "member_import" {
 # What the edge probe's sign-in check walks every few minutes (infra/aws edge-probe.tf, contract edge_probe.sign_in): one
 # member app's public client and its redirect, as a browser sends them (no secret; the app is a public PKCE client).
 output "sign_in_probe" {
+  # The provider marks a client id sensitive; this one is a public client's, written to a plain parameter.
+  sensitive = true
   value = {
     client_id    = zitadel_application_oidc.member[sort(keys(local.members))[0]].client_id
     redirect_uri = zitadel_application_oidc.member[sort(keys(local.members))[0]].redirect_uris[0]
