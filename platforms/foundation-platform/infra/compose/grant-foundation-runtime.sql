@@ -73,3 +73,5 @@ GRANT EXECUTE ON FUNCTION audit.make_digest(), audit.witness_digest(bigint, json
 GRANT USAGE ON SCHEMA listing TO foundation_api;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_api;
 GRANT SELECT ON TABLE listing.listing_current TO foundation_api;
+-- The listing service's own outbox: the relay leases and marks its rows, and the listing version load reads them.
+GRANT SELECT, UPDATE ON TABLE listing.outbox_event TO foundation_api;

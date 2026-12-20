@@ -54,7 +54,7 @@ RESTORE_CHECK_GRANTS = {
 # and the audit chain's door for its read audit.
 # The listing store's version events view: a listing's owner and review, to tell the owner (never the listing store).
 OUTSIDE = {"SCHEMA catalog", "TABLE catalog.real_estate_broker_office, catalog.real_estate_broker_member",
-           "TABLE catalog.listing_version_event", "SCHEMA audit",
+           "SCHEMA listing", "TABLE listing.listing_version_event", "SCHEMA audit",
            "FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "
            "text, jsonb, jsonb, text, text, text, text, text, uuid)"}
 

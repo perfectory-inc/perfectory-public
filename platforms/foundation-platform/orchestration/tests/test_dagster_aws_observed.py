@@ -106,7 +106,7 @@ class TheStoreIsObservedByItsHead(unittest.TestCase):
         entry = CONTRACT["collect"]["observed_sources"]["listing_store"]
         version = self.observed.head(CONTRACT, entry, Secrets(), connect=Connection)
         self.assertEqual(version.value, "3:2026-12-20 01:00:00+00")
-        self.assertEqual(executed, ["SELECT catalog.listing_version_head()"])
+        self.assertEqual(executed, ["SELECT listing.listing_version_head()"])
         self.assertTrue(Connection.closed)
         with self.assertRaises(ValueError):
             self.observed.database_head("catalog.f(); DROP TABLE x", connect=Connection)

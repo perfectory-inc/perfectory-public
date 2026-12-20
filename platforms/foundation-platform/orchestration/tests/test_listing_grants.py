@@ -17,9 +17,7 @@ HELD = {
     "SCHEMA listing": "USAGE",
     "TABLE listing.listing_version, listing.listing_current": "SELECT",
     "TABLE listing.rejection_reason": "SELECT",
-    "TABLE listing.listing_version": "INSERT",
-    "SCHEMA catalog": "USAGE",
-    "TABLE catalog.outbox_event": "INSERT",
+    "TABLE listing.listing_version, listing.outbox_event": "INSERT",
     "SCHEMA audit": "USAGE",
     "FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "
     "text, jsonb, jsonb, text, text, text, text, text, uuid)": "EXECUTE",
@@ -33,8 +31,7 @@ ERASER_HELD = {
     "SCHEMA listing": "USAGE",
     "TABLE listing.listing_current": "SELECT",
     "TABLE listing.listing_version": "SELECT, INSERT",
-    "SCHEMA catalog": "USAGE",
-    "TABLE catalog.outbox_event": "INSERT",
+    "TABLE listing.outbox_event": "INSERT",
     "FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer)": "EXECUTE",
     "SCHEMA audit": "USAGE",
     "FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "

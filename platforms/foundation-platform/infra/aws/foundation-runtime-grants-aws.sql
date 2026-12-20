@@ -22,7 +22,8 @@ GRANT USAGE ON SCHEMA catalog TO foundation_operator_requests;
 GRANT SELECT ON TABLE catalog.operator_action TO foundation_operator_requests;
 -- The same role is the code server's observer of the listing store (contract collect.observed_sources listing_store): it
 -- executes the function that gives the store's head, and reads no listing.
-GRANT EXECUTE ON FUNCTION catalog.listing_version_head() TO foundation_operator_requests;
+GRANT USAGE ON SCHEMA listing TO foundation_operator_requests;
+GRANT EXECUTE ON FUNCTION listing.listing_version_head() TO foundation_operator_requests;
 
 -- The listing service connects as its own role: it reads the listing store, and appends a
 -- version with its outbox event and never rewrites one. Each write is one audit event of
@@ -31,9 +32,10 @@ GRANT USAGE ON SCHEMA listing TO foundation_listing;
 GRANT SELECT ON TABLE listing.listing_version, listing.listing_current TO foundation_listing;
 -- Why review rejected a listing, for its owner: the reviewer's reason, read from the audit chain through this view alone.
 GRANT SELECT ON TABLE listing.rejection_reason TO foundation_listing;
-GRANT INSERT ON TABLE listing.listing_version TO foundation_listing;
-GRANT USAGE ON SCHEMA catalog TO foundation_listing;
-GRANT INSERT ON TABLE catalog.outbox_event TO foundation_listing;
+GRANT INSERT ON TABLE listing.listing_version, listing.outbox_event TO foundation_listing;
+-- Its events were the catalog's outbox's until the listing service had its own: what it held there goes.
+REVOKE INSERT ON TABLE catalog.outbox_event FROM foundation_listing, foundation_listing_eraser;
+REVOKE USAGE ON SCHEMA catalog FROM foundation_listing, foundation_listing_eraser;
 GRANT USAGE ON SCHEMA audit TO foundation_listing;
 GRANT EXECUTE ON FUNCTION
     audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
@@ -56,7 +58,8 @@ GRANT USAGE ON SCHEMA catalog TO foundation_member;
 GRANT SELECT ON TABLE catalog.real_estate_broker_office, catalog.real_estate_broker_member TO foundation_member;
 -- A listing's owner and what review made of it, from the listing service's version events alone (never the listing
 -- store): it tells the owner of an approval, a rejection and an interest taken.
-GRANT SELECT ON TABLE catalog.listing_version_event TO foundation_member;
+GRANT USAGE ON SCHEMA listing TO foundation_member;
+GRANT SELECT ON TABLE listing.listing_version_event TO foundation_member;
 -- Its read audit: one event per answer that returns a person's values, written through the
 -- audit chain's door as source member (audit.source names this role its writer), in the read's own transaction.
 GRANT USAGE ON SCHEMA audit TO foundation_member;
@@ -108,8 +111,7 @@ GRANT EXECUTE ON FUNCTION
 GRANT USAGE ON SCHEMA listing TO foundation_listing_eraser;
 GRANT SELECT ON TABLE listing.listing_current TO foundation_listing_eraser;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_eraser;
-GRANT USAGE ON SCHEMA catalog TO foundation_listing_eraser;
-GRANT INSERT ON TABLE catalog.outbox_event TO foundation_listing_eraser;
+GRANT INSERT ON TABLE listing.outbox_event TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer)
     TO foundation_listing_eraser;
 GRANT USAGE ON SCHEMA audit TO foundation_listing_eraser;

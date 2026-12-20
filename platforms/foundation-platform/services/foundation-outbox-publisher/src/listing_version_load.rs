@@ -115,7 +115,7 @@ pub(crate) fn forgotten(held: &BTreeMap<(String, i64), String>, events: &[Append
 /// The store's appended versions, oldest first.
 async fn events(pool: &sqlx::PgPool) -> anyhow::Result<Vec<Appended>> {
     let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT event_id::text, payload::text FROM catalog.outbox_event WHERE type = $1 \
+        "SELECT event_id::text, payload::text FROM listing.outbox_event WHERE type = $1 \
          ORDER BY occurred_at, event_id",
     )
     .bind(foundation_listing_api::VERSION_APPENDED)

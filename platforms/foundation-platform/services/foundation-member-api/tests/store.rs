@@ -673,7 +673,7 @@ async fn listing_event(
     owner: Option<Uuid>,
 ) -> TestResult {
     sqlx::query(
-        "INSERT INTO catalog.outbox_event (event_id, type, payload) VALUES ($1, 'listing.version.appended.v1', \
+        "INSERT INTO listing.outbox_event (event_id, type, payload) VALUES ($1, 'listing.version.appended.v1', \
          jsonb_build_object('listing_id', $2::text, 'version', $3::integer, 'status', $4::text, 'owner_member_id', $5::uuid))",
     )
     .bind(Uuid::now_v7())

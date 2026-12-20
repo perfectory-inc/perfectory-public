@@ -333,7 +333,7 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
             actions,
             expected.map(|(action, actor)| (action.to_owned(), actor.to_owned())).to_vec()
         );
-        let events: i64 = sqlx::query_scalar("SELECT count(*) FROM catalog.outbox_event WHERE type = $1")
+        let events: i64 = sqlx::query_scalar("SELECT count(*) FROM listing.outbox_event WHERE type = $1")
             .bind(foundation_listing_api::VERSION_APPENDED)
             .fetch_one(&pool)
             .await?;
@@ -421,7 +421,7 @@ async fn a_listing_closed_past_its_period_leaves_with_its_events() -> TestResult
             .await?;
         assert_eq!(left, ids[1..].to_vec());
         let events: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT DISTINCT (payload->>'listing_id')::uuid FROM catalog.outbox_event WHERE type = $1 ORDER BY 1",
+            "SELECT DISTINCT (payload->>'listing_id')::uuid FROM listing.outbox_event WHERE type = $1 ORDER BY 1",
         )
         .bind(foundation_listing_api::VERSION_APPENDED)
         .fetch_all(&pool)
@@ -510,7 +510,7 @@ async fn erasure_closes_a_leaving_members_open_listings_once_and_audits_ids_only
             );
         }
         let closes: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM catalog.outbox_event WHERE type = $1 AND payload->>'status' = 'closed' AND (payload->>'version')::int = 2",
+            "SELECT count(*) FROM listing.outbox_event WHERE type = $1 AND payload->>'status' = 'closed' AND (payload->>'version')::int = 2",
         )
         .bind(foundation_listing_api::VERSION_APPENDED)
         .fetch_one(&pool)
