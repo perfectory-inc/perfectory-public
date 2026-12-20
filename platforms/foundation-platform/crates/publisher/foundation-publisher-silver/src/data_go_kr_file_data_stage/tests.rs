@@ -292,10 +292,10 @@ fn names_link_to_the_legal_dong_they_name_or_say_why_not() -> anyhow::Result<()>
         &stage,
         &file,
         "rows_in",
-        PlaceInputs {
+        Some(PlaceInputs {
             pins: &pins(),
             title_contract: title,
-        },
+        }),
     )?;
     let rows: Vec<LinkRow> = stage
         .connection()
@@ -717,17 +717,9 @@ fn the_official_pnu_change_record_reads_folds_and_quarantines_as_its_reader_did(
     assert!(keeps_events(contract));
     let snapshot = snapshot_of(&stage, &file, contract, &planned)?;
     assert_eq!(snapshot, "MK30527-1@2099-07-10");
-    // An event the table holds is not appended again.
-    let place_pins = pins();
-    link(
-        &stage,
-        &file,
-        "file_keyed",
-        PlaceInputs {
-            pins: &place_pins,
-            title_contract: table(crate::place_identity_stage::TITLE_TABLE.as_str())?,
-        },
-    )?;
+    // An event the table holds is not appended again. The file links no place, so it needs no pins:
+    // the job that loads it alone pins none.
+    link(&stage, &file, "file_keyed", None)?;
     let at = chrono::Utc
         .with_ymd_and_hms(2099, 7, 15, 0, 0, 0)
         .single()

@@ -99,11 +99,15 @@ impl Run {
             .context("no file of the job links a place, so the run pinned no place inputs")
     }
 
-    fn place(&self) -> anyhow::Result<PlaceInputs<'_>> {
-        Ok(PlaceInputs {
-            pins: self.pins()?,
+    /// The place-identity inputs, or `None` when no file of the job links a place.
+    fn place(&self) -> anyhow::Result<Option<PlaceInputs<'_>>> {
+        let Some(pins) = &self.pins else {
+            return Ok(None);
+        };
+        Ok(Some(PlaceInputs {
+            pins,
             title_contract: contract(TITLE_TABLE.as_str())?,
-        })
+        }))
     }
 
     /// `table`'s pass, opened on first use: compared, its head read through, since an edition reads

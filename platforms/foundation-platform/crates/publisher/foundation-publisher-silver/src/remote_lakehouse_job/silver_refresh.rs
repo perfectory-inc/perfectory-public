@@ -271,10 +271,18 @@ async fn run_lane(
             &editions,
         );
         let last = std::ptr::eq(release, releases.last().unwrap_or(release));
-        if !last && newest_held.is_some_and(|newest| release.vintage() < newest) {
+        let older = newest_held.is_some_and(|newest| release.vintage() < newest);
+        if !last && older {
             continue;
         }
-        let (decision, identity, rows) = if contract.kind.loads_as_one_run() {
+        // The decisions below see only run and part identities, not the recorded editions.
+        let (decision, identity, rows) = if older {
+            (
+                Decision::Unchanged("newer_release_loaded"),
+                release.run_identity(lane.id()),
+                None,
+            )
+        } else if contract.kind.loads_as_one_run() {
             refresh_run(&contract, release, &runtime, &catalog, &ingested, plan).await?
         } else {
             refresh_parts(&contract, release, &runtime, &catalog, &ingested, plan).await?

@@ -1001,17 +1001,26 @@ fn address_link(
 /// `file_link(_row, <the link columns>)` of the rows of `input`, by the file's `place_link`.
 ///
 /// `input` holds `_row` and `provider_fields_json`. The place-identity reference tables are on the
-/// stage (`place_identity_stage::load_reference`) for every link a code change can move.
+/// stage (`place_identity_stage::load_reference`) for every link a code change can move. `place` is
+/// `None` when the run pinned no place inputs, as a job whose files link no place does.
 ///
 /// # Errors
-/// The contract's link names no column, or `DuckDB` fails.
+/// The contract's link names no column, a link that places rows has no `place`, or `DuckDB` fails.
 pub fn link(
     stage: &DuckDbParquetStage,
     file: &FileEntry,
     input: &str,
-    place: PlaceInputs<'_>,
+    place: Option<PlaceInputs<'_>>,
 ) -> anyhow::Result<()> {
     let rule = &file.entry["place_link"];
+    let placed = || {
+        place.with_context(|| {
+            format!(
+                "{} links a place, but the run pinned no place inputs",
+                file.slug
+            )
+        })
+    };
     let connection = stage.connection();
     let sql = match file.place_link()? {
         PlaceLink::Unlinked => {
@@ -1061,6 +1070,7 @@ pub fn link(
                  FROM (SELECT _row, {code} AS code FROM {input})"
             ))?;
             place_identity_stage::offers(stage)?;
+            let place = placed()?;
             place_identity_stage::read_served(stage, place.pins, place.title_contract)?;
             place_identity_stage::place_offered(stage)?;
             "CREATE OR REPLACE TEMP TABLE file_link AS \
@@ -1068,7 +1078,7 @@ pub fn link(
                     left(pnu, 10) AS legal_dong_code FROM place_code_result"
                 .to_owned()
         }
-        PlaceLink::AddressPnu => address_link(stage, file, input, place)?,
+        PlaceLink::AddressPnu => address_link(stage, file, input, placed()?)?,
     };
     connection
         .execute_batch(&sql)
@@ -1422,7 +1432,7 @@ pub fn relinked(
     file: &FileEntry,
     contract: &LakehouseTableContract,
     affected: &str,
-    place: PlaceInputs<'_>,
+    place: Option<PlaceInputs<'_>>,
     ingested_at: DateTime<Utc>,
 ) -> anyhow::Result<()> {
     let connection = stage.connection();
