@@ -381,7 +381,7 @@ async fn a_members_list_pages_reads_only_their_offices_and_keeps_a_rejection_unt
 ) -> TestResult<()> {
     run_in_disposable_database("listing_mine", |pool| async move {
         MIGRATOR.run(&pool).await?;
-        sqlx::query("INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('listing', session_user, true)")
+        sqlx::query("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user)")
             .execute(&pool)
             .await?;
         let issuer = issuer().await;
@@ -680,7 +680,7 @@ async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restrict
 ) -> TestResult<()> {
     run_in_disposable_database("listing_reports", |pool| async move {
         MIGRATOR.run(&pool).await?;
-        sqlx::query("INSERT INTO audit.source (source, writer_role, verifies_actor) VALUES ('listing', session_user, true)")
+        sqlx::query("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user)")
             .execute(&pool)
             .await?;
         let issuer = issuer().await;
