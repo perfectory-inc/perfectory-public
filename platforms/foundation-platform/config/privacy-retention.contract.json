@@ -91,6 +91,7 @@
   "not_personal": {
     "member.brokerage": "A brokerage office, a business from the public broker registry.",
     "member.business": "A business by its registration number alone, which the National Tax Service confirms to anyone who asks; who represents it is in its membership versions.",
+    "member.business_standing": "What the National Tax Service said of a business's standing (open, suspended, closed) on the day it changed: the business's, never a person's.",
     "member.consent_terms": "The wording of the terms a member agrees to.",
     "member.consent_terms_decision": "A staff member's approval or withdrawal of a terms draft: the staff account id, never a member's.",
     "member.consent_terms_draft": "A terms draft's revisions as staff wrote them: the wording and the staff account id, never a member's.",

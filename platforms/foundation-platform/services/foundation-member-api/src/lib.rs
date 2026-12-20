@@ -37,6 +37,7 @@ pub mod nice;
 mod office;
 pub mod roster;
 pub mod staff;
+pub mod standing;
 pub mod vault;
 pub mod zitadel;
 
@@ -161,8 +162,12 @@ impl Queries {
                  WHERE b.brokerage_id = $1",
                 held("s", "s.brokerage_id = b.brokerage_id")
             ),
+            // `suspended`: the roster holds the office as 휴업, and the listing service takes no new listing from it.
             membership: format!(
-                "SELECT {} FROM member.brokerage_membership_current s \
+                "SELECT {} || jsonb_build_object('suspended', coalesce(o.status_name IN ('휴업', '휴업연장'), false)) \
+                 FROM member.brokerage_membership_current s JOIN member.brokerage b USING (brokerage_id) \
+                 LEFT JOIN {office} o ON o.sigungu_code = b.sigungu_code \
+                 AND o.registration_no = b.registration_no AND o.retired_by_load_id IS NULL \
                  WHERE s.brokerage_id = $1 AND s.member_id = $2 AND s.active",
                 membership_object("s")
             ),

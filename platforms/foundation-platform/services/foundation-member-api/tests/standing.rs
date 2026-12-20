@@ -1,0 +1,318 @@
+//! The daily standing run on the migrated schema, as the member service's role with its grants, over a synthetic
+//! roster and a fake tax office: an office the roster dropped or holds as 업무정지 ends its memberships, a person the
+//! roster no longer holds at their office ends theirs, an office the roster never held and a reloaded row stay; a
+//! closed business's memberships end, a suspended office or business stays and its membership answer says so, an
+//! unknown number is only counted. A second run changes nothing, and an empty roster ends nothing.
+
+use std::collections::BTreeMap;
+
+use async_trait::async_trait;
+use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_member_api::business::{BusinessStatus, Registered};
+use foundation_member_api::standing::{check, StandingReport};
+use foundation_member_api::{schema, Queries};
+use sqlx::{postgres::PgPoolOptions, Executor, PgPool};
+use uuid::Uuid;
+
+static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
+const GRANTS: &str = include_str!("../../../infra/aws/foundation-runtime-grants-aws.sql");
+const SIGUNGU: &str = "99999";
+
+/// A pool whose one session is the member service's role, holding the grants the platform gives it and no more.
+async fn as_member_role(pool: &PgPool) -> anyhow::Result<PgPool> {
+    sqlx::raw_sql(
+        "DO $$ BEGIN CREATE ROLE foundation_member; EXCEPTION WHEN duplicate_object THEN NULL; END $$",
+    )
+    .execute(pool)
+    .await?;
+    // Comments go first: one may hold a `;`.
+    let statements: String = GRANTS
+        .lines()
+        .map(|line| line.split("--").next().unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for grant in statements.split(';').filter(|statement| {
+        statement.trim_start().starts_with("GRANT")
+            && statement.split_whitespace().last() == Some("foundation_member")
+    }) {
+        sqlx::raw_sql(grant).execute(pool).await?;
+    }
+    Ok(PgPoolOptions::new()
+        .max_connections(1)
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                conn.execute("SET SESSION AUTHORIZATION foundation_member")
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect_with((*pool.connect_options()).clone())
+        .await?)
+}
+
+/// The tax office: 9999900001 open, 9999900002 suspended, 9999900003 closed, every other number unknown.
+struct TestTaxOffice;
+
+#[async_trait]
+impl BusinessStatus for TestTaxOffice {
+    async fn status(&self, business_no: &str) -> anyhow::Result<Registered> {
+        Ok(match business_no {
+            "9999900001" => Registered::Open,
+            "9999900002" => Registered::Suspended,
+            "9999900003" => Registered::Closed,
+            _ => Registered::NoMatch,
+        })
+    }
+}
+
+async fn member(pool: &PgPool) -> TestResult<Uuid> {
+    let member_id = Uuid::now_v7();
+    sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
+        .bind(member_id)
+        .bind(format!("sub-{member_id}"))
+        .execute(pool)
+        .await?;
+    Ok(member_id)
+}
+
+async fn load(pool: &PgPool) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id,
+             office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load)
+         VALUES (1, 1, '2099-01-01 00:00:00', '2099-01-01 00:00:00', 1, 1, 0, true) RETURNING id",
+    )
+    .fetch_one(pool)
+    .await?)
+}
+
+async fn roster_office(
+    pool: &PgPool,
+    load: i64,
+    registration_no: &str,
+    status: &str,
+) -> TestResult {
+    sqlx::query(
+        "INSERT INTO member.real_estate_broker_office (sigungu_code, registration_no, registration_key,
+             office_name, status_code, status_name, loaded_by_load_id)
+         VALUES ($1, $2, replace($2, '-', ''), '합성 중개사무소', '1', $3, $4)",
+    )
+    .bind(SIGUNGU)
+    .bind(registration_no)
+    .bind(status)
+    .bind(load)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// A person of the office on the roster: the row's id.
+async fn roster_person(
+    pool: &PgPool,
+    load: i64,
+    registration_no: &str,
+    name: &str,
+) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO member.real_estate_broker_member (sigungu_code, registration_no, registration_key,
+             member_name, name_key, member_kind_name, license_no, license_key, position_name, loaded_by_load_id)
+         VALUES ($1, $2, replace($2, '-', ''), $3, $3, '공인중개사', '209999999', '209999999', '대표', $4) RETURNING id",
+    )
+    .bind(SIGUNGU)
+    .bind(registration_no)
+    .bind(name)
+    .bind(load)
+    .fetch_one(pool)
+    .await?)
+}
+
+async fn retire(pool: &PgPool, table: &str, registration_no: &str, by: i64) -> TestResult {
+    sqlx::query(&format!(
+        "UPDATE member.{table} SET retired_by_load_id = $1 WHERE registration_no = $2 AND retired_by_load_id IS NULL"
+    ))
+    .bind(by)
+    .bind(registration_no)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// `member_id` in the office `registration_no`, proved by the roster row `row` or put there by staff.
+async fn office_member(
+    pool: &PgPool,
+    registration_no: &str,
+    member_id: Uuid,
+    row: Option<i64>,
+) -> TestResult<Uuid> {
+    sqlx::query(
+        "INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) VALUES ($1, $2, $3) \
+         ON CONFLICT (sigungu_code, registration_no) DO NOTHING",
+    )
+    .bind(Uuid::now_v7())
+    .bind(SIGUNGU)
+    .bind(registration_no)
+    .execute(pool)
+    .await?;
+    let brokerage_id: Uuid = sqlx::query_scalar(
+        "SELECT brokerage_id FROM member.brokerage WHERE sigungu_code = $1 AND registration_no = $2",
+    )
+    .bind(SIGUNGU)
+    .bind(registration_no)
+    .fetch_one(pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO member.brokerage_membership_version (brokerage_id, member_id, version, role, active, pending, \
+         verified_by, verified_roster_member_id, staff_subject, staff_evidence) \
+         VALUES ($1, $2, 1, 'broker', true, false, $3, $4, $5, $6)",
+    )
+    .bind(brokerage_id)
+    .bind(member_id)
+    .bind(if row.is_some() { "registry" } else { "staff" })
+    .bind(row)
+    .bind(row.is_none().then_some("staff-sub"))
+    .bind(row.is_none().then_some("등록증 확인"))
+    .execute(pool)
+    .await?;
+    Ok(brokerage_id)
+}
+
+async fn business_member(
+    pool: &PgPool,
+    business_no: &str,
+    member_id: Uuid,
+    verified_by: &str,
+) -> TestResult<Uuid> {
+    sqlx::query(
+        "INSERT INTO member.business (business_id, business_no) VALUES ($1, $2) ON CONFLICT (business_no) DO NOTHING",
+    )
+    .bind(Uuid::now_v7())
+    .bind(business_no)
+    .execute(pool)
+    .await?;
+    let business_id: Uuid =
+        sqlx::query_scalar("SELECT business_id FROM member.business WHERE business_no = $1")
+            .bind(business_no)
+            .fetch_one(pool)
+            .await?;
+    sqlx::query(
+        "INSERT INTO member.business_membership_version (business_id, member_id, version, active, verified_by) \
+         VALUES ($1, $2, 1, true, $3)",
+    )
+    .bind(business_id)
+    .bind(member_id)
+    .bind(verified_by)
+    .execute(pool)
+    .await?;
+    Ok(business_id)
+}
+
+async fn count(pool: &PgPool, query: &str) -> sqlx::Result<i64> {
+    sqlx::query_scalar(query).fetch_one(pool).await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_out() -> TestResult {
+    run_in_disposable_database("member_standing", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let runner = as_member_role(&pool).await?;
+        let first = load(&pool).await?;
+        for (office, status) in [
+            ("99999-2026-00001", "영업중"),
+            ("99999-2026-00002", "업무정지"),
+            ("99999-2026-00003", "영업중"),
+            ("99999-2026-00005", "휴업"),
+        ] {
+            roster_office(&pool, first, office, status).await?;
+        }
+        let kept = roster_person(&pool, first, "99999-2026-00001", "합성 가").await?;
+        let gone = roster_person(&pool, first, "99999-2026-00001", "합성 나").await?;
+        let stopped = roster_person(&pool, first, "99999-2026-00002", "합성 다").await?;
+        let closed = roster_person(&pool, first, "99999-2026-00003", "합성 라").await?;
+        let resting = roster_person(&pool, first, "99999-2026-00005", "합성 마").await?;
+        let m: Vec<Uuid> = {
+            let mut m = Vec::new();
+            for _ in 0..12 {
+                m.push(member(&pool).await?);
+            }
+            m
+        };
+        let open_office = office_member(&pool, "99999-2026-00001", m[0], Some(kept)).await?;
+        office_member(&pool, "99999-2026-00001", m[1], Some(gone)).await?;
+        office_member(&pool, "99999-2026-00001", m[2], None).await?;
+        office_member(&pool, "99999-2026-00002", m[3], Some(stopped)).await?;
+        office_member(&pool, "99999-2026-00003", m[4], Some(closed)).await?;
+        office_member(&pool, "99999-2026-00004", m[5], None).await?;
+        let resting_office = office_member(&pool, "99999-2026-00005", m[6], Some(resting)).await?;
+        // The next load: office 3 closed, 합성 나 left office 1, 합성 가's row reloaded.
+        let second = load(&pool).await?;
+        retire(&pool, "real_estate_broker_office", "99999-2026-00003", second).await?;
+        retire(&pool, "real_estate_broker_member", "99999-2026-00001", second).await?;
+        roster_person(&pool, second, "99999-2026-00001", "합성 가").await?;
+        let open = business_member(&pool, "9999900001", m[7], "nts").await?;
+        let suspended = business_member(&pool, "9999900002", m[8], "nts").await?;
+        business_member(&pool, "9999900003", m[9], "nts").await?;
+        business_member(&pool, "9999900003", m[10], "gongzzang-import").await?;
+        business_member(&pool, "9999900004", m[11], "nts").await?;
+
+        let report = check(&runner, &TestTaxOffice).await?;
+        let ended = BTreeMap::from([
+            ("office_gone".to_owned(), 1),
+            ("office_stopped".to_owned(), 1),
+            ("person_gone".to_owned(), 1),
+        ]);
+        assert_eq!(
+            report,
+            StandingReport {
+                brokerage_ended: ended,
+                businesses_asked: 4,
+                businesses_changed: 4,
+                businesses_suspended: 1,
+                businesses_unknown: 1,
+                business_ended: 2,
+            }
+        );
+        let held: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT member_id FROM member.brokerage_membership_current WHERE active \
+             UNION ALL SELECT member_id FROM member.business_membership_current WHERE active ORDER BY 1",
+        )
+        .fetch_all(&pool)
+        .await?;
+        let mut expected = vec![m[0], m[2], m[5], m[6], m[7], m[8], m[11]];
+        expected.sort();
+        assert_eq!(held, expected);
+        assert_eq!(
+            count(&pool, "SELECT count(*) FROM member.audit_event WHERE source = 'member' \
+                          AND action IN ('brokerage.standing_end', 'business.standing_end')").await?,
+            5
+        );
+
+        // A suspended office or business keeps its members, and the membership answer says it is suspended.
+        let queries = Queries::from_contract(&schema()?)?;
+        let suspended_of = |answer: Option<serde_json::Value>| answer.and_then(|a| a["suspended"].as_bool());
+        assert_eq!(suspended_of(queries.membership(&pool, resting_office, m[6]).await?), Some(true));
+        assert_eq!(suspended_of(queries.membership(&pool, open_office, m[0]).await?), Some(false));
+        assert_eq!(suspended_of(queries.business_membership(&pool, suspended, m[8]).await?), Some(true));
+        assert_eq!(suspended_of(queries.business_membership(&pool, open, m[7]).await?), Some(false));
+
+        // A second run ends nothing and keeps no standing again.
+        let again = check(&runner, &TestTaxOffice).await?;
+        assert_eq!(
+            again,
+            StandingReport { businesses_asked: 3, businesses_suspended: 1, businesses_unknown: 1, ..StandingReport::default() }
+        );
+
+        // A roster load gone wrong (no office at all) ends nothing.
+        let empty = load(&pool).await?;
+        sqlx::query("UPDATE member.real_estate_broker_office SET retired_by_load_id = $1 WHERE retired_by_load_id IS NULL")
+            .bind(empty)
+            .execute(&pool)
+            .await?;
+        assert!(check(&runner, &TestTaxOffice).await.is_err());
+        assert_eq!(
+            count(&pool, "SELECT count(*) FROM member.brokerage_membership_current WHERE active").await?,
+            4
+        );
+        Ok(())
+    })
+    .await
+}

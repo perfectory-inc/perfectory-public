@@ -278,29 +278,41 @@ impl Members {
         }
     }
 
-    /// Whether `member` holds a place in the office `brokerage` now (`GET /v1/brokerages/{b}/members/{m}`).
+    /// Whether `member` holds a place in the office `brokerage` now (`GET /v1/brokerages/{b}/members/{m}`): `Some`
+    /// whether the office is suspended (휴업), or `None`.
     ///
     /// # Errors
     /// The member service did not answer.
-    pub async fn holds(&self, brokerage: Uuid, member: Uuid) -> Result<bool, MemberError> {
+    pub async fn holds(&self, brokerage: Uuid, member: Uuid) -> Result<Option<bool>, MemberError> {
         self.is_member(&format!("/v1/brokerages/{brokerage}/members/{member}"))
             .await
     }
 
-    /// Whether `member` represents the business `business` now (`GET /v1/businesses/{b}/members/{m}`).
+    /// Whether `member` represents the business `business` now (`GET /v1/businesses/{b}/members/{m}`): `Some`
+    /// whether the business is suspended (휴업), or `None`.
     ///
     /// # Errors
     /// The member service did not answer.
-    pub async fn represents(&self, business: Uuid, member: Uuid) -> Result<bool, MemberError> {
+    pub async fn represents(
+        &self,
+        business: Uuid,
+        member: Uuid,
+    ) -> Result<Option<bool>, MemberError> {
         self.is_member(&format!("/v1/businesses/{business}/members/{member}"))
             .await
     }
 
-    async fn is_member(&self, path: &str) -> Result<bool, MemberError> {
+    async fn is_member(&self, path: &str) -> Result<Option<bool>, MemberError> {
         let response = self.get(path, None).await?;
         match response.status() {
-            reqwest::StatusCode::OK => Ok(true),
-            reqwest::StatusCode::NOT_FOUND => Ok(false),
+            reqwest::StatusCode::OK => {
+                let membership: Value = response
+                    .json()
+                    .await
+                    .map_err(|_| MemberError::Unavailable)?;
+                Ok(Some(membership["suspended"].as_bool().unwrap_or(false)))
+            }
+            reqwest::StatusCode::NOT_FOUND => Ok(None),
             status => {
                 tracing::error!(%status, "the member service refused a membership");
                 Err(MemberError::Unavailable)
@@ -432,6 +444,7 @@ async fn parties(
                 .holds(brokerage, member)
                 .await
                 .map_err(unavailable)?
+                .is_some()
             {
                 parties.insert(Party::Broker);
             }
@@ -441,6 +454,7 @@ async fn parties(
                 .represents(business, member)
                 .await
                 .map_err(unavailable)?
+                .is_some()
             {
                 parties.insert(Party::Business);
             }
@@ -961,8 +975,12 @@ pub async fn create(
             ),
         };
     match held {
-        Ok(true) => {}
-        Ok(false) => return status(StatusCode::FORBIDDEN, refused),
+        Ok(Some(false)) => {}
+        // A suspended (휴업) office or business keeps its listings and lists nothing new until it opens again.
+        Ok(Some(true)) => {
+            return status(StatusCode::FORBIDDEN, "the office or business is suspended")
+        }
+        Ok(None) => return status(StatusCode::FORBIDDEN, refused),
         Err(error) => return unavailable(error),
     }
     // Only after the tie is known: a stranger learns nothing of an office's or a business's restriction.

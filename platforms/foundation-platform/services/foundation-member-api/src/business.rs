@@ -4,7 +4,10 @@
 //! member's identity verification's (본인인증), compared and never kept, and the business must be open. Refused claims
 //! count against the member's day with an office claim's (`x-member.claims`).
 
+use std::collections::BTreeMap;
 use std::time::Duration;
+
+use anyhow::Context as _;
 
 use axum::{
     extract::{Path, State},
@@ -154,7 +157,23 @@ pub trait BusinessStatus: Send + Sync {
     /// # Errors
     /// The record could not be asked, or answered what it does not document.
     async fn status(&self, business_no: &str) -> anyhow::Result<Registered>;
+
+    /// The standing of each of `numbers`, at most [`STATUS_BATCH`] of them, by number; a number the answer leaves out
+    /// is not in the map.
+    ///
+    /// # Errors
+    /// The record could not be asked, or answered what it does not document.
+    async fn statuses(&self, numbers: &[String]) -> anyhow::Result<BTreeMap<String, Registered>> {
+        let mut found = BTreeMap::new();
+        for number in numbers {
+            found.insert(number.clone(), self.status(number).await?);
+        }
+        Ok(found)
+    }
 }
+
+/// The most numbers one status call takes (data.go.kr's 상태조회: 100).
+pub const STATUS_BATCH: usize = 100;
 
 /// The status operation of the tax office's API.
 pub const NTS_STATUS_URL: &str = "https://api.odcloud.kr/api/nts-businessman/v1/status";
@@ -165,26 +184,45 @@ const RUN_WAITS_WITHIN: Duration = Duration::from_secs(60);
 #[async_trait::async_trait]
 impl BusinessStatus for NtsRegistry {
     async fn status(&self, business_no: &str) -> anyhow::Result<Registered> {
-        let body = json!({ "b_no": [business_no] });
-        standing(&self.ask(NTS_STATUS_URL, &body, RUN_WAITS_WITHIN).await?)
+        let mut found = self.statuses(&[business_no.to_owned()]).await?;
+        found
+            .remove(business_no)
+            .context("the tax office answered nothing of the number")
+    }
+
+    async fn statuses(&self, numbers: &[String]) -> anyhow::Result<BTreeMap<String, Registered>> {
+        anyhow::ensure!(
+            numbers.len() <= STATUS_BATCH,
+            "more numbers than one call takes"
+        );
+        let body = json!({ "b_no": numbers });
+        standings(&self.ask(NTS_STATUS_URL, &body, RUN_WAITS_WITHIN).await?)
     }
 }
 
-/// The standing an answer of the status operation gives, or why it is not one it documents.
-fn standing(answer: &Value) -> anyhow::Result<Registered> {
+/// The standing of each number an answer of the status operation gives, or why it is not one it documents.
+fn standings(answer: &Value) -> anyhow::Result<BTreeMap<String, Registered>> {
     anyhow::ensure!(
         answer["status_code"] == "OK",
         "the tax office answered status_code {}",
         answer["status_code"]
     );
-    match answer["data"][0]["b_stt_cd"].as_str() {
-        Some("01") => Ok(Registered::Open),
-        Some("02") => Ok(Registered::Suspended),
-        Some("03") => Ok(Registered::Closed),
-        // An unregistered number answers an empty code.
-        Some("") => Ok(Registered::NoMatch),
-        other => anyhow::bail!("the tax office answered b_stt_cd {other:?}"),
+    let mut found = BTreeMap::new();
+    for business in answer["data"].as_array().into_iter().flatten() {
+        let number = business["b_no"]
+            .as_str()
+            .context("the tax office answered a standing without its number")?;
+        let standing = match business["b_stt_cd"].as_str() {
+            Some("01") => Registered::Open,
+            Some("02") => Registered::Suspended,
+            Some("03") => Registered::Closed,
+            // An unregistered number answers an empty code.
+            Some("") => Registered::NoMatch,
+            other => anyhow::bail!("the tax office answered b_stt_cd {other:?}"),
+        };
+        found.insert(number.to_owned(), standing);
     }
+    Ok(found)
 }
 
 /// The standing an answer of the validate operation gives, or why it is not one it documents.
@@ -408,8 +446,12 @@ impl Queries {
         business_id: Uuid,
         member_id: Uuid,
     ) -> anyhow::Result<Option<Value>> {
+        // `suspended`: the tax office last said the business is suspended (휴업), and the listing service takes no new
+        // listing for it.
         let statement = format!(
-            "SELECT {} FROM member.business_membership_current s JOIN member.business b USING (business_id) \
+            "SELECT {} || jsonb_build_object('suspended', EXISTS (SELECT FROM member.business_standing_current t \
+             WHERE t.business_id = s.business_id AND t.standing = 'suspended')) \
+             FROM member.business_membership_current s JOIN member.business b USING (business_id) \
              WHERE s.business_id = $1 AND s.member_id = $2 AND s.active",
             business_membership_object("s")
         );
@@ -966,12 +1008,34 @@ mod tests {
         assert!(registered(&json!({ "status_code": "BAD_JSON_REQUEST" })).is_err());
         assert!(registered(&json!({ "status_code": "OK", "data": [] })).is_err());
         let status = |code: &str| json!({ "status_code": "OK", "data": [{ "b_no": "9999900001", "b_stt_cd": code }] });
-        assert_eq!(standing(&status("01")).ok(), Some(Registered::Open));
-        assert_eq!(standing(&status("02")).ok(), Some(Registered::Suspended));
-        assert_eq!(standing(&status("03")).ok(), Some(Registered::Closed));
-        assert_eq!(standing(&status("")).ok(), Some(Registered::NoMatch));
-        assert!(standing(&status("09")).is_err());
-        assert!(standing(&json!({ "status_code": "OK", "data": [] })).is_err());
+        let standing = |answer: &Value| {
+            standings(answer)
+                .ok()
+                .and_then(|mut found| found.remove("9999900001"))
+        };
+        assert_eq!(standing(&status("01")), Some(Registered::Open));
+        assert_eq!(standing(&status("02")), Some(Registered::Suspended));
+        assert_eq!(standing(&status("03")), Some(Registered::Closed));
+        assert_eq!(standing(&status("")), Some(Registered::NoMatch));
+        assert!(standings(&status("09")).is_err());
+        assert!(
+            standings(&json!({ "status_code": "OK", "data": [{ "b_stt_cd": "01" }] })).is_err()
+        );
+        // A batch answers each number by its own; one left out is not in the map.
+        let batch = json!({ "status_code": "OK", "data": [
+            { "b_no": "9999900001", "b_stt_cd": "03" }, { "b_no": "9999900002", "b_stt_cd": "02" } ] });
+        let found = standings(&batch).ok();
+        assert_eq!(found.as_ref().map(BTreeMap::len), Some(2));
+        assert_eq!(
+            found.and_then(|mut found| found.remove("9999900002")),
+            Some(Registered::Suspended)
+        );
+        assert_eq!(
+            standings(&json!({ "status_code": "OK", "data": [] }))
+                .ok()
+                .map(|found| found.len()),
+            Some(0)
+        );
         let unknown = json!({ "status_code": "OK", "data": [{ "valid": "01", "status": { "b_stt_cd": "" } }] });
         assert!(registered(&unknown).is_err());
     }

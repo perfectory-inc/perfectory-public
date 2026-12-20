@@ -55,7 +55,8 @@ GRANT SELECT ON ALL TABLES IN SCHEMA member TO foundation_member;
 GRANT INSERT ON TABLE member.member, member.member_version, member.contact_version, member.brokerage,
     member.brokerage_membership_version, member.interest_version, member.notification, member.notification_read,
     member.consent_terms, member.consent_terms_draft, member.consent_terms_decision, member.consent,
-    member.brokerage_claim_failure, member.business, member.business_membership_version TO foundation_member;
+    member.brokerage_claim_failure, member.business, member.business_membership_version, member.business_standing
+    TO foundation_member;
 -- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member).
 GRANT INSERT ON TABLE member.identity_verification TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;

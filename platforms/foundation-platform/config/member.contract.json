@@ -113,7 +113,8 @@
         "member_id": { "description": "회원 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "business_no": { "description": "사업자등록번호 10자리.", "type": "string", "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
         "verified_by": { "description": "확인한 곳: nts 국세청 진위확인, staff 직원이 서류 확인, gongzzang-import 옛 공짱에서 옮김(국세청 상태조회와 옛 대표 이름).", "enum": ["nts", "staff", "gongzzang-import"], "x-member": { "pii": "none" } },
-        "since": { "description": "이 소속이 지금 모습이 된 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
+        "since": { "description": "이 소속이 지금 모습이 된 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
+        "suspended": { "description": "국세청이 마지막으로 휴업이라 했다: 새 매물을 올리지 못한다. 소속 하나를 묻는 답(GET /v1/businesses/{business_id}/members/{member_id})에만 싣는다.", "type": "boolean", "x-member": { "pii": "none" } }
       }
     },
     "BrokerageMembership": {
@@ -125,7 +126,8 @@
         "brokerage_id": { "description": "중개사무소 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "member_id": { "description": "회원 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "role": { "description": "사무소에서의 역할: 대표, 소속 공인중개사, 중개보조원.", "enum": ["representative", "broker", "assistant"], "x-member": { "pii": "none" } },
-        "since": { "description": "이 소속이 지금 모습이 된 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
+        "since": { "description": "이 소속이 지금 모습이 된 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
+        "suspended": { "description": "명부가 사무소를 휴업·휴업연장으로 둔다: 새 매물을 올리지 못한다. 소속 하나를 묻는 답(GET /v1/brokerages/{brokerage_id}/members/{member_id})에만 싣는다.", "type": "boolean", "x-member": { "pii": "none" } }
       }
     },
     "MemberRef": {

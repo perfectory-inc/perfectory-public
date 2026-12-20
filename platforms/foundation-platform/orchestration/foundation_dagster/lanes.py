@@ -96,6 +96,7 @@ from foundation_dagster import maintenance  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
 from foundation_dagster import observed  # noqa: E402
 from foundation_dagster import operator_requests  # noqa: E402
+from foundation_dagster import member_standing  # noqa: E402
 from foundation_dagster import privacy  # noqa: E402
 from foundation_dagster import approved_rebuilds  # noqa: E402
 from foundation_dagster import outbox  # noqa: E402
@@ -1491,4 +1492,5 @@ def definitions():
     # W135: the stores outside the catalog that a lane observes (observed.py).
     return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables, materialized_by=materialized_by), relay,
                              audit.definitions(platform), observed.definitions(observed.observed_by(lanes), platform),
-                             matching.definitions(platform), privacy.definitions(platform))
+                             matching.definitions(platform), privacy.definitions(platform),
+                             member_standing.definitions(platform))

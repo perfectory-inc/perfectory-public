@@ -1,0 +1,239 @@
+//! The daily standing run (`check-standing`): what the roster and the tax office say today ends the memberships they
+//! no longer bear out, the old Gongzzang's imported ones with the rest.
+//!
+//! - An office the roster dropped (a row loaded before, none now: closed) or holds as 업무정지 ends every membership in
+//!   it; a person the roster proved (`verified_roster_member_id`) and no longer holds at that office ends theirs. An
+//!   office the roster never held (staff placed it on documents) is not the roster's to end.
+//! - Every business a member represents is asked of the tax office (상태조회) in batches; a change of its standing is
+//!   kept (`member.business_standing`), and a closed one's memberships end. A suspended one stays: its membership
+//!   answer says `suspended` and the listing service takes no new listing for it, as for an office the roster holds
+//!   as 휴업. A number the tax office does not know is only counted.
+
+use std::collections::BTreeMap;
+
+use anyhow::Context as _;
+use foundation_shared_kernel::settings::non_blank;
+use serde::Serialize;
+use serde_json::{json, Value};
+use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
+use uuid::Uuid;
+
+use crate::business::{BusinessStatus, NtsRegistry, Registered, NTS_STATUS_URL, STATUS_BATCH};
+
+/// The settings of a standing run.
+#[derive(clap::Args)]
+pub struct StandingSettings {
+    /// The `foundation` database as the member service's role (`foundation_member`).
+    #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::MEMBER_API_DATABASE_URL, value_parser = non_blank)]
+    pub database_url: String,
+    /// The data.go.kr service key the tax office's standing is asked with.
+    #[arg(long = "data-go-kr-service-key", env = "DATA_GO_KR_SERVICE_KEY", hide_env_values = true, value_parser = non_blank)]
+    pub data_go_kr_service_key: String,
+}
+
+/// What a run did, as its one JSON line says it.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct StandingReport {
+    /// Office memberships ended, by why: `office_gone`, `office_stopped`, `person_gone`.
+    pub brokerage_ended: BTreeMap<String, u64>,
+    /// Businesses asked of the tax office.
+    pub businesses_asked: u64,
+    /// Businesses whose standing changed since it was last kept.
+    pub businesses_changed: u64,
+    /// Businesses the tax office holds suspended now.
+    pub businesses_suspended: u64,
+    /// Numbers the tax office does not know, or left out of its answer.
+    pub businesses_unknown: u64,
+    /// Business memberships ended because the business closed.
+    pub business_ended: u64,
+}
+
+/// Runs the standing checks on the store `settings` names.
+///
+/// # Errors
+/// The store or the tax office failed, or the roster holds no office at all.
+pub async fn run(settings: &StandingSettings) -> anyhow::Result<StandingReport> {
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&settings.database_url)
+        .await
+        .context("the member store does not connect")?;
+    let registry = NtsRegistry::new(NTS_STATUS_URL, settings.data_go_kr_service_key.clone())?;
+    check(&pool, &registry).await
+}
+
+/// The roster's checks, then the tax office's.
+///
+/// # Errors
+/// The store or the tax office failed, or the roster holds no office at all.
+pub async fn check(pool: &PgPool, registry: &dyn BusinessStatus) -> anyhow::Result<StandingReport> {
+    let mut report = StandingReport::default();
+    check_offices(pool, &mut report).await?;
+    check_businesses(pool, registry, &mut report).await?;
+    Ok(report)
+}
+
+/// The active office memberships the roster no longer bears out, with why.
+const UNBORNE_OFFICE_MEMBERSHIPS: &str = "\
+SELECT brokerage_id, member_id, version, role, why FROM (
+SELECT s.brokerage_id, s.member_id, s.version, s.role,
+       CASE WHEN o.id IS NULL AND EXISTS (SELECT FROM member.real_estate_broker_office r
+                                           WHERE r.sigungu_code = b.sigungu_code AND r.registration_no = b.registration_no)
+              THEN 'office_gone'
+            WHEN o.status_name = '업무정지' THEN 'office_stopped'
+            WHEN EXISTS (SELECT FROM member.real_estate_broker_member v
+                          WHERE v.id = s.verified_roster_member_id
+                            AND NOT EXISTS (SELECT FROM member.real_estate_broker_member m
+                                             WHERE m.name_key = v.name_key AND m.sigungu_code = b.sigungu_code
+                                               AND m.registration_no = b.registration_no AND m.retired_by_load_id IS NULL))
+              THEN 'person_gone'
+       END AS why
+  FROM member.brokerage_membership_current s
+  JOIN member.brokerage b USING (brokerage_id)
+  LEFT JOIN member.real_estate_broker_office o
+    ON o.sigungu_code = b.sigungu_code AND o.registration_no = b.registration_no AND o.retired_by_load_id IS NULL
+ WHERE s.active) unborne
+ WHERE why IS NOT NULL
+ ORDER BY brokerage_id, member_id";
+
+async fn check_offices(pool: &PgPool, report: &mut StandingReport) -> anyhow::Result<()> {
+    // An empty roster is a load gone wrong, not every office closed.
+    let offices: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM member.real_estate_broker_office WHERE retired_by_load_id IS NULL",
+    )
+    .fetch_one(pool)
+    .await?;
+    anyhow::ensure!(offices > 0, "the roster holds no office: nothing is ended");
+    let unborne: Vec<(Uuid, Uuid, i32, String, String)> =
+        sqlx::query_as(UNBORNE_OFFICE_MEMBERSHIPS)
+            .fetch_all(pool)
+            .await?;
+    for (brokerage_id, member_id, version, role, why) in unborne {
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO member.brokerage_membership_version \
+             (brokerage_id, member_id, version, role, active, pending, verified_by) \
+             VALUES ($1, $2, $3, $4, false, false, 'registry')",
+        )
+        .bind(brokerage_id)
+        .bind(member_id)
+        .bind(version + 1)
+        .bind(&role)
+        .execute(&mut *tx)
+        .await?;
+        audit(
+            &mut tx,
+            "brokerage.standing_end",
+            member_id,
+            &json!({ "brokerage_id": brokerage_id, "version": version + 1, "why": why }),
+        )
+        .await?;
+        tx.commit().await?;
+        *report.brokerage_ended.entry(why).or_default() += 1;
+    }
+    Ok(())
+}
+
+const fn standing_name(standing: &Registered) -> &'static str {
+    match standing {
+        Registered::Open => "open",
+        Registered::Suspended => "suspended",
+        Registered::Closed => "closed",
+        Registered::NoMatch => "unregistered",
+    }
+}
+
+async fn check_businesses(
+    pool: &PgPool,
+    registry: &dyn BusinessStatus,
+    report: &mut StandingReport,
+) -> anyhow::Result<()> {
+    let businesses: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT DISTINCT b.business_id, b.business_no FROM member.business b \
+         JOIN member.business_membership_current s USING (business_id) WHERE s.active ORDER BY b.business_no",
+    )
+    .fetch_all(pool)
+    .await?;
+    for batch in businesses.chunks(STATUS_BATCH) {
+        let numbers: Vec<String> = batch.iter().map(|(_, number)| number.clone()).collect();
+        let found = registry.statuses(&numbers).await?;
+        for (business_id, number) in batch {
+            report.businesses_asked += 1;
+            let Some(standing) = found.get(number) else {
+                report.businesses_unknown += 1;
+                continue;
+            };
+            let mut tx = pool.begin().await?;
+            let kept = sqlx::query(
+                "INSERT INTO member.business_standing (business_id, standing) SELECT $1, $2 \
+                 WHERE $2 IS DISTINCT FROM (SELECT standing FROM member.business_standing_current WHERE business_id = $1)",
+            )
+            .bind(business_id)
+            .bind(standing_name(standing))
+            .execute(&mut *tx)
+            .await?;
+            report.businesses_changed += kept.rows_affected();
+            match standing {
+                Registered::Suspended => report.businesses_suspended += 1,
+                Registered::NoMatch => report.businesses_unknown += 1,
+                Registered::Closed => {
+                    report.business_ended += end_business(&mut tx, *business_id).await?;
+                }
+                Registered::Open => {}
+            }
+            tx.commit().await?;
+        }
+    }
+    Ok(())
+}
+
+/// Ends every active membership of the closed business `business_id`: how many.
+async fn end_business(tx: &mut PgConnection, business_id: Uuid) -> anyhow::Result<u64> {
+    let held: Vec<(Uuid, i32)> = sqlx::query_as(
+        "SELECT member_id, version FROM member.business_membership_current WHERE business_id = $1 AND active",
+    )
+    .bind(business_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (member_id, version) in &held {
+        sqlx::query(
+            "INSERT INTO member.business_membership_version (business_id, member_id, version, active, verified_by) \
+             VALUES ($1, $2, $3, false, 'nts')",
+        )
+        .bind(business_id)
+        .bind(member_id)
+        .bind(version + 1)
+        .execute(&mut *tx)
+        .await?;
+        audit(
+            tx,
+            "business.standing_end",
+            *member_id,
+            &json!({ "business_id": business_id, "version": version + 1, "why": "closed" }),
+        )
+        .await?;
+    }
+    Ok(u64::try_from(held.len())?)
+}
+
+/// The run's audit event of source `member` on `member_id`: a system's change, no person's.
+async fn audit(
+    tx: &mut PgConnection,
+    action: &str,
+    member_id: Uuid,
+    after: &Value,
+) -> sqlx::Result<()> {
+    let event_id = Uuid::now_v7();
+    sqlx::query(
+        "SELECT member.audit($1, now(), 'member', $2, $3, 'modify', 'system', NULL, 'check-standing', NULL, false, \
+         NULL, 'member', $4, NULL, $5, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
+    )
+    .bind(event_id)
+    .bind(event_id.to_string())
+    .bind(action)
+    .bind(member_id.to_string())
+    .bind(after)
+    .execute(&mut *tx)
+    .await
+    .map(|_| ())
+}

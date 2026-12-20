@@ -270,6 +270,15 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
             assert_eq!(ask(&app, Method::POST, uri, owner_t, None, Some(&fields())).await?.0, StatusCode::UNPROCESSABLE_ENTITY);
         }
         assert_eq!(ask(&app, Method::POST, &direct, stranger_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
+        // A business the tax office holds suspended (휴업) lists nothing new.
+        let resting = Uuid::now_v7();
+        Mock::given(method("GET"))
+            .and(path(format!("/v1/businesses/{resting}/members/{owner}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "business_id": resting, "suspended": true })))
+            .mount(&members)
+            .await;
+        let resting = format!("/v1/listings?business_id={resting}");
+        assert_eq!(ask(&app, Method::POST, &resting, owner_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
 
         // A broker drafts it, listed by their office, and owns it.
         let (created, tag, draft) = ask(&app, Method::POST, &foreign, broker_t, None, Some(&fields())).await?;
