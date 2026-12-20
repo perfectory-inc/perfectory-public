@@ -520,6 +520,7 @@ pub async fn run() -> anyhow::Result<()> {
                 "office_snapshot": office.snapshot_id,
                 "member_snapshot": member.snapshot_id,
                 "business_claims_placed": claims_placed,
+                "roster": roster_coverage(&mut conn).await?,
             })),
         );
         return Ok(());
@@ -604,9 +605,23 @@ pub async fn run() -> anyhow::Result<()> {
             "skipped": skipped,
             "office_snapshot": office.snapshot_id,
             "member_snapshot": member.snapshot_id,
+            "roster": roster_coverage(&mut conn).await?,
         })),
     );
     Ok(())
+}
+
+/// How many current offices the roster holds, and how many of them have a place and a 동·층·호: a business claim is
+/// a broker office's only by the office's place and unit, so a unit share near none would decide every claim
+/// `joined` without a word (EGM 2026-12-21). Each run says it.
+async fn roster_coverage(conn: &mut PgConnection) -> anyhow::Result<serde_json::Value> {
+    let (offices, placed, with_unit): (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(place_id), count(address_unit) FROM member.real_estate_broker_office \
+         WHERE retired_by_load_id IS NULL",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(json!({ "offices": offices, "placed": placed, "with_unit": with_unit }))
 }
 
 /// The offices whose current roster rows a load after `completed` wrote: the batches of a run that
