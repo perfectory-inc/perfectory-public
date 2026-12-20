@@ -33,6 +33,26 @@ export const API_PROXY_CLIENT_OPERATIONS = {
     targetPath: "listings",
     methods: ["POST"],
   },
+  listingDetailRead: {
+    sourcePolicyId: "gongzzang.api_proxy.listing_detail_read",
+    targetPath: "listings/:id",
+    methods: ["GET"],
+  },
+  listingDetailUpdate: {
+    sourcePolicyId: "gongzzang.api_proxy.listing_detail_update",
+    targetPath: "listings/:id",
+    methods: ["PATCH"],
+  },
+  listingSubmitForReview: {
+    sourcePolicyId: "gongzzang.api_proxy.listing_submit_for_review",
+    targetPath: "listings/:id/submit-for-review",
+    methods: ["POST"],
+  },
+  listingRevise: {
+    sourcePolicyId: "gongzzang.api_proxy.listing_revise",
+    targetPath: "listings/:id/revise",
+    methods: ["POST"],
+  },
   listingBookmark: {
     sourcePolicyId: "gongzzang.api_proxy.listing_bookmark",
     targetPath: "listings/:id/bookmark",
@@ -91,6 +111,40 @@ export const apiProxyClient = {
       api.post("listings", toJsonRequestOptions(options)),
     postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
       api.post("listings", toJsonRequestOptions(options)).json<T>(),
+  },
+  listingDetailRead: {
+    get: (params: { readonly id: string }, options?: ApiProxyRequestOptions) =>
+      api.get(`listings/${encodePathParam(params.id)}`, options),
+    getJson: <T>(params: { readonly id: string }, options?: ApiProxyRequestOptions) =>
+      api.get(`listings/${encodePathParam(params.id)}`, options).json<T>(),
+  },
+  listingDetailUpdate: {
+    patch: (params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>
+      api.patch(`listings/${encodePathParam(params.id)}`, toJsonRequestOptions(options)),
+    patchJson: <T>(params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>
+      api.patch(`listings/${encodePathParam(params.id)}`, toJsonRequestOptions(options)).json<T>(),
+  },
+  listingSubmitForReview: {
+    post: (params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>
+      api.post(
+        `listings/${encodePathParam(params.id)}/submit-for-review`,
+        toJsonRequestOptions(options),
+      ),
+    postJson: <T>(params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>
+      api
+        .post(
+          `listings/${encodePathParam(params.id)}/submit-for-review`,
+          toJsonRequestOptions(options),
+        )
+        .json<T>(),
+  },
+  listingRevise: {
+    post: (params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>
+      api.post(`listings/${encodePathParam(params.id)}/revise`, toJsonRequestOptions(options)),
+    postJson: <T>(params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>
+      api
+        .post(`listings/${encodePathParam(params.id)}/revise`, toJsonRequestOptions(options))
+        .json<T>(),
   },
   listingBookmark: {
     post: (params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>

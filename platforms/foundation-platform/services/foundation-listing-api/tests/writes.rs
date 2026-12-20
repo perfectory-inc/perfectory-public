@@ -15,7 +15,7 @@ use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_identity_token::IdentityTokenVerifier;
 use foundation_listing_api::{
     append_in,
-    erase::{erase_owners, Erased},
+    erase::{erase_owners, photos_past_retention, Erased, EXPIRES},
     filter::Queryables,
     router, schema,
     write::{Lifecycle, Members, Writes},
@@ -372,6 +372,67 @@ async fn without_its_audit_event_no_version_is_kept() -> TestResult<()> {
     .await
 }
 
+/// The erasure run's `--keep`: the contract's `listing_advertisement` days.
+fn keep() -> Vec<(String, u16)> {
+    vec![(EXPIRES.to_owned(), 183)]
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_closed_past_its_period_leaves_with_its_events() -> TestResult<()> {
+    run_in_disposable_database("listing_past_retention", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let contract = Contract::load()?;
+        let lifecycle = Lifecycle::from_contract(&schema()?)?;
+        let mut ids = Vec::new();
+        let photo = |hex: char| format!("media/listing-photo/sha256/{}.jpg", hex.to_string().repeat(64));
+        // Closed 200 days ago, closed today, open 200 days ago: only the first is past its period. It shares a photo
+        // with the second, which keeps that one.
+        for (status, age_days, photos) in [
+            ("closed", 200, vec![photo('a'), photo('b')]),
+            ("closed", 0, vec![photo('b')]),
+            ("published", 200, vec![]),
+        ] {
+            let id = Uuid::now_v7();
+            let now = json!(chrono::Utc::now());
+            let mut listing = fields();
+            listing["listing_id"] = json!(id);
+            listing["version"] = json!(1);
+            listing["status"] = json!(status);
+            listing["updated_at"] = now.clone();
+            listing["published_at"] = now;
+            listing["photos"] = json!(photos);
+            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(Uuid::now_v7()), None, None).await?);
+            sqlx::query("UPDATE listing.listing_version SET recorded_at = now() - make_interval(days => $2) WHERE listing_id = $1")
+                .bind(id)
+                .bind(age_days)
+                .execute(&pool)
+                .await?;
+            ids.push(id);
+        }
+
+        assert_eq!(photos_past_retention(&pool, &keep()).await?, vec![photo('a')], "the shared photo stays");
+        let erased = erase_owners(&pool, &contract, &lifecycle, &[], &keep()).await?;
+        assert_eq!(erased, Erased { listings_expired: 1, ..Erased::default() });
+        assert_eq!(photos_past_retention(&pool, &keep()).await?, Vec::<String>::new());
+        let left: Vec<Uuid> = sqlx::query_scalar("SELECT DISTINCT listing_id FROM listing.listing_version ORDER BY listing_id")
+            .fetch_all(&pool)
+            .await?;
+        assert_eq!(left, ids[1..].to_vec());
+        let events: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT (payload->>'listing_id')::uuid FROM catalog.outbox_event WHERE type = $1 ORDER BY 1",
+        )
+        .bind(foundation_listing_api::VERSION_APPENDED)
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(events, ids[1..].to_vec(), "its events go with it");
+        let again = erase_owners(&pool, &contract, &lifecycle, &[], &keep()).await?;
+        assert_eq!(again.listings_expired, 0);
+        Ok(())
+    })
+    .await
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn erasure_closes_a_leaving_members_open_listings_once_and_audits_ids_only() -> TestResult<()>
@@ -404,10 +465,10 @@ async fn erasure_closes_a_leaving_members_open_listings_once_and_audits_ids_only
         }
 
         // The leaving member's open listings close; the closed one and the other member's stay; a second run changes nothing.
-        let erased = erase_owners(&pool, &contract, &lifecycle, &[leaving, leaving]).await?;
-        assert_eq!(erased, Erased { owners: 1, listings_closed: 2, already_closed: 1 });
-        let again = erase_owners(&pool, &contract, &lifecycle, &[leaving]).await?;
-        assert_eq!(again, Erased { owners: 1, listings_closed: 0, already_closed: 3 });
+        let erased = erase_owners(&pool, &contract, &lifecycle, &[leaving, leaving], &keep()).await?;
+        assert_eq!(erased, Erased { owners: 1, listings_closed: 2, already_closed: 1, ..Erased::default() });
+        let again = erase_owners(&pool, &contract, &lifecycle, &[leaving], &keep()).await?;
+        assert_eq!(again, Erased { owners: 1, listings_closed: 0, already_closed: 3, ..Erased::default() });
         let kept: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM listing.listing_version WHERE status = 'closed' AND version = 2 AND contract = $1",
         )

@@ -1,93 +1,85 @@
 /**
- * The listing form: a member's new draft on the platform listing service, in the listing contract's fields
- * (platforms/foundation-platform/config/listing.contract.json, typed from its OpenAPI document).
+ * SP6-iv: 매물 등록/수정 zod schema.
  *
- * The platform is the judge: this schema only gives quick feedback, and the server may still refuse. Official facts
- * (area, land category, address) are not asked: the listing names its parcel and the place joins them.
+ * Server-side 도메인이 SSOT. 본 schema 는 form UX assist (즉각 피드백) — 통과해도
+ * server 가 거부할 수 있음 (도메인 invariant 우선). 차이 발견 시 backend 가 진실.
+ *
+ * 값 목록, 길이 제한, 거래 유형별 금액 규칙(`V003_01`)은 `@gongzzang/api-types` 가
+ * Rust `OpenAPI` 에서 생성해요.
  */
 
+import {
+  contactVisibilityValues,
+  listingDescriptionSchema,
+  listingTitleSchema,
+  listingTypeValues,
+  transactionTypeRequiredAmounts,
+  transactionTypeValues,
+} from "@gongzzang/api-types";
 import { z } from "zod";
-import type { Listing } from "@/lib/listings/platform";
 
-export const CATEGORIES = ["factory", "warehouse", "land"] as const satisfies readonly NonNullable<
-  Listing["category"]
->[];
+export const LISTING_TYPES = listingTypeValues;
 
-export const ASSET_TYPES = [
-  "building",
-  "land",
-  "unit",
-] as const satisfies readonly Listing["asset_type"][];
+export const TRANSACTION_TYPES = transactionTypeValues;
 
-export const DEAL_TYPES = ["sale", "lease"] as const satisfies readonly Listing["deal_type"][];
+export const CONTACT_VISIBILITIES = contactVisibilityValues;
 
-/** The amounts each deal names (the contract's `allOf`: a sale its price, a lease its deposit and rent). */
-export const DEAL_AMOUNTS = {
-  sale: ["sale_price_krw"],
-  lease: ["deposit_krw", "monthly_rent_krw"],
-} as const satisfies Record<(typeof DEAL_TYPES)[number], readonly (keyof Listing)[]>;
+const PNU_REGEX = /^\d{19}$/;
 
-const AMOUNTS = ["sale_price_krw", "deposit_krw", "monthly_rent_krw"] as const;
+// zod 4: errorMap → `error` callback, invalid_type_error 제거 (메시지는 fallback
+// custom validator 또는 issue.message 처리). enum 메시지는 default 가 충분.
+//
+// i18n SSOT: message 는 *i18n key* (예: 'listingForm.errors.pnuFormat'). caller
+// (form component) 가 `errors.[field].message` 표시 시 `useTranslations` 로
+// translate. apps/web/lib/i18n/ko.json 의 listingForm.errors.* 와 동기화.
+const baseListingFields = z.object({
+  parcel_pnu: z.string().regex(PNU_REGEX, "listingForm.errors.pnuFormat"),
+  listing_type: z.enum(LISTING_TYPES),
+  transaction_type: z.enum(TRANSACTION_TYPES),
+  price_krw: z.number().int().positive("listingForm.errors.priceMin"),
+  deposit_krw: z.number().int().positive().nullable(),
+  monthly_rent_krw: z.number().int().positive().nullable(),
+  area_m2: z.number().positive("listingForm.errors.areaMin"),
+  title: z
+    .string()
+    .min(listingTitleSchema.minLength, "listingForm.errors.titleRequired")
+    .max(listingTitleSchema.maxLength, "listingForm.errors.titleMax"),
+  description: z
+    .string()
+    .max(listingDescriptionSchema.maxLength, "listingForm.errors.descriptionMax"),
+  // 폼 default 는 react-hook-form 의 defaultValues 가 셋팅 — schema 의 default
+  // 는 input/output type 불일치 (zod 4) 로 react-hook-form Resolver 와 충돌.
+  contact_visibility: z.enum(CONTACT_VISIBILITIES),
+});
 
-// A message is an i18n key (listingForm.errors.*); the form translates it where it shows it.
-const amount = z.number().int().positive("listingForm.errors.amountMin").nullable();
+/**
+ * Cross-field invariant — 거래 유형 별 deposit/monthly_rent 필요 여부. 규칙은 도메인
+ * `TransactionType::requires_*` 가 정본이고 OpenAPI 로 받아요 (SSOT 33).
+ */
+function refineTransactionFields(
+  data: z.infer<typeof baseListingFields>,
+  ctx: z.RefinementCtx,
+): void {
+  const required = transactionTypeRequiredAmounts[data.transaction_type];
+  for (const field of ["deposit_krw", "monthly_rent_krw"] as const) {
+    if ((data[field] !== null) === required[field]) continue;
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [field],
+      message: required[field]
+        ? "listingForm.errors.amountRequired"
+        : "listingForm.errors.amountForbidden",
+    });
+  }
+}
 
-export const createListingSchema = z
-  .object({
-    pnu: z.string().regex(/^\d{19}$/, "listingForm.errors.pnuFormat"),
-    category: z.enum(CATEGORIES, { error: "listingForm.errors.required" }),
-    asset_type: z.enum(ASSET_TYPES, { error: "listingForm.errors.required" }),
-    deal_type: z.enum(DEAL_TYPES, { error: "listingForm.errors.required" }),
-    sale_price_krw: amount,
-    deposit_krw: amount,
-    monthly_rent_krw: amount,
-    price_negotiable: z.boolean(),
-    description: z.string(),
-  })
-  .superRefine((values, ctx) => {
-    const named: readonly string[] = DEAL_AMOUNTS[values.deal_type];
-    for (const field of AMOUNTS) {
-      if (named.includes(field) && values[field] === null) {
-        ctx.addIssue({
-          code: "custom",
-          path: [field],
-          message: "listingForm.errors.amountRequired",
-        });
-      }
-    }
-  });
+export const createListingSchema = baseListingFields.superRefine(refineTransactionFields);
 
 export type CreateListingFormValues = z.infer<typeof createListingSchema>;
 
-/** The body of `POST /v1/listings`: the form's values as the contract's fields, the one asset its parcel. */
-export function createListingBody(values: CreateListingFormValues): Record<string, unknown> {
-  const named: readonly string[] = DEAL_AMOUNTS[values.deal_type];
-  const amounts = Object.fromEntries(
-    AMOUNTS.filter((field) => named.includes(field)).map((field) => [field, values[field]]),
-  );
-  const text = values.description.trim();
-  return {
-    category: values.category,
-    asset_type: values.asset_type,
-    // A member lists their own property; a broker's listing names its office (brokerage_id) once that flow exists.
-    transaction_method: "direct",
-    listing_source: "member",
-    deal_type: values.deal_type,
-    ...amounts,
-    price_negotiable: values.price_negotiable,
-    primary_pnu: values.pnu,
-    // The description is a ProseMirror document: one paragraph of the text, or an empty document.
-    description: {
-      type: "doc",
-      content: text ? [{ type: "paragraph", content: [{ type: "text", text }] }] : [],
-    },
-    assets: [{ asset_type: values.asset_type, is_primary: true, order_number: 0, pnu: values.pnu }],
-  };
-}
-
-/** What the platform answers a create with: the new draft, named by its listing id. */
 export const CreateListingResponseSchema = z.object({
-  listing_id: z.string().uuid(),
+  // shortcut: [scale-ledger S80] the old Gongzzang listing id, until listing writes move to the platform.
+  id: z.string().regex(/^lst_[0-9A-HJKMNP-TV-Z]{26}$/),
   version: z.number().int().positive(),
 });
 

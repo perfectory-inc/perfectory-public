@@ -1,70 +1,118 @@
 /**
- * The listing form's quick checks and the body it sends: the listing contract's fields, the deal's amounts only.
- * The platform is the judge; these only hold the form's feedback and mapping.
+ * SP6-iv: createListingSchema cross-field invariant 단위 테스트.
+ *
+ * server-side 도메인 invariant `V003_01` (transaction_type 별 deposit/monthly_rent
+ * 필요 여부) 와 동기화 검증. 차이 발생 시 backend 가 진실 — 본 테스트는
+ * client-side UX assist 정확성만.
  */
 
 import { describe, expect, it } from "vitest";
-import { createListingBody, createListingSchema } from "@/lib/listings/schema";
+import { createListingSchema } from "@/lib/listings/schema";
 
-const sale = {
-  pnu: "9999900101100010000",
-  category: "factory",
-  asset_type: "building",
-  deal_type: "sale",
-  sale_price_krw: 500_000_000,
+const baseValid = {
+  parcel_pnu: "9999900101100010000",
+  listing_type: "factory",
+  transaction_type: "sale",
+  price_krw: 500_000_000,
   deposit_krw: null,
   monthly_rent_krw: null,
-  price_negotiable: false,
-  description: "합성 설명",
+  area_m2: 250.5,
+  title: "합성 공장 매물",
+  description: "위치 좋아요.",
+  contact_visibility: "login_required",
 } as const;
 
-function failedFields(values: unknown): string[] {
-  const result = createListingSchema.safeParse(values);
-  return result.success ? [] : result.error.issues.map((issue) => issue.path.map(String).join("."));
-}
-
-describe("createListingSchema", () => {
-  it("passes a sale with its price", () => {
-    expect(failedFields(sale)).toEqual([]);
+describe("createListingSchema cross-field invariant", () => {
+  it("sale: deposit/monthly_rent 모두 null 이면 통과", () => {
+    const result = createListingSchema.safeParse(baseValid);
+    expect(result.success).toBe(true);
   });
 
-  it("asks a sale for its price and a lease for its deposit and rent", () => {
-    expect(failedFields({ ...sale, sale_price_krw: null })).toEqual(["sale_price_krw"]);
-    expect(failedFields({ ...sale, deal_type: "lease", sale_price_krw: null })).toEqual([
-      "deposit_krw",
-      "monthly_rent_krw",
-    ]);
-  });
-
-  it("refuses a PNU that is not 19 digits and an unchosen category", () => {
-    expect(failedFields({ ...sale, pnu: "123", category: "" })).toEqual(["pnu", "category"]);
-  });
-});
-
-describe("createListingBody", () => {
-  it("sends the contract's fields, the parcel as the one primary asset, the description as a document", () => {
-    const body = createListingBody({ ...sale, deposit_krw: 1 });
-    expect(body).toMatchObject({
-      category: "factory",
-      asset_type: "building",
-      transaction_method: "direct",
-      deal_type: "sale",
-      sale_price_krw: 500_000_000,
-      primary_pnu: sale.pnu,
-      assets: [{ asset_type: "building", is_primary: true, order_number: 0, pnu: sale.pnu }],
-      description: {
-        type: "doc",
-        content: [{ type: "paragraph", content: [{ type: "text", text: "합성 설명" }] }],
-      },
+  it("sale + deposit 입력 시 거부", () => {
+    const result = createListingSchema.safeParse({
+      ...baseValid,
+      deposit_krw: 50_000_000,
     });
-    // A sale sends no lease amount, even one the form still holds.
-    expect(body).not.toHaveProperty("deposit_krw");
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const fields = result.error.issues.map((i) => i.path.map(String).join("."));
+      expect(fields).toContain("deposit_krw");
+    }
   });
 
-  it("sends an empty document for an empty description", () => {
-    expect(createListingBody({ ...sale, description: "  " }).description).toEqual({
-      type: "doc",
-      content: [],
+  it("jeonse: deposit 만 있어야 통과", () => {
+    const result = createListingSchema.safeParse({
+      ...baseValid,
+      transaction_type: "jeonse",
+      deposit_krw: 200_000_000,
+      monthly_rent_krw: null,
     });
+    expect(result.success).toBe(true);
+  });
+
+  it("jeonse + monthly_rent 입력 시 거부", () => {
+    const result = createListingSchema.safeParse({
+      ...baseValid,
+      transaction_type: "jeonse",
+      deposit_krw: 200_000_000,
+      monthly_rent_krw: 100_000,
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("monthly_rent: deposit + monthly_rent 둘 다 있어야 통과", () => {
+    const result = createListingSchema.safeParse({
+      ...baseValid,
+      transaction_type: "monthly_rent",
+      deposit_krw: 50_000_000,
+      monthly_rent_krw: 1_500_000,
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("monthly_rent + deposit 만 있고 monthly_rent 없으면 거부", () => {
+    const result = createListingSchema.safeParse({
+      ...baseValid,
+      transaction_type: "monthly_rent",
+      deposit_krw: 50_000_000,
+      monthly_rent_krw: null,
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const fields = result.error.issues.map((i) => i.path.map(String).join("."));
+      expect(fields).toContain("monthly_rent_krw");
+    }
+  });
+
+  it("PNU 19자리 아니면 거부", () => {
+    const result = createListingSchema.safeParse({
+      ...baseValid,
+      parcel_pnu: "12345",
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("title 200자 초과 시 거부", () => {
+    const result = createListingSchema.safeParse({
+      ...baseValid,
+      title: "가".repeat(201),
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("price_krw 음수 거부", () => {
+    const result = createListingSchema.safeParse({
+      ...baseValid,
+      price_krw: -1,
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("area_m2 0 거부 (양수 invariant)", () => {
+    const result = createListingSchema.safeParse({
+      ...baseValid,
+      area_m2: 0,
+    });
+    expect(result.success).toBe(false);
   });
 });

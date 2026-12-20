@@ -4,13 +4,21 @@
 //! carries the whole version, so this load reads the events and never the store's tables. The
 //! versions `silver.listing_version` does not hold yet are appended once each, in one commit; a
 //! version the table holds under another event is refused, since both are append-only. Events stay in
-//! the outbox after the relay delivers them (nothing prunes it), so a run sees every version.
+//! the outbox after the relay delivers them, so a run sees every version, until the daily erasure run
+//! deletes a listing closed past its retention with its events (config/privacy-retention.contract.json
+//! `listing_advertisement`). A version the table holds whose event is gone is forgotten: the run
+//! appends every version the events still carry once more, then keeps only that file on `main`
+//! (`forget_start`, Iceberg's `overwrite`), and snapshot expiry removes the older files.
 //!
 //! A code change derives every version once more (a changed derivation appends the
 //! same source once more under its label): the event log is the one input `code_change::owed`
 //! judges, recorded under each code version once, and a reader takes each version's newest load.
 
-use std::{collections::BTreeMap, path::PathBuf, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    time::Instant,
+};
 
 use anyhow::{ensure, Context};
 use foundation_publisher_core::{code_change, lakehouse_data_commit::LakehouseDataCommitter};
@@ -91,6 +99,17 @@ pub(crate) fn fresh<'a>(
         }
     }
     Ok(fresh)
+}
+
+/// How many versions the table holds whose event is gone: the erasure run deleted their listing.
+pub(crate) fn forgotten(held: &BTreeMap<(String, i64), String>, events: &[Appended]) -> usize {
+    let carried: BTreeSet<(&str, i64)> = events
+        .iter()
+        .map(|event| (event.listing_id.as_str(), event.version))
+        .collect();
+    held.keys()
+        .filter(|(listing, version)| !carried.contains(&(listing.as_str(), *version)))
+        .count()
 }
 
 /// The store's appended versions, oldest first.
@@ -204,7 +223,13 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let table = SILVER_LISTING_VERSION.table_name;
     let events = events(&pool).await?;
     let table_head = head(&catalog, table).await?;
-    let mut new = fresh(&held(stage.connection(), table_head)?, &events)?;
+    let held = held(stage.connection(), table_head)?;
+    let forgotten = forgotten(&held, &events);
+    let mut new = fresh(&held, &events)?;
+    if forgotten > 0 {
+        // The forget below keeps only this run's file, so it holds every version still carried.
+        new = events.iter().collect();
+    }
     let batch = format!("listing-version-load-{}", Uuid::now_v7());
     let mut batches = vec![batch.clone()];
     // shortcut: a code change with no events yet appends nothing and stays unsettled; the store has events.
@@ -235,13 +260,22 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         )?;
         commit(&committer, table, file, (&batches, recorded, table_head)).await?;
     }
+    if forgotten > 0 {
+        let current = u64::try_from(events.len())?;
+        if let Some(forget) = committer
+            .forget_start(table, !new.is_empty(), current)
+            .await?
+        {
+            catalog.reshape(table, &forget).await?;
+        }
+    }
     let summary = json!({
         "job": "run-listing-version-load", "engine": "duckdb", "batch": batch, "events": events.len(),
-        "appended": new.len(), "rederived": rederived, "seconds": seconds(started),
+        "appended": new.len(), "forgotten": forgotten, "rederived": rederived, "seconds": seconds(started),
     });
     println!("listing-version-load-summary-json {summary}");
     foundation_publisher_core::pipes::outcome(
-        if new.is_empty() {
+        if new.is_empty() && forgotten == 0 {
             "unchanged"
         } else {
             "changed"
@@ -290,6 +324,19 @@ mod tests {
         let events = [event("e9", "l1", 1)?];
         let held = BTreeMap::from([(("l1".to_owned(), 1), "e1".to_owned())]);
         assert!(fresh(&held, &events).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_held_version_whose_event_is_gone_is_forgotten() -> anyhow::Result<()> {
+        let events = [event("e2", "l1", 2)?];
+        let held = BTreeMap::from([
+            (("l1".to_owned(), 1), "e1".to_owned()),
+            (("l1".to_owned(), 2), "e2".to_owned()),
+            (("l2".to_owned(), 1), "e3".to_owned()),
+        ]);
+        assert_eq!(forgotten(&held, &events), 2);
+        assert_eq!(forgotten(&held, &[]), 3);
         Ok(())
     }
 

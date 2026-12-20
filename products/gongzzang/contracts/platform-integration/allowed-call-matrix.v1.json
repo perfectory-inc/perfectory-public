@@ -19,7 +19,10 @@
       "target_service": "foundation-api",
       "protocol": "https",
       "methods": ["GET"],
-      "allowed_surfaces": ["/catalog/v1/vector-tiles/runtime-manifest"],
+      "allowed_surfaces": [
+        "/catalog/v1/vector-tiles/runtime-manifest",
+        "/catalog/v1/parcels/by-pnu/:pnu"
+      ],
       "traffic_policy_id": "gongzzang_api_to_foundation_catalog",
       "service_auth_policy_id": "gongzzang_api_to_foundation_api",
       "required_controls": [

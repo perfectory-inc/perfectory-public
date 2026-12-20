@@ -8,12 +8,23 @@
 # both). The task runs its own Zitadel, as the owner's password gate's (owner-password.tf: nothing else in the VPC
 # reaches Zitadel's port), beside a container of the code location's image that calls Zitadel with the identity setup's
 # admin token, which only the task's execution role injects, and refuses any subject that is not a member.
+#
+# The photos of a listing past its period are deleted by this run alone: on R2 with its own alias of the credential
+# vendor (collect.tf vendor_lanes: read-write on the photo prefix only), and in the copy bucket with s3:DeleteObject, which
+# the copy lane never holds (item 12: the copy is kept by a side that cannot delete).
 
 locals {
   privacy_erase    = local.contract.privacy.erase
   privacy_launcher = "arn:aws:states:${local.contract.region}:${local.contract.account.id}:stateMachine:${local.privacy_erase.launcher}"
   privacy_task     = "arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.privacy_erase.zitadel_family}"
   privacy_prefixes = [local.erasure_ledger.requests_prefix, local.erasure_ledger.results_prefix]
+  photo_prefixes   = local.lane_prefixes[local.contract.customer_photos.lane].read_prefixes
+}
+
+resource "aws_lambda_alias" "privacy_erase" {
+  name             = local.privacy_erase.vend_alias
+  function_name    = aws_lambda_function.r2_vend.function_name
+  function_version = aws_lambda_function.r2_vend.version
 }
 
 resource "aws_iam_role" "privacy_erase" {
@@ -44,6 +55,17 @@ data "aws_iam_policy_document" "privacy_erase" {
     sid       = "WriteTheResults"
     actions   = ["s3:PutObject"]
     resources = ["${aws_s3_bucket.audit.arn}/${local.erasure_ledger.results_prefix}*"]
+  }
+  statement {
+    sid       = "AskTheVendorForThePhotos"
+    actions   = ["lambda:InvokeFunction"]
+    resources = [aws_lambda_alias.privacy_erase.arn]
+  }
+  # A delete in the versioned copy bucket leaves the version noncurrent for the contract's days, then it is gone.
+  statement {
+    sid       = "ForgetTheCopiedPhotos"
+    actions   = ["s3:DeleteObject"]
+    resources = [for prefix in local.photo_prefixes : "${aws_s3_bucket.customer_photos.arn}/${prefix}*"]
   }
   statement {
     sid       = "StartTheZitadelErase"

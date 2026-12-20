@@ -18,9 +18,9 @@ use crate::backend_rate_limit::{
 use crate::route_policy::RoutePolicies;
 use crate::settings::Settings;
 use crate::startup::{
-    build_client_ip_source, build_internal_auth_secret, build_photo_download_issuer,
-    build_photo_upload_issuer, build_verifier, connect_postgres, is_production_env,
-    required_setting, StartupError,
+    build_client_ip_source, build_internal_auth_secret, build_parcel_lookup,
+    build_photo_download_issuer, build_photo_upload_issuer, build_verifier, connect_postgres,
+    is_production_env, required_setting, StartupError,
 };
 use crate::{http, routes, session_store, startup, traffic_auth_policy};
 
@@ -47,15 +47,16 @@ async fn async_main() -> Result<(), StartupError> {
     let photo_repo: Arc<dyn ListingPhotoRepository> =
         Arc::new(PgListingPhotoRepository::new(pool.clone()));
 
+    let parcel_lookup = build_parcel_lookup(is_production)?;
     let photo_upload_issuer = build_photo_upload_issuer(is_production)?;
     let photo_download_issuer = build_photo_download_issuer(is_production)?;
     let photo_object_verifier = startup::build_photo_object_verifier(is_production)?;
 
     let (members, member_directory) = startup::build_members(dev_mode)?;
     let listings_state = routes::listings::ListingsState {
-        listing_api: startup::build_listing_api()?,
         listing_repo,
         photo_repo,
+        parcel_lookup,
         photo_upload_issuer,
         photo_download_issuer,
         photo_object_verifier,
@@ -123,6 +124,18 @@ async fn async_main() -> Result<(), StartupError> {
         .route(
             "/listings",
             axum::routing::post(routes::listings::create_listing),
+        )
+        .route(
+            "/listings/{id}",
+            get(routes::listings::get_listing_detail).patch(routes::listings::patch_listing),
+        )
+        .route(
+            "/listings/{id}/submit-for-review",
+            axum::routing::post(routes::listings::submit_for_review),
+        )
+        .route(
+            "/listings/{id}/revise",
+            axum::routing::post(routes::listings::revise),
         )
         .route(
             "/listings/{id}/photos",

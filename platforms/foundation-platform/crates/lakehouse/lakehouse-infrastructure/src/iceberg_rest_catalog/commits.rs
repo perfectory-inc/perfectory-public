@@ -14,7 +14,7 @@ use outbound_http_infrastructure::redact_transport_error;
 
 use super::{
     branch_head, lineage, main_head, unrecorded_editions, IcebergRestCatalog, IcebergSnapshotRefs,
-    RebuildStart, COMPACTION_OPERATION,
+    RebuildStart,
 };
 
 /// `main`'s head rows under the table's current schema, written but not committed.
@@ -28,8 +28,11 @@ use super::{
 pub struct Reshape {
     /// The snapshot, its manifest list the head's manifests.
     pub start: RebuildStart,
-    /// The head's `total-*` summary counts, which the snapshot holds unchanged.
+    /// The snapshot's `total-*` summary counts: the head's, unchanged, for a compaction.
     pub totals: BTreeMap<String, String>,
+    /// Iceberg's operation: [`COMPACTION_OPERATION`](super::COMPACTION_OPERATION), or `overwrite` for a snapshot that keeps only some of the
+    /// head's files (`lakehouse_data_commit::forget_start`).
+    pub operation: &'static str,
     /// Whether the table's [`CURRENT_SNAPSHOT_PROPERTY`] names the head: its readers' pin moves too.
     pub moves_current_mark: bool,
 }
@@ -37,7 +40,7 @@ pub struct Reshape {
 impl Reshape {
     /// Its commit on `main` (the REST spec's requirements and updates), while `main` is still the
     /// head it was made on. A compaction to every reader of the table (Iceberg's `replace`: no row
-    /// changed, no pin moves).
+    /// changed, no pin moves), or an `overwrite` that removes rows.
     #[must_use]
     pub fn body(&self) -> Value {
         let reshape = self;
@@ -47,7 +50,7 @@ impl Reshape {
             .iter()
             .map(|(key, value)| (key.clone(), Value::from(value.as_str())))
             .collect();
-        summary.insert("operation".to_owned(), Value::from(COMPACTION_OPERATION));
+        summary.insert("operation".to_owned(), Value::from(reshape.operation));
         let mut updates = vec![
             json!({"action": "add-snapshot", "snapshot": {
                 "snapshot-id": start.snapshot_id,
@@ -439,6 +442,7 @@ impl IcebergRestCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::iceberg_rest_catalog::COMPACTION_OPERATION;
 
     fn reshape(moves_current_mark: bool) -> Reshape {
         Reshape {
@@ -451,6 +455,7 @@ mod tests {
                 schema_id: 3,
             },
             totals: BTreeMap::from([("total-records".to_owned(), "1442".to_owned())]),
+            operation: COMPACTION_OPERATION,
             moves_current_mark,
         }
     }
