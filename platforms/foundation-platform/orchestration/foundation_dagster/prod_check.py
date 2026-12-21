@@ -1262,6 +1262,30 @@ def sign_in_app(flow, platform, context):
     return json.dumps({"issuer": context.env["SIGN_IN_ISSUER"], "client_id": app["client_id"], "redirect_uri": app["redirect_uri"]})
 
 
+def gongzzang_members(flow, platform, context):
+    """The signed-in Gongzzang flow's: the site (the member app's redirect's origin) and the issuer, the login client's
+    token and the load members' ids (the load clients' secret), their password (identity.secrets.load_members) and the
+    site's Access service token (gongzzang_app.load_access_secret), for k6's environment alone."""
+    secrets = context.client("secretsmanager")
+
+    def held(name, what):
+        try:
+            return json.loads(secrets.get_secret_value(SecretId=name)["SecretString"])
+        except Exception as error:  # noqa: BLE001 - not written yet: its stack has not run since it was declared
+            raise Unfinished(f"{what} is not written yet ({type(error).__name__})") from None
+
+    clients = held(platform["identity"]["secrets"]["load_clients"], "the load clients' secret")
+    if not clients.get("login_token") or not clients.get("members"):
+        raise Unfinished("the load clients' secret holds no login client or load member (infra/identity-zitadel)")
+    password = held(platform["identity"]["secrets"]["load_members"], "the load members' password")["password"]
+    access = held(platform["gongzzang_app"]["load_access_secret"], "the site's Access service token")
+    app = json.loads(sign_in_app(flow, platform, context))
+    site = urllib.parse.urlsplit(app["redirect_uri"])
+    return json.dumps({"site": f"{site.scheme}://{site.netloc}", "issuer": app["issuer"], "login_token": clients["login_token"],
+                       "members": clients["members"], "password": password,
+                       "access": {"client_id": access["client_id"], "client_secret": access["client_secret"]}})
+
+
 def watch(spec, platform, started, context):
     """CloudWatch's minutes of the run (load-test watch): the database's and each watched service's metrics from
     before_minutes before `started` to now, after settle_seconds for the last points. A read that fails is reported
@@ -1317,6 +1341,8 @@ def load_test(args, context):
         environment["IDENTITY_LOAD"] = identity_clients(platform, context)
     if load["scenarios"][name]["flow"] == "login_page":
         environment["SIGN_IN_APP"] = sign_in_app(flow, platform, context)
+    if load["scenarios"][name]["flow"] == "gongzzang_member":
+        environment["GONGZZANG_LOAD"] = gongzzang_members(flow, platform, context)
     with tempfile.TemporaryDirectory() as directory:
         summary = pathlib.Path(directory) / "summary.json"
         # Every sample as k6 takes it (its csv output, gzipped by the file's name), so an instance stopped part way

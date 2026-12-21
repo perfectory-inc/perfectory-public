@@ -178,7 +178,9 @@ class IdentityOnAws(unittest.TestCase):
         # The login page flow's one other identity read: the sign-in probe's plain parameter (client ids and redirects).
         self.assertEqual((load_reads["ReadTheSignInApps"]["actions"], load_reads["ReadTheSignInApps"]["resources"]),
                          (["ssm:GetParameter"], ["${aws_ssm_parameter.identity_sign_in_probe.arn}"]))
-        self.assertFalse([sid for sid, statement in load_reads.items() if sid not in ("ReadTheLoadClients", "ReadTheSignInApps")
+        # The signed-in Gongzzang flow's: the load members' password alone, never the owner's temporary member's.
+        self.assertEqual(load_reads["ReadTheLoadMembers"]["resources"], ['${aws_secretsmanager_secret.identity_synthetic["load_members"].arn}'])
+        self.assertFalse([sid for sid, statement in load_reads.items() if sid not in ("ReadTheLoadClients", "ReadTheSignInApps", "ReadTheLoadMembers")
                           and any("identity" in resource for resource in statement.get("resources", []))])
         store = body("aws_ecs_task_definition.identity_config")["container_definitions"]
         self.assertIn("tofu output -json load_clients > /results/load.json", store)

@@ -9,7 +9,9 @@
 // LOAD_TOKENS (the API edge's token: the edge does not count the run) and, for the catalog flow, CATALOG_URI,
 // CATALOG_WAREHOUSE and CATALOG_TOKEN (the checks' reader principal) and, for the login flow, IDENTITY_LOAD (the load
 // test's machine users' clients and the token endpoint, aws-platform identity.load_test) and, for the login page flow,
-// SIGN_IN_APP (the issuer and the member app's client id and redirect, the sign-in probe's parameter). handleSummary
+// SIGN_IN_APP (the issuer and the member app's client id and redirect, the sign-in probe's parameter) and, for the
+// signed-in Gongzzang flow, GONGZZANG_LOAD (the site, the issuer, the login client's token, the load members' ids and
+// password and the site's Access service token) and LOAD_TOKENS.gongzzang_app (the site's load token). handleSummary
 // writes the metrics, whether the SLO held and each stage's window (UTC), which the runner prints beside the services'
 // and the database's CloudWatch metrics over the run (load-test watch).
 import encoding from "k6/encoding";
@@ -38,6 +40,11 @@ if (apiToken) apiHeaders[connections.visitor_rate_limit.load_token_header] = api
 const catalogHeaders = { Accept: "application/json", Authorization: "Bearer " + __ENV.CATALOG_TOKEN };
 const identity = JSON.parse(__ENV.IDENTITY_LOAD || "null");
 const signIn = JSON.parse(__ENV.SIGN_IN_APP || "null");
+const gongzzang = JSON.parse(__ENV.GONGZZANG_LOAD || "null");
+// Every site request: the site's Access service token (Cloudflare Access's service token headers) and its load token.
+const siteHeaders = gongzzang === null ? {} : { "CF-Access-Client-Id": gongzzang.access.client_id, "CF-Access-Client-Secret": gongzzang.access.client_secret };
+const siteToken = JSON.parse(__ENV.LOAD_TOKENS || "{}").gongzzang_app;
+if (siteToken) siteHeaders[connections.visitor_rate_limit.load_token_header] = siteToken;
 
 const stageEnds = endsOf(scenario);
 const stepOk = new Rate("step_ok");
@@ -158,8 +165,46 @@ export function setup() {
   }
   if (scenario.flow === "identity_login" && !(identity && identity.clients.length > 0)) throw new Error("IDENTITY_LOAD holds no client");
   if (scenario.flow === "login_page" && !(signIn && signIn.issuer && signIn.client_id && signIn.redirect_uri)) throw new Error("SIGN_IN_APP names no app");
+  if (scenario.flow === "gongzzang_member") {
+    if (!(gongzzang && gongzzang.members.length > 0)) throw new Error("GONGZZANG_LOAD names no load member");
+    const terms = read(api + "/v1/consents/terms", apiHeaders, "setup terms");
+    const answers = terms.map((each) => ({ terms_id: each.terms_id, given: flow.required_terms.indexOf(each.kind) >= 0 }));
+    data.sessions = gongzzang.members.map((member) => signInMember(member, answers));
+  }
   data.started_ms = Date.now();
   return data;
+}
+
+// One setup request of the sign-in, its body read: a redirect is an answer here.
+function signInStep(method, url, body, headers, jar, what) {
+  const answer = http.request(method, url, body, {
+    headers, jar, redirects: 0, responseType: "text", tags: { kind: "setup", name: what },
+    responseCallback: http.expectedStatuses(200, 201, 204, 302, 303, 307),
+  });
+  if (answer.status >= 400 || answer.status === 0) throw new Error(what + " answered " + answer.status);
+  return answer;
+}
+
+// A load member signed in as the Login V2 signs a person in (Zitadel's custom login UI guide), and their answers to the
+// current terms: the site's Cookie header of the session it set.
+function signInMember(member, answers) {
+  const jar = new http.CookieJar();
+  const issuer = "https://" + gongzzang.issuer;
+  const login = { Authorization: "Bearer " + gongzzang.login_token, Accept: "application/json", "Content-Type": "application/json" };
+  const start = signInStep("GET", gongzzang.site + "/api/auth/login", null, siteHeaders, jar, "setup sign-in start");
+  const authorize = signInStep("GET", start.headers.Location, null, { Accept: "text/html" }, jar, "setup authorize");
+  const authRequest = (/[?&]authRequest=([^&]+)/.exec(authorize.headers.Location || "") || [])[1];
+  if (authRequest === undefined) throw new Error("the authorize named no auth request");
+  const created = JSON.parse(signInStep("POST", issuer + "/v2/sessions", JSON.stringify({ checks: { user: { userId: member } } }), login, jar, "setup session").body);
+  const checks = JSON.stringify({ checks: { password: { password: gongzzang.password } } });
+  const checked = JSON.parse(signInStep("PATCH", issuer + "/v2/sessions/" + created.sessionId, checks, login, jar, "setup password").body);
+  const session = JSON.stringify({ session: { sessionId: created.sessionId, sessionToken: checked.sessionToken } });
+  const finalized = JSON.parse(signInStep("POST", issuer + "/v2/oidc/auth_requests/" + decodeURIComponent(authRequest), session, login, jar, "setup finalize").body);
+  signInStep("GET", finalized.callbackUrl, null, siteHeaders, jar, "setup callback");
+  const cookies = Object.entries(jar.cookiesForURL(gongzzang.site)).map(([name, values]) => name + "=" + values[0]).join("; ");
+  const answered = Object.assign({ "Content-Type": "application/json" }, siteHeaders);
+  signInStep("POST", gongzzang.site + "/api/proxy/me/consents", JSON.stringify({ answers }), answered, jar, "setup consents");
+  return cookies;
 }
 
 export function listing_read() {
@@ -234,6 +279,14 @@ export function login_page() {
 export function member_read() {
   begin();
   step(flow.steps.terms, [request(api + "/v1/consents/terms", apiHeaders, "terms"), request(api + "/v1/consents/terms/versions", apiHeaders, "terms versions")]);
+}
+
+export function gongzzang_member(data) {
+  begin();
+  // A virtual user keeps one member's session, as a person keeps theirs.
+  const headers = Object.assign({ Accept: "text/html", Cookie: data.sessions[exec.vu.idInTest % data.sessions.length] }, siteHeaders);
+  step(flow.steps.page, [request(gongzzang.site + flow.member_page, headers, "member page")]);
+  step(flow.steps.reads, [request(gongzzang.site + flow.member_read, Object.assign({}, headers, { Accept: "application/json" }), "member read")]);
 }
 
 export function handleSummary(data) {

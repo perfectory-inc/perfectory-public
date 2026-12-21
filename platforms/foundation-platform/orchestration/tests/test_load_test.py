@@ -162,6 +162,16 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
             self.assertTrue(PLATFORM_CONTRACT[name]["service"]["name"].startswith(PLATFORM_CONTRACT["tags"]["project"]), name)
         self.assertTrue(PLATFORM_CONTRACT["database"]["identifier"])
 
+    def test_the_signed_in_gongzzang_flow_signs_in_each_load_member_and_answers_the_required_terms(self):
+        gongzzang = LOAD["flows"]["gongzzang_member"]
+        members = PLATFORM_CONTRACT["identity"]["synthetic_members"]["load"]["count"]
+        self.assertEqual(gongzzang["setup_requests"], 1 + gongzzang["setup_sign_in_requests"] * members)
+        member = json.loads((PLATFORM / "generated" / "openapi" / "member.v1.json").read_text(encoding="utf-8"))
+        kinds = member["components"]["schemas"]["ConsentTerms"]["properties"]["kind"]["enum"]
+        self.assertTrue(set(gongzzang["required_terms"]) < set(kinds))
+        self.assertIn("GONGZZANG_LOAD", SCRIPTS["services.js"])
+        self.assertIn(gongzzang["service"], LOAD["watch"]["services"])
+
     def test_the_slo_names_each_kind_the_flows_ask(self):
         self.assertEqual({kind for kind, slo in LOAD["slo"]["kinds"].items() if "script" not in slo}, {"tile", "panel", "page"})
         self.assertEqual({flow["kind"] for flow in LOAD["flows"].values() if "kind" in flow},
