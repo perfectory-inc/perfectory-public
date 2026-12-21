@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/standing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 그 사업자의 지금 상태를 국세청에 묻고(상태조회) 매일 확인처럼 남긴다. 매물 서비스가 사업자 매물을 올리거나 검토를 맡기기 전에 묻는다. */
+        get: operations["businessStanding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/consents/terms": {
         parameters: {
             query?: never;
@@ -806,6 +823,14 @@ export interface components {
             /** @description 국세청이 맞다고 한 상호. */
             trade_name: string;
         };
+        /** @description 사업자 하나의 지금 상태(국세청 상태조회). 사업자가 매물을 올리거나 검토를 맡길 때 매물 서비스가 묻는다. */
+        BusinessStanding: {
+            /**
+             * @description 국세청이 말한 상태: open 계속사업자, suspended 휴업(새 매물·검토 맡기기를 막는다), closed 폐업(막고, 그 사업자의 소속은 끝난다), unregistered 국세청에 없는 번호, unknown 국세청이 제때 답하지 않았고 전에 확인한 적도 없다. 국세청이 1.5초 안에 답하지 않거나 오류면 매일 확인이 마지막으로 남긴 상태.
+             * @enum {unknown}
+             */
+            standing: "open" | "suspended" | "closed" | "unregistered" | "unknown";
+        };
         /** @description 회원이 동의서 판 하나에 준 지금의 동의 또는 철회. */
         Consent: {
             /**
@@ -1289,6 +1314,35 @@ export interface operations {
                 };
             };
             /** @description 그 사업자의 대표가 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    businessStanding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 상태. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessStanding"];
+                };
+            };
+            /** @description 그런 사업자가 없다. */
             404: {
                 headers: {
                     [name: string]: unknown;

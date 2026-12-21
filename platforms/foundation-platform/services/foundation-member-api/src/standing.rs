@@ -224,27 +224,93 @@ async fn check_businesses(
                 continue;
             };
             let mut tx = pool.begin().await?;
-            let kept = sqlx::query(
-                "INSERT INTO member.business_standing (business_id, standing) SELECT $1, $2 \
-                 WHERE $2 IS DISTINCT FROM (SELECT standing FROM member.business_standing_current WHERE business_id = $1)",
-            )
-            .bind(business_id)
-            .bind(standing_name(standing))
-            .execute(&mut *tx)
-            .await?;
-            report.businesses_changed += kept.rows_affected();
+            let (changed, ended) = keep(&mut tx, *business_id, standing).await?;
+            tx.commit().await?;
+            report.businesses_changed += changed;
+            report.business_ended += ended;
             match standing {
                 Registered::Suspended => report.businesses_suspended += 1,
                 Registered::NoMatch => report.businesses_unknown += 1,
-                Registered::Closed => {
-                    report.business_ended += end_business(&mut tx, *business_id).await?;
-                }
-                Registered::Open => {}
+                Registered::Closed | Registered::Open => {}
             }
-            tx.commit().await?;
         }
     }
     Ok(())
+}
+
+/// Keeps what the tax office said of `business_id` when it changed, and ends a closed business's memberships: whether
+/// it changed (0 or 1) and how many memberships ended. The daily run and a listing's own ask ([`ask_now`]) both keep
+/// through it.
+async fn keep(
+    tx: &mut PgConnection,
+    business_id: Uuid,
+    standing: &Registered,
+) -> anyhow::Result<(u64, u64)> {
+    let kept = sqlx::query(
+        "INSERT INTO member.business_standing (business_id, standing) SELECT $1, $2 \
+         WHERE $2 IS DISTINCT FROM (SELECT standing FROM member.business_standing_current WHERE business_id = $1)",
+    )
+    .bind(business_id)
+    .bind(standing_name(standing))
+    .execute(&mut *tx)
+    .await?;
+    let ended = if matches!(standing, Registered::Closed) {
+        end_business(tx, business_id).await?
+    } else {
+        0
+    };
+    Ok((kept.rows_affected(), ended))
+}
+
+/// The standing of `business_id` as the tax office says it now, asked when a member lists for it.
+///
+/// It is kept as the daily run keeps it (a closed one's memberships end). When the tax office does not answer in time
+/// or fails, the standing the daily run last kept (`unknown` when none was): the member waits no longer than the ask.
+/// `None` when there is no such business.
+///
+/// # Errors
+/// The store failed.
+pub async fn ask_now(
+    pool: &PgPool,
+    registry: Option<&dyn BusinessStatus>,
+    business_id: Uuid,
+) -> anyhow::Result<Option<&'static str>> {
+    let Some(number) = sqlx::query_scalar::<_, String>(
+        "SELECT business_no FROM member.business WHERE business_id = $1",
+    )
+    .bind(business_id)
+    .fetch_optional(pool)
+    .await?
+    else {
+        return Ok(None);
+    };
+    if let Some(registry) = registry {
+        match registry.status_now(&number).await {
+            Ok(standing) => {
+                let mut tx = pool.begin().await?;
+                keep(&mut tx, business_id, &standing).await?;
+                tx.commit().await?;
+                return Ok(Some(standing_name(&standing)));
+            }
+            // The registry's errors name no key (business.rs ask).
+            Err(error) => {
+                tracing::warn!(%business_id, error = %error, "the tax office did not answer a listing's ask");
+            }
+        }
+    }
+    let last: Option<String> = sqlx::query_scalar(
+        "SELECT standing FROM member.business_standing_current WHERE business_id = $1",
+    )
+    .bind(business_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(Some(match last.as_deref() {
+        Some("open") => "open",
+        Some("suspended") => "suspended",
+        Some("closed") => "closed",
+        Some("unregistered") => "unregistered",
+        _ => "unknown",
+    }))
 }
 
 /// Ends every active membership of the closed business `business_id`: how many.
@@ -274,6 +340,49 @@ async fn end_business(tx: &mut PgConnection, business_id: Uuid) -> anyhow::Resul
         .await?;
     }
     Ok(u64::try_from(held.len())?)
+}
+
+/// `GET /v1/businesses/{business_id}/standing`: the tax office's standing of the business now ([`ask_now`]).
+///
+/// The listing service asks it before a business lists or submits for review: `{"standing": …}`, `404` when there is
+/// no such business. A GET that keeps what it heard, as the daily run would: asking twice keeps nothing twice.
+pub async fn business_standing(
+    axum::extract::State(state): axum::extract::State<crate::AppState>,
+    axum::extract::Path(business_id): axum::extract::Path<Uuid>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+    match ask_now(&state.pool, state.standing.as_deref(), business_id).await {
+        Ok(Some(standing)) => axum::Json(json!({ "standing": standing })).into_response(),
+        Ok(None) => axum::http::StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::error!(
+                error = format!("{error:#}"),
+                "a business standing ask failed"
+            );
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// The standing route's `OpenAPI` paths.
+#[must_use]
+pub fn openapi_paths() -> serde_json::Map<String, Value> {
+    let Value::Object(paths) = json!({
+        "/v1/businesses/{business_id}/standing": {
+            "get": {
+                "operationId": "businessStanding",
+                "summary": "그 사업자의 지금 상태를 국세청에 묻고(상태조회) 매일 확인처럼 남긴다. 매물 서비스가 사업자 매물을 올리거나 검토를 맡기기 전에 묻는다.",
+                "parameters": [crate::uuid_parameter("business_id")],
+                "responses": {
+                    "200": crate::answer("지금 상태.", "BusinessStanding"),
+                    "404": { "description": "그런 사업자가 없다." }
+                }
+            }
+        }
+    }) else {
+        unreachable!("a JSON object literal")
+    };
+    paths
 }
 
 /// The run's audit event of source `member` on `member_id`: a system's change, no person's.

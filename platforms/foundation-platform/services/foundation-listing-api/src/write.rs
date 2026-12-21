@@ -150,176 +150,7 @@ impl Lifecycle {
     }
 }
 
-/// Why the member service gave no answer.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum MemberError {
-    /// It refused the caller's token.
-    Unauthorized,
-    /// It could not be reached or failed.
-    Unavailable,
-}
-
-/// The member service, which alone reaches the schema member.
-pub struct Members {
-    client: reqwest::Client,
-    origin: reqwest::Url,
-    /// The Access service token its hostname admits this service by (`client id`, `client secret`).
-    access: Option<(String, String)>,
-}
-
-impl Members {
-    /// The member service at `origin`.
-    ///
-    /// # Errors
-    /// `origin` is not a URL, or the client cannot be built.
-    pub fn new(origin: &str, access: Option<(String, String)>) -> anyhow::Result<Self> {
-        Ok(Self {
-            client: reqwest::Client::builder()
-                .connect_timeout(std::time::Duration::from_secs(2))
-                .timeout(std::time::Duration::from_secs(5))
-                .build()?,
-            origin: reqwest::Url::parse(origin)
-                .with_context(|| format!("{origin} is not the member service's URL"))?,
-            access,
-        })
-    }
-
-    async fn get(
-        &self,
-        path: &str,
-        bearer: Option<&str>,
-    ) -> Result<reqwest::Response, MemberError> {
-        let url = self
-            .origin
-            .join(path)
-            .map_err(|_| MemberError::Unavailable)?;
-        let mut request = self.client.get(url);
-        if let Some((id, secret)) = &self.access {
-            request = request
-                .header("cf-access-client-id", id)
-                .header("cf-access-client-secret", secret);
-        }
-        if let Some(bearer) = bearer {
-            request = request.bearer_auth(bearer);
-        }
-        request.send().await.map_err(|error| {
-            tracing::error!(%error, "the member service did not answer");
-            MemberError::Unavailable
-        })
-    }
-
-    /// The member the sign-in token `bearer` names (`GET /v1/members/me/id`); `None` when its person is no member.
-    ///
-    /// # Errors
-    /// The member service refused the token, or did not answer.
-    pub async fn member_id(&self, bearer: &str) -> Result<Option<Uuid>, MemberError> {
-        #[derive(Deserialize)]
-        struct MemberRef {
-            member_id: Uuid,
-        }
-        let response = self.get("/v1/members/me/id", Some(bearer)).await?;
-        match response.status() {
-            reqwest::StatusCode::OK => response
-                .json::<MemberRef>()
-                .await
-                .map(|member| Some(member.member_id))
-                .map_err(|_| MemberError::Unavailable),
-            reqwest::StatusCode::NOT_FOUND => Ok(None),
-            reqwest::StatusCode::UNAUTHORIZED => Err(MemberError::Unauthorized),
-            status => {
-                tracing::error!(%status, "the member service refused the member id");
-                Err(MemberError::Unavailable)
-            }
-        }
-    }
-
-    /// The offices the sign-in token `bearer`'s member holds a place in now (`GET /v1/members/me/brokerages`); none when
-    /// its person is no member.
-    ///
-    /// # Errors
-    /// The member service refused the token, or did not answer.
-    pub async fn offices(&self, bearer: &str) -> Result<Vec<Uuid>, MemberError> {
-        self.mine(bearer, "/v1/members/me/brokerages", "brokerage_id")
-            .await
-    }
-
-    /// The businesses the sign-in token `bearer`'s member represents now (`GET /v1/members/me/businesses`); none when
-    /// its person is no member.
-    ///
-    /// # Errors
-    /// The member service refused the token, or did not answer.
-    pub async fn businesses(&self, bearer: &str) -> Result<Vec<Uuid>, MemberError> {
-        self.mine(bearer, "/v1/members/me/businesses", "business_id")
-            .await
-    }
-
-    /// The `id` of each membership `path` answers for `bearer`'s member.
-    async fn mine(&self, bearer: &str, path: &str, id: &str) -> Result<Vec<Uuid>, MemberError> {
-        let response = self.get(path, Some(bearer)).await?;
-        match response.status() {
-            reqwest::StatusCode::OK => response
-                .json::<Vec<serde_json::Map<String, Value>>>()
-                .await
-                .map_err(|_| MemberError::Unavailable)?
-                .iter()
-                .map(|held| {
-                    held.get(id)
-                        .and_then(Value::as_str)
-                        .and_then(|held| Uuid::parse_str(held).ok())
-                        .ok_or(MemberError::Unavailable)
-                })
-                .collect(),
-            reqwest::StatusCode::NOT_FOUND => Ok(Vec::new()),
-            reqwest::StatusCode::UNAUTHORIZED => Err(MemberError::Unauthorized),
-            status => {
-                tracing::error!(%status, path, "the member service refused the member's memberships");
-                Err(MemberError::Unavailable)
-            }
-        }
-    }
-
-    /// Whether `member` holds a place in the office `brokerage` now (`GET /v1/brokerages/{b}/members/{m}`): `Some`
-    /// whether the office is suspended (휴업), or `None`.
-    ///
-    /// # Errors
-    /// The member service did not answer.
-    pub async fn holds(&self, brokerage: Uuid, member: Uuid) -> Result<Option<bool>, MemberError> {
-        self.is_member(&format!("/v1/brokerages/{brokerage}/members/{member}"))
-            .await
-    }
-
-    /// Whether `member` represents the business `business` now (`GET /v1/businesses/{b}/members/{m}`): `Some`
-    /// whether the business is suspended (휴업), or `None`.
-    ///
-    /// # Errors
-    /// The member service did not answer.
-    pub async fn represents(
-        &self,
-        business: Uuid,
-        member: Uuid,
-    ) -> Result<Option<bool>, MemberError> {
-        self.is_member(&format!("/v1/businesses/{business}/members/{member}"))
-            .await
-    }
-
-    async fn is_member(&self, path: &str) -> Result<Option<bool>, MemberError> {
-        let response = self.get(path, None).await?;
-        match response.status() {
-            reqwest::StatusCode::OK => {
-                let membership: Value = response
-                    .json()
-                    .await
-                    .map_err(|_| MemberError::Unavailable)?;
-                Ok(Some(membership["suspended"].as_bool().unwrap_or(false)))
-            }
-            reqwest::StatusCode::NOT_FOUND => Ok(None),
-            status => {
-                tracing::error!(%status, "the member service refused a membership");
-                Err(MemberError::Unavailable)
-            }
-        }
-    }
-}
+pub use crate::members::{MemberError, Members};
 
 /// What the writes need beyond the store: the contract, the lifecycle, the token verifier and the member service.
 pub struct Writes {
@@ -358,6 +189,18 @@ fn unavailable(error: MemberError) -> Refusal {
             "the member service did not answer",
         ),
     }
+}
+
+/// The refusal of a business's listing when the tax office, asked now, holds the business suspended or closed: a new
+/// listing or one submitted for review waits until it opens (the daily standing run's rule, asked again as it lists).
+async fn tax_office_refuses(writes: &Writes, business: Option<Uuid>) -> Option<Refusal> {
+    let standing = writes.members.standing(business?).await?;
+    matches!(standing.as_str(), "suspended" | "closed").then(|| {
+        status(
+            StatusCode::FORBIDDEN,
+            &format!("the tax office holds the business {standing}"),
+        )
+    })
 }
 
 pub(crate) fn writes(state: &AppState) -> Result<&Writes, Refusal> {
@@ -983,6 +826,9 @@ pub async fn create(
         Ok(None) => return status(StatusCode::FORBIDDEN, refused),
         Err(error) => return unavailable(error),
     }
+    if let Some(refusal) = tax_office_refuses(writes, params.business_id).await {
+        return refusal;
+    }
     // Only after the tie is known: a stranger learns nothing of an office's or a business's restriction.
     match crate::report::restricted(&state.pool, member, params.brokerage_id, params.business_id)
         .await
@@ -1178,6 +1024,9 @@ async fn transition(
     }
     // A restricted owner, office or business submits nothing for review (a reviewer's own transitions are not theirs).
     if transition.to == "in_review" {
+        if let Some(refusal) = tax_office_refuses(writes, business).await {
+            return refusal;
+        }
         if let Some(member) = caller.member {
             match crate::report::restricted(&state.pool, member, brokerage, business).await {
                 Ok(None) => {}

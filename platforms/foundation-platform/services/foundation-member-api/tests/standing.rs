@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use async_trait::async_trait;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::business::{BusinessStatus, Registered};
-use foundation_member_api::standing::{check, StandingReport};
+use foundation_member_api::standing::{ask_now, check, StandingReport};
 use foundation_member_api::{schema, Queries};
 use sqlx::{postgres::PgPoolOptions, Executor, PgPool};
 use uuid::Uuid;
@@ -63,6 +63,16 @@ impl BusinessStatus for TestTaxOffice {
             "9999900003" => Registered::Closed,
             _ => Registered::NoMatch,
         })
+    }
+}
+
+/// A tax office that never answers in time.
+struct SilentTaxOffice;
+
+#[async_trait]
+impl BusinessStatus for SilentTaxOffice {
+    async fn status(&self, _business_no: &str) -> anyhow::Result<Registered> {
+        anyhow::bail!("the tax office could not be reached (timeout: true)")
     }
 }
 
@@ -362,6 +372,74 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         assert_eq!(
             count(&pool, "SELECT count(*) FROM member.brokerage_membership_current WHERE active").await?,
             4
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_asks_the_tax_office_now_and_goes_on_the_last_standing_when_it_is_silent(
+) -> TestResult {
+    run_in_disposable_database("member_standing_now", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let runner = as_member_role(&pool).await?;
+        let owner = member(&pool).await?;
+        let open = business_member(&pool, "9999900001", owner, "nts").await?;
+        let closed = business_member(&pool, "9999900003", owner, "nts").await?;
+        let standings = "SELECT count(*) FROM member.business_standing";
+
+        // Nothing asked yet and a silent tax office: unknown, nothing kept, the member waits no longer.
+        assert_eq!(
+            ask_now(&runner, Some(&SilentTaxOffice), open).await?,
+            Some("unknown")
+        );
+        assert_eq!(ask_now(&runner, None, open).await?, Some("unknown"));
+        // An answer is kept as the daily run keeps it; asking again keeps nothing twice.
+        assert_eq!(
+            ask_now(&runner, Some(&TestTaxOffice), open).await?,
+            Some("open")
+        );
+        assert_eq!(
+            ask_now(&runner, Some(&TestTaxOffice), open).await?,
+            Some("open")
+        );
+        assert_eq!(count(&pool, standings).await?, 1);
+        // Silent again: the standing last kept.
+        assert_eq!(
+            ask_now(&runner, Some(&SilentTaxOffice), open).await?,
+            Some("open")
+        );
+        // A closed business is refused and its memberships end, audited.
+        assert_eq!(
+            ask_now(&runner, Some(&TestTaxOffice), closed).await?,
+            Some("closed")
+        );
+        assert_eq!(
+            count(
+                &pool,
+                "SELECT count(*) FROM member.business_membership_current WHERE active"
+            )
+            .await?,
+            1
+        );
+        assert_eq!(
+            count(
+                &pool,
+                "SELECT count(*) FROM member.audit_event WHERE action = 'business.standing_end'"
+            )
+            .await?,
+            1
+        );
+        assert_eq!(
+            ask_now(&runner, Some(&SilentTaxOffice), closed).await?,
+            Some("closed")
+        );
+        // No such business.
+        assert_eq!(
+            ask_now(&runner, Some(&TestTaxOffice), Uuid::now_v7()).await?,
+            None
         );
         Ok(())
     })

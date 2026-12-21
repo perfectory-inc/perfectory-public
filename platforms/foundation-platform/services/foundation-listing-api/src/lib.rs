@@ -11,6 +11,7 @@
 mod copy;
 pub mod erase;
 pub mod filter;
+pub mod members;
 pub mod photo;
 mod purge;
 pub mod report;

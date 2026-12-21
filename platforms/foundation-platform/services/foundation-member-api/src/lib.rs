@@ -714,6 +714,8 @@ pub struct AppState {
     pub staff: Option<Arc<Staff>>,
     /// The tax office's record of businesses; none without the data.go.kr key, and a business claim is then unavailable.
     pub registry: Option<Arc<dyn business::BusinessRegistry>>,
+    /// The tax office's 상태조회, asked when a business lists (the same registry); `None` without its key.
+    pub standing: Option<Arc<dyn business::BusinessStatus>>,
     /// Reads a registration certificate's photo (Textract).
     pub reader: Arc<dyn certificate::TextReader>,
     /// Keeps a member's files beside their data key, gone when they are erased (a certificate's photo).
@@ -831,6 +833,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/v1/businesses/{business_id}/members/{member_id}",
             get(business::membership),
+        )
+        .route(
+            "/v1/businesses/{business_id}/standing",
+            get(standing::business_standing),
         )
         .with_state(state)
 }
@@ -1154,6 +1160,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
         paths.extend(staff::openapi_paths());
         paths.extend(business::openapi_paths());
         paths.extend(business_review::openapi_paths());
+        paths.extend(standing::openapi_paths());
         paths.extend(certificate::openapi_paths());
         paths.extend(identity::openapi_paths());
     }
@@ -1361,18 +1368,16 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     let logins = logins(settings)?;
     // shortcut: [scale-ledger S44] the roster alone; the live register gives no 시군구 to make an office from, so a person the
     // daily file has not loaded yet claims a day or two later. Add it once its answer carries the office key.
-    let registry = settings
+    // One registry, so a claim's 진위확인 and a listing's 상태조회 share the tax office's one pace.
+    let nts = settings
         .data_go_kr_service_key
         .clone()
-        .map(
-            |key| -> anyhow::Result<Arc<dyn business::BusinessRegistry>> {
-                Ok(Arc::new(business::NtsRegistry::new(
-                    business::NTS_VALIDATE_URL,
-                    key,
-                )?))
-            },
-        )
+        .map(|key| business::NtsRegistry::new(business::NTS_VALIDATE_URL, key).map(Arc::new))
         .transpose()?;
+    let registry = nts
+        .clone()
+        .map(|nts| -> Arc<dyn business::BusinessRegistry> { nts });
+    let standing = nts.map(|nts| -> Arc<dyn business::BusinessStatus> { nts });
     let broker =
         VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
     let agency = identity(settings)?;
@@ -1390,6 +1395,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
             broker,
             identity: agency,
             registry,
+            standing,
             logins,
             vault,
             ledger: Arc::new(erasure::S3Ledger::new(&settings.erasure_ledger).await?),

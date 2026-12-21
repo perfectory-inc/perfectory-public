@@ -279,6 +279,16 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
             .await;
         let resting = format!("/v1/listings?business_id={resting}");
         assert_eq!(ask(&app, Method::POST, &resting, owner_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
+        // A business the daily run last held open but the tax office, asked as it lists, holds closed lists nothing.
+        let shut = Uuid::now_v7();
+        represents(&members, shut, owner).await;
+        Mock::given(method("GET"))
+            .and(path(format!("/v1/businesses/{shut}/standing")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "standing": "closed" })))
+            .mount(&members)
+            .await;
+        let shut = format!("/v1/listings?business_id={shut}");
+        assert_eq!(ask(&app, Method::POST, &shut, owner_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
 
         // A broker drafts it, listed by their office, and owns it.
         let (created, tag, draft) = ask(&app, Method::POST, &foreign, broker_t, None, Some(&fields())).await?;

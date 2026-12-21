@@ -117,8 +117,8 @@ impl NtsRegistry {
 }
 
 impl NtsRegistry {
-    /// Posts `body` to the operation at `url` under the provider's pace, waiting for it at most `within`, and reads its
-    /// JSON answer.
+    /// Posts `body` to the operation at `url` under the provider's pace, waiting for it at most `within` and for the
+    /// answer at most `within` or [`ANSWER_WITHIN`], the shorter, and reads its JSON answer.
     async fn ask(&self, url: &str, body: &Value, within: Duration) -> anyhow::Result<Value> {
         // No fixed spacing: the provider's slow-down signals set the pace.
         if !self.rate.acquire_by(Instant::now() + within).await {
@@ -127,6 +127,7 @@ impl NtsRegistry {
         let sent = self
             .client
             .post(url)
+            .timeout(within.min(ANSWER_WITHIN))
             .query(&[("serviceKey", self.service_key.as_str())])
             .json(body)
             .send()
@@ -191,7 +192,20 @@ pub trait BusinessStatus: Send + Sync {
         }
         Ok(found)
     }
+
+    /// [`Self::status`] for a member who waits on it (their listing): asked within [`LISTING_WAITS_WITHIN`], else an
+    /// error the caller answers from the standing last kept.
+    ///
+    /// # Errors
+    /// The record could not be asked in time, or answered what it does not document.
+    async fn status_now(&self, business_no: &str) -> anyhow::Result<Registered> {
+        self.status(business_no).await
+    }
 }
+
+/// The longest a member's listing waits for the tax office's standing of its business, the wait for the pace and the
+/// answer each: past it the listing goes on the standing last kept.
+const LISTING_WAITS_WITHIN: Duration = Duration::from_millis(1500);
 
 /// The most numbers one status call takes (data.go.kr's 상태조회: 100).
 pub const STATUS_BATCH: usize = 100;
@@ -218,6 +232,17 @@ impl BusinessStatus for NtsRegistry {
         );
         let body = json!({ "b_no": numbers });
         standings(&self.ask(NTS_STATUS_URL, &body, RUN_WAITS_WITHIN).await?)
+    }
+
+    async fn status_now(&self, business_no: &str) -> anyhow::Result<Registered> {
+        let body = json!({ "b_no": [business_no] });
+        standings(
+            &self
+                .ask(NTS_STATUS_URL, &body, LISTING_WAITS_WITHIN)
+                .await?,
+        )?
+        .remove(business_no)
+        .context("the tax office answered nothing of the number")
     }
 }
 
