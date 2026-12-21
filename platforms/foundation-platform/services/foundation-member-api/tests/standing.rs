@@ -502,6 +502,25 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
         assert_eq!(of("businesses", open), Some("open".to_owned()));
         assert_eq!(of("businesses", suspended), stopped);
         assert_eq!(of("businesses", unknown), stopped);
+        // A membership answer names the office's 대표, whose an 중개보조원's listings are; null with none.
+        let queries = Queries::from_contract(&schema()?)?;
+        let head = member(&pool).await?;
+        office_member(&pool, "99999-2026-00001", head, None, "representative").await?;
+        let first: Uuid = sqlx::query_scalar(
+            "SELECT member_id FROM member.brokerage_membership_current WHERE brokerage_id = $1 AND role = 'broker'",
+        )
+        .bind(offices[0])
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(queries.membership(&runner, offices[0], first).await?.map(|a| a["representative_member_id"].clone()), Some(serde_json::json!(head)));
+        let second: Uuid = sqlx::query_scalar("SELECT member_id FROM member.brokerage_membership_current WHERE brokerage_id = $1")
+            .bind(offices[1])
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(
+            queries.membership(&runner, offices[1], second).await?.map(|a| a["representative_member_id"].clone()),
+            Some(serde_json::Value::Null)
+        );
         assert_eq!(lister_standing(&runner, &[], &[]).await?, serde_json::json!({"brokerages": {}, "businesses": {}}));
         Ok(())
     })
