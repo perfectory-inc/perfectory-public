@@ -686,6 +686,6 @@ resource "terraform_data" "identity_sign_in_proof" {
   depends_on = [aws_ecs_service.identity]
 
   lifecycle {
-    enabled = local.identity_runs
+    enabled = local.identity_runs && var.identity_config_image != null
   }
 }

@@ -149,6 +149,19 @@ class EveryImageCheckRunsOffline(unittest.TestCase):
                 with mock.patch.object(self.module, "run", side_effect=self.run),                         mock.patch.object(self.module.subprocess, "run", return_value=started_fine),                         self.assertRaises(SystemExit):
                     self.module.service_starts(name, Path(f"{name}.oci.tar"), CONFIG)
 
+    def test_the_identity_config_check_runs_offline_and_needs_its_module_and_opentofu(self) -> None:
+        answered = mock.Mock(returncode=0, stdout="OpenTofu v1.13.11\non linux_arm64\n", stderr="")
+        with mock.patch.object(self.module, "run", side_effect=self.run), \
+                mock.patch.object(self.module.subprocess, "run", return_value=answered) as started:
+            self.module.config_holds(Path("identity-config.oci.tar"), CONFIG)
+        call = tuple(started.call_args.args[0])
+        self.assert_offline(call)
+        self.assertIn("test -s /work/main.tf && test -s /work/.terraform.lock.hcl && command -v sha256sum && tofu version", call)
+        missing = mock.Mock(returncode=1, stdout="", stderr="")
+        with mock.patch.object(self.module, "run", side_effect=self.run), \
+                mock.patch.object(self.module.subprocess, "run", return_value=missing), self.assertRaises(SystemExit):
+            self.module.config_holds(Path("identity-config.oci.tar"), CONFIG)
+
     def test_no_docker_run_names_the_network_but_through_offline(self) -> None:
         text = SCRIPT.read_text(encoding="utf-8")
         self.assertEqual(len(re.findall(r'"--network", "none"', text)), 1, "only OFFLINE names --network none")
@@ -179,6 +192,11 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         self.assertIn(posixpath.normpath(f"{TREE}/{dockerfile}.dockerignore"), api)
         self.assertTrue(any(path.startswith(posixpath.dirname(posixpath.normpath(f"{TREE}/{dockerfile}"))) for path in api))
         self.assertTrue(all(part not in ("..", ".") for path in api for part in path.split("/")), api)
+        # The identity configuration's runner is built from its module and lock file: a change to either rebuilds it.
+        _, dockerfile, context, _ = self.module.CONFIG_BUILD
+        config = self.module.dockerfile_inputs(dockerfile, context)
+        self.assertIn(f"{TREE}/infra/identity-zitadel/main.tf", config)
+        self.assertIn(f"{TREE}/infra/identity-zitadel/.terraform.lock.hcl", config)
 
     """--base: an image whose inputs nothing touched since the newest release on the base's line is that release's;
     on a pull request the publisher and the runtime were 762 of the first check run's 893 seconds."""

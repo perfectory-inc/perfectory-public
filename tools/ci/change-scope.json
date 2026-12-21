@@ -368,6 +368,7 @@
         "products/gongzzang/apps/web/Dockerfile",
         "platforms/identity-platform/services/identity-api/Dockerfile",
         "platforms/identity-platform/docker-compose.yml",
+        "platforms/foundation-platform/infra/identity-zitadel/Dockerfile",
         "platforms/foundation-platform/orchestration/deploy/**",
         "platforms/foundation-platform/orchestration/foundation_dagster/**",
         "platforms/foundation-platform/services/foundation-outbox-publisher/**"
