@@ -73,6 +73,24 @@ class ThePush(unittest.TestCase):
             self.push(DIGEST, unknown_reads=10)
         self.assertIn("not readable", str(failed.exception))
 
+    def test_a_tagged_index_takes_its_digest_from_the_pushed_bytes_and_reads_back_by_digest_only(self) -> None:
+        # foundation-release-build 50729620502 (04677dac35, 2026-12-21): the tag read right after imagetools create failed.
+        def answer(args, **kwargs):
+            args = list(args)
+            self.calls.append(args)
+            if "--dry-run" in args:
+                return subprocess.CompletedProcess(args, 0, stdout=MANIFEST + b"\n")
+            if args[:2] == ["skopeo", "inspect"] and sum(call[:2] == ["skopeo", "inspect"] for call in self.calls) == 1:
+                return subprocess.CompletedProcess(args, 1, stdout=b"", stderr=b"manifest unknown")
+            return subprocess.CompletedProcess(args, 0, stdout=MANIFEST if args[0] == "skopeo" else "")
+        with mock.patch.object(self.module.subprocess, "run", side_effect=answer), \
+                mock.patch.object(self.module.time, "sleep"), mock.patch.object(self.module, "READ_DELAYS", (1, 2)):
+            found = self.module.tag_index("ghcr.io/example/release:abc-aws-tiles", "ghcr.io/example/release@sha256:" + "a" * 64)
+        self.assertEqual(found, DIGEST)
+        creates = [call for call in self.calls if call[:4] == ["docker", "buildx", "imagetools", "create"]]
+        self.assertEqual([("--dry-run" in call) for call in creates], [True, False])
+        self.assertEqual({call[-1] for call in self.calls if call[0] == "skopeo"}, {f"docker://ghcr.io/example/release@{DIGEST}"})
+
     def test_both_pushes_read_their_delays_from_the_release_contract_alone(self) -> None:
         # One place (tools/release-build.contract.json registry.read_delays_seconds): release-push.sh and this push read
         # it, and neither writes a delay of its own.

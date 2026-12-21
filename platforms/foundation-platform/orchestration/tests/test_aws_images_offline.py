@@ -311,11 +311,15 @@ class TheRecordJoinsWhatTheArm64BuildPushed(unittest.TestCase):
             self.calls.append(args)
             return self.COMMIT + "\n" if args[:2] == ("git", "rev-parse") else ""
 
+        def tag_index(reference, *sources):
+            self.calls.append(("docker", "buildx", "imagetools", "create", "--tag", reference, *sources))
+            return "sha256:" + "9" * 64
+
         with tempfile.TemporaryDirectory() as temporary:
             out = Path(temporary)
             (out / "built.json").write_text(json.dumps(built), encoding="utf-8")
             with mock.patch.object(self.module, "run", side_effect=run), \
-                    mock.patch.object(self.module, "index_digest", return_value="sha256:" + "9" * 64), \
+                    mock.patch.object(self.module, "tag_index", side_effect=tag_index), \
                     mock.patch("sys.stdout"):
                 self.module.join(out, "ghcr.io/o/p", release_publisher, raon_image)
             record = json.loads((out / "aws-images.json").read_text(encoding="utf-8"))
