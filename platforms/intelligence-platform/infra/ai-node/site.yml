@@ -20,6 +20,16 @@
       environment:
         AWS_REGION: "{{ contract.monitoring.region }}"
       changed_when: true
+
+    - name: Restart Docker
+      ansible.builtin.systemd_service:
+        name: docker.service
+        state: restarted
+
+    - name: Restart journald
+      ansible.builtin.systemd_service:
+        name: systemd-journald.service
+        state: restarted
   tasks:
     - name: The node runs the contract's system
       ansible.builtin.assert:
@@ -105,6 +115,29 @@
       register: cloudwatch_agent
       changed_when: (cloudwatch_agent.stdout | from_json).status != "running"
       notify: Load the CloudWatch agent's configuration
+
+    # Every log has a bound (contract log_limits); this drop-in takes over the retired host's, removed above.
+    - name: Docker's daemon settings
+      ansible.builtin.copy:
+        dest: /etc/docker/daemon.json
+        mode: "0644"
+        content: "{{ contract.log_limits.docker | to_nice_json }}\n"
+      notify: Restart Docker
+
+    - name: The journal's bound
+      ansible.builtin.copy:
+        dest: /etc/systemd/journald.conf.d/50-perfectory-ai-node.conf
+        mode: "0644"
+        content: "[Journal]\n{% for key, value in contract.log_limits.journal.items() %}{{ key }}={{ value }}\n{% endfor %}"
+      notify: Restart journald
+
+    - name: Every rotated log also rotates past its size
+      ansible.builtin.copy:
+        dest: /etc/logrotate.d/00-perfectory-max-size
+        mode: "0644"
+        content: |
+          # Read before every other file here, as if inline: a global maxsize for each of their logs.
+          maxsize {{ contract.log_limits.rotate_max_size }}
 
     # The GPU unit (contract gpu_unit): the kernel and the NVIDIA driver, one unit. GRUB boots only a kernel that has
     # the installed driver's module (files/ai-node-boot-kernel.sh, which also keeps an apt hook). Last in the play:

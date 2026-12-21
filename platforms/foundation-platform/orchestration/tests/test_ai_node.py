@@ -77,6 +77,26 @@ class TheContractsAgree(unittest.TestCase):
         playbook = (INTELLIGENCE / "infra" / "ai-node" / "site.yml").read_text(encoding="utf-8")
         self.assertIn('loop: "{{ contract.retired_host_paths.paths }}"', playbook)
 
+    def test_every_log_has_the_contract_s_bound(self) -> None:
+        limits = NODE["log_limits"]
+        playbook = (INTELLIGENCE / "infra" / "ai-node" / "site.yml").read_text(encoding="utf-8")
+        # Docker's data stays on the HDD and every container's log is bounded.
+        self.assertTrue(limits["docker"]["data-root"].startswith("/data/"))
+        self.assertEqual(limits["docker"]["log-driver"], "json-file")
+        self.assertEqual(sorted(limits["docker"]["log-opts"]), ["max-file", "max-size"])
+        self.assertIn('content: "{{ contract.log_limits.docker | to_nice_json }}\\n"', playbook)
+        self.assertIn("notify: Restart Docker", playbook)
+        # The journal's drop-in replaces the retired host's, and renders as journald reads it.
+        self.assertIn("/etc/systemd/journald.conf.d/50-foundation-retention.conf", NODE["retired_host_paths"]["paths"])
+        [journal] = re.findall(r'^        content: "(\[Journal\].*)"$', playbook, re.MULTILINE)
+        rendered = jinja2.Template(journal.replace("\\n", "\n")).render(contract=NODE)
+        self.assertEqual(rendered, "[Journal]\n" + "".join(f"{k}={v}\n" for k, v in limits["journal"].items()))
+        self.assertIn("notify: Restart journald", playbook)
+        # logrotate reads its directory in name order, so the global maxsize comes before every package's file.
+        self.assertIn("dest: /etc/logrotate.d/00-perfectory-max-size", playbook)
+        self.assertLess("00-perfectory-max-size", "alternatives")
+        self.assertRegex(limits["rotate_max_size"], r"^[0-9]+[kMG]$")
+
     def test_every_agent_is_pinned_by_version_and_sha256(self) -> None:
         for name, agent in NODE["agents"].items():
             self.assertRegex(agent["sha256"], r"^[0-9a-f]{64}$", name)
