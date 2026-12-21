@@ -3349,6 +3349,7 @@
       "ecs-events": { "cpu": 256, "memory": 512 },
       "token-requests": { "cpu": 256, "memory": 512 },
       "secret-reads": { "cpu": 256, "memory": 512 },
+      "log-groups": { "cpu": 256, "memory": 512 },
       "rightsizing": { "cpu": 256, "memory": 512 },
       "cost": { "cpu": 256, "memory": 512 },
       "dagster-runs": { "cpu": 256, "memory": 512 },

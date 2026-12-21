@@ -358,6 +358,39 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             {"calls_total": 3, "hours": 1}])
         self.assertNotEqual(run(["secret-reads", '{"hours": 7}'], clients={"secretsmanager": Listing(), "cloudtrail": Trail()})[0], 0)
 
+    def test_log_groups_lists_each_groups_retention_and_a_days_intake_most_first(self):
+        class Pages:
+            def __init__(self, pages, asked=None):
+                self.pages, self.asked = pages, asked
+
+            def paginate(self, **kwargs):
+                if self.asked is not None:
+                    self.asked.append(kwargs)
+                return iter(self.pages)
+
+        class Logs:
+            def get_paginator(self, name):
+                assert name == "describe_log_groups"
+                return Pages([{"logGroups": [{"logGroupName": "/synthetic/quiet", "retentionInDays": 7, "storedBytes": 0},
+                                             {"logGroupName": "/synthetic/loud", "storedBytes": 3 * 1024 * 1024}]}])
+
+        asked = []
+
+        class Metrics:
+            def get_paginator(self, name):
+                assert name == "get_metric_data"
+                return Pages([{"MetricDataResults": [{"Id": "g0", "Values": []},
+                                                     {"Id": "g1", "Values": [14 * 1024 * 1024]}]}], asked)
+
+        code, lines = run(["log-groups", "{}"], clients={"logs": Logs(), "cloudwatch": Metrics()})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:3], [
+            {"log_group": "/synthetic/loud", "mb_a_day": 2.0, "retention_days": None, "stored_mb": 3.0},
+            {"log_group": "/synthetic/quiet", "mb_a_day": 0.0, "retention_days": 7, "stored_mb": 0.0},
+            {"groups": 2, "mb_a_day": 2.0, "days": 7}])
+        self.assertEqual(asked[0]["MetricDataQueries"][1]["MetricStat"]["Period"], 7 * 86400)
+        self.assertNotEqual(run(["log-groups", '{"days": 15}'], clients={"logs": Logs(), "cloudwatch": Metrics()})[0], 0)
+
     def test_ecs_events_with_a_task_says_when_it_started_and_why_it_stopped(self):
         task = {"createdAt": "c", "startedAt": "s", "stoppedAt": "e", "lastStatus": "STOPPED", "availabilityZone": "ap-northeast-2c",
                 "launchType": "FARGATE", "stopCode": "TaskFailedToStart", "stoppedReason": "Timeout waiting for network interface"}
