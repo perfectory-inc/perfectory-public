@@ -6,7 +6,7 @@
   "description": "산업용 부동산 정보 플랫폼",
   "packageManager": "pnpm@12.21.0",
   "engines": {
-    "node": "24.20.0",
+    "node": "24.22.3",
     "pnpm": "12.21.0"
   },
   "scripts": {

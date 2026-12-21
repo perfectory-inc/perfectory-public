@@ -1,6 +1,6 @@
 # The Dawneer console as the data host runs it. CI builds it into the signed
 # release with the other compose images; the host never builds it.
-FROM node:24.20.0-bookworm@sha256:be23f54a88d34e8824c741b19b91064094f92c1c97b194144bfc8b50d67258e2 AS web
+FROM node:24.22.3-bookworm@sha256:49f7adaf9f1574bc45c20ea317139b39a59d7e758d0e93745e112fd85cb42623 AS web
 WORKDIR /web
 # pnpm's version is package.json `packageManager`; corepack reads it.
 # pnpm 11 and later read their settings (overrides, allowBuilds) only from pnpm-workspace.yaml.
