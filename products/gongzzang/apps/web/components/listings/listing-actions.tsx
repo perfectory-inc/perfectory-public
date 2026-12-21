@@ -2,7 +2,8 @@
 
 /**
  * What a member does with a listing besides editing it: an office's draft is published at once (the broker answers for
- * it), a direct one goes to review, a published or paused listing is closed. The platform's lifecycle decides which
+ * it), a direct one goes to review with its title deed (and an agent's power of attorney and the owner's seal
+ * certificate) for staff to check ownership, a published or paused listing is closed. The platform's lifecycle decides which
  * applies (its transitions `publish`, `submit` and `close`); a rejection is edited into a draft first. After a
  * transition the owner's reads are fetched again.
  */
@@ -21,6 +22,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { DocumentUpload } from "@/components/businesses/agent-fields";
 import { showCreateListingHttpError } from "@/components/listings/listing-form";
 import {
   actOnListing,
@@ -62,6 +64,15 @@ export function ListingActions({ listing }: { listing: Listing }): React.ReactEl
   });
   const [confirming, setConfirming] = useState(false);
   if (!action) return null;
+  if (action === "submit") {
+    return (
+      <SubmitWithDeed
+        listingId={listing.listing_id}
+        busy={act.isPending}
+        onSubmit={() => act.mutate("submit")}
+      />
+    );
+  }
   if (action !== "close") {
     return (
       <Button
@@ -109,6 +120,108 @@ export function ListingActions({ listing }: { listing: Listing }): React.ReactEl
             }}
           >
             {t("confirmClose.confirm")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Which of a direct listing's ownership documents are up: the deed, and an agent's two when the member is no owner. */
+interface Uploaded {
+  deed: boolean;
+  agent: boolean;
+  powerOfAttorney: boolean;
+  sealCertificate: boolean;
+}
+
+/** A direct draft's review request: asks for its title deed (and an agent's documents) first, each put on the listing. */
+function SubmitWithDeed({
+  listingId,
+  busy,
+  onSubmit,
+}: {
+  listingId: string;
+  busy: boolean;
+  onSubmit: () => void;
+}): React.ReactElement {
+  const t = useTranslations("listingForm.actions");
+  const [open, setOpen] = useState(false);
+  const [up, setUp] = useState<Uploaded>({
+    deed: false,
+    agent: false,
+    powerOfAttorney: false,
+    sealCertificate: false,
+  });
+  const ready = up.deed && (!up.agent || (up.powerOfAttorney && up.sealCertificate));
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <Button
+        type="button"
+        variant="primary"
+        size="sm"
+        disabled={busy}
+        onClick={() => setOpen(true)}
+      >
+        {t("submit")}
+      </Button>
+      <DialogContent closeLabel={t("confirmSubmit.cancel")}>
+        <DialogTitle className="text-lg font-semibold">{t("confirmSubmit.title")}</DialogTitle>
+        <DialogDescription className="text-sm text-[var(--color-muted)]">
+          {t("confirmSubmit.description")}
+        </DialogDescription>
+        <div className="flex flex-col gap-3">
+          <DocumentUpload
+            kind="title_deed"
+            label={t("confirmSubmit.deed")}
+            listingId={listingId}
+            uploaded={up.deed}
+            onUploaded={() => setUp((now) => ({ ...now, deed: true }))}
+          />
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={up.agent}
+              onChange={(event) => setUp((now) => ({ ...now, agent: event.target.checked }))}
+            />
+            {t("confirmSubmit.agentToggle")}
+          </label>
+          {up.agent && (
+            <>
+              <DocumentUpload
+                kind="power_of_attorney"
+                label={t("confirmSubmit.powerOfAttorney")}
+                listingId={listingId}
+                uploaded={up.powerOfAttorney}
+                onUploaded={() => setUp((now) => ({ ...now, powerOfAttorney: true }))}
+              />
+              <DocumentUpload
+                kind="seal_certificate"
+                label={t("confirmSubmit.sealCertificate")}
+                listingId={listingId}
+                uploaded={up.sealCertificate}
+                onUploaded={() => setUp((now) => ({ ...now, sealCertificate: true }))}
+              />
+            </>
+          )}
+        </div>
+        <div className="flex justify-end gap-2">
+          <DialogClose asChild>
+            <Button type="button" variant="ghost" size="sm">
+              {t("confirmSubmit.cancel")}
+            </Button>
+          </DialogClose>
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            disabled={busy || !ready}
+            onClick={() => {
+              setOpen(false);
+              onSubmit();
+            }}
+          >
+            {t("confirmSubmit.confirm")}
           </Button>
         </div>
       </DialogContent>

@@ -207,6 +207,16 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
         Method::GET,
         &[Literal("staff"), Literal("business-requests")],
     ),
+    // A direct listing's ownership documents, a title deed read and compared (owner 2026-12-21).
+    (
+        Method::GET,
+        &[
+            Literal("staff"),
+            Literal("listings"),
+            Uuid,
+            Literal("ownership"),
+        ],
+    ),
     (
         Method::POST,
         &[
@@ -468,6 +478,14 @@ mod tests {
         assert!(member_allowed(
             &Method::GET,
             &format!("staff/members/{member}/business-documents")
+        ));
+        assert!(member_allowed(
+            &Method::GET,
+            &format!("staff/listings/{member}/ownership")
+        ));
+        assert!(!member_allowed(
+            &Method::GET,
+            "staff/listings/not-an-id/ownership"
         ));
         assert!(member_allowed(
             &Method::POST,

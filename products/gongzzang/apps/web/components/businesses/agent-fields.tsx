@@ -27,21 +27,23 @@ export function readyAgent(draft: AgentDraft): BusinessAgent | null {
     : null;
 }
 
-/** 서류 하나를 올리는 칸: 올리면 그 id 를 넘겨요. */
-function DocumentUpload({
+/** 서류 하나를 올리는 칸: 올리면 그 id 를 넘겨요. `listingId` 를 주면 그 매물에 붙여요. */
+export function DocumentUpload({
   kind,
   label,
   uploaded,
   onUploaded,
+  listingId,
 }: {
   kind: BusinessDocumentKind;
   label: string;
   uploaded: boolean;
   onUploaded: (documentId: string) => void;
+  listingId?: string;
 }): React.ReactElement {
   const t = useTranslations("business.agent");
   const upload = useMutation({
-    mutationFn: (file: File) => uploadBusinessDocument(kind, file),
+    mutationFn: (file: File) => uploadBusinessDocument(kind, file, listingId),
     onSuccess: onUploaded,
   });
   const note = upload.isError ? t("error") : uploaded ? t("uploaded") : null;

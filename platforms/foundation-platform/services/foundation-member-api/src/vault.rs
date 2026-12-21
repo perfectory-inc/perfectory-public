@@ -69,6 +69,13 @@ pub trait MemberKeys: Send + Sync {
     async fn object(&self, _member_id: Uuid, _name: &str) -> anyhow::Result<Vec<u8>> {
         anyhow::bail!("this store reads no object")
     }
+    /// The bucket and key of `member_id`'s object `name`, for a reader that reads it where it is (a title deed).
+    ///
+    /// # Errors
+    /// The store keeps its objects nowhere a reader reaches.
+    fn location(&self, _member_id: Uuid, _name: &str) -> anyhow::Result<(String, String)> {
+        anyhow::bail!("this store has no location")
+    }
     /// A link that opens `member_id`'s object `name` for `lasts` (a certificate's photo, for staff).
     async fn view_url(
         &self,
@@ -330,6 +337,13 @@ impl MemberKeys for S3MemberKeys {
             .await
             .context("reading a member's object")?
             .to_vec())
+    }
+
+    fn location(&self, member_id: Uuid, name: &str) -> anyhow::Result<(String, String)> {
+        Ok((
+            self.bucket.clone(),
+            format!("{}/{name}", self.object(member_id)),
+        ))
     }
 
     async fn view_url(

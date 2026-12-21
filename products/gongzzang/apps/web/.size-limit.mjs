@@ -4,7 +4,8 @@
 // 465: identity verification (popup, return page, the sign-up and next-login identity steps) took main from 454.0 to 461.4.
 // 470: the certificate photo's upload (shrink, base64, the reading filling the claim) took main to 465.3.
 // 475: the office invite (join page, invite card, the representative's members list) took main to 470.3.
-const PRODUCTION_BUNDLE_LIMIT = "475 KB";
+// 480: the title deed upload before a direct listing goes to review (dialog, 법인등록번호) took main to 475.2.
+const PRODUCTION_BUNDLE_LIMIT = "480 KB";
 const TURBOPACK_RUNTIME_LIMIT = "20 KB";
 
 const productionBundleCheck = {

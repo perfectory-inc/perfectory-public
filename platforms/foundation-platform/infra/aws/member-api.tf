@@ -147,11 +147,14 @@ resource "aws_iam_role_policy" "member_api" {
 }
 
 # A member's registration certificate is read once as it is uploaded (services/foundation-member-api certificate.rs), its
-# photo sent in the call; Textract names no resource to hold it to.
+# photo sent in the call; Textract names no resource to hold it to. A direct listing's title deed, several pages, is
+# read where it is kept beside the member's key (title_deed.rs): Textract reads it with the task's own s3:GetObject.
 data "aws_iam_policy_document" "member_api_certificates" {
   statement {
-    sid       = "ReadACertificate"
-    actions   = ["textract:DetectDocumentText"]
+    sid = "ReadACertificate"
+    actions = [
+      "textract:DetectDocumentText", "textract:StartDocumentTextDetection", "textract:GetDocumentTextDetection",
+    ]
     resources = ["*"]
   }
 }

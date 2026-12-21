@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 use crate::{
     answer, body, business, business_document, business_review, certificate, consent, identity,
-    inbox, office, schema, staff, standing, uuid_parameter,
+    inbox, office, schema, staff, standing, title_deed, uuid_parameter,
 };
 
 /// The member API's `OpenAPI` 3.1 document (`generated/openapi/member.v1.json`): the contract's
@@ -114,6 +114,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
         paths.extend(standing::openapi_paths());
         paths.extend(certificate::openapi_paths());
         paths.extend(business_document::openapi_paths());
+        paths.extend(title_deed::openapi_paths());
         paths.extend(identity::openapi_paths());
     }
     publish(&mut document);

@@ -46,6 +46,7 @@ pub mod roster;
 pub mod staff;
 pub mod standing;
 pub mod synthetic;
+pub mod title_deed;
 pub mod vault;
 pub mod zitadel;
 
@@ -418,12 +419,14 @@ impl Queries {
         .await
         .map_err(PersonalReadError::Store)?;
         let proof = match proof {
-            Some(Proof::Verified(ci_hmac)) => Some(
+            Some(Proof::Verified(ci_hmac, name_hash)) => Some(
                 sqlx::query(
-                    "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, now())",
+                    "INSERT INTO member.identity_verification (member_id, ci_hmac, name_hash, verified_at) \
+                     VALUES ($1, $2, $3, now())",
                 )
                 .bind(member_id)
-                .bind(ci_hmac),
+                .bind(ci_hmac)
+                .bind(name_hash),
             ),
             Some(Proof::Synthetic(kind)) => Some(
                 sqlx::query("INSERT INTO member.synthetic_member (member_id, kind) VALUES ($1, $2)")
@@ -457,7 +460,7 @@ impl Queries {
         logins: &dyn link::Logins,
         zitadel_sub: &str,
         new: &NewMember,
-        ci_hmac: &[u8],
+        (ci_hmac, name_hash): (&[u8], &[u8]),
     ) -> Result<SignUp, PersonalReadError> {
         let signed_up: bool =
             sqlx::query_scalar("SELECT EXISTS (SELECT FROM member.member WHERE zitadel_sub = $1)")
@@ -505,7 +508,7 @@ impl Queries {
                     vault,
                     zitadel_sub,
                     new,
-                    Some(Proof::Verified(ci_hmac)),
+                    Some(Proof::Verified(ci_hmac, name_hash)),
                 )
                 .await?
                 .map_or(SignUp::AlreadyMember, SignUp::Joined)),
@@ -604,8 +607,9 @@ impl Queries {
 
 /// What a new member is signed up on.
 pub enum Proof<'a> {
-    /// The HMAC of the person's CI, from their identity verification.
-    Verified(&'a [u8]),
+    /// The HMAC of the person's CI and the keyed hash of the name the agency returned, from their identity
+    /// verification.
+    Verified(&'a [u8], &'a [u8]),
     /// A synthetic member's kind (`load` or `temporary`, contract `identity.synthetic_members`).
     Synthetic(&'a str),
 }
@@ -880,6 +884,10 @@ pub fn router(state: AppState) -> Router {
             get(business_document::staff_list),
         )
         .route(
+            "/v1/staff/listings/{listing_id}/ownership",
+            get(title_deed::staff_ownership),
+        )
+        .route(
             "/v1/staff/members/{member_id}/brokerages",
             get(staff::brokerages).post(staff::place),
         )
@@ -1064,6 +1072,9 @@ async fn sign_up(
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
+    let Ok(name_hash) = title_deed::name_hash(state.vault.as_ref(), &person.name).await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
     drop(person);
     let outcome = state
         .queries
@@ -1073,7 +1084,7 @@ async fn sign_up(
             logins,
             &subject,
             &new,
-            &ci_hmac,
+            (&ci_hmac, &name_hash),
         )
         .await;
     let held =

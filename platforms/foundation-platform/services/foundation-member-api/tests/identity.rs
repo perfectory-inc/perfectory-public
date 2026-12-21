@@ -97,7 +97,7 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
         assert_eq!(queries.member_ref(&pool, "synthetic-imported").await?, Some((imported, false)));
         let record = |member_id: Uuid, sub: &'static str, ci_hmac: &'static [u8]| {
             let (pool, logins, ledger) = (&pool, &logins, &ledger);
-            async move { identity::record(pool, logins, ledger, member_id, sub, ci_hmac).await }
+            async move { identity::record(pool, logins, ledger, member_id, sub, (ci_hmac, b"name")).await }
         };
         assert_eq!(record(imported, "synthetic-imported", &[1_u8; 32]).await?, Recorded::Verified);
         assert_eq!(queries.member_ref(&pool, "synthetic-imported").await?, Some((imported, true)));

@@ -242,6 +242,42 @@ fn expiries(keep: &[(String, u16)]) -> anyhow::Result<Vec<(&'static str, &'stati
         .collect())
 }
 
+/// What a leaving member's rows are deleted by, each table's in turn.
+/// A notification's reads go before it; a notification the member caused goes with theirs.
+const ERASED: [(&str, &str); 20] = [
+        ("notification_read", "DELETE FROM member.notification_read WHERE notification_id IN \
+          (SELECT notification_id FROM member.notification WHERE member_id = $1 OR actor_member_id = $1)"),
+        ("notification", "DELETE FROM member.notification WHERE member_id = $1 OR actor_member_id = $1"),
+        ("interest_version", "DELETE FROM member.interest_version WHERE member_id = $1"),
+        ("listing_event", "DELETE FROM member.listing_event WHERE owner_member_id = $1"),
+        ("listing_report_event", "DELETE FROM member.listing_report_event \
+          WHERE reporter_member_id = $1 OR owner_member_id = $1"),
+        ("brokerage_membership_version", "DELETE FROM member.brokerage_membership_version WHERE member_id = $1"),
+        ("business_membership_version", "DELETE FROM member.business_membership_version WHERE member_id = $1"),
+        ("brokerage_claim_failure", "DELETE FROM member.brokerage_claim_failure WHERE member_id = $1"),
+        // A claim's place, decision and staff's review go before it.
+        ("business_claim_place", "DELETE FROM member.business_claim_place WHERE claim_id IN \
+          (SELECT claim_id FROM member.business_claim WHERE member_id = $1)"),
+        ("business_claim_decision", "DELETE FROM member.business_claim_decision WHERE claim_id IN \
+          (SELECT claim_id FROM member.business_claim WHERE member_id = $1)"),
+        ("business_claim_review", "DELETE FROM member.business_claim_review WHERE claim_id IN \
+          (SELECT claim_id FROM member.business_claim WHERE member_id = $1)"),
+        ("business_claim", "DELETE FROM member.business_claim WHERE member_id = $1"),
+        ("business_certificate", "DELETE FROM member.business_certificate WHERE member_id = $1"),
+        ("business_certificate_attempt", "DELETE FROM member.business_certificate_attempt WHERE member_id = $1"),
+        // A deed's place and reading, and a document's listing, go before the document.
+        ("title_deed_place", "DELETE FROM member.title_deed_place WHERE document_id IN \
+          (SELECT document_id FROM member.broker_document WHERE member_id = $1)"),
+        ("title_deed_reading", "DELETE FROM member.title_deed_reading WHERE document_id IN \
+          (SELECT document_id FROM member.broker_document WHERE member_id = $1)"),
+        ("listing_document", "DELETE FROM member.listing_document WHERE document_id IN \
+          (SELECT document_id FROM member.broker_document WHERE member_id = $1)"),
+        ("broker_document", "DELETE FROM member.broker_document WHERE member_id = $1"),
+        ("identity_verification", "DELETE FROM member.identity_verification WHERE member_id = $1"),
+        ("contact_version", "DELETE FROM member.contact_version WHERE member_id = $1 OR contact_id IN \
+          (SELECT contact_id FROM member.member_version WHERE member_id = $1 AND contact_id IS NOT NULL)"),
+];
+
 /// Erases each of `members` and deletes each one's data key, then ends each kept kind past its days in `keep`.
 ///
 /// One line a member in the order given: what it deleted, `skipped: unknown` for an id the store never had, or
@@ -304,33 +340,7 @@ pub async fn erase(
         .await
         .context("keeping the rejoin check")?;
         let mut deleted = serde_json::Map::new();
-        // A notification's reads go before it; a notification the member caused goes with theirs.
-        for (table, statement) in [
-            ("notification_read", "DELETE FROM member.notification_read WHERE notification_id IN \
-              (SELECT notification_id FROM member.notification WHERE member_id = $1 OR actor_member_id = $1)"),
-            ("notification", "DELETE FROM member.notification WHERE member_id = $1 OR actor_member_id = $1"),
-            ("interest_version", "DELETE FROM member.interest_version WHERE member_id = $1"),
-            ("listing_event", "DELETE FROM member.listing_event WHERE owner_member_id = $1"),
-            ("listing_report_event", "DELETE FROM member.listing_report_event \
-              WHERE reporter_member_id = $1 OR owner_member_id = $1"),
-            ("brokerage_membership_version", "DELETE FROM member.brokerage_membership_version WHERE member_id = $1"),
-            ("business_membership_version", "DELETE FROM member.business_membership_version WHERE member_id = $1"),
-            ("brokerage_claim_failure", "DELETE FROM member.brokerage_claim_failure WHERE member_id = $1"),
-            // A claim's place, decision and staff's review go before it.
-            ("business_claim_place", "DELETE FROM member.business_claim_place WHERE claim_id IN \
-              (SELECT claim_id FROM member.business_claim WHERE member_id = $1)"),
-            ("business_claim_decision", "DELETE FROM member.business_claim_decision WHERE claim_id IN \
-              (SELECT claim_id FROM member.business_claim WHERE member_id = $1)"),
-            ("business_claim_review", "DELETE FROM member.business_claim_review WHERE claim_id IN \
-              (SELECT claim_id FROM member.business_claim WHERE member_id = $1)"),
-            ("business_claim", "DELETE FROM member.business_claim WHERE member_id = $1"),
-            ("business_certificate", "DELETE FROM member.business_certificate WHERE member_id = $1"),
-            ("business_certificate_attempt", "DELETE FROM member.business_certificate_attempt WHERE member_id = $1"),
-            ("broker_document", "DELETE FROM member.broker_document WHERE member_id = $1"),
-            ("identity_verification", "DELETE FROM member.identity_verification WHERE member_id = $1"),
-            ("contact_version", "DELETE FROM member.contact_version WHERE member_id = $1 OR contact_id IN \
-              (SELECT contact_id FROM member.member_version WHERE member_id = $1 AND contact_id IS NOT NULL)"),
-        ] {
+        for (table, statement) in ERASED {
             let rows = sqlx::query(statement)
                 .bind(member_id)
                 .execute(&mut *tx)

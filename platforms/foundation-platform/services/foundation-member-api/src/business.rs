@@ -57,6 +57,10 @@ pub struct BusinessClaim {
     /// member is the 대표.
     #[serde(default)]
     pub agent: Option<Agent>,
+    /// A corporation's registration number (법인등록번호), thirteen digits, `-` allowed; none for a sole proprietor.
+    /// The tax office confirms it, and staff compare it with a direct listing's title deed.
+    #[serde(default)]
+    pub corp_no: Option<String>,
 }
 
 /// A company agent's side of a business claim (`BusinessAgent` of the contract): the tax office is asked with the
@@ -102,6 +106,8 @@ pub struct Asked<'a> {
     pub sector: &'a str,
     /// The 주종목, or empty: not compared.
     pub item: &'a str,
+    /// The 법인등록번호, or empty: not compared.
+    pub corp_no: &'a str,
 }
 
 /// The tax office's record of businesses.
@@ -190,6 +196,7 @@ impl BusinessRegistry for NtsRegistry {
             "b_adr": asked.address,
             "b_sector": asked.sector,
             "b_type": asked.item,
+            "corp_no": asked.corp_no,
         }] });
         registered(&self.ask(&self.url, &body, ANSWER_WITHIN).await?)
     }
@@ -461,7 +468,20 @@ impl Queries {
         let representative = agent.map_or(person.name.as_str(), |agent| {
             agent.representative_name.trim()
         });
-        let (true, true, true, true, true, Ok(start_date)) = (
+        let corp_no: Option<String> = claim
+            .corp_no
+            .as_deref()
+            .map(|written| {
+                written
+                    .chars()
+                    .filter(|c| *c != '-' && !c.is_whitespace())
+                    .collect()
+            })
+            .filter(|digits: &String| !digits.is_empty());
+        let (true, true, true, true, true, true, Ok(start_date)) = (
+            corp_no.as_deref().is_none_or(|digits| {
+                digits.len() == 13 && digits.bytes().all(|b| b.is_ascii_digit())
+            }),
             ten_digits(business_no),
             (1..=200).contains(&trade_name.chars().count()),
             (1..=300).contains(&address.chars().count()),
@@ -508,6 +528,7 @@ impl Queries {
             address,
             sector,
             item,
+            corp_no: corp_no.as_deref().unwrap_or_default(),
         };
         let mut kinds = (!sector.is_empty() || !item.is_empty()).then_some((sector, item));
         let mut registered = registry.validate(&asked(sector, item)).await;
@@ -541,14 +562,16 @@ impl Queries {
         .bind(representative)
         .fetch_all(pool)
         .await?;
+        // What staff compare a direct listing's title deed's owners with: the 대표 name's keyed hash, never the name.
+        let representative_hash = crate::title_deed::name_hash(vault, representative).await?;
         drop(person);
         let claim_id = Uuid::now_v7();
         let mut tx = pool.begin().await?;
         sqlx::query(
             "INSERT INTO member.business_claim \
              (claim_id, member_id, business_no, start_date, trade_name, address, address_unit, named_offices, \
-              main_sector, main_item, power_of_attorney, seal_certificate) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+              main_sector, main_item, power_of_attorney, seal_certificate, representative_hash, corp_no) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
         )
         .bind(claim_id)
         .bind(member_id)
@@ -562,6 +585,8 @@ impl Queries {
         .bind(kinds.map(|(_, item)| item).filter(|item| !item.is_empty()))
         .bind(agent.map(|agent| agent.power_of_attorney))
         .bind(agent.map(|agent| agent.seal_certificate))
+        .bind(representative_hash)
+        .bind(&corp_no)
         .execute(&mut *tx)
         .await?;
         audit(

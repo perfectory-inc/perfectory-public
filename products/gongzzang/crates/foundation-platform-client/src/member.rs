@@ -102,6 +102,8 @@ pub struct BusinessClaim<'a> {
     pub main_item: &'a str,
     /// A company agent's claim (not the 대표 themself); none when the member is the 대표.
     pub agent: Option<BusinessAgent<'a>>,
+    /// A corporation's registration number (법인등록번호); none for a sole proprietor.
+    pub corp_no: Option<&'a str>,
 }
 
 /// What a business claim came to (`claimBusiness`'s answers).
@@ -732,6 +734,9 @@ impl MemberApiClient {
             "main_item": claim.main_item,
             "identity_token": identity_token,
         });
+        if let Some(corp_no) = claim.corp_no {
+            body["corp_no"] = serde_json::json!(corp_no);
+        }
         if let Some(agent) = claim.agent {
             body["agent"] = serde_json::json!({
                 "representative_name": agent.representative_name,

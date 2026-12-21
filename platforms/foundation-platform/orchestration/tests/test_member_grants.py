@@ -31,7 +31,8 @@ ERASE_GRANTS = {
     "member.notification_read, member.brokerage_membership_version, member.identity_verification, "
     "member.brokerage_claim_failure, member.business_membership_version, member.listing_event, member.listing_report_event, "
     "member.business_claim, member.business_claim_place, member.business_claim_decision, member.business_claim_review, "
-    "member.business_certificate, member.business_certificate_attempt, member.broker_document TO foundation_member_erase",
+    "member.business_certificate, member.business_certificate_attempt, member.broker_document, member.listing_document, "
+    "member.title_deed_reading, member.title_deed_place TO foundation_member_erase",
 }
 IMPORT_ROLE = "foundation_member_import"
 # The old Gongzzang members' import adds the members it maps and what changes of them, and rewrites nothing.
@@ -77,6 +78,8 @@ RUNTIME_GRANTS = {
     "GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api",
     "GRANT SELECT (claim_id, address, recorded_at) ON TABLE member.business_claim TO foundation_api",
     "GRANT SELECT, INSERT ON TABLE member.business_claim_place TO foundation_api",
+    "GRANT SELECT (document_id, address, recorded_at) ON TABLE member.title_deed_reading TO foundation_api",
+    "GRANT SELECT, INSERT ON TABLE member.title_deed_place TO foundation_api",
     "GRANT INSERT ON TABLE member.listing_event, member.listing_report_event TO foundation_api",
 }
 

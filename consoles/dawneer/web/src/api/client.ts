@@ -82,6 +82,8 @@ export type StaffBusinessCertificate =
 	MemberComponents["schemas"]["StaffBusinessCertificate"];
 export type StaffBusinessDocument =
 	MemberComponents["schemas"]["StaffBusinessDocument"];
+export type StaffOwnershipDocument =
+	MemberComponents["schemas"]["StaffOwnershipDocument"];
 export type StaffBusinessDecision =
 	MemberComponents["schemas"]["StaffBusinessDecision"];
 
@@ -532,6 +534,22 @@ export class DawneerClient {
 	staffMemberDocuments(memberId: string): Promise<StaffBusinessDocument[]> {
 		return this.call(
 			`staff/members/${encodeURIComponent(memberId)}/business-documents`,
+			{},
+			"member",
+		);
+	}
+
+	/** A direct listing's ownership documents (its title deed read and compared with the lister and `businessId`'s
+	 * 대표·법인등록번호, an agent's power of attorney and seal certificate), newest first, each with a short link. */
+	staffListingOwnership(
+		listingId: string,
+		businessId: string | null,
+	): Promise<StaffOwnershipDocument[]> {
+		const query = businessId
+			? `?${new URLSearchParams({ business_id: businessId }).toString()}`
+			: "";
+		return this.call(
+			`staff/listings/${encodeURIComponent(listingId)}/ownership${query}`,
 			{},
 			"member",
 		);

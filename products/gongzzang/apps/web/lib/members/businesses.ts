@@ -67,6 +67,8 @@ export interface BusinessCertificate {
   /** 주업태(첫 업태)·주종목(첫 종목) — 국세청이 맞다고 해야 중개사무소 판정에 쓰여요. 비워도 돼요. */
   mainSector: string;
   mainItem: string;
+  /** 법인등록번호 — 법인만, 국세청이 같이 확인해요. 비워도 돼요. */
+  corpNo?: string;
 }
 
 /** 대표가 아닌 회사 담당자의 신청 쪽: 사업자등록증의 대표자명과 먼저 올린 위임장·인감증명서의 id. */
@@ -95,6 +97,7 @@ export async function claimBusiness(
       main_sector: certificate.mainSector.trim(),
       main_item: certificate.mainItem.trim(),
       identity_token: identityToken,
+      ...(certificate.corpNo?.trim() && { corp_no: certificate.corpNo.trim() }),
       ...(agent && {
         agent: {
           representative_name: agent.representativeName.trim(),
@@ -175,19 +178,25 @@ export async function uploadBusinessCertificate(file: File): Promise<Certificate
 }
 
 /** 회사 담당자가 내는 서류: 위임장, 대표의 인감증명서. */
-export type BusinessDocumentKind = "power_of_attorney" | "seal_certificate";
+export type BusinessDocumentKind = "power_of_attorney" | "seal_certificate" | "title_deed";
 
 /**
- * `POST /me/business-documents` — 회사 담당자의 위임장이나 인감증명서 사진을 올려요(읽지 않고 직원이 봐요). 신청에
- * 넣을 그 id 를 돌려줘요.
+ * `POST /me/business-documents` — 회사 담당자의 위임장·인감증명서, 직거래 매물의 등기부 사진을 올려요(직원이 봐요).
+ * `listingId` 를 주면 그 내 매물에 붙어요(등기부는 꼭). 신청에 넣을 그 id 를 돌려줘요.
  */
 export async function uploadBusinessDocument(
   kind: BusinessDocumentKind,
   file: File,
+  listingId?: string,
 ): Promise<string> {
   const photo = await shrink(file);
   const json = await apiProxyClient.businessDocument.postJson<unknown>({
-    json: { kind, media_type: photo.type, photo: await base64(photo) },
+    json: {
+      kind,
+      ...(listingId && { listing_id: listingId }),
+      media_type: photo.type,
+      photo: await base64(photo),
+    },
   });
   return z.object({ document_id: z.string() }).parse(json).document_id;
 }

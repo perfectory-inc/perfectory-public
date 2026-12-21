@@ -1,5 +1,5 @@
-//! A company agent's side of a business claim and their documents (`BusinessAgent`, `BusinessDocument` of the member
-//! contract).
+//! A company agent's side of a business claim and a member's documents (`BusinessAgent`, `BusinessDocument` of the
+//! member contract): an agent's, and a direct listing's title deed.
 
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -34,7 +34,7 @@ pub enum DocumentUploaded {
     Kept(BusinessDocumentKept),
     /// The sign-in has no member, or they left (404).
     NotAMember,
-    /// Nothing kept (422): `kind` or `empty`.
+    /// Nothing kept (422): `kind`, `listing` (a title deed without the member's own listing) or `empty`.
     Refused(String),
     /// The member's uploads of the day are used up (429).
     TooMany,
@@ -45,15 +45,16 @@ pub enum DocumentUploaded {
 }
 
 impl MemberApiClient {
-    /// Uploads the member `token` signs in as's photo of a company agent's document of `kind` (`power_of_attorney` or
-    /// `seal_certificate`; `bytes`, as `media_type`): the member API keeps it unread for staff.
+    /// Uploads the member `token` signs in as's photo of a document of `kind` (`power_of_attorney`, `seal_certificate`
+    /// or `title_deed`; `bytes`, as `media_type`), for their listing `listing_id` if one (a title deed's always): the
+    /// member API keeps it for staff, and reads a title deed.
     ///
     /// # Errors
     /// The call failed or its answer does not parse.
     pub async fn upload_business_document(
         &self,
         token: &str,
-        kind: &str,
+        (kind, listing_id): (&str, Option<&str>),
         media_type: &str,
         bytes: &[u8],
     ) -> Result<DocumentUploaded, MemberApiError> {
@@ -66,7 +67,9 @@ impl MemberApiClient {
                 operation: "upload_business_document",
                 method: Method::POST,
                 path: "v1/members/me/business-documents",
-                query: &[("kind", kind.to_owned())],
+                query: &std::iter::once(("kind", kind.to_owned()))
+                    .chain(listing_id.map(|id| ("listing_id", id.to_owned())))
+                    .collect::<Vec<_>>(),
                 token,
                 body: Some(CallBody::Bytes(media_type, bytes)),
                 retry: false,

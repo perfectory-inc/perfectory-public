@@ -182,6 +182,11 @@
 			"path": "staff/members/00000000-0000-5000-8000-000000000001/business-documents"
 		},
 		{
+			"method": "GET",
+			"api": "member",
+			"path": "staff/listings/00000000-0000-5000-8000-000000000001/ownership"
+		},
+		{
 			"method": "POST",
 			"api": "member",
 			"path": "staff/members/00000000-0000-5000-8000-000000000001/businesses"
