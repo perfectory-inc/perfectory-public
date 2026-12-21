@@ -105,9 +105,10 @@ pub async fn check(
     Ok(report)
 }
 
-/// The active memberships a member joined on a claim the tax office confirmed (`nts`) whose claim's place and
-/// 동·층·호 are an open roster office's now and whose trade name, its spaces removed, holds a broker office's word
-/// (x-member.broker_office): the trade name's half of a claim's decision, again. Each business, member and version.
+/// The active memberships a member joined on a claim the tax office confirmed (`nts`) whose claim's building (place)
+/// holds an open roster office now, whatever its 동·층·호, and whose trade name, its spaces removed, holds a broker
+/// office's word (x-member.broker_office): the trade name's rule of a claim's decision, again. Each business, member
+/// and version.
 async fn broker_office_memberships(
     tx: &mut PgConnection,
     queries: &Queries,
@@ -120,8 +121,7 @@ async fn broker_office_memberships(
            JOIN member.business_claim_decision d USING (claim_id) \
            JOIN member.business_claim_place p USING (claim_id) \
            JOIN member.real_estate_broker_office o \
-             ON o.place_id = p.place_id AND o.address_unit = c.address_unit \
-            AND o.retired_by_load_id IS NULL AND o.status_name = $1 \
+             ON o.place_id = p.place_id AND o.retired_by_load_id IS NULL AND o.status_name = $1 \
            WHERE c.member_id = s.member_id AND c.business_no = b.business_no AND d.outcome = 'joined' \
              AND EXISTS (SELECT FROM unnest($2::text[]) w \
                          WHERE strpos(regexp_replace(c.trade_name, '\\s', '', 'g'), w) > 0)) \

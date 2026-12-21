@@ -140,10 +140,12 @@ impl BusinessRegistry for FakeRegistry {
         let matches = asked.start_date == opened
             && asked.name == "합성 대표"
             && !asked.trade_name.is_empty()
-            && asked.address.starts_with("예시도 예시시");
+            && asked.address.starts_with("예시도 예시시")
+            // The synthetic businesses' 주업태 is 부동산업: any other given is the tax office's mismatch.
+            && (asked.sector.is_empty() || asked.sector == "부동산업");
         Ok(
             match (asked.business_no.strip_prefix("99999000"), matches) {
-                (Some("01" | "04" | "05" | "06"), true) => Registered::Open,
+                (Some("01" | "04" | "05" | "06" | "07"), true) => Registered::Open,
                 (Some("02"), true) => Registered::Suspended,
                 (Some("03"), true) => Registered::Closed,
                 _ => Registered::NoMatch,
@@ -181,6 +183,8 @@ fn business_claim(business_no: &str, start_date: &str, token: &str) -> BusinessC
         start_date: start_date.to_owned(),
         trade_name: "합성 상회".to_owned(),
         address: ADDRESS.to_owned(),
+        main_sector: String::new(),
+        main_item: String::new(),
         identity_token: token.to_owned(),
     }
 }
@@ -762,6 +766,86 @@ async fn an_imported_certificate_is_read_once_and_raises_its_membership_only_whe
         // Read once: a second run pays for nothing.
         let again = read_imported(&pool, &NamedVault, &ImportedFiles, &ImportedPhotos, &ImportedRegistry).await?;
         assert_eq!(again.read, 0);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_broker_office_is_found_by_its_confirmed_sector_or_in_its_building_and_a_unit_never_waits_for_staff(
+) -> TestResult {
+    run_in_disposable_database("member_broker_office_signals", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query(
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
+        )
+        .execute(&pool)
+        .await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+        // An open office at 3층 301호 of the building, whose 대표 is the person.
+        roster_office(&pool, "합성1", "place-of-office", "합성 대표").await?;
+        let claim = |business_no: &'static str, change: fn(&mut BusinessClaim)| {
+            let (queries, pool) = (&queries, &pool);
+            async move {
+                let mut asked = business_claim(business_no, "2020-01-01", "synthetic-ci-1|합성 대표");
+                change(&mut asked);
+                let BusinessClaimed::Claimed(state) = queries
+                    .claim_business(pool, Some(&FakeRegistry), Some(&FakeIdentity), &TestVault, "synthetic-sub-1", &asked)
+                    .await?
+                else {
+                    return Err("the claim was not kept".into());
+                };
+                TestResult::Ok(state["claim_id"].as_str().ok_or("no id")?.to_owned())
+            }
+        };
+        // (1) A confirmed 주종목 of 부동산 중개, wherever the business is.
+        let by_sector = claim("9999900004", |asked| {
+            asked.main_sector = "부동산업".to_owned();
+            asked.main_item = "부동산 중개".to_owned();
+        })
+        .await?;
+        placed(&pool, &by_sector, Some("another-place")).await?;
+        // A 주업태 the tax office does not confirm is asked again without: kept unconfirmed, and nothing says broker.
+        let unconfirmed = claim("9999900001", |asked| {
+            asked.main_sector = "제조업".to_owned();
+            asked.main_item = "부동산 중개".to_owned();
+        })
+        .await?;
+        placed(&pool, &unconfirmed, Some("another-place")).await?;
+        // (2) A broker word in the trade name, in the office's building on another floor.
+        let by_name = claim("9999900005", |asked| {
+            asked.trade_name = "합성 공인중개사사무소".to_owned();
+            asked.address = "예시도 예시시 예시로 99, 5층".to_owned();
+        })
+        .await?;
+        placed(&pool, &by_name, Some("place-of-office")).await?;
+        // (3) The person is the office's 대표: the same building with no 호 is the office; another 호 is not.
+        let no_unit = claim("9999900006", |asked| asked.address = "예시도 예시시 예시로 99".to_owned()).await?;
+        placed(&pool, &no_unit, Some("place-of-office")).await?;
+        let next_door = claim("9999900007", |asked| asked.address = "예시도 예시시 예시로 99, 3층 302호".to_owned()).await?;
+        placed(&pool, &next_door, Some("place-of-office")).await?;
+        assert_eq!(queries.decide_placed_claims(&pool).await?, 5);
+        let decided: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT c.business_no, d.outcome, d.matched_by, c.main_sector FROM member.business_claim c \
+             JOIN member.business_claim_decision d USING (claim_id) ORDER BY c.business_no",
+        )
+        .fetch_all(&pool)
+        .await?;
+        let row = |no: &str, outcome: &str, matched_by: Option<&str>, sector: Option<&str>| {
+            (no.to_owned(), outcome.to_owned(), matched_by.map(str::to_owned), sector.map(str::to_owned))
+        };
+        assert_eq!(
+            decided,
+            [
+                row("9999900001", "joined", None, None),
+                row("9999900004", "broker_office", Some("sector"), Some("부동산업")),
+                row("9999900005", "broker_office", Some("trade_name"), None),
+                row("9999900006", "broker_office", Some("representative"), None),
+                row("9999900007", "joined", None, None),
+            ]
+        );
         Ok(())
     })
     .await

@@ -97,6 +97,8 @@ pub struct Queries {
     broker_office_words: Vec<String>,
     /// The roster's name of an open office's standing (`x-member.broker_office.open_status_name`).
     broker_office_open: String,
+    /// The words of a broker office's 주업태·주종목 (`x-member.broker_office.sector_words`).
+    broker_sector_words: Vec<String>,
 }
 
 /// The values of the enum at `pointer` in `schema`.
@@ -200,6 +202,7 @@ impl Queries {
                 .filter(|cap| *cap > 0)
                 .context("config/member.contract.json has no positive x-member.certificates.per_day")?,
             broker_office_words: enumerated(schema, "/x-member/broker_office/trade_name_words")?,
+            broker_sector_words: enumerated(schema, "/x-member/broker_office/sector_words")?,
             broker_office_open: schema
                 .pointer("/x-member/broker_office/open_status_name")
                 .and_then(Value::as_str)

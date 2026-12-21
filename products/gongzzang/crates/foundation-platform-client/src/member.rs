@@ -93,6 +93,10 @@ pub struct BusinessClaim<'a> {
     pub trade_name: &'a str,
     /// The business's address.
     pub address: &'a str,
+    /// 주업태, as read or written; empty when none. The tax office must confirm it to count.
+    pub main_sector: &'a str,
+    /// 주종목, as read or written; empty when none.
+    pub main_item: &'a str,
 }
 
 /// What a business claim came to (`claimBusiness`'s answers).
@@ -683,6 +687,8 @@ impl MemberApiClient {
             "start_date": claim.start_date,
             "trade_name": claim.trade_name,
             "address": claim.address,
+            "main_sector": claim.main_sector,
+            "main_item": claim.main_item,
             "identity_token": identity_token,
         });
         let response = self

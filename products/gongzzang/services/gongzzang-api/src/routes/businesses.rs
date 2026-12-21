@@ -57,6 +57,12 @@ pub struct ClaimBusinessRequest {
     pub trade_name: String,
     /// 사업자등록증의 사업장 소재지, 적힌 그대로.
     pub address: String,
+    /// 사업자등록증의 주업태(첫 업태) — 국세청이 맞다고 해야 중개사무소 판정에 쓰여요. 없으면 빈 값.
+    #[serde(default)]
+    pub main_sector: String,
+    /// 사업자등록증의 주종목(첫 종목). 없으면 빈 값.
+    #[serde(default)]
+    pub main_item: String,
     /// 본인인증 결과 토큰 — 한 번만 쓸 수 있어요.
     pub identity_token: String,
 }
@@ -77,6 +83,8 @@ pub async fn claim_business(
                 start_date: &body.start_date,
                 trade_name: &body.trade_name,
                 address: &body.address,
+                main_sector: &body.main_sector,
+                main_item: &body.main_item,
             },
             &body.identity_token,
         )

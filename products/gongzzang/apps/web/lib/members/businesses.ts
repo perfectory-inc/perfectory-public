@@ -62,6 +62,9 @@ export interface BusinessCertificate {
   startDate: string;
   tradeName: string;
   address: string;
+  /** 주업태(첫 업태)·주종목(첫 종목) — 국세청이 맞다고 해야 중개사무소 판정에 쓰여요. 비워도 돼요. */
+  mainSector: string;
+  mainItem: string;
 }
 
 /**
@@ -78,6 +81,8 @@ export async function claimBusiness(
       start_date: certificate.startDate,
       trade_name: certificate.tradeName.trim(),
       address: certificate.address.trim(),
+      main_sector: certificate.mainSector.trim(),
+      main_item: certificate.mainItem.trim(),
       identity_token: identityToken,
     },
   });
