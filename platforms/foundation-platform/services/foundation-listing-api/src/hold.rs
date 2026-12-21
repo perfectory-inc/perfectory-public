@@ -28,7 +28,7 @@ use crate::{
 #[derive(Debug, clap::Args)]
 pub struct HoldSettings {
     /// The `foundation` database as the listing service's role.
-    #[arg(long = "database-url", env = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value_parser = non_blank)]
+    #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::LISTING_API_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
     /// Offices and businesses the member service holds stopped: their published listings pause.
     #[arg(long, num_args = 0..)]
