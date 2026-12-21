@@ -20,7 +20,7 @@
       "sector_words": ["부동산중개"],
       "trade_name_words": ["공인중개사사무소", "부동산중개"],
       "open_status_name": "영업중",
-      "reason": "A business claim the tax office confirmed is a broker office's on any one of three (owner 2026-12-21, coordinator: the tax office's own word over a probability): (1) its 주업태 or 주종목, which the claim gave and the tax office confirmed (진위확인 b_sector·b_type, valid 01), holds one of sector_words, spaces removed; (2) its trade name holds one of trade_name_words and its address is placed in the building (place_id) of an open roster office (status_name open_status_name), whatever its 동·층·호; (3) an open roster office in that building has the verified person as its 대표, unless both addresses name a 호, or both a 동 (a complex of several buildings on one parcel), and those differ. trade_name_words are 공인중개사법 제18조①'s, which 제18조② forbids anyone but an 개업공인중개사 (a person or a corporation, 제2조4호) to use; '공인중개사' alone is not one (OO공인중개사학원). sector_words are the 업종 of 부동산 중개 (한국표준산업분류 68221 부동산 중개 및 대리업); '중개' alone is not one (상품 중개업). A broker office is refused and told to claim its office instead. The 대표 is compared with every name of the roster's representative cell, spaces removed, and never kept: the claim keeps only which roster offices that name matched. The address is placed by the one place resolver (the lane business_claim_place, the roster load's place_addresses and place-id bridge); its 동·층·호 is catalog_domain unit_key's, the roster's form. An address the resolver cannot place waits for staff (address_unchecked) when the trade name holds a word or the person is a roster office's 대표, else passes; a 동·층·호 never sends a claim to staff. A 주업태·주종목 the tax office does not confirm is no refusal: the claim is asked again without them and they go unconfirmed (not kept). A business another member represents already is no claim's to take: it waits for staff, the 대표 standing as it is. Every day check-standing decides a business joined on the tax office's word again by (2) (the 대표 was not kept): its membership ends; staff's decisions stand. No probability model (Splink): there is no labelled sample, and a score's near-threshold cases would go to refusal or staff, which the owner wants none of."
+      "reason": "A business claim the tax office confirmed is a broker office's on any one of three (owner 2026-12-21, coordinator: the tax office's own word over a probability): (1) its 주업태 or 주종목, which the claim gave and the tax office confirmed (진위확인 b_sector·b_type, valid 01), holds one of sector_words, spaces removed; (2) its trade name holds one of trade_name_words and its address is placed in the building (place_id) of an open roster office (status_name open_status_name), whatever its 동·층·호; (3) an open roster office in that building has the verified person as its 대표, unless both addresses name a 호, or both a 동 (a complex of several buildings on one parcel), and those differ: for now (3) waits for staff instead (named_in_building), the office kept as their evidence, while the owner decides whether it alone refuses (coordinator 2026-12-21). trade_name_words are 공인중개사법 제18조①'s, which 제18조② forbids anyone but an 개업공인중개사 (a person or a corporation, 제2조4호) to use; '공인중개사' alone is not one (OO공인중개사학원). sector_words are the 업종 of 부동산 중개 (한국표준산업분류 68221 부동산 중개 및 대리업); '중개' alone is not one (상품 중개업). A broker office is refused and told to claim its office instead. The 대표 is compared with every name of the roster's representative cell, spaces removed, and never kept: the claim keeps only which roster offices that name matched. The address is placed by the one place resolver (the lane business_claim_place, the roster load's place_addresses and place-id bridge); its 동·층·호 is catalog_domain unit_key's, the roster's form. An address the resolver cannot place waits for staff (address_unchecked) when the trade name holds a word or the person is a roster office's 대표, else passes; a 동·층·호 never sends a claim to staff. A 주업태·주종목 the tax office does not confirm is no refusal: the claim is asked again without them and they go unconfirmed (not kept). A business another member represents already is no claim's to take: it waits for staff, the 대표 standing as it is. Every day check-standing decides a business joined on the tax office's word again by (2) (the 대표 was not kept): its membership ends; staff's decisions stand. No probability model (Splink): there is no labelled sample, and a score's near-threshold cases would go to refusal or staff, which the owner wants none of."
     },
     "terms_staff": ["Admin", "Operator"],
     "terms_staff_reason": "The staff roles (the staff project's, in a staff token the console relays) that write a terms draft and approve one in the console (owner 2026-12-20: managed in the admin, versions going up as a large company's do). Approval is two people's: never the writer of the revision approved, and an imported draft only after someone writes a revision.",
@@ -118,7 +118,7 @@
       }
     },
     "BusinessClaimState": {
-      "description": "국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 셋 중 하나로 정해진다: joined 대표로 들었다, broker_office 영업 중인 중개사무소와 주소(장소·동·층·호)가 같고 상호에 '공인중개사사무소'·'부동산중개'가 있거나 명부 대표가 본인이라 거절했다(중개사무소 인증으로 안내), represented 다른 사람이 이미 이 사업자의 대표로 인증돼 있어 직원 확인을 기다린다(원래 대표는 그대로), address_unchecked 주소를 장소·동·층·호로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다. 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다.",
+      "description": "국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 하나로 정해진다: joined 대표로 들었다, broker_office 국세청이 확인한 주업태·주종목이 부동산 중개이거나, 영업 중인 중개사무소와 같은 건물이고 상호에 '공인중개사사무소'·'부동산중개'가 있어 거절했다(중개사무소 인증으로 안내), represented 다른 사람이 이미 이 사업자의 대표로 인증돼 있어 직원 확인을 기다린다(원래 대표는 그대로), address_unchecked 주소를 장소로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다, named_in_building 같은 건물 영업 중인 중개사무소의 명부 대표가 본인이라 직원 확인을 기다린다. 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다.",
       "type": "object",
       "additionalProperties": false,
       "required": ["claim_id", "business_no", "trade_name", "state", "claimed_at", "decided_at"],
@@ -126,7 +126,7 @@
         "claim_id": { "description": "신청 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "business_no": { "description": "사업자등록번호 10자리.", "type": "string", "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
         "trade_name": { "description": "국세청이 맞다고 한 상호.", "type": "string", "x-member": { "pii": "none" } },
-        "state": { "description": "checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 다른 대표가 있어 직원 확인, address_unchecked 주소를 확인하지 못해 직원 확인, refused 직원이 서류를 보고 거절.", "enum": ["checking", "joined", "broker_office", "represented", "address_unchecked", "refused"], "x-member": { "pii": "none" } },
+        "state": { "description": "checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 다른 대표가 있어 직원 확인, address_unchecked 주소를 확인하지 못해 직원 확인, named_in_building 같은 건물 중개사무소의 대표로 명부에 있어 직원 확인, refused 직원이 서류를 보고 거절.", "enum": ["checking", "joined", "broker_office", "represented", "address_unchecked", "named_in_building", "refused"], "x-member": { "pii": "none" } },
         "claimed_at": { "description": "신청한 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
         "decided_at": { "description": "정해진 때(직원이 정했으면 그때). checking 이면 null.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } }
       }
@@ -400,13 +400,24 @@
       "description": "직원 확인을 기다리는 사업자 인증 신청 하나. 주소는 개인 값이라 싣지 않는다(직원은 서류에서 본다).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["claim_id", "member_id", "business_no", "trade_name", "outcome", "claimed_at", "representatives"],
+      "required": ["claim_id", "member_id", "business_no", "trade_name", "outcome", "roster_office", "claimed_at", "representatives"],
       "properties": {
         "claim_id": { "description": "신청 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "member_id": { "description": "신청한 회원 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "business_no": { "description": "사업자등록번호 10자리.", "type": "string", "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
         "trade_name": { "description": "국세청이 맞다고 한 상호.", "type": "string", "x-member": { "pii": "none" } },
-        "outcome": { "description": "represented 다른 회원이 이미 대표, address_unchecked 주소를 장소·동·층·호로 놓지 못했는데 상호나 명부가 중개사무소라 한다.", "enum": ["represented", "address_unchecked"], "x-member": { "pii": "none" } },
+        "outcome": { "description": "represented 다른 회원이 이미 대표, address_unchecked 주소를 장소로 놓지 못했는데 상호나 명부가 중개사무소라 한다, named_in_building 같은 건물의 영업중 중개사무소 명부 대표가 본인 실명이다(호·동이 어긋나지 않음).", "enum": ["represented", "address_unchecked", "named_in_building"], "x-member": { "pii": "none" } },
+        "roster_office": {
+          "description": "named_in_building 의 근거: 같은 건물(장소)과 대표 이름이 맞은 명부 사무소. 그 밖에는 null.",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["registration_no", "units"],
+          "properties": {
+            "registration_no": { "description": "명부의 중개사무소 등록번호.", "type": "string", "x-member": { "pii": "none" } },
+            "units": { "description": "동·층·호: met 양쪽에 있고 호·동이 어긋나지 않음, unknown 한쪽에 없어 비교 못 함.", "enum": ["met", "unknown"], "x-member": { "pii": "none" } }
+          },
+          "x-member": { "pii": "none" }
+        },
         "claimed_at": { "description": "신청한 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
         "representatives": { "description": "지금 그 사업자의 대표인 회원 id.", "type": "array", "items": { "type": "string", "format": "uuid" }, "x-member": { "pii": "none" } }
       }

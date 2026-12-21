@@ -338,7 +338,7 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
         assert_eq!(state["state"], "represented");
         assert!(queries.business_membership(&pool, business, owner).await?.is_some());
 
-        // At an open roster office's place and 동·층·호: refused when its 대표 is the person, whatever the trade name.
+        // At an open roster office's place and 동·층·호, its 대표 the person: staff decide, the office their evidence.
         roster_office(&pool, "합성1", "place-of-office", "합성 대표").await?;
         let BusinessClaimed::Claimed(state) =
             claim("synthetic-sub-1", "9999900004", "2020-01-01", "synthetic-ci-1|합성 대표").await?
@@ -359,13 +359,14 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
             .iter()
             .filter_map(|claim| Some((claim["business_no"].as_str()?, claim["state"].as_str()?)))
             .collect();
-        assert_eq!(states, [("9999900005", "joined"), ("9999900004", "broker_office"), ("9999900001", "joined")]);
-        let matched: (String, String) = sqlx::query_as(
-            "SELECT office_registration_no, matched_by FROM member.business_claim_decision WHERE outcome = 'broker_office'",
-        )
-        .fetch_one(&pool)
-        .await?;
-        assert_eq!(matched, ("합성1".to_owned(), "representative".to_owned()));
+        assert_eq!(states, [("9999900005", "joined"), ("9999900004", "named_in_building"), ("9999900001", "joined")]);
+        let requests = queries.business_requests(&pool).await?;
+        let evidence: Vec<&serde_json::Value> = requests
+            .iter()
+            .filter(|request| request["outcome"] == "named_in_building")
+            .map(|request| &request["roster_office"])
+            .collect();
+        assert_eq!(evidence, [&serde_json::json!({ "registration_no": "합성1", "units": "met" })]);
         // An address the resolver cannot place, for a roster office's 대표: staff check it, never passed unchecked.
         let BusinessClaimed::Claimed(unplaced) =
             claim("synthetic-sub-1", "9999900006", "2020-01-01", "synthetic-ci-1|합성 대표").await?
@@ -821,7 +822,7 @@ async fn a_broker_office_is_found_by_its_confirmed_sector_or_in_its_building_and
         })
         .await?;
         placed(&pool, &by_name, Some("place-of-office")).await?;
-        // (3) The person is the office's 대표: the same building with no 호 is the office; another 호 is not.
+        // (3) The person is the office's 대표: the same building with no 호 waits for staff; another 호 joins.
         let no_unit = claim("9999900006", |asked| asked.address = "예시도 예시시 예시로 99".to_owned()).await?;
         placed(&pool, &no_unit, Some("place-of-office")).await?;
         let next_door = claim("9999900007", |asked| asked.address = "예시도 예시시 예시로 99, 3층 302호".to_owned()).await?;
@@ -842,7 +843,7 @@ async fn a_broker_office_is_found_by_its_confirmed_sector_or_in_its_building_and
                 row("9999900001", "joined", None, None),
                 row("9999900004", "broker_office", Some("sector"), Some("부동산업")),
                 row("9999900005", "broker_office", Some("trade_name"), None),
-                row("9999900006", "broker_office", Some("representative"), None),
+                row("9999900006", "named_in_building", None, None),
                 row("9999900007", "joined", None, None),
             ]
         );

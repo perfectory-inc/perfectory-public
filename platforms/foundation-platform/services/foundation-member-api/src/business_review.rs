@@ -1,7 +1,8 @@
 //! Staff's decision on a business claim left to them.
 //!
 //! A claim is left to staff when another member already represents the business (`represented`), or when its address
-//! could not be compared and its trade name or the roster says broker (`address_unchecked`). Staff decide each once on
+//! could not be compared and its trade name or the roster says broker (`address_unchecked`), or when the person is the
+//! 대표 of an open roster office in its building (`named_in_building`). Staff decide each once on
 //! the documents they check, with a memo: approved, its member joins the business beside its representatives;
 //! refused, they hold no place (`member.business_claim_review`).
 
@@ -44,7 +45,8 @@ pub enum BusinessDecided {
 }
 
 impl Queries {
-    /// The claims left to staff (`represented`, `address_unchecked`) that staff have not decided, of members who have not
+    /// The claims left to staff (`represented`, `address_unchecked`, `named_in_building` with its roster office) that
+    /// staff have not decided, of members who have not
     /// left, oldest first: each with its business and the business's representatives now (its address is a person's,
     /// so staff read it on the documents).
     ///
@@ -54,13 +56,19 @@ impl Queries {
         Ok(sqlx::query_scalar(
             "SELECT jsonb_build_object('claim_id', c.claim_id, 'member_id', c.member_id, \
              'business_no', c.business_no, 'trade_name', c.trade_name, \
-             'outcome', d.outcome, 'claimed_at', c.recorded_at, 'representatives', \
+             'outcome', d.outcome, 'claimed_at', c.recorded_at, \
+             'roster_office', (SELECT jsonb_build_object('registration_no', o.registration_no, 'units', \
+                                 CASE WHEN c.address_unit IS NULL OR o.address_unit IS NULL THEN 'unknown' ELSE 'met' END) \
+                               FROM member.real_estate_broker_office o \
+                               WHERE d.outcome = 'named_in_building' AND o.retired_by_load_id IS NULL \
+                                 AND o.sigungu_code = d.office_sigungu_code AND o.registration_no = d.office_registration_no), \
+             'representatives', \
              coalesce((SELECT jsonb_agg(s.member_id ORDER BY s.member_id) \
                         FROM member.business_membership_current s JOIN member.business b USING (business_id) \
                         WHERE b.business_no = c.business_no AND s.active), '[]'::jsonb)) \
              FROM member.business_claim c JOIN member.business_claim_decision d USING (claim_id) \
              JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
-             WHERE d.outcome IN ('represented', 'address_unchecked') \
+             WHERE d.outcome IN ('represented', 'address_unchecked', 'named_in_building') \
                AND NOT EXISTS (SELECT FROM member.business_claim_review r WHERE r.claim_id = c.claim_id) \
              ORDER BY c.recorded_at, c.claim_id LIMIT 200",
         )
@@ -88,7 +96,7 @@ impl Queries {
             "SELECT c.member_id, c.business_no FROM member.business_claim c \
              JOIN member.business_claim_decision d USING (claim_id) \
              JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
-             WHERE c.claim_id = $1 AND d.outcome IN ('represented', 'address_unchecked') \
+             WHERE c.claim_id = $1 AND d.outcome IN ('represented', 'address_unchecked', 'named_in_building') \
                AND NOT EXISTS (SELECT FROM member.business_claim_review r WHERE r.claim_id = c.claim_id) \
              FOR UPDATE OF c",
         )
@@ -187,7 +195,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
         "/v1/staff/business-requests": {
             "get": {
                 "operationId": "staffBusinessRequests",
-                "summary": "직원 확인을 기다리는 사업자 인증 신청들(represented 다른 회원이 이미 대표, address_unchecked 주소를 못 맞췄는데 중개사무소 신호가 있음), 오래된 것부터.",
+                "summary": "직원 확인을 기다리는 사업자 인증 신청들(represented 다른 회원이 이미 대표, address_unchecked 주소를 못 맞췄는데 중개사무소 신호가 있음, named_in_building 같은 건물 영업중 중개사무소의 명부 대표가 본인), 오래된 것부터.",
                 "security": staff_security,
                 "responses": {
                     "200": list("기다리는 신청들.", "BusinessRequest"),
