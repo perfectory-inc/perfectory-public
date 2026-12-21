@@ -321,6 +321,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             {"hour": "2026-12-21T02", "requests": 1}])
         self.assertEqual(trail.asked[0]["LookupAttributes"], [{"AttributeKey": "EventName", "AttributeValue": "Token_POST"}])
         self.assertNotEqual(run(["token-requests", '{"hours": 200}'], clients={"cloudtrail": trail})[0], 0)
+        code, lines = run(["token-requests", '{"client": "synthetic-client"}'], clients={"cloudtrail": trail})
+        self.assertEqual(lines[:-1], [{"at": "2026-12-21T02:05:00Z", "requests": 1}], "that client's calls alone")
 
     def test_ecs_events_with_a_task_says_when_it_started_and_why_it_stopped(self):
         task = {"createdAt": "c", "startedAt": "s", "stoppedAt": "e", "lastStatus": "STOPPED", "availabilityZone": "ap-northeast-2c",
