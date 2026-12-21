@@ -216,3 +216,25 @@ test("a browser app of the list reads the answer and its preflight is answered h
   assert.equal(stranger.status, 403);
   assert.equal(asked.length, 1);
 });
+
+test("behind the front door the allowance is the visitor's, named by CloudFront only on Amazon's network", async () => {
+  const keys = [];
+  const counted = {
+    ...env(),
+    VISITOR_RATE_LIMIT: { limit: async ({ key }) => (keys.push(key), { success: true }) },
+    VIEWER_ADDRESS_HEADER: "CloudFront-Viewer-Address",
+    VIEWER_ADDRESS_ASN: "16509",
+  };
+  const ask = async (asn, viewer) => {
+    const request = new Request("https://api-origin.example.test/v1/listings", {
+      headers: { "cloudfront-viewer-address": viewer, "cf-connecting-ip": "198.51.100.9" },
+    });
+    Object.defineProperty(request, "cf", { value: { asn } });
+    await answer(request, counted, send);
+  };
+  await ask(16509, "192.0.2.7:51234");
+  await ask(16509, "2001:db8::5:443");
+  await ask(16509, "not an address:1");
+  await ask(64500, "192.0.2.7:51234");
+  assert.deepEqual(keys, ["192.0.2.7", "2001:db8::5", "198.51.100.9", "198.51.100.9"]);
+});
