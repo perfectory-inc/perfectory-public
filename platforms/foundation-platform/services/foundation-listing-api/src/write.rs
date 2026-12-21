@@ -1286,9 +1286,12 @@ async fn transition(
             &format!("the caller may not {action} this listing"),
         );
     }
-    // A draft a member takes out (to review, or an office's straight to the public) is refused for a restricted owner,
-    // office or business, a suspended (휴업) office and a business the tax office does not hold open.
-    if from == "draft" && matches!(transition.to.as_str(), "in_review" | "published") {
+    // A draft a member takes out (to review, or an office's straight to the public), or an edit that keeps a published
+    // listing out, is refused for a restricted owner, office or business, a suspended (휴업) office and a business the
+    // tax office does not hold open.
+    if matches!(from, "draft" | "published")
+        && matches!(transition.to.as_str(), "in_review" | "published")
+    {
         if let Some(refusal) = tax_office_refuses(writes, business).await {
             return refusal;
         }
