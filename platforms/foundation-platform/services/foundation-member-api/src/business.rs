@@ -1375,4 +1375,41 @@ mod tests {
         let unknown = json!({ "status_code": "OK", "data": [{ "valid": "01", "status": { "b_stt_cd": "" } }] });
         assert!(registered(&unknown).is_err());
     }
+
+    /// Every field the tax office answered on 2026-12-21 (one live call each, a public company's number), the numbers
+    /// and the name made synthetic: the reading holds for the whole answer, not only the fields it reads.
+    #[test]
+    fn the_tax_offices_whole_answers_are_read() {
+        let open = json!({
+            "b_no": "9999900001", "b_stt": "계속사업자", "b_stt_cd": "01", "tax_type": "부가가치세 일반과세자",
+            "tax_type_cd": "01", "end_dt": "", "utcc_yn": "N", "tax_type_change_dt": "", "invoice_apply_dt": "",
+            "rbf_tax_type": "해당없음", "rbf_tax_type_cd": "99"
+        });
+        let status = json!({ "request_cnt": 2, "match_cnt": 1, "status_code": "OK", "data": [open, {
+            "b_no": "9999900002", "b_stt": "", "b_stt_cd": "", "tax_type": "국세청에 등록되지 않은 사업자등록번호입니다.",
+            "tax_type_cd": "", "end_dt": "", "utcc_yn": "", "tax_type_change_dt": "", "invoice_apply_dt": "",
+            "rbf_tax_type": "", "rbf_tax_type_cd": ""
+        }] });
+        let found = standings(&status).ok();
+        assert_eq!(
+            found,
+            Some(BTreeMap::from([
+                ("9999900001".to_owned(), Registered::Open),
+                ("9999900002".to_owned(), Registered::NoMatch),
+            ]))
+        );
+        let asked = json!({
+            "b_no": "9999900001", "start_dt": "20000101", "p_nm": "합성 대표", "p_nm2": "", "b_nm": "", "corp_no": "",
+            "b_type": "", "b_sector": "", "b_adr": ""
+        });
+        let no_match = json!({ "request_cnt": 1, "status_code": "OK", "data": [{
+            "b_no": "9999900001", "valid": "02", "valid_msg": "확인할 수 없습니다.", "request_param": asked
+        }] });
+        assert_eq!(registered(&no_match).ok(), Some(Registered::NoMatch));
+        // A match carries the status answer's own fields under `status` (not seen live: no public match was asked).
+        let matched = json!({ "request_cnt": 1, "valid_cnt": 1, "status_code": "OK", "data": [{
+            "b_no": "9999900001", "valid": "01", "request_param": asked, "status": open
+        }] });
+        assert_eq!(registered(&matched).ok(), Some(Registered::Open));
+    }
 }
