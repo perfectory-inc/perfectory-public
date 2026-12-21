@@ -882,6 +882,22 @@ class ThePresubmitAndTheAlarm(unittest.TestCase):
         self.assertIn(("infra/identity-zitadel", "test"), calls)
         self.assertNotIn(("infra/aws", "validate"), calls)
 
+    def test_an_edge_stack_with_a_size_limited_resource_holds_it_on_a_branch(self) -> None:
+        # A branch cannot plan an edge stack (its state holds secrets): a mocked plan in its size test reads the limit.
+        module = load()
+        limits = module.contract()["ci"]["size_limits"]
+        held = []
+        for stack in module.contract()["ci"]["cloudflare"]["stacks"].values():
+            directory = module.PLATFORM / stack["dir"]
+            code = "".join(path.read_text(encoding="utf-8") for path in directory.glob("*.tf"))
+            for kind, carrier in limits["carriers"].items():
+                if kind.startswith("cloudflare_") and f'resource "{kind}"' in code:
+                    test = (directory / "tests" / "size-limits.tftest.hcl").read_text(encoding="utf-8")
+                    self.assertIn(f"ci.size_limits.carriers.{kind}", test)
+                    self.assertNotIn(str(carrier["limit"]), test, "the limit is the contract's alone")
+                    held.append(stack["dir"])
+        self.assertEqual(held, ["infra/identity-edge"])
+
     def test_a_worker_branch_without_the_plan_role_is_refused(self) -> None:
         module = load()
         with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/w/t2"}), self.assertRaises(SystemExit) as raised:
