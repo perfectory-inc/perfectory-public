@@ -10,6 +10,7 @@
 import { Card, CardContent } from "@gongzzang/ui";
 import {
   Ban,
+  Building2,
   EyeOff,
   Flag,
   Heart,
@@ -131,6 +132,13 @@ function renderByKind(n: Notification, t: TFn): RenderResult {
         title: t("restricted.title"),
         description: t("restricted.description"),
         Icon: Ban,
+      };
+    // Someone the tax office confirmed as the business's 대표 took it over: this member left it.
+    case "business_taken_over":
+      return {
+        title: t("businessTakenOver.title"),
+        description: t("businessTakenOver.description"),
+        Icon: Building2,
       };
     default:
       return {

@@ -243,6 +243,10 @@
       "title": "신고로 매물 등록이 잠시 막혔어요",
       "description": "정해진 기간이 지나면 다시 올릴 수 있어요."
     },
+    "businessTakenOver": {
+      "title": "다른 분이 사업자 대표로 인증해 회사를 이어받았어요",
+      "description": "국세청이 그분을 이 사업자의 대표로 확인했어요. 내 사업자 인증은 끝났어요. 잘못된 일이면 고객센터로 알려 주세요."
+    },
     "bell": {
       "ariaWithUnread": "미읽음 알림 {count}건",
       "ariaIdle": "알림"
@@ -263,6 +267,7 @@
         "listing_taken_down": "매물 내림",
         "listing_warned": "경고",
         "posting_restricted": "등록 제한",
+        "business_taken_over": "사업자 이어받음",
         "other": "기타"
       }
     }

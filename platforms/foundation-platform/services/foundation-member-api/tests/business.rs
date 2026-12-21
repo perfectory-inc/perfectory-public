@@ -328,15 +328,26 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
         assert_eq!(mine.len(), 1);
         assert!(queries.businesses(&pool, "no-such-sub").await?.is_none());
 
-        // Another person who is also its 대표 waits for staff, and the owner stays.
-        member(&pool, "synthetic-sub-2", "synthetic-ci-2").await?;
+        // Another person the tax office confirms as its 대표 takes the business over once placed: the owner leaves,
+        // and is told.
+        let successor = member(&pool, "synthetic-sub-2", "synthetic-ci-2").await?;
         let BusinessClaimed::Claimed(state) =
             claim("synthetic-sub-2", "9999900001", "2020-01-01", "synthetic-ci-2|합성 대표").await?
         else {
             return Err("the second 대표's claim was not kept".into());
         };
-        assert_eq!(state["state"], "represented");
-        assert!(queries.business_membership(&pool, business, owner).await?.is_some());
+        assert_eq!(state["state"], "checking");
+        placed(&pool, state["claim_id"].as_str().ok_or("no id")?, None).await?;
+        assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
+        assert!(queries.business_membership(&pool, business, owner).await?.is_none());
+        assert!(queries.business_membership(&pool, business, successor).await?.is_some());
+        let told: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT kind, target_kind, target_id FROM member.notification WHERE member_id = $1",
+        )
+        .bind(owner)
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(told, [("business_taken_over".to_owned(), "business".to_owned(), business.to_string())]);
 
         // At an open roster office's place and 동·층·호, its 대표 the person: staff decide, the office their evidence.
         roster_office(&pool, "합성1", "place-of-office", "합성 대표").await?;
@@ -393,7 +404,8 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
             audited,
             [
                 "business.claim_refused", "business.claim_refused", "business.claim_refused", "business.claim_refused",
-                "business.claim", "business.claim_decided", "business.join", "business.import_superseded", "business.claim", "business.claim_decided",
+                "business.claim", "business.claim_decided", "business.join", "business.import_superseded",
+                "business.claim", "business.claim_decided", "business.join", "business.taken_over",
                 "business.claim", "business.claim", "business.claim_decided", "business.claim_decided", "business.join",
                 "business.claim", "business.claim_decided", "business.claim_refused",
             ]
@@ -428,7 +440,9 @@ async fn staff_decide_a_claim_left_to_them_once_and_the_first_representative_sta
         };
         placed(&pool, first["claim_id"].as_str().ok_or("no id")?, None).await?;
         assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
-        // Two more people the tax office confirms as its 대표 wait for staff.
+        // Two more people the tax office confirms as its 대표, each a roster office's 대표 whose address the resolver
+        // cannot place, wait for staff.
+        roster_office(&pool, "합성1", "place-of-office", "합성 대표").await?;
         let second = member(&pool, "synthetic-sub-2", "synthetic-ci-2").await?;
         let third = member(&pool, "synthetic-sub-3", "synthetic-ci-3").await?;
         let BusinessClaimed::Claimed(waiting) = claim("synthetic-sub-2", "synthetic-ci-2|합성 대표").await? else {
@@ -437,13 +451,17 @@ async fn staff_decide_a_claim_left_to_them_once_and_the_first_representative_sta
         let BusinessClaimed::Claimed(refused) = claim("synthetic-sub-3", "synthetic-ci-3|합성 대표").await? else {
             return Err("the third claim was not kept".into());
         };
+        for left in [&waiting, &refused] {
+            placed(&pool, left["claim_id"].as_str().ok_or("no id")?, None).await?;
+        }
+        assert_eq!(queries.decide_placed_claims(&pool).await?, 2);
         let requests = queries.business_requests(&pool).await?;
         let listed: Vec<(String, String)> = requests
             .iter()
             .filter_map(|request| Some((request["member_id"].as_str()?.to_owned(), request["outcome"].as_str()?.to_owned())))
             .collect();
-        let represented = "represented".to_owned();
-        assert_eq!(listed, [(second.to_string(), represented.clone()), (third.to_string(), represented)]);
+        let unchecked = "address_unchecked".to_owned();
+        assert_eq!(listed, [(second.to_string(), unchecked.clone()), (third.to_string(), unchecked)]);
         assert_eq!(requests[0]["representatives"], serde_json::json!([owner]));
         let decide = |claim_id: &serde_json::Value, approve: bool| {
             let (queries, pool) = (&queries, &pool);

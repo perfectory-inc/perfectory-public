@@ -6,7 +6,7 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::business::{business, place, represented_by_another};
+use crate::business::{business, place};
 use crate::{audit, Queries};
 
 impl Queries {
@@ -63,8 +63,6 @@ impl Queries {
             } else if claim.place_id.is_none() && (by_name || !claim.named_offices.is_empty()) {
                 // An address the resolver cannot place passes only when nothing says broker.
                 Decided::AddressUnchecked
-            } else if represented_by_another(&mut tx, &claim.business_no, claim.member_id).await? {
-                Decided::Represented
             } else {
                 Decided::Joined(claim.business_no.clone())
             };
@@ -160,7 +158,7 @@ fn units_may_meet(claim: Option<&str>, office: Option<&str>) -> bool {
 }
 
 /// What a confirmed claim came to.
-pub enum Decided {
+enum Decided {
     /// The member joins the business of this number.
     Joined(String),
     /// A broker office's, by this match: the roster office of this key in the claim's building, or none (by sector).
@@ -168,8 +166,6 @@ pub enum Decided {
         office: Option<(String, String)>,
         matched_by: &'static str,
     },
-    /// Another member represents the business: staff decide.
-    Represented,
     /// The address could not be placed, and the trade name or the roster says broker: staff decide.
     AddressUnchecked,
     /// The person is the 대표 of this open roster office in the claim's building, no 호·동 setting them apart: staff
@@ -179,7 +175,7 @@ pub enum Decided {
 
 /// Records what the claim `claim_id` of `member_id` came to, once, with its audit event, and puts the member in the
 /// business when it joins. A claim decided already is left as it is.
-pub async fn decide(
+async fn decide(
     tx: &mut sqlx::PgConnection,
     claim_id: Uuid,
     member_id: Uuid,
@@ -190,7 +186,6 @@ pub async fn decide(
         Decided::BrokerOffice { office, matched_by } => {
             ("broker_office", office.as_ref(), Some(*matched_by))
         }
-        Decided::Represented => ("represented", None, None),
         Decided::AddressUnchecked => ("address_unchecked", None, None),
         Decided::NamedInBuilding(office) => ("named_in_building", Some(office), None),
     };

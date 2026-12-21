@@ -4,8 +4,8 @@
 //! name and the address together: the name is the member's identity verification's (본인인증), compared and never kept,
 //! and the business must be open. A confirmed claim waits, kept with the business's facts, until the lane
 //! `business_claim_place` places its address; then [`Queries::decide_placed_claims`] refuses a broker office's
-//! (`x-member.broker_office`), leaves one whose business another member represents to staff, and puts the member in
-//! the others. Refused claims count against the member's day with an office claim's (`x-member.claims`).
+//! (`x-member.broker_office`) and puts the member in the others, taking the business over from whoever held it (one
+//! person a business, owner 2026-12-02). Refused claims count against the member's day with an office claim's (`x-member.claims`).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -27,7 +27,6 @@ use sqlx::PgPool;
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use crate::claim_decision::{decide, Decided};
 use crate::identity::{IdentityError, IdentityVerifier};
 use crate::inbox::{list, no_member, unavailable, unsigned};
 use crate::staff::{evidence, failed, is_member, staff_subject};
@@ -380,8 +379,7 @@ impl Queries {
     /// Claims the business `claim` names for the member `zitadel_sub`, by the identity verification its token redeems:
     /// its CI must be the member's own on record, and the tax office must hold the business with its name as the
     /// 대표 and the claim's trade name and address, open. A business the member represents already answers its
-    /// membership; a confirmed claim is kept, checking, or left to staff at once when another member represents the
-    /// business.
+    /// membership; a confirmed claim is kept, checking, until its address is placed.
     ///
     /// # Errors
     /// The store cannot be read or written, or the vault cannot make the CI's HMAC.
@@ -522,9 +520,6 @@ impl Queries {
             &json!({ "claim_id": claim_id }),
         )
         .await?;
-        if represented_by_another(&mut tx, business_no, member_id).await? {
-            decide(&mut tx, claim_id, member_id, &Decided::Represented).await?;
-        }
         let state = claim_state(&mut tx, claim_id).await?;
         tx.commit().await?;
         Ok(BusinessClaimed::Claimed(state))
@@ -640,14 +635,20 @@ pub(crate) async fn business(tx: &mut sqlx::PgConnection, business_no: &str) -> 
 }
 
 /// Puts `member_id` in `business_id` unless they already represent it, with its audit event: by the tax office's
-/// record (`staff` none), or by the staff member `(subject, memo)` on the documents they checked; another member the
-/// old Gongzzang's import placed there leaves it by the same decision. Whether a version was added.
+/// record (`staff` none), or by the staff member `(subject, memo)` on the documents they checked. By the tax office's
+/// record the member takes the business over: every other member holding it leaves, and is told; staff's placement
+/// lets only the old Gongzzang's import's 대표 go. Whether a version was added.
 pub(crate) async fn place(
     tx: &mut sqlx::PgConnection,
     business_id: Uuid,
     member_id: Uuid,
     staff: Option<(&str, &str)>,
 ) -> anyhow::Result<bool> {
+    // One placement per business at a time: two 대표 deciding together would otherwise both stay.
+    sqlx::query("SELECT 1 FROM member.business WHERE business_id = $1 FOR UPDATE")
+        .bind(business_id)
+        .execute(&mut *tx)
+        .await?;
     let now: Option<(i32, bool)> = sqlx::query_as(
         "SELECT version, active FROM member.business_membership_current WHERE business_id = $1 AND member_id = $2",
     )
@@ -685,16 +686,19 @@ pub(crate) async fn place(
         &json!({ "business_id": business_id, "version": version, "evidence": staff.is_some() }),
     )
     .await?;
-    // The old Gongzzang's import placed its 대표 without the opening date: a verification that had it takes the place.
-    let imported: Vec<(Uuid, i32)> = sqlx::query_as(
-        "SELECT member_id, version FROM member.business_membership_current \
-         WHERE business_id = $1 AND member_id <> $2 AND active AND verified_by = 'gongzzang-import'",
+    // A business is one person's (owner 2026-12-02): the tax office's 대표 (number, opening date and verified name
+    // all matched) takes it from whoever holds it, no one's approval asked. Staff put a member beside the others; the
+    // old Gongzzang's import's 대표, placed without the opening date, gives way to either.
+    let others: Vec<(Uuid, i32, String)> = sqlx::query_as(
+        "SELECT member_id, version, verified_by FROM member.business_membership_current \
+         WHERE business_id = $1 AND member_id <> $2 AND active AND ($3 OR verified_by = 'gongzzang-import')",
     )
     .bind(business_id)
     .bind(member_id)
+    .bind(staff.is_none())
     .fetch_all(&mut *tx)
     .await?;
-    for (other, version) in imported {
+    for (other, version, held_by) in others {
         sqlx::query(
             "INSERT INTO member.business_membership_version \
              (business_id, member_id, version, active, verified_by, staff_subject, staff_evidence) \
@@ -708,13 +712,27 @@ pub(crate) async fn place(
         .bind(staff.map(|(_, memo)| memo))
         .execute(&mut *tx)
         .await?;
+        let action = if held_by == "gongzzang-import" {
+            "business.import_superseded"
+        } else {
+            "business.taken_over"
+        };
         audit(
             &mut *tx,
-            "business.import_superseded",
+            action,
             &actor,
             &other.to_string(),
             &json!({ "business_id": business_id, "version": version + 1, "by": member_id }),
         )
+        .await?;
+        sqlx::query(
+            "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
+             VALUES ($1, $2, 'business_taken_over', 'business', $3)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(other)
+        .bind(business_id.to_string())
+        .execute(&mut *tx)
         .await?;
     }
     Ok(true)
@@ -740,9 +758,9 @@ async fn claim_state(tx: &mut sqlx::PgConnection, claim_id: Uuid) -> sqlx::Resul
     .await
 }
 
-/// Whether a member other than `member_id` represents the business `business_no` now: a claim then waits for staff,
-/// and the 대표 standing stays (owner 2026-12-21). The old Gongzzang's import's 대표 is none: a verified claim takes
-/// its place (`place`).
+/// Whether a member other than `member_id` represents the business `business_no` now, the old Gongzzang's import's
+/// 대표 aside: an imported certificate's reading then raises no one (a claim takes the business over instead,
+/// `place`).
 pub(crate) async fn represented_by_another(
     tx: &mut sqlx::PgConnection,
     business_no: &str,
@@ -1143,7 +1161,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
                 "requestBody": body("BusinessClaim"),
                 "responses": {
                     "200": answer("이미 대표로 서 있는 사업자 소속.", "BusinessMembership"),
-                    "202": answer("국세청이 맞다고 한 신청(checking, 또는 다른 대표가 있으면 represented).", "BusinessClaimState"),
+                    "202": answer("국세청이 맞다고 한 신청(checking).", "BusinessClaimState"),
                     "401": unsigned,
                     "403": { "description": "본인인증한 회원이 아니다(비교할 본인인증 기록이 없다)." },
                     "404": no_member,

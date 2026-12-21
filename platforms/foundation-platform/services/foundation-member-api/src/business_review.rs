@@ -1,6 +1,7 @@
 //! Staff's decision on a business claim left to them.
 //!
-//! A claim is left to staff when another member already represents the business (`represented`), or when its address
+//! A claim was left to staff when another member already represented the business (`represented`, before a verified
+//! 대표 took the business over, owner 2026-12-02), or is when its address
 //! could not be compared and its trade name or the roster says broker (`address_unchecked`), or when the person is the
 //! 대표 of an open roster office in its building (`named_in_building`). Staff decide each once on
 //! the documents they check, with a memo: approved, its member joins the business beside its representatives;

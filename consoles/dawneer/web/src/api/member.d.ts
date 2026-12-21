@@ -746,7 +746,7 @@ export interface components {
             /** @description 사업자등록증의 상호, 적힌 그대로. 맞으면 사업자 정보로 신청에 남는다. */
             trade_name: string;
         };
-        /** @description 국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 하나로 정해진다: joined 대표로 들었다, broker_office 국세청이 확인한 주업태·주종목이 부동산 중개이거나, 영업 중인 중개사무소와 같은 건물이고 상호에 '공인중개사사무소'·'부동산중개'가 있어 거절했다(중개사무소 인증으로 안내), represented 다른 사람이 이미 이 사업자의 대표로 인증돼 있어 직원 확인을 기다린다(원래 대표는 그대로), address_unchecked 주소를 장소로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다, named_in_building 같은 건물 영업 중인 중개사무소의 명부 대표가 본인이라 직원 확인을 기다린다. 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다. */
+        /** @description 국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 하나로 정해진다: joined 대표로 들었다, broker_office 국세청이 확인한 주업태·주종목이 부동산 중개이거나, 영업 중인 중개사무소와 같은 건물이고 상호에 '공인중개사사무소'·'부동산중개'가 있어 거절했다(중개사무소 인증으로 안내), represented 예전 규칙으로 다른 대표가 있어 직원 확인을 기다린 신청(지금은 국세청이 맞다고 한 대표가 사업자를 이어받고 옛 대표는 빠지며 알림을 받는다, 사장 12-02), address_unchecked 주소를 장소로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다, named_in_building 같은 건물 영업 중인 중개사무소의 명부 대표가 본인이라 직원 확인을 기다린다. 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다. */
         BusinessClaimState: {
             /** @description 사업자등록번호 10자리. */
             business_no: string;
@@ -766,7 +766,7 @@ export interface components {
              */
             decided_at: string | null;
             /**
-             * @description checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 다른 대표가 있어 직원 확인, address_unchecked 주소를 확인하지 못해 직원 확인, named_in_building 같은 건물 중개사무소의 대표로 명부에 있어 직원 확인, refused 직원이 서류를 보고 거절.
+             * @description checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 예전 규칙으로 다른 대표가 있어 직원 확인(지금은 이어받음), address_unchecked 주소를 확인하지 못해 직원 확인, named_in_building 같은 건물 중개사무소의 대표로 명부에 있어 직원 확인, refused 직원이 서류를 보고 거절.
              * @enum {unknown}
              */
             state: "checking" | "joined" | "broker_office" | "represented" | "address_unchecked" | "named_in_building" | "refused";
@@ -820,7 +820,7 @@ export interface components {
              */
             member_id: string;
             /**
-             * @description represented 다른 회원이 이미 대표, address_unchecked 주소를 장소로 놓지 못했는데 상호나 명부가 중개사무소라 한다, named_in_building 같은 건물의 영업중 중개사무소 명부 대표가 본인 실명이다(호·동이 어긋나지 않음).
+             * @description represented 예전 규칙으로 다른 회원이 이미 대표(지금은 새 신청이 이어받아 이 대기열에 안 옴), address_unchecked 주소를 장소로 놓지 못했는데 상호나 명부가 중개사무소라 한다, named_in_building 같은 건물의 영업중 중개사무소 명부 대표가 본인 실명이다(호·동이 어긋나지 않음).
              * @enum {unknown}
              */
             outcome: "represented" | "address_unchecked" | "named_in_building";
@@ -1060,10 +1060,10 @@ export interface components {
              */
             created_at: string;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 누가 내 매물에 관심을 둠, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘.
+             * @description 알림 종류: 매물 승인, 매물 반려, 누가 내 매물에 관심을 둠, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청 확인으로 내 사업자의 대표가 되어 내가 빠짐(대상은 그 사업자).
              * @enum {unknown}
              */
-            kind: "listing_approved" | "listing_rejected" | "listing_bookmarked" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted";
+            kind: "listing_approved" | "listing_rejected" | "listing_bookmarked" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over";
             /**
              * Format: uuid
              * @description 알림 id (UUID v7).
@@ -1077,10 +1077,10 @@ export interface components {
             /** @description 알림이 가리키는 대상의 id. */
             target_id: string;
             /**
-             * @description 알림이 가리키는 대상의 종류 (Interest 와 같다).
+             * @description 알림이 가리키는 대상의 종류(Interest 의 다섯과, 사업자 business: 대상 id 는 사업자 id).
              * @enum {unknown}
              */
-            target_kind: "listing" | "parcel" | "court_auction" | "manufacturer" | "industrial_complex";
+            target_kind: "listing" | "parcel" | "court_auction" | "manufacturer" | "industrial_complex" | "business";
         };
         /** @description 한꺼번에 읽음으로 표시한 알림 수. */
         NotificationsMarked: {
@@ -2197,7 +2197,7 @@ export interface operations {
                     "application/json": components["schemas"]["BusinessMembership"];
                 };
             };
-            /** @description 국세청이 맞다고 한 신청(checking, 또는 다른 대표가 있으면 represented). */
+            /** @description 국세청이 맞다고 한 신청(checking). */
             202: {
                 headers: {
                     [name: string]: unknown;
