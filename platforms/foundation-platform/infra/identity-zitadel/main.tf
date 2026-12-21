@@ -551,15 +551,18 @@ resource "terraform_data" "console_app_login_v2" {
     interpreter = ["/bin/sh", "-c"]
     command     = <<-EOT
       set -eu -o pipefail
-      call() { wget -q -O - --header "Authorization: Bearer $TOKEN" --header "x-zitadel-instance-host: $INSTANCE" --header 'Content-Type: application/json' --post-data "$2" "http://$HOST:$PORT/$1" 2>/tmp/call.err || { echo "identity config: $1 failed: $(cat /tmp/call.err)" >&2; return 1; }; }
+      call() { status=$(curl -sS -o /tmp/body -w '%%{http_code}' -H "Authorization: Bearer $TOKEN" -H "x-zitadel-instance-host: $INSTANCE" -H 'Content-Type: application/json' --data "$2" "http://$HOST:$PORT/$1") || { echo "identity config: $1 did not answer" >&2; return 1; }; [ "$status" = 200 ] || { echo "identity config: $1 answered $status $(jq -c '{code, message}' /tmp/body 2>/dev/null)" >&2; return 1; }; cat /tmp/body; }
       only() { n=$(printf '%s' "$1" | jq "(.$2 // []) | length"); [ "$n" = 1 ] || { echo "identity config: $n $3, not exactly one" >&2; return 1; }; printf '%s' "$1" | jq -r ".$2[0].id"; }
       project=$(only "$(call zitadel.project.v2beta.ProjectService/ListProjects '{"filters":[{"projectNameFilter":{"projectName":"ZITADEL","method":"TEXT_FILTER_METHOD_EQUALS"}}]}')" projects "ZITADEL projects")
       app=$(only "$(call zitadel.app.v2beta.AppService/ListApplications "{\"projectId\":\"$project\",\"filters\":[{\"nameFilter\":{\"name\":\"Management Console\",\"method\":\"TEXT_FILTER_METHOD_EQUALS\"}}]}")" applications "Console apps")
+      v2() { version=$(call zitadel.app.v2beta.AppService/GetApplication "{\"id\":\"$app\"}" | jq -c '.app.oidcConfig.loginVersion // {}'); [ "$(printf '%s' "$version" | jq -r '.loginV2.baseUri // "" | rtrimstr("/")')" = "$${LOGIN%/}" ]; }
+      # Zitadel refuses an update that changes nothing (400, aws-apply 50824355119), so an app on Login V2 is left alone.
+      v2 && { echo "identity config: the Console app signs in on Login V2"; exit 0; }
+      echo "identity config: the Console app's login version is $version; setting Login V2"
       call zitadel.app.v2beta.AppService/UpdateApplication "{\"projectId\":\"$project\",\"id\":\"$app\",\"oidcConfigurationRequest\":{\"loginVersion\":{\"loginV2\":{\"baseUri\":\"$LOGIN\"}}}}" > /dev/null
       # Zitadel answers reads from its projections, which can trail the update by a moment (aws-apply 50806250887).
       for try in 1 2 3 4 5 6 7 8 9 10; do
-        version=$(call zitadel.app.v2beta.AppService/GetApplication "{\"id\":\"$app\"}" | jq -c '.app.oidcConfig.loginVersion // {}')
-        [ "$(printf '%s' "$version" | jq -r '.loginV2.baseUri // "" | rtrimstr("/")')" = "$${LOGIN%/}" ] && { echo "identity config: the Console app signs in on Login V2"; exit 0; }
+        v2 && { echo "identity config: the Console app signs in on Login V2"; exit 0; }
         sleep 3
       done
       echo "identity config: the Console app's login version read back as $version, not Login V2 at $LOGIN"
