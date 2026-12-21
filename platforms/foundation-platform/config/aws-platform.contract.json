@@ -237,7 +237,8 @@
           "compute_type": "BUILD_GENERAL1_SMALL",
           "image": "aws/codebuild/amazonlinux-aarch64-standard:3.0"
         },
-        "build_timeout_minutes": 10,
+        "build_timeout_minutes": 45,
+        "build_timeout_reason": "One prod-check run starts the check, waits for it and collects it (coordinator 2026-12-21: a separate collect run, called again and again, was most of the runner's 0.88 USD a day). The longest check is the load test soak (config/load-test.contract.json, 30 minutes) with its task's start and stop; the job's own timeout-minutes in perfectory-ops is the same 45.",
         "queued_timeout_minutes": 60,
         "workflow": "prod-check",
         "budget": {
