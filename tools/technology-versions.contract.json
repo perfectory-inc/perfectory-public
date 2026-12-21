@@ -24,7 +24,7 @@
     "pdfplumber": "0.11.10"
   },
   "manifest_exact_pins": {
-    "node": "24.20.0",
+    "node": "24.22.3",
     "pnpm": "12.21.0",
     "packageManager": "pnpm@12.21.0",
     "next": "16.4.6",
@@ -56,7 +56,7 @@
     "ghcr.io/zitadel/zitadel:v4.21.0": "sha256:07029b6b0690a089f4f518f6c0ef8a9b9ec30045a2514af139de4170e7b933c4",
     "ghcr.io/zitadel/zitadel-login:v4.21.0": "sha256:1a549d603810df9086c54b95c30f2d1a9e38f7e85a8dc30aa650f18eb5dcf24c",
     "moby/buildkit:v0.33.0": "sha256:6c2fa84a6b61ccd72899dde4239f8d5717f05f9a8ca6f3cad185fb1a95a94de3",
-    "node:24.20.0-bookworm": "sha256:be23f54a88d34e8824c741b19b91064094f92c1c97b194144bfc8b50d67258e2",
+    "node:24.22.3-bookworm": "sha256:49f7adaf9f1574bc45c20ea317139b39a59d7e758d0e93745e112fd85cb42623",
     "postgis/postgis:17-3.5": "sha256:01a6a70e41e6c4467c8f55f6063555ed72db2d6662cd0d571040d42eadaeb6f6",
     "postgis/postgis:17-3.5-alpine": "sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f",
     "postgres:17-alpine": "sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",

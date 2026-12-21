@@ -18,7 +18,7 @@
 # That makes this the second copy of a value `tools/container-images.env` also holds, so
 # scripts/catalog/sync-technology-versions.py writes it from there. This image layers onto the harness's
 # toolchain; a drift between them would verify against something other than what CI runs.
-FROM node:24.20.0-bookworm@sha256:be23f54a88d34e8824c741b19b91064094f92c1c97b194144bfc8b50d67258e2 AS node-tools
+FROM node:24.22.3-bookworm@sha256:49f7adaf9f1574bc45c20ea317139b39a59d7e758d0e93745e112fd85cb42623 AS node-tools
 
 ENV COREPACK_HOME=/opt/corepack \
     PNPM_HOME=/opt/pnpm \
