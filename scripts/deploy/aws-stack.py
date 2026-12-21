@@ -51,10 +51,8 @@ and a contract key they did not have yet). The workflow is in the release's chan
 it has a release of its own, and that one applies.
 `presubmit` (the aws-plan workflow): on a push to a worker branch (refs/heads/w/*) or the launch gate's merge-queue
 group (refs/heads/gh-readonly-queue/main/*), plan every stack
-of `ci.stacks` without the lock, with the newest release's images, and validate the edge stacks; with `--edge`, plan
-the edge stacks without the lock and without a refresh with the read-only plan token, each leaving out its
-`branch_plan_excludes`. The plans'
-names go to the job's summary. On any other event (the nightly run), where no plan role is given, validate every stack
+of `ci.stacks` without the lock, with the newest release's images, and validate the edge stacks; the plans' names go
+to the job's summary. On any other event (the nightly run), where no plan role is given, validate every stack
 without credentials.
 `notify` (the aws-apply workflow, when a job fails): one custom notification to the platform's alarm topic, which
 AWS Chatbot carries to Slack. It names the stack, the commit and the run, nothing else (the topic's rule).
@@ -700,8 +698,7 @@ def run(arguments: argparse.Namespace) -> int:
                         handle.write("changes=false\nchanged=[]\n")
                 return 0
         lock = [] if not arguments.no_lock else ["-lock=false"]
-        excluded = [f"-exclude={address}" for address in getattr(arguments, "exclude", [])] + (["-refresh=false"] if getattr(arguments, "no_refresh", False) else [])
-        plan_command = tofu_args("plan", "-no-color", "-input=false", "-detailed-exitcode", *lock, *excluded,
+        plan_command = tofu_args("plan", "-no-color", "-input=false", "-detailed-exitcode", *lock,
                                  f"-out={plan_file}", inputs=inputs)
         planned, errors = tofu_plan(stack_dir, env, work, plan_command)
         held = stale_lock(errors) if planned not in (0, 2) and stack.get("edge") else None
@@ -925,26 +922,22 @@ def snapshot(c: dict, stack: dict, commit: str | None, work: list[str]) -> None:
 # --- the presubmit plan and the alarm ---------------------------------------------------------------------
 
 
-def plan_every_stack(commit: str, sso_empty: bool = False, edge: bool = False) -> tuple[str, bool]:
+def plan_every_stack(commit: str, sso_empty: bool = False) -> tuple[str, bool]:
     """Every AWS stack (`ci.stacks` and the CI identity's fixed layer) planned without the lock with the images of
     release `commit`: (the Markdown of their names, whether every plan succeeded). With `sso_empty` (a worker branch's
     presubmit), a stack only SSO applies must also plan empty, as main's aws-apply requires of it: a change to it lands
     only after its SSO apply (2026-12-20: descriptions edited in infra/aws-ci-root passed the branch's plan and stopped
-    every aws-apply of main). check-plans leaves it out: its failure rolls infra/aws-ci back, which an SSO change is not.
-    With `edge`, the edge stacks instead, each without its `branch_plan_excludes`."""
-    parts = [f"The edge stacks at `{commit[:12]}`, with the read-only plan token." if edge else
-             f"Images of `{commit[:12]}`, the newest release on main.", "Names only: the full plan is the laptop's.", ""]
+    every aws-apply of main). check-plans leaves it out: its failure rolls infra/aws-ci back, which an SSO change is not."""
+    parts = [f"Images of `{commit[:12]}`, the newest release on main. Names only: the full plan is the laptop's.", ""]
     ok = True
-    for name, stack in [(name, stack) for name, stack in stacks(contract()).items() if bool(stack.get("edge")) == edge and not stack.get("unplanned_by_ci")]:
+    for name, stack in [(name, stack) for name, stack in stacks(contract()).items() if not stack.get("edge") and not stack.get("unplanned_by_ci")]:
         summary = work_root() / f"{name}.summary.md"
         summary.parent.mkdir(parents=True, exist_ok=True)
         summary.unlink(missing_ok=True)
         sso_only = sso_empty and stack["applied_by"] not in APPLIED_IN_CI
         try:
             code = main(["plan", name, "--commit", commit, "--no-lock", "--summary", str(summary),
-                         *(["--require-no-changes"] if sso_only else []),
-                         # A branch's edge plan refreshes nothing: its token reads no resource, and drift is the daily plan's.
-                         *(["--no-refresh", *[f"--exclude={address}" for address in stack.get("branch_plan_excludes", [])]] if edge else [])])
+                         *(["--require-no-changes"] if sso_only else [])])
         except SystemExit as stopped:
             print(stopped, file=sys.stderr, flush=True)
             ok = False
@@ -1003,26 +996,22 @@ WORKER_BRANCH = "refs/heads/w/"
 QUEUE_GROUP = "refs/heads/gh-readonly-queue/main/"
 
 
-def presubmit(ref: str, edge: bool = False) -> int:
+def presubmit(ref: str) -> int:
     """A worker branch's plan, before it goes to main (main takes direct pushes, so the branch's push is
     where a change is planned). The plan is made with main's newest release, so rebase onto main first: a plan made on
     an older main misses what main changed since (W136, 2026-12-15: #2368 and #2381 each fit the CI apply role's policy
-    in their own plan and broke main's apply together). With `edge`, the edge stacks, with the read-only plan token
-    (aws-plan.yml's edge job); the other job validates them."""
+    in their own plan and broke main's apply together)."""
     event, run_ref = os.environ.get("GITHUB_EVENT_NAME", ""), os.environ.get("GITHUB_REF", "")
     if not ((event == "push" and run_ref.startswith(WORKER_BRANCH)) or (event == "merge_group" and run_ref.startswith(QUEUE_GROUP))):
         print(f"aws-stack: {event or 'a run outside GitHub'} gets no plan role; validating every stack", flush=True)
-        return 0 if edge or validate_every_stack() else 1
+        return 0 if validate_every_stack() else 1
     if not os.environ.get("AWS_ACCESS_KEY_ID"):
         raise fail("no plan role: the plan role trusts this repository's worker branches (refs/heads/w/*) and main's "
                    "merge-queue groups only")
-    if edge:
-        # The account is no secret (the contract's); main's apply takes it from its environment.
-        os.environ.setdefault("CLOUDFLARE_ACCOUNT_ID", contract()["ci"]["cloudflare"]["account_id"])
-        body, ok = plan_every_stack(os.environ.get("GITHUB_SHA", "HEAD"), edge=True)
-    else:
-        body, ok = plan_every_stack(newest(ref), sso_empty=True)
-        ok = validate_every_stack(edge_only=True) and ok
+    body, ok = plan_every_stack(newest(ref), sso_empty=True)
+    # The edge stacks are not planned on a worker branch: their plan needs the edge tokens, which only main's
+    # environment holds; they are validated, and the daily plan tells their drift.
+    ok = validate_every_stack(edge_only=True) and ok
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
             handle.write(body + "\n")
@@ -1152,9 +1141,6 @@ def main(argv: list[str] | None = None) -> int:
         each.add_argument("--github-output", action="store_true", help="write changes=true|false and changed=<addresses> to GITHUB_OUTPUT")
         each.add_argument("--tree", help=argparse.SUPPRESS)
         each.add_argument("--rollback", action="store_true", help=argparse.SUPPRESS)
-        if command == "plan":
-            each.add_argument("--exclude", action="append", default=[], help="leave this address, and all that depends on it, out of the plan")
-            each.add_argument("--no-refresh", action="store_true", help="plan against the state as recorded, reading no resource")
     latest = sub.add_parser("newest")
     latest.add_argument("--ref", default="origin/main")
     chosen = sub.add_parser("target")
@@ -1162,7 +1148,6 @@ def main(argv: list[str] | None = None) -> int:
     chosen.add_argument("--workflow", required=True, help="the running workflow's path")
     branch = sub.add_parser("presubmit")
     branch.add_argument("--ref", default="origin/main")
-    branch.add_argument("--edge", action="store_true", help="plan the edge stacks with the read-only plan token")
     check = sub.add_parser("check-plans", help="plan every AWS stack without the lock (the self-check after an apply of infra/aws-ci)")
     check.add_argument("--commit", required=True, help="the release whose images the stacks run (40 hex), or `newest`: "
                        "the newest release of HEAD, as a worker branch's plan has")
@@ -1185,7 +1170,7 @@ def main(argv: list[str] | None = None) -> int:
             print(commit)
         return 0
     if arguments.command == "presubmit":
-        return presubmit(arguments.ref, arguments.edge)
+        return presubmit(arguments.ref)
     if arguments.command == "check-plans":
         body, ok = plan_every_stack(newest("HEAD") if arguments.commit == "newest" else arguments.commit)
         if arguments.summary:

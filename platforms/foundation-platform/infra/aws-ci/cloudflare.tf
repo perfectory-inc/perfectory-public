@@ -131,17 +131,6 @@ data "aws_iam_policy_document" "cloudflare" {
   }
 }
 
-# A worker branch's plan of the edge stacks (aws-plan.yml's edge job, contract ci.cloudflare.stacks_reason): the plan
-# role reads their states, which OpenTofu's aws_kms key provider decrypts, and writes its plan file encrypted. A managed
-# policy of roles.tf's, attached to the plan role.
-data "aws_iam_policy_document" "plan_edge" {
-  statement {
-    sid       = "PlanTheEdgeStacks"
-    actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
-    resources = [data.aws_kms_alias.edge_state.target_key_arn]
-  }
-}
-
 resource "aws_iam_role_policy" "cloudflare" {
   name   = "edge"
   role   = local.cloudflare.role
