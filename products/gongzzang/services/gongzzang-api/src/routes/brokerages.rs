@@ -1,13 +1,17 @@
 //! `/me/brokerages` — 중개사 인증: 회원 서비스가 본인인증 결과의 실명과 등록번호로 중개사 명부에서 사무소
-//! 대표를 찾아 소속으로 올려요. 대표가 아닌 소속(소속공인중개사·보조원)은 신청만 남고 그 사무소 대표가 승인해야
-//! 들어가요. 소속이 곧 중개사예요(토큰 역할이 아니에요). 실명은 회원 서비스가 비교에만 쓰고, 여기서도 남기지 않아요.
+//! 대표를 찾아 소속으로 올려요. 대표가 아닌 소속(소속 공인중개사·중개보조원)은 대표가 건넨 사무소 초대 코드로
+//! 들어와요(`/me/brokerage-invites/{code}`): 대표가 받는 단계 없이 바로 소속이고, 명부의 그 사무소에 실명이 있으면
+//! 명부의 직위로, 없으면 중개보조원으로 시작해요. 직위는 대표가 정하고(`/me/brokerages/{id}/members`), 대표가
+//! 내보낼 수 있어요. 소속이 곧 중개사예요(토큰 역할이 아니에요). 실명은 회원 서비스가 비교에만 쓰고, 여기서도
+//! 남기지 않아요.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use foundation_platform_client::{
-    BrokerageClaimed, BrokerageDecided, BrokerageMembership, BrokerageRequest,
+    BrokerageClaimed, BrokerageInvite, BrokerageInvited, BrokerageMembership, InvitedBrokerage,
+    OfficeMember, OfficeMemberChanged,
 };
 use product_identity_infrastructure::middleware::AuthenticatedUser;
 use serde::{Deserialize, Serialize};
@@ -52,7 +56,8 @@ pub struct ClaimBrokerageRequest {
     pub identity_token: String,
 }
 
-/// `POST /me/brokerages` — 중개사 인증. 대표면 소속(200), 그 밖의 소속은 대표 승인 대기(202, 신청)로 답해요.
+/// `POST /me/brokerages` — 대표의 중개사 인증. 대표면 소속(200)으로 답해요. 대표가 아닌 소속은
+/// `brokerage-not-representative-claim` 으로 거절해요(초대 코드로 들어와요).
 ///
 /// 실패는 웹이 사유를 보여 주도록 문제 종류로 나눠요.
 #[tracing::instrument(skip(state, auth, body), fields(actor = %auth.member_id))]
@@ -69,22 +74,44 @@ pub async fn claim_brokerage(
         )
         .await
         .map_err(|error| refused(&error))?;
+    joined(claimed)
+}
+
+/// `POST /me/brokerage-invites/{code}/join` 요청 — 본인인증 결과 토큰. 개인 값이라 `Debug` 가 없어요.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JoinBrokerageRequest {
+    /// 본인인증 결과 토큰 — 한 번만 쓸 수 있어요.
+    pub identity_token: String,
+}
+
+/// `POST /me/brokerage-invites/{code}/join` — 초대 코드로 사무소에 합류해요. 명부가 그 사무소 소속으로 두면
+/// 소속(200), 아니면 사유로 거절해요.
+#[tracing::instrument(skip(state, auth, code, body), fields(actor = %auth.member_id))]
+pub async fn join_brokerage(
+    State(state): State<BrokeragesState>,
+    Extension(auth): Extension<AuthenticatedUser>,
+    Path(code): Path<String>,
+    Json(body): Json<JoinBrokerageRequest>,
+) -> Result<Response, ProblemResponse> {
+    let claimed = client(&state.members)?
+        .join_brokerage(auth.token.as_str(), &code, &body.identity_token)
+        .await
+        .map_err(|error| refused(&error))?;
+    joined(claimed)
+}
+
+/// 인증·합류의 답: 소속이면 200, 아니면 웹이 보여 줄 문제.
+fn joined(claimed: BrokerageClaimed) -> Result<Response, ProblemResponse> {
     let (type_id, title, status) = match claimed {
         BrokerageClaimed::Joined(membership) => return Ok(Json(membership).into_response()),
-        BrokerageClaimed::Requested(request) => {
-            return Ok((StatusCode::ACCEPTED, Json(request)).into_response())
-        }
         BrokerageClaimed::Refused(outcome) => claim_refusal(&outcome),
         BrokerageClaimed::NotVerified => (
             "identity-not-verified",
             "본인인증을 마친 회원만 중개사 인증을 할 수 있어요",
             StatusCode::FORBIDDEN,
         ),
-        BrokerageClaimed::TooManyFailures => (
-            "brokerage-claim-too-many",
-            "오늘은 더 시도할 수 없어요. 내일 다시 해 주세요",
-            StatusCode::TOO_MANY_REQUESTS,
-        ),
+        BrokerageClaimed::TooManyFailures => too_many(),
         BrokerageClaimed::OfficeNotInRoster => (
             "brokerage-office-pending",
             "사무소가 아직 명부에 오르지 않았어요. 하루 이틀 뒤 다시 해 주세요",
@@ -95,17 +122,34 @@ pub async fn claim_brokerage(
             "지금은 본인인증을 확인할 수 없어요. 잠시 후 다시 해 주세요",
             StatusCode::SERVICE_UNAVAILABLE,
         ),
-        BrokerageClaimed::NotAMember => (
-            "member-not-found",
-            "회원 가입이 필요해요",
-            StatusCode::NOT_FOUND,
-        ),
+        BrokerageClaimed::NotAMember => not_a_member(),
     };
     Err(problem(type_id, title, status, None))
 }
 
+const fn too_many() -> (&'static str, &'static str, StatusCode) {
+    (
+        "brokerage-claim-too-many",
+        "오늘은 더 시도할 수 없어요. 내일 다시 해 주세요",
+        StatusCode::TOO_MANY_REQUESTS,
+    )
+}
+
+const fn not_a_member() -> (&'static str, &'static str, StatusCode) {
+    (
+        "member-not-found",
+        "회원 가입이 필요해요",
+        StatusCode::NOT_FOUND,
+    )
+}
+
+const UNKNOWN_INVITE: (&str, &str) = (
+    "brokerage-invite-unknown",
+    "지금 쓸 수 있는 초대 코드가 아니에요. 대표에게 새 코드를 받아 주세요",
+);
+
 /// 회원 서비스가 거절한 사유(`invalid`·`identity_refused`·`identity_mismatch`·`no_match`·`office_not_open`·
-/// `assistant`)의 문제 종류.
+/// `not_representative`·`unknown_invite`)의 문제 종류.
 fn claim_refusal(outcome: &str) -> (&'static str, &'static str, StatusCode) {
     let (type_id, title) = match outcome {
         "identity_refused" => (
@@ -118,75 +162,79 @@ fn claim_refusal(outcome: &str) -> (&'static str, &'static str, StatusCode) {
         ),
         "no_match" => (
             "brokerage-not-found",
-            "중개사 명부에서 그 등록번호와 본인 이름을 찾지 못했어요",
+            "중개사 명부의 그 사무소에서 본인 이름을 찾지 못했어요",
         ),
         "office_not_open" => (
             "brokerage-not-open",
             "중개사 명부에 그 사무소가 영업중으로 올라 있지 않아요",
         ),
-        "assistant" => (
-            "brokerage-assistant",
-            "중개보조원은 매물을 광고할 수 없어 사무소 인증을 받을 수 없어요",
+        "not_representative" => (
+            "brokerage-not-representative-claim",
+            "사무소 대표만 등록번호로 인증해요. 대표에게 초대 코드를 받아 합류해 주세요",
         ),
+        "unknown_invite" => UNKNOWN_INVITE,
         _ => ("brokerage-claim-invalid", "등록번호를 확인해 주세요"),
     };
     (type_id, title, StatusCode::UNPROCESSABLE_ENTITY)
 }
 
-/// `GET /me/brokerages/{brokerage_id}/requests` 응답.
-#[derive(Debug, Serialize)]
-pub struct BrokerageRequestsResponse {
-    /// 대표 승인을 기다리는 신청, 오래된 것부터.
-    pub requests: Vec<BrokerageRequest>,
-}
-
-/// `GET /me/brokerages/{brokerage_id}/requests` — 내가 대표인 사무소에 들어오려는 신청.
+/// `GET /me/brokerages/{brokerage_id}/invite` — 대표가 보는 사무소의 지금 초대 코드(없거나 기한이 지났으면 새로
+/// 만들어요).
 #[tracing::instrument(skip(state, auth), fields(actor = %auth.member_id))]
-pub async fn list_brokerage_requests(
+pub async fn brokerage_invite(
     State(state): State<BrokeragesState>,
     Extension(auth): Extension<AuthenticatedUser>,
     Path(brokerage_id): Path<String>,
-) -> Result<Json<BrokerageRequestsResponse>, ProblemResponse> {
+) -> Result<Json<BrokerageInvite>, ProblemResponse> {
+    invite(&state, &auth, &brokerage_id, false).await
+}
+
+/// `POST /me/brokerages/{brokerage_id}/invite` — 대표가 초대 코드를 다시 만들어요. 옛 코드는 바로 못 써요.
+#[tracing::instrument(skip(state, auth), fields(actor = %auth.member_id))]
+pub async fn remake_brokerage_invite(
+    State(state): State<BrokeragesState>,
+    Extension(auth): Extension<AuthenticatedUser>,
+    Path(brokerage_id): Path<String>,
+) -> Result<Json<BrokerageInvite>, ProblemResponse> {
+    invite(&state, &auth, &brokerage_id, true).await
+}
+
+async fn invite(
+    state: &BrokeragesState,
+    auth: &AuthenticatedUser,
+    brokerage_id: &str,
+    remake: bool,
+) -> Result<Json<BrokerageInvite>, ProblemResponse> {
     client(&state.members)?
-        .brokerage_requests(auth.token.as_str(), &brokerage_id)
+        .brokerage_invite(auth.token.as_str(), brokerage_id, remake)
         .await
         .map_err(|error| refused(&error))?
-        .map(|requests| Json(BrokerageRequestsResponse { requests }))
+        .map(Json)
         .ok_or_else(not_representative)
 }
 
-/// `POST /me/brokerages/{brokerage_id}/requests/{member_id}` 요청.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DecideBrokerageRequest {
-    /// 승인이면 `true`, 거절이면 `false`.
-    pub approve: bool,
-}
-
-/// `POST /me/brokerages/{brokerage_id}/requests/{member_id}` — 대표가 신청을 승인하거나 거절해요.
-/// 승인이면 그 회원의 소속(200), 거절이면 204.
-#[tracing::instrument(skip(state, auth, body), fields(actor = %auth.member_id))]
-pub async fn decide_brokerage_request(
+/// `GET /me/brokerage-invites/{code}` — 초대 코드가 부르는 사무소. 합류 전에 확인해요.
+#[tracing::instrument(skip(state, auth, code), fields(actor = %auth.member_id))]
+pub async fn invited_brokerage(
     State(state): State<BrokeragesState>,
     Extension(auth): Extension<AuthenticatedUser>,
-    Path((brokerage_id, member_id)): Path<(String, String)>,
-    Json(body): Json<DecideBrokerageRequest>,
-) -> Result<Response, ProblemResponse> {
-    let decided = client(&state.members)?
-        .decide_brokerage_request(auth.token.as_str(), &brokerage_id, &member_id, body.approve)
+    Path(code): Path<String>,
+) -> Result<Json<InvitedBrokerage>, ProblemResponse> {
+    let invited = client(&state.members)?
+        .invited_brokerage(auth.token.as_str(), &code)
         .await
         .map_err(|error| refused(&error))?;
-    match decided {
-        BrokerageDecided::Approved(membership) => Ok(Json(membership).into_response()),
-        BrokerageDecided::Refused => Ok(StatusCode::NO_CONTENT.into_response()),
-        BrokerageDecided::NotRepresentative => Err(not_representative()),
-        BrokerageDecided::NoRequest => Err(problem(
-            "brokerage-request-not-found",
-            "기다리는 신청이 없어요",
-            StatusCode::NOT_FOUND,
-            None,
-        )),
-    }
+    let (type_id, title, status) = match invited {
+        BrokerageInvited::Office(office) => return Ok(Json(office)),
+        BrokerageInvited::NotAMember => not_a_member(),
+        BrokerageInvited::TooManyFailures => too_many(),
+        BrokerageInvited::Unknown => (
+            UNKNOWN_INVITE.0,
+            UNKNOWN_INVITE.1,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+    };
+    Err(problem(type_id, title, status, None))
 }
 
 fn not_representative() -> ProblemResponse {
@@ -196,4 +244,85 @@ fn not_representative() -> ProblemResponse {
         StatusCode::FORBIDDEN,
         None,
     )
+}
+
+/// `GET /me/brokerages/{brokerage_id}/members` 응답.
+#[derive(Debug, Serialize)]
+pub struct OfficeMembersResponse {
+    /// 지금 소속 인원(대표 먼저). 이름은 없고 가린 이메일만 있어요.
+    pub members: Vec<OfficeMember>,
+}
+
+/// `GET /me/brokerages/{brokerage_id}/members` — 대표가 보는 사무소의 지금 소속 인원.
+#[tracing::instrument(skip(state, auth), fields(actor = %auth.member_id))]
+pub async fn office_members(
+    State(state): State<BrokeragesState>,
+    Extension(auth): Extension<AuthenticatedUser>,
+    Path(brokerage_id): Path<String>,
+) -> Result<Json<OfficeMembersResponse>, ProblemResponse> {
+    client(&state.members)?
+        .office_members(auth.token.as_str(), &brokerage_id)
+        .await
+        .map_err(|error| refused(&error))?
+        .map(|members| Json(OfficeMembersResponse { members }))
+        .ok_or_else(not_representative)
+}
+
+/// `POST /me/brokerages/{brokerage_id}/members/{member_id}` 요청 — 대표가 정하는 직위.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OfficeMemberRoleRequest {
+    /// `broker`(소속 공인중개사) 또는 `assistant`(중개보조원).
+    pub role: String,
+}
+
+/// `POST /me/brokerages/{brokerage_id}/members/{member_id}` — 대표가 소속 인원의 직위를 정해요. 명부와 달라도
+/// 막지 않아요.
+#[tracing::instrument(skip(state, auth, body), fields(actor = %auth.member_id))]
+pub async fn set_office_member_role(
+    State(state): State<BrokeragesState>,
+    Extension(auth): Extension<AuthenticatedUser>,
+    Path((brokerage_id, member_id)): Path<(String, String)>,
+    Json(body): Json<OfficeMemberRoleRequest>,
+) -> Result<Response, ProblemResponse> {
+    change_member(&state, &auth, (&brokerage_id, &member_id), Some(&body.role)).await
+}
+
+/// `POST /me/brokerages/{brokerage_id}/members/{member_id}/remove` — 대표가 소속 인원을 내보내요.
+#[tracing::instrument(skip(state, auth), fields(actor = %auth.member_id))]
+pub async fn remove_office_member(
+    State(state): State<BrokeragesState>,
+    Extension(auth): Extension<AuthenticatedUser>,
+    Path((brokerage_id, member_id)): Path<(String, String)>,
+) -> Result<Response, ProblemResponse> {
+    change_member(&state, &auth, (&brokerage_id, &member_id), None).await
+}
+
+async fn change_member(
+    state: &BrokeragesState,
+    auth: &AuthenticatedUser,
+    (brokerage_id, member_id): (&str, &str),
+    role: Option<&str>,
+) -> Result<Response, ProblemResponse> {
+    let changed = client(&state.members)?
+        .change_office_member(auth.token.as_str(), brokerage_id, member_id, role)
+        .await
+        .map_err(|error| refused(&error))?;
+    match changed {
+        OfficeMemberChanged::Set(membership) => Ok(Json(membership).into_response()),
+        OfficeMemberChanged::Removed => Ok(StatusCode::NO_CONTENT.into_response()),
+        OfficeMemberChanged::NotRepresentative => Err(not_representative()),
+        OfficeMemberChanged::Invalid => Err(problem(
+            "brokerage-role-invalid",
+            "소속 공인중개사나 중개보조원만 정할 수 있어요",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            None,
+        )),
+        OfficeMemberChanged::NoMember => Err(problem(
+            "brokerage-member-not-found",
+            "그 사무소에 지금 그 회원이 없어요",
+            StatusCode::NOT_FOUND,
+            None,
+        )),
+    }
 }

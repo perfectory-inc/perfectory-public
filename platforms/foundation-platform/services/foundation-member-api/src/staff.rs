@@ -51,8 +51,7 @@ pub struct StaffBrokerageRemoval {
     pub evidence: String,
 }
 
-// A 중개보조원 is not placed: they may not advertise property (공인중개사법 제18조의2).
-const ROLES: [&str; 2] = ["representative", "broker"];
+const ROLES: [&str; 3] = ["representative", "broker", "assistant"];
 
 /// The memo, trimmed, when the contract takes it (1 to 2000 characters).
 pub(crate) fn evidence(memo: &str) -> Option<&str> {
@@ -74,7 +73,7 @@ fn valid(placement: &StaffBrokeragePlacement) -> bool {
 /// A membership as staff see it (`StaffBrokerageMembership`), of the current version `s` and its office `b`.
 const STAFF_MEMBERSHIP: &str = "jsonb_build_object('brokerage_id', s.brokerage_id, 'member_id', s.member_id, \
      'sigungu_code', b.sigungu_code, 'registration_no', b.registration_no, 'role', s.role, 'active', s.active, \
-     'pending', s.pending, 'verified_by', s.verified_by, 'since', s.recorded_at)";
+     'verified_by', s.verified_by, 'since', s.recorded_at)";
 
 /// Whether `member_id` is a member now (not left), the canary aside.
 pub(crate) async fn is_member(tx: &mut sqlx::PgConnection, member_id: Uuid) -> sqlx::Result<bool> {
@@ -141,7 +140,7 @@ impl Queries {
         let statement = format!(
             "SELECT {STAFF_MEMBERSHIP} FROM member.brokerage_membership_current s \
              JOIN member.brokerage b ON b.brokerage_id = s.brokerage_id \
-             WHERE s.member_id = $1 AND (s.active OR s.pending) ORDER BY b.sigungu_code, b.registration_no"
+             WHERE s.member_id = $1 AND s.active ORDER BY b.sigungu_code, b.registration_no"
         );
         Ok(Some(
             sqlx::query_scalar(&statement)
@@ -256,7 +255,7 @@ impl Queries {
         let mut tx = pool.begin().await?;
         let now: Option<(i32, String)> = sqlx::query_as(
             "SELECT version, role FROM member.brokerage_membership_current \
-             WHERE brokerage_id = $1 AND member_id = $2 AND (active OR pending)",
+             WHERE brokerage_id = $1 AND member_id = $2 AND active",
         )
         .bind(brokerage_id)
         .bind(member_id)
@@ -443,7 +442,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
         "/v1/staff/members/{member_id}/brokerages": {
             "get": {
                 "operationId": "staffMemberBrokerages",
-                "summary": "회원 하나의 사무소 소속, 받은 것과 신청 중인 것.",
+                "summary": "회원 하나의 지금 사무소 소속.",
                 "security": security,
                 "parameters": [uuid_parameter("member_id")],
                 "responses": {
@@ -473,7 +472,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
         "/v1/staff/members/{member_id}/brokerages/{brokerage_id}/remove": {
             "post": {
                 "operationId": "staffRemoveFromBrokerage",
-                "summary": "직원이 서류를 확인하고 회원을 사무소에서 뺀다(신청 중이면 거절). 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다.",
+                "summary": "직원이 서류를 확인하고 회원을 사무소에서 뺀다. 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다.",
                 "security": security,
                 "parameters": [uuid_parameter("member_id"), uuid_parameter("brokerage_id")],
                 "requestBody": body("StaffBrokerageRemoval"),

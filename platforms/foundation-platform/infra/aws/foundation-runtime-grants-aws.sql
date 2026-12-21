@@ -66,6 +66,8 @@ GRANT INSERT ON TABLE member.business_claim, member.business_claim_decision, mem
     TO foundation_member;
 -- A member's photo of their registration certificate and what Textract read in it.
 GRANT INSERT ON TABLE member.business_certificate, member.business_certificate_attempt TO foundation_member;
+-- An office's invite codes, a version each time its representative remakes one.
+GRANT INSERT ON TABLE member.brokerage_invite TO foundation_member;
 -- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member).
 GRANT INSERT ON TABLE member.identity_verification TO foundation_member;
 -- A synthetic member's mark (identity.synthetic_members), made with the member at its first look.

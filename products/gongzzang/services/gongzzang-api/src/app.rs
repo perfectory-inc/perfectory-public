@@ -184,12 +184,29 @@ async fn async_main() -> Result<(), StartupError> {
             get(routes::brokerages::list_my_brokerages).post(routes::brokerages::claim_brokerage),
         )
         .route(
-            "/me/brokerages/{brokerage_id}/requests",
-            get(routes::brokerages::list_brokerage_requests),
+            "/me/brokerages/{brokerage_id}/invite",
+            get(routes::brokerages::brokerage_invite)
+                .post(routes::brokerages::remake_brokerage_invite),
         )
         .route(
-            "/me/brokerages/{brokerage_id}/requests/{member_id}",
-            axum::routing::post(routes::brokerages::decide_brokerage_request),
+            "/me/brokerages/{brokerage_id}/members",
+            get(routes::brokerages::office_members),
+        )
+        .route(
+            "/me/brokerages/{brokerage_id}/members/{member_id}",
+            axum::routing::post(routes::brokerages::set_office_member_role),
+        )
+        .route(
+            "/me/brokerages/{brokerage_id}/members/{member_id}/remove",
+            axum::routing::post(routes::brokerages::remove_office_member),
+        )
+        .route(
+            "/me/brokerage-invites/{code}",
+            get(routes::brokerages::invited_brokerage),
+        )
+        .route(
+            "/me/brokerage-invites/{code}/join",
+            axum::routing::post(routes::brokerages::join_brokerage),
         )
         .route(
             "/me/businesses",

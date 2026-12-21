@@ -2,8 +2,10 @@
 //! no longer bear out, the old Gongzzang's imported ones with the rest.
 //!
 //! - An office the roster dropped (a row loaded before, none now: closed) or holds as 업무정지 ends every membership in
-//!   it; a person the roster proved (`verified_roster_member_id`) and no longer holds at that office ends theirs. An
-//!   office the roster never held (staff placed it on documents) is not the roster's to end.
+//!   it; a representative the roster proved (`verified_roster_member_id`) and no longer holds at that office ends
+//!   theirs. Anyone else stays until the representative takes them out (owner 2026-12-02: the roster is not the last
+//!   word on an office's people). An office the roster never held (staff placed it on documents) is not the roster's
+//!   to end.
 //! - Every business a member represents is asked of the tax office (상태조회) in batches; a change of its standing is
 //!   kept (`member.business_standing`), and a closed one's memberships end. A suspended one stays: its membership
 //!   answer says `suspended` and the listing service takes no new listing for it, as for an office the roster holds
@@ -141,7 +143,7 @@ SELECT s.brokerage_id, s.member_id, s.version, s.role,
                                            WHERE r.sigungu_code = b.sigungu_code AND r.registration_no = b.registration_no)
               THEN 'office_gone'
             WHEN o.status_name = '업무정지' THEN 'office_stopped'
-            WHEN EXISTS (SELECT FROM member.real_estate_broker_member v
+            WHEN s.role = 'representative' AND EXISTS (SELECT FROM member.real_estate_broker_member v
                           WHERE v.id = s.verified_roster_member_id
                             AND NOT EXISTS (SELECT FROM member.real_estate_broker_member m
                                              WHERE replace(m.name_key, ' ', '') = replace(v.name_key, ' ', '') AND m.sigungu_code = b.sigungu_code

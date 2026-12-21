@@ -13,7 +13,10 @@ API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는
 - 계약 문서: [`generated/openapi/member.v1.json`](../../generated/openapi/member.v1.json) — `cargo run -p foundation-member-api --bin export-member-openapi -- generated/openapi/member.v1.json`
 - 저장소: 플랫폼 RDS `foundation` 의 `member` 스키마. 이 서비스 밖의 스키마는 읽지 않습니다. 중개사무소의 상호·영업 상태는 명부 레인이 이 스키마에 채우는 중개사 명부 사본(`member.real_estate_broker_office`)의 현재 행에서 읽습니다. 감사 사건은 같은 트랜잭션에서 `member.audit_event` 에 쓰고, 감사 가져오기가 사슬에 넣습니다.
 - 로그인 토큰: 플랫폼의 검증기 하나(`crates/technical/foundation-identity-token`).
-- 중개사 인증 `POST /v1/members/me/brokerages`: 본인인증 결과의 실명이 명부의 그 등록번호 사무소 대표자명과 같고 그 사람의 CI 가 가입 때 본인인증한 CI 와 같으면 대표로 들어갑니다. 대표가 아닌 소속(소속공인중개사·보조원)은 신청만 남고 그 사무소 대표가 신청 목록(가린 이메일·신청 시각)을 보고 `…/requests/{member_id}` 로 승인해야 들어갑니다. 실명은 비교에만 쓰고 남기지 않으며, 거절은 회원마다 하루 상한(계약 `x-member.claims`)에 세고 감사 기록에 남습니다. 본인인증 어댑터가 없으면 503 입니다.
+- 중개사 인증 `POST /v1/members/me/brokerages`: 대표만 이 길로 듭니다. 본인인증 결과의 실명이 명부의 그 등록번호 사무소 대표자명과 같고 그 사람의 CI 가 가입 때 본인인증한 CI 와 같으면 대표로 들어갑니다. 명부가 대표가 아닌 소속으로 두면 `not_representative` 로 거절합니다.
+- 사무소 초대 `…/brokerages/{brokerage_id}/invite`(대표만): 사무소마다 지금 유효한 초대 코드 하나(8자, `x-member.invites.days` 동안)를 보거나 다시 만듭니다. 다시 만들면 옛 코드는 바로 받지 않습니다. 소속 공인중개사·중개보조원은 `POST /v1/brokerage-invites/{code}/join` 로 바로 들어갑니다(대표가 받는 단계 없음). 본인인증 실명이 명부의 그 사무소에 있으면 명부의 직위로, 없으면 중개보조원으로 시작합니다. 틀린 코드도 실패에 셉니다.
+- 사무소 인원 `…/brokerages/{brokerage_id}/members`(대표만): 지금 소속 인원과 가린 이메일을 봅니다. `…/members/{member_id}` 로 직위(소속 공인중개사·중개보조원)를 정하고 `…/members/{member_id}/remove` 로 내보냅니다. 명부와 달라도 막지 않고, 누가 언제 했는지 새 판(`decided_by`)과 감사 기록에 남습니다. 명부에서 빠져도 대표 아닌 사람을 저절로 내보내지 않습니다.
+- 실명은 비교에만 쓰고 남기지 않으며, 거절은 회원마다 하루 상한(계약 `x-member.claims`)에 세고 감사 기록에 남습니다. 본인인증 어댑터가 없으면 503 입니다.
 - 헬스: `/healthz`
 
 ## 약관과 동의
