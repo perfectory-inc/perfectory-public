@@ -10,6 +10,8 @@ name: cloudflare-apply
 # encrypted with the edge state key, which the role may use. Every day the jobs plan instead (schedule), and a plan
 # that is not empty fails: a dashboard edit (drift) or an apply that has not converged is never quiet. A failed job tells the
 # platform's alarm topic, which AWS Chatbot carries to Slack. workflow_dispatch applies main's newest release again.
+# A release's run skips a stack whose inputs are those of its last apply (aws-stack.py --skip-unchanged, contract
+# ci.stack_inputs); the daily plan reads every stack whole.
 on:
   workflow_run:
     workflows: [foundation-release-build]
@@ -20,6 +22,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# aws-stack.py keeps each stack's inputs record (contract ci.stack_inputs) only in main's workflows.
+env:
+  INPUTS_RECORD: "1"
 
 # One run of this workflow at a time on main; a newer run that waits replaces an older one that waits. Never cancelled
 # while it runs. Holding this group is what lets aws-stack.py release a lock a runner left: no other
@@ -86,6 +91,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.target.outputs.commit }}
           EVENT: ${{ github.event_name }}
+          SCOPE: ${{ github.event_name == 'workflow_run' && '--skip-unchanged' || '' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.PERFECTORY_CI_EDGE_APPLY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PERFECTORY_CI_TOFU_STATE_TOKEN_ID: ${{ secrets.PERFECTORY_CI_TOFU_STATE_TOKEN_ID }}
@@ -94,7 +100,7 @@ jobs:
           if [ "$EVENT" = schedule ]; then
             TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py plan identity-edge --commit "$COMMIT" --no-lock --require-no-changes --summary "$GITHUB_STEP_SUMMARY"
           else
-            TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply identity-edge --commit "$COMMIT" --summary "$GITHUB_STEP_SUMMARY"
+            TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply identity-edge --commit "$COMMIT" ${SCOPE:+"$SCOPE"} --summary "$GITHUB_STEP_SUMMARY"
           fi
       - name: Tell the alarm channel the apply failed
         if: ${{ failure() }}
@@ -141,6 +147,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.target.outputs.commit }}
           EVENT: ${{ github.event_name }}
+          SCOPE: ${{ github.event_name == 'workflow_run' && '--skip-unchanged' || '' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.PERFECTORY_CI_EDGE_APPLY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PERFECTORY_CI_TOFU_STATE_TOKEN_ID: ${{ secrets.PERFECTORY_CI_TOFU_STATE_TOKEN_ID }}
@@ -149,7 +156,7 @@ jobs:
           if [ "$EVENT" = schedule ]; then
             TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py plan shape-ledger --commit "$COMMIT" --no-lock --require-no-changes --summary "$GITHUB_STEP_SUMMARY"
           else
-            TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply shape-ledger --commit "$COMMIT" --summary "$GITHUB_STEP_SUMMARY"
+            TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply shape-ledger --commit "$COMMIT" ${SCOPE:+"$SCOPE"} --summary "$GITHUB_STEP_SUMMARY"
           fi
       - name: Tell the alarm channel the apply failed
         if: ${{ failure() }}
@@ -196,6 +203,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.target.outputs.commit }}
           EVENT: ${{ github.event_name }}
+          SCOPE: ${{ github.event_name == 'workflow_run' && '--skip-unchanged' || '' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.PERFECTORY_CI_EDGE_APPLY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PERFECTORY_CI_TOFU_STATE_TOKEN_ID: ${{ secrets.PERFECTORY_CI_TOFU_STATE_TOKEN_ID }}
@@ -204,7 +212,7 @@ jobs:
           if [ "$EVENT" = schedule ]; then
             TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py plan lakehouse-bucket --commit "$COMMIT" --no-lock --require-no-changes --summary "$GITHUB_STEP_SUMMARY"
           else
-            TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply lakehouse-bucket --commit "$COMMIT" --summary "$GITHUB_STEP_SUMMARY"
+            TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply lakehouse-bucket --commit "$COMMIT" ${SCOPE:+"$SCOPE"} --summary "$GITHUB_STEP_SUMMARY"
           fi
       - name: Tell the alarm channel the apply failed
         if: ${{ failure() }}
@@ -251,6 +259,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.target.outputs.commit }}
           EVENT: ${{ github.event_name }}
+          SCOPE: ${{ github.event_name == 'workflow_run' && '--skip-unchanged' || '' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.PERFECTORY_CI_EDGE_APPLY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PERFECTORY_CI_TOFU_STATE_TOKEN_ID: ${{ secrets.PERFECTORY_CI_TOFU_STATE_TOKEN_ID }}
@@ -259,7 +268,7 @@ jobs:
           if [ "$EVENT" = schedule ]; then
             TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py plan cdn --commit "$COMMIT" --no-lock --require-no-changes --summary "$GITHUB_STEP_SUMMARY"
           else
-            TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply cdn --commit "$COMMIT" --summary "$GITHUB_STEP_SUMMARY"
+            TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply cdn --commit "$COMMIT" ${SCOPE:+"$SCOPE"} --summary "$GITHUB_STEP_SUMMARY"
           fi
       - name: Tell the alarm channel the apply failed
         if: ${{ failure() }}

@@ -805,7 +805,7 @@ class TheReleaseAnApplyRunApplies(unittest.TestCase):
         # never replaces a waiting apply (2026-12-21: cancelled builds re-applied an older failing release each time).
         self.assertNotIn("released", inspect.signature(self.module.target).parameters)
         workflow = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "aws-apply.yml")
-        self.assertEqual(workflow["jobs"]["target"]["if"], "${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}")
+        self.assertEqual(workflow["jobs"]["target"]["if"], "${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}")
         self.assertIn("-unbuilt", workflow["concurrency"]["group"])
         release = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "foundation-release-build.yml")["jobs"]
         self.assertEqual(set(release["aws-record"]["needs"]), set(release) - {"aws-record"})
@@ -850,7 +850,7 @@ class ThePresubmitAndTheAlarm(unittest.TestCase):
                 mock.patch.object(module, "plan_every_stack", return_value=("plans", False)) as plan, \
                 mock.patch.object(module, "validate_every_stack", return_value=True), redirect_stdout(io.StringIO()):
             self.assertEqual(module.main(["presubmit"]), 1, "a plan that fails keeps the change out of main")
-        plan.assert_called_once_with("a" * 40, sso_empty=True)
+        plan.assert_called_once_with("a" * 40, sso_empty=True, scoped=True)
         self.assertIn("plans", summary.read_text(encoding="utf-8"))
 
     def test_the_launch_gate_s_merge_queue_group_plans_like_a_worker_branch(self) -> None:
@@ -861,7 +861,7 @@ class ThePresubmitAndTheAlarm(unittest.TestCase):
                 mock.patch.object(module, "plan_every_stack", return_value=("plans", True)) as plan, \
                 mock.patch.object(module, "validate_every_stack", return_value=True), redirect_stdout(io.StringIO()):
             self.assertEqual(module.main(["presubmit"]), 0)
-        plan.assert_called_once_with("a" * 40, sso_empty=True)
+        plan.assert_called_once_with("a" * 40, sso_empty=True, scoped=True)
 
     def test_the_roots_no_stack_names_are_validated_and_their_tests_run(self) -> None:
         module = load()
@@ -1246,6 +1246,95 @@ class TheEdgeStacks(unittest.TestCase):
         self.assertEqual(workflow.count("CLOUDFLARE_API_TOKEN: ${{ secrets.PERFECTORY_CI_WORKERS_DEPLOY_TOKEN }}"), 1)
         scope = json.loads((ROOT / "tools" / "ci" / "change-scope.json").read_text(encoding="utf-8"))
         self.assertIn(".github/workflows/cloudflare-apply.yml", scope["workflows"]["foundation-release-build.yml"]["paths"])
+
+
+class OnlyTheStacksAReleaseChanges(unittest.TestCase):
+    """A release's run plans a stack only when what it reads differs from its last apply (contract ci.stack_inputs):
+    its files, the contract keys it reads, its variables and the records of the stacks it reads; the daily run plans
+    every stack whole."""
+
+    def setUp(self) -> None:
+        self.module = load()
+        self.contract = self.module.contract()
+        self.stacks = {name: stack for name, stack in self.module.stacks(self.contract).items()
+                       if name in self.contract["ci"]["stacks"] or stack.get("edge")}
+
+    def test_every_path_a_stack_builds_is_declared_and_every_declaration_is_built(self) -> None:
+        dynamic = self.contract["ci"]["stack_inputs"]["dynamic"]
+        self.assertLessEqual(set(dynamic), set(self.stacks))
+        for name, stack in self.stacks.items():
+            self.assertEqual(self.module.stack_reads(self.contract, name, stack)[2], set(), name)
+            for written in dynamic.get(name, {}):
+                bare = json.loads(json.dumps(self.contract))
+                del bare["ci"]["stack_inputs"]["dynamic"][name][written]
+                self.assertIn(written, self.module.stack_reads(bare, name, stack)[2], f"{name}: {written} is built")
+
+    def test_the_edge_probe_s_files_are_the_ones_declared(self) -> None:
+        text = (ROOT / "platforms" / "foundation-platform" / "infra" / "aws" / "edge-probe.tf").read_text(encoding="utf-8")
+        listed = re.findall(r'"([^"$]+)"', re.search(r'toset\(\[("scripts/ops/by-pnu-edge-probe\.py".*?)\]\)', text, re.S).group(1))
+        declared = self.contract["ci"]["stack_inputs"]["dynamic"]["platform"]["../../${source.key}"]
+        self.assertEqual(sorted("platforms/foundation-platform/" + each for each in listed), sorted(declared))
+
+    def test_what_a_stack_reads_counts_and_nothing_else(self) -> None:
+        stack = self.stacks["shape-ledger"]
+        paths, keys, _ = self.module.stack_reads(self.contract, "shape-ledger", stack)
+        self.assertIn("platforms/foundation-platform/infra/shape-ledger", paths)
+        self.assertNotIn("platforms/foundation-platform/infra/cdn", paths)
+        self.assertLessEqual(set(self.contract["ci"]["stack_inputs"]["shared"]), paths)
+        self.assertEqual(keys, set(), "it reads no key of the platform contract")
+        once = self.module.inputs_digest(self.contract, "shape-ledger", stack, {"a": 1, self.module.SOURCE_VARIABLE: "x"})
+        self.assertEqual(once, self.module.inputs_digest(self.contract, "shape-ledger", stack, {"a": 1, self.module.SOURCE_VARIABLE: "y"}),
+                         "the release's own commit is not an input")
+        self.assertNotEqual(once["variables"], self.module.inputs_digest(self.contract, "shape-ledger", stack, {"a": 2})["variables"])
+        self.assertIsNone(self.module.inputs_digest(self.contract, "identity-edge", self.stacks["identity-edge"], {}),
+                          "a stack the contract plans always has no digest")
+
+    def test_globs_are_opentofu_s(self) -> None:
+        pattern = self.module.glob_pattern("a/**/*.{tf,sh}")
+        self.assertTrue(pattern.match("a/main.tf") and pattern.match("a/b/c/x.sh"))
+        self.assertFalse(pattern.match("a/b/x.py") or pattern.match("b/main.tf"))
+        self.assertTrue(self.module.glob_pattern("p?.json").match("p1.json"))
+
+    def test_the_record_is_kept_only_by_main_s_workflows(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(self.module.subprocess, "run") as called:
+            os.environ.pop(self.module.INPUTS_RECORD_ENV, None)
+            self.assertIsNone(self.module.inputs_record(self.contract, "platform", self.stacks["platform"]))
+            self.module.inputs_record(self.contract, "platform", self.stacks["platform"], "applying")
+        called.assert_not_called()
+
+    def run_apply(self, kept: str | None) -> tuple[str, mock.Mock]:
+        work = scratch(self)
+        output = work / "github-output"
+        output.write_text("", encoding="utf-8")
+        digest = {"files": "f", "variables": "v"}
+        with mock.patch.object(self.module, "account_is_the_contract_s"), mock.patch.object(self.module, "work_root", return_value=work), \
+                mock.patch.object(self.module, "variables", return_value={"a": 1}), \
+                mock.patch.object(self.module, "inputs_digest", return_value=digest), \
+                mock.patch.object(self.module, "inputs_record", return_value=kept), \
+                mock.patch.object(self.module, "tofu", side_effect=RuntimeError("planned")) as tofu, \
+                mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}), redirect_stdout(io.StringIO()):
+            try:
+                self.module.main(["apply", "ci", "--commit", "a" * 40, "--skip-unchanged", "--github-output"])
+            except RuntimeError:
+                pass
+        return output.read_text(encoding="utf-8"), tofu
+
+    def test_a_release_skips_a_stack_whose_inputs_are_its_last_apply_s(self) -> None:
+        said, tofu = self.run_apply(json.dumps({"files": "f", "variables": "v"}, sort_keys=True))
+        tofu.assert_not_called()
+        self.assertEqual(said, "changes=false\nchanged=[]\n")
+
+    def test_a_changed_input_a_half_apply_or_no_record_is_planned(self) -> None:
+        for kept in (json.dumps({"files": "g", "variables": "v"}, sort_keys=True), "applying", None):
+            self.assertTrue(self.run_apply(kept)[1].called, kept)
+
+    def test_release_runs_skip_and_the_daily_run_is_whole(self) -> None:
+        self.assertIn("\n  schedule:\n    - cron: ", (ROOT / ".github" / "workflows" / "aws-apply.yml").read_text(encoding="utf-8"))
+        for wf in ("aws-apply.yml", "cloudflare-apply.yml"):
+            text = (ROOT / ".github" / "workflows" / wf).read_text(encoding="utf-8")
+            self.assertIn("SCOPE: ${{ github.event_name == 'workflow_run' && '--skip-unchanged' || '' }}", text)
+            self.assertNotIn("--skip-unchanged\"", text)
+            self.assertEqual(aws_stack.yaml_file(ROOT / ".github" / "workflows" / wf)["env"]["INPUTS_RECORD"], "1")
 
 
 if __name__ == "__main__":

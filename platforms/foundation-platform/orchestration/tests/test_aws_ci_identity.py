@@ -1295,7 +1295,7 @@ class TheCiPipelineJobs(unittest.TestCase):
             [checkout] = [step for step in jobs[job_id]["steps"] if str(step.get("uses", "")).startswith("actions/checkout@")]
             self.assertNotIn("ref", checkout["with"], f"{job_id} checks out main's HEAD")
         for job_id in ("ci", "ci-root"):
-            self.assertEqual(jobs[job_id]["if"], "${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}", job_id)
+            self.assertEqual(jobs[job_id]["if"], "${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}", job_id)
         # The self-check plans HEAD with the newest release's images, as a pull request's plan does.
         self.assertIn("aws-stack.py check-plans --commit newest", self.runs(jobs["ci-check"]))
         self.assertEqual(jobs["ci-check"]["steps"][0]["with"]["fetch-depth"], 0)

@@ -286,6 +286,188 @@ def recorded_source(stack_dir: pathlib.Path, env: dict, inputs: pathlib.Path) ->
     raise fail(f"could not read the commit the state recorded: {redact(shown.stderr).strip()[-300:]}")
 
 
+# --- what a stack reads: a release's run plans a stack only when one of them changed (contract ci.stack_inputs) ---
+
+# A local that is a path under the stack (`x = "${path.module}/..."`), written out where it is used.
+PATH_LOCAL = re.compile(r'^\s*(\w+)\s*=\s*"\$\{path\.module\}/([^"$]*)"\s*$', re.MULTILINE)
+MODULE_PATH = re.compile(r'"\$\{path\.module\}/([^"]*)"')
+# A local holding the platform contract, whose top-level keys the stack reads (`local.<it>.<key>`).
+CONTRACT_LOCAL = re.compile(r'^\s*(\w+)\s*=\s*jsondecode\(file\("\$\{path\.module\}/[^"]*/aws-platform\.contract\.json"\)\)',
+                            re.MULTILINE)
+NOT_INPUTS = {".terraform", ".build", "__pycache__"}
+INPUTS_RECORD, INPUTS_RECORD_ENV = "inputs.sha256", "INPUTS_RECORD"
+
+
+def posix(path: pathlib.Path | str) -> str:
+    return pathlib.Path(os.path.normpath(path)).relative_to(ROOT).as_posix()
+
+
+def stack_reads(c: dict, name: str, stack: dict) -> tuple[set[str], set[str] | None, set[str]]:
+    """What stack `name`'s plan reads, besides its variables: (repository paths, globs among them; the platform
+    contract's top-level keys it reads, None for all of it; the paths its .tf files build at plan time and leave its
+    directory with no declaration in ci.stack_inputs.dynamic, which a test holds empty). Its directory counts whole."""
+    declared = c["ci"]["stack_inputs"]["dynamic"].get(name, {})
+    base = PLATFORM / stack["dir"]
+    paths, keys, undeclared = {posix(base), *c["ci"]["stack_inputs"]["shared"]}, set(), set()
+    by_directory: dict[pathlib.Path, list[str]] = {}
+    for tf in sorted(base.rglob("*.tf")):
+        if not NOT_INPUTS & set(tf.relative_to(base).parts):
+            by_directory.setdefault(tf.parent, []).append(tf.read_text(encoding="utf-8"))
+    for directory, texts in by_directory.items():
+        path_locals = {local: value for text in texts for local, value in PATH_LOCAL.findall(text)}
+        holders = {local for text in texts for local in CONTRACT_LOCAL.findall(text)}
+        for text in texts:
+            text = PATH_LOCAL.sub("", text)
+            for local, value in path_locals.items():
+                text = text.replace("${local.%s}" % local, "${path.module}/" + value)
+                # A bare use reads the file it names, or (a fileset's base) what the call builds below it.
+                bare = value if (directory / value).is_file() else value + "/${…}"
+                text = re.sub(rf"\blocal\.{local}\b", '"${path.module}/%s"' % bare, text)
+            for written in MODULE_PATH.findall(text):
+                literal = written.split("${", 1)[0]
+                target = os.path.normpath(directory / literal)
+                if "${" not in written:
+                    paths.add(posix(target))
+                elif not (target + os.sep).startswith(str(base) + os.sep):
+                    for each in declared.get(written, [None]):
+                        if each is None:
+                            undeclared.add(written)
+                        else:
+                            paths |= set(declared_paths(each))
+            for holder in holders:
+                for use in re.finditer(rf"\blocal\.{holder}\b(\.(\w+))?", text):
+                    if use.group(2) is None:
+                        keys = None
+                    elif keys is not None:
+                        keys.add(use.group(2))
+    if keys is not None:
+        paths.discard(posix(PLATFORM / "config" / CONTRACT.name))
+    return paths, keys, undeclared
+
+
+def declared_paths(entry: str) -> list[str]:
+    """A declared path or glob, or `<file>#<dotted key>` naming the contract's own list (or path) of them."""
+    if "#" not in entry:
+        return [entry]
+    file, pointer = entry.split("#", 1)
+    value = json.loads((ROOT / file).read_text(encoding="utf-8"))
+    for key in pointer.split("."):
+        value = value[key]
+    return [value] if isinstance(value, str) else list(value)
+
+
+def glob_pattern(glob: str) -> re.Pattern:
+    """OpenTofu fileset's glob (`*`, `**`, `?`, `{a,b}`) as a whole-path pattern."""
+    out, at = "", 0
+    while at < len(glob):
+        if glob.startswith("**/", at):
+            out, at = out + "(?:.*/)?", at + 3
+        elif glob.startswith("**", at):
+            out, at = out + ".*", at + 2
+        elif glob[at] == "*":
+            out, at = out + "[^/]*", at + 1
+        elif glob[at] == "?":
+            out, at = out + "[^/]", at + 1
+        elif glob[at] == "{":
+            end = glob.index("}", at)
+            out, at = out + "(?:" + "|".join(re.escape(part) for part in glob[at + 1:end].split(",")) + ")", end + 1
+        else:
+            out, at = out + re.escape(glob[at]), at + 1
+    return re.compile(out + r"\Z")
+
+
+def files_digest(paths: set[str]) -> str:
+    """The SHA-256 of every file the paths name, as this checkout holds them (generated files included: several the
+    stacks read are generated, never committed), by name; a path that names nothing counts as missing."""
+    found: dict[str, str] = {}
+    for path in sorted(paths):
+        wild = re.search(r"[*?{]", path)
+        start = ROOT / (path[:path.rfind("/", 0, wild.start()) + 1] if wild else path)
+        names = [start] if start.is_file() else sorted(p for p in start.rglob("*") if p.is_file()) if start.is_dir() else []
+        if wild:
+            pattern = glob_pattern(path)
+            names = [p for p in names if pattern.match(p.relative_to(ROOT).as_posix())]
+        names = [p for p in names if not NOT_INPUTS & set(p.relative_to(ROOT).parts)]
+        for each in names:
+            found[each.relative_to(ROOT).as_posix()] = hashlib.sha256(each.read_bytes()).hexdigest()
+        if not names:
+            found[path] = "missing"
+    return hashlib.sha256(json.dumps(found, sort_keys=True).encode()).hexdigest()
+
+
+def inputs_digest(c: dict, name: str, stack: dict, values: dict | None) -> dict[str, str] | None:
+    """{files, variables}: the digest of what stack `name` reads, and of its variables but source_commit (a release
+    names itself there; its files and images are counted) with the records of the stacks it reads what they make
+    (ci.stack_inputs.after); None when a path it builds is undeclared or it is planned on every run (always)."""
+    paths, keys, undeclared = stack_reads(c, name, stack)
+    if undeclared or name in c["ci"]["stack_inputs"]["always"]:
+        return None
+    read = {"files": files_digest(paths),
+            "contract": json.dumps(c if keys is None else {key: c[key] for key in sorted(keys) if key in c}, sort_keys=True)}
+    digest = {"files": hashlib.sha256(json.dumps(read, sort_keys=True).encode()).hexdigest()}
+    if values is not None:
+        after = {other: inputs_record(c, other, stacks(c)[other]) for other in c["ci"]["stack_inputs"]["after"].get(name, [])}
+        if None in after.values():
+            return None
+        digest["variables"] = hashlib.sha256(json.dumps({"values": {k: v for k, v in values.items() if k != SOURCE_VARIABLE},
+                                                         "after": after}, sort_keys=True).encode()).hexdigest()
+    return digest
+
+
+def record_place(c: dict, name: str, stack: dict) -> tuple[str, str, dict] | None:
+    """(bucket, key, the AWS CLI's extra arguments and environment) of the stack's inputs record: beside its state, in
+    the directory of its state key, which the role that applies the stack already writes. None for a stack only SSO
+    applies: no CI run skips it."""
+    if stack.get("edge"):
+        account, key_id = edge_secret("CLOUDFLARE_ACCOUNT_ID"), edge_secret("PERFECTORY_CI_TOFU_STATE_TOKEN_ID")
+        secret = hashlib.sha256(edge_secret("PERFECTORY_CI_TOFU_STATE_TOKEN").encode()).hexdigest()
+        mask([account, key_id, secret])
+        return (c["ci"]["cloudflare"]["state_bucket"], f"{state_directory(stack['state_key'])}/{INPUTS_RECORD}",
+                {"args": ["--endpoint-url", f"https://{account}.r2.cloudflarestorage.com"],
+                 "env": {"AWS_ACCESS_KEY_ID": key_id, "AWS_SECRET_ACCESS_KEY": secret, "AWS_REGION": "auto"}})
+    if name not in c["ci"]["stacks"]:
+        return None
+    if stack.get("environment"):
+        key = json.loads((PLATFORM / "config" / f"lakekeeper-{stack['environment']}.contract.json").read_text(encoding="utf-8"))["state_key"]
+    else:
+        key = c["ci"]["state_key"] if stack["applied_by"] == "iam" else c["state"]["key"]
+    return c["state"]["bucket"], f"{state_directory(key)}/{INPUTS_RECORD}", {"args": [], "env": {}}
+
+
+def state_directory(key: str) -> str:
+    return key.rsplit("/", 1)[0]
+
+
+def inputs_record(c: dict, name: str, stack: dict, body: str | None = None) -> str | None:
+    """Read the stack's inputs record (None when there is none or it cannot be read: the stack is then planned), or
+    write `body` to it (a failure is said and costs only the next run's plan). Only main's apply and plan workflows keep
+    it (their env INPUTS_RECORD): a laptop's run or a test neither reads nor writes it.
+    shortcut: a laptop apply of a stack CI applies leaves its record as it was; CI alone applies those stacks."""
+    place = record_place(c, name, stack) if os.environ.get(INPUTS_RECORD_ENV) == "1" else None
+    if place is None:
+        return None
+    bucket, key, extra = place
+    # The edge record is R2's: its key pair alone, never the role's session.
+    env = {k: v for k, v in os.environ.items() if not (extra["env"] and k.startswith("AWS_"))} | extra["env"]
+    target = work_root() / f"{name}.{INPUTS_RECORD}"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if body is None:
+        command = ["aws", "s3api", "get-object", "--bucket", bucket, "--key", key, str(target), *extra["args"]]
+    else:
+        target.write_text(body, encoding="utf-8")
+        command = ["aws", "s3api", "put-object", "--bucket", bucket, "--key", key, "--body", str(target), *extra["args"]]
+    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False, env=env)
+    try:
+        if result.returncode != 0:
+            if body is not None:
+                print(f"aws-stack: could not keep {name}'s inputs record: {redact(result.stderr).strip()[-300:]}; the next "
+                      "run plans it", flush=True)
+            return None
+        return target.read_text(encoding="utf-8").strip() if body is None else body
+    finally:
+        target.unlink(missing_ok=True)
+
+
 PRODUCERS: dict[str, Callable[[dict, dict], object]] = {
     SOURCE_VARIABLE: source_commit,
     "budget_alert_emails": budget_alert_emails,
@@ -674,8 +856,21 @@ def run(arguments: argparse.Namespace) -> int:
     stack_dir = (pathlib.Path(arguments.tree) if arguments.tree else ROOT) / PLATFORM.relative_to(ROOT) / stack["dir"]
     inputs, plan_file, backend = work / "inputs.tfvars.json", work / "plan", work / "backend.hcl"
     try:
-        inputs.write_text(json.dumps(variables(c, stack, commit, arguments.runtime_commit, work)), encoding="utf-8")
+        values = variables(c, stack, commit, arguments.runtime_commit, work)
+        inputs.write_text(json.dumps(values), encoding="utf-8")
         inputs.chmod(0o600)
+        digest = None if arguments.rollback or arguments.tree else inputs_digest(c, arguments.stack, stack, values)
+        record = json.dumps(digest, sort_keys=True) if digest else None
+        if arguments.skip_unchanged and record and inputs_record(c, arguments.stack, stack) == record:
+            said = f"#### `{arguments.stack}`: its inputs are those of its last apply (contract ci.stack_inputs), not planned"
+            print(said, flush=True)
+            if arguments.summary:
+                with open(arguments.summary, "a", encoding="utf-8") as handle:
+                    handle.write(said + "\n")
+            if arguments.github_output:
+                with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+                    handle.write("changes=false\nchanged=[]\n")
+            return 0
         backend_config = []
         if stack.get("edge"):
             edge_backend(c, stack, backend)
@@ -761,13 +956,22 @@ def run(arguments: argparse.Namespace) -> int:
                 else:
                     print(f"FAIL aws-stack: {arguments.stack} has changes that only an SSO apply makes", file=sys.stderr)
                 return 3
+            # A release run's empty plan is what an apply of these inputs leaves (Lakekeeper prod is planned here).
+            if arguments.skip_unchanged and record and planned == 0:
+                inputs_record(c, arguments.stack, stack, record)
             return 0
         if planned == 0:
             print(f"aws-stack: {arguments.stack} has nothing to apply", flush=True)
+            if record:
+                inputs_record(c, arguments.stack, stack, record)
             return 0
+        # Kept only after an apply that ended: one that stops half way is planned again by the next run.
+        inputs_record(c, arguments.stack, stack, "applying")
         if stack.get("snapshot_before_apply"):
             snapshot(c, stack, commit, database_work(stack, found))
         code = apply(stack_dir, env, plan_file, work, arguments.stack, inputs)
+        if record and code == 0:
+            inputs_record(c, arguments.stack, stack, record)
         if after_apply(arguments.stack):
             print(after_apply(arguments.stack), flush=True)
         return code
@@ -922,15 +1126,23 @@ def snapshot(c: dict, stack: dict, commit: str | None, work: list[str]) -> None:
 # --- the presubmit plan and the alarm ---------------------------------------------------------------------
 
 
-def plan_every_stack(commit: str, sso_empty: bool = False) -> tuple[str, bool]:
+def plan_every_stack(commit: str, sso_empty: bool = False, scoped: bool = False) -> tuple[str, bool]:
     """Every AWS stack (`ci.stacks` and the CI identity's fixed layer) planned without the lock with the images of
     release `commit`: (the Markdown of their names, whether every plan succeeded). With `sso_empty` (a worker branch's
     presubmit), a stack only SSO applies must also plan empty, as main's aws-apply requires of it: a change to it lands
     only after its SSO apply (2026-12-20: descriptions edited in infra/aws-ci-root passed the branch's plan and stopped
-    every aws-apply of main). check-plans leaves it out: its failure rolls infra/aws-ci back, which an SSO change is not."""
+    every aws-apply of main). check-plans leaves it out: its failure rolls infra/aws-ci back, which an SSO change is not.
+    With `scoped` (the same presubmit), a stack whose files are those main last applied (its inputs record) is not
+    planned: the branch changes nothing it reads."""
     parts = [f"Images of `{commit[:12]}`, the newest release on main. Names only: the full plan is the laptop's.", ""]
     ok = True
-    for name, stack in [(name, stack) for name, stack in stacks(contract()).items() if not stack.get("edge") and not stack.get("unplanned_by_ci")]:
+    c = contract()
+    for name, stack in [(name, stack) for name, stack in stacks(c).items() if not stack.get("edge") and not stack.get("unplanned_by_ci")]:
+        if scoped:
+            kept, digest = inputs_record(c, name, stack), inputs_digest(c, name, stack, None)
+            if kept and digest and kept.startswith("{") and json.loads(kept).get("files") == digest["files"]:
+                parts.append(f"#### `{name}`: this branch changes nothing it reads (contract ci.stack_inputs), not planned\n")
+                continue
         summary = work_root() / f"{name}.summary.md"
         summary.parent.mkdir(parents=True, exist_ok=True)
         summary.unlink(missing_ok=True)
@@ -1008,7 +1220,7 @@ def presubmit(ref: str) -> int:
     if not os.environ.get("AWS_ACCESS_KEY_ID"):
         raise fail("no plan role: the plan role trusts this repository's worker branches (refs/heads/w/*) and main's "
                    "merge-queue groups only")
-    body, ok = plan_every_stack(newest(ref), sso_empty=True)
+    body, ok = plan_every_stack(newest(ref), sso_empty=True, scoped=True)
     # The edge stacks are not planned on a worker branch: their plan needs the edge tokens, which only main's
     # environment holds; they are validated, and the daily plan tells their drift.
     ok = validate_every_stack(edge_only=True) and ok
@@ -1141,6 +1353,8 @@ def main(argv: list[str] | None = None) -> int:
         each.add_argument("--github-output", action="store_true", help="write changes=true|false and changed=<addresses> to GITHUB_OUTPUT")
         each.add_argument("--tree", help=argparse.SUPPRESS)
         each.add_argument("--rollback", action="store_true", help=argparse.SUPPRESS)
+        each.add_argument("--skip-unchanged", action="store_true",
+                          help="plan nothing when the stack's inputs are those its record kept at its last apply (a release's run)")
     latest = sub.add_parser("newest")
     latest.add_argument("--ref", default="origin/main")
     chosen = sub.add_parser("target")

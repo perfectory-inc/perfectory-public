@@ -20,12 +20,16 @@ name: aws-apply
 # The CI identity's fixed layer (infra/aws-ci-root) only SSO applies; its job plans main's HEAD on every run,
 # fails while that stack has changes, and stops nothing. One job per stack and one concurrency group per stack. A
 # failed job tells the platform's alarm topic, which AWS Chatbot carries to Slack. workflow_dispatch applies main's
-# newest release again.
+# newest release again. A release's run plans only the stacks whose inputs differ from those of their last apply
+# (aws-stack.py --skip-unchanged, contract ci.stack_inputs: files, contract keys, images, the stacks they read); the
+# daily run plans and applies every stack whole, so a judgement that missed a change lasts at most a day.
 on:
   workflow_run:
     workflows: [foundation-release-build]
     types: [completed]
     branches: [main]
+  schedule:
+    - cron: "29 19 * * *"
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,6 +37,8 @@ permissions:
 # gh (attestation verify, run lookups) in any step reads the job's token from here, once: a step that calls gh
 # without it failed the apply and rolled the CI layer back (run 48170334175, 2026-12-08).
 env:
+  # aws-stack.py keeps each stack's inputs record (contract ci.stack_inputs) only here.
+  INPUTS_RECORD: "1"
   GH_TOKEN: ${{ github.token }}
 
 # One run of this workflow at a time on main; a newer run that waits replaces an older one that waits (both apply
@@ -53,7 +59,7 @@ jobs:
   # stacks' bash steps are the same there, as the Lakekeeper canary's plan on arm shows.
   target:
     name: Choose the release to apply
-    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     outputs:
@@ -112,7 +118,8 @@ jobs:
       - name: Plan and apply
         env:
           COMMIT: ${{ needs.target.outputs.commit }}
-        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply platform --commit "$COMMIT" --summary "$GITHUB_STEP_SUMMARY"
+          SCOPE: ${{ github.event_name == 'workflow_run' && '--skip-unchanged' || '' }}
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply platform --commit "$COMMIT" ${SCOPE:+"$SCOPE"} --summary "$GITHUB_STEP_SUMMARY"
       - name: Tell the alarm channel the apply failed
         if: ${{ failure() }}
         env:
@@ -170,7 +177,8 @@ jobs:
           COMMIT: ${{ needs.target.outputs.commit }}
           # A dispatch runs the Lakekeeper reconciler again (reconciler.tf).
           TF_VAR_rebuild_request: ${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
-        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py plan lakekeeper-prod --commit "$COMMIT" --no-lock --github-output
+          SCOPE: ${{ github.event_name == 'workflow_run' && '--skip-unchanged' || '' }}
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py plan lakekeeper-prod --commit "$COMMIT" --no-lock --github-output ${SCOPE:+"$SCOPE"}
       - name: Assume the canary role
         if: ${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
@@ -275,7 +283,7 @@ jobs:
     # 48203570093, 48203587351 and 48205438275 (2026-12-09) chose none (the newest predated this workflow) and skipped
     # this job, which left an earlier run's rollback applied (W133). A run of a build that did not succeed runs nothing;
     # the next release build's run applies them.
-    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
     name: Apply the CI's own permissions
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
@@ -314,7 +322,9 @@ jobs:
           role-duration-seconds: 3600
       - name: Plan and apply
         id: apply
-        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply ci --github-output --summary "$GITHUB_STEP_SUMMARY"
+        env:
+          SCOPE: ${{ github.event_name == 'workflow_run' && '--skip-unchanged' || '' }}
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply ci --github-output ${SCOPE:+"$SCOPE"} --summary "$GITHUB_STEP_SUMMARY"
       - name: Tell the alarm channel the apply failed
         if: ${{ failure() }}
         env:
@@ -420,7 +430,7 @@ jobs:
   ci-root:
     # main's HEAD on every run, as the ci job: the fixed layer runs no image, and the SSO apply is of a merged commit, not
     # a release (W133).
-    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
     name: Check the CI identity's fixed layer needs no SSO apply
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30

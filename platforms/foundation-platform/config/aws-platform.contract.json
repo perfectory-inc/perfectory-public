@@ -124,6 +124,33 @@
   "ci": {
     "$comment": "Who applies the stacks of this account: GitHub Actions, through GitHub's OIDC provider, with no stored key. A worker branch's push (ci.plan.branch_ref) assumes the plan role (read-only; it reads the state without taking its lock). Main's environment assumes the apply role once the release build of a commit has finished, and applies every stack applied_by ci whose plan is not empty, with that commit's verified images, each stack after the one it names (the catalog stacks first, then platform: its after_reason). infra/aws-ci holds what the CI's roles may do, their policies, which the IAM pipeline role (ci.iam) applies; infra/aws-ci-root (ci.root) makes the provider, the roles themselves and their trust, the ceiling they carry, the permissions boundary every role of the ci stacks carries and the IAM pipeline role, and only the SSO profile applies it, so no workflow can widen what CI may grant itself past the ceiling or let anyone else assume a CI role. A token's subject is GitHub's immutable form, built from tools/github/repository-identity.json (the repository's OIDC subject setting use_immutable_subject, read 2026-11-29).",
     "state_key": "aws-ci/terraform.tfstate",
+    "stack_inputs": {
+      "$comment": "What a stack's plan reads, the ground for planning only the stacks a release changes (scripts/deploy/aws-stack.py stack_reads): its own directory and the paths its .tf files name, the platform contract's top-level keys it reads (all of it when it reads the contract whole), its variables (images, release record), and the paths below. after: the stacks whose made things (security groups, subnets, the alarm topic) a stack reads: their records count among its variables. always: the stacks planned on every run, and why. shared: what every plan runs or reads besides. dynamic: per stack, each path its .tf files build at plan time outside its directory (the text after ${path.module}/), as repository paths, globs, or <file>#<key> naming a list of them; a test holds it equal to what the .tf files build. A release run (--skip-unchanged) skips a stack whose files and variables digests equal the record its last apply left beside its state (inputs.sha256); the daily and dispatched runs plan every stack whole, so a wrong judgement lasts at most a day.",
+      "after": {"lakekeeper-prod": ["platform"]},
+      "always": {"identity-edge": "it reads the staff Access client secret (staff.access.client_secret) the platform stack writes, and its role cannot read the platform's record"},
+      "shared": ["scripts/deploy/aws-stack.py", "scripts/deploy/aws-release-images.py", "tools/technology-versions.contract.json"],
+      "dynamic": {
+        "platform": {
+          "../../${source.key}": ["platforms/foundation-platform/scripts/ops/by-pnu-edge-probe.py", "platforms/foundation-platform/config/r2-connections.contract.json", "platforms/foundation-platform/config/worker-deploys.contract.json", "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json", "platforms/foundation-platform/config/load-test.contract.json", "platforms/foundation-platform/config/public-services.v1.json"]
+        },
+        "ci": {
+          "../../${local.cloudflare.apply_policy}": ["platforms/foundation-platform/infra/cdn/apply-policy.json"],
+          "../../config/lakekeeper-${stack.environment}.contract.json": ["platforms/foundation-platform/config/lakekeeper-*.contract.json"]
+        },
+        "lakekeeper-prod": {
+          "../../${local.reconciler.declaration}": ["platforms/foundation-platform/config/lakekeeper-declaration.v1.json"],
+          "../../config/lakekeeper-${var.environment}.contract.json": ["platforms/foundation-platform/config/lakekeeper-*.contract.json"],
+          "../../../../${name}": ["platforms/foundation-platform/config/lakekeeper-canary.contract.json#upgrade_canary.inputs"],
+          "../../../../${…}": ["platforms/foundation-platform/config/lakekeeper-canary.contract.json#upgrade_canary.inputs"]
+        },
+        "identity-edge": {
+          "../../${document}": ["platforms/foundation-platform/generated/openapi/*.json"]
+        },
+        "lakehouse-bucket": {
+          "../cloudflare/${local.bucket}.bucket-lock.json": ["platforms/foundation-platform/infra/cloudflare/*.bucket-lock.json"]
+        }
+      }
+    },
     "oidc": {
       "issuer": "token.actions.githubusercontent.com",
       "audience": "sts.amazonaws.com"

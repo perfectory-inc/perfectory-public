@@ -23,6 +23,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# aws-stack.py keeps each stack's inputs record (contract ci.stack_inputs) only in main's workflows.
+env:
+  INPUTS_RECORD: "1"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
