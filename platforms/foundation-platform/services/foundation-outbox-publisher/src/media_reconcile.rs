@@ -196,6 +196,9 @@ struct Verdict {
     missing: Vec<String>,
     orphans: Vec<String>,
     orphan_bytes: i64,
+    /// The orphans counted by the day R2 wrote them and their extension (`2026-10-26 pdf`): a day's
+    /// batch is one incident, a source's format tells whose.
+    orphans_by_day: BTreeMap<String, usize>,
     young_unreferenced: usize,
 }
 
@@ -223,6 +226,18 @@ fn compare(
             verdict.young_unreferenced += 1;
             continue;
         }
+        let day = modified.map_or_else(
+            || "unknown".to_owned(),
+            |time| time.date_naive().to_string(),
+        );
+        let extension = object
+            .key
+            .rsplit_once('.')
+            .map_or("none", |(_, extension)| extension);
+        *verdict
+            .orphans_by_day
+            .entry(format!("{day} {extension}"))
+            .or_default() += 1;
         verdict.orphans.push(object.key.clone());
         verdict.orphan_bytes += object.size_bytes;
     }
@@ -366,6 +381,7 @@ pub async fn run() -> anyhow::Result<()> {
         "missing": verdict.missing.len(),
         "orphans": verdict.orphans.len(),
         "orphan_bytes": verdict.orphan_bytes,
+        "orphans_by_day": verdict.orphans_by_day,
         "young_unreferenced": verdict.young_unreferenced,
         "orphan_min_age_hours": store.orphan_min_age_hours,
         "missing_sample": verdict.missing.iter().take(SAMPLE).collect::<Vec<_>>(),
@@ -373,6 +389,7 @@ pub async fn run() -> anyhow::Result<()> {
         "retired": retired.len(),
         "retire_failed": retire_failed.len(),
         "retire_kept": kept,
+        "retired_to_listed": moved.len(),
         "retired_sample": retired.iter().take(SAMPLE).collect::<Vec<_>>(),
         "retire_failed_sample": retire_failed.iter().take(SAMPLE).collect::<Vec<_>>(),
     });
@@ -516,6 +533,13 @@ mod tests {
             [old, "media/display/sha256/stray".to_owned()]
         );
         assert_eq!(verdict.orphan_bytes, 20);
+        assert_eq!(
+            verdict.orphans_by_day,
+            BTreeMap::from([
+                ("2026-12-16 png".to_owned(), 1),
+                ("unknown none".to_owned(), 1)
+            ])
+        );
         assert_eq!(verdict.young_unreferenced, 1);
         assert!(compare(&referenced, &[object(&young, Some("yesterday"))], cutoff).is_err());
     }
