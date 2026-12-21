@@ -1,0 +1,119 @@
+//! Terms drafts: staff write a draft of the next terms version, another staff member approves it, and an approved
+//! version never changes after.
+
+use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_member_api::{schema, Decided, Drafted, Queries, TermsDecision};
+
+use uuid::Uuid;
+
+static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_terms_draft_is_approved_by_another_staff_member_and_never_changed_after() -> TestResult {
+    run_in_disposable_database("member_terms_drafts", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query(
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
+        )
+        .execute(&pool)
+        .await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        // The four imported drafts wait for a staff member's revision: no one approves the import.
+        let imported = queries.terms_drafts(&pool).await?;
+        assert_eq!(imported.as_array().map(Vec::len), Some(4));
+        let tos = imported
+            .as_array()
+            .and_then(|drafts| drafts.iter().find(|d| d["version"]["kind"] == "terms_of_service"))
+            .ok_or("no imported terms of service")?;
+        let tos_id: Uuid = tos["draft_id"].as_str().ok_or("no id")?.parse()?;
+        let approve = |revision| TermsDecision { revision, decision: "approved".to_owned() };
+        assert!(matches!(
+            queries.decide_terms(&pool, tos_id, &approve(1), "synthetic-approver").await?,
+            Decided::OwnRevision
+        ));
+
+        let mut version = serde_json::json!({ "terms_id": "marketing-2999-01", "kind": "marketing", "title": "합성 마케팅",
+            "effective_from": "2999-01-01", "major": false, "body": "합성 전문 【확인 필요: 법인명】", "recipients": [],
+            "refusal_right": "", "refusal_consequence": "" });
+        let Drafted::Written(written) = queries.write_terms_draft(&pool, None, &version, "synthetic-writer").await? else {
+            return Err("the draft was not written".into());
+        };
+        let draft_id: Uuid = written["draft_id"].as_str().ok_or("no id")?.parse()?;
+        assert_eq!(written["revision"], 1);
+        // Its writer never approves it; a value left to confirm keeps it from approval.
+        assert!(matches!(
+            queries.decide_terms(&pool, draft_id, &approve(1), "synthetic-writer").await?,
+            Decided::OwnRevision
+        ));
+        assert!(matches!(
+            queries.decide_terms(&pool, draft_id, &approve(1), "synthetic-approver").await?,
+            Decided::NotReady(_)
+        ));
+        version["body"] = serde_json::Value::from("합성 전문");
+        let Drafted::Written(revised) =
+            queries.write_terms_draft(&pool, Some(draft_id), &version, "synthetic-reviser").await?
+        else {
+            return Err("the revision was not written".into());
+        };
+        assert_eq!(revised["revision"], 2);
+        assert!(matches!(
+            queries.decide_terms(&pool, draft_id, &approve(1), "synthetic-approver").await?,
+            Decided::Conflict(_)
+        ));
+        let Decided::Recorded(approved) =
+            queries.decide_terms(&pool, draft_id, &approve(2), "synthetic-writer").await?
+        else {
+            return Err("the approval was not recorded".into());
+        };
+        assert_eq!(approved["decision"], "approved");
+        // Published, announced before its day, and never changed: a decided draft takes no revision, the store refuses
+        // a rewrite, and a version is published only by an approval.
+        let versions = queries.terms_versions(&pool).await?;
+        assert_eq!(versions[0]["terms_id"], "marketing-2999-01");
+        assert!(matches!(
+            queries.write_terms_draft(&pool, Some(draft_id), &version, "synthetic-reviser").await?,
+            Drafted::Decided
+        ));
+        for rewrite in [
+            "UPDATE member.consent_terms SET effective_from = '2998-01-01'",
+            "DELETE FROM member.consent_terms",
+            "UPDATE member.consent_terms_draft SET written_by = 'someone'",
+            "DELETE FROM member.consent_terms_decision",
+        ] {
+            assert!(sqlx::query(rewrite).execute(&pool).await.is_err(), "{rewrite}");
+        }
+        assert!(sqlx::query(
+            "INSERT INTO member.consent_terms (terms_id, kind, effective_from, body) \
+             VALUES ('marketing-unapproved', 'marketing', '2999-01-01', '{}'::jsonb)",
+        )
+        .execute(&pool)
+        .await
+        .is_err());
+        // Withdrawn ends a draft; a version for a past day is refused.
+        let mut past = version.clone();
+        past["terms_id"] = serde_json::Value::from("marketing-2000-01");
+        past["effective_from"] = serde_json::Value::from("2000-01-01");
+        let Drafted::Written(old) = queries.write_terms_draft(&pool, None, &past, "synthetic-writer").await? else {
+            return Err("the past draft was not written".into());
+        };
+        let old_id: Uuid = old["draft_id"].as_str().ok_or("no id")?.parse()?;
+        assert!(matches!(
+            queries.decide_terms(&pool, old_id, &approve(1), "synthetic-approver").await?,
+            Decided::NotReady(_)
+        ));
+        let withdraw = TermsDecision { revision: 1, decision: "withdrawn".to_owned() };
+        assert!(matches!(
+            queries.decide_terms(&pool, old_id, &withdraw, "synthetic-writer").await?,
+            Decided::Recorded(_)
+        ));
+        let steps: Vec<String> = sqlx::query_scalar(
+            "SELECT action FROM member.audit_event WHERE source = 'member' AND action LIKE 'terms.%' ORDER BY occurred_at, event_id",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(steps, ["terms.draft", "terms.revise", "terms.approve", "terms.draft", "terms.withdraw"]);
+        Ok(())
+    })
+    .await
+}

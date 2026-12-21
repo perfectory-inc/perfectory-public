@@ -7,11 +7,12 @@ mod member;
 
 pub use listing::{ListingApiAnswer, ListingApiClient, ListingApiConfigError, ListingApiError};
 pub use member::{
-    BrokerageClaimed, BrokerageDecided, BrokerageMembership, BrokerageRequest,
+    BrokerageClaimed, BrokerageInvite, BrokerageInvited, BrokerageMembership,
     BusinessCertificateReading, BusinessClaim, BusinessClaimState, BusinessClaimed,
     BusinessMembership, CertificateUploaded, ConsentTerms, Consented, IdentityRecorded,
-    IdentityVerification, IdentityVerificationStarted, MemberApiClient, MemberApiConfigError,
-    MemberApiError, MemberApiHttpError, MemberInterest, MemberNotification, MemberRef, SignedUp,
+    IdentityVerification, IdentityVerificationStarted, InvitedBrokerage, MemberApiClient,
+    MemberApiConfigError, MemberApiError, MemberApiHttpError, MemberInterest, MemberNotification,
+    MemberRef, OfficeMember, OfficeMemberChanged, SignedUp,
 };
 
 /// Parses and validates a Foundation Platform endpoint URL.

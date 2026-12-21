@@ -41,6 +41,8 @@ export const ROUTES = {
   complexes: {
     index: "/complexes",
   },
+  /** 사무소 초대 링크 (`(authenticated)/invite/[code]/page.tsx`): 열면 그 사무소에 합류해요. */
+  invite: (code: string) => `/invite/${encodeURIComponent(code)}` as const,
   me: {
     notifications: "/me/notifications",
     bookmarks: "/me/bookmarks",

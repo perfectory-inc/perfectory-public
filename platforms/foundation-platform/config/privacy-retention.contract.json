@@ -35,8 +35,8 @@
       "kind": "member_anchor",
       "on_leave": "id_only",
       "days": null,
-      "basis": "Holds the member id, its Zitadel subject and when it left (and an imported member's old Gongzzang user id, or a synthetic member's kind); once the Zitadel user is deleted the subject names nobody. The tombstone the erasure run checks against.",
-      "stores": ["member.member", "member.member_version", "member.gongzzang_import", "member.synthetic_member"]
+      "basis": "Holds the member id, its Zitadel subject and when it left (and an imported member's old Gongzzang user id, or a synthetic member's kind; an office's invite codes, the representative who made each); once the Zitadel user is deleted the subject names nobody. The tombstone the erasure run checks against.",
+      "stores": ["member.member", "member.member_version", "member.gongzzang_import", "member.synthetic_member", "member.brokerage_invite"]
     },
     {
       "kind": "consent_record",

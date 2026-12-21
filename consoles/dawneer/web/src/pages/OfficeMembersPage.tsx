@@ -15,14 +15,15 @@ const ROLE_LABEL: Record<StaffBrokerageMembership["role"], string> = {
 	broker: "소속 공인중개사",
 	assistant: "중개보조원",
 };
-// A 중개보조원 is not placed: they may not advertise property (공인중개사법 제18조의2).
 const PLACED_ROLES: StaffBrokeragePlacement["role"][] = [
 	"representative",
 	"broker",
+	"assistant",
 ];
 const VERIFIED_LABEL: Record<string, string> = {
 	registry: "명부",
 	vworld_live: "브이월드 조회",
+	invite: "대표의 초대 코드",
 	"gongzzang-import": "옛 공짱에서 옮김",
 	staff: "직원 확인",
 };

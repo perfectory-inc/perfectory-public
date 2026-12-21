@@ -20,8 +20,8 @@ use foundation_member_api::{
     identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson},
     schema, tell_reviewed_listings,
     vault::{phone_digits, MemberKeys, Vault},
-    Claim, Consented, Decided, Decision, Drafted, MemberKind, NewConsent, NewContact, NewMember,
-    PersonalReadError, Proof, Queries, Refusal, SignUp, TermsDecision,
+    Changed, Claim, Consented, Invited, MemberKind, NewConsent, NewContact, NewMember,
+    PersonalReadError, Proof, Queries, Refusal, SignUp,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -166,6 +166,21 @@ async fn roster_broker(pool: &PgPool, load: i64) -> TestResult<i64> {
         "INSERT INTO member.real_estate_broker_member (sigungu_code, registration_no, registration_key,
              member_name, name_key, member_kind_name, license_no, license_key, position_name, loaded_by_load_id)
          VALUES ($1, $2, replace($2, '-', ''), '합성 소속', '합성 소속', '공인중개사', '209999998', '209999998', '일반', $3)
+         RETURNING id",
+    )
+    .bind(ROSTER_KEY.0)
+    .bind(ROSTER_KEY.1)
+    .bind(load)
+    .fetch_one(pool)
+    .await?)
+}
+
+/// A 중개보조원 of the office on the roster.
+async fn roster_assistant(pool: &PgPool, load: i64) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO member.real_estate_broker_member (sigungu_code, registration_no, registration_key,
+             member_name, name_key, member_kind_name, position_name, loaded_by_load_id)
+         VALUES ($1, $2, replace($2, '-', ''), '합성 보조', '합성 보조', '중개보조원', '일반', $3)
          RETURNING id",
     )
     .bind(ROSTER_KEY.0)
@@ -492,9 +507,9 @@ async fn a_member_signs_up_once() -> TestResult {
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-// One office's story, claim to approval, in order: split, each part would build the same state again.
+// One office's story, claim to invite to join, in order: split, each part would build the same state again.
 #[allow(clippy::too_many_lines)]
-async fn an_office_is_claimed_by_its_verified_representative_and_others_wait_for_their_approval(
+async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_invite_code(
 ) -> TestResult {
     run_in_disposable_database("member_office_claim", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -515,6 +530,14 @@ async fn an_office_is_claimed_by_its_verified_representative_and_others_wait_for
             async move {
                 queries
                     .claim(pool, broker, Some(&FakeIdentity), &TestVault, sub, registration, token)
+                    .await
+            }
+        };
+        let join = |sub: &'static str, code: String, token: &'static str| {
+            let (queries, pool, broker) = (&queries, &pool, &broker);
+            async move {
+                queries
+                    .join(pool, broker, Some(&FakeIdentity), &TestVault, sub, &code, token)
                     .await
             }
         };
@@ -553,57 +576,149 @@ async fn an_office_is_claimed_by_its_verified_representative_and_others_wait_for
         .fetch_all(&pool)
         .await?;
         assert_eq!(versions, vec![(1, Some("registry".to_owned()), Some(roster_row))]);
-
-        // A 소속공인중개사 the roster lists asks, once, and the representative alone sees and approves the request.
-        roster_broker(&pool, load).await?;
-        let staff = member(&pool, "synthetic-sub-2", false).await?;
-        verified(&pool, staff, "synthetic-ci-2").await?;
-        for _ in 0..2 {
-            let Claim::Requested(request) =
-                claim("synthetic-sub-2", ROSTER_KEY.1, "synthetic-ci-2|합성 소속").await?
-            else {
-                return Err("the roster's broker did not ask".into());
-            };
-            assert_eq!(request["member_id"], staff.to_string());
-            assert_eq!(request["role"], "broker");
-        }
         let office: Uuid =
             sqlx::query_scalar("SELECT brokerage_id FROM member.brokerage").fetch_one(&pool).await?;
-        assert!(queries.membership(&pool, office, staff).await?.is_none());
-        assert!(queries.requests(&pool, &TestVault, "synthetic-sub-2", office).await?.is_none());
-        let waiting = queries
-            .requests(&pool, &TestVault, "synthetic-sub-1", office)
-            .await?
-            .ok_or("the representative reads no requests")?;
-        assert_eq!(waiting.len(), 1);
-        assert_eq!(waiting[0]["member_id"], staff.to_string());
-        assert_eq!(waiting[0]["contact_hint"], "m***@e***.com");
+
+        // A 소속공인중개사 the roster lists does not claim the office by its number: they join by its code.
+        roster_broker(&pool, load).await?;
+        let colleague = member(&pool, "synthetic-sub-2", false).await?;
+        verified(&pool, colleague, "synthetic-ci-2").await?;
         assert!(matches!(
-            queries.decide(&pool, "synthetic-sub-2", office, staff, true).await?,
-            Decision::NotRepresentative
+            claim("synthetic-sub-2", ROSTER_KEY.1, "synthetic-ci-2|합성 소속").await?,
+            Claim::Refused(Refusal::NotRepresentative)
         ));
-        let Decision::Approved(membership) =
-            queries.decide(&pool, "synthetic-sub-1", office, staff, true).await?
+        assert!(queries.invite(&pool, "synthetic-sub-2", office, false).await?.is_none());
+        let invite = queries
+            .invite(&pool, "synthetic-sub-1", office, false)
+            .await?
+            .ok_or("the representative reads no invite")?;
+        let first = invite["code"].as_str().ok_or("no code")?.to_owned();
+        let again = queries
+            .invite(&pool, "synthetic-sub-1", office, false)
+            .await?
+            .ok_or("the representative reads no invite")?;
+        assert_eq!(again["code"], first.as_str());
+        let Invited::Office(invited) = queries
+            .invited(&pool, "synthetic-sub-2", &first.to_lowercase())
+            .await?
         else {
-            return Err("the representative's approval did not hold".into());
+            return Err("the code names no office".into());
+        };
+        assert_eq!(invited["brokerage_id"], office.to_string());
+        assert_eq!(invited["office_name"], "합성 중개사무소");
+        // Remade, the old code is taken no more.
+        let remade = queries
+            .invite(&pool, "synthetic-sub-1", office, true)
+            .await?
+            .ok_or("the representative remade no invite")?;
+        let code = remade["code"].as_str().ok_or("no code")?.to_owned();
+        assert_ne!(code, first);
+        assert!(matches!(
+            join("synthetic-sub-2", first.clone(), "synthetic-ci-2|합성 소속").await?,
+            Claim::Refused(Refusal::UnknownInvite)
+        ));
+        for _ in 0..2 {
+            let Claim::Joined(membership) =
+                join("synthetic-sub-2", code.clone(), "synthetic-ci-2|합성 소속").await?
+            else {
+                return Err("the roster's broker did not join".into());
+            };
+            assert_eq!(membership["member_id"], colleague.to_string());
+            assert_eq!(membership["role"], "broker");
+        }
+        assert!(queries.membership(&pool, office, colleague).await?.is_some());
+
+        // A 중개보조원 the roster lists joins as one; a name the office does not list joins too, as the least role,
+        // with no roster row named. Each version names the representative whose code it was.
+        roster_assistant(&pool, load).await?;
+        let assistant = member(&pool, "synthetic-sub-4", false).await?;
+        verified(&pool, assistant, "synthetic-ci-4").await?;
+        let Claim::Joined(membership) =
+            join("synthetic-sub-4", code.clone(), "synthetic-ci-4|합성 보조").await?
+        else {
+            return Err("the roster's assistant did not join".into());
+        };
+        assert_eq!(membership["role"], "assistant");
+        let stranger = member(&pool, "synthetic-sub-5", false).await?;
+        verified(&pool, stranger, "synthetic-ci-5").await?;
+        let Claim::Joined(membership) =
+            join("synthetic-sub-5", code.clone(), "synthetic-ci-5|합성 아무개").await?
+        else {
+            return Err("a name the roster does not list did not join".into());
+        };
+        assert_eq!(membership["role"], "assistant");
+        let proof: Vec<(Option<String>, bool, Option<Uuid>)> = sqlx::query_as(
+            "SELECT verified_by, verified_roster_member_id IS NOT NULL, decided_by \
+             FROM member.brokerage_membership_current WHERE member_id = ANY($1) ORDER BY member_id",
+        )
+        .bind(vec![colleague, assistant, stranger])
+        .fetch_all(&pool)
+        .await?;
+        let invite = Some("invite".to_owned());
+        assert_eq!(
+            proof,
+            vec![
+                (invite.clone(), true, Some(representative)),
+                (invite.clone(), true, Some(representative)),
+                (invite, false, Some(representative)),
+            ]
+        );
+
+        // The representative sees their people, sets a role whatever the roster says, and takes one out.
+        assert!(queries.office_members(&pool, &TestVault, "synthetic-sub-2", office).await?.is_none());
+        let people = queries
+            .office_members(&pool, &TestVault, "synthetic-sub-1", office)
+            .await?
+            .ok_or("the representative reads no people")?;
+        let roles: Vec<&str> = people.iter().filter_map(|person| person["role"].as_str()).collect();
+        assert_eq!(roles, ["representative", "broker", "assistant", "assistant"]);
+        assert_eq!(people[1]["contact_hint"], "m***@e***.com");
+        assert!(matches!(
+            queries.change_member(&pool, "synthetic-sub-2", office, stranger, Some("broker")).await?,
+            Changed::NotRepresentative
+        ));
+        assert!(matches!(
+            queries.change_member(&pool, "synthetic-sub-1", office, stranger, Some("representative")).await?,
+            Changed::Invalid
+        ));
+        assert!(matches!(
+            queries.change_member(&pool, "synthetic-sub-1", office, representative, Some("broker")).await?,
+            Changed::NoMember
+        ));
+        let Changed::Set(membership) =
+            queries.change_member(&pool, "synthetic-sub-1", office, stranger, Some("broker")).await?
+        else {
+            return Err("the representative did not set a role".into());
         };
         assert_eq!(membership["role"], "broker");
         assert!(matches!(
-            queries.decide(&pool, "synthetic-sub-1", office, staff, true).await?,
-            Decision::NoRequest
+            queries.change_member(&pool, "synthetic-sub-1", office, assistant, None).await?,
+            Changed::Removed
         ));
-        let decided: Option<Uuid> = sqlx::query_scalar(
-            "SELECT decided_by FROM member.brokerage_membership_current WHERE member_id = $1",
+        assert!(queries.membership(&pool, office, assistant).await?.is_none());
+        assert!(matches!(
+            queries.change_member(&pool, "synthetic-sub-1", office, assistant, None).await?,
+            Changed::NoMember
+        ));
+        let decided: Vec<(String, bool, Option<Uuid>)> = sqlx::query_as(
+            "SELECT role, active, decided_by FROM member.brokerage_membership_current \
+             WHERE member_id = ANY($1) ORDER BY member_id",
         )
-        .bind(staff)
-        .fetch_one(&pool)
+        .bind(vec![assistant, stranger])
+        .fetch_all(&pool)
         .await?;
-        assert_eq!(decided, Some(representative));
+        assert_eq!(
+            decided,
+            vec![
+                ("assistant".to_owned(), false, Some(representative)),
+                ("broker".to_owned(), true, Some(representative)),
+            ]
+        );
 
         // A member with no verification on record has nothing to compare; one refused too often is stopped first.
         member(&pool, "synthetic-sub-3", false).await?;
         assert!(matches!(
-            claim("synthetic-sub-3", ROSTER_KEY.1, "synthetic-ci-3|합성 소속").await?,
+            join("synthetic-sub-3", code.clone(), "synthetic-ci-3|합성 소속").await?,
             Claim::NotVerified
         ));
         for _ in 0..3 {
@@ -613,6 +728,10 @@ async fn an_office_is_claimed_by_its_verified_representative_and_others_wait_for
             claim("synthetic-sub-1", ROSTER_KEY.1, "synthetic-ci-1|합성 중개사").await?,
             Claim::TooManyFailures
         ));
+        assert!(matches!(
+            queries.invited(&pool, "synthetic-sub-1", &code).await?,
+            Invited::TooManyFailures
+        ));
         let audited: Vec<String> = sqlx::query_scalar(
             "SELECT action FROM member.audit_event WHERE source = 'member' AND action LIKE 'brokerage.%' ORDER BY event_id",
         )
@@ -621,13 +740,14 @@ async fn an_office_is_claimed_by_its_verified_representative_and_others_wait_for
         assert_eq!(
             audited,
             [
-                "brokerage.claim_refused", "brokerage.claim_refused", "brokerage.claim", "brokerage.request",
-                "brokerage.requests_read", "brokerage.approve", "brokerage.claim_refused", "brokerage.claim_refused", "brokerage.claim_refused",
+                "brokerage.claim_refused", "brokerage.claim_refused", "brokerage.claim", "brokerage.claim_refused",
+                "brokerage.invite_made", "brokerage.invite_made", "brokerage.claim_refused", "brokerage.join",
+                "brokerage.join", "brokerage.join", "brokerage.members_read", "brokerage.role_set",
+                "brokerage.remove", "brokerage.claim_refused", "brokerage.claim_refused", "brokerage.claim_refused",
             ]
         );
         let read = queries.brokerage(&pool, office).await?.ok_or("no office")?;
-        assert_eq!(read["office_name"], "합성 중개사무소");
-        assert_eq!(read["members"].as_array().map(Vec::len), Some(2));
+        assert_eq!(read["members"].as_array().map(Vec::len), Some(3));
         Ok(())
     })
     .await
@@ -989,116 +1109,6 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
         assert_eq!(audited.iter().filter(|(action, _)| action == "member.consent").count(), 5);
         let read = audited.iter().find(|(action, _)| action == "customer.read").ok_or("no read")?;
         assert_eq!(read.1["member_ids"], serde_json::json!([consenting.to_string()]));
-        Ok(())
-    })
-    .await
-}
-
-#[tokio::test]
-#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_terms_draft_is_approved_by_another_staff_member_and_never_changed_after() -> TestResult {
-    run_in_disposable_database("member_terms_drafts", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
-        let queries = Queries::from_contract(&schema()?)?;
-        // The four imported drafts wait for a staff member's revision: no one approves the import.
-        let imported = queries.terms_drafts(&pool).await?;
-        assert_eq!(imported.as_array().map(Vec::len), Some(4));
-        let tos = imported
-            .as_array()
-            .and_then(|drafts| drafts.iter().find(|d| d["version"]["kind"] == "terms_of_service"))
-            .ok_or("no imported terms of service")?;
-        let tos_id: Uuid = tos["draft_id"].as_str().ok_or("no id")?.parse()?;
-        let approve = |revision| TermsDecision { revision, decision: "approved".to_owned() };
-        assert!(matches!(
-            queries.decide_terms(&pool, tos_id, &approve(1), "synthetic-approver").await?,
-            Decided::OwnRevision
-        ));
-
-        let mut version = serde_json::json!({ "terms_id": "marketing-2999-01", "kind": "marketing", "title": "합성 마케팅",
-            "effective_from": "2999-01-01", "major": false, "body": "합성 전문 【확인 필요: 법인명】", "recipients": [],
-            "refusal_right": "", "refusal_consequence": "" });
-        let Drafted::Written(written) = queries.write_terms_draft(&pool, None, &version, "synthetic-writer").await? else {
-            return Err("the draft was not written".into());
-        };
-        let draft_id: Uuid = written["draft_id"].as_str().ok_or("no id")?.parse()?;
-        assert_eq!(written["revision"], 1);
-        // Its writer never approves it; a value left to confirm keeps it from approval.
-        assert!(matches!(
-            queries.decide_terms(&pool, draft_id, &approve(1), "synthetic-writer").await?,
-            Decided::OwnRevision
-        ));
-        assert!(matches!(
-            queries.decide_terms(&pool, draft_id, &approve(1), "synthetic-approver").await?,
-            Decided::NotReady(_)
-        ));
-        version["body"] = serde_json::Value::from("합성 전문");
-        let Drafted::Written(revised) =
-            queries.write_terms_draft(&pool, Some(draft_id), &version, "synthetic-reviser").await?
-        else {
-            return Err("the revision was not written".into());
-        };
-        assert_eq!(revised["revision"], 2);
-        assert!(matches!(
-            queries.decide_terms(&pool, draft_id, &approve(1), "synthetic-approver").await?,
-            Decided::Conflict(_)
-        ));
-        let Decided::Recorded(approved) =
-            queries.decide_terms(&pool, draft_id, &approve(2), "synthetic-writer").await?
-        else {
-            return Err("the approval was not recorded".into());
-        };
-        assert_eq!(approved["decision"], "approved");
-        // Published, announced before its day, and never changed: a decided draft takes no revision, the store refuses
-        // a rewrite, and a version is published only by an approval.
-        let versions = queries.terms_versions(&pool).await?;
-        assert_eq!(versions[0]["terms_id"], "marketing-2999-01");
-        assert!(matches!(
-            queries.write_terms_draft(&pool, Some(draft_id), &version, "synthetic-reviser").await?,
-            Drafted::Decided
-        ));
-        for rewrite in [
-            "UPDATE member.consent_terms SET effective_from = '2998-01-01'",
-            "DELETE FROM member.consent_terms",
-            "UPDATE member.consent_terms_draft SET written_by = 'someone'",
-            "DELETE FROM member.consent_terms_decision",
-        ] {
-            assert!(sqlx::query(rewrite).execute(&pool).await.is_err(), "{rewrite}");
-        }
-        assert!(sqlx::query(
-            "INSERT INTO member.consent_terms (terms_id, kind, effective_from, body) \
-             VALUES ('marketing-unapproved', 'marketing', '2999-01-01', '{}'::jsonb)",
-        )
-        .execute(&pool)
-        .await
-        .is_err());
-        // Withdrawn ends a draft; a version for a past day is refused.
-        let mut past = version.clone();
-        past["terms_id"] = serde_json::Value::from("marketing-2000-01");
-        past["effective_from"] = serde_json::Value::from("2000-01-01");
-        let Drafted::Written(old) = queries.write_terms_draft(&pool, None, &past, "synthetic-writer").await? else {
-            return Err("the past draft was not written".into());
-        };
-        let old_id: Uuid = old["draft_id"].as_str().ok_or("no id")?.parse()?;
-        assert!(matches!(
-            queries.decide_terms(&pool, old_id, &approve(1), "synthetic-approver").await?,
-            Decided::NotReady(_)
-        ));
-        let withdraw = TermsDecision { revision: 1, decision: "withdrawn".to_owned() };
-        assert!(matches!(
-            queries.decide_terms(&pool, old_id, &withdraw, "synthetic-writer").await?,
-            Decided::Recorded(_)
-        ));
-        let steps: Vec<String> = sqlx::query_scalar(
-            "SELECT action FROM member.audit_event WHERE source = 'member' AND action LIKE 'terms.%' ORDER BY occurred_at, event_id",
-        )
-        .fetch_all(&pool)
-        .await?;
-        assert_eq!(steps, ["terms.draft", "terms.revise", "terms.approve", "terms.draft", "terms.withdraw"]);
         Ok(())
     })
     .await

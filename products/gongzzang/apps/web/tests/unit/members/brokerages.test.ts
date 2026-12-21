@@ -1,16 +1,32 @@
 import ky from "ky";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const post = vi.fn();
-const decide = vi.fn();
+const claim = vi.fn();
+const join = vi.fn();
+const invite = vi.fn();
+const remake = vi.fn();
+const role = vi.fn();
+const remove = vi.fn();
 vi.mock("@/lib/api/api-proxy-client.generated", () => ({
   apiProxyClient: {
-    brokerageClaim: { post: (...args: unknown[]) => post(...args) },
-    brokerageRequestDecision: { post: (...args: unknown[]) => decide(...args) },
+    brokerageClaim: { postJson: (...args: unknown[]) => claim(...args) },
+    brokerageJoin: { postJson: (...args: unknown[]) => join(...args) },
+    brokerageInvite: { getJson: (...args: unknown[]) => invite(...args) },
+    brokerageInviteRemake: { postJson: (...args: unknown[]) => remake(...args) },
+    officeMemberRole: { post: (...args: unknown[]) => role(...args) },
+    officeMemberRemove: { post: (...args: unknown[]) => remove(...args) },
   },
 }));
 
-import { claimBrokerage, claimRefusal, decideBrokerageRequest } from "@/lib/members/brokerages";
+import {
+  claimBrokerage,
+  claimRefusal,
+  fetchBrokerageInvite,
+  inviteLink,
+  joinBrokerage,
+  removeOfficeMember,
+  setOfficeMemberRole,
+} from "@/lib/members/brokerages";
 
 async function refusedWith(status: number, body: string): Promise<unknown> {
   const fetch = async () =>
@@ -18,44 +34,56 @@ async function refusedWith(status: number, body: string): Promise<unknown> {
   return ky("https://gongzzang.invalid/me/brokerages", { fetch, retry: 0 }).catch((e) => e);
 }
 
+const membership = { brokerage_id: "b", role: "assistant", since: "2026-12-20T00:00:00Z" };
+const code = {
+  brokerage_id: "b",
+  code: "K7QM2XRD",
+  made_at: "2026-12-20T00:00:00Z",
+  expires_at: "2027-01-19T00:00:00Z",
+};
+
 describe("중개사 인증", () => {
   beforeEach(() => {
-    post.mockReset();
-    decide.mockReset();
+    for (const call of [claim, join, invite, remake, role, remove]) call.mockReset();
   });
 
-  it("대표는 바로 소속이 돼요", async () => {
-    post.mockResolvedValue(
-      Response.json({ brokerage_id: "b", role: "representative", since: "2026-12-20T00:00:00Z" }),
-    );
+  it("대표는 등록번호로 바로 소속이 돼요", async () => {
+    claim.mockResolvedValue({ ...membership, role: "representative" });
     const result = await claimBrokerage(" 11-2026-0001 ", "token");
-    expect(post).toHaveBeenCalledWith({
+    expect(claim).toHaveBeenCalledWith({
       json: { registration_no: "11-2026-0001", identity_token: "token" },
     });
-    expect(result).toEqual({
-      kind: "joined",
-      membership: { brokerage_id: "b", role: "representative", since: "2026-12-20T00:00:00Z" },
-    });
+    expect(result.role).toBe("representative");
   });
 
-  it("대표가 아니면 대표 승인 대기예요(202)", async () => {
-    const request = {
-      brokerage_id: "b",
-      member_id: "m",
-      role: "broker",
-      requested_at: "2026-12-20T00:00:00Z",
-    };
-    post.mockResolvedValue(Response.json(request, { status: 202 }));
-    expect(await claimBrokerage("11-2026-0001", "token")).toEqual({ kind: "requested", request });
+  it("초대 코드로 합류하면 대표가 받는 단계 없이 소속이에요", async () => {
+    join.mockResolvedValue(membership);
+    expect(await joinBrokerage("K7QM2XRD", "token")).toEqual(membership);
+    expect(join).toHaveBeenCalledWith({ code: "K7QM2XRD" }, { json: { identity_token: "token" } });
   });
 
-  it("대표의 승인·거절은 사무소와 회원을 경로로 보내요", async () => {
-    decide.mockResolvedValue(new Response(null, { status: 204 }));
-    await decideBrokerageRequest("b", "m", false);
-    expect(decide).toHaveBeenCalledWith(
-      { brokerage_id: "b", member_id: "m" },
-      { json: { approve: false } },
+  it("대표는 초대 코드를 보거나 다시 만들어요", async () => {
+    invite.mockResolvedValue(code);
+    remake.mockResolvedValue({ ...code, code: "ZZZZ0000" });
+    expect(await fetchBrokerageInvite("b")).toEqual(code);
+    expect((await fetchBrokerageInvite("b", true)).code).toBe("ZZZZ0000");
+    expect(invite).toHaveBeenCalledWith({ brokerage_id: "b" });
+    expect(remake).toHaveBeenCalledWith({ brokerage_id: "b" });
+    expect(inviteLink("https://gongzzang.invalid", "K7QM2XRD")).toBe(
+      "https://gongzzang.invalid/invite/K7QM2XRD",
     );
+  });
+
+  it("대표는 직위를 정하고 내보내요: 사무소와 회원을 경로로 보내요", async () => {
+    role.mockResolvedValue(Response.json(membership));
+    remove.mockResolvedValue(new Response(null, { status: 204 }));
+    await setOfficeMemberRole("b", "m", "broker");
+    await removeOfficeMember("b", "m");
+    expect(role).toHaveBeenCalledWith(
+      { brokerage_id: "b", member_id: "m" },
+      { json: { role: "broker" } },
+    );
+    expect(remove).toHaveBeenCalledWith({ brokerage_id: "b", member_id: "m" });
   });
 
   it("거절 사유는 공짱 API 문제 응답의 제목이에요", async () => {

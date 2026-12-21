@@ -48,7 +48,9 @@ pub mod zitadel;
 
 pub use consent::{invalid, Consented, Decided, Drafted, NewConsent, Staff, TermsDecision};
 pub use inbox::{tell_decided_reports, tell_reviewed_listings, UNREAD_COUNT_CAP};
-pub use office::{BrokerageClaim, BrokerageDecision, Claim, Decision, Refusal};
+pub use office::{
+    BrokerageClaim, BrokerageJoin, BrokerageRoleChange, Changed, Claim, Invited, Refusal,
+};
 use vault::{phone_digits, Vault};
 
 /// The one definition of the domain's resources.
@@ -98,6 +100,8 @@ pub struct Queries {
     /// The confidence (0–100) below which a field read from a certificate is the member's to check
     /// (`x-member.certificates.confidence_floor`).
     certificate_confidence_floor: f32,
+    /// The days an office's invite code lasts (`x-member.invites.days`).
+    invite_days: i32,
     /// The words of a broker office's trade name (`x-member.broker_office.trade_name_words`).
     broker_office_words: Vec<String>,
     /// The roster's name of an open office's standing (`x-member.broker_office.open_status_name`).
@@ -118,6 +122,15 @@ fn enumerated(schema: &Value, pointer: &str) -> anyhow::Result<Vec<String>> {
                 .collect()
         })
         .with_context(|| format!("config/member.contract.json has no enum of strings at {pointer}"))
+}
+
+/// The positive whole number at `pointer` in `schema`.
+fn positive(schema: &Value, pointer: &str) -> anyhow::Result<i64> {
+    schema
+        .pointer(pointer)
+        .and_then(Value::as_i64)
+        .filter(|number| *number > 0)
+        .with_context(|| format!("config/member.contract.json has no positive number at {pointer}"))
 }
 
 impl Queries {
@@ -197,16 +210,9 @@ impl Queries {
                  AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = g.member_id) AND t.kind = 'third_party' AND t.body->'recipients' @> jsonb_build_array(jsonb_build_object('recipient_id', $1::text)) \
                  ORDER BY g.member_id"
             ),
-            claim_failures_per_day: schema
-                .pointer("/x-member/claims/failures_per_day")
-                .and_then(Value::as_i64)
-                .filter(|cap| *cap > 0)
-                .context("config/member.contract.json has no positive x-member.claims.failures_per_day")?,
-            certificates_per_day: schema
-                .pointer("/x-member/certificates/per_day")
-                .and_then(Value::as_i64)
-                .filter(|cap| *cap > 0)
-                .context("config/member.contract.json has no positive x-member.certificates.per_day")?,
+            claim_failures_per_day: positive(schema, "/x-member/claims/failures_per_day")?,
+            invite_days: i32::try_from(positive(schema, "/x-member/invites/days")?)?,
+            certificates_per_day: positive(schema, "/x-member/certificates/per_day")?,
             #[allow(clippy::cast_possible_truncation)] // a confidence, 0–100
             certificate_confidence_floor: schema
                 .pointer("/x-member/certificates/confidence_floor")
@@ -787,13 +793,23 @@ pub fn router(state: AppState) -> Router {
             get(office::memberships).post(office::claim),
         )
         .route(
-            "/v1/members/me/brokerages/{brokerage_id}/requests",
-            get(office::requests),
+            "/v1/members/me/brokerages/{brokerage_id}/invite",
+            get(office::current_invite).post(office::remake_invite),
         )
         .route(
-            "/v1/members/me/brokerages/{brokerage_id}/requests/{member_id}",
-            post(office::decide),
+            "/v1/members/me/brokerages/{brokerage_id}/members",
+            get(office::office_members),
         )
+        .route(
+            "/v1/members/me/brokerages/{brokerage_id}/members/{member_id}",
+            post(office::set_member_role),
+        )
+        .route(
+            "/v1/members/me/brokerages/{brokerage_id}/members/{member_id}/remove",
+            post(office::remove_member),
+        )
+        .route("/v1/brokerage-invites/{code}", get(office::invited))
+        .route("/v1/brokerage-invites/{code}/join", post(office::join))
         .route(
             "/v1/members/me/identity-verifications",
             post(identity::start),

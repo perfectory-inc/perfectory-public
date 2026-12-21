@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/v1/brokerage-invites/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 초대 코드가 부르는 사무소: 합류 전에 회원이 확인한다. 없는 코드는 하루 실패 수에 센다. */
+        get: operations["invitedBrokerage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/brokerage-invites/{code}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 초대 코드로 사무소에 합류한다. 코드가 대표의 동의라서 대표가 받는 단계는 없다. 본인인증 실명이 명부의 그 사무소에 있으면 명부의 직위로, 없으면 중개보조원으로 시작하고, 직위는 대표가 바꾼다. 이미 소속이면 그대로 답한다. */
+        post: operations["joinBrokerage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/brokerages/{brokerage_id}": {
         parameters: {
             query?: never;
@@ -184,10 +218,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 부른 회원이 지금 소속된 사무소들(대표·소속, 승인 기다리는 신청은 빼고). */
+        /** 부른 회원이 지금 소속된 사무소들(대표·소속 공인중개사·중개보조원). */
         get: operations["myBrokerages"];
         put?: never;
-        /** 사무소 들기: 본인인증 실명과 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 대표로 들고, 소속공인중개사·중개보조원이면 대표의 승인을 기다린다. 이미 그렇게 서 있으면 그대로 답한다. */
+        /** 대표의 사무소 인증: 본인인증 실명과 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 대표로 든다. 이미 그렇게 서 있으면 그대로 답한다. 소속 공인중개사·중개보조원은 이 길이 아니라 사무소 초대 코드로 든다. */
         post: operations["claimBrokerage"];
         delete?: never;
         options?: never;
@@ -195,15 +229,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/members/me/brokerages/{brokerage_id}/requests": {
+    "/v1/members/me/brokerages/{brokerage_id}/invite": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** 대표가 받거나 거절할 소속 신청, 오래된 것부터. 이름은 싣지 않는다. */
-        get: operations["brokerageRequests"];
+        /** 대표가 사무소의 지금 초대 코드를 본다(복사해 건넨다). 없거나 기한(x-member.invites.days)이 지났으면 새로 만든다. */
+        get: operations["brokerageInvite"];
+        put?: never;
+        /** 대표가 초대 코드를 다시 만든다. 옛 코드는 바로 받지 않는다. 감사 기록 하나를 남긴다. */
+        post: operations["remakeBrokerageInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/members/me/brokerages/{brokerage_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 대표가 사무소의 지금 소속 인원을 본다(대표 먼저). 각자 가린 이메일을 같이 준다. 감사 기록 하나를 남긴다. */
+        get: operations["officeMembers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -212,7 +264,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/members/me/brokerages/{brokerage_id}/requests/{member_id}": {
+    "/v1/members/me/brokerages/{brokerage_id}/members/{member_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -221,8 +273,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 대표가 소속 신청 하나를 받거나 거절한다. 감사 기록 하나를 남긴다. */
-        post: operations["decideBrokerageRequest"];
+        /** 대표가 소속 인원의 직위(소속 공인중개사·중개보조원)를 정한다. 명부와 달라도 막지 않는다. 누가 언제 정했는지 새 판과 감사 기록에 남는다. */
+        post: operations["setOfficeMemberRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/members/me/brokerages/{brokerage_id}/members/{member_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 대표가 소속 인원을 내보낸다. 누가 언제 했는지 새 판과 감사 기록에 남는다. */
+        post: operations["removeOfficeMember"];
         delete?: never;
         options?: never;
         head?: never;
@@ -528,7 +597,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 회원 하나의 사무소 소속, 받은 것과 신청 중인 것. */
+        /** 회원 하나의 지금 사무소 소속. */
         get: operations["staffMemberBrokerages"];
         put?: never;
         /** 직원이 서류를 확인하고 회원을 사무소에 넣는다(대표 승인 없이 바로 소속, 사무소가 없으면 만든다). 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다. 이미 그 역할로 속해 있으면 그대로 답한다. */
@@ -548,7 +617,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 직원이 서류를 확인하고 회원을 사무소에서 뺀다(신청 중이면 거절). 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다. */
+        /** 직원이 서류를 확인하고 회원을 사무소에서 뺀다. 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다. */
         post: operations["staffRemoveFromBrokerage"];
         delete?: never;
         options?: never;
@@ -634,17 +703,37 @@ export interface components {
             /** @description 명부의 영업 상태 이름 (영업·휴업·폐업 등). */
             status_name: string | null;
         };
-        /** @description 사무소 들기: 본인인증 결과의 실명과 중개사무소 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 바로 대표로 들고, 소속공인중개사·중개보조원이면 그 사무소 대표의 승인을 기다린다. 실명은 비교에만 쓰고 남기지 않는다. */
+        /** @description 대표의 사무소 인증: 본인인증 결과의 실명과 중개사무소 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 대표로 든다. 소속 공인중개사·중개보조원은 사무소 초대 코드로 든다(BrokerageJoin). 실명은 비교에만 쓰고 남기지 않는다. */
         BrokerageClaim: {
             /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번. */
             identity_token: string;
             /** @description 중개사무소 등록번호 (법정 게시 정보). */
             registration_no: string;
         };
-        /** @description 대표가 소속 신청 하나를 받거나 거절한다. */
-        BrokerageDecision: {
-            /** @description 받으면 true, 거절이면 false. */
-            approve: boolean;
+        /** @description 사무소의 지금 초대 코드. 대표만 본다. 공짱 화면은 이 코드로 초대 링크를 만들고 코드도 함께 보여 손으로 칠 수 있게 한다. 다시 만들면 옛 코드는 바로 받지 않는다. */
+        BrokerageInvite: {
+            /**
+             * Format: uuid
+             * @description 중개사무소 id.
+             */
+            brokerage_id: string;
+            /** @description 초대 코드: 헷갈리는 글자(I·L·O·U) 없는 8자. 새었다 싶으면 대표가 다시 만든다. */
+            code: string;
+            /**
+             * Format: date-time
+             * @description 이 코드가 끝나는 때(x-member.invites.days). 그 뒤 대표가 보면 새 코드를 만든다.
+             */
+            expires_at: string;
+            /**
+             * Format: date-time
+             * @description 이 코드를 만든 때.
+             */
+            made_at: string;
+        };
+        /** @description 사무소 초대 코드로 합류: 코드가 대표의 동의라서 대표가 받는 단계는 없다. 본인인증 결과의 실명이 중개사 명부의 그 사무소에 있으면 명부의 직위(소속 공인중개사·중개보조원)로, 없으면 중개보조원으로 시작하고, 직위는 대표가 정한다. 실명은 명부와 비교에만 쓰고 남기지 않는다. */
+        BrokerageJoin: {
+            /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번. */
+            identity_token: string;
         };
         /** @description 회원 하나가 중개사무소 하나에 속함. 이름은 명부에 있고 여기에 싣지 않는다. */
         BrokerageMembership: {
@@ -671,27 +760,10 @@ export interface components {
             /** @description 명부가 사무소를 휴업·휴업연장으로 둔다: 새 매물을 올리지 못한다. 소속 하나를 묻는 답(GET /v1/brokerages/{brokerage_id}/members/{member_id})에만 싣는다. */
             suspended?: boolean;
         };
-        /** @description 중개사무소 대표의 승인을 기다리는 소속 신청 하나. 신청한 사람은 본인인증 실명이 명부의 그 사무소 소속으로 확인됐다. */
-        BrokerageRequest: {
+        /** @description 대표가 소속 인원의 직위를 정한다. 명부와 달라도 막지 않는다. */
+        BrokerageRoleChange: {
             /**
-             * Format: uuid
-             * @description 중개사무소 id.
-             */
-            brokerage_id: string;
-            /** @description 대표가 누구의 신청인지 알아보게 가린 이메일(h***@g***.com): 앞 글자와 최상위 도메인만 보여 연락처가 되지 못한다. 신청 목록에만 있고, 이메일이 없으면 null. */
-            contact_hint?: string | null;
-            /**
-             * Format: uuid
-             * @description 신청한 회원 id.
-             */
-            member_id: string;
-            /**
-             * Format: date-time
-             * @description 신청한 때.
-             */
-            requested_at: string;
-            /**
-             * @description 명부가 말하는 사무소에서의 역할: 소속 공인중개사, 중개보조원.
+             * @description broker 소속 공인중개사, assistant 중개보조원.
              * @enum {unknown}
              */
             role: "broker" | "assistant";
@@ -984,6 +1056,16 @@ export interface components {
              */
             target_kind: "listing" | "parcel" | "court_auction" | "manufacturer" | "industrial_complex";
         };
+        /** @description 초대 코드가 부르는 사무소: 합류 전에 회원이 확인한다. */
+        InvitedBrokerage: {
+            /**
+             * Format: uuid
+             * @description 중개사무소 id.
+             */
+            brokerage_id: string;
+            /** @description 명부의 사무소 이름(법정 게시 정보). 명부에 없으면 null. */
+            office_name: string | null;
+        };
         /** @description 로그인하는 회원 하나. 본인만 읽는다. */
         Member: {
             /** @description 회원이 속한 중개사무소. */
@@ -1087,7 +1169,27 @@ export interface components {
             /** @description 이번에 읽음이 된 알림 수. */
             marked: number;
         };
-        /** @description 직원이 보는 회원 하나의 사무소 소속 하나(받은 것과 신청 중인 것). 이름·연락처·근거 메모는 싣지 않는다. */
+        /** @description 대표가 보는 자기 사무소의 소속 인원 하나. 이름은 싣지 않고, 누구인지 알아보도록 가린 이메일만 싣는다. */
+        OfficeMember: {
+            /** @description 가린 이메일(첫 글자와 끝 도메인만, 예: k***@g***.com): 연락처가 되지 못한다. 이메일이 없으면 null. */
+            contact_hint: string | null;
+            /**
+             * Format: uuid
+             * @description 회원 id.
+             */
+            member_id: string;
+            /**
+             * @description 사무소에서의 직위: 대표, 소속 공인중개사, 중개보조원.
+             * @enum {unknown}
+             */
+            role: "representative" | "broker" | "assistant";
+            /**
+             * Format: date-time
+             * @description 이 소속이 지금 모습이 된 때.
+             */
+            since: string;
+        };
+        /** @description 직원이 보는 회원 하나의 지금 사무소 소속 하나. 이름·연락처·근거 메모는 싣지 않는다. */
         StaffBrokerageMembership: {
             /** @description 지금 소속이면 true. */
             active: boolean;
@@ -1101,8 +1203,6 @@ export interface components {
              * @description 회원 id.
              */
             member_id: string;
-            /** @description 대표의 승인을 기다리는 신청이면 true. */
-            pending: boolean;
             /** @description 중개사무소 등록번호. */
             registration_no: string;
             /**
@@ -1118,26 +1218,26 @@ export interface components {
              */
             since: string;
             /**
-             * @description 무엇으로 확인했나: registry 명부, vworld_live 실시간 등록부, staff 직원의 서류 확인, gongzzang-import 옛 공짱에서 옮김(명부 대조). 예전 판은 null.
+             * @description 무엇으로 들었나: registry 명부, vworld_live 실시간 등록부, invite 대표의 초대 코드, staff 직원의 서류 확인, gongzzang-import 옛 공짱에서 옮김(명부 대조). 예전 판은 null.
              * @enum {unknown}
              */
-            verified_by: "registry" | "vworld_live" | "staff" | "gongzzang-import" | null;
+            verified_by: "registry" | "vworld_live" | "invite" | "staff" | "gongzzang-import" | null;
         };
-        /** @description 직원이 서류를 확인하고 회원을 사무소에 넣는다(대표의 승인 없이 바로 소속). 사무소가 아직 없으면 만든다. */
+        /** @description 직원이 서류를 확인하고 회원을 사무소에 바로 넣는다. 사무소가 아직 없으면 만든다. */
         StaffBrokeragePlacement: {
             /** @description 근거: 확인한 서류와 확인 방법의 메모. 개인정보(주민번호·연락처·실명 등)는 적지 않는다. 소속 판에만 남고(보관은 소속 판의 보관 종류를 따른다), 감사 기록에는 메모가 있다는 것과 그 판만 싣는다. 탈퇴하면 소속 판과 함께 지운다. */
             evidence: string;
             /** @description 중개사무소 등록번호. */
             registration_no: string;
             /**
-             * @description 사무소에서의 역할. 중개보조원은 두지 않는다(공인중개사법 제18조의2: 매물 광고 불가).
+             * @description 사무소에서의 역할.
              * @enum {unknown}
              */
-            role: "representative" | "broker";
+            role: "representative" | "broker" | "assistant";
             /** @description 사무소의 시군구 코드(5자리). */
             sigungu_code: string;
         };
-        /** @description 직원이 서류를 확인하고 회원을 사무소에서 뺀다(신청 중이면 거절). */
+        /** @description 직원이 서류를 확인하고 회원을 사무소에서 뺀다. */
         StaffBrokerageRemoval: {
             /** @description 근거: 빼는 까닭과 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다. */
             evidence: string;
@@ -1271,6 +1371,133 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    invitedBrokerage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 초대 코드(8자, 대소문자·띄어쓰기·- 는 따지지 않는다). */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 코드가 부르는 사무소. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitedBrokerage"];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description result: unknown_invite 지금 어느 사무소의 코드도 아니다(다시 만들어 끝난 코드 포함). 하루 실패 수에 센다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 본인인증도 코드도 묻지 않는다. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    joinBrokerage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 초대 코드(8자, 대소문자·띄어쓰기·- 는 따지지 않는다). */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrokerageJoin"];
+            };
+        };
+        responses: {
+            /** @description 지금의 소속. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerageMembership"];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본인인증한 회원이 아니다(비교할 본인인증 기록이 없다). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절했다(result: identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, office_not_open 명부의 그 사무소가 영업중이 아님, unknown_invite 지금 어느 사무소의 코드도 아님). 하루 실패 수에 센다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 본인인증도 코드도 묻지 않는다. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 토큰의 서명 키, 본인인증 기관이나 명부를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     brokerage: {
         parameters: {
             query?: never;
@@ -1853,15 +2080,6 @@ export interface operations {
                     "application/json": components["schemas"]["BrokerageMembership"];
                 };
             };
-            /** @description 대표의 승인을 기다리는 신청. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BrokerageRequest"];
-                };
-            };
             /** @description 로그인 토큰이 없거나 검증되지 않았다. */
             401: {
                 headers: {
@@ -1890,14 +2108,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 거절했다(result: invalid 등록번호가 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, assistant 명부가 그 사람을 중개보조원으로 둠: 공인중개사법 제18조의2로 매물을 광고할 수 없다). 하루 실패 수에 센다. */
+            /** @description 거절했다(result: invalid 등록번호가 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, not_representative 명부가 그 사람을 그 사무소의 대표가 아닌 소속으로 둠: 대표에게 초대 코드를 받아 든다). 하루 실패 수에 센다. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 본인인증을 묻지도 않는다. */
+            /** @description 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 본인인증도 코드도 묻지 않는다. */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -1913,7 +2131,7 @@ export interface operations {
             };
         };
     };
-    brokerageRequests: {
+    brokerageInvite: {
         parameters: {
             query?: never;
             header?: never;
@@ -1924,13 +2142,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 기다리는 신청. */
+            /** @description 사무소의 지금 초대 코드. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BrokerageRequest"][];
+                    "application/json": components["schemas"]["BrokerageInvite"];
                 };
             };
             /** @description 로그인 토큰이 없거나 검증되지 않았다. */
@@ -1940,7 +2158,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 사무소의 대표가 아니다. */
+            /** @description 이 사무소의 대표가 아니다(또는 회원이 아니다). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1956,7 +2174,93 @@ export interface operations {
             };
         };
     };
-    decideBrokerageRequest: {
+    remakeBrokerageInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brokerage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 사무소의 지금 초대 코드. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerageInvite"];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이 사무소의 대표가 아니다(또는 회원이 아니다). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    officeMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brokerage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금의 소속 인원. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficeMember"][];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이 사무소의 대표가 아니다(또는 회원이 아니다). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setOfficeMemberRole: {
         parameters: {
             query?: never;
             header?: never;
@@ -1968,11 +2272,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BrokerageDecision"];
+                "application/json": components["schemas"]["BrokerageRoleChange"];
             };
         };
         responses: {
-            /** @description 받았다: 그 회원의 지금 소속. */
+            /** @description 그 회원의 지금 소속. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1981,7 +2285,56 @@ export interface operations {
                     "application/json": components["schemas"]["BrokerageMembership"];
                 };
             };
-            /** @description 거절했다. */
+            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이 사무소의 대표가 아니다(또는 회원이 아니다). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그 사무소에 지금 그 회원이 없다(대표 자신 포함). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 대표가 주는 직위가 아니다(broker 또는 assistant). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    removeOfficeMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brokerage_id: string;
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 내보냈다. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1995,14 +2348,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 사무소의 대표가 아니다. */
+            /** @description 이 사무소의 대표가 아니다(또는 회원이 아니다). */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 그 회원의 신청이 이 사무소에 없다. */
+            /** @description 그 사무소에 지금 그 회원이 없다(대표 자신 포함). */
             404: {
                 headers: {
                     [name: string]: unknown;

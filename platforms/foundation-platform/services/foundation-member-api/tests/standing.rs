@@ -147,12 +147,13 @@ async fn retire(pool: &PgPool, table: &str, registration_no: &str, by: i64) -> T
     Ok(())
 }
 
-/// `member_id` in the office `registration_no`, proved by the roster row `row` or put there by staff.
+/// `member_id` in the office `registration_no` as `role`, proved by the roster row `row` or put there by staff.
 async fn office_member(
     pool: &PgPool,
     registration_no: &str,
     member_id: Uuid,
     row: Option<i64>,
+    role: &str,
 ) -> TestResult<Uuid> {
     sqlx::query(
         "INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) VALUES ($1, $2, $3) \
@@ -173,7 +174,7 @@ async fn office_member(
     sqlx::query(
         "INSERT INTO member.brokerage_membership_version (brokerage_id, member_id, version, role, active, pending, \
          verified_by, verified_roster_member_id, staff_subject, staff_evidence) \
-         VALUES ($1, $2, 1, 'broker', true, false, $3, $4, $5, $6)",
+         VALUES ($1, $2, 1, $7, true, false, $3, $4, $5, $6)",
     )
     .bind(brokerage_id)
     .bind(member_id)
@@ -181,6 +182,7 @@ async fn office_member(
     .bind(row)
     .bind(row.is_none().then_some("staff-sub"))
     .bind(row.is_none().then_some("등록증 확인"))
+    .bind(role)
     .execute(pool)
     .await?;
     Ok(brokerage_id)
@@ -280,14 +282,18 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
             }
             m
         };
-        let open_office = office_member(&pool, "99999-2026-00001", m[0], Some(kept)).await?;
-        office_member(&pool, "99999-2026-00001", m[1], Some(gone)).await?;
-        office_member(&pool, "99999-2026-00001", m[2], None).await?;
-        office_member(&pool, "99999-2026-00002", m[3], Some(stopped)).await?;
-        office_member(&pool, "99999-2026-00003", m[4], Some(closed)).await?;
-        office_member(&pool, "99999-2026-00004", m[5], None).await?;
-        let resting_office = office_member(&pool, "99999-2026-00005", m[6], Some(resting)).await?;
-        // The next load: office 3 closed, 합성 나 left office 1, 합성 가's row reloaded.
+        let open_office = office_member(&pool, "99999-2026-00001", m[0], Some(kept), "broker").await?;
+        office_member(&pool, "99999-2026-00001", m[1], Some(gone), "representative").await?;
+        // A broker the roster no longer lists stays: only the representative takes them out.
+        let left = roster_person(&pool, first, "99999-2026-00001", "합성 바").await?;
+        let stays = member(&pool).await?;
+        office_member(&pool, "99999-2026-00001", stays, Some(left), "broker").await?;
+        office_member(&pool, "99999-2026-00001", m[2], None, "broker").await?;
+        office_member(&pool, "99999-2026-00002", m[3], Some(stopped), "broker").await?;
+        office_member(&pool, "99999-2026-00003", m[4], Some(closed), "broker").await?;
+        office_member(&pool, "99999-2026-00004", m[5], None, "broker").await?;
+        let resting_office = office_member(&pool, "99999-2026-00005", m[6], Some(resting), "broker").await?;
+        // The next load: office 3 closed, 합성 나 and 합성 바 left office 1, 합성 가's row reloaded.
         let second = load(&pool).await?;
         retire(&pool, "real_estate_broker_office", "99999-2026-00003", second).await?;
         retire(&pool, "real_estate_broker_member", "99999-2026-00001", second).await?;
@@ -339,7 +345,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         )
         .fetch_all(&pool)
         .await?;
-        let mut expected = vec![m[0], m[2], m[5], m[6], m[7], m[8], m[11]];
+        let mut expected = vec![m[0], m[2], m[5], m[6], m[7], m[8], m[11], stays];
         expected.sort();
         assert_eq!(held, expected);
         assert_eq!(
@@ -371,7 +377,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         assert!(check(&runner, &TestTaxOffice, &queries).await.is_err());
         assert_eq!(
             count(&pool, "SELECT count(*) FROM member.brokerage_membership_current WHERE active").await?,
-            4
+            5
         );
         Ok(())
     })
