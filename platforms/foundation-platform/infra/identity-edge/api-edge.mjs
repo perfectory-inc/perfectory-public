@@ -1,6 +1,7 @@
-// The API platform's public edge (contract api_edge). Its bindings, all from
-// infra/identity-edge api-edge.tf: ROUTES, the route table built from the services' OpenAPI documents
-// ({ origin, pattern, methods }); ACCESS_CLIENT_ID and ACCESS_CLIENT_SECRET, the Access service token every
+// The API platform's public edge (contract api_edge). ROUTES, the route table built from the services' OpenAPI
+// documents ({ origin, pattern, methods }), is written into this module by infra/identity-edge api-edge.tf as it uploads
+// it: a JSON binding holds at most 5 KB (Workers limits, environment variable size), the script 64 MiB. Its bindings,
+// all from api-edge.tf: ACCESS_CLIENT_ID and ACCESS_CLIENT_SECRET, the Access service token every
 // service's hostname admits; VISITOR_RATE_LIMIT, the per-visitor allowance; LOAD_TOKEN and LOAD_TOKEN_HEADER, our
 // load test's token and the header it comes in (a request carrying it is not counted, as at the by-PNU Workers'
 // edge-visitor). No path is written here.
@@ -12,6 +13,8 @@
 //
 // A member's own routes (the member API) carry their sign-in token: it and a write's body go to the service, and an
 // answer to a request that carries a token is never kept, so no one is served another person's page.
+
+const ROUTES = [];
 
 // if-match: a listing write names the version it changes (foundation-listing-api write.rs).
 const FORWARDED_HEADERS = ["accept", "if-none-match", "if-match", "authorization", "content-type"];
@@ -104,5 +107,5 @@ function problem(status, title, detail) {
 }
 
 export default {
-  fetch: (request, env, ctx) => answer(request, env, fetch, caches.default, (promise) => ctx.waitUntil(promise)),
+  fetch: (request, env, ctx) => answer(request, { ...env, ROUTES }, fetch, caches.default, (promise) => ctx.waitUntil(promise)),
 };

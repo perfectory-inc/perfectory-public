@@ -10,6 +10,7 @@ import json
 import pathlib
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 from aws_stack import body
@@ -24,6 +25,25 @@ class TheApiEdge(unittest.TestCase):
     def test_the_workers_own_tests_pass(self) -> None:
         run = subprocess.run(["node", "--test", str(EDGE / "api-edge.test.mjs")], capture_output=True, encoding="utf-8",
                              check=False)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_the_route_table_is_written_into_the_module_and_the_module_still_parses(self) -> None:
+        # A JSON binding holds at most 5 KB (cloudflare-apply 50759153608: ROUTES at 6.7 kB): the upload writes the
+        # table over the module's one empty declaration instead, as api-edge.tf's content does.
+        script = body("cloudflare_workers_script.api_edge", EDGE)
+        self.assertNotIn("ROUTES", [binding.get("name") for binding in script["bindings"]])
+        source = (EDGE / "api-edge.mjs").read_text(encoding="utf-8")
+        tag = "const ROUTES = [];"
+        self.assertEqual(source.count(tag), 1)
+        routes = [{"origin": CONTRACT[service]["hostname"], "pattern": f"^{route}$", "methods": ["GET"]}
+                  for service, document in CONTRACT["api_edge"]["apis"].items()
+                  for route in json.loads((PLATFORM / document).read_text(encoding="utf-8"))["paths"]]
+        self.assertGreater(len(json.dumps(routes)), 5 * 1024)
+        with tempfile.TemporaryDirectory() as directory:
+            rendered = pathlib.Path(directory) / "api-edge.mjs"
+            rendered.write_text(source.replace(tag, f"const ROUTES = {json.dumps(routes)};"), encoding="utf-8")
+            run = subprocess.run(["node", "--check", str(rendered)], capture_output=True, encoding="utf-8", check=False)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
     def test_every_fronted_service_has_a_hostname_a_document_and_admits_the_edge(self) -> None:

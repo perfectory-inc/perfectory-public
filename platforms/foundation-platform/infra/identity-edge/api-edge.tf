@@ -15,6 +15,10 @@ locals {
       methods = sort([for method in keys(operations) : upper(method) if contains(["get", "put", "post", "delete", "patch"], method)])
     }
   ]])
+  # The table goes into the module, not a binding: a JSON binding holds at most 5 KB (Workers limits, environment
+  # variable size; Cloudflare 10054 at 6.7 kB, cloudflare-apply 50759153608, 2026-12-21), the script 64 MiB.
+  api_edge_source     = file("${path.module}/api-edge.mjs")
+  api_edge_routes_tag = "const ROUTES = [];"
 }
 
 # Our load test's token (contract checks.load.load_tokens api_edge, collect.minted_source_secrets minted_by): made here,
@@ -56,11 +60,10 @@ resource "cloudflare_zero_trust_access_policy" "api_edge" {
 resource "cloudflare_workers_script" "api_edge" {
   account_id         = var.account_id
   script_name        = local.api_edge.worker
-  content            = file("${path.module}/api-edge.mjs")
+  content            = replace(local.api_edge_source, local.api_edge_routes_tag, "const ROUTES = ${jsonencode(local.api_edge_routes)};")
   main_module        = "api-edge.mjs"
   compatibility_date = local.api_edge.compatibility_date
   bindings = [
-    { type = "json", name = "ROUTES", json = jsonencode(local.api_edge_routes) },
     { type = "secret_text", name = "ACCESS_CLIENT_ID", text = cloudflare_zero_trust_access_service_token.api_edge.client_id },
     { type = "secret_text", name = "ACCESS_CLIENT_SECRET", text = cloudflare_zero_trust_access_service_token.api_edge.client_secret },
     { type = "secret_text", name = local.api_edge.load_token_binding, text = random_password.api_load_token.result },
@@ -73,6 +76,12 @@ resource "cloudflare_workers_script" "api_edge" {
     },
   ]
   observability = { enabled = true }
+  lifecycle {
+    precondition {
+      condition     = length(split(local.api_edge_routes_tag, local.api_edge_source)) == 2
+      error_message = "api-edge.mjs declares its route table exactly once as `const ROUTES = [];`, which the upload replaces."
+    }
+  }
 }
 
 resource "cloudflare_workers_custom_domain" "api_edge" {
