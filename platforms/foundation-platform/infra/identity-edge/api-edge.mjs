@@ -1,9 +1,9 @@
-// The API platform's public edge (contract api_edge). Its bindings, all from
-// infra/identity-edge api-edge.tf: ROUTES, the route table built from the services' OpenAPI documents
-// ({ origin, pattern, methods }); ACCESS_CLIENT_ID and ACCESS_CLIENT_SECRET, the Access service token every
-// service's hostname admits; VISITOR_RATE_LIMIT, the per-visitor allowance; LOAD_TOKEN and LOAD_TOKEN_HEADER, our
-// load test's token and the header it comes in (a request carrying it is not counted, as at the by-PNU Workers'
-// edge-visitor); ALLOWED_ORIGINS, the browser apps that may read it (r2-connections browser_origins, comma-joined).
+// The API platform's public edge (contract api_edge). Its route table ROUTES, built from the services' OpenAPI
+// documents ({ origin, pattern, methods }), is the first line api-edge.tf puts before this file: a binding holds at
+// most 5.1 kB and the table outgrew it. Its bindings, all from infra/identity-edge api-edge.tf: ACCESS_CLIENT_ID and
+// ACCESS_CLIENT_SECRET, the Access service token every service's hostname admits; VISITOR_RATE_LIMIT, the
+// per-visitor allowance; LOAD_TOKEN and LOAD_TOKEN_HEADER, our load test's token and the header it comes in (a request
+// carrying it is not counted, as at the by-PNU Workers' edge-visitor); ALLOWED_ORIGINS, the browser apps that may read it (r2-connections browser_origins, comma-joined).
 // No path is written here.
 //
 // Each GET's body is kept in this data centre's cache (Cloudflare's Cache API) under the service URL and asked again
@@ -129,5 +129,7 @@ function problem(status, title, detail) {
 }
 
 export default {
-  fetch: (request, env, ctx) => answer(request, env, fetch, caches.default, (promise) => ctx.waitUntil(promise)),
+  // ROUTES is the line api-edge.tf puts first.
+  fetch: (request, env, ctx) =>
+    answer(request, { ...env, ROUTES }, fetch, caches.default, (promise) => ctx.waitUntil(promise)),
 };

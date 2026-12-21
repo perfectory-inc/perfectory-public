@@ -59,11 +59,11 @@ resource "cloudflare_zero_trust_access_policy" "api_edge" {
 resource "cloudflare_workers_script" "api_edge" {
   account_id         = var.account_id
   script_name        = local.api_edge.worker
-  content            = file("${path.module}/api-edge.mjs")
+  # The route table is the script's first line, not a binding: a binding holds at most 5.1 kB.
+  content            = "const ROUTES = ${jsonencode(local.api_edge_routes)};\n${file("${path.module}/api-edge.mjs")}"
   main_module        = "api-edge.mjs"
   compatibility_date = local.api_edge.compatibility_date
   bindings = [
-    { type = "json", name = "ROUTES", json = jsonencode(local.api_edge_routes) },
     { type = "secret_text", name = "ACCESS_CLIENT_ID", text = cloudflare_zero_trust_access_service_token.api_edge.client_id },
     { type = "secret_text", name = "ACCESS_CLIENT_SECRET", text = cloudflare_zero_trust_access_service_token.api_edge.client_secret },
     { type = "secret_text", name = local.api_edge.load_token_binding, text = random_password.api_load_token.result },
