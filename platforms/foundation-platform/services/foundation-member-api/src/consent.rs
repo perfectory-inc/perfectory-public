@@ -180,8 +180,6 @@ pub enum Decided {
     NotFound,
     /// The draft is decided already, or the revision is not its latest, or its terms id is published already.
     Conflict(&'static str),
-    /// The approver wrote the revision, or no one has written one since the import: approval is two people's.
-    OwnRevision,
     /// The revision takes effect before today or still has a value to confirm.
     NotReady(&'static str),
 }
@@ -432,10 +430,6 @@ impl Queries {
         }
         let version = &now["version"];
         if approve {
-            let writer = now["written_by"].as_str().unwrap_or_default();
-            if writer == decider || writer == "import" {
-                return Ok(Decided::OwnRevision);
-            }
             let (past, unconfirmed, taken): (bool, bool, bool) = sqlx::query_as(
                 "SELECT $1::date < current_date, \
                         $2::text LIKE '%확인 필요%' OR $2::text LIKE '%법률 검토 전 초안%', \
@@ -629,15 +623,14 @@ pub async fn decide(
         )
             .into_response();
     }
-    match state.queries.decide_terms(&state.pool, draft_id, &decision, &decider).await {
+    match state
+        .queries
+        .decide_terms(&state.pool, draft_id, &decision, &decider)
+        .await
+    {
         Ok(Decided::Recorded(draft)) => (StatusCode::CREATED, Json(draft)).into_response(),
         Ok(Decided::NotFound) => StatusCode::NOT_FOUND.into_response(),
         Ok(Decided::Conflict(why)) => (StatusCode::CONFLICT, why).into_response(),
-        Ok(Decided::OwnRevision) => (
-            StatusCode::FORBIDDEN,
-            "another staff member approves: not the revision's writer, and someone writes a revision of an imported draft first",
-        )
-            .into_response(),
         Ok(Decided::NotReady(why)) => (StatusCode::UNPROCESSABLE_ENTITY, why).into_response(),
         Err(error) => failed(&error, "terms decision"),
     }
@@ -710,14 +703,14 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
         "/v1/consents/terms/drafts/{draft_id}/decision": {
             "post": {
                 "operationId": "decideTermsDraft",
-                "summary": "직원: 마지막 개정을 승인(게시, 시행일부터 지금의 판)하거나 초안을 철회. 승인은 그 개정을 쓰지 않은 다른 직원만, 가져온 초안은 누군가 개정을 쓴 뒤에만.",
+                "summary": "직원: 마지막 개정을 승인(게시, 시행일부터 지금의 판)하거나 초안을 철회. 그 개정을 쓴 직원도 승인한다(직원이 한 명).",
                 "security": [{ "staffToken": [] }],
                 "parameters": [uuid_parameter("draft_id")],
                 "requestBody": body("TermsDecision"),
                 "responses": {
                     "201": answer("결정한 초안.", "TermsDraft"),
                     "401": { "description": "직원 토큰이 없거나 검증되지 않았다." },
-                    "403": { "description": "역할이 없거나, 그 개정을 쓴 사람이 승인했다(두 사람 승인)." },
+                    "403": { "description": "약관을 쓰고 승인하는 역할(x-member.terms_staff)이 없다." },
                     "404": { "description": "그런 초안이 없다." },
                     "409": { "description": "결정된 초안이거나, 마지막 개정이 아니거나, 그 판 id 가 이미 게시됐다." },
                     "422": { "description": "시행일이 오늘보다 앞이거나 【확인 필요】·법률 검토 전 표시가 남았다." },
