@@ -56,11 +56,54 @@ class TheCheck(unittest.TestCase):
             member_standing.service_key(Secrets(), aws_stack.contract())
 
 
+class TheHold(unittest.TestCase):
+    def test_a_stopped_offices_listings_pause_and_an_open_ones_show_again(self):
+        commands = []
+
+        def run(command, env, **_):
+            commands.append((command, env))
+            answer = {"listers": {"brokerages": ["o1", "o2"], "businesses": ["b1"]},
+                      "lister-standing": {"brokerages": {"o1": "stopped", "o2": "open"}, "businesses": {"b1": "open"}},
+                      "hold": {"paused": 1, "resumed": 2}}[command[1]]
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(answer) + "\n", stderr="")
+
+        self.assertEqual(member_standing.hold_listings("postgres://listing", "postgres://member", run=run),
+                         {"paused": 1, "resumed": 2})
+        (listers, listing_env), (ask, member_env), (hold, hold_env) = commands
+        self.assertEqual(ask[1:], ["lister-standing", "--brokerages", "o1", "o2", "--businesses", "b1"])
+        self.assertEqual(hold[1:], ["hold", "--stopped", "o1", "--open", "b1", "o2"])
+        self.assertIn("postgres://listing", listing_env.values())
+        self.assertIn("postgres://listing", hold_env.values())
+        self.assertIn("postgres://member", member_env.values())
+        self.assertNotIn("postgres://member", listing_env.values())
+
+    def test_no_listed_office_asks_nothing(self):
+        commands = []
+
+        def run(command, env, **_):
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps({"brokerages": [], "businesses": []}),
+                                               stderr="")
+
+        self.assertEqual(member_standing.hold_listings("l", "m", run=run), {"paused": 0, "resumed": 0})
+        self.assertEqual(len(commands), 1)
+
+    def test_an_office_the_member_service_did_not_answer_fails_the_run(self):
+        def run(command, env, **_):
+            answer = {"listers": {"brokerages": ["o1"], "businesses": []},
+                      "lister-standing": {"brokerages": {}, "businesses": {}}}[command[1]]
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(answer), stderr="")
+
+        with self.assertRaisesRegex(RuntimeError, "did not answer"):
+            member_standing.hold_listings("l", "m", run=run)
+
+
 class TheRole(unittest.TestCase):
     def test_the_run_reads_the_member_role_and_the_key_and_no_other_secret(self):
         policy = aws_stack.statements("data.aws_iam_policy_document.member_standing")
         reads = [each["resources"] for each in policy.values() if "secretsmanager:GetSecretValue" in each["actions"]]
         self.assertEqual(reads, [["${aws_secretsmanager_secret.foundation_member.arn}",
+                                  "${aws_secretsmanager_secret.foundation_listing.arn}",
                                   "${aws_secretsmanager_secret.source[local.contract.member_api.business_registry_key].arn}"]])
         self.assertEqual([action for each in policy.values() for action in each["actions"]], ["secretsmanager:GetSecretValue"])
 
