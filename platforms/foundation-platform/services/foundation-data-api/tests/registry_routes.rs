@@ -14,7 +14,8 @@ use tower::ServiceExt as _;
 type Outcome = Result<(), Box<dyn Error>>;
 
 /// A copy with two dongs and three parcels of the synthetic 시도 99: p1 current, p2 renumbered from
-/// an earlier code, p3 redirected to p1; region 9999920000 renumbered into 9999910000.
+/// an earlier code, p3 an interim id redirected to p1 (the rule names p1 for its code), p4 split
+/// away (its code keeps its closed place); region 9999920000 renumbered into 9999910000.
 fn service() -> Result<(Router, tempfile::TempDir), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     std::fs::write(dir.path().join("search.key"), "synthetic")?;
@@ -34,6 +35,13 @@ fn service() -> Result<(Router, tempfile::TempDir), Box<dyn Error>> {
            ('parcel', '99', 'p3', 1, 'current', '9999910101100030000', NULL, 'r1', '2026-12-01T00:00:00Z', false), \
            ('parcel', '99', 'p3', 4, 'redirected', NULL, 'p1', 'r2', '2026-12-02T00:00:00Z', false)) \
            AS t(unit, scope, place_id, version_seq, status, current_code, redirect_to, release_id, published_at, removed); \
+         CREATE TABLE place_of_code AS SELECT * FROM (VALUES \
+           ('9999910101100010000', 'p1', '99999', NULL), \
+           ('9999910101100020000', 'p2', '99999', NULL), \
+           ('9999910101100030000', 'p1', '99999', NULL), \
+           ('9999910101100050000', 'p4', '99999', '2025-06-01'), \
+           ('9999910101100090000', 'p2', '99999', '2024-01-01')) \
+           AS t(pnu, place_id, place_unit, place_code_until); \
          CREATE TABLE region_moves AS SELECT * FROM (VALUES \
            ('9999920000', '9999910000', 'current'), ('9999930000', NULL, 'split')) \
            AS t(code, current_code, status); \
@@ -102,7 +110,7 @@ async fn a_place_answers_with_its_code_history_and_its_document() -> Outcome {
 }
 
 #[tokio::test]
-async fn a_pnu_leads_to_its_place_and_a_redirected_one_to_the_place_it_became() -> Outcome {
+async fn a_pnu_leads_to_the_place_the_one_rule_names() -> Outcome {
     let (app, _dir) = service()?;
     let now = get(&app, "/v1/places:lookup?pnu=9999910101100010000").await?;
     assert_eq!(
@@ -114,17 +122,19 @@ async fn a_pnu_leads_to_its_place_and_a_redirected_one_to_the_place_it_became() 
         (earlier.0, earlier.1.as_deref()),
         (StatusCode::SEE_OTHER, Some("/v1/places/p2"))
     );
-    let moved = get(&app, "/v1/places:lookup?pnu=9999910101100030000").await?;
+    let replaced = get(&app, "/v1/places:lookup?pnu=9999910101100030000").await?;
     assert_eq!(
-        (moved.0, moved.1.as_deref()),
-        (StatusCode::MOVED_PERMANENTLY, Some("/v1/places/p1"))
+        (replaced.0, replaced.1.as_deref()),
+        (StatusCode::SEE_OTHER, Some("/v1/places/p1"))
     );
+    let split = get(&app, "/v1/places:lookup?pnu=9999910101100050000").await?;
     assert_eq!(
-        get(&app, "/v1/places:lookup?pnu=9999910101100040000")
-            .await?
-            .0,
-        StatusCode::NOT_FOUND
+        (split.0, split.1.as_deref()),
+        (StatusCode::SEE_OTHER, Some("/v1/places/p4"))
     );
+    let none = get(&app, "/v1/places:lookup?pnu=9999910101100040000").await?;
+    assert_eq!(none.0, StatusCode::NOT_FOUND);
+    assert_eq!(none.2["error"], foundation_data_api::NO_PLACE_ID);
     assert_eq!(
         get(&app, "/v1/places:lookup?pnu=12").await?.0,
         StatusCode::BAD_REQUEST

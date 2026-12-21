@@ -17,6 +17,8 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::{search::Refusal, AppState};
 
+/// Why a lookup found no place: the one reason every reader of the rule records.
+pub const NO_PLACE_ID: &str = "no_place_id";
 /// The longest place id taken, in bytes.
 const MAX_PLACE_ID: usize = 128;
 
@@ -98,7 +100,7 @@ pub async fn place(
         .ok_or_else(|| Refusal(StatusCode::NOT_FOUND, "no such place".to_owned()))
 }
 
-/// The place a PNU names: `303` to it, or `301` to the place a renumbered one became.
+/// The place a PNU names, today's or an earlier one: `303` to it (a split parcel's old PNU, its closed place).
 ///
 /// # Errors
 /// Not a PNU (400), no place had it (404), or the registry copy did not answer (503).
@@ -108,9 +110,8 @@ pub async fn place(
     params(LookupParams),
     responses(
         (status = 303, description = "The place whose code the PNU is or was (Location)"),
-        (status = 301, description = "The PNU's place was redirected: the place it became (Location)"),
         (status = 400, description = "Not a PNU"),
-        (status = 404, description = "No place in the task's 시도 ever had this PNU"),
+        (status = 404, description = "no_place_id: no place in the task's 시도 ever had this PNU"),
         (status = 503, description = "The registry copy is missing or did not answer")
     )
 )]
@@ -129,18 +130,9 @@ pub async fn lookup(
         lookup_of(connection, state, &pnu)
     })
     .await?;
-    let (status, place_id) = match found {
-        Some(Found::Place(place_id)) => (StatusCode::SEE_OTHER, place_id),
-        Some(Found::Redirected(place_id)) => (StatusCode::MOVED_PERMANENTLY, place_id),
-        None => {
-            return Err(Refusal(
-                StatusCode::NOT_FOUND,
-                "no place had this PNU".to_owned(),
-            ))
-        }
-    };
+    let place_id = found.ok_or_else(|| Refusal(StatusCode::NOT_FOUND, NO_PLACE_ID.to_owned()))?;
     Ok((
-        status,
+        StatusCode::SEE_OTHER,
         [(header::LOCATION, format!("/v1/places/{place_id}"))],
     )
         .into_response())
@@ -240,16 +232,8 @@ pub fn place_of(
     }))
 }
 
-/// Where a PNU leads.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Found {
-    /// The place whose code it is, or the newest place whose code it was.
-    Place(String),
-    /// That place was redirected: the place it became.
-    Redirected(String),
-}
-
-/// The place `pnu` names: the current parcel with that code, else the newest parcel that had it.
+/// The place `pnu` names, by the one PNU-to-place rule the copy was written with
+/// (`config/search-index.contract.json`'s `places.codes_table`); none when no place ever had it.
 ///
 /// # Errors
 /// The copy cannot be read.
@@ -257,40 +241,13 @@ pub fn lookup_of(
     connection: &duckdb::Connection,
     state: &AppState,
     pnu: &str,
-) -> anyhow::Result<Option<Found>> {
-    let now: Option<String> = connection
+) -> anyhow::Result<Option<String>> {
+    Ok(connection
         .prepare(&format!(
-            "SELECT place_id FROM {} WHERE pnu = ? LIMIT 1",
-            state.parcel_table
+            "SELECT place_id FROM {} WHERE pnu = ?",
+            state.places.codes_table
         ))?
         .query_map([pnu], |row| row.get(0))?
         .next()
-        .transpose()?;
-    if let Some(place_id) = now {
-        return Ok(Some(Found::Place(place_id)));
-    }
-    let mut statement = connection.prepare(&format!(
-        "SELECT place_id, status, redirect_to FROM {current} WHERE unit = ? \
-           AND place_id IN (SELECT place_id FROM {versions} WHERE unit = ? AND current_code = ?) \
-         ORDER BY version_seq DESC, place_id LIMIT 1",
-        current = state.places.current_table,
-        versions = state.places.versions_table,
-    ))?;
-    let unit = state.parcel_unit.as_ref();
-    let earlier = statement
-        .query_map(duckdb::params![unit, unit, pnu], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, Option<String>>(2)?,
-            ))
-        })?
-        .next()
-        .transpose()?;
-    Ok(earlier.map(|(place_id, status, redirect_to)| {
-        match (status == state.places.redirected_status, redirect_to) {
-            (true, Some(target)) => Found::Redirected(target),
-            _ => Found::Place(place_id),
-        }
-    }))
+        .transpose()?)
 }

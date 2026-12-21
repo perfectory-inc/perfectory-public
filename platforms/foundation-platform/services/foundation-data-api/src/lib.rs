@@ -24,7 +24,7 @@ use meilisearch_sdk::client::Client;
 use serde::Deserialize;
 use utoipa::OpenApi;
 
-pub use places::{Found, Place, PlaceVersion};
+pub use places::{Place, PlaceVersion, NO_PLACE_ID};
 pub use regions::{Level, Region, RegionsResponse};
 pub use search::{LotHit, NameHit, SearchGroup, SearchParams, SearchResponse};
 
@@ -72,8 +72,8 @@ pub struct PlaceCopy {
     pub current_table: String,
     /// Every version the registry appended.
     pub versions_table: String,
-    /// The status of a place that became another.
-    pub redirected_status: String,
+    /// Every parcel code's place, as the one PNU-to-place rule gives it, sorted by code.
+    pub codes_table: String,
 }
 
 /// The region tables of the copy.

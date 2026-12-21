@@ -91,7 +91,7 @@ async function served(request, env, send, store, later) {
   const response = new Response(upstream.body, upstream);
   if (upstream.status >= 300 && upstream.status < 400) {
     // Access refusing the token redirects to its login page on another host: never handed to the caller.
-    // The service's own redirect (places:lookup's 303/301) stays, pointed at the edge's host.
+    // The service's own redirect (places:lookup's 303) stays, pointed at the edge's host.
     const target = new URL(upstream.headers.get("location") ?? "", `https://${route.origin}`);
     if (target.host !== route.origin) return problem(502, "Bad Gateway", "The service did not admit the edge.");
     response.headers.set("location", `${target.pathname}${target.search}`);

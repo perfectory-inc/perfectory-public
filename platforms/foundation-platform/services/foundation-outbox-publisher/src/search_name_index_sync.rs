@@ -88,11 +88,14 @@ struct ParcelCopy {
 }
 
 /// The registry tables the copy also holds for the place routes: every place's current row of the
-/// scope and every version the registry appended (its code history).
+/// scope and every version the registry appended (its code history), and every parcel code's place
+/// as the one PNU-to-place rule gives it over the bridge (`place_id_join::place_ids_sql`).
 #[derive(Debug, Deserialize)]
 struct PlaceCopy {
     current_table: String,
     versions_table: String,
+    bridge: String,
+    codes_table: String,
 }
 
 /// The regions the copy holds: the index table's region names nationwide, less the
@@ -114,11 +117,12 @@ struct RoadCopy {
     table: String,
 }
 
-/// The snapshots the copy is written from: the registry's, the code-current table's and the
-/// road addresses'.
+/// The snapshots the copy is written from: the registry's, the bridge's, the code-current table's
+/// and the road addresses'.
 #[derive(Clone, Copy, Debug)]
 struct CopyHeads {
     registry: i64,
+    bridge: i64,
     codes: i64,
     addresses: i64,
 }
@@ -358,6 +362,11 @@ fn write_parcel_copy(
         .replace(CURRENT_ROWS_SOURCE, "search_versions")
         .replace(CURRENT_ROWS_FILTER, &format!("kind = '{}'", regions.kind));
     road_addresses(connection, &contract.roads, heads.addresses, scope)?;
+    pin_bridge(connection, &contract.places, heads.bridge)?;
+    let place_of_code = place_of_code_table(
+        &format!("parcel_copy.{}", contract.places.codes_table),
+        scope,
+    )?;
     let aside = path.with_extension("next");
     let _ = std::fs::remove_file(&aside);
     let aside_sql = aside.to_string_lossy().replace('\'', "''");
@@ -374,6 +383,7 @@ fn write_parcel_copy(
                   strftime(published_at_utc, '%Y-%m-%dT%H:%M:%SZ') AS published_at, \
                   coalesce(row_state = 'removed', false) AS removed \
            FROM {source} WHERE TRUE{scoped} ORDER BY place_id, version_seq; \
+         {place_of_code} \
          CREATE OR REPLACE TEMP TABLE serving_region_moves AS \
            SELECT code, current_code, status FROM {codes} \
            WHERE status <> '{in_force}' OR current_code IS DISTINCT FROM code; \
@@ -408,6 +418,53 @@ fn write_parcel_copy(
     std::fs::rename(&aside, path)
         .with_context(|| format!("failed to move the parcel copy to {}", path.display()))?;
     Ok(usize::try_from(rows)?)
+}
+
+/// The bridge at `head` under the name `place_id_join::place_ids_sql` reads it by
+/// (`Source::Local`: `namespace.table` as `namespace_table`).
+fn pin_bridge(connection: &Connection, places: &PlaceCopy, head: i64) -> anyhow::Result<()> {
+    ensure!(
+        places.bridge == foundation_publisher_silver::place_id_join::BRIDGE_SOURCE.as_str(),
+        "the copy's bridge {} is not the rule's {}",
+        places.bridge,
+        foundation_publisher_silver::place_id_join::BRIDGE_SOURCE.as_str()
+    );
+    let pinned = table_at(
+        &places.bridge,
+        lakehouse_infrastructure::SnapshotPin::head(head),
+    )?;
+    let source = with_contract_columns(connection, table_contract(&places.bridge)?, &pinned)?;
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP VIEW {local} AS SELECT * FROM {source};",
+        local = places.bridge.replace('.', "_"),
+    ))?;
+    Ok(())
+}
+
+/// `target`: every parcel code of `scope` (every 시도 when empty) with its place by the one
+/// PNU-to-place rule (`place_id_join::place_ids_sql`), sorted by code. The lanes join with the same
+/// text, so the lookup and a lane never name two places for one PNU.
+fn place_of_code_table(target: &str, scope: &[String]) -> anyhow::Result<String> {
+    let within = if scope.is_empty() {
+        "TRUE".to_owned()
+    } else {
+        format!(
+            "left(code, 2) IN ({})",
+            scope
+                .iter()
+                .map(|sido| format!("'{sido}'"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let rule = foundation_publisher_silver::place_id_join::place_ids_sql(
+        &foundation_publisher_silver::parcel_nearby_stage::Source::Local,
+        &within,
+    )?;
+    Ok(format!(
+        "CREATE TABLE {target} AS SELECT pnu, place_id, place_unit, place_code_until \
+         FROM ({rule}) ORDER BY pnu;"
+    ))
 }
 
 /// Leaves `serving_road_addresses`, the road addresses' current rows at `head` of `scope` (every
@@ -664,6 +721,14 @@ pub async fn run() -> anyhow::Result<()> {
                 .with_context(|| {
                     format!("{registry} holds no snapshot to copy parcel codes from")
                 })?;
+            let bridge = &contract.places.bridge;
+            let bridge_head = catalog
+                .load_input_pin(
+                    foundation_publisher_core::lakehouse_catalog::contract_table(bridge)?,
+                )
+                .await?
+                .with_context(|| format!("{bridge} does not exist"))?
+                .with_context(|| format!("{bridge} holds no snapshot to copy places from"))?;
             let codes = &contract.regions.codes;
             let codes_head = catalog
                 .load_input_pin(
@@ -686,6 +751,7 @@ pub async fn run() -> anyhow::Result<()> {
                 dir.join(&contract.serving_files.parcels),
                 CopyHeads {
                     registry: registry_head,
+                    bridge: bridge_head,
                     codes: codes_head,
                     addresses: addresses_head,
                 },
@@ -777,6 +843,96 @@ mod tests {
         assert!(id.bytes().all(|byte| byte.is_ascii_hexdigit()));
         assert_eq!(id, document_id("factory:9999910100100010000:가상공업"));
         assert_ne!(id, document_id("factory:9999910100100010000:나상정밀"));
+    }
+
+    /// The bridge's parcel lines (place id, code, valid from, valid to), as the rule reads them.
+    fn bridge(
+        connection: &Connection,
+        lines: &[(&str, &str, &str, Option<&str>)],
+    ) -> anyhow::Result<()> {
+        let rows: Vec<String> = lines
+            .iter()
+            .map(|(id, code, from, to)| {
+                format!(
+                    "('parcel', '99', '{id}', '{code}', '{from}', {}, 'synthetic-release', TIMESTAMP '2099-01-01')",
+                    to.map_or_else(|| "NULL".to_owned(), |to| format!("'{to}'"))
+                )
+            })
+            .collect();
+        connection.execute_batch(&format!(
+            "CREATE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, \
+               code VARCHAR, valid_from VARCHAR, valid_to VARCHAR, release_id VARCHAR, \
+               published_at_utc TIMESTAMP); \
+             INSERT INTO gold_place_id_bridge VALUES {};",
+            rows.join(", ")
+        ))?;
+        Ok(())
+    }
+
+    #[test]
+    fn the_copys_place_of_a_code_is_the_one_rule_and_carries_no_split() -> anyhow::Result<()> {
+        let connection = Connection::open_in_memory()?;
+        bridge(
+            &connection,
+            &[
+                // today's code
+                ("p1", "9999910101100010000", "2020-01-01", None),
+                // a code change: the same land, the same place under both codes
+                (
+                    "p2",
+                    "9999920101100020000",
+                    "2020-01-01",
+                    Some("2024-01-01"),
+                ),
+                ("p2", "9999910101100020000", "2024-01-01", None),
+                // an interim id the official link replaced: the official place holds the code now
+                (
+                    "i3",
+                    "9999910101100030000",
+                    "2024-01-01",
+                    Some("2025-01-01"),
+                ),
+                ("p3", "9999910101100030000", "2025-01-01", None),
+                // a split: the old code keeps its closed place, never the parcels it became
+                (
+                    "p4",
+                    "9999910101100040000",
+                    "2020-01-01",
+                    Some("2025-06-01"),
+                ),
+                ("p5", "9999910101100041000", "2025-06-01", None),
+                ("p6", "9999910101100042000", "2025-06-01", None),
+            ],
+        )?;
+        connection.execute_batch(&place_of_code_table("place_of_code", &[])?)?;
+        let place = |pnu: &str| -> anyhow::Result<Option<(String, Option<String>)>> {
+            let mut statement = connection
+                .prepare("SELECT place_id, place_code_until FROM place_of_code WHERE pnu = ?")?;
+            let mut rows = statement.query_map([pnu], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            Ok(rows.next().transpose()?)
+        };
+        let named = |id: &str, until: Option<&str>| Some((id.to_owned(), until.map(str::to_owned)));
+        assert_eq!(place("9999910101100010000")?, named("p1", None));
+        assert_eq!(
+            place("9999920101100020000")?,
+            named("p2", Some("2024-01-01"))
+        );
+        assert_eq!(place("9999910101100020000")?, named("p2", None));
+        assert_eq!(place("9999910101100030000")?, named("p3", None));
+        assert_eq!(
+            place("9999910101100040000")?,
+            named("p4", Some("2025-06-01"))
+        );
+        assert_eq!(place("9999910101100041000")?, named("p5", None));
+        assert_eq!(place("9999910101100099000")?, None);
+        let codes: i64 =
+            connection.query_row("SELECT count(*) FROM place_of_code", [], |row| row.get(0))?;
+        assert_eq!(codes, 7, "one row per code");
+        connection.execute_batch(&place_of_code_table("scoped", &["98".to_owned()])?)?;
+        let scoped: i64 =
+            connection.query_row("SELECT count(*) FROM scoped", [], |row| row.get(0))?;
+        assert_eq!(scoped, 0, "a 시도 outside the scope holds no code");
+        Ok(())
     }
 
     #[test]

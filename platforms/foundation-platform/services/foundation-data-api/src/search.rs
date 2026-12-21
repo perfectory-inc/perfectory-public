@@ -260,10 +260,7 @@ async fn lots(
                     parcels: &state.parcel_table,
                     moves: &state.regions.moves_table,
                     regions: &state.regions.table,
-                    versions: &state.places.versions_table,
-                    current: &state.places.current_table,
-                    unit: &state.parcel_unit,
-                    redirected: &state.places.redirected_status,
+                    codes: &state.places.codes_table,
                 };
                 let mut hits = lots_of(&parcels, &tables, &dongs, &typed, limit)?;
                 let left = limit.saturating_sub(hits.len());
@@ -389,20 +386,15 @@ pub struct LotTables<'a> {
     pub moves: &'a str,
     /// The regions in force with their names.
     pub regions: &'a str,
-    /// Every version the registry appended.
-    pub versions: &'a str,
-    /// Every place's current row.
-    pub current: &'a str,
-    /// The registry's unit of a parcel.
-    pub unit: &'a str,
-    /// The status of a place that became another.
-    pub redirected: &'a str,
+    /// Every parcel code's place, by the one PNU-to-place rule.
+    pub codes: &'a str,
 }
 
 /// The parcels of `typed` in each of `dongs` (code, shown name), at most `limit` in all, by code.
 ///
-/// A code that moved into a dong is asked too: the registry's earlier versions hold its lot numbers,
-/// and each leads to the parcel it is now, shown by its code and dong in force.
+/// A code that moved into a dong is asked too: the one PNU-to-place rule (`codes`) names the place
+/// each of its lot numbers was, shown by that place's code and dong in force; a place no longer
+/// served (split or merged away) is not shown.
 ///
 /// # Errors
 /// The copy cannot be read.
@@ -420,10 +412,7 @@ pub fn lots_of(
         parcels: table,
         moves,
         regions,
-        versions,
-        current,
-        unit,
-        redirected,
+        codes,
     } = tables;
     let mut statement = connection.prepare(&format!(
         "SELECT pnu, place_id FROM {table} WHERE pnu >= ? AND pnu < ? ORDER BY pnu LIMIT ?"
@@ -432,12 +421,10 @@ pub fn lots_of(
         "SELECT code FROM {moves} WHERE current_code = ? AND code <> current_code ORDER BY code"
     ))?;
     let mut earlier = connection.prepare(&format!(
-        "SELECT DISTINCT c.pnu, c.place_id, r.full_name FROM {versions} v \
-         LEFT JOIN {current} p ON p.unit = v.unit AND p.place_id = v.place_id \
-         JOIN {table} c ON c.place_id = CASE WHEN p.status = ? THEN coalesce(p.redirect_to, v.place_id) \
-                                         ELSE v.place_id END \
+        "SELECT DISTINCT c.pnu, c.place_id, r.full_name FROM {codes} o \
+         JOIN {table} c ON c.place_id = o.place_id \
          LEFT JOIN {regions} r ON r.code = left(c.pnu, 10) \
-         WHERE v.unit = ? AND v.current_code >= ? AND v.current_code < ? ORDER BY c.pnu LIMIT ?"
+         WHERE o.pnu >= ? AND o.pnu < ? ORDER BY c.pnu LIMIT ?"
     ))?;
     let mut hits: Vec<LotHit> = Vec::new();
     for (code, shown) in dongs {
@@ -471,16 +458,13 @@ pub fn lots_of(
             if left == 0 {
                 break;
             }
-            let rows = earlier.query_map(
-                duckdb::params![redirected, unit, from, until, left],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, Option<String>>(2)?,
-                    ))
-                },
-            )?;
+            let rows = earlier.query_map(duckdb::params![from, until, left], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })?;
             for row in rows {
                 let (pnu, place_id, dong) = row?;
                 if hits.iter().any(|hit| hit.pnu == pnu) {
@@ -591,10 +575,7 @@ mod tests {
         parcels: "parcel_codes",
         moves: "region_moves",
         regions: "regions",
-        versions: "place_versions",
-        current: "place_current",
-        unit: "parcel",
-        redirected: "redirected",
+        codes: "place_of_code",
     };
 
     /// A copy holding `parcels` and no moves.
@@ -604,8 +585,7 @@ mod tests {
             "CREATE TABLE parcel_codes AS SELECT * FROM (VALUES {parcels}) AS t(pnu, place_id) ORDER BY pnu; \
              CREATE TABLE region_moves (code VARCHAR, current_code VARCHAR, status VARCHAR); \
              CREATE TABLE regions (code VARCHAR, name VARCHAR, full_name VARCHAR); \
-             CREATE TABLE place_versions (unit VARCHAR, place_id VARCHAR, version_seq BIGINT, current_code VARCHAR); \
-             CREATE TABLE place_current (unit VARCHAR, place_id VARCHAR, status VARCHAR, redirect_to VARCHAR);"
+             CREATE TABLE place_of_code (pnu VARCHAR, place_id VARCHAR);"
         ))?;
         Ok(connection)
     }
@@ -647,17 +627,16 @@ mod tests {
 
     #[test]
     fn a_dongs_old_code_finds_the_parcels_its_lot_numbers_became() -> anyhow::Result<()> {
-        // 9999910300 moved into 9999910100: its 12 is now 9999910100100120000 (p1), its 13 became p2,
-        // which was merged into p3.
+        // 9999910300 moved into 9999910100: its 12 is now 9999910100100120000 (p1); its 13 is p3's
+        // earlier code, now 14 (the rule names p3 for it); its 15 was p4, split away (no longer served).
         let connection = copy("('9999910100100120000', 'p1'), ('9999910100100140000', 'p3')")?;
         connection.execute_batch(
             "INSERT INTO region_moves VALUES ('9999910300', '9999910100', 'current'); \
              INSERT INTO regions VALUES ('9999910100', '가동', '가상시 가동'); \
-             INSERT INTO place_versions VALUES \
-               ('parcel', 'p1', 1, '9999910300100120000'), ('parcel', 'p1', 2, '9999910100100120000'), \
-               ('parcel', 'p2', 1, '9999910300100130000'), ('parcel', 'p3', 1, '9999910100100140000'); \
-             INSERT INTO place_current VALUES ('parcel', 'p1', 'current', NULL), \
-               ('parcel', 'p2', 'redirected', 'p3'), ('parcel', 'p3', 'current', NULL);",
+             INSERT INTO place_of_code VALUES \
+               ('9999910300100120000', 'p1'), ('9999910100100120000', 'p1'), \
+               ('9999910300100130000', 'p3'), ('9999910100100140000', 'p3'), \
+               ('9999910300100150000', 'p4');",
         )?;
         let parcels = Arc::new(Mutex::new(connection));
         let dongs = vec![("9999910100".to_owned(), "가상시 가동".to_owned())];
@@ -677,6 +656,7 @@ mod tests {
             found("가동 13")?,
             [("p3".to_owned(), "가상시 가동 14".to_owned())]
         );
+        assert!(found("가동 15")?.is_empty());
         Ok(())
     }
 

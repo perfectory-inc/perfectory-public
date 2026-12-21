@@ -154,7 +154,7 @@
         "regions": "region children",
         "place": "place and its PNU"
       },
-      "reason": "Round 2: the data API's reads (generated/openapi/data.v1.json) through the API edge with the load test's token. Setup reads the top regions and the children of up to setup_parents of them (1 + setup_parents requests): the names and centres a look types and asks, drawn from what is served. A look searches a child region's name near its centre (search_limit a kind), lists that child's own children, opens a place a hit names and, when that place has a parcel code, looks the code up (places:lookup answers 303 or 301, not followed). A bound of 4; the mean is the bound."
+      "reason": "Round 2: the data API's reads (generated/openapi/data.v1.json) through the API edge with the load test's token. Setup reads the top regions and the children of up to setup_parents of them (1 + setup_parents requests): the names and centres a look types and asks, drawn from what is served. A look searches a child region's name near its centre (search_limit a kind), lists that child's own children, opens a place a hit names and, when that place has a parcel code, looks the code up (places:lookup answers 303, not followed). A bound of 4; the mean is the bound."
     },
     "catalog_read": {
       "script": "services.js",
@@ -274,7 +274,6 @@
         "p99_ms": 1000,
         "expected_statuses": [
           200,
-          301,
           303,
           404
         ]
@@ -326,7 +325,7 @@
     "abort_error_rate": 0.05,
     "abort_after": "30s",
     "reason": "What a Korean visitor must get from the read paths, measured where the visitor stands (AWS Seoul, through the Seoul front door): a tile or a panel answer in 300 ms at p95 and a second at p99, a page in 1.5 s at p95 and 3 s at p99, at most 1% of answers outside each kind's expected statuses (a lane with no document for a PNU answers 404, which the panel shows as empty; an empty tile is 204). A test stops itself when more than abort_error_rate of every answer fails for abort_after (the ramp's break point). Round 1 sets these from the first measurements' order (the 2026-12-11 probe: a cold tile 1.2 s, a cached one tens of ms); a round that changes them changes them here, and CI and every round read the same numbers.",
-    "services_reason": "Round 2's kinds (script services.js; read-paths.js holds only its own): a listing page or a listing, a data API answer (a place lookup is a 303 or 301 to the place, and a place nobody had is a 404), 300 ms at p95 and a second at p99, as round 1's panels; a catalog table load 500 ms at p95, the round 2 memo's proposal. The run reads the stage where one first fails (report.steps_reason): that stage's service CPU, less the headroom, is the service's cpu_target_percent (aws-platform scaling).",
+    "services_reason": "Round 2's kinds (script services.js; read-paths.js holds only its own): a listing page or a listing, a data API answer (a place lookup is a 303 to the place, and a place nobody had is a 404), 300 ms at p95 and a second at p99, as round 1's panels; a catalog table load 500 ms at p95, the round 2 memo's proposal. The run reads the stage where one first fails (report.steps_reason): that stage's service CPU, less the headroom, is the service's cpu_target_percent (aws-platform scaling).",
     "round_3_reason": "Round 3's kinds: the sign-in's authorize (302 into the login page) and the Login V2 pages (307 to the login name page, then 200) together in a page's 1.5 s at p95 and 3 s at p99, a page being what the person waits for; the member API's public reads as the other APIs', 300 ms at p95."
   },
   "report": {

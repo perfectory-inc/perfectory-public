@@ -33,7 +33,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The place a PNU names: `303` to it, or `301` to the place a renumbered one became.
+         * The place a PNU names, today's or an earlier one: `303` to it (a split parcel's old PNU, its closed place).
          * @description # Errors
          *     Not a PNU (400), no place had it (404), or the registry copy did not answer (503).
          */
@@ -300,13 +300,6 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The PNU's place was redirected: the place it became (Location) */
-            301: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description The place whose code the PNU is or was (Location) */
             303: {
                 headers: {
@@ -321,7 +314,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description No place in the task's 시도 ever had this PNU */
+            /** @description no_place_id: no place in the task's 시도 ever had this PNU */
             404: {
                 headers: {
                     [name: string]: unknown;
