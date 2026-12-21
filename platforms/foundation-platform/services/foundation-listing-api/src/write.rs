@@ -35,7 +35,7 @@ use crate::{
 /// The fields the service sets on every version; a write's body cannot set them. The way of the deal follows who
 /// lists it: an office's listing is brokered, a business's direct. A member never vouches for their own ownership
 /// either: an office publishes without review, so `real_ownership_verified` is no member's to write.
-pub(crate) const SERVER_FIELDS: [&str; 8] = [
+pub(crate) const SERVER_FIELDS: [&str; 9] = [
     "listing_id",
     "transaction_method",
     "version",
@@ -43,6 +43,7 @@ pub(crate) const SERVER_FIELDS: [&str; 8] = [
     "published_at",
     "updated_at",
     "place_id",
+    "place_unresolved_reason",
     "real_ownership_verified",
 ];
 
@@ -250,6 +251,8 @@ pub struct Writes {
     pub verifier: IdentityTokenVerifier,
     /// Answers who the caller is a member as, and of which office.
     pub members: Members,
+    /// The data API's place lookup; `None` leaves every new place `pending`.
+    pub lookup: Option<crate::placing::Lookup>,
 }
 
 /// A verified caller.
@@ -799,6 +802,8 @@ pub(crate) enum Actor<'a> {
     Erasure,
     /// The daily standing run (`hold`): source `standing`, its own, a system's change, no person's.
     Standing,
+    /// The service itself (`placing::reask`): source `listing`, a system's change, no person's.
+    System,
 }
 
 /// One audit event of `actor`'s source in `tx` for the listing `listing_id`, its action `listing.<action>`.
@@ -843,6 +848,7 @@ pub(crate) async fn audit_object(
         Actor::Member(subject) => ("listing", "unlinked", subject, true),
         Actor::Erasure => ("erasure", "system", "erase-owner", false),
         Actor::Standing => ("standing", "system", "hold", false),
+        Actor::System => ("listing", "system", "place", false),
     };
     sqlx::query(
         "SELECT listing.audit($1, now(), $10, $2, $3, $4, $11, NULL, $5, NULL, \
@@ -1093,7 +1099,7 @@ pub async fn create(
     document.insert("status".to_owned(), json!(transition.to));
     document.insert("updated_at".to_owned(), json!(chrono::Utc::now()));
     document.insert("published_at".to_owned(), Value::Null);
-    document.insert("place_id".to_owned(), Value::Null);
+    crate::placing::on_write(writes, &mut document, None).await;
     let mut response = written(
         &state,
         writes,
@@ -1254,12 +1260,7 @@ async fn transition(
     let change = match change {
         Change::Fields(mut fields) => {
             // A place resolved for a code stays only while the code is the same.
-            let place = if fields.get("primary_pnu") == current.get("primary_pnu") {
-                current["place_id"].clone()
-            } else {
-                Value::Null
-            };
-            fields.insert("place_id".to_owned(), place);
+            crate::placing::on_write(writes, &mut fields, Some(&current)).await;
             Change::Fields(fields)
         }
         status @ Change::Status(_) => status,

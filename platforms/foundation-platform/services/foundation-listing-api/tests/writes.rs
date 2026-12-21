@@ -18,6 +18,8 @@ use foundation_listing_api::{
     erase::{erase_owners, photos_past_retention, Erased, EXPIRES, REPORTS_EXPIRE},
     filter::Queryables,
     hold::{hold, listers, Holding, Listers},
+    newest,
+    placing::{reask, Lookup, Placing},
     router, schema,
     write::{Lifecycle, Members, Writes},
     AppState, Contract, Writer,
@@ -28,7 +30,7 @@ use sqlx::PgPool;
 use tower::ServiceExt as _;
 use uuid::Uuid;
 use wiremock::{
-    matchers::{header as with_header, method, path},
+    matchers::{header as with_header, method, path, query_param},
     Mock, MockServer, ResponseTemplate,
 };
 
@@ -162,6 +164,19 @@ fn fields() -> Value {
     })
 }
 
+/// The data API's answer that `pnu` is `place`'s code (`GET /v1/places:lookup` → 303 to the place).
+async fn placed(server: &MockServer, pnu: &str, place: &str) {
+    Mock::given(method("GET"))
+        .and(path("/v1/places:lookup"))
+        .and(query_param("pnu", pnu))
+        .respond_with(
+            ResponseTemplate::new(303)
+                .insert_header("location", format!("/v1/places/{place}").as_str()),
+        )
+        .mount(server)
+        .await;
+}
+
 /// One request: its status, its `ETag` and its body.
 async fn ask(
     app: &Router,
@@ -217,6 +232,8 @@ fn app(pool: PgPool, issuer: &MockServer, members: &MockServer) -> TestResult<Ro
             )
             .map_err(|error| error.to_string())?,
             members: Members::new(&members.uri(), None)?,
+            // The data API's place lookup is mocked on the member service's server: an unmounted PNU is 404.
+            lookup: Some(Lookup::new(&members.uri())?),
         })),
         photos: None,
     }))
@@ -299,9 +316,14 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         let shut = format!("/v1/listings?business_id={shut}");
         assert_eq!(ask(&app, Method::POST, &shut, owner_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
 
-        // A broker drafts it, listed by their office, and owns it.
+        // A broker drafts it, listed by their office, and owns it; its PNU is placed as it is written.
+        placed(&members, "9999910100100010000", "place-one").await;
         let (created, tag, draft) = ask(&app, Method::POST, &foreign, broker_t, None, Some(&fields())).await?;
         assert_eq!((created, tag.as_deref()), (StatusCode::CREATED, Some("\"1\"")));
+        assert_eq!(
+            (draft["place_id"].as_str(), draft["assets"][0]["place_id"].as_str(), &draft["place_unresolved_reason"]),
+            (Some("place-one"), Some("place-one"), &Value::Null)
+        );
         assert_eq!((draft["status"].as_str(), draft["version"].as_i64()), (Some("draft"), Some(1)));
         assert_eq!(draft["transaction_method"].as_str(), Some("brokerage"), "an office's listing is brokered");
         let id = draft["listing_id"].as_str().ok_or("no id")?.to_owned();
@@ -377,6 +399,7 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         moved["assets"][0]["pnu"] = json!("9999910100100020000");
         let (_, _, waiting) = ask(&app, Method::PUT, &mine, owner_t, Some("\"5\""), Some(&moved)).await?;
         assert_eq!((waiting["status"].as_str(), waiting.get("real_ownership_verified")), (Some("in_review"), None));
+        assert_eq!((&waiting["place_id"], waiting["place_unresolved_reason"].as_str()), (&Value::Null, Some("no_place_id")));
         // The public keeps seeing the approved version until a reviewer publishes the move (`shown`).
         let (_, _, public) = ask(&app, Method::GET, &mine, None, None, None).await?;
         assert_eq!(
@@ -1199,6 +1222,61 @@ async fn each_version_names_its_writer_and_only_the_offices_representative_reads
         let after: Value =
             sqlx::query_scalar("SELECT after FROM listing.audit_event WHERE source = 'listing'").fetch_one(&pool).await?;
         assert_eq!((&after["written_by"], &after["written_as"]), (&json!(assistant), &json!("assistant")));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_place_not_had_in_time_waits_and_the_service_asks_again() -> TestResult<()> {
+    run_in_disposable_database("listing_placing", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user)")
+            .execute(&pool)
+            .await?;
+        let issuer = issuer().await;
+        let (broker, office) = (Uuid::now_v7(), Uuid::now_v7());
+        let broker_t = token(&issuer.uri(), "broker-sub", &["Broker"])?;
+        let members = members(&[(broker_t.as_str(), broker)], office, &[broker]).await;
+        let app = app(pool.clone(), &issuer, &members)?;
+        // The data API is down for the write (one ask: the primary and the asset name one PNU), then answers.
+        let late = "9999910100100030000";
+        Mock::given(method("GET"))
+            .and(path("/v1/places:lookup"))
+            .and(query_param("pnu", late))
+            .respond_with(ResponseTemplate::new(503))
+            .up_to_n_times(1)
+            .with_priority(1)
+            .mount(&members)
+            .await;
+        placed(&members, late, "place-late").await;
+        let mut fields = fields();
+        fields["primary_pnu"] = json!(late);
+        fields["assets"][0]["pnu"] = json!(late);
+        let (created, _, draft) =
+            ask(&app, Method::POST, &format!("/v1/listings?brokerage_id={office}"), Some(&broker_t), None, Some(&fields)).await?;
+        assert_eq!(created, StatusCode::CREATED);
+        assert_eq!((&draft["place_id"], draft["place_unresolved_reason"].as_str()), (&Value::Null, Some("pending")));
+        let id: Uuid = draft["listing_id"].as_str().ok_or("no id")?.parse()?;
+
+        let (contract, lifecycle, lookup) = (Contract::load()?, Lifecycle::from_contract(&schema()?)?, Lookup::new(&members.uri())?);
+        let mut asked = std::collections::BTreeMap::new();
+        assert_eq!(reask(&pool, &contract, &lifecycle, &lookup, &mut asked).await?, Placing { asked: 1, placed: 1 });
+        let now = newest(&pool, id).await?.ok_or("no listing")?;
+        assert_eq!(
+            (now["version"].as_i64(), now["status"].as_str(), now["place_id"].as_str(), now["assets"][0]["place_id"].as_str()),
+            (Some(2), Some("draft"), Some("place-late"), Some("place-late")),
+            "a place version, the status kept"
+        );
+        let source: String = sqlx::query_scalar(
+            "SELECT source FROM listing.audit_event WHERE action = 'listing.place' AND object_id = $1",
+        )
+        .bind(id.to_string())
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(source, "listing");
+        assert_eq!(reask(&pool, &contract, &lifecycle, &lookup, &mut asked).await?, Placing::default(), "nothing waits");
         Ok(())
     })
     .await
