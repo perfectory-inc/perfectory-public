@@ -72,6 +72,21 @@ class TheTunnelOpensOnlyThePublicPaths(unittest.TestCase):
                      "/oauth/v2/%2F..%2Fadmin"):
             self.assertFalse(expression.match(path), path)
 
+
+class EveryApiPathPassesItsTunnel(unittest.TestCase):
+    def test_each_openapi_path_is_admitted_by_the_route_its_edge_builds(self) -> None:
+        # A first segment with a hyphen (sign-in, brokerage-invites) was once cut at the hyphen and answered 404.
+        for edge, document in (("member", "member"), ("listing", "listing"), ("data", "data")):
+            rendered = (EDGE / f"{edge}-api-edge.tf").read_text(encoding="utf-8")
+            segment = re.search(r'regex\("(\^/v1/\([^"]+\))", path\)\[0\]', rendered)
+            self.assertIsNotNone(segment, edge)
+            paths = json.loads((PLATFORM / "generated" / "openapi" / f"{document}.v1.json").read_text(encoding="utf-8"))["paths"]
+            routes = sorted({re.match(segment.group(1), path).group(1) for path in paths})
+            tunnel = re.compile("^/v1/(" + "|".join(routes) + ")([/:].*)?$")
+            for path in paths:
+                self.assertTrue(tunnel.match(path), (edge, path))
+
+
 class TheConsoleEdgeIsAdoptedByImport(unittest.TestCase):
     """W130c: the console's edge leaves the host's apply for this stack by import,
     so nothing is destroyed or re-created."""
