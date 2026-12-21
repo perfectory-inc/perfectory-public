@@ -29,6 +29,14 @@ class SpendAnomaliesAreMailed(unittest.TestCase):
         self.assertIn("local.contract.budget.anomaly.impact_usd", text)
         self.assertGreater(float(aws_stack.contract()["budget"]["anomaly"]["impact_usd"]), 0)
 
+    def test_an_anomaly_reaches_the_alarm_topic_and_so_slack_as_soon_as_it_is_found(self):
+        subscription = body("aws_ce_anomaly_subscription.immediate")
+        self.assertEqual(subscription["frequency"], "IMMEDIATE", "IMMEDIATE needs an SNS subscriber")
+        self.assertEqual(subscription["monitor_arn_list"], ["${aws_ce_anomaly_monitor.services.arn}"])
+        self.assertEqual(subscription["subscriber"], [{"type": "SNS", "address": "${aws_sns_topic.alarms.arn}"}])
+        self.assertIn("local.contract.budget.anomaly.impact_usd", repr(subscription))
+        self.assertIn("costalerts.amazonaws.com", aws_stack.contract()["alarms"]["service_publishers"])
+
     def test_the_apply_role_keeps_the_monitor_and_the_subscription(self):
         apply = APPLY.read_text(encoding="utf-8")
         self.assertIn('sid = "KeepTheCostAnomalyMonitor"', apply)

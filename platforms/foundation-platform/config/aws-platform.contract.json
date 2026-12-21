@@ -287,7 +287,7 @@
     "limit_usd": "500",
     "anomaly": {
       "impact_usd": "10",
-      "reason": "W141 (owner 2026-12-12, free features): Cost Anomaly Detection (infra/aws cost-anomaly.tf) mails a service whose spend leaves its own daily pattern by at least this much in total, to the budget's address, once a day. 10 USD is about two days of the 92 to 200 USD a month the account runs at (above), so a runaway service is heard within days, not at the budget's 400, and a cent-sized wobble is not."
+      "reason": "W141 (owner 2026-12-12, free features): Cost Anomaly Detection (infra/aws cost-anomaly.tf) mails a service whose spend leaves its own daily pattern by at least this much in total, to the budget's address, once a day, and tells the alarm topic, which reaches Slack, as soon as it is found. 10 USD is about two days of the 92 to 200 USD a month the account runs at (above), so a runaway service is heard within days, not at the budget's 400, and a cent-sized wobble is not."
     },
     "notifications": [
       { "type": "ACTUAL", "over_usd": "400" },
@@ -488,8 +488,8 @@
   },
   "alarms": {
     "topic": "perfectory-platform-alarms",
-    "service_publishers": ["budgets.amazonaws.com"],
-    "service_publishers_reason": "AWS services that tell the topic from this account (aws:SourceAccount), beside the account's own principals (SNS's default owner statement, kept): the front door's budget (infra/cdn, W123's P4b) mails no staff address from CI, which cannot read the host's identity database, and tells this topic instead (coordinator-approved 2026-12-02).",
+    "service_publishers": ["budgets.amazonaws.com", "costalerts.amazonaws.com"],
+    "service_publishers_reason": "AWS services that tell the topic from this account (aws:SourceAccount), beside the account's own principals (SNS's default owner statement, kept): Cost Anomaly Detection tells it an anomaly as soon as it is found (budget.anomaly); the front door's budget (infra/cdn, W123's P4b) mails no staff address from CI, which cannot read the host's identity database, and tells this topic instead (coordinator-approved 2026-12-02).",
     "database": {
       "connections_percent": 80,
       "freeable_memory_floor_mb": 256,
