@@ -119,7 +119,8 @@ const NEWEST: &str = concat!(
 pub const VERSION_APPENDED: &str = foundation_outbox::LISTING_VERSION_APPENDED;
 
 /// A listing's next version and its outbox event, in one statement: its columns from the document, the rest
-/// as `attributes`, and who holds it (its owner and office or business, never published; the newest version's when not given);
+/// as `attributes`, and who holds it (its owner and office or business, never published; the newest version's when not given,
+/// and no owner at all when the owner is let go: an office's listing handed over when its owner left);
 /// the event carries the whole version to the lakehouse's history, and its owner to the member service, which tells
 /// them what review made of it (the listing service writes nothing of a member). Nothing is written unless the version is one past the listing's newest (the first is 1).
 const APPEND: &str = "WITH input AS (SELECT $1::jsonb AS l),
@@ -130,7 +131,7 @@ const APPEND: &str = "WITH input AS (SELECT $1::jsonb AS l),
         SELECT (l->>'listing_id')::uuid, (l->>'version')::integer, l->>'status',
             (l->>'published_at')::timestamptz, (l->>'updated_at')::timestamptz, l->>'primary_pnu',
             l->>'place_id', $5, l - $2::text[],
-            coalesce($6::uuid, newest.owner_member_id), coalesce($7::uuid, newest.brokerage_id),
+            CASE WHEN $9 THEN NULL ELSE coalesce($6::uuid, newest.owner_member_id) END, coalesce($7::uuid, newest.brokerage_id),
             coalesce($8::uuid, newest.business_id)
         FROM input LEFT JOIN listing.listing_current AS newest ON newest.listing_id = (l->>'listing_id')::uuid
         WHERE (l->>'version')::integer = 1 + coalesce(
@@ -346,11 +347,13 @@ pub async fn in_review(
 
 /// Appends `listing` in `connection` as its listing's next version with its event, after the contract checks it.
 ///
-/// It is held by `owner` and `brokerage` or `business`, and records `recorded` as its contract (an erasure keeps the closed
-/// version's), this contract's `$id` when `None`; `false` when its version is not one past its listing's newest.
+/// It is held by `owner` and `brokerage` or `business` (each the newest version's when `None`; no owner when
+/// `owner_let_go`), and records `recorded` as its contract (an erasure keeps the closed version's), this contract's
+/// `$id` when `None`; `false` when its version is not one past its listing's newest.
 ///
 /// # Errors
 /// The listing breaks the contract, or the store refuses the write.
+#[allow(clippy::too_many_arguments)] // one statement's binds, each the version's own
 pub async fn append_in(
     connection: &mut PgConnection,
     contract: &Contract,
@@ -359,6 +362,7 @@ pub async fn append_in(
     brokerage: Option<Uuid>,
     business: Option<Uuid>,
     recorded: Option<&str>,
+    owner_let_go: bool,
 ) -> anyhow::Result<bool> {
     let violations = contract.violations(listing);
     if !violations.is_empty() {
@@ -373,6 +377,7 @@ pub async fn append_in(
         .bind(owner)
         .bind(brokerage)
         .bind(business)
+        .bind(owner_let_go)
         .execute(connection)
         .await?
         .rows_affected();
@@ -393,6 +398,7 @@ pub async fn append(pool: &PgPool, contract: &Contract, listing: &Value) -> anyh
         None,
         None,
         None,
+        false,
     )
     .await?
     {

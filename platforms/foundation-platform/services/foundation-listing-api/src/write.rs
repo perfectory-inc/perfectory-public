@@ -825,6 +825,8 @@ pub(crate) async fn commit(
         write.brokerage,
         write.business,
         write.recorded,
+        // The contract's hand-over lets the owner go: the office holds the listing (12-02 notifications brief 12.1).
+        write.action == "hand_over",
     )
     .await?
     {
