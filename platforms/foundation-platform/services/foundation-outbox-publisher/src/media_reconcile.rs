@@ -10,6 +10,7 @@
 //! - orphan: R2 holds a key no index row names (or a key that is no media key), older than
 //!   `orphan_min_age_hours`. A younger one's line may still be on its way to Silver: on 2026-10-26 a
 //!   collector stopped at its time limit after storing photos and before committing their lines.
+//!   With `media.reconcile.delete_orphans` the run deletes them, only when it read every index.
 //!
 //! - retired: a key whose object left this store for a store of `media.reconcile.retired_to` (the
 //!   old listing import's customer photos, item 12): a copy of the same name is there. The run
@@ -18,7 +19,7 @@
 //!
 //! Every run reads the indexes at their heads (a few hundred thousand keys, one `DuckDB` query each)
 //! and lists the prefix (about one call per thousand objects; the keys are hashes, so the listing
-//! cannot be narrowed). It keeps nothing between runs and writes nothing but the retired deletes: the
+//! cannot be narrowed). It keeps nothing between runs and writes nothing but those deletes: the
 //! outcome is `unchanged` unless it deleted one, and the counts are the lane's summary checks.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,6 +39,8 @@ use crate::lakehouse_reader::LakehouseReader;
 
 /// How many missing and orphan keys a run's summary names (the counts are whole).
 const SAMPLE: usize = 20;
+/// How many orphan keys a run's summary names for each day and extension, to open and tell whose.
+const DAY_SAMPLE: usize = 3;
 
 /// The store and its indexes, from the collector's contract.
 #[derive(Debug, PartialEq, Eq)]
@@ -47,6 +50,7 @@ struct Store {
     key_list_tables: BTreeMap<String, KeyList>,
     retired_to: Vec<String>,
     orphan_min_age_hours: i64,
+    delete_orphans: bool,
 }
 
 /// Where a table's rows list object keys: a JSON column and the path of the list in it.
@@ -112,6 +116,8 @@ fn store() -> anyhow::Result<Store> {
         #[serde(default)]
         retired_to: Vec<String>,
         orphan_min_age_hours: i64,
+        #[serde(default)]
+        delete_orphans: bool,
     }
     let contract: Contract = serde_json::from_str(crate::data_go_kr_onbid_collect::CONTRACT_JSON)
         .context("data-go-kr-onbid.contract.json media does not parse")?;
@@ -129,6 +135,7 @@ fn store() -> anyhow::Result<Store> {
         key_list_tables: media.reconcile.key_list_tables,
         retired_to: media.reconcile.retired_to,
         orphan_min_age_hours: media.reconcile.orphan_min_age_hours,
+        delete_orphans: media.reconcile.delete_orphans,
     })
 }
 
@@ -199,6 +206,8 @@ struct Verdict {
     /// The orphans counted by the day R2 wrote them and their extension (`2026-10-26 pdf`): a day's
     /// batch is one incident, a source's format tells whose.
     orphans_by_day: BTreeMap<String, usize>,
+    /// A few of each day's orphans by name.
+    orphan_sample_by_day: BTreeMap<String, Vec<String>>,
     young_unreferenced: usize,
 }
 
@@ -234,10 +243,15 @@ fn compare(
             .key
             .rsplit_once('.')
             .map_or("none", |(_, extension)| extension);
-        *verdict
-            .orphans_by_day
-            .entry(format!("{day} {extension}"))
-            .or_default() += 1;
+        let group = format!("{day} {extension}");
+        let sample = verdict
+            .orphan_sample_by_day
+            .entry(group.clone())
+            .or_default();
+        if sample.len() < DAY_SAMPLE {
+            sample.push(object.key.clone());
+        }
+        *verdict.orphans_by_day.entry(group).or_default() += 1;
         verdict.orphans.push(object.key.clone());
         verdict.orphan_bytes += object.size_bytes;
     }
@@ -356,21 +370,15 @@ pub async fn run() -> anyhow::Result<()> {
         .cloned()
         .partition(|object| retire.contains(&object.key));
     // A retired key is deleted only here: no index named it when they were read, and its copy is kept.
-    let (mut retired, mut retire_failed) = (Vec::new(), Vec::new());
-    if !gone.is_empty() {
-        let writer = R2ObjectStorage::from_env()
-            .context("retired keys are deleted with the lane's write pair")?;
-        for object in gone {
-            match writer.delete_object(&object.key).await {
-                Ok(()) => retired.push(object.key),
-                Err(error) => {
-                    eprintln!("media-reconcile: delete {}: {error}", object.key);
-                    retire_failed.push(object.key);
-                }
-            }
-        }
-    }
+    let (retired, retire_failed) = delete(gone.into_iter().map(|object| object.key)).await?;
     let verdict = compare(&referenced, &present, cutoff)?;
+    // An orphan goes only when every index was read: an unread one may name it.
+    let delete_orphans = store.delete_orphans && unread_indexes == 0;
+    let (orphans_deleted, orphan_delete_failed) = if delete_orphans {
+        delete(verdict.orphans.iter().cloned()).await?
+    } else {
+        (Vec::new(), Vec::new())
+    };
     let mut summary = json!({
         "prefix": store.prefix,
         "tables": tables,
@@ -379,9 +387,14 @@ pub async fn run() -> anyhow::Result<()> {
         "listed_objects": listing.objects().len(),
         "list_requests": listing.list_request_count(),
         "missing": verdict.missing.len(),
-        "orphans": verdict.orphans.len(),
+        // What is left of them: the deleted ones are counted in orphans_deleted.
+        "orphans": verdict.orphans.len() - orphans_deleted.len(),
         "orphan_bytes": verdict.orphan_bytes,
         "orphans_by_day": verdict.orphans_by_day,
+        "orphan_sample_by_day": verdict.orphan_sample_by_day,
+        "delete_orphans": delete_orphans,
+        "orphans_deleted": orphans_deleted.len(),
+        "orphan_delete_failed": orphan_delete_failed.len(),
         "young_unreferenced": verdict.young_unreferenced,
         "orphan_min_age_hours": store.orphan_min_age_hours,
         "missing_sample": verdict.missing.iter().take(SAMPLE).collect::<Vec<_>>(),
@@ -397,13 +410,34 @@ pub async fn run() -> anyhow::Result<()> {
         fields.insert(code_change::REBUILT_UNDER.to_owned(), json!(version));
     }
     println!("media-reconcile {summary}");
-    let outcome = if retired.is_empty() {
+    let outcome = if retired.is_empty() && orphans_deleted.is_empty() {
         "unchanged"
     } else {
         "changed"
     };
     foundation_publisher_core::pipes::outcome(outcome, Some(&summary));
     Ok(())
+}
+
+/// Deletes `keys` with the lane's write pair: those it deleted and those it could not.
+async fn delete(
+    keys: impl ExactSizeIterator<Item = String>,
+) -> anyhow::Result<(Vec<String>, Vec<String>)> {
+    let (mut deleted, mut failed) = (Vec::new(), Vec::new());
+    if keys.len() == 0 {
+        return Ok((deleted, failed));
+    }
+    let writer = R2ObjectStorage::from_env().context("deletes go with the lane's write pair")?;
+    for key in keys {
+        match writer.delete_object(&key).await {
+            Ok(()) => deleted.push(key),
+            Err(error) => {
+                eprintln!("media-reconcile: delete {key}: {error}");
+                failed.push(key);
+            }
+        }
+    }
+    Ok((deleted, failed))
 }
 
 #[cfg(test)]
@@ -434,6 +468,7 @@ mod tests {
             .contains(&"silver.onbid_real_estate_item_photo".to_owned()));
         assert_eq!(store.orphan_min_age_hours, 48);
         assert_eq!(store.retired_to, ["media/listing-photo/sha256/"]);
+        assert!(!store.delete_orphans);
     }
 
     #[test]
@@ -539,6 +574,10 @@ mod tests {
                 ("2026-12-16 png".to_owned(), 1),
                 ("unknown none".to_owned(), 1)
             ])
+        );
+        assert_eq!(
+            verdict.orphan_sample_by_day["2026-12-16 png"],
+            [key_of(prefix, &hash('c'), "png").unwrap()]
         );
         assert_eq!(verdict.young_unreferenced, 1);
         assert!(compare(&referenced, &[object(&young, Some("yesterday"))], cutoff).is_err());

@@ -115,7 +115,9 @@
       "key_list_tables": {},
       "$retired_to": "이 저장소를 떠난 키가 옮겨 간 저장소들: 옛 공짱 매물 가져오기가 고객 사진을 이 공개 저장소에 담았다가(12-18~12-20) 비공개 고객 사진 자리(naming 형식 listing_photo)로 옮겼다(정리 12, 코디네이터 12-20). 그 자리에 같은 이름의 사본이 있는 이 저장소의 키는 지운다(retired): 단 어느 색인(index_tables)도 부르지 않을 때만(같은 바이트의 경매·온비드 사진은 내용 주소라 같은 키다). 색인 하나라도 못 읽은 run 은 지우지 않고 참조로 센다(retire_kept). 대조가 지우므로 따로 손 도구가 없다.",
       "retired_to": ["media/listing-photo/sha256/"],
-      "orphan_min_age_hours": 48
+      "orphan_min_age_hours": 48,
+      "$delete_orphans": "참이면 대조가 고아(orphan_min_age_hours 넘고 어느 색인도 부르지 않는 키)를 지운다, 색인을 하나도 빠짐없이 읽은 실행에서만. 거짓: 동결(12-27) 뒤 첫 실행에서 멈춘 Silver(산단 공고 첨부·감정평가서)가 다시 실린 다음 지우기 전 수를 보고하고 켠다(코디네이터 12-22).",
+      "delete_orphans": false
     },
     "url_host": "www.onbid.co.kr",
     "daily_download_limit": 45000,
