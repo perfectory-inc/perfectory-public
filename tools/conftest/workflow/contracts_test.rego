@@ -462,7 +462,7 @@ test_the_aws_plan_takes_a_token_only_in_its_plan_job if {
 }
 
 aws_apply := {
-	"true": {"workflow_run": {"workflows": ["foundation-release-build"], "types": ["completed"], "branches": ["main"]}, "workflow_dispatch": null},
+	"true": {"workflow_run": {"workflows": ["foundation-release-build"], "types": ["completed"], "branches": ["main"]}, "schedule": [{"cron": "29 19 * * *"}], "workflow_dispatch": null},
 	"permissions": {"contents": "read"},
 	"jobs": {
 		"target": {"name": "Target", "runs-on": "ubuntu-24.04", "steps": [{"run": "echo"}]},

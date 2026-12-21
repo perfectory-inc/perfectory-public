@@ -148,18 +148,13 @@ release_trigger(document) if {
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
-# aws-apply.yml runs once the release build on main has finished, or by hand. The
-# release build runs on no pull request, and the apply takes none of its artifacts.
+# aws-apply.yml runs once the release build on main has finished, daily (every stack whole, the release runs plan only
+# the stacks they change) and by hand, like cloudflare-apply.yml (after_release_trigger). The release build runs on no
+# pull request, and the apply takes none of its artifacts.
 # W126f item 7, W126g: codeql.yml analyzes main by schedule or by hand, never on a push (a superseded analysis left
 # every main commit a cancelled check the host's deploy refused) nor a pull request (the shared runners are the bound).
 codeql_trigger(document) if {
 	trigger_names(document) == {"schedule", "workflow_dispatch"}
-}
-
-deploy_trigger(document) if {
-	trigger_names(document) == {"workflow_run", "workflow_dispatch"}
-	triggers(document).workflow_run == {"workflows": ["foundation-release-build"], "types": ["completed"], "branches": ["main"]}
-	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
 # After each release build of main, by hand, and on a schedule: cloudflare-apply.yml applies the edge
@@ -276,7 +271,7 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 	"push" in trigger_names(document)
 } else := {"id-token"} if {
 	file_name(path) == "aws-apply.yml"
-	deploy_trigger(document)
+	after_release_trigger(document)
 } else := {"id-token"} if {
 	file_name(path) == "cloudflare-apply.yml"
 	after_release_trigger(document)
@@ -295,7 +290,7 @@ scheduled(path, document) if release_signer(path, document)
 
 scheduled(path, document) if {
 	file_name(path) == "aws-apply.yml"
-	deploy_trigger(document)
+	after_release_trigger(document)
 }
 
 # The compiler cache's one writer runs after each push to main and nightly; it gates

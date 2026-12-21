@@ -1273,7 +1273,7 @@ class OnlyTheStacksAReleaseChanges(unittest.TestCase):
         text = (ROOT / "platforms" / "foundation-platform" / "infra" / "aws" / "edge-probe.tf").read_text(encoding="utf-8")
         listed = re.findall(r'"([^"$]+)"', re.search(r'toset\(\[("scripts/ops/by-pnu-edge-probe\.py".*?)\]\)', text, re.S).group(1))
         declared = self.contract["ci"]["stack_inputs"]["dynamic"]["platform"]["../../${source.key}"]
-        self.assertEqual(sorted("platforms/foundation-platform/" + each for each in listed), sorted(declared))
+        self.assertEqual(sorted(listed), sorted(declared))
 
     def test_what_a_stack_reads_counts_and_nothing_else(self) -> None:
         stack = self.stacks["shape-ledger"]

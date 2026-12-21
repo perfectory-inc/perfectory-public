@@ -346,11 +346,11 @@ def stack_reads(c: dict, name: str, stack: dict) -> tuple[set[str], set[str] | N
 
 
 def declared_paths(entry: str) -> list[str]:
-    """A declared path or glob, or `<file>#<dotted key>` naming the contract's own list (or path) of them."""
+    """A path or glob from the platform, or `<file>#<dotted key>` naming a list (or one) of repository paths there."""
     if "#" not in entry:
-        return [entry]
+        return [posix(PLATFORM / entry)]
     file, pointer = entry.split("#", 1)
-    value = json.loads((ROOT / file).read_text(encoding="utf-8"))
+    value = json.loads((PLATFORM / file).read_text(encoding="utf-8"))
     for key in pointer.split("."):
         value = value[key]
     return [value] if isinstance(value, str) else list(value)
