@@ -43,7 +43,7 @@ locals {
     LAKEKEEPER__OPENID_DISPLAY_NAME_TEMPLATE             = "machine {client_id}"
     LAKEKEEPER__SERVE_SWAGGER_UI                         = "false"
     LAKEKEEPER__UI__ENABLE_SURVEYS                       = "false"
-    RUST_LOG                                             = var.catalog_rust_log
+    RUST_LOG                                             = coalesce(var.catalog_rust_log, local.platform.logs.level)
   }
   catalog_secrets = [
     { name = "LAKEKEEPER__PG_PASSWORD", valueFrom = "${aws_secretsmanager_secret.database["catalog"].arn}:password::" },
@@ -61,11 +61,11 @@ locals {
 }
 
 variable "catalog_rust_log" {
-  description = "Lakekeeper's RUST_LOG. info by default; T22 applies it once at debug to look for credential values in the log, then back."
+  description = "Lakekeeper's RUST_LOG for one look: unset, the contract's logs.level; T22 applies it once at debug to look for credential values in the log, then back."
   type        = string
-  default     = "info"
+  default     = null
   validation {
-    condition     = contains(["info", "debug"], var.catalog_rust_log)
+    condition     = var.catalog_rust_log == null || contains(["info", "debug"], var.catalog_rust_log)
     error_message = "info, or debug for T22 only."
   }
 }

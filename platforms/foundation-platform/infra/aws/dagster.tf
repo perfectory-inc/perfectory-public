@@ -76,7 +76,7 @@ resource "aws_ecs_cluster_capacity_providers" "platform" {
 
 resource "aws_cloudwatch_log_group" "dagster" {
   name              = local.dagster.log_group
-  retention_in_days = local.dagster.log_retention_days
+  retention_in_days = local.contract.logs.retention_days
 }
 
 # The service and its run tasks: nothing comes in; out to the internet over TLS and to the database.

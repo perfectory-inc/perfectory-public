@@ -92,7 +92,7 @@
       "kind": "application_log",
       "on_leave": "keep",
       "days": 30,
-      "basis": "aws-platform ecs.log_retention_days. Logs carry ids, never a request's headers or body.",
+      "basis": "aws-platform logs.retention_days. Logs carry ids, never a request's headers or body.",
       "stores": ["cloudwatch.logs"]
     }
   ],

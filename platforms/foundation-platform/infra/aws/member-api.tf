@@ -123,7 +123,7 @@ resource "aws_secretsmanager_secret_policy" "member_sign_in_caller" {
 
 resource "aws_cloudwatch_log_group" "member_api" {
   name              = local.member_api.task.log_group
-  retention_in_days = local.contract.ecs.log_retention_days
+  retention_in_days = local.contract.logs.retention_days
 }
 
 # Execution: pull, write its log, inject its database password, the tunnel token, the members' project id (the

@@ -55,7 +55,7 @@ resource "aws_vpc_security_group_ingress_rule" "restore_drill_from_validation" {
 
 resource "aws_cloudwatch_log_group" "restore_validation" {
   name              = "/${local.project}/restore-validation"
-  retention_in_days = local.contract.ecs.log_retention_days
+  retention_in_days = local.contract.logs.retention_days
 }
 
 resource "aws_iam_role" "restore_validation_execution" {

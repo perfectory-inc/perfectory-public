@@ -40,7 +40,7 @@ resource "aws_iam_role" "edge_probe" {
 
 resource "aws_cloudwatch_log_group" "edge_probe" {
   name              = "/aws/lambda/${local.edge_probe_name}"
-  retention_in_days = local.contract.ecs.log_retention_days
+  retention_in_days = local.contract.logs.retention_days
 }
 
 data "aws_iam_policy_document" "edge_probe" {

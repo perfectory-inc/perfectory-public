@@ -133,7 +133,7 @@ resource "aws_ecs_cluster" "lakekeeper" {
 
 resource "aws_cloudwatch_log_group" "lakekeeper" {
   name              = "/${local.name}"
-  retention_in_days = local.env.log_retention_days
+  retention_in_days = local.platform.logs.retention_days
 }
 
 # The internal endpoint: catalog.<namespace> and authz.<namespace>, a private hosted zone of the platform's VPC.
