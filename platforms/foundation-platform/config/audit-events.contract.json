@@ -70,6 +70,7 @@
     { "action": "listing.close", "source": "listing" },
     { "action": "listing.pause", "source": "standing" },
     { "action": "listing.resume", "source": "standing" },
+    { "action": "listing.place", "source": "listing" },
     { "action": "listing_report.file", "source": "listing" },
     { "action": "listing_report.decide", "source": "listing" },
     { "action": "member.leave", "source": "erasure" },

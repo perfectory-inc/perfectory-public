@@ -355,6 +355,11 @@ export interface components {
             order_number: number;
             /** @description 자산이 놓인 장소의 id: 위치의 유일한 연결. 면적·지목·용도지역·주소·법정동 이름 같은 공식 사실은 매물에 없고 이것으로 조인한다. 해석되기 전에는 null. */
             place_id?: string | null;
+            /**
+             * @description place_id 가 없는 까닭: pending(데이터 API 장소 조회의 답을 아직 못 받음, 서비스가 몇 분마다 다시 묻는다) 또는 no_place_id(그 PNU 를 가진 장소가 없음, 하루에 한 번 다시 묻는다). 장소가 있거나 PNU 가 없으면 null. 서비스가 정한다.
+             * @enum {string|null}
+             */
+            place_unresolved_reason?: "pending" | "no_place_id" | null;
             /** @description 자산이 놓인 필지의 PNU, 입력된 그대로. 장소 해석기의 입력일 뿐 조인에는 쓰지 않는다. */
             pnu?: string | null;
             unit_options?: components["schemas"]["UnitOptions"];
@@ -508,8 +513,13 @@ export interface components {
             occupancy_status?: "owner_occupied" | "tenant_occupied" | "vacant" | null;
             /** @description 사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키. */
             photos?: string[];
-            /** @description 대표 자산의 장소 id. 해석되기 전에는 null. */
+            /** @description 대표 자산의 장소 id. 쓸 때 데이터 API 의 장소 조회(GET /v1/places:lookup)가 정하고, 그 전에는 null. */
             place_id?: string | null;
+            /**
+             * @description place_id 가 없는 까닭: pending(데이터 API 장소 조회의 답을 아직 못 받음, 서비스가 몇 분마다 다시 묻는다) 또는 no_place_id(그 PNU 를 가진 장소가 없음, 하루에 한 번 다시 묻는다). 장소가 있거나 PNU 가 없으면 null. 서비스가 정한다.
+             * @enum {string|null}
+             */
+            place_unresolved_reason?: "pending" | "no_place_id" | null;
             /** @description 가격 협의 가능. */
             price_negotiable?: boolean;
             /** @description 대표 자산의 PNU (19자리). */

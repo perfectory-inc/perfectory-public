@@ -14,6 +14,7 @@ pub mod hold;
 pub mod members;
 pub mod photo;
 mod places;
+pub mod placing;
 mod purge;
 pub mod rehome;
 pub mod report;
@@ -905,6 +906,10 @@ pub struct ListingApiSettings {
     /// That token's secret.
     #[arg(long = "member-api-access-client-secret", env = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_SECRET", value_parser = non_blank)]
     pub member_api_access_client_secret: Option<String>,
+    /// The data API's origin as the products read it (the API edge, `https://api.…`): its place lookup places each
+    /// listing's PNUs. Without it every new place waits (`pending`).
+    #[arg(long = "data-api-url", env = "FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL", value_parser = non_blank)]
+    pub data_api_url: Option<String>,
     /// The R2 credential vendor's function name; with the alias, the service takes photo uploads.
     #[arg(long = "photo-vendor", env = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR", value_parser = non_blank)]
     pub photo_vendor: Option<String>,
@@ -955,6 +960,11 @@ impl ListingApiSettings {
             )
             .map_err(|error| anyhow!("the sign-in token issuer {issuer}: {error}"))?,
             members: write::Members::new(members, access)?,
+            lookup: self
+                .data_api_url
+                .as_deref()
+                .map(placing::Lookup::new)
+                .transpose()?,
         }))
     }
 }
@@ -1016,6 +1026,9 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
     let writes = settings.writes()?.map(Arc::new);
     if writes.is_none() {
         tracing::warn!("no sign-in issuer or member service: every write is answered 503");
+    }
+    if let Some(writes) = &writes {
+        placing::ask_again_in_background(pool.clone(), Arc::clone(writes));
     }
     let photos = match (&settings.photo_vendor, &settings.photo_vendor_alias) {
         (Some(vendor), Some(alias)) => match photo::Photos::from_vendor(vendor, alias).await {
