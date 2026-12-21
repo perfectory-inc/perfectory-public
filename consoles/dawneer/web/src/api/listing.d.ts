@@ -251,7 +251,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 매물 하나의 가장 새 판, 상태와 상관없이. */
+        /** 매물 하나의 가장 새 판(상태와 상관없이)과 그것을 낸 사업자: 직거래 승인 때 등기부의 소유자(법인등록번호)를 그 사업자와 맞춰 본다. 사업자는 공개 읽기에는 없다. */
         get: operations["reviewListing"];
         put?: never;
         post?: never;
@@ -1761,13 +1761,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 가장 새 판. */
+            /** @description 가장 새 판과 그 사업자(직거래가 아니면 null). */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Listing"];
+                    "application/json": {
+                        /** Format: uuid */
+                        business_id: string | null;
+                        listing: components["schemas"]["Listing"];
+                    };
                 };
             };
             /** @description 로그인 토큰이 없거나 맞지 않다. */
