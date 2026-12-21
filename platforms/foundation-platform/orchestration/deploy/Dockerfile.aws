@@ -28,7 +28,7 @@ COPY config/search-index.contract.json /platform/config/search-index.contract.js
 COPY config/gongzzang-listing-import.contract.json /platform/config/gongzzang-listing-import.contract.json
 COPY config/naming.contract.json /platform/config/naming.contract.json
 COPY config/land-categories.contract.json /platform/config/land-categories.contract.json
-COPY orchestration/foundation_dagster/__init__.py orchestration/foundation_dagster/job_code_version.py orchestration/foundation_dagster/code_versions.py orchestration/foundation_dagster/schedule.py /platform/orchestration/foundation_dagster/
+COPY orchestration/foundation_dagster/__init__.py orchestration/foundation_dagster/job_code_version.py orchestration/foundation_dagster/code_versions.py /platform/orchestration/foundation_dagster/
 RUN PYTHONPATH=/platform/orchestration python3 -m foundation_dagster.code_versions --write /code-versions.json
 
 FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
