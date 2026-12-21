@@ -1,7 +1,6 @@
 {
   "$comment": "How 법원경매정보 (courtauction.go.kr) is asked and what a block is. The collector (`collect-courtauction-go-kr` in services/foundation-outbox-publisher), the collection rules (collection-domain::court_auction), the Silver load (the publisher's load-courtauction-go-kr-silver, courtauction_silver_stage) and their tests read this file; nothing else restates these values.",
   "version": 1,
-  "beat": {"cron": "5 16 * * *", "timezone": "UTC", "reason": "Once a day like every collector, at the host job's own time (01:05 KST, court_auction_collect's schedule): the site answers at any hour, and a handoff lane runs only while that job is off on the host, so the beat keeps the one daily read where it was (W101c 2026-12-02, for the court auction component's switch, root PR-B)."},
   "base_url": "https://www.courtauction.go.kr",
   "item_search": {
     "$comment": "물건 검색 (진행 물건). cortAuctnSrchCondCd 0004601/0004602 and lclDspslGdsLstUsgCd 10000/20000 are the four combinations the site's own search form sends; the codes are stored as given, their meanings are not restated here. A pass is complete only when every combination was read to its last page.",

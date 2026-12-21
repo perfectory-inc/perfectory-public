@@ -99,8 +99,7 @@ def definitions(platform=None):
     key = AssetKey(["members", "standing"])
 
     @asset(key=key, group_name=KIND, kinds={"postgres"},
-           automation_condition=AutomationCondition.on_cron(platform["member_api"]["standing"]["cron"],
-                                                            cron_timezone="UTC"),
+           automation_condition=AutomationCondition.on_cron(*collect_lane.cron_of(platform["member_api"]["standing"]["beat"])),
            description="Each membership the broker roster and the tax office no longer bear out, ended; each "
                        "business's standing kept when it changed.")
     def member_standing(_context):

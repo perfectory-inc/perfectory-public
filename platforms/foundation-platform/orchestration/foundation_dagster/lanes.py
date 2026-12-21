@@ -3,7 +3,7 @@
 Every collector here is made by one factory from its lane in the contract (collect.lanes), which the location's one
 Component (components.ContractLanes, definitions.py its entry) calls; collect_lane.py runs it:
 
-- it starts by its condition, never by a plain schedule: the tick of the beat its source contract declares, kept
+- it starts by its condition, never by a plain schedule: the tick of its beat (schedule.py), kept
   until it is handled, and only when no run of it is in progress; a load (`started_by: inputs`, a
   Silver or Gold lane) starts when a lane here that produces its inputs changes its data version (eager() with
   data_version_changed() for its inputs' update, §1-2 and its 2026-12-02 addendum), its assets are the tables it
@@ -161,7 +161,7 @@ def failed_again(key):
     return (AutomationCondition.execution_failed()
             & ~AutomationCondition.any_checks_match(AutomationCondition.check_failed())
             .allow(AssetSelection.checks(AssetCheckKey(key, NOT_STOPPED)))
-            & AutomationCondition.cron_tick_passed(platform["collect"]["waiting_load_cron"], cron_timezone="UTC")
+            & AutomationCondition.cron_tick_passed(*collect_lane.cron_of(platform["collect"]["waiting_load"]))
             ).with_label("failed_again")
 
 
@@ -234,12 +234,12 @@ CODE_CHANGED = (AutomationCondition.code_version_changed().since(
 
 def waiting(key):
     """A load that waits: its ready check failed in its last run (not ready, nothing read), and the contract's
-    waiting_load_cron ticked since (contract collect.waiting_load_cron_reason, W109g). Dagster 1.13.27's
+    waiting load cadence ticked since (contract collect.waiting_load_reason, W109g). Dagster 1.13.27's
     any_checks_match(...).allow() keeps the checks of the selection only (check_operators.py _get_check_keys)."""
     platform = collect_lane.contract()
     return (AutomationCondition.any_checks_match(AutomationCondition.check_failed())
             .allow(AssetSelection.checks(AssetCheckKey(key, READY)))
-            & AutomationCondition.cron_tick_passed(platform["collect"]["waiting_load_cron"], cron_timezone="UTC")
+            & AutomationCondition.cron_tick_passed(*collect_lane.cron_of(platform["collect"]["waiting_load"]))
             ).with_label("waiting")
 
 
@@ -906,7 +906,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 *reached(None, {"not run": str(waiting)}), *unstopped(True, {"not run": str(waiting)})],
                 {}, unchanged if materializes else None), context, unjudged=str(waiting))
             # A load waits too: its failed ready check starts it again at the waiting cron's tick (start_condition,
-            # contract collect.waiting_load_cron_reason); a collector waits for its beat.
+            # contract collect.waiting_load_reason); a collector waits for its beat.
             return
         except collect_lane.RunFailed as error:
             stopped = error.report is not None and error.report.outcome == collect_lane.STOPPED
