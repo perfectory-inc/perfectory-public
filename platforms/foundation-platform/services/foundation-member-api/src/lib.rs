@@ -29,6 +29,7 @@ pub mod business;
 pub mod business_review;
 pub mod canary;
 pub mod certificate;
+mod claim_decision;
 mod consent;
 pub mod erasure;
 pub mod identity;
