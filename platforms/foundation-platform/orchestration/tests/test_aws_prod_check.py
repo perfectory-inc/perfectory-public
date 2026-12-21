@@ -158,6 +158,29 @@ class Ssm:
         return {"Parameters": [{"Name": name, "Value": self.values[name.rsplit("/", 1)[1]]} for name in Names if name.rsplit("/", 1)[1] in self.values]}
 
 
+class SignInParameter:
+    def __init__(self, apps):
+        self.apps, self.asked = apps, []
+
+    def get_parameter(self, Name):  # noqa: N803 - boto3's parameter name
+        self.asked.append(Name)
+        return {"Parameter": {"Value": json.dumps(self.apps)}}
+
+
+class WatchedMetrics:
+    """GetMetricData answering one point a query, or refusing."""
+
+    def __init__(self, failing=False):
+        self.failing, self.asked = failing, []
+
+    def get_metric_data(self, MetricDataQueries, **_):  # noqa: N803 - boto3's parameter name
+        if self.failing:
+            raise OSError("throttled")
+        self.asked += MetricDataQueries
+        return {"MetricDataResults": [{"Label": query["Label"], "Timestamps": ["2026-12-28T00:00:00Z"], "Values": [1.0]}
+                                      for query in MetricDataQueries]}
+
+
 CLIENT = {"client_id": "id-1", "client_secret": "s3cr3t-value", "token_uri": "https://auth.example/oauth2/token", "scope": "catalog/use",
           "catalog_uri": "http://catalog.example:8181/catalog", "warehouse": "wh"}
 
@@ -1270,6 +1293,49 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
             self.assertEqual((code, ran), (prod_check.FAILED, []), held)
             self.assertIn("load clients", lines[-1]["unfinished"])
 
+    def test_the_login_page_flow_gets_the_member_app_from_the_sign_in_parameter(self):
+        # Round 3: the app named by gongzzang_app.client_result, its id and redirect beside the issuer, for k6 alone.
+        name = CONTRACT["gongzzang_app"]["client_result"].removesuffix("_client_id")
+        app = {"client_id": "synthetic-client", "redirect_uri": "https://web.invalid/auth/callback"}
+        env = {**ENV, "SIGN_IN_ISSUER": "issuer.invalid", "SIGN_IN_PARAMETER": "/p/identity-sign-in-probe"}
+        ssm = SignInParameter({name: app, "console": {"client_id": "other", "redirect_uri": "https://console.invalid/"}})
+        fake, ran = self.k6()
+        code, lines = run(["load-test", '{"scenario": "login_page_steps"}'], k6=fake, clients={"ssm": ssm}, env=env)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(ssm.asked, ["/p/identity-sign-in-probe"])
+        self.assertEqual(json.loads(self.k6_env["SIGN_IN_APP"]), {"issuer": "issuer.invalid", **app})
+        fake, ran = self.k6()
+        code, lines = run(["load-test", '{"scenario": "login_page_steps"}'], k6=fake, clients={"ssm": SignInParameter({})}, env=env)
+        self.assertEqual((code, ran), (prod_check.FAILED, []))
+        self.assertIn("names no app", lines[-1]["unfinished"])
+
+    def test_the_first_instance_prints_the_services_and_the_database_s_minutes_and_a_failed_read_keeps_the_run(self):
+        # Round 3 watch: after settle_seconds, each watched service's and the database's metrics over the run.
+        watch = self.LOAD["watch"]
+        cloudwatch = WatchedMetrics()
+        slept = []
+        fake, _ = self.k6()
+        code, lines = run(["load-test", '{"scenario": "member_steps"}'], k6=fake, clients={"cloudwatch": cloudwatch}, slept=slept)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(slept, [watch["settle_seconds"]])
+        asked = [(query["MetricStat"]["Metric"]["Namespace"], query["MetricStat"]["Metric"]["MetricName"],
+                  {d["Name"]: d["Value"] for d in query["MetricStat"]["Metric"]["Dimensions"]}) for query in cloudwatch.asked]
+        self.assertIn(("AWS/RDS", "DatabaseConnections", {"DBInstanceIdentifier": CONTRACT["database"]["identifier"]}), asked)
+        self.assertIn(("ECS/ContainerInsights", "RunningTaskCount",
+                       {"ClusterName": CONTRACT["ecs"]["cluster"], "ServiceName": CONTRACT["identity"]["service"]["name"]}), asked)
+        self.assertEqual(len(asked), len(watch["services"]) * len(watch["service_metrics"]) + len(watch["database_metrics"]))
+        rows = [line for line in lines if "watch" in line]
+        self.assertEqual(len(rows), len(asked))
+        self.assertEqual((lines[-2]["watch_rows"], lines[-2]["watch_error"]), (len(asked), None))
+        # A later instance reads none; a read that fails is the verdict's, beside the k6 rows.
+        fake, _ = self.k6()
+        code, lines = run(["load-test", '{"scenario": "ramp", "instance": 1}'], k6=fake, clients={"cloudwatch": WatchedMetrics()})
+        self.assertEqual((code, lines[-2]["watch_rows"]), (0, 0))
+        fake, _ = self.k6()
+        code, lines = run(["load-test", '{"scenario": "smoke"}'], k6=fake, clients={"cloudwatch": WatchedMetrics(failing=True)})
+        self.assertEqual(code, 0, lines)
+        self.assertEqual((lines[-2]["slo_held"], lines[-2]["watch_error"]), (True, "OSError: throttled"))
+
     def test_a_run_name_is_the_launcher_s_execution_name(self):
         for run_name in ("x", "prod-check-", "prod-check-1 x", "prod-check-1\nx", 5):
             fake, ran = self.k6()
@@ -1406,7 +1472,8 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
         self.assertIn(f'Subnets        = "{{% {via_nat} ? ${{jsonencode(local.egress_subnets)}} : ${{jsonencode([for subnet in aws_subnet.public : subnet.id])}} %}}"', definition)
         self.assertIn(f"AssignPublicIp = \"{{% {via_nat} ? 'DISABLED' : 'ENABLED' %}}\"", definition)
         scenarios = json.loads((STACK.parents[1] / "config" / "load-test.contract.json").read_text(encoding="utf-8"))["scenarios"]
-        self.assertEqual([name for name, scenario in scenarios.items() if scenario.get("egress", "public") != "public"], ["identity_steps"])
+        self.assertEqual([name for name, scenario in scenarios.items() if scenario.get("egress", "public") != "public"],
+                         ["identity_steps", "login_page_steps"])
         self.assertEqual({scenario.get("egress", "public") for scenario in scenarios.values()}, {"public", "nat"})
         task = body("aws_ecs_task_definition.load", STACK)
         # Its role only puts its run's files under the results prefix.

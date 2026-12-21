@@ -64,15 +64,15 @@ class ThePlanFitsTheCap(unittest.TestCase):
             self.assertLessEqual(planned_requests(scenario), scenario["budget_requests"], name)
             self.assertIn(scenario["flow"], LOAD["flows"], name)
             self.assertGreaterEqual(scenario["instances"], 1, name)
-        # Each round's scenarios within that round's request budget (round 1 the cost block, round 2 cost_round_2).
+        # Each round's scenarios within that round's request budget (round 1 the cost block, the others cost_round_N).
         rounds = {scenario.get("round", 1) for scenario in LOAD["scenarios"].values()}
-        self.assertEqual(rounds, {1, 2})
+        self.assertEqual(rounds, {1, 2, 3})
         for round_number in rounds:
             budgets = sum(scenario["budget_requests"] for scenario in LOAD["scenarios"].values() if scenario.get("round", 1) == round_number)
             self.assertLessEqual(budgets, cost_of(round_number)["request_budget"], round_number)
 
     def test_the_worst_case_with_no_free_tier_fits_the_cap(self):
-        for round_number in (1, 2):
+        for round_number in (1, 2, 3):
             cost = cost_of(round_number)
             worst = cost["request_budget"] / 1_000_000 * cost["worst_case_usd_per_million_requests"] + cost["aws_usd_estimate"]
             self.assertLessEqual(worst, cost["cap_usd"], round_number)
@@ -148,8 +148,19 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
         self.assertIn("platform.api_edge.hostname", SCRIPTS["services.js"])
         # Each round 2 scenario's steps are shorter than target tracking's scale-out: three one-minute points over target.
         for scenario in LOAD["scenarios"].values():
-            if scenario.get("round", 1) == 2:
+            if scenario.get("round", 1) in (2, 3):
                 self.assertTrue(all(seconds(stage["duration"]) <= 60 for stage in scenario["stages"]))
+
+    def test_round_three_reads_the_sign_in_s_app_and_the_member_api_through_the_edge_and_watches_what_exists(self):
+        login, member = LOAD["flows"]["login_page"], LOAD["flows"]["member_read"]
+        owner, key = login["app_from"].split(".")
+        self.assertTrue(PLATFORM_CONTRACT[owner][key].endswith("_client_id"))
+        self.assertIn("SIGN_IN_APP", SCRIPTS["services.js"])
+        self.assertEqual(LOAD["scenarios"]["login_page_steps"]["egress"], "nat")
+        self.assertIn(member["service"], PLATFORM_CONTRACT["api_edge"]["apis"])
+        for name in LOAD["watch"]["services"]:
+            self.assertTrue(PLATFORM_CONTRACT[name]["service"]["name"].startswith(PLATFORM_CONTRACT["tags"]["project"]), name)
+        self.assertTrue(PLATFORM_CONTRACT["database"]["identifier"])
 
     def test_the_slo_names_each_kind_the_flows_ask(self):
         self.assertEqual({kind for kind, slo in LOAD["slo"]["kinds"].items() if "script" not in slo}, {"tile", "panel", "page"})

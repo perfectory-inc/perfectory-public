@@ -279,7 +279,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "load_results" {
 
 # The load task's role: it puts its run's files under the results prefix, reads the Workers' load-test tokens
 # (checks.load.load_tokens, W139b) and, for round 2's catalog flow, the checks' reader client (as check_catalog; the
-# key's policy lets it decrypt that one secret through SSM, infra/aws-lakekeeper parameters.tf), nothing else.
+# key's policy lets it decrypt that one secret through SSM, infra/aws-lakekeeper parameters.tf), for round 3's login
+# page the sign-in probe's plain parameter (app ids and redirects), and the run's CloudWatch minutes (load-test watch),
+# nothing else.
 resource "aws_iam_role" "load" {
   name                 = local.contract.checks.load.task_role
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -306,6 +308,17 @@ data "aws_iam_policy_document" "load" {
     sid       = "ReadTheChecksCatalogClient"
     actions   = ["ssm:GetParameters"]
     resources = local.check_catalog_client
+  }
+  statement {
+    sid       = "ReadTheSignInApps"
+    actions   = ["ssm:GetParameter"]
+    resources = [aws_ssm_parameter.identity_sign_in_probe.arn]
+  }
+  # GetMetricData names no resource (CloudWatch's service authorization reference).
+  statement {
+    sid       = "ReadTheRunsMetrics"
+    actions   = ["cloudwatch:GetMetricData"]
+    resources = ["*"]
   }
 }
 
@@ -348,6 +361,9 @@ resource "aws_ecs_task_definition" "load" {
     entryPoint = local.contract.checks.entry_point
     environment = [
       { name = "AWS_REGION", value = local.contract.region },
+      # Round 3's login page: the public issuer and the parameter naming each web app's client (as the edge probe's).
+      { name = "SIGN_IN_ISSUER", value = local.identity_issuer.host },
+      { name = "SIGN_IN_PARAMETER", value = aws_ssm_parameter.identity_sign_in_probe.name },
     ]
     # The time between ECS's SIGTERM and its SIGKILL: k6 stops gracefully and writes its summary in it.
     stopTimeout = local.contract.checks.load.stop_timeout_seconds

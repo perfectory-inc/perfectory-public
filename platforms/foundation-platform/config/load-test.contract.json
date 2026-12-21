@@ -1,5 +1,5 @@
 {
-  "$comment": "the load tests of the read paths, declared once. The k6 script (orchestration/load/read-paths.js) builds its options, its thresholds and its flows from this file and reads every host from the contracts that own it (r2-connections.contract.json: the gateways' public_hostname and request paths; cdn-front-door.contract.json: the preview's door); it holds no number of its own. The check runner (orchestration/foundation_dagster/prod_check.py, check load-test) admits a scenario named here, and the launcher (infra/aws check.tf) starts that scenario's instances, each one execution segment of it (k6's own way to split one test across machines). orchestration/tests/test_load_test.py holds the plan to the budget: every scenario's planned requests within its budget_requests, their sum within cost.request_budget, and that budget's worst case within cost.cap_usd. A later round (filters, search, the data API, signed-in reads) adds its flows and kinds here and keeps these numbers.",
+  "$comment": "the load tests of the read paths, declared once. The k6 script (orchestration/load/read-paths.js) builds its options, its thresholds and its flows from this file and reads every host from the contracts that own it (r2-connections.contract.json: the gateways' public_hostname and request paths; cdn-front-door.contract.json: the preview's door); it holds no number of its own. The check runner (orchestration/foundation_dagster/prod_check.py, check load-test) admits a scenario named here, and the launcher (infra/aws check.tf) starts that scenario's instances, each one execution segment of it (k6's own way to split one test across machines). orchestration/tests/test_load_test.py holds the plan to the budget: every scenario's planned requests within its budget_requests, their sum within cost.request_budget, and that budget's worst case within cost.cap_usd. Round 3 adds the sign-in's login page and the member API's public reads, and the CloudWatch metrics a run prints beside its summary (watch); a later round (signed-in reads, the Gongzzang web) adds its flows and kinds here and keeps these numbers.",
   "schema_version": "foundation-platform.load_test.v1",
   "tile_manifest": {
     "door": "web_preview",
@@ -182,6 +182,35 @@
         "token": "token grants"
       },
       "reason": "Round 2: the login, as Zitadel's own benchmark machine_client_credentials_login asks it (zitadel load-test, k6): one token request a look, POST /oauth/v2/token with a synthetic machine user's client credentials (grant_type client_credentials, scope), through the public issuer and its tunnel as every caller reaches it. The users, their clients and the endpoint come from aws-platform identity.secrets.load_clients, which the runner reads and hands to k6 alone; a look takes the virtual user's client. The issuer's login rate limit does not count the run while identity.rate_limit.load_test_exempt_until_unix is set (aws-platform identity.rate_limit_reason). No setup request."
+    },
+    "login_page": {
+      "script": "services.js",
+      "service": "identity",
+      "kind": "login_page",
+      "app_from": "gongzzang_app.client_result",
+      "scope": "openid",
+      "pkce_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+      "page_redirects": 3,
+      "setup_requests": 0,
+      "max_requests_per_iteration": 5,
+      "mean_requests_per_iteration": 3,
+      "steps": {
+        "authorize": "sign-in authorize",
+        "page": "sign-in login page"
+      },
+      "reason": "Round 3 (coordinator 2026-12-21: the comprehensive test before launch): the sign-in as a browser starts it, the path the 2026-12-21 incident stopped (Zitadel's pool at 5: authorize and the user lookups waited two minutes) and the token grant (identity_login) does not walk. A look asks the public issuer's authorize for the Gongzzang member app (the app whose name is gongzzang_app.client_result less _client_id, read with its client id and redirect from the sign-in probe's parameter, infra/aws identity-config.tf, as the edge probe walks it) with a PKCE challenge (RFC 7636's example, the edge probe's), which answers 302 into its own Login V2 page, then opens that page and follows its redirects within the issuer, at most page_redirects (the login page answers 307 to the login name page, then 200: 2026-12-21, by hand). Each authorize makes an auth request in Zitadel's store: the store's writes are this flow's load. A bound of 2 + page_redirects; the mean is 3 (authorize, login page, login name page), what the page asked on 2026-12-21."
+    },
+    "member_read": {
+      "script": "services.js",
+      "service": "member_api",
+      "kind": "member",
+      "setup_requests": 0,
+      "max_requests_per_iteration": 2,
+      "mean_requests_per_iteration": 2,
+      "steps": {
+        "terms": "terms reads"
+      },
+      "reason": "Round 3: the member API's reads anyone may make before signing up, the current terms and every published version (generated/openapi/member.v1.json; each a query on the member store), together as the consent page asks them, through the API edge with the load test's token. The edge revalidates each with its ETag, so every request still reaches the service and its pool. A member's own reads need a member's token, which no synthetic member has yet (orca-coord load-test-launch-plan.md section 7). A bound of 2; the mean is the bound."
     }
   },
   "slo": {
@@ -244,13 +273,32 @@
         "expected_statuses": [
           200
         ]
+      },
+      "login_page": {
+        "script": "services.js",
+        "p95_ms": 1500,
+        "p99_ms": 3000,
+        "expected_statuses": [
+          200,
+          302,
+          307
+        ]
+      },
+      "member": {
+        "script": "services.js",
+        "p95_ms": 300,
+        "p99_ms": 1000,
+        "expected_statuses": [
+          200
+        ]
       }
     },
     "error_rate": 0.01,
     "abort_error_rate": 0.05,
     "abort_after": "30s",
     "reason": "What a Korean visitor must get from the read paths, measured where the visitor stands (AWS Seoul, through the Seoul front door): a tile or a panel answer in 300 ms at p95 and a second at p99, a page in 1.5 s at p95 and 3 s at p99, at most 1% of answers outside each kind's expected statuses (a lane with no document for a PNU answers 404, which the panel shows as empty; an empty tile is 204). A test stops itself when more than abort_error_rate of every answer fails for abort_after (the ramp's break point). Round 1 sets these from the first measurements' order (the 2026-12-11 probe: a cold tile 1.2 s, a cached one tens of ms); a round that changes them changes them here, and CI and every round read the same numbers.",
-    "services_reason": "Round 2's kinds (script services.js; read-paths.js holds only its own): a listing page or a listing, a data API answer (a place lookup is a 303 or 301 to the place, and a place nobody had is a 404), 300 ms at p95 and a second at p99, as round 1's panels; a catalog table load 500 ms at p95, the round 2 memo's proposal. The run reads the stage where one first fails (report.steps_reason): that stage's service CPU, less the headroom, is the service's cpu_target_percent (aws-platform scaling)."
+    "services_reason": "Round 2's kinds (script services.js; read-paths.js holds only its own): a listing page or a listing, a data API answer (a place lookup is a 303 or 301 to the place, and a place nobody had is a 404), 300 ms at p95 and a second at p99, as round 1's panels; a catalog table load 500 ms at p95, the round 2 memo's proposal. The run reads the stage where one first fails (report.steps_reason): that stage's service CPU, less the headroom, is the service's cpu_target_percent (aws-platform scaling).",
+    "round_3_reason": "Round 3's kinds: the sign-in's authorize (302 into the login page) and the Login V2 pages (307 to the login name page, then 200) together in a page's 1.5 s at p95 and 3 s at p99, a page being what the person waits for; the member API's public reads as the other APIs', 300 ms at p95."
   },
   "report": {
     "caches": [
@@ -722,6 +770,129 @@
           "duration": "60s"
         }
       ]
+    },
+    "login_page_steps": {
+      "round": 3,
+      "instances": 1,
+      "flow": "login_page",
+      "budget_requests": 66000,
+      "egress": "nat",
+      "executor": "ramping-arrival-rate",
+      "startRate": 5,
+      "timeUnit": "1s",
+      "preAllocatedVUs": 100,
+      "maxVUs": 800,
+      "stages": [
+        {
+          "target": 5,
+          "duration": "10s"
+        },
+        {
+          "target": 5,
+          "duration": "60s"
+        },
+        {
+          "target": 10,
+          "duration": "10s"
+        },
+        {
+          "target": 10,
+          "duration": "60s"
+        },
+        {
+          "target": 20,
+          "duration": "10s"
+        },
+        {
+          "target": 20,
+          "duration": "60s"
+        },
+        {
+          "target": 40,
+          "duration": "10s"
+        },
+        {
+          "target": 40,
+          "duration": "60s"
+        },
+        {
+          "target": 80,
+          "duration": "10s"
+        },
+        {
+          "target": 80,
+          "duration": "60s"
+        },
+        {
+          "target": 160,
+          "duration": "10s"
+        },
+        {
+          "target": 160,
+          "duration": "60s"
+        }
+      ]
+    },
+    "member_steps": {
+      "round": 3,
+      "instances": 1,
+      "flow": "member_read",
+      "budget_requests": 45000,
+      "executor": "ramping-arrival-rate",
+      "startRate": 5,
+      "timeUnit": "1s",
+      "preAllocatedVUs": 100,
+      "maxVUs": 800,
+      "stages": [
+        {
+          "target": 5,
+          "duration": "10s"
+        },
+        {
+          "target": 5,
+          "duration": "60s"
+        },
+        {
+          "target": 10,
+          "duration": "10s"
+        },
+        {
+          "target": 10,
+          "duration": "60s"
+        },
+        {
+          "target": 20,
+          "duration": "10s"
+        },
+        {
+          "target": 20,
+          "duration": "60s"
+        },
+        {
+          "target": 40,
+          "duration": "10s"
+        },
+        {
+          "target": 40,
+          "duration": "60s"
+        },
+        {
+          "target": 80,
+          "duration": "10s"
+        },
+        {
+          "target": 80,
+          "duration": "60s"
+        },
+        {
+          "target": 160,
+          "duration": "10s"
+        },
+        {
+          "target": 160,
+          "duration": "60s"
+        }
+      ]
     }
   },
   "scenarios_reason": "Each scenario is one k6 scenario (executor and its shape as k6 names them, rates in looks per timeUnit across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned looks times the flow's mean_requests_per_iteration, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 64 looks a second and stops at the abort error rate or its budget; spike goes from 1 to 10 looks a second (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort). The rates were halved or lowered when the journey's mix added its exploration (2026-12-11), so the budgets stay. spread_cold is the packs' cold read on keys over every 시도 and lane: one instance, three looks a second for five minutes. Round 2 (round 2; config/aws-platform scaling cpu_target_reason): one step ramp a service, the listing API, the data API and the Lakekeeper catalog, each looks a second doubling from 5 to 160 every 70 s (10 s up, a minute held). Each step is shorter than target tracking's scale-out (three one-minute points over target, then a task's start), so a step's service CPU is the running tasks' own; the stage where the kind's SLO first fails is the break, the stage before it is C, and the next doubling's CPU rise is the headroom. The runner prints each stage's window; the service's CPU and running task count over those windows come from metric-stats after the run, and a stage where the count grew is not read. identity_steps is the login's step ramp (slice B), as the other services'; its egress nat sends it out through the NAT instance's fixed address (aws-platform network.egress.address) instead of a public address of its own, so the issuer's login rate limit can exempt that address for the run (aws-platform identity.rate_limit_reason): a token grant's answer is about 1 KB, some 30 MB over the ramp, nothing beside the NAT's baseline.",
@@ -738,5 +909,64 @@
     "worst_case_usd_per_million_requests": 1.5,
     "aws_usd_estimate": 1.0,
     "reason": "The owner's cap for round 2 (coordinator 2026-12-19: 2 to 4 USD expected, 10 the cap, one run after the data API is on, from 2026-12-28). request_budget is the most round 2's scenarios together may send. Its worst case with no free tier left, per million requests: the API edge Worker's requests 0.30 and CPU 0.10, and the APIs' answers leaving through the NAT, 5 KB on average, 5 GB at 0.059 USD a GB processed and 0.126 out: 1.33, written 1.5; the catalog's loads stay inside the VPC. The AWS part: the load task, one hour of 4 vCPU and 8 GB on demand, and the services' scale-out while a step holds them over their target, about 1 USD. 0.3 million requests are then 0.45 USD with 1 USD of AWS. Computed, not measured."
+  },
+  "watch": {
+    "services": [
+      "identity",
+      "member_api",
+      "listing_api",
+      "data_api",
+      "gongzzang_app"
+    ],
+    "service_metrics": [
+      {
+        "namespace": "AWS/ECS",
+        "metric": "CPUUtilization",
+        "stat": "Maximum"
+      },
+      {
+        "namespace": "AWS/ECS",
+        "metric": "MemoryUtilization",
+        "stat": "Maximum"
+      },
+      {
+        "namespace": "ECS/ContainerInsights",
+        "metric": "RunningTaskCount",
+        "stat": "Maximum"
+      },
+      {
+        "namespace": "ECS/ContainerInsights",
+        "metric": "DesiredTaskCount",
+        "stat": "Maximum"
+      }
+    ],
+    "database_metrics": [
+      {
+        "namespace": "AWS/RDS",
+        "metric": "DatabaseConnections",
+        "stat": "Maximum"
+      },
+      {
+        "namespace": "AWS/RDS",
+        "metric": "CPUUtilization",
+        "stat": "Maximum"
+      },
+      {
+        "namespace": "AWS/RDS",
+        "metric": "FreeableMemory",
+        "stat": "Minimum"
+      }
+    ],
+    "before_minutes": 2,
+    "settle_seconds": 120,
+    "period_seconds": 60,
+    "reason": "What only load shows (coordinator 2026-12-21, after the night's pool incident): the database's connections against aws-platform database.connection_budget and max_connections, its CPU and memory, and each service's CPU, memory and tasks (target tracking's answer: desired, then running). The run's first instance waits settle_seconds after k6 for CloudWatch's last points, then reads each metric a minute at a time from before_minutes before the run's start to then, and prints the rows beside the k6 summary; the services by their contract entries' service.name in the cluster ecs.cluster, the database by database.identifier. The runner reads them as the check metric-stats does."
+  },
+  "cost_round_3": {
+    "cap_usd": 5,
+    "request_budget": 111000,
+    "worst_case_usd_per_million_requests": 1.5,
+    "aws_usd_estimate": 1.0,
+    "reason": "Round 3, run with rounds 1 and 2 at one start after the freeze (orca-coord load-test-launch-plan.md: 25 USD worst for the three, 3 to 5 expected). request_budget is the most round 3's scenarios together may send. Its worst case per million requests, as round 2's: the API edge Worker's requests and CPU 0.40 and the answers' transfer out, written 1.5 (the login's go through the NAT instance, which bills no GB). The AWS part: the load task's hour and the services' scale-out while a step holds them over their target, about 1 USD. Computed, not measured."
   }
 }

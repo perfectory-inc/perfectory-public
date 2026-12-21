@@ -99,8 +99,10 @@ artifact, where a worker reads them with gh.
   k6's summary, then the instance's verdict: k6's exit, whether the SLO held, the busiest the task's CPU was (a load generator at its ceiling measures
   itself), the files it put under the run's prefix (checks.load.results: the summary, every sample, k6's web dashboard
   report), the Workers whose load-test token it sent (checks.load.load_tokens: those Workers do not count the run as
-  visitors, W139b) and the last lines k6 logged. It runs in its own task (contract checks.load: a role that only puts
-  those files and reads those tokens, a public address), so it reaches nothing else of the platform's.
+  visitors, W139b) and the last lines k6 logged. The first instance then prints the database's and the watched
+  services' CloudWatch minutes over the run (load-test watch: connections, CPU, tasks). It runs in its own task
+  (contract checks.load: a role that only puts those files and reads those tokens, the sign-in apps' parameter and
+  CloudWatch's metrics), so it reaches nothing else of the platform's.
 """
 
 import base64
@@ -1248,6 +1250,39 @@ def identity_clients(platform, context):
     return value
 
 
+def sign_in_app(flow, platform, context):
+    """The login page flow's app: the issuer and the member app's client id and redirect, from the sign-in probe's
+    parameter the identity config task writes (infra/aws identity-config.tf), as the edge probe walks it."""
+    owner, key = flow["app_from"].split(".")
+    name = platform[owner][key].removesuffix("_client_id")
+    value = context.client("ssm").get_parameter(Name=context.env["SIGN_IN_PARAMETER"])["Parameter"]["Value"]
+    app = json.loads(value).get(name)
+    if not app:
+        raise Unfinished(f"the sign-in probe's parameter names no app {name} (infra/aws identity-config.tf)")
+    return json.dumps({"issuer": context.env["SIGN_IN_ISSUER"], "client_id": app["client_id"], "redirect_uri": app["redirect_uri"]})
+
+
+def watch(spec, platform, started, context):
+    """CloudWatch's minutes of the run (load-test watch): the database's and each watched service's metrics from
+    before_minutes before `started` to now, after settle_seconds for the last points. A read that fails is reported
+    beside the rows already read, never instead of the run's."""
+    context.sleep(spec["settle_seconds"])
+    minutes = -(-(context.now() - started) // 60) + spec["before_minutes"]
+    cluster = platform["ecs"]["cluster"]
+    targets = [({"ClusterName": cluster, "ServiceName": platform[name]["service"]["name"]}, metric)
+               for name in spec["services"] for metric in spec["service_metrics"]]
+    targets += [({"DBInstanceIdentifier": platform["database"]["identifier"]}, metric) for metric in spec["database_metrics"]]
+    rows = []
+    try:
+        for dimensions, metric in targets:
+            asked = {"namespace": metric["namespace"], "metric": metric["metric"], "dimensions": dimensions,
+                     "stats": [metric["stat"]], "minutes": int(minutes), "period": spec["period_seconds"]}
+            rows += [{"watch": f"{metric['namespace']} {metric['metric']}", **dimensions, **row} for row in metric_stats(asked, context)]
+    except Exception as error:  # noqa: BLE001 - the run's rows stand without the metrics, and the verdict says why
+        return rows, f"{type(error).__name__}: {error}"[:300]
+    return rows, None
+
+
 def load_test(args, context):
     load = json.loads(LOAD_CONTRACT.read_text(encoding="utf-8"))
     platform = context.contract
@@ -1280,6 +1315,8 @@ def load_test(args, context):
         environment |= {"CATALOG_URI": uri, "CATALOG_WAREHOUSE": warehouse, "CATALOG_TOKEN": token}
     if load["scenarios"][name]["flow"] == "identity_login":
         environment["IDENTITY_LOAD"] = identity_clients(platform, context)
+    if load["scenarios"][name]["flow"] == "login_page":
+        environment["SIGN_IN_APP"] = sign_in_app(flow, platform, context)
     with tempfile.TemporaryDirectory() as directory:
         summary = pathlib.Path(directory) / "summary.json"
         # Every sample as k6 takes it (its csv output, gzipped by the file's name), so an instance stopped part way
@@ -1301,10 +1338,13 @@ def load_test(args, context):
         streamed = stream.stat().st_size if stream.is_file() else None
     for metric, value in sorted(result["metrics"].items()):
         yield {"instance": instance, "metric": metric, **value}
+    # The first instance alone reads the services' and the database's minutes, once for the run.
+    watched, watch_error = ([], None) if instance else watch(load["watch"], platform, start_at, context)
+    yield from watched
     yield {"instance": instance, "scenario": name, "segment": own, "k6_exit": code, "ended": K6_ENDED[code],
            "slo_held": result["slo_held"], "duration_ms": result["state"].get("testRunDurationMs"), "cpu_busiest": busiest,
            "stream_bytes": streamed, "uploaded": keys, "upload_error": upload_error, "load_tokens": sorted(tokens),
-           "stages": result.get("stages"),
+           "stages": result.get("stages"), "watch_rows": len(watched), "watch_error": watch_error,
            "k6_log": output.strip().splitlines()[-K6_LOG_LINES:]}
 
 

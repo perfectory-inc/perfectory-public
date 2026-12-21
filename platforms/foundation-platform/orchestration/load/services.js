@@ -8,8 +8,10 @@
 // The check runner (orchestration/foundation_dagster/prod_check.py, check load-test) runs it as read-paths.js, with
 // LOAD_TOKENS (the API edge's token: the edge does not count the run) and, for the catalog flow, CATALOG_URI,
 // CATALOG_WAREHOUSE and CATALOG_TOKEN (the checks' reader principal) and, for the login flow, IDENTITY_LOAD (the load
-// test's machine users' clients and the token endpoint, aws-platform identity.load_test). handleSummary writes the metrics, whether the SLO
-// held and each stage's window (UTC), which the runner prints, so the service's CPU over each window can be read.
+// test's machine users' clients and the token endpoint, aws-platform identity.load_test) and, for the login page flow,
+// SIGN_IN_APP (the issuer and the member app's client id and redirect, the sign-in probe's parameter). handleSummary
+// writes the metrics, whether the SLO held and each stage's window (UTC), which the runner prints beside the services'
+// and the database's CloudWatch metrics over the run (load-test watch).
 import encoding from "k6/encoding";
 import exec from "k6/execution";
 import http from "k6/http";
@@ -35,6 +37,7 @@ const apiToken = JSON.parse(__ENV.LOAD_TOKENS || "{}").api_edge;
 if (apiToken) apiHeaders[connections.visitor_rate_limit.load_token_header] = apiToken;
 const catalogHeaders = { Accept: "application/json", Authorization: "Bearer " + __ENV.CATALOG_TOKEN };
 const identity = JSON.parse(__ENV.IDENTITY_LOAD || "null");
+const signIn = JSON.parse(__ENV.SIGN_IN_APP || "null");
 
 const stageEnds = endsOf(scenario);
 const stepOk = new Rate("step_ok");
@@ -154,6 +157,7 @@ export function setup() {
     if (data.tables.length === 0) throw new Error("the warehouse has no table");
   }
   if (scenario.flow === "identity_login" && !(identity && identity.clients.length > 0)) throw new Error("IDENTITY_LOAD holds no client");
+  if (scenario.flow === "login_page" && !(signIn && signIn.issuer && signIn.client_id && signIn.redirect_uri)) throw new Error("SIGN_IN_APP names no app");
   data.started_ms = Date.now();
   return data;
 }
@@ -204,6 +208,32 @@ export function identity_login() {
   const headers = { Accept: "application/json", Authorization: "Basic " + basic, "Content-Type": "application/x-www-form-urlencoded" };
   const body = "grant_type=client_credentials&scope=" + encodeURIComponent(flow.scope);
   step(flow.steps.token, [request(identity.token_url, headers, "token", false, false, "POST", body)]);
+}
+
+export function login_page() {
+  begin();
+  // The authorize a browser sends for a public client (PKCE, RFC 7636); its answer redirects into the Login V2 page.
+  const issuer = "https://" + signIn.issuer;
+  const query = ["client_id=" + encodeURIComponent(signIn.client_id), "redirect_uri=" + encodeURIComponent(signIn.redirect_uri),
+    "response_type=code", "scope=" + encodeURIComponent(flow.scope), "code_challenge=" + flow.pkce_challenge, "code_challenge_method=S256"];
+  const [authorize] = step(flow.steps.authorize, [request(issuer + "/oauth/v2/authorize?" + query.join("&"), { Accept: "text/html" }, "authorize")]);
+  const location = authorize.headers.Location || "";
+  if (authorize.status !== 302 || location === "") return;
+  // Login V2 answers its login page by redirecting within itself (307 to the login name page) before its 200.
+  group(flow.steps.page, () => {
+    let url = location;
+    let answer = null;
+    for (let hop = 0; hop <= flow.page_redirects && url !== ""; hop += 1) {
+      [answer] = http.batch([request(url.startsWith("/") ? issuer + url : url, { Accept: "text/html" }, "login page")]);
+      url = answer.status >= 300 && answer.status < 400 ? answer.headers.Location || "" : "";
+    }
+    stepOk.add(answer !== null && answer.status === 200, { step: flow.steps.page });
+  });
+}
+
+export function member_read() {
+  begin();
+  step(flow.steps.terms, [request(api + "/v1/consents/terms", apiHeaders, "terms"), request(api + "/v1/consents/terms/versions", apiHeaders, "terms versions")]);
 }
 
 export function handleSummary(data) {

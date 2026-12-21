@@ -175,7 +175,10 @@ class IdentityOnAws(unittest.TestCase):
         self.assertNotIn("path", body("aws_iam_role.load"))
         load_reads = statements("data.aws_iam_policy_document.load")
         self.assertEqual(load_reads["ReadTheLoadClients"]["resources"], ["${aws_secretsmanager_secret.identity_load_clients.arn}"])
-        self.assertFalse([sid for sid, statement in load_reads.items() if sid != "ReadTheLoadClients"
+        # The login page flow's one other identity read: the sign-in probe's plain parameter (client ids and redirects).
+        self.assertEqual((load_reads["ReadTheSignInApps"]["actions"], load_reads["ReadTheSignInApps"]["resources"]),
+                         (["ssm:GetParameter"], ["${aws_ssm_parameter.identity_sign_in_probe.arn}"]))
+        self.assertFalse([sid for sid, statement in load_reads.items() if sid not in ("ReadTheLoadClients", "ReadTheSignInApps")
                           and any("identity" in resource for resource in statement.get("resources", []))])
         store = body("aws_ecs_task_definition.identity_config")["container_definitions"]
         self.assertIn("tofu output -json load_clients > /results/load.json", store)
