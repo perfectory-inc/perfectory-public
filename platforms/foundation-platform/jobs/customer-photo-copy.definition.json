@@ -7,9 +7,9 @@
       "id": "customer_photo_copy",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "The customers' listing photos' second copy (publisher copy-customer-photos, contract customer_photos): after the listing versions moved it lists the photo form's sha256/ head in R2 with the lane's read pair and the copy bucket in S3 with its task role, and copies every photo the bucket lacks, create-only, after checking its bytes hash to its name. A damaged original is never copied (summary check mismatched); a photo it could not read or write is tried again by the next run (summary check failed).",
+      "description": "The customers' listing photos' second copy (publisher copy-customer-photos, contract customer_photos): after the listing store's head moved (it observes listing_store) it lists the photo form's sha256/ head in R2 with the lane's read pair and the copy bucket in S3 with its task role, and copies every photo the bucket lacks, create-only, after checking its bytes hash to its name. A damaged original is never copied (summary check mismatched); a photo it could not read or write is tried again by the next run (summary check failed).",
       "pipeline_graph_edges": [
-        "silver-listing-version-to-customer-photo-copy"
+        "listing-store-to-customer-photo-copy"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -22,7 +22,7 @@
       "id": "customer-photo-copy",
       "type": "serving_surface",
       "title": "고객 매물 사진 사본",
-      "description": "고객이 올린 매물 사진(R2 media/listing-photo/sha256/)의 두 번째 사본. 매물 판이 움직이면 서울 리전 S3 버킷에 없는 것만 더하고, 버전 관리로 덮어쓰거나 지운 판을 30일 지킨다. 복사 역할은 더하기만 하고 지우지 못한다.",
+      "description": "고객이 올린 매물 사진(R2 media/listing-photo/sha256/)의 두 번째 사본. 매물 저장소의 판이 움직이면 서울 리전 S3 버킷에 없는 것만 더하고, 버전 관리로 덮어쓰거나 지운 판을 30일 지킨다. 복사 역할은 더하기만 하고 지우지 못한다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -34,14 +34,14 @@
   ],
   "dependencies": [
     {
-      "from": "silver-listing-version",
+      "from": "listing-store",
       "to": "customer-photo-copy",
       "relation": "feeds",
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/customer_photo_copy.rs"
       ],
-      "description": "매물 판이 확정한 사진(키가 내용 주소인 원본)마다 사본이 하나 생긴다."
+      "description": "매물 판이 확정한 사진(키가 내용 주소인 원본)마다 사본이 하나 생긴다. 매물 저장소의 머리(판 사건 수와 가장 새 시각)가 움직이면 돈다."
     }
   ]
 }

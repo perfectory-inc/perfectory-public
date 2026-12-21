@@ -33,6 +33,10 @@
 //! when its contract passes. CI refuses any other change of a declared table's columns
 //! (`scripts/ci/lakekeeper-migration-check.py`).
 //!
+//! 8. drops, purging its files, a table the declaration retires (the environment contract's
+//!    `reconciler.retired`): a table nothing writes or reads any more leaves the catalog in the
+//!    deploy that stops declaring it, and is never drift.
+//!
 //! It removes nothing else. What it would have to remove or change is drift: a namespace or table
 //! the declaration does not hold, a grant to a principal that is no declared lane, a declared table whose schema is not its contract's or
 //! that holds a declared property at another value, a
@@ -101,6 +105,9 @@ struct Declaration {
     /// The namespaces whose declared tables Lakekeeper protects from a drop.
     #[serde(default)]
     protected_namespaces: Vec<String>,
+    /// The tables no longer declared that the reconciler drops, with their files.
+    #[serde(default)]
+    retired: Vec<String>,
 }
 
 impl Declaration {
@@ -129,6 +136,37 @@ struct Warehouse {
 enum DriftMode {
     Fail,
     Report,
+}
+
+/// Drops retired table `namespace.name` through the catalog with its files (`purgeRequested`: without it
+/// Lakekeeper never deletes them, and the soft deletion keeps them for its expiry either way).
+async fn drop_retired(
+    api: &Management,
+    bucket: &str,
+    namespace: &str,
+    name: &str,
+) -> anyhow::Result<()> {
+    let config = api
+        .call(
+            Method::GET,
+            &format!("/catalog/v1/config?warehouse={bucket}"),
+            None,
+            OK,
+        )
+        .await?;
+    let prefix = config["overrides"]["prefix"]
+        .as_str()
+        .or_else(|| config["defaults"]["prefix"].as_str())
+        .context("the catalog config names no prefix")?;
+    api.call(
+        Method::DELETE,
+        &format!("/catalog/v1/{prefix}/namespaces/{namespace}/tables/{name}?purgeRequested=true"),
+        None,
+        DONE,
+    )
+    .await
+    .with_context(|| format!("failed to drop the retired {namespace}.{name}"))?;
+    Ok(())
 }
 
 /// A soft-deleted tabular of the warehouse (`GET /management/v1/warehouse/{id}/deleted-tabulars`).
@@ -300,6 +338,12 @@ fn validate(declaration: &Declaration) -> anyhow::Result<Vec<&'static LakehouseT
         ensure!(
             declaration.tables.contains(table),
             "a rebuild of {table}, which is not a declared table"
+        );
+    }
+    for table in &declaration.retired {
+        ensure!(
+            !declaration.tables.contains(table),
+            "{table} is both declared and retired"
         );
     }
     for namespace in &declaration.protected_namespaces {
@@ -914,7 +958,15 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         {
             let table = format!("{name}.{}", ident.name());
             let Some(contract) = contracts.iter().find(|c| c.table_name == table) else {
-                drift.push(format!("table {table}: not declared"));
+                if declaration.retired.contains(&table) {
+                    drop_retired(&api, &warehouse.bucket, name, ident.name()).await?;
+                    println!(
+                        "{}",
+                        json!({"dropped": "table", "name": table, "purged": true})
+                    );
+                } else {
+                    drift.push(format!("table {table}: not declared"));
+                }
                 continue;
             };
             let mut loaded = catalog.load_table(&ident).await?;

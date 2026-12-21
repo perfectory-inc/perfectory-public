@@ -3,8 +3,6 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://api.perfectory.io/schemas/listing.v1.json",
   "x-listing": {
-    "history": "silver.listing_version",
-    "history_reason": "The lakehouse table of every version the store appended: the listing API's list reads its copy, and the service's catalog principal is granted select on the table named here (config/aws-platform.contract.json listing_api.reads).",
     "place_registry": "gold.place_id_registry",
     "place_boundaries": "gold.parcel_boundary",
     "place_attributes": "gold.place_filter_attribute",

@@ -17,18 +17,6 @@
       "surface_kind": "api"
     },
     {
-      "id": "silver-listing-version",
-      "type": "silver_table",
-      "title": "매물 판 이력",
-      "description": "매물 저장소가 덧붙인 모든 판을 판마다 한 줄로 쌓는다(덧붙이기만). 목록·개수·검색이 읽는 사본은 여기서 만든다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/listing_version_load.rs"
-      ],
-      "catalog": "lakekeeper"
-    },
-    {
       "id": "listing-list",
       "type": "serving_surface",
       "status": "implemented",
@@ -44,16 +32,6 @@
     }
   ],
   "dependencies": [
-    {
-      "from": "listing-store",
-      "to": "silver-listing-version",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/listing_version_load.rs"
-      ],
-      "description": "저장소의 판 사건(listing.version.appended.v1)마다 표에 없는 판을 한 번씩 덧붙인다."
-    },
     {
       "from": "listing-store",
       "to": "listing-list",
@@ -72,15 +50,6 @@
       "started_by": "inputs",
       "description": "One-off (one-off: 옛 공짱 매물 이전 완료): read the old Gongzzang's published listings through its public API alone (config/gongzzang-listing-import.contract.json: the markers name the parcels, one request a parcel returns its listings), drop their personal fields where they are read, map them to config/listing.contract.json and append each changed one to the listing store (listing.listing_version) as its next version; then read each back through the listing API's own read (foundation-listing-api::published) and compare it field by field, failing on any difference (`changed` when it wrote, else `unchanged`). It has no inputs: it runs on its first evaluation and when its code changes.",
       "pipeline_graph_edges": []
-    },
-    {
-      "id": "listing_version_silver_load",
-      "dagster_group": "silver",
-      "started_by": "inputs",
-      "description": "The listing store's versions into silver.listing_version as the AWS lane of this id (slice 2; publisher run-listing-version-load): the store writes each version with its outbox event listing.version.appended.v1, which carries the whole version, and this load appends the versions the table does not hold, once each, in one commit, reading the events and never the store's tables. A version the table holds under another event fails the run (both are append-only). It starts when the store's head moves: the code server's sensor observes the count and newest time of the version events (collect.observed_sources listing_store), and when its code changes.",
-      "pipeline_graph_edges": [
-        "listing-store-to-silver-listing-version"
-      ]
     }
   ]
 }

@@ -128,12 +128,8 @@ pub const SILVER_MAP_EDIT_LEDGER: LakehouseTableContract = LakehouseTableContrac
 /// A build reads one as empty then and pins it from its first commit; any other input that holds no
 /// snapshot is one whose load has not run, and the build waits for it. The map-edit ledger: the store
 /// held no edit when the fold moved to AWS (W135, its first ledger run on 2026-12-10 found nothing
-/// pending in either unit). The listing history: its lane appends the store's versions, and the store
-/// may hold none.
-pub const BORN_EMPTY_TABLES: [&str; 2] = [
-    SILVER_MAP_EDIT_LEDGER.table_name.as_str(),
-    crate::SILVER_LISTING_VERSION.table_name.as_str(),
-];
+/// pending in either unit).
+pub const BORN_EMPTY_TABLES: [&str; 1] = [SILVER_MAP_EDIT_LEDGER.table_name.as_str()];
 
 pub(super) const GOLD_MAP_EDIT_STALE_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {

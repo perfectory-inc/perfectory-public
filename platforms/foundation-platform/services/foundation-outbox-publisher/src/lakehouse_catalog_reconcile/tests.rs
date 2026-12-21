@@ -348,6 +348,19 @@ fn a_rebuild_of_a_table_the_declaration_does_not_hold_is_refused() -> anyhow::Re
     Ok(())
 }
 
+/// A retired table is one the declaration no longer holds.
+#[test]
+fn a_retired_table_that_is_still_declared_is_refused() -> anyhow::Result<()> {
+    let mut declared = declaration(&[TABLE.as_str()], json!({LANE: {"write": [TABLE]}}))?;
+    declared
+        .retired
+        .push("silver.no_longer_declared".to_owned());
+    validate(&declared)?;
+    declared.retired.push(TABLE.to_string());
+    assert!(validate(&declared).is_err());
+    Ok(())
+}
+
 #[test]
 fn a_warehouse_as_declared_has_no_drift_and_another_key_prefix_has() -> anyhow::Result<()> {
     let declared = declaration(&[], json!({}))?;

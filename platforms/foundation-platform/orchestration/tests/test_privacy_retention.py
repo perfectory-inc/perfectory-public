@@ -16,7 +16,6 @@ PLATFORM_CONTRACT = PLATFORM / "config/aws-platform.contract.json"
 MIGRATIONS = sorted((PLATFORM / "migrations").glob("*.sql"))
 MEMBER_ERASURE = PLATFORM / "services/foundation-member-api/src/erasure.rs"
 LISTING_ERASURE = PLATFORM / "services/foundation-listing-api/src/erase.rs"
-LISTING_LOAD = PLATFORM / "services/foundation-outbox-publisher/src/listing_version_load.rs"
 PRIVACY_RUN = PLATFORM / "orchestration/foundation_dagster/privacy.py"
 GONGZZANG_STACK = PLATFORM / "infra/aws/gongzzang.tf"
 # The first privacy policy draft the console imports and the revisions a release adds to it (staff revise it there; the
@@ -71,9 +70,6 @@ def expiry_of(store, kind, platform):
     if store in ("listing.listing_report", "listing.listing_report_decision"):
         return ("listing.listing_reports_past_retention via erase-owner"
                 if report_expiry() == name and report_function_deletes(store) else None)
-    if store == "silver.listing_version":
-        # Derived from listing.outbox_event alone: a version whose event is gone is forgotten.
-        return "the listing version load's forget" if "forget_start" in text(LISTING_LOAD) else None
     if store == "media.listing_photo":
         run = text(PRIVACY_RUN)
         return ("the erasure run's photo delete"

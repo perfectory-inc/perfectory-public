@@ -814,7 +814,7 @@
         "interval_reason": "A staff edit reaches the ledger within minutes, the served build and its tiles after it; a tick is two small authenticated reads of a D1 index."
       },
       "listing_store": {
-        "$comment": "The listing service's store (0658 piece 6): a sensor in the code server executes database_head, the count and newest time of the store's version events (listing.version.appended.v1), as the operator requests role, which may execute that function and read no listing (infra/aws/foundation-runtime-grants-aws.sql), every interval_seconds, and records an observation of asset observed/listing_store only when it moved. listing_version_silver_load observes it, so a version written through the listing API reaches silver.listing_version, and a deletion of events reaches it too, without a clock and without a run while nothing is written.",
+        "$comment": "The listing service's store (0658 piece 6): a sensor in the code server executes database_head, the count and newest time of the store's version events (listing.version.appended.v1), as the operator requests role, which may execute that function and read no listing (infra/aws/foundation-runtime-grants-aws.sql), every interval_seconds, and records an observation of asset observed/listing_store only when it moved. customer_photo_copy observes it, so a version written through the listing API reaches the photos' second copy without a clock and without a run while nothing is written.",
         "database_head": "listing.listing_version_head",
         "interval_seconds": 300,
         "interval_reason": "A version reaches the lakehouse within minutes, while the listing API's own reads serve it at once; several writes in one interval start one run of the load, not one each."
@@ -864,7 +864,6 @@
       "run-industrial-complex-silver": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_SILVER",
       "run-legal-dong-code-snapshot-silver": "FOUNDATION_PLATFORM_LEGAL_DONG_CODE_SNAPSHOT_SILVER",
       "run-lineage-stewardship": "FOUNDATION_PLATFORM_LINEAGE_STEWARDSHIP",
-      "run-listing-version-load": "FOUNDATION_PLATFORM_LISTING_VERSION_LOAD",
       "run-map-edit-fold": "FOUNDATION_PLATFORM_MAP_EDIT_FOLD",
       "reconcile-media": "FOUNDATION_PLATFORM_MEDIA_RECONCILE",
       "run-onbid-public-auction-silver": "FOUNDATION_PLATFORM_ONBID_PUBLIC_AUCTION_SILVER",
@@ -1311,6 +1310,9 @@
       "customer_photo_copy": {
         "role": "customer-photo-copy",
         "command": "copy-customer-photos",
+        "observes": [
+          "listing_store"
+        ],
         "size": "small",
         "handover": "none",
         "state": "table",
@@ -1331,7 +1333,7 @@
         "reason": "Item 12: the second copy of the customers' listing photos (customer_photos). It lists the photo prefix with the read pair and the copy bucket with the task role, and copies each missing key, so a run that failed is caught up by the next. It starts after the listing versions moved (a photo is confirmed with its version): no run on a day no listing changed. An environment value starting with @ is a pointer collect_lane resolves (the bucket is said once, in customer_photos). small: one photo in memory at a time."
       },
       "media_reconcile": {
-        "$comment": "Coordinator 2026-12-19 (option B): the shared media store (data-go-kr-onbid.contract.json media: <object_prefix>/display/sha256/) against every table that names its keys (media.reconcile.index_tables and key_list_tables), read whole at their heads with the catalog's select and listed with the read pair on the store's prefix. It writes nothing; its findings are its summary checks. small: about 200,000 keys and as many listed objects, a few hundred list calls (R2 class A free tier). Its one write (item 12, coordinator 2026-12-20): it deletes from this public store a key a retired list names (the old listing import's customer photos) once no index names it and its copy is in moved_to, so it holds the write pair on media/display/ and reads moved_to.",
+        "$comment": "Coordinator 2026-12-19 (option B): the shared media store (data-go-kr-onbid.contract.json media: <object_prefix>/display/sha256/) against every table that names its keys (media.reconcile.index_tables and key_list_tables), read whole at their heads with the catalog's select and listed with the read pair on the store's prefix. It writes nothing; its findings are its summary checks. small: about 200,000 keys and as many listed objects, a few hundred list calls (R2 class A free tier). Its one write (item 12, coordinator 2026-12-20): it deletes from this public store a key whose copy of the same name is in a store of media.reconcile.retired_to (the old listing import's customer photos) once no index names it, so it holds the write pair on media/display/ and reads media/listing-photo/sha256/.",
         "role": "media-reconcile",
         "command": "reconcile-media",
         "size": "small",
@@ -1344,7 +1346,7 @@
         "read_prefixes": ["media/display/", "media/listing-photo/sha256/"],
         "summary_checks": {
           "missing": {"field": "missing", "description": "Every media key a Silver index names is in the store: a missing one is a broken photo or attachment on a page. The run's summary names the first keys (missing_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."},
-          "retire_failed": {"field": "retire_failed", "description": "Every key a retired list names that the run chose to delete was deleted: a failed one is a customer photo still on the public store (media.reconcile.retired_key_list_tables, item 12); the next run tries it again. The run's summary names the first keys (retire_failed_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."},
+          "retire_failed": {"field": "retire_failed", "description": "Every key whose copy is in a store of media.reconcile.retired_to that the run chose to delete was deleted: a failed one is a customer photo still on the public store (item 12); the next run tries it again. The run's summary names the first keys (retire_failed_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."},
           "orphans": {"field": "orphans", "description": "Every stored media object older than media.reconcile.orphan_min_age_hours is named by an index row: an orphan is storage nobody serves, a file whose Bronze line never landed (2026-10-26: a collector stopped at its time limit before its commit). The run's summary names the first keys (orphan_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."}
         }
       },
@@ -1931,22 +1933,6 @@
           "database": "gongzzang_db",
           "reason": "Once the command has reported the copy (names and counts only), the run hands the copy's members' database to the member import task (contract member_import, restored_database.hand_off): its address in that task's source secret, the import's state machine started and followed, the secret emptied however it ends, all before the copy is deleted. Only while member_import.active: the import's one switch turns this off with its token and key permissions."
         }
-      },
-      "listing_version_silver_load": {
-        "$comment": "The listing store's versions into silver.listing_version (listing_version_load.rs). The store writes each version with its outbox event listing.version.appended.v1, which carries the whole version; the load reads those events (the runtime role's SELECT on catalog) and appends the versions the table does not hold, once each, in one commit. It starts when the store's head moves (observes listing_store: a sensor tick, no run), so a version written through the listing API reaches the lakehouse within minutes. small: 108 versions at the first run.",
-        "role": "listing-version-silver-load",
-        "command": "run-listing-version-load",
-        "observes": [
-          "listing_store"
-        ],
-        "size": "small",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {},
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
       },
       "gold_parcel_building_permits_versions_build": {
         "role": "gold-parcel-building-permits-versions",
@@ -3405,7 +3391,6 @@
         "silver_refresh_real_estate_broker_member": { "scope": "whole", "max_cost_usd": 0.08, "approved": "coordinator 2026-12-18: one refresh (thread 3), about 0.04 USD; the ceiling is twice that" },
         "gongzzang_listing_import": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-18: the listings' photos into our storage (thread 4), under 0.05 USD" },
         "gongzzang_member_import": { "scope": "whole", "max_cost_usd": 0.15, "approved": "owner 2026-12-19 (coordinator): one run reading the old members' schema (names and estimated rows, no row) before 12-22, the restored database included, at most 0.15 USD; with backups off (restored_database.py) the copy is up well within the run's 40 minutes" },
-        "listing_version_silver_load": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-18: the listing store's versions into silver.listing_version (thread 4), a small task like the import's (39 s), under 0.05 USD" },
         "silver_industrial_complexes": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-18: the industrial-complex chain once under the complex tree code (thread 2): the Silver load re-derives every complex (65 s for a run of what is new, 2026-12-16), about 0.01 USD" },
         "gold_complex_catalog_versions_build": { "scope": "whole", "max_cost_usd": 0.03, "approved": "coordinator 2026-12-18: the industrial-complex chain once under the complex tree code (thread 2): the catalog build of 1,442 complexes, about 0.02 USD at xlarge" },
         "industrial_complex_edge_export": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-18: the industrial-complex chain once under the complex tree code (thread 2): the edge profiles and index (31 s, 2026-12-16), under 0.01 USD" },
@@ -3520,7 +3505,6 @@
     "photo_purge_reason": "A listing photo leaves the parcel edge at once (coordinator 2026-12-21): Cloudflare keeps a shown photo a year (r2-connections parcel_media.marked cache_control) and nothing else caches it (infra/cdn sends the marked paths past CloudFront's cache), so whatever deletes a marker or a photo (the listing API's mark and reconcile, the erasure run) sends the photo's key to queue, and the listing API purges its URLs from perfectory.io's cache (the original and each display size the contract makes, on each photo host: infra/aws listing-api.tf) with the token ci.cloudflare.tokens.photo_purge_secret, deleting a message only after Cloudflare took it. delay_seconds: a view that read the marker just before its delete has put its copy by then, so the purge removes it. wait_seconds: long polling, about 130,000 receives a month, inside SQS's free million. A key sent twice is purged twice, which is harmless. After max_receives receives a message moves to dead_letter_queue, kept dead_letter_days, whose depth tells the alarm topic. Cost: 0 USD a month (SQS's free tier; purging is free on every plan).",
     "reads": {
       "config/listing.contract.json": [
-        "x-listing.history",
         "x-listing.place_registry",
         "x-listing.place_boundaries",
         "x-listing.place_attributes"
@@ -3529,7 +3513,7 @@
     "tunnel": "perfectory-listing-api",
     "tunnel_secret": "perfectory-platform/listing-api-tunnel", "member_access_secret": "perfectory-platform/listing-api-member-access", "member_access_secret_reason": "The listing service's Access service token to the member API's hostname (who a caller is and which office they hold a place in), made with its policy by infra/identity-edge (listing-api-edge.tf), its client_id and client_secret written here as JSON for the listing task.",
     "hostname": "listing-api.perfectory.io",
-    "reason": "The domain-2 listing API (services/foundation-listing-api) is one always-on task of two containers: foundation-listing-api on api_port (loopback; the code location's image, which carries its DuckDB build and extensions) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret), as the data API's (data_api). It reads one listing from the store as database.foundation.listing_username, and the list from its copy of silver.listing_version, which it reads as catalog_principal: one Lakekeeper principal with select on the tables its contracts name (reads), generated into the declaration's services (scripts/catalog/declared_definitions.py service_grants), its client injected by task.execution_role alone (infra/aws-lakekeeper parameters.tf). Nothing comes in to the task: the tunnel is its one way in."
+    "reason": "The domain-2 listing API (services/foundation-listing-api) is one always-on task of two containers: foundation-listing-api on api_port (loopback; the code location's image, which carries its DuckDB build and extensions) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret), as the data API's (data_api). It reads one listing from the store as database.foundation.listing_username, and the list from the store too, the places it stands on from the lakehouse as catalog_principal: one Lakekeeper principal with select on the tables its contracts name (reads), generated into the declaration's services (scripts/catalog/declared_definitions.py service_grants), its client injected by task.execution_role alone (infra/aws-lakekeeper parameters.tf). Nothing comes in to the task: the tunnel is its one way in."
   },
   "member_import": {
     "family": "perfectory-platform-member-import",

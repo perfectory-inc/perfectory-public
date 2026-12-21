@@ -66,12 +66,6 @@
     "spark": {"master": "local[8,8]", "driver_memory": "16g"},
     "reason": "The scheduled job (`lakehouse_maintenance` in orchestration/jobs.v1.json) runs compaction and expiry on every lakehouse contract table, the least recently maintained first. It starts no table after `deadline_minutes`, which stays under the unit's TimeoutStartSec (160m) and Airflow's 165 so a table in flight can finish; a table it does not reach is first at the next run. Orphan cleanup lists a table's whole location and has not been run against R2 from the server; it stays an operator's step until it has. The Spark size is the batch load's (16g driver under the compose `spark` service's 20g cap); the master carries task retries, `local[8,8]`, as every lakehouse job's does: plain local[N] ignores spark.task.maxFailures and one R2 connection reset aborted silver.parcel_boundary on 2026-10-15."
   },
-  "tables": {
-    "silver.listing_version": {
-      "skip": ["month_end_tag"],
-      "reason": "A listing's content is erased once its advertising record's period ends (config/privacy-retention.contract.json, listing_advertisement); a month-end tag would keep it 12 months more and a year-end tag forever. Without them the 30-day window is the most a deleted row outlives its delete."
-    }
-  },
   "aws": {
     "steps": ["compaction", "manifests", "month_end_tag", "input_pins", "snapshot_expiry", "orphan_cleanup"],
     "iceberg_version": "1.12.0",

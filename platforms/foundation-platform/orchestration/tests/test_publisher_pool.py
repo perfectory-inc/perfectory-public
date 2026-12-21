@@ -77,7 +77,6 @@ LANE_COMMANDS = {
     # The one-off member import reads the copy restored for its run (not the ledger), one step at a time.
     "import-gongzzang-members": {f"{SERVICE}/gongzzang_member_import.rs": {"connect"}},
     # The listing versions' Silver load reads the store's outbox events, one query, and commits to the catalog.
-    "run-listing-version-load": {f"{SERVICE}/listing_version_load.rs": {"connect"}},
     # It reads the accepted editions, not the ledger: no database work.
     "run-parcel-boundaries-silver": {},
     # It reads its inputs through the catalog and commits there (B4 of the Basin move): no database work.

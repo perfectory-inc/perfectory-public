@@ -152,8 +152,10 @@ class TheFoldLanesStartOnTheirInputs(unittest.TestCase):
         self.assertNotIn("iceberg/silver/map_edit_ledger", self.deps("gold.map_edit_stale"))
         self.assertIn("iceberg/silver/map_edit_ledger", self.deps("gold.administrative_boundary"))
 
-    def test_the_listing_versions_follow_the_listing_store(self):
-        self.assertIn("observed/listing_store", self.deps("silver.listing_version"))
+    def test_the_customer_photo_copy_follows_the_listing_store(self):
+        graph = self.defs.resolve_asset_graph()
+        self.assertIn("observed/listing_store",
+                      {key.to_user_string() for key in graph.get(dagster.AssetKey(["collect", "customer_photo_copy"])).parent_keys})
 
     def test_neither_fold_lane_has_a_beat(self):
         lanes = self.collect_lane.contract()["collect"]["lanes"]

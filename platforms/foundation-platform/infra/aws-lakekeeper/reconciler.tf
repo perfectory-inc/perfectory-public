@@ -48,6 +48,8 @@ locals {
     rebuild = try(local.reconciler.rebuild, {})
     # The namespaces whose declared tables Lakekeeper protects from a drop (W142b).
     protected_namespaces = try(local.reconciler.protected_namespaces, [])
+    # The tables no longer declared that it drops with their files.
+    retired = try(local.reconciler.retired, [])
   }
 }
 

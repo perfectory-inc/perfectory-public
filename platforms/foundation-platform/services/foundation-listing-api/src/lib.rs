@@ -4,9 +4,8 @@
 //! validated with it, the `OpenAPI` document publishes it, and a listing is stored as its shape in the
 //! `attributes` object beside the few columns no field redesign touches (`COLUMNS`). A read joins the
 //! two back into the contract's shape in the database, so a new field reaches the API by the contract
-//! alone. Postgres is the write record; every version goes out with its outbox event to the lakehouse,
-//! the history and analysis record. A listing and the list are read from Postgres, so a write is
-//! seen at once; the list takes each listing's point and place attributes from the lakehouse (`places`).
+//! alone. Postgres is the record, every version kept; each goes out with its outbox event to the
+//! member service. A listing and the list are read from Postgres, so a write is seen at once; the list takes each listing's point and place attributes from the lakehouse (`places`).
 
 pub mod activity;
 pub mod erase;
@@ -127,7 +126,7 @@ pub const VERSION_APPENDED: &str = foundation_outbox::LISTING_VERSION_APPENDED;
 /// A listing's next version and its outbox event, in one statement: its columns from the document, the rest
 /// as `attributes`, and who holds it (its owner and office or business, never published; the newest version's when not given,
 /// and no owner at all when the owner is let go: an office's listing handed over when its owner left);
-/// the event carries the whole version to the lakehouse's history, and its owner to the member service, which tells
+/// the event carries the whole version and its owner to the member service, which tells
 /// them what review made of it (the listing service writes nothing of a member). Nothing is written unless the version is one past the listing's newest (the first is 1).
 const APPEND: &str = "WITH input AS (SELECT $1::jsonb AS l),
     appended AS (

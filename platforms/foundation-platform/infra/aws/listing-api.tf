@@ -1,9 +1,9 @@
 # The domain-2 listing API (contract listing_api): one always-on task of two containers, after
 # the data API's shape (data-api.tf):
 #   api          foundation-listing-api on the loopback (api_port), from the release's code-location image, which carries
-#                its DuckDB build and extensions. One listing it reads from the store as its own database role; the list
-#                from its copy of silver.listing_version, read as its own catalog principal (select on the tables its
-#                contract names; infra/aws-lakekeeper identity.tf services).
+#                its DuckDB build and extensions. Listings it reads from the store as its own database role; the places
+#                they stand on from the lakehouse, as its own catalog principal (select on the tables its contract
+#                names; infra/aws-lakekeeper identity.tf services).
 #   cloudflared  the tunnel infra/identity-edge makes, healthy only while connected.
 # Nothing comes in to the task: the tunnel is its one way in.
 
