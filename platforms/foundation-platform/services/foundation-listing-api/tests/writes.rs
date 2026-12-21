@@ -678,7 +678,7 @@ async fn a_listing_closed_past_its_period_leaves_with_its_events() -> TestResult
             listing["updated_at"] = now.clone();
             listing["published_at"] = now;
             listing["photos"] = json!(photos);
-            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(Uuid::now_v7()), None, None, None).await?);
+            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(Uuid::now_v7()), None, None, None, false).await?);
             sqlx::query("UPDATE listing.listing_version SET recorded_at = now() - make_interval(days => $2) WHERE listing_id = $1")
                 .bind(id)
                 .bind(age_days)
@@ -730,7 +730,7 @@ async fn a_stopped_offices_listings_pause_and_show_again_when_it_opens() -> Test
             listing["status"] = json!("published");
             listing["updated_at"] = now.clone();
             listing["published_at"] = now;
-            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(Uuid::now_v7()), brokerage, business, None).await?);
+            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(Uuid::now_v7()), brokerage, business, None, false).await?);
             ids.push(id);
         }
         assert_eq!(listers(&pool).await?, Listers { brokerages: vec![office], businesses: vec![firm] });
@@ -791,7 +791,7 @@ async fn erasure_closes_a_leaving_members_listings_hands_their_offices_over_once
             if status != "draft" {
                 listing["published_at"] = now;
             }
-            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(owner), brokerage, None, Some(&older)).await?);
+            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(owner), brokerage, None, Some(&older), false).await?);
             ids.push(id);
         }
 

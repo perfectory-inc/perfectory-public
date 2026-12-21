@@ -176,7 +176,7 @@ pub async fn erase_owners(
             action: &transition.action,
             actor: Actor::Erasure,
             document: closed.into(),
-            owner: if brokerage.is_some() { None } else { owner },
+            owner,
             brokerage,
             business,
             before: Some(json!({ "version": version, "status": from })),
