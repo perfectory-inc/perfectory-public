@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -44,6 +45,8 @@ LAND_ENV = "PERFECTORY_LAND"
 ROOT = Path(__file__).resolve().parents[2]
 # What land() runs again on the rebased HEAD: guards of a few seconds only, so a land stays as fast as its push.
 REBASED_GUARDS = ("scripts/guard/migration-naming.sh", "scripts/guard/migrations-go-forward-only.sh")
+# Found on PATH: Windows looks in System32 before PATH, where bash.exe is WSL's, not Git's.
+BASH = shutil.which("bash") or "bash"
 
 
 class NoAnswer(Exception):
@@ -97,7 +100,7 @@ def land() -> str:
         run("git", "rebase", "origin/main")
         for guard in REBASED_GUARDS:
             env = {**os.environ, "CHANGE_SCOPE_BASE": "origin/main", "CHANGE_SCOPE_HEAD": "HEAD"}
-            checked = run("bash", str(ROOT / guard), check=False, env=env)
+            checked = run(BASH, str(ROOT / guard), check=False, env=env)
             if checked.returncode != 0:
                 raise GuardFailed(f"{guard} on HEAD rebased onto main, nothing pushed: "
                                   f"{redact(checked.stderr or checked.stdout).strip()[-600:]}")

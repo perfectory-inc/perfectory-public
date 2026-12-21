@@ -28,7 +28,7 @@ class Fake:
     def __init__(self, runs: str | list[str], branch: str = "w/t5-harness", push_error: str = "",
                  rules: str = '[{"type": "deletion"}]', prs: list[str] | None = None, guard_error: str = "") -> None:
         self.runs, self.branch, self.push_error, self.ran, self.envs = runs, branch, push_error, [], {}
-        self.guard_error = guard_error
+        self.guard_error, self.guards = guard_error, []
         self.rules, self.prs = rules, prs or ['{"state": "MERGED", "mergeCommit": {"oid": "%s"}}' % SHA]
 
     def __call__(self, args, **kwargs):
@@ -45,8 +45,9 @@ class Fake:
             return answer(self.rules) if self.rules != "error" else answer(code=1, stderr="HTTP 502")
         if args[:3] == ["gh", "pr", "view"]:
             return answer(self.prs.pop(0) if len(self.prs) > 1 else self.prs[0])
-        if args[0] == "bash" and self.guard_error:
-            return answer(code=1, stderr=self.guard_error)
+        if args[0] == ci_wait.BASH:
+            self.guards.append((Path(args[1]).name, kwargs.get("env")))
+            return answer(code=1, stderr=self.guard_error) if self.guard_error else answer()
         if args[:3] == ["git", "push", "origin"] and self.push_error:
             return answer(code=1, stderr=self.push_error)
         return answer()
@@ -105,10 +106,10 @@ class CiWaitTest(unittest.TestCase):
     def test_the_guards_run_again_on_the_rebased_head_and_a_failure_pushes_nothing(self) -> None:
         fake = Fake(listed("success"))
         self.assertEqual(main(fake, "--land"), 0)
-        guards = [r for r in fake.ran if r.startswith("bash ")]
-        self.assertEqual([Path(g.split()[1]).name for g in guards], ["migration-naming.sh", "migrations-go-forward-only.sh"])
-        self.assertLess(fake.ran.index("git rebase origin/main"), fake.ran.index(guards[0]))
-        self.assertEqual(fake.envs[guards[1]]["CHANGE_SCOPE_BASE"], "origin/main")
+        self.assertEqual([name for name, _ in fake.guards], ["migration-naming.sh", "migrations-go-forward-only.sh"])
+        self.assertEqual(fake.guards[1][1]["CHANGE_SCOPE_BASE"], "origin/main")
+        rebase, push = fake.ran.index("git rebase origin/main"), fake.ran.index("git push origin HEAD:main")
+        self.assertEqual(sum(1 for r in fake.ran[rebase:push] if r.startswith(ci_wait.BASH[:20])), 2)
         fake = Fake(listed("success"), guard_error="FAIL migration-naming: duplicate version 20261225100000")
         self.assertEqual(main(fake, "--land"), 1)
         self.assertNotIn("git push origin HEAD:main", fake.ran)
