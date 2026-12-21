@@ -63,7 +63,8 @@ resource "cloudflare_account_token" "photo_purge" {
 
 # The edge stacks' apply token (GitHub environment cloudflare-prod, PERFECTORY_CI_EDGE_APPLY_TOKEN), made by hand before
 # this stack and imported with the permissions it held (2026-12-20); an edit of its policies keeps its value.
-# gongzzang.app's zone joined for the product's DNS record and its mail (infra/identity-edge gongzzang-edge.tf).
+# gongzzang.app's zone joined for the product's DNS record and its mail (infra/identity-edge gongzzang-edge.tf); gongzzang.com's
+# joins it the day that zone's id is one of the contract's zones (gongzzang_app.mail.zone, launch day).
 import {
   to = cloudflare_account_token.edge_apply
   id = "${local.edge.account_id}/6651819ab7ae590bf365b00c59f08fbd"
@@ -90,7 +91,7 @@ resource "cloudflare_account_token" "edge_apply" {
     {
       effect            = "allow"
       permission_groups = [for name in ["Zone Read", "Zone Settings Write", "DNS Write", "Email Routing Rules Write"] : { id = one(local.groups.zone[name]) }]
-      resources         = jsonencode({ (local.zone["gongzzang.app"]) = "*" })
+      resources         = jsonencode({ for name in ["gongzzang.app", local.contract.gongzzang_app.mail.zone] : local.zone[name] => "*" if contains(keys(local.zone), name) })
     },
   ]
   # A new token is a new value the GitHub environment does not hold: the plan stops rather than replace it.

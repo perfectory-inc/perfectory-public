@@ -63,7 +63,9 @@ class TheTokenStack(unittest.TestCase):
         # The edge apply token reaches gongzzang.app's zone for its DNS record and mail, nothing account-wide beyond
         # what it held but the mail's destination addresses.
         edge = resources["cloudflare_account_token"]["edge_apply"]["policies"]
-        self.assertEqual([policy["resources"] for policy in edge][2], '${jsonencode({ (local.zone["gongzzang.app"]) = "*" })}')
+        # gongzzang.com's zone joins the product's policy only once it is a contract zone (launch day, gongzzang_app.mail).
+        self.assertEqual([policy["resources"] for policy in edge][2],
+                         '${jsonencode({ for name in ["gongzzang.app", local.contract.gongzzang_app.mail.zone] : local.zone[name] => "*" if contains(keys(local.zone), name) })}')
         self.assertIn('"DNS Write", "Email Routing Rules Write"', edge[2]["permission_groups"])
         # Each policy's groups from its own scope: an account's groups for the account, a zone's for a zone.
         self.assertEqual(["local.groups.zone[name]" in edge[0]["permission_groups"], "local.groups.account[name]" in edge[1]["permission_groups"],
