@@ -175,16 +175,36 @@ impl Members {
         answer["standing"].as_str().map(str::to_owned)
     }
 
+    /// `member`'s place in the office `brokerage` now (`GET /v1/brokerages/{b}/members/{m}`), as the member service
+    /// answers it (its `role`, `suspended`, `representative_member_id`), or `None`.
+    ///
+    /// # Errors
+    /// The member service did not answer.
+    pub async fn office_membership(
+        &self,
+        brokerage: Uuid,
+        member: Uuid,
+    ) -> Result<Option<Value>, MemberError> {
+        self.membership(&format!("/v1/brokerages/{brokerage}/members/{member}"))
+            .await
+    }
+
     async fn is_member(&self, path: &str) -> Result<Option<bool>, MemberError> {
+        Ok(self
+            .membership(path)
+            .await?
+            .map(|membership| membership["suspended"].as_bool().unwrap_or(false)))
+    }
+
+    async fn membership(&self, path: &str) -> Result<Option<Value>, MemberError> {
         let response = self.get(path, None).await?;
         match response.status() {
-            reqwest::StatusCode::OK => {
-                let membership: Value = response
+            reqwest::StatusCode::OK => Ok(Some(
+                response
                     .json()
                     .await
-                    .map_err(|_| MemberError::Unavailable)?;
-                Ok(Some(membership["suspended"].as_bool().unwrap_or(false)))
-            }
+                    .map_err(|_| MemberError::Unavailable)?,
+            )),
             reqwest::StatusCode::NOT_FOUND => Ok(None),
             status => {
                 tracing::error!(%status, "the member service refused a membership");

@@ -200,9 +200,12 @@ impl Queries {
                  WHERE b.brokerage_id = $1",
                 held("s", "s.brokerage_id = b.brokerage_id")
             ),
-            // `suspended`: the roster holds the office as 휴업, and the listing service takes no new listing from it.
+            // `suspended`: the roster holds the office as 휴업, and the listing service takes no new listing from it;
+            // `representative_member_id`: whose an 중개보조원's listing is (its 담당자 is the office's 대표).
             membership: format!(
-                "SELECT {} || jsonb_build_object('suspended', {ROSTER_SUSPENDED}) \
+                "SELECT {} || jsonb_build_object('suspended', {ROSTER_SUSPENDED}, 'representative_member_id', \
+                 (SELECT r.member_id FROM member.brokerage_membership_current r WHERE r.brokerage_id = s.brokerage_id \
+                  AND r.active AND r.role = 'representative' ORDER BY r.member_id LIMIT 1)) \
                  FROM member.brokerage_membership_current s JOIN member.brokerage b USING (brokerage_id) \
                  LEFT JOIN {office} o ON o.sigungu_code = b.sigungu_code \
                  AND o.registration_no = b.registration_no AND o.retired_by_load_id IS NULL \
