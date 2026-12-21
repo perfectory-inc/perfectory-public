@@ -20,6 +20,9 @@ artifact, where a worker reads them with gh.
   its task definition, its capacity provider or launch type, its subnets, the zone ECS placed it in, and ECS's refusal
   (the call's error, or each failure's reason). With `task` (a task id): that task's times from creation to its stop,
   its zone and capacity, and why it stopped (ECS keeps a stopped task about an hour).
+- token-requests (coordinator 2026-12-21, Cognito's M2M tokens billed daily with automation paused): Token_POST calls
+  (CloudTrail) over the last `hours` (1-168), counted by caller (the client id when sent, the user agent, the source
+  address, the answer's status), most first; then the count of each hour.
 - cost: Cost Explorer's unblended cost of the account in USD (W136, the owner asks for it often): the last 30 days by
   service, largest first, then their total; this month to date; Cost Explorer's forecast for the rest of the month and
   the month's end it makes (to date + forecast). The days are UTC, today excluded (Cost Explorer's end is exclusive).
@@ -274,6 +277,30 @@ def ecs_events(args, context):
             rows += 1
             if rows >= limit:
                 return
+
+
+def token_requests(args, context):
+    """Token_POST calls from CloudTrail, counted by caller and by hour (module docstring)."""
+    hours = bounded(args, "hours", 1, 168, 24)
+    end = datetime.datetime.fromtimestamp(context.now(), tz=datetime.timezone.utc)
+    pages = context.client("cloudtrail").get_paginator("lookup_events").paginate(
+        LookupAttributes=[{"AttributeKey": "EventName", "AttributeValue": "Token_POST"}],
+        StartTime=end - datetime.timedelta(hours=hours), EndTime=end)
+    callers, by_hour = {}, {}
+    for page in pages:
+        for event in page["Events"]:
+            record = json.loads(event["CloudTrailEvent"])
+            extra = record.get("additionalEventData") or {}
+            client = ((extra.get("requestParameters") or {}).get("client_id") or [None])[0]
+            caller = (client, record.get("userAgent"), record.get("sourceIPAddress"),
+                      (extra.get("responseParameters") or {}).get("status"))
+            callers[caller] = callers.get(caller, 0) + 1
+            hour = str(record.get("eventTime", ""))[:13]
+            by_hour[hour] = by_hour.get(hour, 0) + 1
+    for (client, agent, source, status), requests in sorted(callers.items(), key=lambda item: -item[1]):
+        yield {"requests": requests, "client": client, "user_agent": agent, "source": source, "status": status}
+    for hour, requests in sorted(by_hour.items()):
+        yield {"hour": hour, "requests": requests}
 
 
 # The least a day's service and usage type is printed at: below it a line names cents.
@@ -1378,6 +1405,7 @@ def load_test(args, context):
 CHECKS = {
     "aws-describe": (aws_describe, ()),
     "ecs-events": (ecs_events, ("hours", "limit", "task")),
+    "token-requests": (token_requests, ("hours",)),
     "rightsizing": (rightsizing, ()),
     "cost": (cost, ("days",)),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),

@@ -287,6 +287,41 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(lines[1]["zones"], ["ap-northeast-2c"])
         self.assertEqual(lines[1]["task_definition"], "synthetic-check:9")
 
+    def test_token_requests_counts_the_token_endpoint_s_calls_by_caller_and_by_hour(self):
+        def call(at, agent, client=None):
+            extra = {"responseParameters": {"status": 200}}
+            if client:
+                extra["requestParameters"] = {"client_id": [client], "grant_type": ["client_credentials"]}
+            return {"EventTime": at, "CloudTrailEvent": json.dumps({"eventTime": at, "userAgent": agent,
+                                                                     "sourceIPAddress": "192.0.2.1",
+                                                                     "additionalEventData": extra})}
+
+        class Trail:
+            asked = []
+
+            def get_paginator(self, name):
+                assert name == "lookup_events"
+                trail = self
+
+                class Pages:
+                    def paginate(self, **request):
+                        trail.asked.append(request)
+                        return iter([{"Events": [call("2026-12-21T01:10:00Z", "reqwest"),
+                                                 call("2026-12-21T01:40:00Z", "reqwest")]},
+                                     {"Events": [call("2026-12-21T02:05:00Z", "Python-urllib/3.13", "synthetic-client")]}])
+                return Pages()
+
+        trail = Trail()
+        code, lines = run(["token-requests", '{"hours": 2}'], clients={"cloudtrail": trail})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:4], [
+            {"requests": 2, "client": None, "user_agent": "reqwest", "source": "192.0.2.1", "status": 200},
+            {"requests": 1, "client": "synthetic-client", "user_agent": "Python-urllib/3.13", "source": "192.0.2.1", "status": 200},
+            {"hour": "2026-12-21T01", "requests": 2},
+            {"hour": "2026-12-21T02", "requests": 1}])
+        self.assertEqual(trail.asked[0]["LookupAttributes"], [{"AttributeKey": "EventName", "AttributeValue": "Token_POST"}])
+        self.assertNotEqual(run(["token-requests", '{"hours": 200}'], clients={"cloudtrail": trail})[0], 0)
+
     def test_ecs_events_with_a_task_says_when_it_started_and_why_it_stopped(self):
         task = {"createdAt": "c", "startedAt": "s", "stoppedAt": "e", "lastStatus": "STOPPED", "availabilityZone": "ap-northeast-2c",
                 "launchType": "FARGATE", "stopCode": "TaskFailedToStart", "stoppedReason": "Timeout waiting for network interface"}
