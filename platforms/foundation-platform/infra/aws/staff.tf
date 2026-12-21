@@ -60,24 +60,6 @@ resource "aws_cloudwatch_log_group" "staff" {
   retention_in_days = local.contract.logs.retention_days
 }
 
-# Dawneer's session login (contract staff.session_username): the bootstrap task sets it (foundation-bootstrap.sql), the
-# console logs in with it. A new password: raise the version and apply; the bootstrap sets it and the service restarts.
-resource "aws_secretsmanager_secret" "staff_session" {
-  name        = local.staff.session_secret
-  description = "The password of the staff console's session login on the foundation database."
-}
-
-ephemeral "aws_secretsmanager_random_password" "staff_session" {
-  password_length     = 40
-  exclude_punctuation = true
-}
-
-resource "aws_secretsmanager_secret_version" "staff_session" {
-  secret_id                = aws_secretsmanager_secret.staff_session.id
-  secret_string_wo         = jsonencode({ password = ephemeral.aws_secretsmanager_random_password.staff_session.random_password })
-  secret_string_wo_version = 1
-}
-
 # The staff task: nothing comes in; out through the tasks' group (TLS, the database) and to identity-api's port.
 resource "aws_security_group" "staff" {
   name        = "${local.project}-staff"

@@ -226,31 +226,6 @@ resource "aws_secretsmanager_secret_version" "foundation_erasure" {
   secret_string_wo_version = 1
 }
 
-# The erasure run's role (contract database.foundation.member_erase_*, config/privacy-retention.contract.json): deletes a
-# left member's erasable rows in the schema member and nothing else (foundation-runtime-grants-aws.sql).
-resource "aws_secretsmanager_secret" "foundation_member_erase" {
-  name        = local.foundation.member_erase_secret
-  description = "The foundation database's erasure role (deletes a left member's erasable rows only)."
-}
-
-ephemeral "aws_secretsmanager_random_password" "foundation_member_erase" {
-  password_length     = 40
-  exclude_punctuation = true
-}
-
-resource "aws_secretsmanager_secret_version" "foundation_member_erase" {
-  secret_id = aws_secretsmanager_secret.foundation_member_erase.id
-  secret_string_wo = jsonencode({
-    engine   = "postgres"
-    host     = aws_db_instance.platform.address
-    port     = aws_db_instance.platform.port
-    dbname   = local.foundation.name
-    username = local.foundation.member_erase_username
-    password = ephemeral.aws_secretsmanager_random_password.foundation_member_erase.random_password
-  })
-  secret_string_wo_version = 1
-}
-
 # The old Gongzzang members' import's role (contract database.foundation.member_import_*,
 # config/gongzzang-member-import.contract.json): adds the members it maps and nothing else (foundation-runtime-grants-aws.sql).
 resource "aws_secretsmanager_secret" "foundation_member_import" {
@@ -272,31 +247,6 @@ resource "aws_secretsmanager_secret_version" "foundation_member_import" {
     dbname   = local.foundation.name
     username = local.foundation.member_import_username
     password = ephemeral.aws_secretsmanager_random_password.foundation_member_import.random_password
-  })
-  secret_string_wo_version = 1
-}
-
-# The listing side of erasure (contract database.foundation.listing_eraser_*): closes a leaving owner's listings and
-# deletes a closed listing's versions once its period ends, nothing else (foundation-runtime-grants-aws.sql).
-resource "aws_secretsmanager_secret" "foundation_listing_eraser" {
-  name        = local.foundation.listing_eraser_secret
-  description = "The foundation database's listing erasure role (closes a leaving owner's listings, purges closed ones)."
-}
-
-ephemeral "aws_secretsmanager_random_password" "foundation_listing_eraser" {
-  password_length     = 40
-  exclude_punctuation = true
-}
-
-resource "aws_secretsmanager_secret_version" "foundation_listing_eraser" {
-  secret_id = aws_secretsmanager_secret.foundation_listing_eraser.id
-  secret_string_wo = jsonencode({
-    engine   = "postgres"
-    host     = aws_db_instance.platform.address
-    port     = aws_db_instance.platform.port
-    dbname   = local.foundation.name
-    username = local.foundation.listing_eraser_username
-    password = ephemeral.aws_secretsmanager_random_password.foundation_listing_eraser.random_password
   })
   secret_string_wo_version = 1
 }
