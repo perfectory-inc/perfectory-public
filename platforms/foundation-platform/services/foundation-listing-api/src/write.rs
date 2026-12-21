@@ -28,7 +28,8 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
-    append_in, held, in_review, members_listings, rejection, AppState, Contract, Held, Mine,
+    append_in, held, in_review, members_listings, published, rejection, AppState, Audience,
+    Contract, Held, Mine,
 };
 
 /// The fields the service sets on every version; a write's body cannot set them. The way of the deal follows who
@@ -264,6 +265,127 @@ pub(crate) async fn caller(writes: &Writes, headers: &HeaderMap) -> Result<Calle
         subject: verified.subject,
         member,
     })
+}
+
+/// The audience of the caller of `headers` ([`Audience`]): anyone without a token (or on a service that takes no
+/// writes, so verifies none); a verified business when the token's member holds a place in an office or represents a
+/// business now. A token that does not verify is `401`; a member service that does not answer leaves the caller anyone.
+pub(crate) async fn audience(state: &AppState, headers: &HeaderMap) -> Result<Audience, Refusal> {
+    let (Some(writes), Some(_)) = (state.writes.as_deref(), bearer(headers)) else {
+        return Ok(Audience::Anyone);
+    };
+    let (token, verified) = verified(writes, headers).await?;
+    let (offices, businesses) = tokio::join!(
+        writes.members.offices(token),
+        writes.members.businesses(token)
+    );
+    match (offices, businesses) {
+        (Ok(offices), Ok(businesses)) if offices.is_empty() && businesses.is_empty() => {
+            Ok(Audience::Anyone)
+        }
+        (Ok(_), Ok(_)) => Ok(Audience::VerifiedBusiness),
+        (Err(MemberError::Unauthorized), _) | (_, Err(MemberError::Unauthorized)) => {
+            // A reviewer's staff token is no member's there: it reads as anyone.
+            if verified.roles.is_disjoint(&writes.lifecycle.reviewers) {
+                Err(StatusCode::UNAUTHORIZED.into_response())
+            } else {
+                Ok(Audience::Anyone)
+            }
+        }
+        _ => Ok(Audience::Anyone),
+    }
+}
+
+/// The published listing `listing_id` when the caller of `headers` sees it: its audience does ([`Audience`]), or the
+/// caller is one of its parties (its owner, a member of its office, a representative of its business, a reviewer);
+/// `404` for any other.
+pub(crate) async fn seen(
+    state: &AppState,
+    headers: &HeaderMap,
+    listing_id: Uuid,
+) -> Result<Value, Refusal> {
+    let not_found = || StatusCode::NOT_FOUND.into_response();
+    let failed = |error: anyhow::Error| {
+        tracing::error!(%listing_id, error = format!("{error:#}"), "a listing read failed");
+        StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    };
+    let listing = published(&state.pool, listing_id)
+        .await
+        .map_err(failed)?
+        .ok_or_else(not_found)?;
+    if Audience::Anyone.sees(&listing) {
+        return Ok(listing);
+    }
+    if audience(state, headers).await?.sees(&listing) {
+        return Ok(listing);
+    }
+    let (Some(writes), Some(_)) = (state.writes.as_deref(), bearer(headers)) else {
+        return Err(not_found());
+    };
+    let caller = caller(writes, headers).await?;
+    let held = held(&state.pool, listing_id)
+        .await
+        .map_err(failed)?
+        .ok_or_else(not_found)?;
+    if parties(writes, &caller, held.owner, held.brokerage, held.business)
+        .await?
+        .is_empty()
+    {
+        return Err(not_found());
+    }
+    Ok(listing)
+}
+
+/// Signed GETs of `listing`'s photos in their order, and when they end (`None` with no photo).
+async fn signed_photos(
+    state: &AppState,
+    listing: &Value,
+) -> Result<(Vec<Value>, Option<chrono::DateTime<chrono::Utc>>), Refusal> {
+    let keys: Vec<&str> = listing["photos"]
+        .as_array()
+        .map(|photos| photos.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    if keys.is_empty() {
+        return Ok((Vec::new(), None));
+    }
+    let Some(store) = state.photos.as_deref() else {
+        return Err(status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "this service takes no photos",
+        ));
+    };
+    match crate::photo::signed(store, &keys).await {
+        Ok((photos, expires_at)) => Ok((photos, Some(expires_at))),
+        Err(error) => {
+            tracing::error!(error = format!("{error:#}"), "the photo store failed");
+            Err(status(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "the photo store did not answer",
+            ))
+        }
+    }
+}
+
+/// `GET /v1/listings/{listing_id}/photos`: signed GETs of a seen listing's photos.
+///
+/// Only for one the edge does not serve ([`seen`] by fewer than anyone): a listing anyone sees is `404` here, its
+/// photos at the edge.
+pub async fn shown_photos(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(listing_id): Path<Uuid>,
+) -> Response {
+    let listing = match seen(&state, &headers, listing_id).await {
+        Ok(listing) if !Audience::Anyone.sees(&listing) => listing,
+        Ok(_) => return StatusCode::NOT_FOUND.into_response(),
+        Err(refusal) => return refusal,
+    };
+    match signed_photos(&state, &listing).await {
+        Ok((photos, expires_at)) => {
+            Json(json!({ "photos": photos, "expires_at": expires_at })).into_response()
+        }
+        Err(refusal) => refusal,
+    }
 }
 
 /// The parties `caller` is of a listing that names `owner` and `brokerage` or `business`.
@@ -537,29 +659,9 @@ pub async fn newest_one(
         Ok(_) => {}
         Err(refusal) => return refusal,
     }
-    let keys: Vec<&str> = held.document["photos"]
-        .as_array()
-        .map(|photos| photos.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
-    let (photos, expires_at) = if keys.is_empty() {
-        (Vec::new(), None)
-    } else {
-        let Some(store) = state.photos.as_deref() else {
-            return status(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "this service takes no photos",
-            );
-        };
-        match crate::photo::signed(store, &keys).await {
-            Ok((photos, expires_at)) => (photos, Some(expires_at)),
-            Err(error) => {
-                tracing::error!(%listing_id, error = format!("{error:#}"), "the photo store failed");
-                return status(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "the photo store did not answer",
-                );
-            }
-        }
+    let (photos, expires_at) = match signed_photos(&state, &held.document).await {
+        Ok(signed) => signed,
+        Err(refusal) => return refusal,
     };
     let rejection_reason = match rejection(&state.pool, listing_id).await {
         Ok(reason) => reason,
@@ -1215,6 +1317,25 @@ fn member_reads(paths: &mut Value, refused: &impl Fn(Value) -> Value, id: &Value
                 }
             } } } },
             "404": { "description": "그런 매물이 없거나, 부른 이가 그 매물의 소유자·사무소 소속·검토자가 아니다." }
+        }))
+    });
+    paths["/v1/listings/{listing_id}/photos"]["get"] = json!({
+        "operationId": "shownListingPhotos",
+        "summary": "게시된 매물 중 부른 이는 보지만 엣지가 내지 않는 것(visibility 가 public 이 아닌 것)의 사진마다 짧은 수명의 서명된 GET. public 매물의 사진은 엣지에 있다.",
+        "security": [{ "member": [] }],
+        "parameters": [id],
+        "responses": refused(json!({
+            "200": { "description": "사진 주소.", "content": { "application/json": { "schema": {
+                "type": "object", "required": ["photos", "expires_at"], "additionalProperties": false,
+                "properties": {
+                    "photos": { "type": "array", "description": "매물 photos 의 순서대로.", "items": {
+                        "type": "object", "required": ["key", "url"], "additionalProperties": false,
+                        "properties": { "key": { "type": "string" }, "url": { "type": "string", "format": "uri", "description": "서명된 GET." } }
+                    } },
+                    "expires_at": { "type": ["string", "null"], "format": "date-time", "description": "url 들이 끝나는 때. 사진이 없으면 null." }
+                }
+            } } } },
+            "404": { "description": "그런 매물이 없거나, 게시되지 않았거나, 부른 이가 볼 수 없거나, public 이다." }
         }))
     });
     paths["/v1/listings/mine"]["get"] = json!({

@@ -48,6 +48,11 @@
         "sale": "매매",
         "lease": "임대"
       },
+      "Visibility": {
+        "public": "전체 공개",
+        "verified_business": "인증 사업자만",
+        "private": "비공개"
+      },
       "HasBuilding": {
         "true": "있음",
         "false": "없음"

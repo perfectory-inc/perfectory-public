@@ -55,7 +55,7 @@
   "description": "매물 하나의 게시된 판.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["listing_id", "status", "version", "updated_at", "asset_type", "transaction_method", "deal_type", "assets"],
+  "required": ["listing_id", "status", "version", "updated_at", "asset_type", "transaction_method", "deal_type", "visibility", "assets"],
   "allOf": [
     { "if": { "properties": { "deal_type": { "const": "sale" } } }, "then": { "required": ["sale_price_krw"] } },
     { "if": { "properties": { "deal_type": { "const": "lease" } } }, "then": { "required": ["deposit_krw", "monthly_rent_krw"] } }
@@ -82,7 +82,7 @@
     "move_in_type": { "description": "입주 시기의 종류.", "enum": ["immediate", "date_specified", null] },
     "available_from": { "description": "입주 가능한 날.", "type": ["string", "null"], "format": "date" },
     "move_in_negotiable": { "description": "입주 시기 협의 가능.", "type": "boolean" },
-    "business_member_only": { "description": "사업자 회원에게만 보인다.", "type": "boolean" },
+    "visibility": { "description": "누가 보나: public 은 누구나(로그인 없이도), verified_business 는 인증 사업자(국세청 확인 사업자의 대표나 중개사무소 소속 회원), private 는 아무도. 소유자와 그 사무소·사업자는 어느 것이든 자기 매물을 본다. 끝난 매물은 status 가 closed.", "enum": ["private", "verified_business", "public"] },
     "real_ownership_verified": { "description": "실소유 확인됨.", "type": "boolean" },
     "description": { "description": "설명 (서식 있는 문서, ProseMirror JSON).", "type": "object" },
     "photos": { "description": "사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키.", "type": "array", "items": { "type": "string", "pattern": "^media/listing-photo/sha256/[0-9a-f]{64}\\.[a-z0-9]+$" } },

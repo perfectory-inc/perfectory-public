@@ -148,6 +148,7 @@ fn fields() -> Value {
         "asset_type": "land",
         "transaction_method": "direct",
         "deal_type": "sale",
+        "visibility": "public",
         "sale_price_krw": 1_000_000_000,
         "assets": [{ "asset_type": "land", "is_primary": true, "order_number": 1, "pnu": "9999910100100010000" }]
     })
@@ -377,6 +378,69 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
             .fetch_one(&pool)
             .await?;
         assert_eq!(events, 8);
+        Ok(())
+    })
+    .await
+}
+
+// One story, read top to bottom.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_is_seen_by_its_visibility_and_by_its_parties_whatever_it_is() -> TestResult<()> {
+    run_in_disposable_database("listing_visibility", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user)")
+            .execute(&pool)
+            .await?;
+        let issuer = issuer().await;
+        let (owner, outsider, verified, firm, office) =
+            (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let tokens = (
+            token(&issuer.uri(), "owner-sub", &[])?,
+            token(&issuer.uri(), "outsider-sub", &[])?,
+            token(&issuer.uri(), "verified-sub", &["Broker"])?,
+            token(&issuer.uri(), "reviewer-sub", &["Operator"])?,
+        );
+        let members = members(
+            &[(tokens.0.as_str(), owner), (tokens.1.as_str(), outsider), (tokens.2.as_str(), verified)],
+            office,
+            &[verified],
+        )
+        .await;
+        represents(&members, firm, owner).await;
+        offices(&members, &tokens.2, &[office]).await;
+        let app = app(pool.clone(), &issuer, &members)?;
+        let (owner_t, outsider_t, verified_t, reviewer_t) =
+            (Some(tokens.0.as_str()), Some(tokens.1.as_str()), Some(tokens.2.as_str()), Some(tokens.3.as_str()));
+
+        // The owner's business lists it for verified businesses alone, and a reviewer publishes it.
+        let mut fields = fields();
+        fields["visibility"] = json!("verified_business");
+        let (_, _, draft) = ask(&app, Method::POST, &format!("/v1/listings?business_id={firm}"), owner_t, None, Some(&fields)).await?;
+        let one = format!("/v1/listings/{}", draft["listing_id"].as_str().ok_or("no id")?);
+        assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), owner_t, Some("\"1\""), None).await?.0, StatusCode::OK);
+        assert_eq!(ask(&app, Method::POST, &format!("{one}:publish"), reviewer_t, Some("\"2\""), None).await?.0, StatusCode::OK);
+
+        // Anyone and a member of no office or business see none of it; a verified business, its owner and a reviewer do.
+        for who in [None, outsider_t] {
+            assert_eq!(ask(&app, Method::GET, &one, who, None, None).await?.0, StatusCode::NOT_FOUND);
+            assert_eq!(ask(&app, Method::GET, &format!("{one}/photos"), who, None, None).await?.0, StatusCode::NOT_FOUND);
+        }
+        for who in [verified_t, owner_t, reviewer_t] {
+            let (status, _, read) = ask(&app, Method::GET, &one, who, None, None).await?;
+            assert_eq!((status, read["visibility"].as_str()), (StatusCode::OK, Some("verified_business")));
+            let (status, _, photos) = ask(&app, Method::GET, &format!("{one}/photos"), who, None, None).await?;
+            assert_eq!((status, photos["photos"].clone()), (StatusCode::OK, json!([])));
+        }
+        assert_eq!(ask(&app, Method::GET, &one, Some("not-a-token"), None, None).await?.0, StatusCode::UNAUTHORIZED);
+
+        // Made public and published again, anyone sees it, and its photos are the edge's.
+        fields["visibility"] = json!("public");
+        assert_eq!(ask(&app, Method::PUT, &one, owner_t, Some("\"3\""), Some(&fields)).await?.0, StatusCode::OK);
+        assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), owner_t, Some("\"4\""), None).await?.0, StatusCode::OK);
+        assert_eq!(ask(&app, Method::POST, &format!("{one}:publish"), reviewer_t, Some("\"5\""), None).await?.0, StatusCode::OK);
+        assert_eq!(ask(&app, Method::GET, &one, None, None, None).await?.0, StatusCode::OK);
+        assert_eq!(ask(&app, Method::GET, &format!("{one}/photos"), owner_t, None, None).await?.0, StatusCode::NOT_FOUND);
         Ok(())
     })
     .await

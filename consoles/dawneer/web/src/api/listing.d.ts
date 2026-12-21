@@ -11,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 게시된 매물, 필터가 남긴 것을 id 가 새것부터 쪽마다. */
+        /** 게시된 매물 중 부른 이가 보는 것(visibility: 토큰 없으면 public, 인증 사업자 회원이면 public 과 verified_business), 필터가 남긴 것을 id 가 새것부터 쪽마다. */
         get: operations["listings"];
         put?: never;
         /** 새 매물: 첫 판은 초안, 부른 회원이 소유자. 사무소(brokerage_id) 하나나 사업자(business_id, 직거래) 하나가 낸다. */
@@ -97,7 +97,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 게시된 매물 하나. */
+        /** 게시된 매물 하나: 부른 이가 보는 것(목록과 같은 규칙), 그리고 소유자·사무소 소속·사업자 대표·검토자에게는 visibility 와 상관없이. */
         get: operations["listing"];
         /** 매물을 고친 새 초안. */
         put: operations["editListing"];
@@ -117,6 +117,23 @@ export interface paths {
         };
         /** 매물 하나의 가장 새 판(상태와 상관없이)과 그 사진마다 짧은 수명의 서명된 GET: 소유자·사무소 소속·검토자만. 고치기는 listing.version 을 If-Match 에 "<판>" 으로 적는다. */
         get: operations["newestListing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/listings/{listing_id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 게시된 매물 중 부른 이는 보지만 엣지가 내지 않는 것(visibility 가 public 이 아닌 것)의 사진마다 짧은 수명의 서명된 GET. public 매물의 사진은 엣지에 있다. */
+        get: operations["shownListingPhotos"];
         put?: never;
         post?: never;
         delete?: never;
@@ -432,8 +449,6 @@ export interface components {
              * @description 입주 가능한 날.
              */
             available_from?: string | null;
-            /** @description 사업자 회원에게만 보인다. */
-            business_member_only?: boolean;
             /**
              * @description 매물 분류.
              * @enum {unknown}
@@ -510,6 +525,11 @@ export interface components {
             updated_at: string;
             /** @description 판 번호. 바뀔 때마다 1 씩 는다. */
             version: number;
+            /**
+             * @description 누가 보나: public 은 누구나(로그인 없이도), verified_business 는 인증 사업자(국세청 확인 사업자의 대표나 중개사무소 소속 회원), private 는 아무도. 소유자와 그 사무소·사업자는 어느 것이든 자기 매물을 본다. 끝난 매물은 status 가 closed.
+             * @enum {unknown}
+             */
+            visibility: "private" | "verified_business" | "public";
         } & (unknown & unknown);
         /** @description 지도용: 매물마다 대표 장소 필지의 중심점에 놓인 지물 하나. */
         ListingFeatureCollection: {
@@ -552,8 +572,6 @@ export interface components {
              * @description 입주 가능한 날.
              */
             available_from?: string | null;
-            /** @description 사업자 회원에게만 보인다. */
-            business_member_only?: boolean;
             /**
              * @description 매물 분류.
              * @enum {unknown}
@@ -601,6 +619,11 @@ export interface components {
             sale_price_krw?: number;
             /** @description 태그. */
             tags?: string[];
+            /**
+             * @description 누가 보나: public 은 누구나(로그인 없이도), verified_business 는 인증 사업자(국세청 확인 사업자의 대표나 중개사무소 소속 회원), private 는 아무도. 소유자와 그 사무소·사업자는 어느 것이든 자기 매물을 본다. 끝난 매물은 status 가 closed.
+             * @enum {unknown}
+             */
+            visibility: "private" | "verified_business" | "public";
         } & (unknown & unknown);
         ListingPage: {
             listings: components["schemas"]["Listing"][];
@@ -712,7 +735,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 레이크하우스 사본을 읽지 못했다. */
+            /** @description 로그인 토큰이 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 레이크하우스 사본을 읽지 못했거나 토큰 발급자가 답하지 않았다. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -997,7 +1027,14 @@ export interface operations {
                     "application/json": components["schemas"]["Listing"];
                 };
             };
-            /** @description 그런 매물이 없거나 게시되지 않았다. */
+            /** @description 로그인 토큰이 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 매물이 없거나, 게시되지 않았거나, 부른 이가 볼 수 없다. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1137,6 +1174,71 @@ export interface operations {
                 content?: never;
             };
             /** @description 그런 매물이 없거나, 부른 이가 그 매물의 소유자·사무소 소속·검토자가 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문이 계약에 맞지 않다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·회원 서비스·저장소가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    shownListingPhotos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 사진 주소. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * Format: date-time
+                         * @description url 들이 끝나는 때. 사진이 없으면 null.
+                         */
+                        expires_at: string | null;
+                        /** @description 매물 photos 의 순서대로. */
+                        photos: {
+                            key: string;
+                            /**
+                             * Format: uri
+                             * @description 서명된 GET.
+                             */
+                            url: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 매물이 없거나, 게시되지 않았거나, 부른 이가 볼 수 없거나, public 이다. */
             404: {
                 headers: {
                     [name: string]: unknown;

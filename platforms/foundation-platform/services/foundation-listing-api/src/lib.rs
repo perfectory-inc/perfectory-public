@@ -22,7 +22,7 @@ use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 use anyhow::{anyhow, bail, Context};
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -71,6 +71,39 @@ pub fn shown(versions: &str, and: &str) -> String {
          WHERE status IN ('published', 'closed'){and} ORDER BY listing_id, version DESC) AS newest \
          WHERE status = 'published'"
     )
+}
+
+/// Who reads, and so which visibilities of a shown listing they see.
+///
+/// The contract's `visibility`, and the one rule every read applies over [`shown`]. The list's copy keeps a page to what its caller sees, the one read answers
+/// `404` for any other, and the photos the edge serves are those [`Audience::Anyone`] sees. A listing's holders (its
+/// owner, a member of its office, a representative of its business) and reviewers see it whatever its visibility, on
+/// the one read; a version that names no visibility is seen by none but them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Audience {
+    /// Anyone, signed in or not.
+    Anyone,
+    /// A member who holds a place in an office or represents a tax-office-verified business now.
+    VerifiedBusiness,
+}
+
+impl Audience {
+    /// The visibilities this audience sees.
+    #[must_use]
+    pub const fn visibilities(self) -> &'static [&'static str] {
+        match self {
+            Self::Anyone => &["public"],
+            Self::VerifiedBusiness => &["public", "verified_business"],
+        }
+    }
+
+    /// Whether this audience sees `listing` (a version in the contract's shape).
+    #[must_use]
+    pub fn sees(self, listing: &Value) -> bool {
+        listing["visibility"]
+            .as_str()
+            .is_some_and(|visibility| self.visibilities().contains(&visibility))
+    }
 }
 
 /// A listing's newest version, whatever its stage: the one its owner edits.
@@ -400,6 +433,7 @@ pub fn router(state: AppState) -> Router {
             get(listing).put(write::edit).post(write::act),
         )
         .route("/v1/listings/{listing_id}/newest", get(write::newest_one))
+        .route("/v1/listings/{listing_id}/photos", get(write::shown_photos))
         .route("/v1/listings/{listing_id}/reports", post(report::file))
         .route("/v1/review/listings", get(write::review_queue))
         .route("/v1/review/listings/{listing_id}", get(write::review_one))
@@ -476,8 +510,12 @@ fn feature_collection(listings: &[Arc<Listed>], number_matched: u64, next: &Valu
     })
 }
 
-/// `GET /v1/listings`: the published listings, newest id first, in pages (slice 5).
-async fn listings(State(state): State<AppState>, Query(params): Query<ListParams>) -> Response {
+/// `GET /v1/listings`: the published listings its caller sees ([`Audience`]), newest id first, in pages (slice 5).
+async fn listings(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<ListParams>,
+) -> Response {
     let limit = params.limit.unwrap_or(LIMIT.1);
     if !(1..=LIMIT.0).contains(&limit) {
         return (StatusCode::BAD_REQUEST, "limit is 1 to 100").into_response();
@@ -501,11 +539,16 @@ async fn listings(State(state): State<AppState>, Query(params): Query<ListParams
         Some("geojson") => true,
         Some(_) => return (StatusCode::BAD_REQUEST, "f is json or geojson").into_response(),
     };
+    let audience = match write::audience(&state, &headers).await {
+        Ok(audience) => audience,
+        Err(refusal) => return refusal,
+    };
     let Some(copy) = state.copy else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     match copy
         .page(
+            audience,
             params.after.map(|id| id.to_string()).as_deref(),
             limit,
             filter.as_ref(),
@@ -551,15 +594,15 @@ async fn queryables(State(state): State<AppState>) -> Response {
         .into_response()
 }
 
-/// `GET /v1/listings/{listing_id}`: a published listing, `404` for any other.
-async fn listing(State(state): State<AppState>, Path(listing_id): Path<Uuid>) -> Response {
-    match published(&state.pool, listing_id).await {
-        Ok(Some(listing)) => Json(listing).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            tracing::error!(%listing_id, error = format!("{error:#}"), "a listing read failed");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
+/// `GET /v1/listings/{listing_id}`: a published listing its caller sees ([`write::seen`]), `404` for any other.
+async fn listing(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(listing_id): Path<Uuid>,
+) -> Response {
+    match write::seen(&state, &headers, listing_id).await {
+        Ok(listing) => Json(listing).into_response(),
+        Err(refusal) => refusal,
     }
 }
 
@@ -593,7 +636,8 @@ pub fn openapi_document() -> anyhow::Result<Value> {
             "/v1/listings": {
                 "get": {
                     "operationId": "listings",
-                    "summary": "게시된 매물, 필터가 남긴 것을 id 가 새것부터 쪽마다.",
+                    "summary": "게시된 매물 중 부른 이가 보는 것(visibility: 토큰 없으면 public, 인증 사업자 회원이면 public 과 verified_business), 필터가 남긴 것을 id 가 새것부터 쪽마다.",
+                    "security": [{}, { "member": [] }],
                     "parameters": [
                         {
                             "name": "limit",
@@ -629,7 +673,8 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                             }
                         },
                         "400": { "description": "limit 이 1~100 밖이거나, 필터를 읽을 수 없거나 queryables 밖의 속성을 말하거나, bbox·f 가 틀렸다." },
-                        "503": { "description": "레이크하우스 사본을 읽지 못했다." }
+                        "401": { "description": "로그인 토큰이 맞지 않다." },
+                        "503": { "description": "레이크하우스 사본을 읽지 못했거나 토큰 발급자가 답하지 않았다." }
                     }
                 }
             },
@@ -648,7 +693,8 @@ pub fn openapi_document() -> anyhow::Result<Value> {
             "/v1/listings/{listing_id}": {
                 "get": {
                     "operationId": "listing",
-                    "summary": "게시된 매물 하나.",
+                    "summary": "게시된 매물 하나: 부른 이가 보는 것(목록과 같은 규칙), 그리고 소유자·사무소 소속·사업자 대표·검토자에게는 visibility 와 상관없이.",
+                    "security": [{}, { "member": [] }],
                     "parameters": [{
                         "name": "listing_id",
                         "in": "path",
@@ -660,7 +706,8 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                             "description": "게시된 매물.",
                             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Listing" } } }
                         },
-                        "404": { "description": "그런 매물이 없거나 게시되지 않았다." }
+                        "401": { "description": "로그인 토큰이 맞지 않다." },
+                        "404": { "description": "그런 매물이 없거나, 게시되지 않았거나, 부른 이가 볼 수 없다." }
                     }
                 }
             }
@@ -903,7 +950,23 @@ mod tests {
 
     use serde_json::{json, Value};
 
-    use super::{bbox, feature_collection, Listed};
+    use super::{bbox, feature_collection, Audience, Listed};
+
+    #[test]
+    fn anyone_sees_a_public_listing_a_verified_business_also_its_own_and_none_one_unsaid() {
+        let at = |visibility: Value| json!({ "visibility": visibility });
+        let seen = |audience: Audience| {
+            [
+                json!("public"),
+                json!("verified_business"),
+                json!("private"),
+                Value::Null,
+            ]
+            .map(|visibility| audience.sees(&at(visibility)))
+        };
+        assert_eq!(seen(Audience::Anyone), [true, false, false, false]);
+        assert_eq!(seen(Audience::VerifiedBusiness), [true, true, false, false]);
+    }
 
     #[test]
     fn a_box_is_four_numbers_west_to_east_south_to_north() {

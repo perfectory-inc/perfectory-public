@@ -274,8 +274,10 @@ fn head(form: &str) -> &str {
     form.split('{').next().unwrap_or(form)
 }
 
-/// The photos among `keys` (all when `None`) that a version the public sees names: the photos the parcel edge may
-/// serve. The rule of what the public sees is the store's one ([`crate::shown`]).
+/// The photos among `keys` (all when `None`) that the parcel edge may serve.
+///
+/// Those a version anyone sees names. The rule of what anyone sees is the store's one ([`crate::shown`], [`crate::Audience::Anyone`]); a
+/// listing seen by fewer has its photos signed for each who sees it (`GET /v1/listings/{id}/photos`).
 ///
 /// # Errors
 /// The store refuses the read.
@@ -286,11 +288,12 @@ pub async fn shown_photos(
     let query = format!(
         "SELECT DISTINCT photo FROM ({}) AS shown, \
          jsonb_array_elements_text(coalesce(shown.attributes->'photos', '[]')) AS photo \
-         WHERE $1::text[] IS NULL OR photo = ANY($1)",
+         WHERE shown.attributes->>'visibility' = ANY($2) AND ($1::text[] IS NULL OR photo = ANY($1))",
         crate::shown("listing.listing_version", "")
     );
     Ok(sqlx::query_scalar::<_, String>(&query)
         .bind(keys)
+        .bind(crate::Audience::Anyone.visibilities())
         .fetch_all(pool)
         .await?
         .into_iter()
