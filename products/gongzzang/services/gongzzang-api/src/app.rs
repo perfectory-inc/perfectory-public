@@ -101,19 +101,25 @@ async fn async_main() -> Result<(), StartupError> {
         ));
 
     let listings_router: Router<()> = Router::new()
+        // The list and one listing as the signed-in member, so the platform shows them what their visibility allows.
         .route(
             "/listings",
-            axum::routing::post(routes::listings::pass_to_platform),
+            get(routes::listings::pass_to_platform).post(routes::listings::pass_to_platform),
         )
         .route("/listings/mine", get(routes::listings::pass_to_platform))
         // A transition, `{id}:{action}` (submit, close): one segment, as the platform's.
         .route(
             "/listings/{id}",
-            axum::routing::put(routes::listings::pass_to_platform)
+            get(routes::listings::pass_to_platform)
+                .put(routes::listings::pass_to_platform)
                 .post(routes::listings::pass_to_platform),
         )
         .route(
             "/listings/{id}/newest",
+            get(routes::listings::pass_to_platform),
+        )
+        .route(
+            "/listings/{id}/photos",
             get(routes::listings::pass_to_platform),
         )
         .route(

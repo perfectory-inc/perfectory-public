@@ -34,6 +34,7 @@ import {
   reportListing,
 } from "@/lib/listings/report";
 import { isReadOnlyPreview } from "@/lib/preview";
+import { useSignedIn } from "@/lib/session/signed-in";
 
 const REFUSAL: Partial<Record<number, "own" | "already" | "limit">> = {
   403: "own",
@@ -41,9 +42,10 @@ const REFUSAL: Partial<Record<number, "own" | "already" | "limit">> = {
   429: "limit",
 };
 
-/** 남의 게시된 매물을 신고하는 깃발. 미리보기에는 로그인도 공짱 API 도 없어서 그리지 않아요. */
+/** 남의 게시된 매물을 신고하는 깃발. 로그인하지 않았거나 미리보기(로그인도 공짱 API 도 없음)면 그리지 않아요. */
 export function ReportListingButton({ listingId }: { listingId: string }) {
-  if (isReadOnlyPreview()) return null;
+  const signedIn = useSignedIn();
+  if (isReadOnlyPreview() || !signedIn) return null;
   return <ReportDialog listingId={listingId} />;
 }
 

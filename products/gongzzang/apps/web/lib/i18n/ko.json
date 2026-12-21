@@ -10,7 +10,8 @@
       "listings": "매물",
       "complexes": "산업단지",
       "bookmarks": "관심 매물",
-      "myListings": "내 매물"
+      "myListings": "내 매물",
+      "login": "로그인"
     }
   },
   "notFoundPage": {

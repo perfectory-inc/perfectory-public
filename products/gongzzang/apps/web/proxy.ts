@@ -95,9 +95,16 @@ function resolvePagePathSource(pathSource: string): string {
   throw new Error(`Unknown page route policy path source: ${pathSource}`);
 }
 
-// The registry declares no public map route now; a new one adds its path source here.
+// The pages anyone browses (the registry's public routes); a new one adds its path source here.
 function resolvePublicMapPath(pathSource: string): string {
-  throw new Error(`Unknown public map route policy path source: ${pathSource}`);
+  switch (pathSource) {
+    case "ROUTES.listings.index":
+      return ROUTES.listings.index;
+    case "ROUTES.complexes.index":
+      return ROUTES.complexes.index;
+    default:
+      throw new Error(`Unknown public map route policy path source: ${pathSource}`);
+  }
 }
 
 const AUTH_RATE_ROUTE_POLICIES: readonly AuthRateRoutePolicy[] =

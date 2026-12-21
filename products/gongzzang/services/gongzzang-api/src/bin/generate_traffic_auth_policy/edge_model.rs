@@ -42,7 +42,7 @@ pub struct RateProjection {
 pub struct PublicEdgeRule {
     pub source_policy_id: String,
     pub proxy_path: String,
-    pub backend_route: String,
+    pub backend_route: Option<String>,
     pub methods: Vec<String>,
     pub exposure_class: &'static str,
     pub rate: RateProjection,

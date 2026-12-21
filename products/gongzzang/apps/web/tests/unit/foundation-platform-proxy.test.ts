@@ -26,8 +26,7 @@ describe("proxy public map access", () => {
   });
 
   it("sends an API proxy request without sid to login, with no public map rate check", async () => {
-    // The registry declares no public map route (listings are the platform's),
-    // so every /api/proxy path needs a session.
+    // The registry's public routes are pages; every /api/proxy path needs a session.
     const req = new NextRequest(
       "http://localhost:3000/api/proxy/listings/01900000-0000-7000-8000-000000000001",
     );
@@ -37,6 +36,37 @@ describe("proxy public map access", () => {
     expect(res.status).toBe(307);
     expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/login");
     expect(checkRateMock).not.toHaveBeenCalled();
+  });
+
+  it("opens the browsing pages without sid, each counted against its public rate", async () => {
+    for (const path of [
+      "/listings",
+      "/listings/01900000-0000-7000-8000-000000000001",
+      "/complexes",
+    ]) {
+      checkRateMock.mockClear();
+      const res = await proxy(new NextRequest(`http://localhost:3000${path}`));
+
+      expect(res.status, path).toBe(200);
+      expect(checkRateMock, path).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("refuses a browsing page past its public rate", async () => {
+    checkRateMock.mockResolvedValue({ allowed: false, remaining: 0 });
+
+    const res = await proxy(new NextRequest("http://localhost:3000/listings"));
+
+    expect(res.status).toBe(429);
+  });
+
+  it("still sends the member pages without sid to login", async () => {
+    for (const path of ["/me/listings", "/profile", "/complexes/x"]) {
+      const res = await proxy(new NextRequest(`http://localhost:3000${path}`));
+
+      expect(res.status, path).toBe(307);
+      expect(new URL(res.headers.get("location") ?? "").pathname, path).toBe("/login");
+    }
   });
 
   it("does not expose dev-x9-test in production", async () => {

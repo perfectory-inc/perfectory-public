@@ -4,7 +4,38 @@
   "source_registry": "contracts/traffic-auth-policy-registry.v1.json",
   "projection_kind": "provider_neutral_edge_ingress",
   "generated_targets": ["cloudfront", "aws_wafv2", "alb", "service_mesh"],
-  "public_route_rules": [],
+  "public_route_rules": [
+    {
+      "source_policy_id": "gongzzang.public.listings_page",
+      "proxy_path": "/listings",
+      "backend_route": null,
+      "methods": ["GET"],
+      "exposure_class": "public_derived",
+      "rate": {
+        "key_strategy": "client_ip",
+        "key_prefix": "public-page:listings",
+        "limit": 120,
+        "window_seconds": 60,
+        "problem_type": "map/too-many-public-requests"
+      },
+      "forbidden_request_shapes": []
+    },
+    {
+      "source_policy_id": "gongzzang.public.complexes_page",
+      "proxy_path": "/complexes",
+      "backend_route": null,
+      "methods": ["GET"],
+      "exposure_class": "public_derived",
+      "rate": {
+        "key_strategy": "client_ip",
+        "key_prefix": "public-page:complexes",
+        "limit": 120,
+        "window_seconds": 60,
+        "problem_type": "map/too-many-public-requests"
+      },
+      "forbidden_request_shapes": []
+    }
+  ],
   "auth_route_rules": [
     {
       "source_policy_id": "gongzzang.auth.login",
@@ -92,6 +123,54 @@
       "source_policy_id": "gongzzang.api_proxy.listing_newest",
       "edge_path": "/api/proxy/listings/:id/newest",
       "target_path": "listings/:id/newest",
+      "target_path_kind": "template",
+      "methods": ["GET"],
+      "exposure_class": "authenticated_user",
+      "required_roles": [],
+      "rate": {
+        "key_strategy": "session_sub",
+        "key_prefix": "api-proxy:authenticated-read",
+        "limit": 240,
+        "window_seconds": 60,
+        "problem_type": "proxy/too-many-requests"
+      }
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.listings_collection_read",
+      "edge_path": "/api/proxy/listings",
+      "target_path": "listings",
+      "target_path_kind": "exact",
+      "methods": ["GET"],
+      "exposure_class": "authenticated_user",
+      "required_roles": [],
+      "rate": {
+        "key_strategy": "session_sub",
+        "key_prefix": "api-proxy:authenticated-read",
+        "limit": 240,
+        "window_seconds": 60,
+        "problem_type": "proxy/too-many-requests"
+      }
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.listing_read",
+      "edge_path": "/api/proxy/listings/:id",
+      "target_path": "listings/:id",
+      "target_path_kind": "template",
+      "methods": ["GET"],
+      "exposure_class": "authenticated_user",
+      "required_roles": [],
+      "rate": {
+        "key_strategy": "session_sub",
+        "key_prefix": "api-proxy:authenticated-read",
+        "limit": 240,
+        "window_seconds": 60,
+        "problem_type": "proxy/too-many-requests"
+      }
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.listing_shown_photos",
+      "edge_path": "/api/proxy/listings/:id/photos",
+      "target_path": "listings/:id/photos",
       "target_path_kind": "template",
       "methods": ["GET"],
       "exposure_class": "authenticated_user",

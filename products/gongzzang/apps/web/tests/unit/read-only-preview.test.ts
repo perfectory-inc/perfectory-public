@@ -29,15 +29,17 @@ async function answer(path: string) {
 describe("read-only preview", () => {
   afterEach(() => vi.unstubAllEnvs());
 
+  // Without the preview the map is browsed without signing in too (foundation-platform-proxy.test.ts); a member's
+  // page keeps its login.
   it("keeps the login when the flag is not set", async () => {
-    const res = await answer("/listings");
+    const res = await answer("/profile");
     expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toContain("/login?returnTo=%2Flistings");
+    expect(res.headers.get("location")).toContain("/login?returnTo=%2Fprofile");
   });
 
   it("keeps the login for any value other than 1", async () => {
     vi.stubEnv(FLAG, "true");
-    expect((await answer("/listings")).status).toBe(307);
+    expect((await answer("/profile")).status).toBe(307);
   });
 
   it("serves the map page without a session when the flag is set", async () => {

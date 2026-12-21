@@ -1,6 +1,9 @@
-import type { components } from "@/lib/api/foundation-listing.generated";
+import { isHTTPError } from "ky";
+import { apiProxyClient } from "@/lib/api/api-proxy-client.generated";
+import type { components, operations } from "@/lib/api/foundation-listing.generated";
 import { env } from "@/lib/env";
 import { type ListingFilters, toCql2 } from "@/lib/listings/filters";
+import { isSignedIn } from "@/lib/session/signed-in";
 
 // The platform's listings, typed from its OpenAPI document (pnpm api:generate).
 export type Listing = components["schemas"]["Listing"];
@@ -11,28 +14,50 @@ const PAGE_SIZE = 20;
 /** The most a page holds (the list's `limit` maximum). */
 const MAP_PAGE_SIZE = 100;
 
-/** The list's URL: the filters as its CQL2 `filter`. */
-function listUrl(filters: ListingFilters, limit: number, after: string | undefined): URL {
-  const url = new URL(`${env.NEXT_PUBLIC_PLATFORM_API_BASE_URL.replace(/\/$/, "")}/v1/listings`);
-  url.searchParams.set("limit", String(limit));
-  if (after) url.searchParams.set("after", after);
+/** The list's query: the filters as its CQL2 `filter`. */
+function listQuery(
+  filters: ListingFilters,
+  limit: number,
+  after: string | undefined,
+): URLSearchParams {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (after) query.set("after", after);
   const filter = toCql2(filters);
-  if (filter) url.searchParams.set("filter", filter);
-  return url;
+  if (filter) query.set("filter", filter);
+  return query;
+}
+
+/**
+ * A page of the list, in the form `accept` asks for. Anyone reads the platform itself, which shows them the listings
+ * whose visibility is public; a signed-in member reads through Gongzzang's API with their token, and the platform
+ * shows them what their visibility allows (a verified business also the listings for verified businesses).
+ */
+async function listPage<T>(
+  query: URLSearchParams,
+  accept: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  const headers = { accept };
+  if (isSignedIn()) {
+    return apiProxyClient.listingsCollectionRead.getJson<T>({
+      searchParams: query,
+      headers,
+      signal,
+    });
+  }
+  const url = `${env.NEXT_PUBLIC_PLATFORM_API_BASE_URL.replace(/\/$/, "")}/v1/listings?${query}`;
+  const response = await fetch(url, { signal, headers });
+  if (!response.ok) throw new Error(`listing list failed: ${response.status}`);
+  return (await response.json()) as T;
 }
 
 /** One page of the published listings the filters keep, newest first, after the listing id `after`. */
-export async function fetchListingPage(
+export function fetchListingPage(
   filters: ListingFilters,
   after: string | undefined,
   signal?: AbortSignal,
 ): Promise<ListingPage> {
-  const response = await fetch(listUrl(filters, PAGE_SIZE, after), {
-    signal,
-    headers: { accept: "application/json" },
-  });
-  if (!response.ok) throw new Error(`listing list failed: ${response.status}`);
-  return (await response.json()) as ListingPage;
+  return listPage(listQuery(filters, PAGE_SIZE, after), "application/json", signal);
 }
 
 /**
@@ -48,20 +73,29 @@ export async function fetchListingFeatures(
   const features: ListingFeatureCollection["features"] = [];
   let after: string | undefined;
   for (;;) {
-    const url = listUrl(filters, MAP_PAGE_SIZE, after);
-    url.searchParams.set("f", "geojson");
-    url.searchParams.set("bbox", box.join(","));
-    const response = await fetch(url, { signal, headers: { accept: "application/geo+json" } });
-    if (!response.ok) throw new Error(`listing map failed: ${response.status}`);
-    const page = (await response.json()) as ListingFeatureCollection;
+    const query = listQuery(filters, MAP_PAGE_SIZE, after);
+    query.set("f", "geojson");
+    query.set("bbox", box.join(","));
+    const page = await listPage<ListingFeatureCollection>(query, "application/geo+json", signal);
     features.push(...page.features);
     if (!page.next) return { ...page, features, numberReturned: features.length };
     after = page.next;
   }
 }
 
-/** One published listing; a listing that is not published (or never was) is `null`, the panel's "not found". */
+/**
+ * One published listing as its reader sees it (as the list); one that is not published (or never was), or that the
+ * reader may not see, is `null`, the panel's "not found".
+ */
 export async function fetchListing(id: string, signal?: AbortSignal): Promise<Listing | null> {
+  if (isSignedIn()) {
+    try {
+      return await apiProxyClient.listingRead.getJson<Listing>({ id }, { signal });
+    } catch (error) {
+      if (isHTTPError(error) && error.response.status === 404) return null;
+      throw error;
+    }
+  }
   const base = env.NEXT_PUBLIC_PLATFORM_API_BASE_URL.replace(/\/$/, "");
   const response = await fetch(`${base}/v1/listings/${encodeURIComponent(id)}`, {
     signal,
@@ -85,4 +119,12 @@ export function descriptionText(doc: unknown): string {
     .map(descriptionText)
     .filter((t) => t !== "")
     .join(inline ? "" : " ");
+}
+
+export type ShownPhotos =
+  operations["shownListingPhotos"]["responses"]["200"]["content"]["application/json"];
+
+/** Signed GETs of the photos of a listing the signed-in member sees that the edge does not serve (it is not public). */
+export function fetchShownPhotos(id: string, signal?: AbortSignal): Promise<ShownPhotos> {
+  return apiProxyClient.listingShownPhotos.getJson<ShownPhotos>({ id }, { signal });
 }
