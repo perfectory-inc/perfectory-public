@@ -22,7 +22,7 @@ text, the variables file and the plan file stay in the work directory, and the l
 end. In GitHub Actions each value read back is masked before anything else runs.
 
 Every plan is validated before anything is printed or applied, the same in a pull request's plan and an apply's (W131):
-each policy document it renders is held under its size limit (oversized) and checked by IAM's own validator, Access
+each document and setting it carries is held under its size limit (oversized, contract ci.size_limits) and checked by IAM's own validator, Access
 Analyzer ValidatePolicy, which stops the plan on an ERROR finding (invalid); and no delete may take what a resource the plan
 keeps still holds while it runs (still_held), which no plan can order and the API refuses.
 `--no-lock` (a pull request's plan): the plan role reads the state and writes nothing, not even the lock.
@@ -82,6 +82,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 import urllib.error
 import urllib.request
 from typing import Callable
@@ -93,6 +94,8 @@ from redact import redact  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
 CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
+# The catalog grants generated from each service's `reads` (scripts/catalog/declared_definitions.py service_grants).
+DECLARATION = PLATFORM / "config" / "lakekeeper-declaration.v1.json"
 RELEASE_IMAGES = ROOT / "scripts" / "deploy" / "aws-release-images.py"
 SEARCH_DEPTH = 100
 # A manual snapshot this script made before an apply: <instance>-pre-apply-<commit 12>-<UTC yyyymmddhhmm>.
@@ -380,49 +383,42 @@ def changes(plan: dict) -> list[dict]:
     return found
 
 
-# The size limits of the policy documents the stacks write, and the share of each a plan may fill (W128, 2026-12-04:
-# the CI apply role's one inline policy reached 10,835 characters and its SSO apply was refused). IAM counts characters
-# and no white space (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_iam-quotas.html: a managed policy
-# 6,144, a role's inline policies 10,240 all told, a role's trust 2,048 by default); KMS takes a key policy of 32 KB
-# (https://docs.aws.amazon.com/kms/latest/developerguide/resource-limits.html) and Secrets Manager a resource policy of
-# 20 KB, both counted as sent.
-POLICY_LIMITS = {
-    "aws_iam_policy": ("policy", 6144, True),
-    "aws_iam_role": ("assume_role_policy", 2048, True),
-    "aws_kms_key": ("policy", 32768, False),
-    "aws_secretsmanager_secret_policy": ("policy", 20480, False),
-}
-INLINE_ROLE_LIMIT = 10240
-POLICY_MARGIN = 0.9
-
-
+# The size limits of what the stacks carry, and the share a plan may fill: contract ci.size_limits.
 def policy_size(document: str, iam: bool) -> int:
     """The size a service counts: IAM's characters without white space outside the strings, or the bytes as sent."""
     return len(json.dumps(json.loads(document), separators=(",", ":"))) if iam else len(document.encode("utf-8"))
 
 
-def oversized(plan: dict) -> list[str]:
-    """Each policy document the plan leaves above POLICY_MARGIN of its limit (a role's inline policies all told), by
-    address and size, never its content. A document the plan cannot know before the apply is not measured."""
-    found, inline = [], {}
+def carried(value: object, counted: str) -> list[tuple[str, int]]:
+    """(where within the attribute, its size) of a carried value, as its service counts it (ci.size_limits counted)."""
+    if counted in ("iam", "bytes"):
+        return [("", policy_size(value, counted == "iam"))] if isinstance(value, str) and value else []
+    if counted == "variables":
+        variables = (value[0] or {}).get("variables") or {} if isinstance(value, list) and value else {}
+        return [("", sum(len(str(key).encode("utf-8")) + len(str(each).encode("utf-8")) for key, each in variables.items()))]
+    return [(f" {binding.get('name')}", len((binding.get("text") or json.dumps(binding.get("json") or "")).encode("utf-8")))
+            for binding in value or [] if isinstance(binding, dict)]
+
+
+def oversized(plan: dict, limits: dict) -> list[str]:
+    """Each carried value the plan leaves above `limits`' margin of its limit (a role's inline policies all told), by
+    address and size, never its content. A value the plan cannot know before the apply is not measured."""
+    found, per = [], {}
     for change in plan.get("resource_changes", []):
         after = change["change"].get("after")
-        if not after:
-            continue
         kind = change.get("type") or change["address"].split(".")[0]
-        if kind == "aws_iam_role_policy" and isinstance(after.get("policy"), str):
-            inline.setdefault(after.get("role") or change["address"], []).append((change["address"], policy_size(after["policy"], True)))
+        carrier = limits["carriers"].get(kind)
+        if not after or not carrier:
             continue
-        if kind not in POLICY_LIMITS:
-            continue
-        attribute, limit, iam = POLICY_LIMITS[kind]
-        document = after.get(attribute)
-        if isinstance(document, str) and document and policy_size(document, iam) > limit * POLICY_MARGIN:
-            found.append(f"{change['address']} {attribute}: {policy_size(document, iam)} of {limit}")
-    for role, policies in sorted(inline.items()):
-        size = sum(each for _, each in policies)
-        if size > INLINE_ROLE_LIMIT * POLICY_MARGIN:
-            found.append(f"role {role}'s inline policies ({', '.join(address for address, _ in policies)}): {size} of {INLINE_ROLE_LIMIT}")
+        for where, size in carried(after.get(carrier["attribute"]), carrier["counted"]):
+            if "per" in carrier:
+                per.setdefault((kind, after.get(carrier["per"]) or change["address"]), []).append((change["address"], size))
+            elif size > carrier["limit"] * limits["margin"]:
+                found.append(f"{change['address']} {carrier['attribute']}{where}: {size} of {carrier['limit']}")
+    for (kind, owner), sizes in sorted(per.items()):
+        carrier, size = limits["carriers"][kind], sum(each for _, each in sizes)
+        if size > carrier["limit"] * limits["margin"]:
+            found.append(f"{carrier['per']} {owner}'s {kind} ({', '.join(address for address, _ in sizes)}): {size} of {carrier['limit']}")
     return found
 
 
@@ -538,6 +534,49 @@ def still_held(plan: dict) -> list[str]:
                 if entry.get(attribute) in gone:
                     found.append(f"{gone[entry[attribute]]} while {change['address']}'s running tasks are still registered in it")
     return found
+
+
+# --- the inputs a service reads ------------------------------------------------------------------------------
+
+
+def raised_services(plan: dict, c: dict) -> dict[str, list[str]]:
+    """{service name: the tables it reads} for each ECS service the plan takes from no task to some (made, or its
+    desired_count raised from 0) whose contract block reads the catalog (`catalog_principal`, its tables the generated
+    declaration's grants of it). 2026-12-20: the data API was raised before its road addresses were ever loaded, its
+    init stopped on the missing snapshot, and every restart of it failed the apply and minted a token."""
+    grants = json.loads(DECLARATION.read_text(encoding="utf-8"))["services"]
+    reading = {block["service"]["name"]: grants.get(block["catalog_principal"], {}).get("select", [])
+               for block in c.values() if isinstance(block, dict) and "catalog_principal" in block
+               and isinstance(block.get("service"), dict)}
+    found = {}
+    for change in plan.get("resource_changes", []):
+        before, after = change["change"].get("before") or {}, change["change"].get("after") or {}
+        if (change.get("type") == "aws_ecs_service" and reading.get(after.get("name"))
+                and not before.get("desired_count") and (after.get("desired_count") or 0) > 0):
+            found[after["name"]] = reading[after["name"]]
+    return found
+
+
+def unready_inputs(c: dict, tables: list[str], sleep: Callable[[float], None] = time.sleep) -> list[str]:
+    """The tables of `tables` the production catalog holds no current snapshot of: each read by prod-check's
+    lake-snapshot with `held` in the check task, started through the launcher that runs that check alone (contract
+    ci.inputs_check), all at once. The check does not finish on a table with no snapshot, so a run that did not succeed
+    in time is a table not ready (the plan and apply roles read no workload's log: infra/aws-ci-root reads.tf)."""
+    check, region = c["ci"]["inputs_check"], ["--region", c["region"]]
+    machine = f"arn:aws:states:{c['region']}:{c['account']['id']}:stateMachine:{check['launcher']}"
+    started = {table: json.loads(aws("stepfunctions", "start-execution", *region, "--state-machine-arn", machine, "--input",
+                                     json.dumps({"check": check["check"], "args": json.dumps({"table": table, "limit": 1, "held": True})})))["executionArn"]
+               for table in tables}
+    waited, unready = 0, []
+    for table, execution in started.items():
+        described = json.loads(aws("stepfunctions", "describe-execution", *region, "--execution-arn", execution))
+        while described["status"] == "RUNNING" and waited < check["wait_seconds"]:
+            sleep(10)
+            waited += 10
+            described = json.loads(aws("stepfunctions", "describe-execution", *region, "--execution-arn", execution))
+        if described["status"] != "SUCCEEDED":
+            unready.append(f"{table} (its check {described['status'].lower()}: {execution})")
+    return unready
 
 
 def outputs_changing(plan: dict) -> list[str]:
@@ -689,10 +728,12 @@ def run(arguments: argparse.Namespace) -> int:
         if shown.returncode != 0:
             raise fail(f"tofu show of {arguments.stack}'s plan failed: {redact(shown.stderr).strip()}")
         plan = json.loads(shown.stdout)
-        too_big = oversized(plan)
+        too_big = oversized(plan, c["ci"]["size_limits"])
         if too_big:
-            raise fail(f"{arguments.stack}: a policy is above {POLICY_MARGIN:.0%} of its size limit, which an apply would be refused "
-                       f"or soon be: {'; '.join(too_big)}. Split it (a role takes up to 10 managed policies, as infra/aws-ci roles.tf does)")
+            raise fail(f"{arguments.stack}: a carried value is above {c['ci']['size_limits']['margin']:.0%} of its size limit "
+                       f"(contract ci.size_limits), which an apply would be refused or soon be: {'; '.join(too_big)}. Make it "
+                       "smaller where it is carried: split a policy (a role takes up to 10 managed policies, as infra/aws-ci "
+                       "roles.tf does), put a file in the image or the module rather than the definition or the binding")
         crowded = over_attached(plan)
         if crowded:
             raise fail(f"{arguments.stack}: a role would hold more managed policies than IAM allows: {'; '.join(crowded)}. "
@@ -705,6 +746,15 @@ def run(arguments: argparse.Namespace) -> int:
         if holds:
             raise fail(f"{arguments.stack}: the apply would delete what running tasks still hold, which the API refuses: "
                        f"{'; '.join(holds)}. Take the hold off in one change and delete in the next, once its apply has run")
+        # A plan only: a branch's plan gates its landing (ci_wait waits for aws-plan) and the plan role alone may start
+        # the check (infra/aws-ci inputs.tf); main's apply applies what landed.
+        raising = raised_services(plan, c) if arguments.command == "plan" else {}
+        if raising:
+            unready = unready_inputs(c, sorted({table for tables in raising.values() for table in tables}))
+            if unready:
+                raise fail(f"{arguments.stack}: {', '.join(sorted(raising))} would start reading tables production holds no "
+                           f"snapshot of: {', '.join(unready)}. Load them first (their lanes run), then raise desired_count")
+            print(f"aws-stack: {', '.join(sorted(raising))}: every table it reads has a snapshot in production", flush=True)
         found, outputs = changes(plan), outputs_changing(plan)
         summary = render(arguments.stack, found, outputs)
         print(summary, flush=True)
