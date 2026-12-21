@@ -285,8 +285,8 @@ def ecs_events(args, context):
                 return
 
 
-# The least a day's service and usage type is printed at: below it a line names cents.
-DAILY_FLOOR_USD = 0.1
+# The least a day's service and usage type is printed at (coordinator 2026-12-21: every line of 0.05 USD a day or more).
+DAILY_FLOOR_USD = 0.05
 
 
 def cost(args, context):
