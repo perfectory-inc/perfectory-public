@@ -782,6 +782,11 @@ export interface components {
              */
             member_id: string;
             /**
+             * Format: uuid
+             * @description 사무소의 대표 회원 id, 없으면 null: 중개보조원이 올린 매물의 담당자는 대표다. 소속 하나를 묻는 답(GET /v1/brokerages/{brokerage_id}/members/{member_id})에만 싣는다.
+             */
+            representative_member_id?: string | null;
+            /**
              * @description 사무소에서의 역할: 대표, 소속 공인중개사, 중개보조원.
              * @enum {unknown}
              */
@@ -1574,7 +1579,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 거절했다(result: identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, office_not_open 명부의 그 사무소가 영업중이 아님, unknown_invite 지금 어느 사무소의 코드도 아님, in_business 회사(사업자)에 소속된 회원). 하루 실패 수에 센다. */
+            /** @description 거절했다(result: identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, office_not_open 명부의 그 사무소가 영업중이 아님, unknown_invite 지금 어느 사무소의 코드도 아님). 하루 실패 수에 센다. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2207,7 +2212,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 거절했다(result: invalid 등록번호가 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, in_business 회사(사업자)에 소속된 회원, not_representative 명부가 그 사람을 그 사무소의 대표가 아닌 소속으로 둠: 대표에게 초대 코드를 받아 든다). 하루 실패 수에 센다. */
+            /** @description 거절했다(result: invalid 등록번호가 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, not_representative 명부가 그 사람을 그 사무소의 대표가 아닌 소속으로 둠: 대표에게 초대 코드를 받아 든다). 하루 실패 수에 센다. */
             422: {
                 headers: {
                     [name: string]: unknown;

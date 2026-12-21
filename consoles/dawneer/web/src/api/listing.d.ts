@@ -14,7 +14,7 @@ export interface paths {
         /** 게시된 매물 중 부른 이가 보는 것(visibility: 토큰 없으면 public, 인증 사업자 대표면 public 과 verified_business), 필터가 남긴 것을 id 가 새것부터 쪽마다. */
         get: operations["listings"];
         put?: never;
-        /** 새 매물: 첫 판은 초안, 부른 회원이 소유자. 사무소(brokerage_id) 하나나 사업자(business_id, 직거래) 하나가 낸다. */
+        /** 새 매물: 첫 판은 초안, 부른 회원이 소유자(중개보조원이 내면 사무소 대표). 사무소(brokerage_id) 하나나 사업자(business_id, 직거래) 하나가 낸다. */
         post: operations["createListing"];
         delete?: never;
         options?: never;

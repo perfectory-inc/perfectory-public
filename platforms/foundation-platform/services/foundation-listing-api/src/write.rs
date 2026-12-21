@@ -904,7 +904,29 @@ pub struct CreateParams {
     pub business_id: Option<Uuid>,
 }
 
-/// `POST /v1/listings`: a new listing, its first version a draft, owned by the caller.
+/// Whether `member` holds a place in the office `brokerage` (`Some` whether it is suspended, or `None`), and whose a
+/// listing they make is: an 중개보조원 is no listing's 담당자, so theirs is the office's 대표's, or with none the
+/// office's alone (owner 2026-12-02); the audit still names who wrote it.
+async fn office_lister(
+    members: &Members,
+    brokerage: Uuid,
+    member: Uuid,
+) -> (Result<Option<bool>, MemberError>, Option<Uuid>) {
+    let held = members.office_membership(brokerage, member).await;
+    let owner = match &held {
+        Ok(Some(membership)) if membership["role"] == "assistant" => membership
+            ["representative_member_id"]
+            .as_str()
+            .and_then(|id| Uuid::parse_str(id).ok()),
+        _ => Some(member),
+    };
+    let held = held.map(|membership| {
+        membership.map(|membership| membership["suspended"].as_bool().unwrap_or(false))
+    });
+    (held, owner)
+}
+
+/// `POST /v1/listings`: a new listing, its first version a draft, owned by the caller (an 중개보조원's by its office's 대표).
 ///
 /// One office or one business the caller is of lists it: a member lists as a broker or as a business whose 대표 the
 /// tax office confirmed.
@@ -931,15 +953,16 @@ pub async fn create(
     else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    let (held, refused) =
+    let (held, refused, owner) =
         match (params.brokerage_id, params.business_id) {
-            (Some(brokerage), None) => (
-                writes.members.holds(brokerage, member).await,
-                "the caller is no member of the office",
-            ),
+            (Some(brokerage), None) => {
+                let (held, owner) = office_lister(&writes.members, brokerage, member).await;
+                (held, "the caller is no member of the office", owner)
+            }
             (None, Some(business)) => (
                 writes.members.represents(business, member).await,
                 "the caller does not represent the business",
+                Some(member),
             ),
             _ => return status(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -991,7 +1014,7 @@ pub async fn create(
             action: &transition.action,
             actor: Actor::Member(&caller.subject),
             document: Value::Object(document),
-            owner: Some(member),
+            owner,
             brokerage: params.brokerage_id,
             business: params.business_id,
             before: None,

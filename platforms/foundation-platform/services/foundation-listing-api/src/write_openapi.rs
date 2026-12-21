@@ -48,7 +48,7 @@ pub fn operations(document: &mut Value, lifecycle: &Lifecycle) {
     let paths = &mut document["paths"];
     paths["/v1/listings"]["post"] = json!({
         "operationId": "createListing",
-        "summary": "새 매물: 첫 판은 초안, 부른 회원이 소유자. 사무소(brokerage_id) 하나나 사업자(business_id, 직거래) 하나가 낸다.",
+        "summary": "새 매물: 첫 판은 초안, 부른 회원이 소유자(중개보조원이 내면 사무소 대표). 사무소(brokerage_id) 하나나 사업자(business_id, 직거래) 하나가 낸다.",
         "security": [{ "member": [] }],
         "parameters": [
             { "name": "brokerage_id", "in": "query", "description": "매물을 내는 사무소. 부른 회원이 그 소속이어야 한다.", "schema": { "type": "string", "format": "uuid" } },

@@ -1022,3 +1022,59 @@ async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restrict
     })
     .await
 }
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_assistants_listing_is_its_offices_representatives_or_the_offices_alone(
+) -> TestResult<()> {
+    run_in_disposable_database("listing_assistant", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user)")
+            .execute(&pool)
+            .await?;
+        let issuer = issuer().await;
+        let (assistant, representative, office, leaderless) =
+            (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let assistant_t = token(&issuer.uri(), "assistant-sub", &["Broker"])?;
+        let members = members(&[(assistant_t.as_str(), assistant)], office, &[]).await;
+        for (brokerage, head) in [(office, Some(representative)), (leaderless, None)] {
+            Mock::given(method("GET"))
+                .and(path(format!("/v1/brokerages/{brokerage}/members/{assistant}")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "brokerage_id": brokerage, "member_id": assistant, "role": "assistant",
+                    "suspended": false, "representative_member_id": head })))
+                .mount(&members)
+                .await;
+        }
+        let app = app(pool.clone(), &issuer, &members)?;
+        let owner_of = |listing: Value| {
+            let pool = pool.clone();
+            async move {
+                let id = listing["listing_id"].as_str().ok_or("no id")?.to_owned();
+                let owner: Option<Uuid> =
+                    sqlx::query_scalar("SELECT owner_member_id FROM listing.listing_current WHERE listing_id = $1::uuid")
+                        .bind(id)
+                        .fetch_one(&pool)
+                        .await?;
+                TestResult::Ok(owner)
+            }
+        };
+
+        let (made, _, listing) =
+            ask(&app, Method::POST, &format!("/v1/listings?brokerage_id={office}"), Some(&assistant_t), None, Some(&fields()))
+                .await?;
+        assert_eq!(made, StatusCode::CREATED);
+        assert_eq!(owner_of(listing).await?, Some(representative));
+        let (made, _, listing) =
+            ask(&app, Method::POST, &format!("/v1/listings?brokerage_id={leaderless}"), Some(&assistant_t), None, Some(&fields()))
+                .await?;
+        assert_eq!(made, StatusCode::CREATED);
+        assert_eq!(owner_of(listing).await?, None);
+        // The audit still names who wrote each.
+        let writers: Vec<String> =
+            sqlx::query_scalar("SELECT actor_subject FROM listing.audit_event WHERE source = 'listing'").fetch_all(&pool).await?;
+        assert_eq!(writers, vec!["assistant-sub".to_owned(), "assistant-sub".to_owned()]);
+        Ok(())
+    })
+    .await
+}
