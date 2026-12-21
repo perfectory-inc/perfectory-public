@@ -354,8 +354,27 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         assert_eq!((public, read["sale_price_krw"].as_i64()), (StatusCode::OK, Some(900_000_000)));
         assert_eq!(read["real_ownership_verified"], json!(true), "a reviewer's approval checked the owner's papers");
 
+        // An approved direct listing's price changes at once, still published and still checked; moved to another
+        // parcel, it goes back to review, unchecked until a reviewer publishes it again.
+        let mut cheapest = fields();
+        cheapest["sale_price_krw"] = json!(850_000_000);
+        let (repriced, tag, _) = ask(&app, Method::PUT, &mine, owner_t, Some("\"4\""), Some(&cheapest)).await?;
+        assert_eq!((repriced, tag.as_deref()), (StatusCode::OK, Some("\"5\"")));
+        let (_, _, read) = ask(&app, Method::GET, &mine, None, None, None).await?;
+        assert_eq!(
+            (read["status"].as_str(), read["sale_price_krw"].as_i64(), &read["real_ownership_verified"]),
+            (Some("published"), Some(850_000_000), &json!(true))
+        );
+        assert_eq!(read["published_at"], shown["published_at"], "an edit is not a new publication");
+        let mut moved = cheapest.clone();
+        moved["primary_pnu"] = json!("9999910100100020000");
+        moved["assets"][0]["pnu"] = json!("9999910100100020000");
+        let (_, _, waiting) = ask(&app, Method::PUT, &mine, owner_t, Some("\"5\""), Some(&moved)).await?;
+        assert_eq!((waiting["status"].as_str(), waiting.get("real_ownership_verified")), (Some("in_review"), None));
+        assert_eq!(ask(&app, Method::GET, &mine, None, None, None).await?.0, StatusCode::NOT_FOUND, "in review, not shown");
+
         // The office's broker publishes its listing at once, no review (the law holds the broker to it); another member
-        // of the office edits it, and its published version stays shown until published again.
+        // of the office edits it, and the edit is shown at once.
         assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), broker_t, Some("\"1\""), None).await?.0, StatusCode::CONFLICT);
         assert_eq!(ask(&app, Method::POST, &format!("{one}:publish"), reviewer_t, Some("\"1\""), None).await?.0, StatusCode::FORBIDDEN);
         assert_eq!(ask(&app, Method::POST, &format!("{one}:publish"), broker_t, Some("\"1\""), None).await?.0, StatusCode::OK);
@@ -364,7 +383,7 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         let (revision, tag, _) = ask(&app, Method::PUT, &one, colleague_t, Some("\"2\""), Some(&revised)).await?;
         assert_eq!((revision, tag.as_deref()), (StatusCode::OK, Some("\"3\"")));
         let (_, _, still) = ask(&app, Method::GET, &one, None, None, None).await?;
-        assert_eq!((still["version"].as_i64(), still["sale_price_krw"].as_i64()), (Some(2), Some(1_000_000_000)));
+        assert_eq!((still["version"].as_i64(), still["sale_price_krw"].as_i64()), (Some(3), Some(800_000_000)));
         assert_eq!(still.get("real_ownership_verified"), None, "no review, no ownership check");
 
         // Every write is one audit event of its action, actor and listing, and one outbox event.
@@ -378,6 +397,8 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
             ("listing.edit", "owner-sub"),
             ("listing.submit", "owner-sub"),
             ("listing.publish", "reviewer-sub"),
+            ("listing.edit", "owner-sub"),
+            ("listing.edit", "owner-sub"),
             ("listing.publish", "broker-sub"),
             ("listing.edit", "colleague-sub"),
         ];
@@ -389,7 +410,7 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
             .bind(foundation_listing_api::VERSION_APPENDED)
             .fetch_one(&pool)
             .await?;
-        assert_eq!(events, 7);
+        assert_eq!(events, 9);
         Ok(())
     })
     .await
@@ -448,11 +469,10 @@ async fn a_listing_is_seen_by_its_visibility_and_by_its_parties_whatever_it_is()
         }
         assert_eq!(ask(&app, Method::GET, &one, Some("not-a-token"), None, None).await?.0, StatusCode::UNAUTHORIZED);
 
-        // Made public and published again, anyone sees it, and its photos are the edge's.
+        // Made public, anyone sees it at once (its place, which review checked, is the same), and its photos are the
+        // edge's.
         fields["visibility"] = json!("public");
         assert_eq!(ask(&app, Method::PUT, &one, owner_t, Some("\"3\""), Some(&fields)).await?.0, StatusCode::OK);
-        assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), owner_t, Some("\"4\""), None).await?.0, StatusCode::OK);
-        assert_eq!(ask(&app, Method::POST, &format!("{one}:publish"), reviewer_t, Some("\"5\""), None).await?.0, StatusCode::OK);
         assert_eq!(ask(&app, Method::GET, &one, None, None, None).await?.0, StatusCode::OK);
         assert_eq!(ask(&app, Method::GET, &format!("{one}/photos"), owner_t, None, None).await?.0, StatusCode::NOT_FOUND);
         Ok(())
