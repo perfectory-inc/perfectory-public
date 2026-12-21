@@ -799,6 +799,11 @@ export interface components {
              */
             member_id: string;
             /**
+             * Format: uuid
+             * @description 사무소의 대표 회원 id, 없으면 null: 중개보조원이 올린 매물의 담당자는 대표다. 소속 하나를 묻는 답(GET /v1/brokerages/{brokerage_id}/members/{member_id})에만 싣는다.
+             */
+            representative_member_id?: string | null;
+            /**
              * @description 사무소에서의 역할: 대표, 소속 공인중개사, 중개보조원.
              * @enum {unknown}
              */
