@@ -590,3 +590,34 @@ resource "aws_sfn_state_machine" "check" {
 output "check_launcher" {
   value = aws_sfn_state_machine.check.arn
 }
+
+# A second door for the one check a branch's plan may start (aws-stack.py: a service raised to run reads only tables
+# production holds a snapshot of): the snapshot check alone, run as the check machine runs it. The branches' plan role
+# may start this machine, never the one above (infra/aws-ci inputs.tf).
+resource "aws_sfn_state_machine" "inputs_check" {
+  name     = local.contract.ci.inputs_check.launcher
+  role_arn = aws_iam_role.check_launcher.arn
+  type     = "STANDARD"
+  definition = jsonencode({
+    Comment       = "Runs the snapshot check only."
+    QueryLanguage = "JSONata"
+    StartAt       = "OnlyTheSnapshotCheck"
+    States = {
+      OnlyTheSnapshotCheck = {
+        Type = "Choice"
+        Choices = [{
+          Condition = "{% $states.input.check = '${local.contract.ci.inputs_check.check}' and $type($states.input.args) = 'string' and $parse($states.input.args).held = true %}"
+          Next      = "RunTheCheck"
+        }]
+        Default = "NotTheSnapshotCheck"
+      }
+      NotTheSnapshotCheck = {
+        Type  = "Fail"
+        Error = "NotTheSnapshotCheck"
+        Cause = "This machine runs only the contract's ci.inputs_check.check, with held true (it fails on a table with no snapshot)."
+      }
+      RunTheCheck = jsondecode(aws_sfn_state_machine.check.definition).States.RunTheCheck
+    }
+  })
+  depends_on = [aws_iam_role_policy.check_launcher]
+}

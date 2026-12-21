@@ -593,6 +593,35 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertIn(action, field.lower().replace("stoprunning", "stop"))
             self.assertIn(kind, field.lower())
 
+    def test_lanes_unproven_names_each_lane_never_succeeded_or_not_started_by_a_running_sensor(self):
+        # 2026-12-20: a new lane's sensor was stopped by default, it never ran, and nobody saw it.
+        ran, never, idle, *rest = sorted(CONTRACT["collect"]["lanes"])
+        nodes = [{"assetKey": {"path": ["a"]}, "jobNames": [f"{ran}_job"], "assetMaterializations": [{"timestamp": "1"}]},
+                 {"assetKey": {"path": ["b"]}, "jobNames": [f"{never}_job"], "assetMaterializations": []},
+                 {"assetKey": {"path": ["c"]}, "jobNames": [f"{idle}_job"], "assetMaterializations": [{"timestamp": "2"}]},
+                 *({"assetKey": {"path": [lane]}, "jobNames": [f"{lane}_job"], "assetMaterializations": [{"timestamp": "3"}]} for lane in rest)]
+        repository = {"name": "__repository__", "location": {"name": "foundation-aws"}, "schedules": [], "sensors": [
+            {"name": f"{lane}_automation", "defaultStatus": "STOPPED" if lane == idle else "RUNNING", "targets": [],
+             "assetSelection": {"assetSelectionString": lane}, "sensorState": {"id": lane, "status": "STOPPED" if lane == idle else "RUNNING"}}
+            for lane in (ran, never, idle, *rest)]}
+        sent = []
+
+        def urlopen(request, timeout):
+            payload = json.loads(request.data)
+            sent.append(payload["query"])
+            if payload["query"] == prod_check.LANES_QUERY:
+                return Answer(json.dumps({"data": {"assetNodes": nodes}}).encode())
+            if payload["query"] == prod_check.INSTIGATORS_QUERY:
+                return Answer(json.dumps({"data": {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": [repository]}}}).encode())
+            raise AssertionError(payload["query"])
+
+        code, lines = run(["lanes-unproven", "{}"], clients={"ecs": Ecs()}, urlopen=urlopen)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual([(line["lane"], line["succeeded"]) for line in lines[:-2]], [(never, False), (idle, True)])
+        self.assertEqual(lines[1]["sensors"], {f"{idle}_automation": {"status": "STOPPED", "default": "STOPPED"}})
+        self.assertEqual(lines[-2], {"lanes": len(CONTRACT["collect"]["lanes"]), "unproven": [never], "stopped": [idle]})
+        self.assertNotRegex(prod_check.LANES_QUERY.lower(), r"mutation|subscription")
+
     def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True, platform=None, version="v2"):
         sent = []
 
@@ -1183,9 +1212,9 @@ class R2ListCountsTheServingArea(unittest.TestCase):
 class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
     TABLE = sorted(prod_check.collect_lane.lakekeeper_declaration()["tables"])[0]
 
-    def catalog(self, seen):
+    def catalog(self, seen, **changed):
         namespace, name = self.TABLE.split(".", 1)
-        metadata = {"table-uuid": "u", "format-version": 2, "current-snapshot-id": 2, "current-schema-id": 0, "last-updated-ms": 2000,
+        metadata = changed or {"table-uuid": "u", "format-version": 2, "current-snapshot-id": 2, "current-schema-id": 0, "last-updated-ms": 2000,
                     "schemas": [{"schema-id": 0, "fields": [{"id": 1}, {"id": 2}]}],
                     "snapshots": [{"snapshot-id": 1, "timestamp-ms": 1000, "summary": {"operation": "append", "foundation.build-source-sha256": "{}"}},
                                   {"snapshot-id": 2, "parent-snapshot-id": 1, "timestamp-ms": 2000, "summary": {"operation": "overwrite"}}]}
@@ -1227,6 +1256,19 @@ class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
                           clients={"ssm": Ssm(CLIENT)}, urlopen=self.catalog([]))
         self.assertEqual(code, 0)
         self.assertEqual([line["snapshot"] for line in lines[1:-1]], [1])
+
+    def test_held_does_not_finish_on_a_table_with_no_current_snapshot(self):
+        # The launcher's exit is the answer before a service is raised to read the table (aws-stack.py unready_inputs).
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE, "held": True})], clients={"ssm": Ssm(CLIENT)}, urlopen=self.catalog([]))
+        self.assertEqual(code, 0, lines)
+        empty = {"table-uuid": "u", "format-version": 2, "current-snapshot-id": None, "snapshots": []}
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE, "held": True})], clients={"ssm": Ssm(CLIENT)},
+                          urlopen=self.catalog([], **empty))
+        self.assertEqual(code, prod_check.FAILED)
+        self.assertIsNone(lines[0]["current_snapshot"])
+        self.assertIn("no current snapshot", lines[-1]["unfinished"])
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE, "held": "yes"})], clients={"ssm": Ssm(CLIENT)})
+        self.assertEqual(code, prod_check.REFUSED)
 
     def test_a_table_it_does_not_declare_or_a_client_not_yet_there(self):
         code, lines = run(["lake-snapshot", '{"table": "gold.not_declared_here"}'], clients={"ssm": Ssm(CLIENT)})
