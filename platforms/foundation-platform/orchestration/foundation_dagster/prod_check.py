@@ -23,8 +23,8 @@ artifact, where a worker reads them with gh.
 - token-requests (coordinator 2026-12-21, Cognito's M2M tokens billed daily): Token_POST calls (CloudTrail) over `hours`
   (1-168) by caller (client id when sent, user agent, source address, status), most first; then each hour's count.
   With `client`: that client's calls alone, each one's time.
-- secret-reads (coordinator 2026-12-21): every secret's name and last read, then GetSecretValue calls over `hours` (1-6)
-  by calling role and secret (secret_reads.py).
+- secret-reads: each secret's last read, then GetSecretValue calls over `hours` (1-6) by role and secret (secret_reads.py).
+- log-groups: each log group's retention, size and a day's intake over `days` (1-14), most first (log_groups.py).
 - cost: Cost Explorer's unblended cost of the account in USD (W136, the owner asks for it often): the last 30 days by
   service, largest first, then their total; this month to date; Cost Explorer's forecast for the rest of the month and
   the month's end it makes (to date + forecast). The days are UTC, today excluded (Cost Explorer's end is exclusive).
@@ -139,7 +139,7 @@ from foundation_dagster import code_change  # noqa: E402
 from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
-from foundation_dagster import lanes_unproven, secret_reads, token_requests  # noqa: E402
+from foundation_dagster import lanes_unproven, log_groups, secret_reads, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -1405,6 +1405,7 @@ CHECKS = {
                                                                  named(args, "client")), ("hours", "client")),
     "rightsizing": (rightsizing, ()),
     "secret-reads": (lambda args, context: secret_reads.rows(bounded(args, "hours", 1, 6, 1), context), ("hours",)),
+    "log-groups": (lambda args, context: log_groups.rows(bounded(args, "days", 1, 14, 7), context), ("days",)),
     "cost": (cost, ("days",)),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "code-changed-lanes": (code_changed_lanes, ()),
