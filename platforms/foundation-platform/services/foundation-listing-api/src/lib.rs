@@ -17,6 +17,7 @@ pub mod photo;
 mod purge;
 pub mod report;
 pub mod write;
+pub mod write_openapi;
 
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 
@@ -627,7 +628,10 @@ pub fn openapi_document() -> anyhow::Result<Value> {
     listing.remove("$schema");
     listing.remove("$id");
     let lifecycle = write::Lifecycle::from_contract(&Value::Object(listing.clone()))?;
-    schemas.insert("ListingFields".to_owned(), write::fields_schema(&listing));
+    schemas.insert(
+        "ListingFields".to_owned(),
+        write_openapi::fields_schema(&listing),
+    );
     schemas.insert("Listing".to_owned(), Value::Object(listing));
     page_schemas(&mut schemas);
     let mut document = json!({
@@ -718,7 +722,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
             "securitySchemes": { "member": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "회원의 로그인 토큰 (Zitadel)." } }
         }
     });
-    write::operations(&mut document, &lifecycle);
+    write_openapi::operations(&mut document, &lifecycle);
     photo::operations(&mut document);
     publish(&mut document);
     Ok(document)
