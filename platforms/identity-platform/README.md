@@ -56,7 +56,7 @@ bash scripts/compose-smoke.sh -- start-all
 
 ## 직원 비상 계정
 
-직원은 2단계 인증으로만 로그인합니다(`config/staff-login-policy.v1.json`). 그래서 사장이 2단계 수단을 잃으면 직원 쪽 전체가 잠깁니다. 이를 막는 것이 비상 계정입니다(규모 장부 S29, 계약 `identity.break_glass`).
+직원의 2단계 인증은 선택입니다(`config/staff-login-policy.v1.json`, 사장 결정 12-21). 등록한 사람은 로그인마다 그 수단을 써야 하므로, 사장이 2단계 수단을 잃으면 사장 계정이 잠깁니다. 이를 막는 것이 비상 계정입니다(규모 장부 S29, 계약 `identity.break_glass`).
 
 | 항목 | 내용 |
 | :--- | :--- |

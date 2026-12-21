@@ -8,6 +8,6 @@
   "allow_external_idp_reason": "No external identity provider is configured; the switch stays off until one is decided.",
   "ignore_unknown_usernames": true,
   "ignore_unknown_usernames_reason": "The login screen does not reveal whether an account exists.",
-  "force_mfa": true,
-  "force_mfa_reason": "Staff sign in with a second factor: a passkey (security key or platform authenticator) or an OTP app. One without one is made to enrol at the next sign-in (Login V2's MFA setup). Social providers and sign-up stay with the members' organization; the staff organization has neither. Replaces the owner's 2026-12-10 choice of optional enrolment, which held only through the move to AWS. If the owner loses their second factor, the break-glass account (contract identity.break_glass) gives it back. The rest (SSO, a staff identity system of its own) is scale-ledger S29."
+  "force_mfa": false,
+  "force_mfa_reason": "A second factor is the staff member's own choice (owner's decision 2026-12-21): one may enrol a passkey (security key or platform authenticator) or an OTP app, and is never made to; one who has enrolled is asked for it at each sign-in as before. Social providers and sign-up stay with the members' organization; the staff organization has neither. If the owner loses their second factor, the break-glass account (contract identity.break_glass) gives it back. The rest (SSO, a staff identity system of its own) is scale-ledger S29."
 }

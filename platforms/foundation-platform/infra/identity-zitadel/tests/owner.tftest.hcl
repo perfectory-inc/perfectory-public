@@ -160,8 +160,8 @@ run "a_provider_is_made_once_its_client_is_put" {
     error_message = "members register and use providers in their own organization; the staff's stays closed"
   }
   assert {
-    condition     = zitadel_login_policy.staff.force_mfa && length(coalesce(zitadel_login_policy.staff.idps, [])) == 0
-    error_message = "staff sign in with a second factor and no social provider"
+    condition     = !zitadel_login_policy.staff.force_mfa && length(coalesce(zitadel_login_policy.staff.idps, [])) == 0
+    error_message = "a second factor is the staff member's choice, and the staff have no social provider"
   }
   assert {
     condition     = zitadel_machine_user.member_import.org_id == "888888888888888888" && output.member_import.organization == "888888888888888888"
