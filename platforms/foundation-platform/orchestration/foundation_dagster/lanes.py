@@ -94,6 +94,7 @@ from foundation_dagster import edition_lane  # noqa: E402
 from foundation_dagster import findings  # noqa: E402
 from foundation_dagster import maintenance  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
+from foundation_dagster import service_redeploy  # noqa: E402
 from foundation_dagster import observed  # noqa: E402
 from foundation_dagster import operator_requests  # noqa: E402
 from foundation_dagster import member_standing  # noqa: E402
@@ -948,9 +949,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         facts = {name: result[name] for name in ("state_read", "state_written", "seconds") if result[name] is not None}
         facts.update(collect_lane.memory_facts(platform, lane, result["report"], context.log.warning, job_id))
         metadata = {"outcome": word, **facts}
-        redeployed = collect_lane.redeploy(platform, lane, result["report"],
-                                           lambda: boto3.client("ecs", region_name=platform["region"]))
-        if redeployed is not None:
+        if (redeployed := service_redeploy.after(platform, lane, result["report"])) is not None:
             context.log.info(f"{job_id}: started a new deployment of {redeployed}, whose tasks take what this run left")
             metadata["redeployed"] = redeployed
         sido = config.sido

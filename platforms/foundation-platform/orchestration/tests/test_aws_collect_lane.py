@@ -35,6 +35,7 @@ from unittest import mock
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import job_code_version  # noqa: E402
+from foundation_dagster import service_redeploy  # noqa: E402
 
 CONTRACT = collect_lane.contract()
 LANES = CONTRACT["collect"]["lanes"]
@@ -1313,15 +1314,15 @@ class ARunThatLeftANewCopyRedeploysItsService(unittest.TestCase):
 
     def test_a_new_copy_starts_the_data_apis_new_deployment(self):
         report = collect_lane.Report(outcome="changed", summary={"copy": "serving/data-api/28/parcels-ab.duckdb"})
-        service = collect_lane.redeploy(self.platform, self.lane, report, lambda: self.ecs)
+        service = service_redeploy.after(self.platform, self.lane, report, self.ecs)
         self.assertEqual(service, self.platform["data_api"]["service"]["name"])
         self.assertEqual(self.calls, [{"cluster": self.platform["ecs"]["cluster"], "service": service,
                                        "forceNewDeployment": True}])
 
     def test_no_new_copy_or_no_redeploy_asks_nothing(self):
         unchanged = collect_lane.Report(outcome="changed", summary={"copy": None})
-        self.assertIsNone(collect_lane.redeploy(self.platform, self.lane, unchanged, lambda: self.ecs))
+        self.assertIsNone(service_redeploy.after(self.platform, self.lane, unchanged, self.ecs))
         other = self.platform["collect"]["lanes"]["legal_dong_code_current"]
         copied = collect_lane.Report(outcome="changed", summary={"copy": "x"})
-        self.assertIsNone(collect_lane.redeploy(self.platform, other, copied, lambda: self.ecs))
+        self.assertIsNone(service_redeploy.after(self.platform, other, copied, self.ecs))
         self.assertEqual(self.calls, [])

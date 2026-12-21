@@ -855,19 +855,6 @@ def memory_facts(platform, lane, report, warn=None, job_id=None):
     return {"peak_rss_mib": peak, "task_memory_mib": memory, "near_memory_limit": near}
 
 
-def redeploy(platform, lane, report, ecs_client):
-    """The service whose tasks take at start what the run left gets a new deployment (contract lane `redeploys`:
-    `service` names it, `on` is the summary's field the run fills when it left a new one); its old task answers until
-    the new one is healthy (the service's minimum healthy 100%). Coordinator 2026-12-21: the data API's copy. The
-    service's name, or None when the run left nothing new."""
-    redeploys = lane.get("redeploys")
-    if redeploys is None or report is None or not (report.summary or {}).get(redeploys["on"]):
-        return None
-    service = contract_value(redeploys["service"])
-    ecs_client().update_service(cluster=platform["ecs"]["cluster"], service=service, forceNewDeployment=True)
-    return service
-
-
 class RunFailed(Exception):
     """The vendor refused, or the command failed or reported a word no lane takes; the message holds no value. It
     carries the command's report when the command ran."""
