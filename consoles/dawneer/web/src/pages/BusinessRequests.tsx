@@ -12,6 +12,13 @@ const OUTCOME_LABEL: Record<BusinessRequest["outcome"], string> = {
 	represented: "다른 대표 있음",
 	address_unchecked: "주소 확인 못 함",
 	named_in_building: "같은 건물 중개사무소 대표",
+	delegated: "회사 담당자(위임장·인감증명서)",
+};
+
+/** What an agent's documents are called. */
+const DOCUMENT_LABEL: Record<string, string> = {
+	power_of_attorney: "위임장",
+	seal_certificate: "인감증명서",
 };
 
 /** 123-45-67890. */
@@ -128,11 +135,63 @@ function Certificates({
 	);
 }
 
+/** The claimant's documents, asked for only when staff open them (each look is audited): the ones the claim names
+ * first, then the rest (the old Gongzzang's); a link opens a photo for five minutes. */
+function Documents({
+	client,
+	memberId,
+	named,
+	describe,
+}: {
+	client: DawneerClient;
+	memberId: string;
+	named: string[];
+	describe: (error: unknown) => string;
+}) {
+	const documents = useMutation({
+		mutationFn: () => client.staffMemberDocuments(memberId),
+	});
+	if (!documents.data)
+		return (
+			<button
+				type="button"
+				disabled={documents.isPending}
+				onClick={() => documents.mutate()}
+				className="underline disabled:opacity-40"
+			>
+				{documents.isError ? describe(documents.error) : "서류 보기"}
+			</button>
+		);
+	const shown = [...documents.data].sort(
+		(a, b) =>
+			Number(named.includes(b.document_id)) -
+			Number(named.includes(a.document_id)),
+	);
+	if (shown.length === 0) return <span>올린 서류 없음</span>;
+	return (
+		<span>
+			{shown.map((d) => (
+				<a
+					key={d.document_id}
+					href={d.url}
+					target="_blank"
+					rel="noreferrer"
+					className="mr-2 underline"
+				>
+					{DOCUMENT_LABEL[d.document_type] ?? d.document_type}{" "}
+					{d.recorded_at.slice(0, 10)}
+					{named.includes(d.document_id) && " (이 신청)"}
+				</a>
+			))}
+		</span>
+	);
+}
+
 /**
  * The business claims left to staff: one the tax office confirmed for a business another member already represents, or
- * one whose address could not be checked while its trade name or the roster says broker. Staff check the documents and
- * approve (the claimant joins beside the representatives, who stay until staff take one out on their member page) or
- * refuse, once, with a memo.
+ * one whose address could not be checked while its trade name or the roster says broker, or a company agent's with a
+ * power of attorney and the 대표's seal certificate. Staff check the documents and approve (the claimant takes the
+ * business over, whoever held it told) or refuse, once, with a memo.
  */
 export function BusinessRequests({
 	client,
@@ -159,7 +218,9 @@ export function BusinessRequests({
 			}),
 		onSuccess: (_, { approve }) => {
 			onNotice(
-				approve ? "인증을 받아 대표로 넣었습니다." : "인증을 거절했습니다.",
+				approve
+					? "인증을 받아 사업자를 넘겼습니다(쥐고 있던 회원에게 알림)."
+					: "인증을 거절했습니다.",
 			);
 			setMemo("");
 			void queries.invalidateQueries({
@@ -173,10 +234,11 @@ export function BusinessRequests({
 		<div className="space-y-3 rounded-lg bg-white p-4 shadow-sm">
 			<h2 className="font-semibold">사업자 인증 확인 대기</h2>
 			<p className="text-sm text-slate-500">
-				국세청 확인은 마쳤지만 자동으로 넣지 않은 신청입니다: 이미 다른 회원이
-				대표인 사업자이거나, 주소를 동·층·호까지 맞추지 못했는데 상호나 명부가
-				중개사무소라고 합니다. 서류를 확인하고 받거나 거절하세요. 원래 대표를
-				빼려면 그 회원을 열어 뺍니다.
+				국세청 확인은 마쳤지만 자동으로 넣지 않은 신청입니다: 주소를
+				동·층·호까지 맞추지 못했는데 상호나 명부가 중개사무소라고 하거나, 같은
+				건물 중개사무소의 명부 대표가 본인이거나, 대표가 아닌 회사 담당자가
+				위임장·인감증명서를 냈습니다. 서류를 확인하고 받거나 거절하세요. 받으면
+				신청한 회원이 사업자를 이어받고 쥐고 있던 회원은 빠지며 알림을 받습니다.
 			</p>
 			{requests.isPending && <p className="text-slate-500">불러오는 중…</p>}
 			{requests.isError && (
@@ -210,7 +272,22 @@ export function BusinessRequests({
 										client={client}
 										memberId={r.member_id}
 										describe={describe}
-									/>{" "}
+									/>
+									{r.documents && (
+										<>
+											{" "}
+											·{" "}
+											<Documents
+												client={client}
+												memberId={r.member_id}
+												named={[
+													r.documents.power_of_attorney,
+													r.documents.seal_certificate,
+												]}
+												describe={describe}
+											/>
+										</>
+									)}{" "}
 									· 지금 대표{" "}
 									{r.representatives.map((id) => (
 										<button

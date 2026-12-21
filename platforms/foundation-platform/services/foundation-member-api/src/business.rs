@@ -53,6 +53,23 @@ pub struct BusinessClaim {
     pub main_item: String,
     /// The identity verification's result token.
     pub identity_token: String,
+    /// A company agent's claim (회사 담당자, not its 대표): the 대표's name and the documents staff check; none when the
+    /// member is the 대표.
+    #[serde(default)]
+    pub agent: Option<Agent>,
+}
+
+/// A company agent's side of a business claim (`BusinessAgent` of the contract): the tax office is asked with the
+/// 대표's name, and staff check the documents (verification brief 12.0z).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Agent {
+    /// The 대표's name as the certificate writes it.
+    pub representative_name: String,
+    /// The member's uploaded power of attorney (위임장).
+    pub power_of_attorney: Uuid,
+    /// The member's uploaded seal certificate of the 대표 (인감증명서).
+    pub seal_certificate: Uuid,
 }
 
 /// What the tax office's record says of a business number, its opening date, its 대표's name, its trade name and its
@@ -440,15 +457,36 @@ impl Queries {
         let business_no = claim.business_no.trim();
         let (trade_name, address) = (claim.trade_name.trim(), claim.address.trim());
         let (sector, item) = (claim.main_sector.trim(), claim.main_item.trim());
-        let (true, true, true, true, Ok(start_date)) = (
+        let agent = claim.agent.as_ref();
+        let representative = agent.map_or(person.name.as_str(), |agent| {
+            agent.representative_name.trim()
+        });
+        let (true, true, true, true, true, Ok(start_date)) = (
             ten_digits(business_no),
             (1..=200).contains(&trade_name.chars().count()),
             (1..=300).contains(&address.chars().count()),
             sector.chars().count() <= 100 && item.chars().count() <= 100,
+            (1..=50).contains(&representative.chars().count()),
             NaiveDate::parse_from_str(claim.start_date.trim(), "%Y-%m-%d"),
         ) else {
             return refuse(pool, member_id, BusinessRefusal::Invalid).await;
         };
+        if let Some(agent) = agent {
+            // Both documents the member's own, each of its kind.
+            let theirs: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM member.broker_document WHERE member_id = $1 AND \
+                 ((document_id = $2 AND document_type = 'power_of_attorney') \
+                  OR (document_id = $3 AND document_type = 'seal_certificate'))",
+            )
+            .bind(member_id)
+            .bind(agent.power_of_attorney)
+            .bind(agent.seal_certificate)
+            .fetch_one(pool)
+            .await?;
+            if theirs != 2 {
+                return refuse(pool, member_id, BusinessRefusal::Invalid).await;
+            }
+        }
         let statement = format!(
             "SELECT {} FROM member.business_membership_current s JOIN member.business b USING (business_id) \
              WHERE b.business_no = $1 AND s.member_id = $2 AND s.active",
@@ -465,7 +503,7 @@ impl Queries {
         let asked = |sector, item| Asked {
             business_no,
             start_date,
-            name: &person.name,
+            name: representative,
             trade_name,
             address,
             sector,
@@ -500,7 +538,7 @@ impl Queries {
              WHERE retired_by_load_id IS NULL AND regexp_replace($1, '\\s', '', 'g') = ANY (regexp_split_to_array( \
                    regexp_replace(coalesce(representative_name, ''), '\\s', '', 'g'), '[,·/]'))",
         )
-        .bind(&person.name)
+        .bind(representative)
         .fetch_all(pool)
         .await?;
         drop(person);
@@ -509,8 +547,8 @@ impl Queries {
         sqlx::query(
             "INSERT INTO member.business_claim \
              (claim_id, member_id, business_no, start_date, trade_name, address, address_unit, named_offices, \
-              main_sector, main_item) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+              main_sector, main_item, power_of_attorney, seal_certificate) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         )
         .bind(claim_id)
         .bind(member_id)
@@ -522,6 +560,8 @@ impl Queries {
         .bind(&named_offices)
         .bind(kinds.map(|(sector, _)| sector).filter(|sector| !sector.is_empty()))
         .bind(kinds.map(|(_, item)| item).filter(|item| !item.is_empty()))
+        .bind(agent.map(|agent| agent.power_of_attorney))
+        .bind(agent.map(|agent| agent.seal_certificate))
         .execute(&mut *tx)
         .await?;
         audit(
@@ -647,14 +687,15 @@ pub(crate) async fn business(tx: &mut sqlx::PgConnection, business_no: &str) -> 
 }
 
 /// Puts `member_id` in `business_id` unless they already represent it, with its audit event: by the tax office's
-/// record (`staff` none), or by the staff member `(subject, memo)` on the documents they checked. By the tax office's
-/// record the member takes the business over: every other member holding it leaves, and is told; staff's placement
-/// lets only the old Gongzzang's import's 대표 go. Whether a version was added.
+/// record (`staff` none), or by the staff member `(subject, memo)` on the documents they checked. A claim's member
+/// (`takes_over`) takes the business over: every other member holding it leaves, and is told; staff putting a member
+/// in by hand let only the old Gongzzang's import's 대표 go. Whether a version was added.
 pub(crate) async fn place(
     tx: &mut sqlx::PgConnection,
     business_id: Uuid,
     member_id: Uuid,
     staff: Option<(&str, &str)>,
+    takes_over: bool,
 ) -> anyhow::Result<bool> {
     // One placement per business at a time: two 대표 deciding together would otherwise both stay.
     sqlx::query("SELECT 1 FROM member.business WHERE business_id = $1 FOR UPDATE")
@@ -698,16 +739,16 @@ pub(crate) async fn place(
         &json!({ "business_id": business_id, "version": version, "evidence": staff.is_some() }),
     )
     .await?;
-    // A business is one person's (owner 2026-12-02): the tax office's 대표 (number, opening date and verified name
-    // all matched) takes it from whoever holds it, no one's approval asked. Staff put a member beside the others; the
-    // old Gongzzang's import's 대표, placed without the opening date, gives way to either.
+    // A business is one person's (owner 2026-12-02): a claim's 대표 (number, opening date and verified name all
+    // matched) or agent takes it from whoever holds it. Staff put a member in by hand beside the others; the old
+    // Gongzzang's import's 대표, placed without the opening date, gives way to either.
     let others: Vec<(Uuid, i32, String)> = sqlx::query_as(
         "SELECT member_id, version, verified_by FROM member.business_membership_current \
          WHERE business_id = $1 AND member_id <> $2 AND active AND ($3 OR verified_by = 'gongzzang-import')",
     )
     .bind(business_id)
     .bind(member_id)
-    .bind(staff.is_none())
+    .bind(takes_over)
     .fetch_all(&mut *tx)
     .await?;
     for (other, version, held_by) in others {
@@ -1004,7 +1045,7 @@ impl Queries {
             return Ok(None);
         }
         let business_id = business(&mut tx, placement.business_no.trim()).await?;
-        place(&mut tx, business_id, member_id, Some((staff, memo))).await?;
+        place(&mut tx, business_id, member_id, Some((staff, memo)), false).await?;
         let statement = format!(
             "SELECT {} FROM member.business_membership_current s JOIN member.business b USING (business_id) \
              WHERE s.business_id = $1 AND s.member_id = $2",

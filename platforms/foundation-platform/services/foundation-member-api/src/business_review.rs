@@ -3,9 +3,10 @@
 //! A claim was left to staff when another member already represented the business (`represented`, before a verified
 //! 대표 took the business over, owner 2026-12-02), or is when its address
 //! could not be compared and its trade name or the roster says broker (`address_unchecked`), or when the person is the
-//! 대표 of an open roster office in its building (`named_in_building`). Staff decide each once on
-//! the documents they check, with a memo: approved, its member joins the business beside its representatives;
-//! refused, they hold no place (`member.business_claim_review`).
+//! 대표 of an open roster office in its building (`named_in_building`), or when a company agent claims it with a power
+//! of attorney and the 대표's seal certificate (`delegated`). Staff decide each once on the documents they check, with a
+//! memo: approved, its member takes the business over as a confirmed 대표 would, whoever held it told; refused, they
+//! hold no place (`member.business_claim_review`).
 
 use axum::{
     extract::{Path, State},
@@ -46,7 +47,8 @@ pub enum BusinessDecided {
 }
 
 impl Queries {
-    /// The claims left to staff (`represented`, `address_unchecked`, `named_in_building` with its roster office) that
+    /// The claims left to staff (`represented`, `address_unchecked`, `named_in_building` with its roster office,
+    /// `delegated` with its documents) that
     /// staff have not decided, of members who have not
     /// left, oldest first: each with its business and the business's representatives now (its address is a person's,
     /// so staff read it on the documents).
@@ -58,6 +60,8 @@ impl Queries {
             "SELECT jsonb_build_object('claim_id', c.claim_id, 'member_id', c.member_id, \
              'business_no', c.business_no, 'trade_name', c.trade_name, \
              'outcome', d.outcome, 'claimed_at', c.recorded_at, \
+             'documents', CASE WHEN d.outcome = 'delegated' THEN jsonb_build_object( \
+                                 'power_of_attorney', c.power_of_attorney, 'seal_certificate', c.seal_certificate) END, \
              'roster_office', (SELECT jsonb_build_object('registration_no', o.registration_no, 'units', \
                                  CASE WHEN c.address_unit IS NULL OR o.address_unit IS NULL THEN 'unknown' ELSE 'met' END) \
                                FROM member.real_estate_broker_office o \
@@ -69,7 +73,7 @@ impl Queries {
                         WHERE b.business_no = c.business_no AND s.active), '[]'::jsonb)) \
              FROM member.business_claim c JOIN member.business_claim_decision d USING (claim_id) \
              JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
-             WHERE d.outcome IN ('represented', 'address_unchecked', 'named_in_building') \
+             WHERE d.outcome IN ('represented', 'address_unchecked', 'named_in_building', 'delegated') \
                AND NOT EXISTS (SELECT FROM member.business_claim_review r WHERE r.claim_id = c.claim_id) \
              ORDER BY c.recorded_at, c.claim_id LIMIT 200",
         )
@@ -77,8 +81,8 @@ impl Queries {
         .await?)
     }
 
-    /// `staff` decides the claim `claim_id` left to them, once, with the memo: approved, its member joins the business
-    /// beside its representatives (staff take one out on the member's page); refused, they hold no place.
+    /// `staff` decides the claim `claim_id` left to them, once, with the memo: approved, its member takes the business
+    /// over, whoever held it told; refused, they hold no place.
     ///
     /// # Errors
     /// The store cannot be read or written.
@@ -97,7 +101,7 @@ impl Queries {
             "SELECT c.member_id, c.business_no FROM member.business_claim c \
              JOIN member.business_claim_decision d USING (claim_id) \
              JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
-             WHERE c.claim_id = $1 AND d.outcome IN ('represented', 'address_unchecked', 'named_in_building') \
+             WHERE c.claim_id = $1 AND d.outcome IN ('represented', 'address_unchecked', 'named_in_building', 'delegated') \
                AND NOT EXISTS (SELECT FROM member.business_claim_review r WHERE r.claim_id = c.claim_id) \
              FOR UPDATE OF c",
         )
@@ -130,7 +134,7 @@ impl Queries {
             return Ok(BusinessDecided::Rejected);
         }
         let business_id = business(&mut tx, &business_no).await?;
-        place(&mut tx, business_id, member_id, Some((staff, memo))).await?;
+        place(&mut tx, business_id, member_id, Some((staff, memo)), true).await?;
         let statement = format!(
             "SELECT {} FROM member.business_membership_current s JOIN member.business b USING (business_id) \
              WHERE s.business_id = $1 AND s.member_id = $2",
@@ -196,7 +200,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
         "/v1/staff/business-requests": {
             "get": {
                 "operationId": "staffBusinessRequests",
-                "summary": "직원 확인을 기다리는 사업자 인증 신청들(represented 다른 회원이 이미 대표, address_unchecked 주소를 못 맞췄는데 중개사무소 신호가 있음, named_in_building 같은 건물 영업중 중개사무소의 명부 대표가 본인), 오래된 것부터.",
+                "summary": "직원 확인을 기다리는 사업자 인증 신청들(represented 다른 회원이 이미 대표, address_unchecked 주소를 못 맞췄는데 중개사무소 신호가 있음, named_in_building 같은 건물 영업중 중개사무소의 명부 대표가 본인, delegated 회사 담당자가 위임장·인감증명서를 냄 — documents 의 id 를 GET /v1/staff/members/{member_id}/business-documents 에서 연다), 오래된 것부터.",
                 "security": staff_security,
                 "responses": {
                     "200": list("기다리는 신청들.", "BusinessRequest"),
@@ -209,7 +213,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
         "/v1/staff/business-requests/{claim_id}/decision": {
             "post": {
                 "operationId": "staffDecideBusinessRequest",
-                "summary": "직원이 서류를 확인하고 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. 받으면 그 회원이 대표로 들고(원래 대표는 그대로, 빼려면 그 회원 화면에서 뺀다), 거절하면 아무 자리도 없다. 근거 메모가 남고, 감사 기록 하나를 쓴다.",
+                "summary": "직원이 서류를 확인하고 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. 받으면 그 회원이 사업자를 이어받고(쥐고 있던 회원은 빠지고 알림 business_taken_over), 거절하면 아무 자리도 없다. 근거 메모가 남고, 감사 기록 하나를 쓴다.",
                 "security": staff_security,
                 "parameters": [uuid_parameter("claim_id")],
                 "requestBody": body("StaffBusinessDecision"),

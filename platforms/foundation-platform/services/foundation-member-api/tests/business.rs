@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::business::{
-    Asked, BusinessClaim, BusinessClaimed, BusinessRefusal, BusinessRegistry, Registered,
+    Agent, Asked, BusinessClaim, BusinessClaimed, BusinessRefusal, BusinessRegistry, Registered,
     StaffBusinessPlacement,
 };
 use foundation_member_api::business_review::{BusinessDecided, StaffBusinessDecision};
@@ -190,7 +190,23 @@ fn business_claim(business_no: &str, start_date: &str, token: &str) -> BusinessC
         main_sector: String::new(),
         main_item: String::new(),
         identity_token: token.to_owned(),
+        agent: None,
     }
+}
+
+/// A document of `document_type` the member `member_id` uploaded: its id.
+async fn document(pool: &PgPool, member_id: Uuid, document_type: &str) -> TestResult<Uuid> {
+    let document_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO member.broker_document (document_id, member_id, document_type, object_key, sha256, media_type, bytes) \
+         VALUES ($1, $2, $3, 'business-documents/' || $1, encode(sha256(convert_to($1::text, 'UTF8')), 'hex'), 'image/png', 1)",
+    )
+    .bind(document_id)
+    .bind(member_id)
+    .bind(document_type)
+    .execute(pool)
+    .await?;
+    Ok(document_id)
 }
 
 /// The place the lane gives the claim `claim_id`: `place_id`, or why none.
@@ -421,7 +437,8 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn staff_decide_a_claim_left_to_them_once_and_the_first_representative_stays() -> TestResult {
+async fn staff_decide_a_claim_left_to_them_once_and_the_approved_one_takes_the_business(
+) -> TestResult {
     run_in_disposable_database("member_business_review", |pool| async move {
         MIGRATOR.run(&pool).await?;
         sqlx::query(
@@ -484,14 +501,21 @@ async fn staff_decide_a_claim_left_to_them_once_and_the_first_representative_sta
         let theirs = queries.business_claims(&pool, "synthetic-sub-3").await?.ok_or("no member")?;
         assert_eq!(theirs[0]["state"], "refused");
         assert!(queries.businesses(&pool, "synthetic-sub-3").await?.ok_or("no member")?.is_empty());
-        // Approved: they join beside the owner, by staff.
+        // Approved: they take the business over, by staff, and the owner is let go and told.
         let BusinessDecided::Approved(membership) = decide(&waiting["claim_id"], true).await? else {
             return Err("the approved claim did not join".into());
         };
         assert_eq!(membership["member_id"], second.to_string());
         assert_eq!(membership["verified_by"], "staff");
         assert_eq!(queries.business_claims(&pool, "synthetic-sub-2").await?.ok_or("no member")?[0]["state"], "joined");
-        assert_eq!(queries.businesses(&pool, "synthetic-sub-1").await?.ok_or("no member")?.len(), 1);
+        assert!(queries.businesses(&pool, "synthetic-sub-1").await?.ok_or("no member")?.is_empty());
+        let told: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM member.notification WHERE member_id = $1 AND kind = 'business_taken_over'",
+        )
+        .bind(owner)
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(told, 1);
         assert!(queries.business_requests(&pool).await?.is_empty());
         // A claim no one left to staff is none of theirs.
         assert!(matches!(decide(&first["claim_id"], true).await?, BusinessDecided::NoRequest));
@@ -501,6 +525,130 @@ async fn staff_decide_a_claim_left_to_them_once_and_the_first_representative_sta
         .fetch_all(&pool)
         .await?;
         assert_eq!(audited, ["business.staff_reject", "business.staff_place"]);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+// One agent's story from refusals to staff's approval, in order.
+#[allow(clippy::too_many_lines)]
+async fn a_company_agent_claims_with_their_own_documents_and_staff_hand_them_the_business(
+) -> TestResult {
+    run_in_disposable_database("member_business_agent", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query(
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
+        )
+        .execute(&pool)
+        .await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        let owner = member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+        let BusinessClaimed::Claimed(first) = queries
+            .claim_business(
+                &pool,
+                Some(&FakeRegistry),
+                Some(&FakeIdentity),
+                &TestVault,
+                "synthetic-sub-1",
+                &business_claim("9999900001", "2020-01-01", "synthetic-ci-1|합성 대표"),
+            )
+            .await?
+        else {
+            return Err("the owner's claim was not kept".into());
+        };
+        placed(&pool, first["claim_id"].as_str().ok_or("no id")?, None).await?;
+        assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
+        // The agent is verified as themself (합성 담당), and names the 대표 the tax office knows.
+        let agent = member(&pool, "synthetic-sub-2", "synthetic-ci-2").await?;
+        let (attorney, seal) = (
+            document(&pool, agent, "power_of_attorney").await?,
+            document(&pool, agent, "seal_certificate").await?,
+        );
+        let someone_elses = document(&pool, owner, "seal_certificate").await?;
+        let as_agent = |power_of_attorney, seal_certificate| {
+            let mut claim = business_claim("9999900001", "2020-01-01", "synthetic-ci-2|합성 담당");
+            claim.agent = Some(Agent {
+                representative_name: "합성 대표".to_owned(),
+                power_of_attorney,
+                seal_certificate,
+            });
+            claim
+        };
+        let claim = |claim: BusinessClaim| {
+            let (queries, pool) = (&queries, &pool);
+            async move {
+                queries
+                    .claim_business(
+                        pool,
+                        Some(&FakeRegistry),
+                        Some(&FakeIdentity),
+                        &TestVault,
+                        "synthetic-sub-2",
+                        &claim,
+                    )
+                    .await
+            }
+        };
+        // Another member's document, or the two swapped, is no agent's claim.
+        assert!(matches!(
+            claim(as_agent(attorney, someone_elses)).await?,
+            BusinessClaimed::Refused(BusinessRefusal::Invalid)
+        ));
+        assert!(matches!(
+            claim(as_agent(seal, attorney)).await?,
+            BusinessClaimed::Refused(BusinessRefusal::Invalid)
+        ));
+        // Without the documents the agent's own name is not the 대표's.
+        assert!(matches!(
+            claim(business_claim(
+                "9999900001",
+                "2020-01-01",
+                "synthetic-ci-2|합성 담당"
+            ))
+            .await?,
+            BusinessClaimed::Refused(BusinessRefusal::NoMatch)
+        ));
+        let BusinessClaimed::Claimed(theirs) = claim(as_agent(attorney, seal)).await? else {
+            return Err("the agent's claim was not kept".into());
+        };
+        placed(&pool, theirs["claim_id"].as_str().ok_or("no id")?, None).await?;
+        assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
+        let requests = queries.business_requests(&pool).await?;
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0]["outcome"], "delegated");
+        assert_eq!(
+            requests[0]["documents"],
+            serde_json::json!({ "power_of_attorney": attorney, "seal_certificate": seal })
+        );
+        assert_eq!(
+            queries
+                .business_claims(&pool, "synthetic-sub-2")
+                .await?
+                .ok_or("no member")?[0]["state"],
+            "delegated"
+        );
+        let decision = StaffBusinessDecision {
+            approve: true,
+            evidence: "위임장·인감증명서 확인".to_owned(),
+        };
+        let claim_id = theirs["claim_id"]
+            .as_str()
+            .ok_or("no id")?
+            .parse::<Uuid>()?;
+        let BusinessDecided::Approved(membership) = queries
+            .staff_decide_business_claim(&pool, "staff-1", claim_id, &decision)
+            .await?
+        else {
+            return Err("the agent's claim was not approved".into());
+        };
+        assert_eq!(membership["member_id"], agent.to_string());
+        assert!(queries
+            .businesses(&pool, "synthetic-sub-1")
+            .await?
+            .ok_or("no member")?
+            .is_empty());
         Ok(())
     })
     .await

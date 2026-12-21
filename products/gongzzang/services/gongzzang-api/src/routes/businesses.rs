@@ -10,7 +10,8 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use base64::Engine as _;
 use foundation_platform_client::{
-    BusinessClaim, BusinessClaimState, BusinessClaimed, BusinessMembership, CertificateUploaded,
+    BusinessAgent, BusinessClaim, BusinessClaimState, BusinessClaimed, BusinessMembership,
+    CertificateUploaded, DocumentUploaded,
 };
 use product_identity_infrastructure::middleware::AuthenticatedUser;
 use serde::{Deserialize, Serialize};
@@ -65,6 +66,21 @@ pub struct ClaimBusinessRequest {
     pub main_item: String,
     /// 본인인증 결과 토큰 — 한 번만 쓸 수 있어요.
     pub identity_token: String,
+    /// 대표가 아닌 회사 담당자의 신청 — 대표자명과 먼저 올린 위임장·인감증명서. 대표 본인이면 없어요.
+    #[serde(default)]
+    pub agent: Option<AgentRequest>,
+}
+
+/// 회사 담당자의 신청 쪽 — 국세청에는 이 대표자명으로 묻고, 맞으면 직원이 서류를 확인해요.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentRequest {
+    /// 사업자등록증의 대표자명.
+    pub representative_name: String,
+    /// 올린 위임장의 id.
+    pub power_of_attorney: String,
+    /// 올린 대표의 인감증명서의 id.
+    pub seal_certificate: String,
 }
 
 /// `POST /me/businesses` — 사업자 인증 신청. 이미 대표면 그 사업자(200), 국세청이 맞다고 하면 신청(202, 확인 중 또는
@@ -85,6 +101,11 @@ pub async fn claim_business(
                 address: &body.address,
                 main_sector: &body.main_sector,
                 main_item: &body.main_item,
+                agent: body.agent.as_ref().map(|agent| BusinessAgent {
+                    representative_name: &agent.representative_name,
+                    power_of_attorney: &agent.power_of_attorney,
+                    seal_certificate: &agent.seal_certificate,
+                }),
             },
             &body.identity_token,
         )
@@ -211,6 +232,69 @@ pub async fn upload_business_certificate(
             StatusCode::SERVICE_UNAVAILABLE,
         ),
         CertificateUploaded::NotAMember => (
+            "member-not-found",
+            "회원 가입이 필요해요",
+            StatusCode::NOT_FOUND,
+        ),
+    };
+    Err(problem(type_id, title, status, None))
+}
+
+/// `POST /me/business-documents` 요청 — 회사 담당자의 위임장 또는 인감증명서 사진과 그 종류. 사진은 base64 로 와요.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UploadDocumentRequest {
+    /// `power_of_attorney` 위임장 또는 `seal_certificate` 인감증명서.
+    pub kind: String,
+    /// `image/jpeg`, `image/png` 또는 `application/pdf`.
+    pub media_type: String,
+    /// 사진, base64(표준).
+    pub photo: String,
+}
+
+/// `POST /me/business-documents` — 담당자 서류 사진을 회원 서비스에 넘겨요(읽지 않고 직원이 봐요). 그 id(201)를 웹이
+/// 신청에 넣어요.
+#[tracing::instrument(skip(state, auth, body), fields(actor = %auth.member_id))]
+pub async fn upload_business_document(
+    State(state): State<BrokeragesState>,
+    Extension(auth): Extension<AuthenticatedUser>,
+    Json(body): Json<UploadDocumentRequest>,
+) -> Result<Response, ProblemResponse> {
+    let invalid = || {
+        problem(
+            "document-invalid",
+            "위임장이나 인감증명서 사진을 다시 올려 주세요",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            None,
+        )
+    };
+    let photo = base64::engine::general_purpose::STANDARD
+        .decode(body.photo.as_bytes())
+        .map_err(|_| invalid())?;
+    if photo.len() > CERTIFICATE_MAX_BYTES {
+        return Err(too_large());
+    }
+    let uploaded = client(&state.members)?
+        .upload_business_document(auth.token.as_str(), &body.kind, &body.media_type, &photo)
+        .await
+        .map_err(|error| refused(&error))?;
+    let (type_id, title, status) = match uploaded {
+        DocumentUploaded::Kept(kept) => {
+            return Ok((StatusCode::CREATED, Json(kept)).into_response())
+        }
+        DocumentUploaded::Refused(_) => return Err(invalid()),
+        DocumentUploaded::TooLarge => return Err(too_large()),
+        DocumentUploaded::TooMany => (
+            "document-too-many",
+            "오늘은 서류를 더 올릴 수 없어요. 내일 다시 해 주세요",
+            StatusCode::TOO_MANY_REQUESTS,
+        ),
+        DocumentUploaded::Unsupported => (
+            "certificate-unsupported-type",
+            "JPEG·PNG 사진이나 PDF 만 올릴 수 있어요",
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        ),
+        DocumentUploaded::NotAMember => (
             "member-not-found",
             "회원 가입이 필요해요",
             StatusCode::NOT_FOUND,

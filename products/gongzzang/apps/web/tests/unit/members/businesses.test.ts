@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const post = vi.fn();
 const upload = vi.fn();
+const document = vi.fn();
 vi.mock("@/lib/api/api-proxy-client.generated", () => ({
   apiProxyClient: {
     businessClaim: { postJson: (...args: unknown[]) => post(...args) },
     businessCertificate: { postJson: (...args: unknown[]) => upload(...args) },
+    businessDocument: { postJson: (...args: unknown[]) => document(...args) },
   },
 }));
 
@@ -13,6 +15,7 @@ import {
   claimBusiness,
   formatBusinessNo,
   uploadBusinessCertificate,
+  uploadBusinessDocument,
 } from "@/lib/members/businesses";
 
 describe("사업자 인증", () => {
@@ -47,6 +50,33 @@ describe("사업자 인증", () => {
         main_item: "",
         identity_token: "token",
       },
+    });
+  });
+
+  it("회사 담당자는 대표자명과 서류 id 를 함께 보내요", async () => {
+    const claim = {
+      claim_id: "c",
+      business_no: "9999900001",
+      trade_name: "합성 상회",
+      state: "delegated",
+      claimed_at: "2026-12-21T00:00:00Z",
+      decided_at: null,
+    };
+    post.mockResolvedValue(claim);
+    const certificate = {
+      businessNo: "9999900001",
+      startDate: "2020-01-01",
+      tradeName: "합성 상회",
+      address: "예시도 예시시 예시로 99",
+      mainSector: "",
+      mainItem: "",
+    };
+    const agent = { representativeName: " 합성 대표 ", powerOfAttorney: "p", sealCertificate: "s" };
+    expect(await claimBusiness(certificate, "token", agent)).toEqual(claim);
+    expect(post.mock.calls[0]?.[0].json.agent).toEqual({
+      representative_name: "합성 대표",
+      power_of_attorney: "p",
+      seal_certificate: "s",
     });
   });
 
@@ -95,6 +125,19 @@ describe("사업자등록증 읽기", () => {
     expect(await uploadBusinessCertificate(file)).toEqual(reading);
     expect(upload).toHaveBeenCalledWith({
       json: { media_type: "application/pdf", photo: "JVBERg==" },
+    });
+  });
+});
+
+describe("회사 담당자 서류", () => {
+  beforeEach(() => document.mockReset());
+
+  it("종류와 함께 base64 로 보내고 서류 id 를 돌려줘요", async () => {
+    document.mockResolvedValue({ document_id: "d", kind: "seal_certificate" });
+    const file = new File([new Uint8Array([37, 80, 68, 70])], "s.pdf", { type: "application/pdf" });
+    expect(await uploadBusinessDocument("seal_certificate", file)).toBe("d");
+    expect(document).toHaveBeenCalledWith({
+      json: { kind: "seal_certificate", media_type: "application/pdf", photo: "JVBERg==" },
     });
   });
 });

@@ -138,6 +138,11 @@ export const API_PROXY_CLIENT_OPERATIONS = {
     targetPath: "me/business-certificates",
     methods: ["POST"],
   },
+  businessDocument: {
+    sourcePolicyId: "gongzzang.api_proxy.business_document",
+    targetPath: "me/business-documents",
+    methods: ["POST"],
+  },
   identityVerification: {
     sourcePolicyId: "gongzzang.api_proxy.identity_verification",
     targetPath: "me/identity-verifications",
@@ -338,6 +343,12 @@ export const apiProxyClient = {
       api.post("me/business-certificates", toJsonRequestOptions(options)),
     postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
       api.post("me/business-certificates", toJsonRequestOptions(options)).json<T>(),
+  },
+  businessDocument: {
+    post: (options?: ApiProxyJsonRequestOptions) =>
+      api.post("me/business-documents", toJsonRequestOptions(options)),
+    postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
+      api.post("me/business-documents", toJsonRequestOptions(options)).json<T>(),
   },
   identityVerification: {
     post: (options?: ApiProxyJsonRequestOptions) =>

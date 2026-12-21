@@ -8,6 +8,9 @@ use thiserror::Error;
 
 use crate::{parse_foundation_endpoint_url, FoundationEndpointUrlError};
 
+mod business;
+pub use business::{BusinessAgent, BusinessDocumentKept, DocumentUploaded};
+
 /// What a member keeps an eye on (`Interest` of the member contract).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemberInterest {
@@ -70,9 +73,10 @@ pub struct BusinessClaimState {
     /// The trade name the tax office confirmed.
     pub trade_name: String,
     /// `checking` (its address is being placed, minutes), `joined`, `broker_office` (refused: claim the office
-    /// instead), `represented` (another member is its 대표: staff decide), `named_in_building` (its person is the
+    /// instead), `represented` (an old rule's: another member was its 대표), `named_in_building` (its person is the
     /// 대표 of a broker office in its building: staff decide), `address_unchecked` (its address could not be compared
-    /// with the broker roster: staff decide) or `refused` (staff refused it on the documents; one staff approve reads
+    /// with the broker roster: staff decide), `delegated` (a company agent's: staff check the power of attorney and
+    /// the seal certificate) or `refused` (staff refused it on the documents; one staff approve reads
     /// `joined`).
     pub state: String,
     /// When it was claimed (RFC 3339).
@@ -96,6 +100,8 @@ pub struct BusinessClaim<'a> {
     pub main_sector: &'a str,
     /// 주종목, as read or written; empty when none.
     pub main_item: &'a str,
+    /// A company agent's claim (not the 대표 themself); none when the member is the 대표.
+    pub agent: Option<BusinessAgent<'a>>,
 }
 
 /// What a business claim came to (`claimBusiness`'s answers).
@@ -717,7 +723,7 @@ impl MemberApiClient {
         struct Refusal {
             result: String,
         }
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "business_no": claim.business_no,
             "start_date": claim.start_date,
             "trade_name": claim.trade_name,
@@ -726,6 +732,13 @@ impl MemberApiClient {
             "main_item": claim.main_item,
             "identity_token": identity_token,
         });
+        if let Some(agent) = claim.agent {
+            body["agent"] = serde_json::json!({
+                "representative_name": agent.representative_name,
+                "power_of_attorney": agent.power_of_attorney,
+                "seal_certificate": agent.seal_certificate,
+            });
+        }
         let response = self
             .send(Call {
                 operation: "claim_business",

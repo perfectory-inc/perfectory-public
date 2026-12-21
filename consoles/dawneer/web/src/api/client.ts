@@ -80,6 +80,8 @@ export type StaffBusinessPlacement =
 export type BusinessRequest = MemberComponents["schemas"]["BusinessRequest"];
 export type StaffBusinessCertificate =
 	MemberComponents["schemas"]["StaffBusinessCertificate"];
+export type StaffBusinessDocument =
+	MemberComponents["schemas"]["StaffBusinessDocument"];
 export type StaffBusinessDecision =
 	MemberComponents["schemas"]["StaffBusinessDecision"];
 
@@ -520,6 +522,16 @@ export class DawneerClient {
 	): Promise<StaffBusinessCertificate[]> {
 		return this.call(
 			`staff/members/${encodeURIComponent(memberId)}/business-certificates`,
+			{},
+			"member",
+		);
+	}
+
+	/** A member's documents (an agent's power of attorney and seal certificate, the old Gongzzang's), newest first, each
+	 * with a link that opens its photo for a few minutes. */
+	staffMemberDocuments(memberId: string): Promise<StaffBusinessDocument[]> {
+		return this.call(
+			`staff/members/${encodeURIComponent(memberId)}/business-documents`,
 			{},
 			"member",
 		);
