@@ -264,7 +264,8 @@
         "member_id": { "description": "회원 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "role": { "description": "사무소에서의 역할: 대표, 소속 공인중개사, 중개보조원.", "enum": ["representative", "broker", "assistant"], "x-member": { "pii": "none" } },
         "since": { "description": "이 소속이 지금 모습이 된 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
-        "suspended": { "description": "명부가 사무소를 휴업·휴업연장으로 둔다: 새 매물을 올리지 못한다. 소속 하나를 묻는 답(GET /v1/brokerages/{brokerage_id}/members/{member_id})에만 싣는다.", "type": "boolean", "x-member": { "pii": "none" } }
+        "suspended": { "description": "명부가 사무소를 휴업·휴업연장으로 둔다: 새 매물을 올리지 못한다. 소속 하나를 묻는 답(GET /v1/brokerages/{brokerage_id}/members/{member_id})에만 싣는다.", "type": "boolean", "x-member": { "pii": "none" } },
+        "representative_member_id": { "description": "사무소의 대표 회원 id, 없으면 null: 중개보조원이 올린 매물의 담당자는 대표다. 소속 하나를 묻는 답(GET /v1/brokerages/{brokerage_id}/members/{member_id})에만 싣는다.", "type": ["string", "null"], "format": "uuid", "x-member": { "pii": "none" } }
       }
     },
     "MemberRef": {
