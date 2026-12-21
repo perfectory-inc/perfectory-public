@@ -4,7 +4,7 @@
 With the vendor, Secrets Manager, R2 and the publisher replaced:
 - which lanes run here: every overlap lane, a handoff lane only while its job is off on the host (a provider
   quota is never spent by two copies);
-- a lane's beat is the one its source contract declares, and every lane's pointer resolves;
+- a lane's beat is placed where it declares (schedule.py);
 - a run's tags carry the lane's role and size class and no time number;
 - a run starts from the newest aws/ state, else the newest host/ state, and with neither asks nothing;
 - the state goes back as a new object after every run that started its command, a failed one too, and never
@@ -673,11 +673,11 @@ class TheLaneAsDeclared(unittest.TestCase):
         platform["collect"]["lanes"][first]["paused"] = True
         self.assertNotIn(first, collect_lane.lanes_here(platform))
 
-    def test_every_lane_s_beat_resolves_in_its_source_contract(self):
+    def test_every_lane_s_beat_is_placed_where_it_declares(self):
         for job_id, lane in BEATS.items():
             cron, timezone = collect_lane.beat(lane)
             self.assertEqual(len(cron.split()), 5, job_id)
-            self.assertEqual(timezone, "UTC", job_id)
+            self.assertEqual(timezone, lane["beat"].get("window", {}).get("timezone", "UTC"), job_id)
 
     def test_the_legal_dong_collector_is_held_fresh_to_the_crosswalk_s_age(self):
         # Coordinator 2026-12-02: the HUB exports' crosswalk no longer reads the collector's private
@@ -698,7 +698,7 @@ class TheLaneAsDeclared(unittest.TestCase):
         for job_id, lane in BEATS.items():
             minute, hour, *rest = collect_lane.beat(lane)[0].split()
             self.assertTrue(minute.isdigit() and hour.isdigit() and rest == ["*", "*", "*"], job_id)
-        onbid = json.loads((collect_lane.PLATFORM_ROOT / "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json").read_text(encoding="utf-8"))
+        onbid = LANES["onbid_public_auction_collect"]
         self.assertIn("12 of 2,227 rounds (0.54 %)", onbid["beat"]["reason"])
         self.assertIn("owner decision 2026-11-27", onbid["beat"]["reason"])
 
