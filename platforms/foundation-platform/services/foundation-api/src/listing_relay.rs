@@ -25,9 +25,9 @@ const DELIVER: &str = "INSERT INTO member.listing_event \
 
 /// A decision event without its report, listing, decision and reporter is delivered as nothing.
 const DELIVER_DECISION: &str = "INSERT INTO member.listing_report_event \
-         (event_id, report_id, listing_id, decision, reporter_member_id, owner_member_id, occurred_at) \
+         (event_id, report_id, listing_id, decision, reporter_member_id, owner_member_id, brokerage_id, occurred_at) \
      SELECT $1, ($2->>'report_id')::uuid, $2->>'listing_id', $2->>'decision', ($2->>'reporter_member_id')::uuid, \
-         ($2->>'owner_member_id')::uuid, $3 \
+         ($2->>'owner_member_id')::uuid, ($2->>'brokerage_id')::uuid, $3 \
      WHERE $2->>'report_id' IS NOT NULL AND $2->>'listing_id' IS NOT NULL AND $2->>'decision' IS NOT NULL \
          AND $2->>'reporter_member_id' IS NOT NULL \
      ON CONFLICT (event_id) DO NOTHING";
@@ -114,11 +114,11 @@ mod tests {
                 .publish(&event(appended, json!({"listing_id": "l-old", "version": 1, "status": "published"})))
                 .await?;
             inbox.publish(&event("listing.other.v1", json!({"listing_id": "l-1"}))).await?;
-            let (report, reporter) = (Uuid::now_v7(), Uuid::now_v7());
+            let (report, reporter, office) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
             let decided = event(
                 foundation_outbox::LISTING_REPORT_DECIDED,
                 json!({"report_id": report, "listing_id": "l-1", "decision": "warn", "reporter_member_id": reporter,
-                       "owner_member_id": owner, "restrict_until": null, "listing_closed": false}),
+                       "owner_member_id": owner, "brokerage_id": office, "restrict_until": null, "listing_closed": false}),
             );
             inbox.publish(&decided).await?;
             inbox.publish(&decided).await?;
@@ -129,6 +129,9 @@ mod tests {
             .fetch_all(&pool)
             .await?;
             assert_eq!(decisions, vec![(decided.event_id, report, "warn".to_owned(), reporter, Some(owner))]);
+            let offices: Vec<Option<Uuid>> =
+                sqlx::query_scalar("SELECT brokerage_id FROM member.listing_report_event").fetch_all(&pool).await?;
+            assert_eq!(offices, vec![Some(office)]);
             let held: Vec<(Uuid, String, i32, String, Uuid)> = sqlx::query_as(
                 "SELECT event_id, listing_id, version, status, owner_member_id FROM member.listing_event",
             )

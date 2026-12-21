@@ -46,12 +46,20 @@ const TELL_REVIEWED: &str = "INSERT INTO member.notification (notification_id, m
 /// Tells a report's reporter its decision, and the listing's owner what a decision but a dismissal did, from the report
 /// decision events in the service's inbox (the outbox relay delivers them) alone: the reporter's notification id is the event's, the owner's one derived from it, so a
 /// second look adds none. Neither names the other (no actor); a week back, and one who left or is synthetic hears nothing.
+/// A listing with no owner who is still a member is its office's: the office's 대표 hears instead, or with none its
+/// longest-standing 소속 공인중개사, never an 중개보조원 (owner 2026-12-02).
 const TELL_DECIDED_REPORTS: &str = "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
      SELECT told.notification_id, told.member_id, told.kind, 'listing', e.listing_id \
      FROM member.listing_report_event e \
      CROSS JOIN LATERAL (VALUES \
          (e.event_id, e.reporter_member_id, 'listing_report_decided'), \
-         (md5(e.event_id::text || ':owner')::uuid, e.owner_member_id, \
+         (md5(e.event_id::text || ':owner')::uuid, coalesce( \
+             (SELECT o.member_id FROM member.member_current o WHERE o.member_id = e.owner_member_id AND o.left_at IS NULL), \
+             (SELECT s.member_id FROM member.brokerage_membership_current s \
+              JOIN member.member_current d ON d.member_id = s.member_id AND d.left_at IS NULL \
+              WHERE s.brokerage_id = e.brokerage_id AND s.active AND s.role IN ('representative', 'broker') \
+              ORDER BY s.role <> 'representative', (SELECT min(v.recorded_at) FROM member.brokerage_membership_version v \
+                  WHERE v.brokerage_id = s.brokerage_id AND v.member_id = s.member_id), s.member_id LIMIT 1)), \
           CASE e.decision WHEN 'take_down' THEN 'listing_taken_down' WHEN 'warn' THEN 'listing_warned' \
               WHEN 'restrict' THEN 'posting_restricted' END)) AS told (notification_id, member_id, kind) \
      JOIN member.member_current m ON m.member_id = told.member_id AND m.left_at IS NULL \
