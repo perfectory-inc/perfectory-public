@@ -125,7 +125,7 @@ class APlanHoldsEveryPolicyUnderItsLimit(unittest.TestCase):
     def test_a_managed_policy_a_trust_and_a_key_policy_each_against_its_own_limit(self) -> None:
         module = load()
         self.assertEqual(module.oversized({"resource_changes": [
-            policy_change("aws_iam_policy.ci[\"read\"]", "policy", policy(4800)),
+            policy_change("aws_iam_policy.ci[\"read\"]", "policy", policy(5500)),
             policy_change("aws_iam_role.apply", "assume_role_policy", policy(1600)),
             policy_change("aws_kms_key.parameters", "policy", policy(25000)),
         ]}, LIMITS), [])
@@ -159,6 +159,8 @@ class APlanHoldsEveryPolicyUnderItsLimit(unittest.TestCase):
 
     def test_the_limits_are_the_contract_s_one_table_and_a_plan_is_held_to_them(self) -> None:
         self.assertEqual(LIMITS["margin"], 0.8)
+        # A managed policy keeps 90%: the fixed layer's ceiling sits at 89% and only SSO can split it.
+        self.assertEqual(LIMITS["carriers"]["aws_iam_policy"]["margin"], 0.9)
         self.assertIn('oversized(plan, c["ci"]["size_limits"])', inspect.getsource(load().run))
 
     def test_what_the_plan_cannot_know_or_deletes_is_not_measured_and_no_content_is_printed(self) -> None:

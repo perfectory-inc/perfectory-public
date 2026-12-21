@@ -401,7 +401,7 @@ def carried(value: object, counted: str) -> list[tuple[str, int]]:
 
 
 def oversized(plan: dict, limits: dict) -> list[str]:
-    """Each carried value the plan leaves above `limits`' margin of its limit (a role's inline policies all told), by
+    """Each carried value the plan leaves above its margin (the carrier's, else the table's) of its limit (a role's inline policies all told), by
     address and size, never its content. A value the plan cannot know before the apply is not measured."""
     found, per = [], {}
     for change in plan.get("resource_changes", []):
@@ -413,11 +413,11 @@ def oversized(plan: dict, limits: dict) -> list[str]:
         for where, size in carried(after.get(carrier["attribute"]), carrier["counted"]):
             if "per" in carrier:
                 per.setdefault((kind, after.get(carrier["per"]) or change["address"]), []).append((change["address"], size))
-            elif size > carrier["limit"] * limits["margin"]:
+            elif size > carrier["limit"] * carrier.get("margin", limits["margin"]):
                 found.append(f"{change['address']} {carrier['attribute']}{where}: {size} of {carrier['limit']}")
     for (kind, owner), sizes in sorted(per.items()):
         carrier, size = limits["carriers"][kind], sum(each for _, each in sizes)
-        if size > carrier["limit"] * limits["margin"]:
+        if size > carrier["limit"] * carrier.get("margin", limits["margin"]):
             found.append(f"{carrier['per']} {owner}'s {kind} ({', '.join(address for address, _ in sizes)}): {size} of {carrier['limit']}")
     return found
 
@@ -730,7 +730,7 @@ def run(arguments: argparse.Namespace) -> int:
         plan = json.loads(shown.stdout)
         too_big = oversized(plan, c["ci"]["size_limits"])
         if too_big:
-            raise fail(f"{arguments.stack}: a carried value is above {c['ci']['size_limits']['margin']:.0%} of its size limit "
+            raise fail(f"{arguments.stack}: a carried value is above its margin of its size limit "
                        f"(contract ci.size_limits), which an apply would be refused or soon be: {'; '.join(too_big)}. Make it "
                        "smaller where it is carried: split a policy (a role takes up to 10 managed policies, as infra/aws-ci "
                        "roles.tf does), put a file in the image or the module rather than the definition or the binding")
