@@ -6,8 +6,30 @@
   "scope_options": ["CLOUDFRONT", "REGIONAL"],
   "rate_based_rules": [
     {
-      "source_policy_id": "gongzzang.auth.login",
+      "source_policy_id": "gongzzang.public.listings_page",
       "priority": 1000,
+      "aggregate_key_type": "IP",
+      "limit_per_5m": 600,
+      "match": {
+        "path_match": "STARTS_WITH",
+        "methods": ["GET"],
+        "path": "/listings"
+      }
+    },
+    {
+      "source_policy_id": "gongzzang.public.complexes_page",
+      "priority": 1010,
+      "aggregate_key_type": "IP",
+      "limit_per_5m": 600,
+      "match": {
+        "path_match": "EXACT",
+        "methods": ["GET"],
+        "path": "/complexes"
+      }
+    },
+    {
+      "source_policy_id": "gongzzang.auth.login",
+      "priority": 1020,
       "aggregate_key_type": "IP",
       "limit_per_5m": 25,
       "match": {
@@ -19,7 +41,7 @@
     },
     {
       "source_policy_id": "gongzzang.auth.callback",
-      "priority": 1010,
+      "priority": 1030,
       "aggregate_key_type": "IP",
       "limit_per_5m": 50,
       "match": {
@@ -31,7 +53,7 @@
     },
     {
       "source_policy_id": "gongzzang.auth.logout",
-      "priority": 1020,
+      "priority": 1040,
       "aggregate_key_type": "IP",
       "limit_per_5m": 150,
       "match": {
@@ -58,6 +80,18 @@
     },
     {
       "source_policy_id": "gongzzang.api_proxy.listing_newest",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.listings_collection_read",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.listing_read",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.listing_shown_photos",
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {

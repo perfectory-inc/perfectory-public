@@ -139,15 +139,15 @@ struct BackendRateLiteral<'a> {
 ///
 /// The API looks a request's row up by the template axum matched (`MatchedPath`), so there is one
 /// path matcher (axum's router) and one table. A public route's rate rule joins the backend route
-/// its `backend_route` names; a public route that names no backend route, a backend route with two
+/// its `backend_route` names (a page the web serves alone names none); a public route whose backend route is not
+/// declared, a backend route with two
 /// rate rules, or a repeated method and route is an error, so the registry cannot drift silently.
 fn render_traffic_auth_policy_rs(registry: &Registry) -> Result<String, String> {
     let mut public_routes = Vec::new();
     for route in &registry.public_route_policies {
-        public_routes.push((
-            transform::to_axum_route_template(&route.backend_route)?,
-            route,
-        ));
+        if let Some(backend_route) = &route.backend_route {
+            public_routes.push((transform::to_axum_route_template(backend_route)?, route));
+        }
     }
     let mut joined_public_routes = std::collections::BTreeSet::new();
     let mut declared = std::collections::BTreeSet::new();
@@ -257,7 +257,7 @@ fn render_traffic_auth_policy_rs(registry: &Registry) -> Result<String, String> 
     for (_, public_route) in &public_routes {
         if !joined_public_routes.contains(public_route.id.as_str()) {
             return Err(format!(
-                "public route '{}' backend_route '{}' names no backend_route_policies path",
+                "public route '{}' backend_route '{:?}' names no backend_route_policies path",
                 public_route.id, public_route.backend_route
             ));
         }

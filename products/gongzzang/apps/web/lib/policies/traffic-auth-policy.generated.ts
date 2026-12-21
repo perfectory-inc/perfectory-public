@@ -94,7 +94,30 @@ export type GeneratedPublicMapRoutePolicy = {
   };
 };
 
-export const GENERATED_PUBLIC_MAP_ROUTE_POLICIES: readonly GeneratedPublicMapRoutePolicy[] = [];
+export const GENERATED_PUBLIC_MAP_ROUTE_POLICIES: readonly GeneratedPublicMapRoutePolicy[] = [
+  {
+    kind: "prefix",
+    pathSource: "ROUTES.listings.index",
+    exposure: {
+      class: "public_derived",
+      allowedDataClasses: ["public_listing", "public_parcel_fact", "public_industrial_complex"],
+      rawRecordAccess: "forbidden",
+      bulkExport: "forbidden",
+    },
+    rate: { keyPrefix: "public-page:listings", limit: 120, windowSec: 60 },
+  },
+  {
+    kind: "exact",
+    pathSource: "ROUTES.complexes.index",
+    exposure: {
+      class: "public_derived",
+      allowedDataClasses: ["public_listing", "public_parcel_fact", "public_industrial_complex"],
+      rawRecordAccess: "forbidden",
+      bulkExport: "forbidden",
+    },
+    rate: { keyPrefix: "public-page:complexes", limit: 120, windowSec: 60 },
+  },
+];
 
 export type GeneratedApiProxyRoutePolicy = {
   readonly kind: "exact" | "prefix" | "template";
@@ -143,6 +166,48 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
   {
     kind: "template",
     targetPath: "listings/:id/newest",
+    methods: ["GET"],
+    exposureClass: "authenticated_user",
+    requiredRoles: [],
+    rate: {
+      keyPrefix: "api-proxy:authenticated-read",
+      keyStrategy: "session_sub",
+      limit: 240,
+      windowSec: 60,
+      problemType: "proxy/too-many-requests",
+    },
+  },
+  {
+    kind: "exact",
+    targetPath: "listings",
+    methods: ["GET"],
+    exposureClass: "authenticated_user",
+    requiredRoles: [],
+    rate: {
+      keyPrefix: "api-proxy:authenticated-read",
+      keyStrategy: "session_sub",
+      limit: 240,
+      windowSec: 60,
+      problemType: "proxy/too-many-requests",
+    },
+  },
+  {
+    kind: "template",
+    targetPath: "listings/:id",
+    methods: ["GET"],
+    exposureClass: "authenticated_user",
+    requiredRoles: [],
+    rate: {
+      keyPrefix: "api-proxy:authenticated-read",
+      keyStrategy: "session_sub",
+      limit: 240,
+      windowSec: 60,
+      problemType: "proxy/too-many-requests",
+    },
+  },
+  {
+    kind: "template",
+    targetPath: "listings/:id/photos",
     methods: ["GET"],
     exposureClass: "authenticated_user",
     requiredRoles: [],

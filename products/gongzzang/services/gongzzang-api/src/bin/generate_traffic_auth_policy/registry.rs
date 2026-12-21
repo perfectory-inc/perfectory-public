@@ -36,7 +36,9 @@ pub struct PublicRoutePolicy {
     pub proxy_path_kind: String,
     pub proxy_path_source: String,
     pub proxy_path: String,
-    pub backend_route: String,
+    /// The API route the public route reaches; `None` for a page the web serves alone.
+    #[serde(default)]
+    pub backend_route: Option<String>,
     pub methods: Vec<String>,
     pub rate_policy: PublicRatePolicy,
     pub data_exposure_policy: DataExposurePolicy,

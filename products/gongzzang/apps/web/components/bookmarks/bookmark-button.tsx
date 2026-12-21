@@ -13,10 +13,12 @@ import {
   removeBookmark,
 } from "@/lib/listings/bookmarks";
 import { isReadOnlyPreview } from "@/lib/preview";
+import { useSignedIn } from "@/lib/session/signed-in";
 
-/** 매물을 관심 매물에 담고 빼는 하트. 미리보기에는 로그인도 공짱 API 도 없어서 그리지 않아요. */
+/** 매물을 관심 매물에 담고 빼는 하트. 로그인하지 않았거나 미리보기(로그인도 공짱 API 도 없음)면 그리지 않아요. */
 export function BookmarkButton({ listingId }: { listingId: string }) {
-  if (isReadOnlyPreview()) return null;
+  const signedIn = useSignedIn();
+  if (isReadOnlyPreview() || !signedIn) return null;
   return <Toggle listingId={listingId} />;
 }
 

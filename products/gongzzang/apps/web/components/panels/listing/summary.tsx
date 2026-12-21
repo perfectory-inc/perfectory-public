@@ -10,7 +10,7 @@ import { fetchParcel, jibunOf } from "@/lib/api/parcels";
 import { parcelMediaStore } from "@/lib/api/public-auction";
 import { formatAreaM2, formatAreaPyeong, formatPriceKrw } from "@/lib/listings/format";
 import { optionRows } from "@/lib/listings/options";
-import { descriptionText, type Listing } from "@/lib/listings/platform";
+import { descriptionText, fetchShownPhotos, type Listing } from "@/lib/listings/platform";
 import { type StoredFile, storedPhoto } from "@/lib/media/photo-src";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -71,7 +71,11 @@ export function ListingSummaryCard({
 
   return (
     <div className="flex flex-col gap-4 p-6">
-      <ListingPhotos keys={data.photos ?? []} alt={kind} />
+      {data.visibility === "public" ? (
+        <ListingPhotos keys={data.photos ?? []} alt={kind} />
+      ) : (
+        <SignedListingPhotos id={data.listing_id} alt={kind} />
+      )}
       <ListingHeader data={data} kind={kind} price={price} address={address} />
       <Rows rows={terms} />
       {assets.map((asset, index) => (
@@ -120,6 +124,33 @@ function ListingPhotos({ keys, alt }: { keys: readonly string[]; alt: string }) 
         />
       )}
     </>
+  );
+}
+
+/**
+ * The photos of a listing not everyone sees: the edge serves only the public listings' photos, so the platform signs
+ * a short-lived GET of each for the member who sees this one.
+ */
+function SignedListingPhotos({ id, alt }: { id: string; alt: string }) {
+  const photos = useQuery({
+    queryKey: ["panel", "listing", "photos", id],
+    queryFn: ({ signal }) => fetchShownPhotos(id, signal),
+    staleTime: 5 * 60_000,
+  });
+  const signed = photos.data?.photos ?? [];
+  if (signed.length === 0) return null;
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {signed.map((photo) => (
+        // biome-ignore lint/performance/noImgElement: a signed address, which the Next optimizer cannot fetch.
+        <img
+          key={photo.key}
+          src={photo.url}
+          alt={alt}
+          className="aspect-[4/3] w-full rounded-md object-cover"
+        />
+      ))}
+    </div>
   );
 }
 

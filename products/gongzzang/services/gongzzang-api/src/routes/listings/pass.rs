@@ -1,6 +1,7 @@
 //! `/listings…` — a member's call to the platform listing service, as the signed-in member: the same method at the
-//! same path and query under `/v1` (a new draft, an edit with its `If-Match`, the newest version with its photos' signed GETs, a
-//! photo's upload and confirm, a report of someone's listing), and the platform's answer comes back as it is. Who may do what, and what a listing
+//! same path and query under `/v1` (the list and one listing as the member sees them, a new draft, an edit with its
+//! `If-Match`, the newest version with its photos' signed GETs, a shown listing's photos' signed GETs, a photo's upload and
+//! confirm, a report of someone's listing), and the platform's answer comes back as it is. Who may do what, and what a listing
 //! holds, is the platform's to say.
 
 use axum::body::Bytes;
