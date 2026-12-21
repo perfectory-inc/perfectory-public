@@ -68,7 +68,7 @@ data "aws_secretsmanager_secret" "gongzzang_tunnel" {
 
 resource "aws_cloudwatch_log_group" "gongzzang" {
   name              = local.gongzzang.task.log_group
-  retention_in_days = local.contract.ecs.log_retention_days
+  retention_in_days = local.contract.logs.retention_days
 }
 
 # Execution: pull, write its log, inject its passwords and keys, the tunnel token and the member project's ids. The

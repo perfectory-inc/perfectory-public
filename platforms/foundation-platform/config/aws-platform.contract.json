@@ -30,6 +30,12 @@
     "noncurrent_days": 90,
     "reason": "The state of an AWS stack lives in its own account: the SSO role that applies it reads and writes it, so no second credential (the R2 keys the host's stacks use) reaches the laptop. Versioned so an apply that went wrong can be rolled back to the earlier state; old versions leave after 90 days. Locked by the S3 backend's own lock file (use_lockfile). The state holds no secret: the master password is RDS's own (manage_master_user_password) and the Dagster role's is written write-only (secret_string_wo); the state holds only the secrets' ARNs."
   },
+  "logs": {
+    "retention_days": 30,
+    "check_retention_days": 7,
+    "level": "info",
+    "reason": "Every log group of the account keeps retention_days (the privacy contract's application_log days: logs carry ids, never a request's headers or body), the production checks' runs and their runner check_retention_days (a run's rows are its artifact; the log is for the run's own day). Every service logs at level unless an apply sets one for a look (Lakekeeper's catalog_rust_log). Measured 2026-12-21 (prod-check log-groups): 117 MB a day in steady state, 0.09 USD; the week's average 806 MB came from ai-server's dockerd failing to write its containers' logs (12-13 to 12-20, 3.1 GB of syslog), now quiet. Lakekeeper kept 365 days as an audit record, but no reader used it as one and the platform's audit ledger is the record (owner 12-21 survey: one retention)."
+  },
   "ai_node": {
     "$comment": "What infra/aws keeps of the AI node (its role and document are ci.ai_node's, the fixed layer's; what runs on it is platforms/intelligence-platform/config/ai-node.contract.json). registration_open_until: while it is in the future, the stack holds one activation (limit 1, expiring then) and its id and code in the SecureString parameter activation_parameter, as two NAME=value lines, which the laptop pipes unseen, with scripts/ops/register-ai-node.sh, to the host over ssh (the command is in that script). Set it to null once registered; the plan then deletes both. Registered 2026-12-18 as mi-0d36e4d60e40576c7. registered: the node reports, so its alarms are armed (false before, or every alarm would fire). host: the node's hostname, the CloudWatch agent's host dimension. tag: what the activation gives the node and the association targets. The association runs the newest commit of the release that changed the node's files (ci.ai_node.sparse) when they change, and once a day.",
     "registration_open_until": null,
@@ -38,7 +44,6 @@
     "tag": {"key": "role", "value": "ai-node"},
     "activation_parameter": "activation",
     "schedule": "rate(1 day)",
-    "log_retention_days": 30,
     "log_groups": ["syslog", "ssm-agent"],
     "alarms": {
       "silent_minutes": 15,
@@ -231,7 +236,6 @@
         "connection": "perfectory-ops",
         "role": "perfectory-check-runner",
         "log_group": "/perfectory-ci-root/check-runner",
-        "log_retention_days": 7,
         "environment": {
           "type": "ARM_CONTAINER",
           "compute_type": "BUILD_GENERAL1_SMALL",
@@ -360,7 +364,6 @@
     "long_run_capacity_provider_strategy": [{ "capacityProvider": "FARGATE", "weight": 1 }],
     "one_off_task_size": { "cpu": 256, "memory": 512 },
     "ledger_task_size": { "cpu": 256, "memory": 1024 },
-    "log_retention_days": 30,
     "task_size_reason": "SSOT item 38: the size of every one-off task (a database bootstrap or migration, a probe, the reconciler, the ledger import) and of the two ledger tasks (audit, identity), and the log retention of the services' own log groups (data API, identity, staff), each spelled once here; the stacks read them (infra/aws, infra/aws-lakekeeper).",
     "long_run_capacity_reason": "W128b (2026-12-04, with W123o): the file runs of a lane whose files run in a task of their own (collect.lanes.<id>.files.task: the V-World sweep's RAON archives, about 10 minutes a file and a backlog of hundreds) run on demand, and so does that task (collect_lane.child_task_kwargs follows its run's capacity provider): a Spot reclaim spends the run's one retry as a real failure does (Dagster 1.13's run retries count both; no setting tells them apart), and the 2026-12-04 backfill spgrlvvq lost 13 files to two reclaims of one run. The file runs take it through the run tag ecs/run_task_kwargs, which dagster-aws 0.29.27 lays over run_task_kwargs (ecs/launcher.py, run_task_kwargs.update). Cost: the backlog's ~10 task-hours at x86 1 vCPU/4 GB are about 0.7 USD on demand against 0.2 on Spot. So does every load whose job commits once at its end (a lane started by its inputs whose job's commits is not as_it_goes, collect_lane.run_tags), W121g with the coordinator 2026-12-04: such a load cannot resume mid-way, so a reclaim repeats it whole and spends a retry (two land loads were cut about 50 minutes in, 2026-12-04). A load that commits as it goes runs on Spot as a collector does, which saves its state per page or file and resumes: the run's retry resumes after its last commit (W136 with the coordinator 2026-12-11). orchestration/tests/test_aws_run_capacity.py shows what such a load keeps from what its command reads (a Silver refresh's land batches or compare buckets in its lane contract, a by-PNU bake's state folder, a kind build's 시도 commits in kind_versions_build/kinds.rs); a job that says as_it_goes and is shown by none of them fails it. Measured 2026-12-10 UTC (Dagster runs, ecs/cpu by run time): every load was on demand, 309.5 vCPU-hours of runs against 1.1 on Spot; the loads now on Spot (land and compare-bucketed Silver refreshes, the 시도-committing kind builds, the by-PNU bakes) were 219.7 of them, so about 6 USD a day less at Spot's discount (computed from Cost Explorer's 0.0372 USD per on-demand vCPU-hour; measure after). The rest on demand are the loads that commit once at the end, the version builds above all; their fix is to commit as they go. Every other run stays on run_capacity_provider_strategy.",
     "reason": "One cluster for the Dagster service and every run task it launches. Container Insights stays off: the alarm reads the service metrics ECS publishes for free. Every role a run task may carry (the default run role with no policy, the run execution role, each lane's role) is under run_role_path, and Dagster may pass a role under that path and no other."
@@ -372,7 +375,6 @@
     },
     "services_reason": "The webserver and the daemon are each their own always-on service (coordinator 2026-11-27; Dagster's Docker and Helm deployments run them apart): one can be sized, restarted and deployed without the other, and a webserver that dies no longer stops the daemon (both containers of the one task were essential). Any number of webservers may run, so its deploy starts the new task before it stops the old one; a deployment has a single daemon, so its deploy stops the old one first (Dagster 1.13 docs, deploying-dagster-as-a-service). Each is Fargate's smallest ARM size, 0.25 vCPU and 0.5 GB, by the sizing rule (limit >= 1.5 x measured peak). Measured 2026-11-27 on AWS in the one task they shared (9.3 h, ECS task stats, ECS Exec): daemon 0.085 vCPU over 180 s, peak 263.6 MiB; webserver 0.018 vCPU, peak 246.7 MiB; the task's per-minute CloudWatch average 0.15 vCPU (p99 0.17), 301-303 MiB. On ai-server with 71 jobs (cAdvisor since 2026-11-25): daemon peak 299 MiB, 0.15 cores median and 0.25 at most (i5-13600KF); webserver 287 MiB, 0.02 cores. Both peaks x 1.5 fit 512 MiB. The daemon's CPU grows with the sensors and automation conditions the lanes bring: measure it again as lanes move in, and raise its size here. With 15 lanes (CloudWatch, ECS service CPUUtilization of 0.25 vCPU, hourly average / maximum): 15 % on 2026-11-27, 30 % from 11-27 12Z, 39 % from 11-28 18Z, 79 % / 100 % in the hour to 2026-12-02 01Z; memory peak 61 % of 512 MiB (314 MiB). The cause was not its size: each lane's automation sensor ticked every 30 s, 25 ticks a minute of 52 SQL statements each, so its CPU grew with every lane; the sensors' interval (dagster.automation) cuts the ticks tenfold, and the size stays until a measurement after it says otherwise. At Seoul prices each is 6.8 + 1.5 USD a month and 3.65 for its public IPv4. Sizes: prod-check service-metrics, hourly maxima 2026-12-10..11 at 256 CPU / 512 MB, after the sensor tick fix too: webserver CPU 100% and memory 98%, daemon 100% and 94%, code location foundation-aws 100% and 84%; memory = 1.5 x peak (753, 722, 645 MB) and CPU doubled, so 512 / 1024 (Fargate's least memory for 0.5 vCPU). The identity service the same (CPU 100%, memory 58%).",
     "log_group": "/perfectory-platform/dagster",
-    "log_retention_days": 30,
     "workspace": "/opt/dagster/workspace.yaml",
     "namespace": "perfectory-platform.internal",
     "code_locations": {
@@ -3419,7 +3421,6 @@
     },
     "container": "check",
     "entry_point": ["python", "orchestration/foundation_dagster/prod_check.py"],
-    "log_retention_days": 7,
     "webserver_port": 3000,
     "reason": "the declared production checks, each with its task size. The launcher (infra/aws check.tf, ci.check.launcher) admits these names alone and puts into the task nothing but the name and its arguments (one JSON object as a string), at this size; the task's entry point is the check runner (orchestration/foundation_dagster/prod_check.py), which RunTask cannot override and which checks the name and the arguments again. A check prints JSON lines to its log group, kept log_retention_days (a check's output may carry row-level values; the private repository's run that collects it keeps its artifact for a short while too). dagster-runs asks the Dagster webserver's GraphQL with the runner's own query texts (no mutation exists in the runner) on webserver_port, the port infra/aws dagster.tf's webserver command listens on. lake-snapshot reads a declared table's metadata (its snapshots and their summaries) from Lakekeeper as catalog_principal, a reader with select on every declared table (infra/aws-lakekeeper identity.tf). A new check is a pull request here: its name and size, and its function and test in the runner."
   },

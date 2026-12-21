@@ -48,7 +48,7 @@ data "aws_secretsmanager_secret" "data_api_tunnel" {
 
 resource "aws_cloudwatch_log_group" "data_api" {
   name              = local.data_api.task.log_group
-  retention_in_days = local.contract.ecs.log_retention_days
+  retention_in_days = local.contract.logs.retention_days
 }
 
 # The engine's master key, in its source slot (contract data_api.engine_key_source; collect.tf): held by the init and

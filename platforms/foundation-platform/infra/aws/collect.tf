@@ -213,7 +213,7 @@ resource "aws_iam_role" "r2_vend" {
 
 resource "aws_cloudwatch_log_group" "r2_vend" {
   name              = "/aws/lambda/${local.vendor_name}"
-  retention_in_days = local.dagster.log_retention_days
+  retention_in_days = local.contract.logs.retention_days
 }
 
 # The vendor alone reads the minting token.

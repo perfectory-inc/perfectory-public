@@ -95,7 +95,7 @@ resource "aws_iam_policy" "reader" {
 
 resource "aws_cloudwatch_log_group" "check" {
   name              = local.contract.ci.check.task.log_group
-  retention_in_days = local.contract.checks.log_retention_days
+  retention_in_days = local.contract.logs.check_retention_days
 }
 
 resource "aws_iam_role" "check" {

@@ -64,7 +64,7 @@ resource "aws_codeconnections_connection" "check_runner" {
 
 resource "aws_cloudwatch_log_group" "check_runner" {
   name              = local.runner.log_group
-  retention_in_days = local.runner.log_retention_days
+  retention_in_days = local.contract.logs.check_retention_days
 }
 
 # CodeBuild, for this project alone (the confused deputy's two conditions).

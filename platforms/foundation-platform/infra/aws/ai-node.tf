@@ -65,7 +65,7 @@ resource "aws_ssm_association" "ai_node" {
 resource "aws_cloudwatch_log_group" "ai_node" {
   for_each          = toset(local.ai_node.log_groups)
   name              = "${local.ai_node_fixed.log_group_prefix}/${each.key}"
-  retention_in_days = local.ai_node.log_retention_days
+  retention_in_days = local.contract.logs.retention_days
 }
 
 # Armed once the node reports (contract ai_node.registered). Their OK goes out only after an ALARM, as every alarm's

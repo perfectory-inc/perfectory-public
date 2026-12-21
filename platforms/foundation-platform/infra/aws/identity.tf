@@ -98,7 +98,7 @@ locals {
 
 resource "aws_cloudwatch_log_group" "identity" {
   name              = local.identity_service.log_group
-  retention_in_days = local.contract.ecs.log_retention_days
+  retention_in_days = local.contract.logs.retention_days
 }
 
 # The master key encrypts Zitadel's secrets in its database; it can never change once the instance exists (Zitadel's

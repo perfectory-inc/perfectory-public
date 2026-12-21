@@ -57,7 +57,7 @@ resource "aws_vpc_security_group_egress_rule" "staff_tunnel" {
 
 resource "aws_cloudwatch_log_group" "staff" {
   name              = local.staff_service.log_group
-  retention_in_days = local.contract.ecs.log_retention_days
+  retention_in_days = local.contract.logs.retention_days
 }
 
 # Dawneer's session login (contract staff.session_username): the bootstrap task sets it (foundation-bootstrap.sql), the
@@ -208,7 +208,7 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.staff_foundation_api.per_task) },
         { name = "IDENTITY_API_BASE_URL", value = local.staff_identity_api },
         { name = "ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
-        { name = "RUST_LOG", value = "info" },
+        { name = "RUST_LOG", value = local.contract.logs.level },
         ], local.staff_cutover ? [
         # The map-edit gateway, with this caller's own token (contract staff.map_edit_write_slot).
         { name = "FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL", value = local.staff_map_edit_url },
@@ -238,7 +238,7 @@ resource "aws_ecs_task_definition" "staff" {
         # Listing review goes to the listing API through the API edge, which passes the staff token on.
         { name = "DAWNEER_LISTING_API_BASE_URL", value = "https://${local.contract.api_edge.hostname}" },
         { name = "DAWNEER_DATABASE_URL", value = "postgres://${local.staff.session_username}@${local.staff_database}?sslmode=require&application_name=dawneer" },
-        { name = "RUST_LOG", value = "info" },
+        { name = "RUST_LOG", value = local.contract.logs.level },
       ]
       secrets = [
         { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_staff.arn}:session_password::" },

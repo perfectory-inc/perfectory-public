@@ -77,7 +77,7 @@ def expiry_of(store, kind, platform):
     if store.startswith("gongzzang."):
         return "gongzzang stack keep days" if f'contains(kind.stores, "{store}")' in text(GONGZZANG_STACK) else None
     if store == "cloudwatch.logs":
-        return "ECS log retention" if platform["ecs"]["log_retention_days"] == kind["days"] else None
+        return "ECS log retention" if platform["logs"]["retention_days"] == kind["days"] else None
     return None
 
 

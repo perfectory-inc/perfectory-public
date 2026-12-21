@@ -100,7 +100,7 @@ resource "aws_cloudwatch_metric_alarm" "listing_photo_purge_dead" {
 
 resource "aws_cloudwatch_log_group" "listing_api" {
   name              = local.listing_api.task.log_group
-  retention_in_days = local.contract.ecs.log_retention_days
+  retention_in_days = local.contract.logs.retention_days
 }
 
 # Execution: pull, write its log, inject its database password, the tunnel token, its catalog client, the platform
