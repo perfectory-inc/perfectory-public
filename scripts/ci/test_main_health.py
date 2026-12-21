@@ -107,13 +107,47 @@ class StuckTest(unittest.TestCase):
         self.assertEqual(self.stuck([self.job(11)], path=".github/workflows/report.yml"), {})
 
 
+class ObserveTest(unittest.TestCase):
+    """2026-12-21: the Compose smoke failed on main at 01:26 and passed from 02:40 on, each time in a run whose other job
+    failed or behind a day of branch runs; main-health, which looked only in the 50 newest wholly green runs of every
+    branch, kept main red on it for 10 hours."""
+
+    NOW = mh.datetime(2026, 12, 21, 12, 0, tzinfo=mh.timezone.utc)
+
+    def test_a_job_s_later_success_in_a_failed_run_on_main_clears_it(self) -> None:
+        def run(id_: int, hour: int, branch: str = "main") -> dict:
+            return {"id": id_, "name": "Foundation Platform CI", "event": "push", "head_branch": branch, "workflow_id": 9,
+                    "path": ".github/workflows/foundation-ci.yml", "html_url": f"https://x/{id_}", "head_sha": f"{id_}" * 40,
+                    "updated_at": f"2026-12-21T{hour:02d}:00:00Z"}
+        jobs = {1: [{"name": "smoke", "conclusion": "failure", "steps": [{"conclusion": "failure"}]}],
+                2: [{"name": "smoke", "conclusion": "success"}, {"name": "rust", "conclusion": "failure", "steps": [{"conclusion": "failure"}]}]}
+        asked = []
+
+        def api(path: str) -> dict:
+            asked.append(path)
+            if "/jobs?" in path:
+                return {"jobs": jobs[int(path.split("/runs/")[1].split("/")[0])]}
+            if "status=failure" in path:
+                return {"workflow_runs": [run(2, 5), run(1, 1)] if "event=push" in path else []}
+            self.assertIn("/workflows/9/runs?branch=main&status=completed", path)
+            return {"workflow_runs": [run(2, 5)]}
+
+        saved, mh.api = mh.api, api
+        try:
+            found = mh.observe("o/r", self.NOW, False, frozenset({"foundation-ci.yml"}))
+        finally:
+            mh.api = saved
+        self.assertEqual(mh.red(found[("Foundation Platform CI", "smoke")]), [])
+        self.assertEqual(len(mh.red(found[("Foundation Platform CI", "rust")])), 1)
+
+
 class BlameTest(unittest.TestCase):
     """The commits between a job's last success on main and its first failure there, each with its worker branch."""
 
     def blame(self, commits: list[tuple[str, str, list[str]]], in_scope: dict[str, bool],
               ends: frozenset[str] = frozenset()) -> dict | None:
         def api(path: str):
-            if "/runs?branch=main&status=success" in path:
+            if "/runs?branch=main&status=completed" in path:
                 return {"workflow_runs": [{"id": 5, "event": "push", "head_branch": "main", "head_sha": "g" * 40}]}
             if path.endswith("/runs/5/jobs?per_page=100"):
                 return {"jobs": [{"name": "Python suites", "conclusion": "success"}]}

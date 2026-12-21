@@ -68,9 +68,11 @@ MAIN_EVENTS = frozenset({"push", "schedule", "workflow_dispatch"})
 MAIN_HOURS = 26
 # Failed runs are read 100 a page; 2026-11-11 had about 150 in a day.
 FAILURE_PAGES = 5
-# How many newer successful runs of a workflow are opened to look for the job's success: more than
-# one workflow ran in any 3 hours measured (37 on 2026-11-11 21-24Z).
-SUCCESS_LOOKBACK = 40
+# A job's success is looked for in every finished run of its workflow on main, whatever the run's own verdict, read
+# 100 a page: 2026-12-21 the Compose smoke passed on main from 02:40 on, each time in a run another job failed or
+# among a day of branch runs, and a search of the 50 newest wholly green runs of every branch never saw it, so main
+# stayed red for 10 hours on a fixed job (and its blame measured from 48 commits back, too many to name a culprit).
+MAIN_RUN_PAGES = 3
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 # A range longer than this is named by its size only: the selector's answer per commit costs one API call each.
 MAX_SUSPECTS = 20
@@ -215,10 +217,9 @@ def observe(repo: str, now: datetime, bounded: bool, gating: frozenset[str]) -> 
     for (workflow, job), observations in failures.items():
         oldest = min(o["at"] for o in observations)
         latest = max(o["at"] for o in observations)
-        newer = api(
-            f"repos/{repo}/actions/workflows/{workflow_ids[workflow]}/runs?status=success&per_page=50&created={oldest}..{until}"
-        )["workflow_runs"]
-        for run in [run for run in newer if counts(run)][:SUCCESS_LOOKBACK]:  # newest first
+        for run in main_runs(repo, workflow_ids[workflow], f"{oldest}..{until}"):  # newest first
+            if not counts(run):
+                continue
             if any(j["name"] == job and j.get("conclusion") == "success" for j in jobs(run)):
                 observations.append(
                     {"at": run["updated_at"], "outcome": "pass", "source": source(run), "url": run["html_url"]}
@@ -226,6 +227,17 @@ def observe(repo: str, now: datetime, bounded: bool, gating: frozenset[str]) -> 
                 if run["updated_at"] > latest:
                     break  # a success after every failure: nothing older changes the answer
     return failures
+
+
+def main_runs(repo: str, workflow_id: int, created: str):
+    """The finished runs of a workflow on main created in `created`, newest first, whatever each run's own verdict:
+    a job's success counts in a run another job failed."""
+    for page in range(1, MAIN_RUN_PAGES + 1):
+        listed = api(f"repos/{repo}/actions/workflows/{workflow_id}/runs?branch=main&status=completed"
+                     f"&per_page=100&page={page}&created={created}")["workflow_runs"]
+        yield from listed
+        if len(listed) < 100:
+            return
 
 
 def selector_answer(file: str, changed: set[str], root: Path = ROOT) -> bool | None:
@@ -280,8 +292,7 @@ def blame(repo: str, job: str, streak: list[dict], branches: Callable[[], dict[s
     first = next((o for o in sorted(streak, key=lambda o: o["at"]) if o["source"] == "main" and o.get("sha")), None)
     if first is None:
         return None
-    runs = api(f"repos/{repo}/actions/workflows/{first['workflow_id']}/runs?branch=main&status=success"
-               f"&per_page=30&created=*..{first['at']}")["workflow_runs"]
+    runs = main_runs(repo, first["workflow_id"], f"*..{first['at']}")
     green = next((run["head_sha"] for run in runs if source(run) == "main" and any(
         j["name"] == job and j.get("conclusion") == "success"
         for j in api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"])), None)
