@@ -76,6 +76,9 @@ pub struct Transition {
     /// The one way of the deal (`transaction_method`) it is for; any when `None`.
     #[serde(default)]
     pub method: Option<String>,
+    /// Taken only when the write changes a field the list it names holds (`review_again_on`); `None`: otherwise.
+    #[serde(default)]
+    pub when: Option<String>,
 }
 
 impl Transition {
@@ -93,6 +96,8 @@ pub struct Lifecycle {
     pub transitions: Vec<Transition>,
     /// The role keys a reviewer's token holds one of.
     pub reviewers: BTreeSet<String>,
+    /// The fields review checked (`x-listing.review_again_on`): `a/b` a path, `*` every element of an array.
+    pub review_again_on: Vec<String>,
     /// What a report may say and how a reviewer decides it.
     pub report: crate::report::Reporting,
 }
@@ -108,6 +113,9 @@ impl Lifecycle {
             .context("config/listing.contract.json x-listing.transitions")?;
         let reviewers: BTreeSet<String> = serde_json::from_value(declared["reviewers"].clone())
             .context("config/listing.contract.json x-listing.reviewers")?;
+        let review_again_on: Vec<String> =
+            serde_json::from_value(declared["review_again_on"].clone())
+                .context("config/listing.contract.json x-listing.review_again_on")?;
         let statuses: Vec<&str> = schema["properties"]["status"]["enum"]
             .as_array()
             .context("the contract's status has no enum")?
@@ -121,6 +129,17 @@ impl Lifecycle {
             .filter_map(Value::as_str)
             .collect();
         for transition in &transitions {
+            if transition
+                .when
+                .as_deref()
+                .is_some_and(|when| when != "review_again_on")
+            {
+                bail!(
+                    "transition {} is taken when {:?}, a list the contract has not",
+                    transition.action,
+                    transition.when
+                );
+            }
             if let Some(method) = &transition.method {
                 if !methods.contains(&method.as_str()) {
                     bail!(
@@ -149,18 +168,65 @@ impl Lifecycle {
         Ok(Self {
             transitions,
             reviewers,
+            review_again_on,
             report,
+        })
+    }
+
+    /// Whether `after` changes a field of `before` that review checked ([`Self::review_again_on`]), each path's
+    /// values compared as a set (assets reordered are the same assets).
+    #[must_use]
+    pub fn reviews_again(&self, before: &Value, after: &Value) -> bool {
+        fn at(value: &Value, path: &[&str], found: &mut Vec<String>) {
+            match path.split_first() {
+                None => found.push(value.to_string()),
+                Some((&"*", rest)) => {
+                    for each in value.as_array().into_iter().flatten() {
+                        at(each, rest, found);
+                    }
+                }
+                Some((key, rest)) => at(value.get(*key).unwrap_or(&Value::Null), rest, found),
+            }
+        }
+        self.review_again_on.iter().any(|path| {
+            let path: Vec<&str> = path.split('/').collect();
+            let (mut was, mut is) = (Vec::new(), Vec::new());
+            at(before, &path, &mut was);
+            at(after, &path, &mut is);
+            was.sort_unstable();
+            is.sort_unstable();
+            was != is
         })
     }
 
     /// The transition `action` from `from` of a listing whose way of the deal is `method`, or `None`.
     #[must_use]
     pub fn find(&self, action: &str, from: Option<&str>, method: &str) -> Option<&Transition> {
-        self.transitions.iter().find(|t| {
-            t.action == action
-                && t.from.as_deref() == from
-                && t.method.as_deref().is_none_or(|only| only == method)
-        })
+        self.find_changing(action, from, method, false)
+    }
+
+    /// As [`Self::find`], for a write that `changes` a field review checked: then the transition taken on such a
+    /// change (`when`) comes first.
+    #[must_use]
+    pub fn find_changing(
+        &self,
+        action: &str,
+        from: Option<&str>,
+        method: &str,
+        changes: bool,
+    ) -> Option<&Transition> {
+        let found = |when: bool| {
+            self.transitions.iter().find(|t| {
+                t.action == action
+                    && t.from.as_deref() == from
+                    && t.method.as_deref().is_none_or(|only| only == method)
+                    && t.when.is_some() == when
+            })
+        };
+        changes
+            .then(|| found(true))
+            .flatten()
+            .or_else(|| found(false))
     }
 
     /// Whether `action` is a transition of an existing listing (any `from`) a request may make.
@@ -1185,9 +1251,29 @@ async fn transition(
         }
     }
     let from = current["status"].as_str().unwrap_or_default();
-    let Some(transition) = writes
-        .lifecycle
-        .find(action, Some(from), method_of(brokerage))
+    let change = match change {
+        Change::Fields(mut fields) => {
+            // A place resolved for a code stays only while the code is the same.
+            let place = if fields.get("primary_pnu") == current.get("primary_pnu") {
+                current["place_id"].clone()
+            } else {
+                Value::Null
+            };
+            fields.insert("place_id".to_owned(), place);
+            Change::Fields(fields)
+        }
+        status @ Change::Status(_) => status,
+    };
+    let changes = match &change {
+        Change::Fields(fields) => writes
+            .lifecycle
+            .reviews_again(&current, &Value::Object(fields.clone())),
+        Change::Status(_) => false,
+    };
+    let Some(transition) =
+        writes
+            .lifecycle
+            .find_changing(action, Some(from), method_of(brokerage), changes)
     else {
         return status(
             StatusCode::CONFLICT,
@@ -1227,16 +1313,14 @@ async fn transition(
         }
     }
     let (mut document, reason) = match change {
-        Change::Fields(fields) => {
-            let mut document = fields;
-            // A place resolved for a code stays only while the code is the same.
-            let place = if document.get("primary_pnu") == current.get("primary_pnu") {
-                current["place_id"].clone()
-            } else {
-                Value::Null
-            };
-            document.insert("place_id".to_owned(), place);
+        Change::Fields(mut document) => {
             document.insert("transaction_method".to_owned(), json!(method_of(brokerage)));
+            // An edit that leaves what review checked as it was keeps review's word on the owner's papers.
+            if transition.to == "published" {
+                if let Some(verified) = current.get("real_ownership_verified") {
+                    document.insert("real_ownership_verified".to_owned(), verified.clone());
+                }
+            }
             (document, None)
         }
         Change::Status(reason) => match current.clone() {
@@ -1249,7 +1333,7 @@ async fn transition(
     document.insert("version".to_owned(), json!(version + 1));
     document.insert("status".to_owned(), json!(transition.to));
     document.insert("updated_at".to_owned(), now.clone());
-    let published_at = if transition.to == "published" {
+    let published_at = if transition.to == "published" && from != "published" {
         now
     } else {
         current["published_at"].clone()

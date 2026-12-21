@@ -3,7 +3,7 @@
 
 use std::error::Error;
 
-use foundation_listing_api::{schema, Contract, COLUMNS};
+use foundation_listing_api::{schema, write::Lifecycle, Contract, COLUMNS};
 use serde_json::{json, Value};
 
 /// Every property name in `value`, at any depth (the root's, the assets', the options').
@@ -123,6 +123,69 @@ fn the_contracts_history_is_the_table_the_list_reads() -> Result<(), Box<dyn Err
     assert_eq!(
         schema()?["x-listing"]["history"],
         lakehouse_domain::SILVER_LISTING_VERSION.table_name.as_str()
+    );
+    Ok(())
+}
+
+/// A published direct listing goes back to review only for a change to what review checked (x-listing.review_again_on).
+#[test]
+fn an_edit_of_a_published_direct_listing_is_reviewed_again_only_for_what_review_checked(
+) -> Result<(), Box<dyn Error>> {
+    let lifecycle = Lifecycle::from_contract(&schema()?)?;
+    let before = json!({
+        "primary_pnu": "9999910100100010000", "place_id": "p", "sale_price_krw": 1,
+        "assets": [{ "pnu": "9999910100100010000" }, { "pnu": "9999910100100020000", "building_register_key": "k" }]
+    });
+    let changed = |path: &[&str], to: Value| {
+        let mut after = before.clone();
+        let mut at = &mut after;
+        for key in path {
+            at = match key.parse::<usize>() {
+                Ok(index) => &mut at[index],
+                Err(_) => &mut at[*key],
+            };
+        }
+        *at = to;
+        lifecycle.reviews_again(&before, &after)
+    };
+    assert!(
+        !changed(&["sale_price_krw"], json!(2)),
+        "a price is no ownership"
+    );
+    assert!(!changed(&["description"], json!("새 설명")));
+    let mut reordered = before.clone();
+    reordered["assets"] = json!([before["assets"][1], before["assets"][0]]);
+    assert!(
+        !lifecycle.reviews_again(&before, &reordered),
+        "the same assets in another order"
+    );
+    assert!(changed(&["primary_pnu"], json!("9999910100100030000")));
+    assert!(changed(&["place_id"], Value::Null));
+    assert!(changed(
+        &["assets", "1", "building_register_key"],
+        json!("k2")
+    ));
+    assert!(changed(
+        &["assets", "0", "pnu"],
+        json!("9999910100100030000")
+    ));
+    let to = |method, changes| {
+        lifecycle
+            .find_changing("edit", Some("published"), method, changes)
+            .map(|t| t.to.as_str())
+    };
+    assert_eq!(to("direct", false), Some("published"));
+    assert_eq!(to("direct", true), Some("in_review"));
+    assert_eq!(
+        to("brokerage", true),
+        Some("published"),
+        "an office's listing has no review"
+    );
+    assert_eq!(
+        lifecycle
+            .find("edit", Some("published"), "direct")
+            .map(|t| t.to.as_str()),
+        Some("published")
     );
     Ok(())
 }
