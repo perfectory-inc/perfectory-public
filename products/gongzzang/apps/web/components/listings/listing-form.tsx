@@ -35,6 +35,7 @@ import {
   DEAL_AMOUNTS,
   DEAL_TYPES,
   listingFormValues,
+  VISIBILITIES,
 } from "@/lib/listings/schema";
 import { BROKERAGES_QUERY_KEY, fetchMyBrokerages } from "@/lib/members/brokerages";
 import {
@@ -76,7 +77,7 @@ export async function showCreateListingHttpError(
 }
 
 interface SelectFieldProps {
-  name: "category" | "asset_type" | "deal_type";
+  name: "category" | "asset_type" | "deal_type" | "visibility";
   label: string;
   options: readonly string[];
   optionLabel: (value: string) => string;
@@ -215,6 +216,7 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
           deposit_krw: null,
           monthly_rent_krw: null,
           price_negotiable: false,
+          visibility: "public",
           description: "",
         },
     mode: "onBlur",
@@ -324,6 +326,16 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
           ))}
         </div>
       ) : null}
+
+      <SelectField
+        name="visibility"
+        label={t("labels.visibility")}
+        options={VISIBILITIES}
+        optionLabel={(value) => tValue(`Visibility.${value}`)}
+        placeholder={t("labels.selectPlaceholder")}
+        register={register}
+        error={tErr(errors.visibility?.message)}
+      />
 
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" {...register("price_negotiable")} />

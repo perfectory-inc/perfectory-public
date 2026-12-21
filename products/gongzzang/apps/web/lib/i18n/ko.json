@@ -88,6 +88,7 @@
       "pnu": "PNU (필지 번호, 19자리)",
       "amount": "{field} (원)",
       "description": "설명",
+      "visibility": "공개 범위",
       "selectPlaceholder": "선택해 주세요"
     },
     "submit": {

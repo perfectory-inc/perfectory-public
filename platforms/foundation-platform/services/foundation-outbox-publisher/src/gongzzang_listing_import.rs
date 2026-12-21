@@ -51,7 +51,16 @@ struct Import {
     renamed: BTreeMap<String, String>,
     lowercased: BTreeSet<String>,
     verbatim: BTreeSet<String>,
+    visibility: Visibility,
     photos: Photos,
+}
+
+/// The old flag `from` as the contract's visibility: `when_true` where it is true, `otherwise` where not or absent.
+#[derive(Debug, Deserialize)]
+struct Visibility {
+    from: String,
+    when_true: String,
+    otherwise: String,
 }
 
 /// Where the old photos are served and where they are stored (the declaration's `photos`).
@@ -187,8 +196,17 @@ impl Import {
             return None;
         }
         let mut listing = Map::new();
+        let visibility = if old.get(&self.visibility.from) == Some(&Value::Bool(true)) {
+            &self.visibility.when_true
+        } else {
+            &self.visibility.otherwise
+        };
+        listing.insert("visibility".to_owned(), json!(visibility));
         for (key, value) in old {
-            if self.personal_fields.contains(&key) || self.ignored_fields.contains(&key) {
+            if self.personal_fields.contains(&key)
+                || self.ignored_fields.contains(&key)
+                || key == self.visibility.from
+            {
                 continue;
             }
             let name = self
@@ -454,6 +472,14 @@ mod tests {
         );
         assert_eq!(listing["version"], 1);
         assert_eq!(listing["deal_type"], "lease");
+        assert_eq!(listing["visibility"], "public");
+        let mut members_only = old();
+        members_only.insert("businessMemberOnly".to_owned(), json!(true));
+        let members_only = Import::declared()?
+            .to_contract(members_only)
+            .context("published")?;
+        assert_eq!(members_only["visibility"], "verified_business");
+        assert!(members_only.get("business_member_only").is_none());
         assert_eq!(listing["deposit_krw"], 1000);
         assert_eq!(listing["primary_pnu"], "9999910100100010000");
         assert!(

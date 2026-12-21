@@ -21,6 +21,13 @@ export const ASSET_TYPES = [
 
 export const DEAL_TYPES = ["sale", "lease"] as const satisfies readonly Listing["deal_type"][];
 
+/** Who sees the listing once published: anyone, verified businesses, or none but its holders. */
+export const VISIBILITIES = [
+  "public",
+  "verified_business",
+  "private",
+] as const satisfies readonly Listing["visibility"][];
+
 /** The amounts each deal names (the contract's `allOf`: a sale its price, a lease its deposit and rent). */
 export const DEAL_AMOUNTS = {
   sale: ["sale_price_krw"],
@@ -38,6 +45,7 @@ export const createListingSchema = z
     category: z.enum(CATEGORIES, { error: "listingForm.errors.required" }),
     asset_type: z.enum(ASSET_TYPES, { error: "listingForm.errors.required" }),
     deal_type: z.enum(DEAL_TYPES, { error: "listingForm.errors.required" }),
+    visibility: z.enum(VISIBILITIES, { error: "listingForm.errors.required" }),
     sale_price_krw: amount,
     deposit_krw: amount,
     monthly_rent_krw: amount,
@@ -71,6 +79,7 @@ export function createListingBody(values: CreateListingFormValues): Record<strin
     asset_type: values.asset_type,
     listing_source: "member",
     deal_type: values.deal_type,
+    visibility: values.visibility,
     ...amounts,
     price_negotiable: values.price_negotiable,
     primary_pnu: values.pnu,
@@ -99,6 +108,7 @@ export function listingFormValues(listing: Listing): CreateListingFormValues {
     category: listing.category as CreateListingFormValues["category"],
     asset_type: listing.asset_type,
     deal_type: listing.deal_type,
+    visibility: listing.visibility,
     sale_price_krw: listing.sale_price_krw ?? null,
     deposit_krw: listing.deposit_krw ?? null,
     monthly_rent_krw: listing.monthly_rent_krw ?? null,

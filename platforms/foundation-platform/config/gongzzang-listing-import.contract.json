@@ -76,6 +76,12 @@
     "warehouse_purposes"
   ],
   "verbatim": ["descriptionJson"],
+  "visibility": {
+    "from": "businessMemberOnly",
+    "when_true": "verified_business",
+    "otherwise": "public",
+    "reason": "The listing contract's visibility, which the old listings do not name: the old site's flag that only business members saw a listing becomes verified_business, and every other listing, which the old public API served to anyone, public."
+  },
   "photos": {
     "base_url": "https://static.gongzzang.com/",
     "key_form_from": "naming.contract.json#/areas/media/forms/listing_photo",

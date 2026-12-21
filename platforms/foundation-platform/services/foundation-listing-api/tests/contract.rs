@@ -83,6 +83,7 @@ fn listing() -> Value {
         "asset_type": "land",
         "transaction_method": "direct",
         "deal_type": "sale",
+        "visibility": "public",
         "sale_price_krw": 1_000_000_000,
         "assets": [{ "asset_type": "land", "is_primary": true, "order_number": 1, "pnu": "9999910100100010000" }]
     })
@@ -102,6 +103,16 @@ fn the_contract_takes_a_listing_and_refuses_a_person_a_bad_id_or_a_lease_without
     let mut lease_without_rent = listing();
     lease_without_rent["deal_type"] = json!("lease");
     assert!(!contract.violations(&lease_without_rent).is_empty());
+    let mut unsaid = listing();
+    unsaid
+        .as_object_mut()
+        .ok_or("not an object")?
+        .remove("visibility");
+    assert_eq!(
+        contract.violations(&unsaid).len(),
+        1,
+        "a listing says who sees it"
+    );
     Ok(())
 }
 

@@ -143,13 +143,14 @@ impl ListingCopy {
         })
     }
 
-    /// The public listings `filter` keeps whose point is in `bbox` (west, south, east, north), after
-    /// `after` (an id), at most `limit` of them.
+    /// The public listings `audience` sees that `filter` keeps whose point is in `bbox` (west, south, east,
+    /// north), after `after` (an id), at most `limit` of them.
     ///
     /// # Errors
     /// The catalog or a table cannot be read.
     pub async fn page(
         &self,
+        audience: crate::Audience,
         after: Option<&str>,
         limit: u32,
         filter: Option<&Filter>,
@@ -160,6 +161,7 @@ impl ListingCopy {
         // that (then the same filter is served as SQL and tiles).
         let kept: Vec<&Arc<Listed>> = listings
             .iter()
+            .filter(|listed| audience.sees(&listed.document))
             .filter(|listed| {
                 filter.is_none_or(|filter| filter.keeps(&listed.document, &listed.place))
             })

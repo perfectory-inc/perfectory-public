@@ -21,6 +21,7 @@ const sale = {
   deposit_krw: null,
   monthly_rent_krw: null,
   price_negotiable: false,
+  visibility: "public",
   description: "합성 설명",
 } as const;
 
@@ -54,6 +55,7 @@ describe("createListingBody", () => {
       category: "factory",
       asset_type: "building",
       deal_type: "sale",
+      visibility: "public",
       sale_price_krw: 500_000_000,
       primary_pnu: sale.pnu,
       assets: [{ asset_type: "building", is_primary: true, order_number: 0, pnu: sale.pnu }],
