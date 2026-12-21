@@ -1,9 +1,12 @@
 //! Closing the listings of members who left (config/privacy-retention.contract.json): the daily erasure run's step
 //! for the listing store.
 //!
-//! Each listing a leaving member owns whose newest version is not closed gets one more version, the newest's copy
-//! (its fields, places and contract) closed (the contract's `erase` transition, by `system`), with its outbox event and one audit event of source
-//! `erasure`, in one transaction. A closed listing is left as it is, so a second run changes nothing.
+//! Each listing a leaving member owns gets one more version, the newest's copy (its fields, places and contract), with
+//! its outbox event and one audit event of source `erasure`, in one transaction: an office's listing is the office's
+//! (12-02 notifications brief 12.1), so it is handed over, its status kept and its owner emptied (the contract's
+//! `hand_over`), and its office's members hold it; any other whose newest version is not closed is closed (`erase`).
+//! Both by `system`. A handed-over listing names the member no more and a closed one is left as it is, so a second run
+//! changes nothing.
 //!
 //! Then, whoever left, every listing whose newest version was closed longer ago than the store's kept kind's days
 //! (`listing_advertisement`) leaves whole through `listing.listings_past_retention`: its versions and their outbox
@@ -95,6 +98,8 @@ pub struct Erased {
     pub owners: usize,
     /// The listings it closed.
     pub listings_closed: usize,
+    /// The offices' listings it handed over to their office.
+    pub listings_handed_over: usize,
     /// Their listings that were closed already.
     pub already_closed: usize,
     /// The listings, anyone's, that left whole: closed longer ago than their period.
@@ -103,7 +108,9 @@ pub struct Erased {
     pub reports_expired: usize,
 }
 
-/// Closes every listing `members` own, then deletes every listing closed longer ago than [`EXPIRES`]' days in `keep`
+/// Hands the members' office listings over and closes the rest, then ends what is past its period.
+///
+/// Hands every office's listing `members` own over to its office and closes every other, then deletes every listing closed longer ago than [`EXPIRES`]' days in `keep`
 /// and every report decided longer ago than [`REPORTS_EXPIRE`]' days.
 ///
 /// # Errors
@@ -146,13 +153,18 @@ pub async fn erase_owners(
             continue;
         };
         let from = document["status"].as_str().unwrap_or_default().to_owned();
-        if from == "closed" {
+        let method = crate::write::method_of(brokerage);
+        let action = if brokerage.is_some() {
+            "hand_over"
+        } else if from == "closed" {
             erased.already_closed += 1;
             continue;
-        }
+        } else {
+            "erase"
+        };
         let transition = lifecycle
-            .find("erase", Some(&from))
-            .with_context(|| format!("the contract has no erase of a {from} listing"))?;
+            .find(action, Some(&from), method)
+            .with_context(|| format!("the contract has no {action} of a {from} listing"))?;
         let version = document["version"].as_i64().unwrap_or_default();
         let serde_json::Value::Object(mut closed) = document else {
             bail!("listing {listing_id} is not an object");
@@ -164,7 +176,7 @@ pub async fn erase_owners(
             action: &transition.action,
             actor: Actor::Erasure,
             document: closed.into(),
-            owner,
+            owner: if brokerage.is_some() { None } else { owner },
             brokerage,
             business,
             before: Some(json!({ "version": version, "status": from })),
@@ -172,9 +184,13 @@ pub async fn erase_owners(
             recorded: Some(&recorded),
         };
         if !commit(pool, contract, &write).await? {
-            bail!("listing {listing_id} changed while it was closed; run again");
+            bail!("listing {listing_id} changed while the erasure wrote it; run again");
         }
-        erased.listings_closed += 1;
+        if brokerage.is_some() {
+            erased.listings_handed_over += 1;
+        } else {
+            erased.listings_closed += 1;
+        }
     }
     let expired: Vec<Uuid> = sqlx::query_scalar("SELECT listing.listings_past_retention($1)")
         .bind(i32::from(days))

@@ -6,6 +6,7 @@ export const LISTING_STATUS_LABEL: Record<Listing["status"], string> = {
   in_review: "검토 대기",
   rejected: "반려",
   published: "게시",
+  paused: "멈춤",
   closed: "내림",
 };
 

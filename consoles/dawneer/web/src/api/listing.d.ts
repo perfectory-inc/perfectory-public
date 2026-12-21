@@ -11,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 게시된 매물 중 부른 이가 보는 것(visibility: 토큰 없으면 public, 인증 사업자 회원이면 public 과 verified_business), 필터가 남긴 것을 id 가 새것부터 쪽마다. */
+        /** 게시된 매물 중 부른 이가 보는 것(visibility: 토큰 없으면 public, 인증 사업자 대표면 public 과 verified_business), 필터가 남긴 것을 id 가 새것부터 쪽마다. */
         get: operations["listings"];
         put?: never;
         /** 새 매물: 첫 판은 초안, 부른 회원이 소유자. 사무소(brokerage_id) 하나나 사업자(business_id, 직거래) 하나가 낸다. */
@@ -507,10 +507,10 @@ export interface components {
             /** @description 매매가 (원). */
             sale_price_krw?: number;
             /**
-             * @description 이 판의 생애 단계. 공개 읽기는 published 나 closed 인 가장 새 판이 published 일 때 그 판을 낸다.
+             * @description 이 판의 생애 단계. 공개 읽기는 published·paused·closed 인 가장 새 판이 published 일 때 그 판을 낸다. paused 는 사무소·사업자가 멈춘 동안(폐업·휴업·사람 0명) 매일 확인이 내린 것이다.
              * @enum {unknown}
              */
-            status: "draft" | "in_review" | "rejected" | "published" | "closed";
+            status: "draft" | "in_review" | "rejected" | "published" | "paused" | "closed";
             /** @description 태그. */
             tags?: string[];
             /**
@@ -526,7 +526,7 @@ export interface components {
             /** @description 판 번호. 바뀔 때마다 1 씩 는다. */
             version: number;
             /**
-             * @description 누가 보나: public 은 누구나(로그인 없이도), verified_business 는 인증 사업자(국세청 확인 사업자의 대표나 중개사무소 소속 회원), private 는 아무도. 소유자와 그 사무소·사업자는 어느 것이든 자기 매물을 본다. 끝난 매물은 status 가 closed.
+             * @description 누가 보나: public 은 누구나(로그인 없이도), verified_business 는 인증 사업자(국세청 확인 사업자의 대표, 중개사무소 소속만으로는 아님), private 는 아무도. 소유자와 그 사무소·사업자는 어느 것이든 자기 매물을 본다. 끝난 매물은 status 가 closed.
              * @enum {unknown}
              */
             visibility: "private" | "verified_business" | "public";
@@ -620,7 +620,7 @@ export interface components {
             /** @description 태그. */
             tags?: string[];
             /**
-             * @description 누가 보나: public 은 누구나(로그인 없이도), verified_business 는 인증 사업자(국세청 확인 사업자의 대표나 중개사무소 소속 회원), private 는 아무도. 소유자와 그 사무소·사업자는 어느 것이든 자기 매물을 본다. 끝난 매물은 status 가 closed.
+             * @description 누가 보나: public 은 누구나(로그인 없이도), verified_business 는 인증 사업자(국세청 확인 사업자의 대표, 중개사무소 소속만으로는 아님), private 는 아무도. 소유자와 그 사무소·사업자는 어느 것이든 자기 매물을 본다. 끝난 매물은 status 가 closed.
              * @enum {unknown}
              */
             visibility: "private" | "verified_business" | "public";

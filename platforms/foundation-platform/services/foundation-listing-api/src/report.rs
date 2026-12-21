@@ -568,7 +568,11 @@ async fn take_down(
         return Ok(false);
     };
     let from = current["status"].as_str().unwrap_or_default().to_owned();
-    let Some(transition) = writes.lifecycle.find("close", Some(&from)) else {
+    let Some(transition) =
+        writes
+            .lifecycle
+            .find("close", Some(&from), crate::write::method_of(brokerage))
+    else {
         return Ok(false);
     };
     let Value::Object(mut document) = current else {

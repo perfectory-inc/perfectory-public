@@ -17,6 +17,7 @@ use foundation_listing_api::{
     append_in,
     erase::{erase_owners, photos_past_retention, Erased, EXPIRES, REPORTS_EXPIRE},
     filter::Queryables,
+    hold::{hold, listers, Holding, Listers},
     router, schema,
     write::{Lifecycle, Members, Writes},
     AppState, Contract,
@@ -344,15 +345,17 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         let (public, _, read) = ask(&app, Method::GET, &mine, None, None, None).await?;
         assert_eq!((public, read["sale_price_krw"].as_i64()), (StatusCode::OK, Some(900_000_000)));
 
-        // Another member of the office edits the office's listing; its published version stays shown until reviewed.
-        assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), broker_t, Some("\"1\""), None).await?.0, StatusCode::OK);
-        assert_eq!(ask(&app, Method::POST, &format!("{one}:publish"), reviewer_t, Some("\"2\""), None).await?.0, StatusCode::OK);
+        // The office's broker publishes its listing at once, no review (the law holds the broker to it); another member
+        // of the office edits it, and its published version stays shown until published again.
+        assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), broker_t, Some("\"1\""), None).await?.0, StatusCode::CONFLICT);
+        assert_eq!(ask(&app, Method::POST, &format!("{one}:publish"), reviewer_t, Some("\"1\""), None).await?.0, StatusCode::FORBIDDEN);
+        assert_eq!(ask(&app, Method::POST, &format!("{one}:publish"), broker_t, Some("\"1\""), None).await?.0, StatusCode::OK);
         let mut revised = fields();
         revised["sale_price_krw"] = json!(800_000_000);
-        let (revision, tag, _) = ask(&app, Method::PUT, &one, colleague_t, Some("\"3\""), Some(&revised)).await?;
-        assert_eq!((revision, tag.as_deref()), (StatusCode::OK, Some("\"4\"")));
+        let (revision, tag, _) = ask(&app, Method::PUT, &one, colleague_t, Some("\"2\""), Some(&revised)).await?;
+        assert_eq!((revision, tag.as_deref()), (StatusCode::OK, Some("\"3\"")));
         let (_, _, still) = ask(&app, Method::GET, &one, None, None, None).await?;
-        assert_eq!((still["version"].as_i64(), still["sale_price_krw"].as_i64()), (Some(3), Some(1_000_000_000)));
+        assert_eq!((still["version"].as_i64(), still["sale_price_krw"].as_i64()), (Some(2), Some(1_000_000_000)));
 
         // Every write is one audit event of its action, actor and listing, and one outbox event.
         let actions: Vec<(String, String)> =
@@ -365,8 +368,7 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
             ("listing.edit", "owner-sub"),
             ("listing.submit", "owner-sub"),
             ("listing.publish", "reviewer-sub"),
-            ("listing.submit", "broker-sub"),
-            ("listing.publish", "reviewer-sub"),
+            ("listing.publish", "broker-sub"),
             ("listing.edit", "colleague-sub"),
         ];
         assert_eq!(
@@ -377,7 +379,7 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
             .bind(foundation_listing_api::VERSION_APPENDED)
             .fetch_one(&pool)
             .await?;
-        assert_eq!(events, 8);
+        assert_eq!(events, 7);
         Ok(())
     })
     .await
@@ -398,17 +400,19 @@ async fn a_listing_is_seen_by_its_visibility_and_by_its_parties_whatever_it_is()
         let tokens = (
             token(&issuer.uri(), "owner-sub", &[])?,
             token(&issuer.uri(), "outsider-sub", &[])?,
-            token(&issuer.uri(), "verified-sub", &["Broker"])?,
+            token(&issuer.uri(), "verified-sub", &[])?,
             token(&issuer.uri(), "reviewer-sub", &["Operator"])?,
         );
         let members = members(
             &[(tokens.0.as_str(), owner), (tokens.1.as_str(), outsider), (tokens.2.as_str(), verified)],
             office,
-            &[verified],
+            &[outsider],
         )
         .await;
         represents(&members, firm, owner).await;
-        offices(&members, &tokens.2, &[office]).await;
+        // The outsider is a broker of an office: that alone is no verified business.
+        offices(&members, &tokens.1, &[office]).await;
+        businesses(&members, &tokens.2, &[Uuid::now_v7()]).await;
         let app = app(pool.clone(), &issuer, &members)?;
         let (owner_t, outsider_t, verified_t, reviewer_t) =
             (Some(tokens.0.as_str()), Some(tokens.1.as_str()), Some(tokens.2.as_str()), Some(tokens.3.as_str()));
@@ -421,7 +425,7 @@ async fn a_listing_is_seen_by_its_visibility_and_by_its_parties_whatever_it_is()
         assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), owner_t, Some("\"1\""), None).await?.0, StatusCode::OK);
         assert_eq!(ask(&app, Method::POST, &format!("{one}:publish"), reviewer_t, Some("\"2\""), None).await?.0, StatusCode::OK);
 
-        // Anyone and a member of no office or business see none of it; a verified business, its owner and a reviewer do.
+        // Anyone and a broker of another office see none of it; a verified business, its owner and a reviewer do.
         for who in [None, outsider_t] {
             assert_eq!(ask(&app, Method::GET, &one, who, None, None).await?.0, StatusCode::NOT_FOUND);
             assert_eq!(ask(&app, Method::GET, &format!("{one}/photos"), who, None, None).await?.0, StatusCode::NOT_FOUND);
@@ -704,8 +708,57 @@ async fn a_listing_closed_past_its_period_leaves_with_its_events() -> TestResult
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn erasure_closes_a_leaving_members_open_listings_once_and_audits_ids_only() -> TestResult<()>
-{
+async fn a_stopped_offices_listings_pause_and_show_again_when_it_opens() -> TestResult<()> {
+    run_in_disposable_database("listing_hold", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user)")
+            .execute(&pool)
+            .await?;
+        let contract = Contract::load()?;
+        let lifecycle = Lifecycle::from_contract(&schema()?)?;
+        let (office, firm) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut ids = Vec::new();
+        for (brokerage, business) in [(Some(office), None), (None, Some(firm))] {
+            let id = Uuid::now_v7();
+            let now = json!(chrono::Utc::now());
+            let mut listing = fields();
+            listing["listing_id"] = json!(id);
+            listing["version"] = json!(1);
+            listing["status"] = json!("published");
+            listing["updated_at"] = now.clone();
+            listing["published_at"] = now;
+            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(Uuid::now_v7()), brokerage, business, None).await?);
+            ids.push(id);
+        }
+        assert_eq!(listers(&pool).await?, Listers { brokerages: vec![office], businesses: vec![firm] });
+        assert!(hold(&pool, &contract, &lifecycle, &[office], &[office]).await.is_err(), "stopped and open at once");
+        let app = app_without_writes(pool.clone())?;
+        let (paused, other) = (format!("/v1/listings/{}", ids[0]), format!("/v1/listings/{}", ids[1]));
+
+        // The stopped office's listing pauses and is shown to no one; the open business's stays; again changes nothing.
+        assert_eq!(hold(&pool, &contract, &lifecycle, &[office], &[firm]).await?, Holding { paused: 1, resumed: 0 });
+        assert_eq!(hold(&pool, &contract, &lifecycle, &[office], &[firm]).await?, Holding::default());
+        assert_eq!(ask(&app, Method::GET, &paused, None, None, None).await?.0, StatusCode::NOT_FOUND);
+        assert_eq!(ask(&app, Method::GET, &other, None, None, None).await?.0, StatusCode::OK);
+        assert_eq!(listers(&pool).await?, Listers { brokerages: vec![office], businesses: vec![firm] }, "a paused one too");
+
+        // Open again, it is published again.
+        assert_eq!(hold(&pool, &contract, &lifecycle, &[], &[office, firm]).await?, Holding { paused: 0, resumed: 1 });
+        assert_eq!(ask(&app, Method::GET, &paused, None, None, None).await?.0, StatusCode::OK);
+        let actions: Vec<String> =
+            sqlx::query_scalar("SELECT action FROM listing.audit_event WHERE source = 'listing' ORDER BY event_id")
+                .fetch_all(&pool)
+                .await?;
+        assert_eq!(actions, ["listing.pause", "listing.resume"]);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn erasure_closes_a_leaving_members_listings_hands_their_offices_over_once_and_audits_ids_only(
+) -> TestResult<()> {
     run_in_disposable_database("listing_erase_owner", |pool| async move {
         MIGRATOR.run(&pool).await?;
         // The test's login writes the erasure source here, as foundation_listing_eraser does on AWS.
@@ -714,11 +767,17 @@ async fn erasure_closes_a_leaving_members_open_listings_once_and_audits_ids_only
             .await?;
         let contract = Contract::load()?;
         let lifecycle = Lifecycle::from_contract(&schema()?)?;
-        let (leaving, staying) = (Uuid::now_v7(), Uuid::now_v7());
+        let (leaving, staying, office) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let mut ids = Vec::new();
         // Written under an older contract: the closed version keeps it.
         let older = format!("{}#older", contract.id);
-        for (owner, status) in [(leaving, "draft"), (leaving, "published"), (leaving, "closed"), (staying, "draft")] {
+        for (owner, status, brokerage) in [
+            (leaving, "draft", None),
+            (leaving, "published", None),
+            (leaving, "closed", None),
+            (staying, "draft", None),
+            (leaving, "published", Some(office)),
+        ] {
             let id = Uuid::now_v7();
             let now = json!(chrono::Utc::now());
             let mut listing = fields();
@@ -729,13 +788,17 @@ async fn erasure_closes_a_leaving_members_open_listings_once_and_audits_ids_only
             if status != "draft" {
                 listing["published_at"] = now;
             }
-            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(owner), None, None, Some(&older)).await?);
+            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(owner), brokerage, None, Some(&older)).await?);
             ids.push(id);
         }
 
-        // The leaving member's open listings close; the closed one and the other member's stay; a second run changes nothing.
+        // The leaving member's open listings close and their office's is handed over to the office, still published;
+        // the closed one and the other member's stay; a second run changes nothing.
         let erased = erase_owners(&pool, &contract, &lifecycle, &[leaving, leaving], &keep()).await?;
-        assert_eq!(erased, Erased { owners: 1, listings_closed: 2, already_closed: 1, ..Erased::default() });
+        assert_eq!(
+            erased,
+            Erased { owners: 1, listings_closed: 2, listings_handed_over: 1, already_closed: 1, ..Erased::default() }
+        );
         let again = erase_owners(&pool, &contract, &lifecycle, &[leaving], &keep()).await?;
         assert_eq!(again, Erased { owners: 1, listings_closed: 0, already_closed: 3, ..Erased::default() });
         let kept: i64 = sqlx::query_scalar(
@@ -750,26 +813,36 @@ async fn erasure_closes_a_leaving_members_open_listings_once_and_audits_ids_only
         )
         .fetch_all(&pool)
         .await?;
-        let statuses = [("closed", 2, leaving), ("closed", 2, leaving), ("closed", 1, leaving), ("draft", 1, staying)];
+        let statuses = [
+            ("closed", 2, Some(leaving)),
+            ("closed", 2, Some(leaving)),
+            ("closed", 1, Some(leaving)),
+            ("draft", 1, Some(staying)),
+            ("published", 2, None),
+        ];
         let expected: Vec<_> = ids
             .iter()
             .zip(statuses)
-            .map(|(id, (status, version, owner))| (*id, status.to_owned(), version, Some(owner)))
+            .map(|(id, (status, version, owner))| (*id, status.to_owned(), version, owner))
             .collect();
         assert_eq!(newest, expected);
         let (_, _, published) = ask(&app_without_writes(pool.clone())?, Method::GET, &format!("/v1/listings/{}", ids[1]), None, None, None).await?;
         assert_eq!(published, Value::Null, "a closed listing is shown to no one");
+        let (_, _, handed) = ask(&app_without_writes(pool.clone())?, Method::GET, &format!("/v1/listings/{}", ids[4]), None, None, None).await?;
+        assert_eq!(handed["version"].as_i64(), Some(2), "a handed-over listing stays shown");
 
-        // Each close is one audit event of source erasure naming its listing by id, with versions and statuses only.
+        // Each close and hand-over is one audit event of source erasure naming its listing by id, with versions and
+        // statuses only.
         let events: Vec<(String, String, String, Value, Value)> = sqlx::query_as(
             "SELECT action, actor_kind, object_id, before, after FROM listing.audit_event WHERE source = 'erasure' ORDER BY event_id",
         )
         .fetch_all(&pool)
         .await?;
-        assert_eq!(events.len(), 2);
+        assert_eq!(events.len(), 3);
         for (action, kind, object, before, after) in &events {
-            assert_eq!((action.as_str(), kind.as_str()), ("listing.erase", "system"));
-            assert!(ids[..2].iter().any(|id| id.to_string() == *object));
+            let erased = if *object == ids[4].to_string() { "listing.hand_over" } else { "listing.erase" };
+            assert_eq!((action.as_str(), kind.as_str()), (erased, "system"));
+            assert!([ids[0], ids[1], ids[4]].iter().any(|id| id.to_string() == *object));
             let keys = |value: &Value| value.as_object().map(|map| map.keys().cloned().collect::<Vec<_>>());
             assert_eq!(keys(before), Some(vec!["status".to_owned(), "version".to_owned()]));
             assert_eq!(

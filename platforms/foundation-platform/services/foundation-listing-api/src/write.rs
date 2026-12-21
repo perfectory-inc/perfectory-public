@@ -71,6 +71,9 @@ pub struct Transition {
     pub to: String,
     /// Who may make it.
     pub by: Vec<Party>,
+    /// The one way of the deal (`transaction_method`) it is for; any when `None`.
+    #[serde(default)]
+    pub method: Option<String>,
 }
 
 impl Transition {
@@ -109,7 +112,21 @@ impl Lifecycle {
             .iter()
             .filter_map(Value::as_str)
             .collect();
+        let methods: Vec<&str> = schema["properties"]["transaction_method"]["enum"]
+            .as_array()
+            .context("the contract's transaction_method has no enum")?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
         for transition in &transitions {
+            if let Some(method) = &transition.method {
+                if !methods.contains(&method.as_str()) {
+                    bail!(
+                        "transition {} is for the way of the deal {method}, which the contract has not",
+                        transition.action
+                    );
+                }
+            }
             for status in transition.from.iter().chain([&transition.to]) {
                 if !statuses.contains(&status.as_str()) {
                     bail!(
@@ -134,12 +151,14 @@ impl Lifecycle {
         })
     }
 
-    /// The transition `action` from `from`, or `None`.
+    /// The transition `action` from `from` of a listing whose way of the deal is `method`, or `None`.
     #[must_use]
-    pub fn find(&self, action: &str, from: Option<&str>) -> Option<&Transition> {
-        self.transitions
-            .iter()
-            .find(|t| t.action == action && t.from.as_deref() == from)
+    pub fn find(&self, action: &str, from: Option<&str>, method: &str) -> Option<&Transition> {
+        self.transitions.iter().find(|t| {
+            t.action == action
+                && t.from.as_deref() == from
+                && t.method.as_deref().is_none_or(|only| only == method)
+        })
     }
 
     /// Whether `action` is a transition of an existing listing (any `from`) a request may make.
@@ -268,23 +287,18 @@ pub(crate) async fn caller(writes: &Writes, headers: &HeaderMap) -> Result<Calle
 }
 
 /// The audience of the caller of `headers` ([`Audience`]): anyone without a token (or on a service that takes no
-/// writes, so verifies none); a verified business when the token's member holds a place in an office or represents a
-/// business now. A token that does not verify is `401`; a member service that does not answer leaves the caller anyone.
+/// writes, so verifies none); a verified business when the token's member represents a business now. A member of an
+/// office alone is anyone: a rival office would read the lots an owner sells quietly. A token that does not verify is
+/// `401`; a member service that does not answer leaves the caller anyone.
 pub(crate) async fn audience(state: &AppState, headers: &HeaderMap) -> Result<Audience, Refusal> {
     let (Some(writes), Some(_)) = (state.writes.as_deref(), bearer(headers)) else {
         return Ok(Audience::Anyone);
     };
     let (token, verified) = verified(writes, headers).await?;
-    let (offices, businesses) = tokio::join!(
-        writes.members.offices(token),
-        writes.members.businesses(token)
-    );
-    match (offices, businesses) {
-        (Ok(offices), Ok(businesses)) if offices.is_empty() && businesses.is_empty() => {
-            Ok(Audience::Anyone)
-        }
-        (Ok(_), Ok(_)) => Ok(Audience::VerifiedBusiness),
-        (Err(MemberError::Unauthorized), _) | (_, Err(MemberError::Unauthorized)) => {
+    match writes.members.businesses(token).await {
+        Ok(businesses) if businesses.is_empty() => Ok(Audience::Anyone),
+        Ok(_) => Ok(Audience::VerifiedBusiness),
+        Err(MemberError::Unauthorized) => {
             // A reviewer's staff token is no member's there: it reads as anyone.
             if verified.roles.is_disjoint(&writes.lifecycle.reviewers) {
                 Err(StatusCode::UNAUTHORIZED.into_response())
@@ -292,7 +306,7 @@ pub(crate) async fn audience(state: &AppState, headers: &HeaderMap) -> Result<Au
                 Ok(Audience::Anyone)
             }
         }
-        _ => Ok(Audience::Anyone),
+        Err(MemberError::Unavailable) => Ok(Audience::Anyone),
     }
 }
 
@@ -389,6 +403,9 @@ pub async fn shown_photos(
 }
 
 /// The parties `caller` is of a listing that names `owner` and `brokerage` or `business`.
+///
+/// The owner is a party only while they are still of the listing's office or business: the listing is the office's
+/// (12-02 notifications brief 12.1), and one who left it keeps no hold on it.
 async fn parties(
     writes: &Writes,
     caller: &Caller,
@@ -401,27 +418,25 @@ async fn parties(
         parties.insert(Party::Reviewer);
     }
     if let Some(member) = caller.member {
-        if owner == Some(member) {
-            parties.insert(Party::Owner);
-        } else if let Some(brokerage) = brokerage {
-            if writes
+        let of = match (brokerage, business) {
+            (Some(brokerage), _) => writes
                 .members
                 .holds(brokerage, member)
                 .await
                 .map_err(unavailable)?
-                .is_some()
-            {
-                parties.insert(Party::Broker);
-            }
-        } else if let Some(business) = business {
-            if writes
+                .map(|_| Party::Broker),
+            (None, Some(business)) => writes
                 .members
                 .represents(business, member)
                 .await
                 .map_err(unavailable)?
-                .is_some()
-            {
-                parties.insert(Party::Business);
+                .map(|_| Party::Business),
+            (None, None) => None,
+        };
+        if let Some(of) = of {
+            parties.insert(of);
+            if owner == Some(member) {
+                parties.insert(Party::Owner);
             }
         }
     }
@@ -429,7 +444,7 @@ async fn parties(
 }
 
 /// The way of the deal of a listing listed by `brokerage` (brokered) or by a business (direct).
-const fn method_of(brokerage: Option<Uuid>) -> &'static str {
+pub(crate) const fn method_of(brokerage: Option<Uuid>) -> &'static str {
     if brokerage.is_some() {
         "brokerage"
     } else {
@@ -707,6 +722,8 @@ pub(crate) enum Actor<'a> {
     Member(&'a str),
     /// The erasure run: source `erasure`, its own, so it never writes an event that reads as the listing service's.
     Erasure,
+    /// The daily standing run (`hold`): source `listing`, a system's change, no person's.
+    Standing,
 }
 
 /// One audit event of `actor`'s source in `tx` for the listing `listing_id`, its action `listing.<action>`.
@@ -750,6 +767,7 @@ pub(crate) async fn audit_object(
     let (source, kind, subject, verified) = match actor {
         Actor::Member(subject) => ("listing", "unlinked", subject, true),
         Actor::Erasure => ("erasure", "system", "erase-owner", false),
+        Actor::Standing => ("listing", "system", "hold", false),
     };
     sqlx::query(
         "SELECT listing.audit($1, now(), $10, $2, $3, $4, $11, NULL, $5, NULL, \
@@ -901,7 +919,10 @@ pub async fn create(
     let Some(member) = caller.member else {
         return status(StatusCode::FORBIDDEN, "only a member lists");
     };
-    let Some(transition) = writes.lifecycle.find("create", None) else {
+    let Some(transition) = writes
+        .lifecycle
+        .find("create", None, method_of(params.brokerage_id))
+    else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let (held, refused) =
@@ -1112,7 +1133,10 @@ async fn transition(
         }
     }
     let from = current["status"].as_str().unwrap_or_default();
-    let Some(transition) = writes.lifecycle.find(action, Some(from)) else {
+    let Some(transition) = writes
+        .lifecycle
+        .find(action, Some(from), method_of(brokerage))
+    else {
         return status(
             StatusCode::CONFLICT,
             &format!("a {from} listing has no {action}"),
@@ -1124,12 +1148,22 @@ async fn transition(
             &format!("the caller may not {action} this listing"),
         );
     }
-    // A restricted owner, office or business submits nothing for review (a reviewer's own transitions are not theirs).
-    if transition.to == "in_review" {
+    // A draft a member takes out (to review, or an office's straight to the public) is refused for a restricted owner,
+    // office or business, a suspended (휴업) office and a business the tax office does not hold open.
+    if from == "draft" && matches!(transition.to.as_str(), "in_review" | "published") {
         if let Some(refusal) = tax_office_refuses(writes, business).await {
             return refusal;
         }
         if let Some(member) = caller.member {
+            if let Some(brokerage) = brokerage {
+                match writes.members.holds(brokerage, member).await {
+                    Ok(Some(true)) => {
+                        return status(StatusCode::FORBIDDEN, "the office is suspended")
+                    }
+                    Ok(_) => {}
+                    Err(error) => return unavailable(error),
+                }
+            }
             match crate::report::restricted(&state.pool, member, brokerage, business).await {
                 Ok(None) => {}
                 Ok(Some(until)) => return crate::report::refused_until(until),
@@ -1424,28 +1458,70 @@ mod tests {
     fn the_contract_declares_every_transition_of_the_adr() -> anyhow::Result<()> {
         let lifecycle = Lifecycle::from_contract(&crate::schema()?)?;
         let create = lifecycle
-            .find("create", None)
+            .find("create", None, "brokerage")
             .ok_or_else(|| anyhow::anyhow!("no create"))?;
         assert_eq!(
             (create.to.as_str(), create.by.as_slice()),
             ("draft", [Party::Owner].as_slice())
         );
         let publish = lifecycle
-            .find("publish", Some("in_review"))
+            .find("publish", Some("in_review"), "direct")
             .ok_or_else(|| anyhow::anyhow!("no publish"))?;
         assert_eq!(publish.by, [Party::Reviewer]);
-        assert!(lifecycle.find("publish", Some("draft")).is_none());
+        // An office's broker publishes at once; a direct listing goes to review first.
+        let at_once = lifecycle
+            .find("publish", Some("draft"), "brokerage")
+            .ok_or_else(|| anyhow::anyhow!("no publish of an office's draft"))?;
+        assert_eq!(at_once.by, [Party::Owner, Party::Broker]);
+        assert!(lifecycle.find("publish", Some("draft"), "direct").is_none());
+        assert!(lifecycle
+            .find("submit", Some("draft"), "brokerage")
+            .is_none());
+        assert!(lifecycle.find("submit", Some("draft"), "direct").is_some());
+        for (action, from, to) in [
+            ("pause", "published", "paused"),
+            ("resume", "paused", "published"),
+        ] {
+            let made = lifecycle
+                .find(action, Some(from), "direct")
+                .ok_or_else(|| anyhow::anyhow!("no {action}"))?;
+            assert_eq!(
+                (made.to.as_str(), made.by.as_slice()),
+                (to, [Party::System].as_slice())
+            );
+        }
+        assert!(lifecycle
+            .find("hand_over", Some("published"), "direct")
+            .is_none());
         assert!(lifecycle.acts("close") && !lifecycle.acts("create") && !lifecycle.acts("erase"));
-        for from in ["draft", "in_review", "rejected", "published"] {
+        for from in ["draft", "in_review", "rejected", "published", "paused"] {
             let erase = lifecycle
-                .find("erase", Some(from))
+                .find("erase", Some(from), "brokerage")
                 .ok_or_else(|| anyhow::anyhow!("no erase from {from}"))?;
             assert_eq!(
                 (erase.to.as_str(), erase.by.as_slice()),
                 ("closed", [Party::System].as_slice())
             );
         }
-        assert!(lifecycle.find("erase", Some("closed")).is_none());
+        assert!(lifecycle
+            .find("erase", Some("closed"), "brokerage")
+            .is_none());
+        for from in [
+            "draft",
+            "in_review",
+            "rejected",
+            "published",
+            "paused",
+            "closed",
+        ] {
+            let hand_over = lifecycle
+                .find("hand_over", Some(from), "brokerage")
+                .ok_or_else(|| anyhow::anyhow!("no hand_over from {from}"))?;
+            assert_eq!(
+                (hand_over.to.as_str(), hand_over.by.as_slice()),
+                (from, [Party::System].as_slice())
+            );
+        }
         assert!(lifecycle.reviewers.contains("Operator"));
         Ok(())
     }

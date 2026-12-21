@@ -11,6 +11,7 @@
 mod copy;
 pub mod erase;
 pub mod filter;
+pub mod hold;
 pub mod members;
 pub mod photo;
 mod purge;
@@ -61,14 +62,14 @@ pub use copy::{Listed, ListingCopy, Page};
 
 /// What the public sees of the listings in `versions`.
 ///
-/// Each one's newest published or closed version, when that one is published, narrowed by `and`
-/// (` AND …` or empty). A revision in draft or review never hides it; a close does. The one statement of the rule: the store's read of one
+/// Each one's newest published, paused or closed version, when that one is published, narrowed by `and`
+/// (` AND …` or empty). A revision in draft or review never hides it; a pause or a close does. The one statement of the rule: the store's read of one
 /// listing and the lakehouse copy the list reads both run it (Postgres and `DuckDB` read it alike).
 #[must_use]
 pub fn shown(versions: &str, and: &str) -> String {
     format!(
         "SELECT * FROM (SELECT DISTINCT ON (listing_id) * FROM {versions} \
-         WHERE status IN ('published', 'closed'){and} ORDER BY listing_id, version DESC) AS newest \
+         WHERE status IN ('published', 'paused', 'closed'){and} ORDER BY listing_id, version DESC) AS newest \
          WHERE status = 'published'"
     )
 }
@@ -83,7 +84,7 @@ pub fn shown(versions: &str, and: &str) -> String {
 pub enum Audience {
     /// Anyone, signed in or not.
     Anyone,
-    /// A member who holds a place in an office or represents a tax-office-verified business now.
+    /// A member who represents a tax-office-verified business now; a broker of an office alone is not one.
     VerifiedBusiness,
 }
 
@@ -636,7 +637,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
             "/v1/listings": {
                 "get": {
                     "operationId": "listings",
-                    "summary": "게시된 매물 중 부른 이가 보는 것(visibility: 토큰 없으면 public, 인증 사업자 회원이면 public 과 verified_business), 필터가 남긴 것을 id 가 새것부터 쪽마다.",
+                    "summary": "게시된 매물 중 부른 이가 보는 것(visibility: 토큰 없으면 public, 인증 사업자 대표면 public 과 verified_business), 필터가 남긴 것을 id 가 새것부터 쪽마다.",
                     "security": [{}, { "member": [] }],
                     "parameters": [
                         {
@@ -907,15 +908,21 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
                 photos.purge = photo_purge(settings).await;
                 let photos = Arc::new(photos);
                 let (marking, store) = (Arc::clone(&photos), pool.clone());
+                // At the start and every hour after: the daily standing run pauses and resumes listings outside this
+                // service, so their markers follow within the hour.
                 tokio::spawn(async move {
-                    match photo::reconcile(&marking, &store).await {
-                        Ok((put, deleted)) => {
-                            tracing::info!(put, deleted, "the photo markers are the store's");
+                    let mut every = tokio::time::interval(std::time::Duration::from_secs(3600));
+                    loop {
+                        every.tick().await;
+                        match photo::reconcile(&marking, &store).await {
+                            Ok((put, deleted)) => {
+                                tracing::info!(put, deleted, "the photo markers are the store's");
+                            }
+                            Err(error) => tracing::error!(
+                                error = format!("{error:#}"),
+                                "the photo markers were not reconciled"
+                            ),
                         }
-                        Err(error) => tracing::error!(
-                            error = format!("{error:#}"),
-                            "the photo markers were not reconciled"
-                        ),
                     }
                 });
                 Some(photos)
