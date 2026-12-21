@@ -20,9 +20,8 @@ locals {
     watch    = { document = data.aws_iam_policy_document.apply_watch.json, purpose = "the alarm channel, the budget, Cost Anomaly Detection and Access Analyzer" }
     serving  = { document = data.aws_iam_policy_document.apply_serving.json, purpose = "the by-PNU shadow table and its HTTP API" }
     inputs   = { document = data.aws_iam_policy_document.plan_inputs.json, purpose = "the snapshot check a plan starts before a service is raised" }
-    edge     = { document = data.aws_iam_policy_document.plan_edge.json, purpose = "the edge stacks' state key, for a branch's plan of them" }
   }
-  # Each role's policies: the apply role applies; the plan role starts the snapshot check and plans the edge stacks.
+  # Each role's policies: the apply role applies; the plan role starts the snapshot check.
   ci_attachments = {
     apply-services = { role = local.ci.apply.role, policy = "services" }
     apply-keys     = { role = local.ci.apply.role, policy = "keys" }
@@ -33,7 +32,6 @@ locals {
     apply-watch    = { role = local.ci.apply.role, policy = "watch" }
     apply-serving  = { role = local.ci.apply.role, policy = "serving" }
     plan-inputs    = { role = local.ci.plan.role, policy = "inputs" }
-    plan-edge      = { role = local.ci.plan.role, policy = "edge" }
   }
 }
 
