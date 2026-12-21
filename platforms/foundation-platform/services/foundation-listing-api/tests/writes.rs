@@ -880,8 +880,10 @@ async fn erasure_closes_a_leaving_members_listings_hands_their_offices_over_once
             assert_eq!(keys(before), Some(vec!["status".to_owned(), "version".to_owned()]));
             assert_eq!(
                 keys(after),
-                Some(vec!["brokerage_id".to_owned(), "business_id".to_owned(), "status".to_owned(), "version".to_owned()])
+                Some(["brokerage_id", "business_id", "status", "version", "written_as", "written_by"].map(str::to_owned).to_vec())
             );
+            // The system writes it: no member, nothing but ids.
+            assert_eq!((&after["written_by"], &after["written_as"]), (&Value::Null, &json!("system")));
         }
         let closes: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM listing.outbox_event WHERE type = $1 AND payload->>'status' = 'closed' AND (payload->>'version')::int = 2",
