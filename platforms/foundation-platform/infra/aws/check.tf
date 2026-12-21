@@ -315,6 +315,12 @@ data "aws_iam_policy_document" "load" {
     actions   = ["secretsmanager:GetSecretValue"]
     resources = ["arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${local.contract.gongzzang_app.load_access_secret}-*"]
   }
+  # The load members' password (contract identity.synthetic_members.load), for the signed-in Gongzzang flow.
+  statement {
+    sid       = "ReadTheLoadMembers"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [aws_secretsmanager_secret.identity_synthetic["load_members"].arn]
+  }
   statement {
     sid       = "ReadTheSignInApps"
     actions   = ["ssm:GetParameter"]

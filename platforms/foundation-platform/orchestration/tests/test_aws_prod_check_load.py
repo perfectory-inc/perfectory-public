@@ -1,8 +1,9 @@
 """The check runner's load-test (aws/prod_check.py load-test, config/load-test.contract.json), apart from the other checks'
 tests (test_aws_prod_check.py, whose fakes and runner it uses): it runs one execution segment of a declared scenario with
 k6 from the shared start, gives k6 each flow's own values alone (the Workers' load tokens, the catalog reader's token, the
-login's load clients, the sign-in's member app), and its first instance prints the database's and the services'
-CloudWatch minutes over the run; a failed upload or metrics read keeps the run's rows.
+login's load clients, the sign-in's member app, the signed-in Gongzzang flow's members and Access token), and its first
+instance prints the database's and the services' CloudWatch minutes over the run; a failed upload or metrics read keeps
+the run's rows.
 """
 
 import json
@@ -164,6 +165,38 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
         code, lines = run(["load-test", '{"scenario": "login_page_steps"}'], k6=fake, clients={"ssm": SignInParameter({})}, env=env)
         self.assertEqual((code, ran), (prod_check.FAILED, []))
         self.assertIn("names no app", lines[-1]["unfinished"])
+
+    def test_the_signed_in_gongzzang_flow_gets_its_members_and_the_site_s_access_alone_and_stops_without_them(self):
+        # Round 3: the login client's token and the load members' ids, their one password and the site's Access token.
+        slots = CONTRACT["identity"]["secrets"]
+        clients, members, access = slots["load_clients"], slots["load_members"], CONTRACT["gongzzang_app"]["load_access_secret"]
+        name = CONTRACT["gongzzang_app"]["client_result"].removesuffix("_client_id")
+        env = {**ENV, "SIGN_IN_ISSUER": "issuer.invalid", "SIGN_IN_PARAMETER": "/p/identity-sign-in-probe"}
+        ssm = SignInParameter({name: {"client_id": "synthetic-client", "redirect_uri": "https://web.invalid/auth/callback"}})
+        held = {clients: json.dumps({"token_url": "x", "clients": [], "login_token": "synthetic-login-token", "members": ["m1", "m2"]}),
+                members: json.dumps({"password": "synthetic-password"}),
+                access: json.dumps({"client_id": "synthetic-access.access", "client_secret": "synthetic-access-secret"})}
+        fake, ran = self.k6()
+        code, lines = run(["load-test", '{"scenario": "gongzzang_steps"}'], k6=fake, clients={"ssm": ssm, "secretsmanager": Secrets(held)}, env=env)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(json.loads(self.k6_env["GONGZZANG_LOAD"]), {
+            "site": "https://web.invalid", "issuer": "issuer.invalid", "login_token": "synthetic-login-token", "members": ["m1", "m2"],
+            "password": "synthetic-password", "access": {"client_id": "synthetic-access.access", "client_secret": "synthetic-access-secret"}})
+        for secret in ("synthetic-login-token", "synthetic-password", "synthetic-access-secret"):
+            self.assertNotIn(secret, json.dumps(lines))
+        for missing, says in ((access, "Access service token"), (members, "password"),
+                              (clients, "load clients")):
+            fake, ran = self.k6()
+            partial = {key: value for key, value in held.items() if key != missing}
+            code, lines = run(["load-test", '{"scenario": "gongzzang_steps"}'], k6=fake,
+                              clients={"ssm": ssm, "secretsmanager": Secrets(partial)}, env=env)
+            self.assertEqual((code, ran), (prod_check.FAILED, []), missing)
+            self.assertIn(says, lines[-1]["unfinished"])
+        fake, ran = self.k6()
+        code, lines = run(["load-test", '{"scenario": "gongzzang_steps"}'], k6=fake, env=env,
+                          clients={"ssm": ssm, "secretsmanager": Secrets({**held, clients: json.dumps({"token_url": "x", "clients": []})})})
+        self.assertEqual((code, ran), (prod_check.FAILED, []))
+        self.assertIn("no login client", lines[-1]["unfinished"])
 
     def test_the_first_instance_prints_the_services_and_the_database_s_minutes_and_a_failed_read_keeps_the_run(self):
         # Round 3 watch: after settle_seconds, each watched service's and the database's metrics over the run.

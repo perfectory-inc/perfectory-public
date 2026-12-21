@@ -211,6 +211,27 @@
         "terms": "terms reads"
       },
       "reason": "Round 3: the member API's reads anyone may make before signing up, the current terms and every published version (generated/openapi/member.v1.json; each a query on the member store), together as the consent page asks them, through the API edge with the load test's token. The edge revalidates each with its ETag, so every request still reaches the service and its pool. A member's own reads need a member's token, which no synthetic member has yet (orca-coord load-test-launch-plan.md section 7). A bound of 2; the mean is the bound."
+    },
+    "gongzzang_member": {
+      "script": "services.js",
+      "service": "gongzzang_app",
+      "kind": "gongzzang",
+      "app_from": "gongzzang_app.client_result",
+      "member_page": "/profile",
+      "member_read": "/api/proxy/me/notifications",
+      "required_terms": [
+        "terms_of_service",
+        "privacy_policy"
+      ],
+      "setup_sign_in_requests": 7,
+      "setup_requests": 71,
+      "max_requests_per_iteration": 2,
+      "mean_requests_per_iteration": 2,
+      "steps": {
+        "page": "gongzzang member page",
+        "reads": "gongzzang member reads"
+      },
+      "reason": "Round 3 (coordinator 2026-12-21): the Gongzzang site signed in, as a member walks it. The setup signs each load member (aws-platform identity.synthetic_members.load, made in code alone) in as the Login V2 does: the site's own sign-in start (its state cookie), the issuer's authorize, a session with the member's id and password checked (the session API, as the load test's login client, identity.load_test), the auth request finalized with it, and the site's callback, which sets the session cookie (setup_sign_in_requests each); then answers the current terms as a member does at the first sign-in, the required kinds given and the rest refused (one read of the terms through the API edge for all). Every site request carries the site's Access service token (gongzzang_app.load_access_secret: the site is behind Access until launch) and the site's load token (checks.load.load_tokens.gongzzang_app), so neither Access nor a rate limit counts the run. A look is the member's own page (member_page, rendered on the server: the member service's id read, the terms and the API) and one read through the site's API proxy (member_read), with one member's session per virtual user."
     }
   },
   "slo": {
@@ -288,6 +309,14 @@
         "script": "services.js",
         "p95_ms": 300,
         "p99_ms": 1000,
+        "expected_statuses": [
+          200
+        ]
+      },
+      "gongzzang": {
+        "script": "services.js",
+        "p95_ms": 1500,
+        "p99_ms": 3000,
         "expected_statuses": [
           200
         ]
@@ -893,6 +922,67 @@
           "duration": "60s"
         }
       ]
+    },
+    "gongzzang_steps": {
+      "round": 3,
+      "instances": 1,
+      "flow": "gongzzang_member",
+      "budget_requests": 45071,
+      "executor": "ramping-arrival-rate",
+      "startRate": 5,
+      "timeUnit": "1s",
+      "preAllocatedVUs": 100,
+      "maxVUs": 800,
+      "stages": [
+        {
+          "target": 5,
+          "duration": "10s"
+        },
+        {
+          "target": 5,
+          "duration": "60s"
+        },
+        {
+          "target": 10,
+          "duration": "10s"
+        },
+        {
+          "target": 10,
+          "duration": "60s"
+        },
+        {
+          "target": 20,
+          "duration": "10s"
+        },
+        {
+          "target": 20,
+          "duration": "60s"
+        },
+        {
+          "target": 40,
+          "duration": "10s"
+        },
+        {
+          "target": 40,
+          "duration": "60s"
+        },
+        {
+          "target": 80,
+          "duration": "10s"
+        },
+        {
+          "target": 80,
+          "duration": "60s"
+        },
+        {
+          "target": 160,
+          "duration": "10s"
+        },
+        {
+          "target": 160,
+          "duration": "60s"
+        }
+      ]
     }
   },
   "scenarios_reason": "Each scenario is one k6 scenario (executor and its shape as k6 names them, rates in looks per timeUnit across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned looks times the flow's mean_requests_per_iteration, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 64 looks a second and stops at the abort error rate or its budget; spike goes from 1 to 10 looks a second (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort). The rates were halved or lowered when the journey's mix added its exploration (2026-12-11), so the budgets stay. spread_cold is the packs' cold read on keys over every 시도 and lane: one instance, three looks a second for five minutes. Round 2 (round 2; config/aws-platform scaling cpu_target_reason): one step ramp a service, the listing API, the data API and the Lakekeeper catalog, each looks a second doubling from 5 to 160 every 70 s (10 s up, a minute held). Each step is shorter than target tracking's scale-out (three one-minute points over target, then a task's start), so a step's service CPU is the running tasks' own; the stage where the kind's SLO first fails is the break, the stage before it is C, and the next doubling's CPU rise is the headroom. The runner prints each stage's window; the service's CPU and running task count over those windows come from metric-stats after the run, and a stage where the count grew is not read. identity_steps is the login's step ramp (slice B), as the other services'; its egress nat sends it out through the NAT instance's fixed address (aws-platform network.egress.address) instead of a public address of its own, so the issuer's login rate limit can exempt that address for the run (aws-platform identity.rate_limit_reason): a token grant's answer is about 1 KB, some 30 MB over the ramp, nothing beside the NAT's baseline.",
@@ -964,7 +1054,7 @@
   },
   "cost_round_3": {
     "cap_usd": 5,
-    "request_budget": 111000,
+    "request_budget": 156071,
     "worst_case_usd_per_million_requests": 1.5,
     "aws_usd_estimate": 1.0,
     "reason": "Round 3, run with rounds 1 and 2 at one start after the freeze (orca-coord load-test-launch-plan.md: 25 USD worst for the three, 3 to 5 expected). request_budget is the most round 3's scenarios together may send. Its worst case per million requests, as round 2's: the API edge Worker's requests and CPU 0.40 and the answers' transfer out, written 1.5 (the login's go through the NAT instance, which bills no GB). The AWS part: the load task's hour and the services' scale-out while a step holds them over their target, about 1 USD. Computed, not measured."

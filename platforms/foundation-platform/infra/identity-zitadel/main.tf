@@ -685,12 +685,36 @@ resource "zitadel_machine_user" "load_test" {
   with_secret       = true
 }
 
+# The signed-in Gongzzang flow's login client (contract identity.load_test.login_token_expires): the load test signs the
+# load members in as the Login V2 does, through the session API and the auth request's finalization, which only an
+# IAM_LOGIN_CLIENT may call (Zitadel's custom login UI guide). Each session still checks the member's password.
+resource "zitadel_machine_user" "load_login" {
+  org_id            = zitadel_org.load_test.id
+  user_name         = "load-login"
+  name              = "LoadLogin"
+  access_token_type = "ACCESS_TOKEN_TYPE_BEARER"
+}
+
+resource "zitadel_instance_member" "load_login" {
+  user_id = zitadel_machine_user.load_login.id
+  roles   = ["IAM_LOGIN_CLIENT"]
+}
+
+resource "zitadel_personal_access_token" "load_login" {
+  org_id          = zitadel_org.load_test.id
+  user_id         = zitadel_machine_user.load_login.id
+  expiration_date = local.load_test.login_token_expires
+}
+
 # Written to the load clients' secret alone (infra/aws identity-config.tf), which only the load task's role reads.
 output "load_clients" {
   sensitive = true
   value = {
     token_url = "https://${var.issuer_host}/oauth/v2/token"
     clients   = [for user in zitadel_machine_user.load_test : { client_id = user.client_id, client_secret = user.client_secret }]
+    # The login client's token and the load members' ids (identity.synthetic_members.load), which sessions check.
+    login_token = zitadel_personal_access_token.load_login.token
+    members     = zitadel_human_user.load_member[*].id
   }
 }
 
