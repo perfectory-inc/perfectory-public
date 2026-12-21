@@ -505,7 +505,7 @@ resource "aws_sfn_state_machine" "check" {
         Cause = "A check is one of the contract's checks.names, with its arguments as one string (a load test's naming one of config/load-test.contract.json's scenarios)."
       }
       # One task per instance of the scenario, all at once, each told its segment and the moment to start;
-      # an instance that fails leaves the others running, and the collect reads every one.
+      # an instance that fails leaves the others running, and the run reads every one.
       LoadFromEveryInstance = {
         Type           = "Map"
         Items          = "{% [0..($lookup(${jsonencode(local.load_instances)}, $parse($states.input.args).scenario) - 1)] %}"

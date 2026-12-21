@@ -8,7 +8,7 @@ one JSON line per row, then the verdict `{"check": <name>, "ok": <bool>, "rows":
 1 when it could not finish (the verdict says why) and 2 when it was refused. Every line passes through redact
 (orchestration/redaction/redact.py), so a credential's shape in a log line a query returns never leaves the task.
 
-The private repository's collect run reads these lines (its role reads this group alone) into its run summary and
+The private repository's run reads these lines (its role reads this group alone) into its run summary and
 artifact, where a worker reads them with gh.
 
 - aws-describe: the platform cluster's services (desired, running and pending counts, rollout states, task
