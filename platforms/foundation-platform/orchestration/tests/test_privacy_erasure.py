@@ -253,8 +253,21 @@ class OnlyTheRunMarksALeavingDone(unittest.TestCase):
     def test_the_run_reads_the_two_erasure_roles_and_no_other_secret(self):
         policy = aws_stack.statements("data.aws_iam_policy_document.privacy_erase")
         reads = [each["resources"] for each in policy.values() if "secretsmanager:GetSecretValue" in each["actions"]]
-        self.assertEqual(reads, [["${aws_secretsmanager_secret.foundation_member_erase.arn}",
-                                  "${aws_secretsmanager_secret.foundation_listing_eraser.arn}"]])
+        self.assertEqual(reads, [["${aws_secretsmanager_secret.foundation_erasure.arn}"]])
+
+    def test_each_erasure_role_connects_with_its_own_keys_of_the_one_secret(self):
+        platform = aws_stack.contract()
+        secret = {"host": "db.example.invalid", "port": 5432, "dbname": "foundation",
+                  "member_erase_username": "eraser_a", "member_erase_password": "p@a",
+                  "listing_eraser_username": "eraser_b", "listing_eraser_password": "p/b"}
+
+        class Client:
+            def get_secret_value(self, SecretId):
+                assert SecretId == platform["database"]["foundation"]["erasure_secret"]
+                return {"SecretString": json.dumps(secret)}
+
+        self.assertTrue(privacy.database_url(Client(), platform).startswith("postgres://eraser_a:p%40a@db.example.invalid:5432/foundation?"))
+        self.assertTrue(privacy.database_url(Client(), platform, "listing_eraser").startswith("postgres://eraser_b:p%2Fb@"))
 
     def test_the_launcher_overrides_the_subjects_alone(self):
         machine = aws_stack.body("aws_sfn_state_machine.privacy_erase")

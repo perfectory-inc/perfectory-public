@@ -110,7 +110,7 @@ data "aws_iam_policy_document" "staff_execution" {
   statement {
     sid       = "InjectItsSecrets"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = concat([aws_secretsmanager_secret.foundation_staff.arn, aws_secretsmanager_secret.staff_session.arn, aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.identity_database.arn], local.staff_cutover_secrets)
+    resources = concat([aws_secretsmanager_secret.foundation_staff.arn, aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.identity_database.arn], local.staff_cutover_secrets)
   }
 }
 
@@ -241,7 +241,7 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "RUST_LOG", value = "info" },
       ]
       secrets = [
-        { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.staff_session.arn}:password::" },
+        { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_staff.arn}:session_password::" },
         { name = "DAWNEER_ZITADEL_PROJECT_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
         { name = "DAWNEER_ZITADEL_ORG_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:staff_org_id::" },
         { name = "OIDC_CLIENT_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${local.staff.console_name}_client_id::" },
@@ -296,7 +296,6 @@ resource "aws_ecs_service" "staff" {
   wait_for_steady_state = true
   # A new session password or identity configuration reaches the task at its next start.
   triggers = {
-    session_password  = aws_secretsmanager_secret_version.staff_session.secret_string_wo_version
     database_password = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
     staff_password    = aws_secretsmanager_secret_version.foundation_staff.secret_string_wo_version
     configuration     = local.identity_configuration

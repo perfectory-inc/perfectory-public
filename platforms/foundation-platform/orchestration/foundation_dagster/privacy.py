@@ -225,11 +225,12 @@ def delete_stale_markers(session, platform, shown, run_id, sqs):
 
 
 def database_url(client, platform, role="member_erase"):
-    """The foundation database as one of the erasure roles (`<role>_secret` in the contract), over TLS."""
+    """The foundation database as one of the erasure roles (its `<role>_username` and `<role>_password` in the contract's
+    erasure_secret), over TLS."""
     secret = json.loads(client.get_secret_value(
-        SecretId=platform["database"]["foundation"][f"{role}_secret"])["SecretString"])
+        SecretId=platform["database"]["foundation"]["erasure_secret"])["SecretString"])
     return "postgres://{}:{}@{}:{}/{}?sslmode=require&application_name=privacy-erasure".format(
-        urllib.parse.quote(secret["username"], safe=""), urllib.parse.quote(secret["password"], safe=""),
+        urllib.parse.quote(secret[f"{role}_username"], safe=""), urllib.parse.quote(secret[f"{role}_password"], safe=""),
         secret["host"], secret["port"], secret["dbname"])
 
 

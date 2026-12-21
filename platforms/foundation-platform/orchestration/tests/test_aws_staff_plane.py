@@ -46,7 +46,7 @@ class StaffPlaneOnAws(unittest.TestCase):
         self.assertIn('healthCheck', container("api"))
 
     def test_the_database_urls_carry_no_password_and_identity_api_is_on_the_loopback(self) -> None:
-        for name, secret, key in (("api", "foundation_staff", "password"), ("console", "staff_session", "password"), ("identity", "identity_database", "api")):
+        for name, secret, key in (("api", "foundation_staff", "password"), ("console", "foundation_staff", "session_password"), ("identity", "identity_database", "api")):
             text = container(name)
             self.assertIn(f'{{ name = "PGPASSWORD", valueFrom = "${{aws_secretsmanager_secret.{secret}.arn}}:{key}::" }}', text)
             for url in [line for line in text.splitlines() if "postgres://" in line]:
@@ -75,8 +75,8 @@ class StaffPlaneOnAws(unittest.TestCase):
         self.assertIn(f"CREATE SCHEMA IF NOT EXISTS tower_sessions AUTHORIZATION {STAFF['session_username']}", bootstrap)
         self.assertIn(f"ALTER TABLE tower_sessions.session OWNER TO {STAFF['session_username']}", bootstrap)
         definition = body("aws_ecs_task_definition.database_bootstrap")["container_definitions"]
-        self.assertIn('{ name = "DAWNEER_SESSION_PASSWORD", valueFrom = "${aws_secretsmanager_secret.staff_session.arn}:password::" }', definition)
-        self.assertIn("session_password", body("terraform_data.database_bootstrap")["triggers_replace"])
+        self.assertIn('{ name = "DAWNEER_SESSION_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_staff.arn}:session_password::" }', definition)
+        self.assertIn("staff_password", body("terraform_data.database_bootstrap")["triggers_replace"])
 
 
 if __name__ == "__main__":
