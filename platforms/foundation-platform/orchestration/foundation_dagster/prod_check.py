@@ -20,6 +20,8 @@ artifact, where a worker reads them with gh.
   its task definition, its capacity provider or launch type, its subnets, the zone ECS placed it in, and ECS's refusal
   (the call's error, or each failure's reason). With `task` (a task id): that task's times from creation to its stop,
   its zone and capacity, and why it stopped (ECS keeps a stopped task about an hour).
+- token-requests (coordinator 2026-12-21, Cognito's M2M tokens billed daily): Token_POST calls (CloudTrail) over `hours`
+  (1-168) by caller (client id when sent, user agent, source address, status), most first; then each hour's count.
 - cost: Cost Explorer's unblended cost of the account in USD (W136, the owner asks for it often): the last 30 days by
   service, largest first, then their total; this month to date; Cost Explorer's forecast for the rest of the month and
   the month's end it makes (to date + forecast). The days are UTC, today excluded (Cost Explorer's end is exclusive).
@@ -131,6 +133,7 @@ from foundation_dagster import code_change  # noqa: E402
 from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
+from foundation_dagster import token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -1388,6 +1391,8 @@ def load_test(args, context):
 CHECKS = {
     "aws-describe": (aws_describe, ()),
     "ecs-events": (ecs_events, ("hours", "limit", "task")),
+    "token-requests": (lambda args, context: token_requests.rows(bounded(args, "hours", 1, 168, 24), context),
+                       ("hours",)),
     "rightsizing": (rightsizing, ()),
     "cost": (cost, ("days",)),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),

@@ -41,8 +41,8 @@ data "aws_iam_policy_document" "reader" {
       values   = [local.contract.region]
     }
   }
-  # CloudTrail's event history of the account's calls (check ecs-events: RunTask and ECS's refusals); it has no
-  # resource of its own.
+  # CloudTrail's event history of the account's calls (checks ecs-events: RunTask and ECS's refusals; token-requests:
+  # Cognito's Token_POST); it has no resource of its own.
   statement {
     sid       = "ReadTheCallHistory"
     actions   = ["cloudtrail:LookupEvents"]
