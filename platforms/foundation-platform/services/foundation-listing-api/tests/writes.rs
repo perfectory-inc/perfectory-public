@@ -356,6 +356,7 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
 
         // An approved direct listing's price changes at once, still published and still checked; moved to another
         // parcel, it goes back to review, unchecked until a reviewer publishes it again.
+        let first_published = read["published_at"].clone();
         let mut cheapest = fields();
         cheapest["sale_price_krw"] = json!(850_000_000);
         let (repriced, tag, _) = ask(&app, Method::PUT, &mine, owner_t, Some("\"4\""), Some(&cheapest)).await?;
@@ -365,7 +366,7 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
             (read["status"].as_str(), read["sale_price_krw"].as_i64(), &read["real_ownership_verified"]),
             (Some("published"), Some(850_000_000), &json!(true))
         );
-        assert_eq!(read["published_at"], shown["published_at"], "an edit is not a new publication");
+        assert_eq!(read["published_at"], first_published, "an edit is not a new publication");
         let mut moved = cheapest.clone();
         moved["primary_pnu"] = json!("9999910100100020000");
         moved["assets"][0]["pnu"] = json!("9999910100100020000");
