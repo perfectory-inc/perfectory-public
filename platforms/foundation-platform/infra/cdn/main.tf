@@ -73,11 +73,6 @@ terraform {
   }
 }
 
-variable "workers_subdomain" {
-  description = "The Cloudflare account's workers.dev subdomain, read from the API at apply time (the preview's origin)."
-  type        = string
-}
-
 variable "state_kms_key_id" {
   description = "The edge state key: alias/perfectory-edge-state in the platform account (W123)."
   type        = string
@@ -99,7 +94,7 @@ locals {
     for name, door in local.contract.doors : name => {
       # A top-level gateway block, or a dotted path one level into one (`by_pnu_lanes.<lane>`).
       public_hostname = try(door.public_hostname, local.r2[door.gateway].public_hostname, local.r2[split(".", door.gateway)[0]][split(".", door.gateway)[1]].public_hostname)
-      origin_hostname = try(door.origin_hostname, "${door.workers_dev_worker}.${var.workers_subdomain}.workers.dev")
+      origin_hostname = door.origin_hostname
       answered_by     = door.answered_by
       caching         = door.caching
       # The zone that holds its public hostname: the contract's zone unless the door names its own.
@@ -283,21 +278,6 @@ resource "aws_cloudfront_distribution" "door" {
     cache_policy_id            = each.value.caching == "origin" ? aws_cloudfront_cache_policy.origin.id : data.aws_cloudfront_cache_policy.disabled.id
     origin_request_policy_id   = each.value.caching == "origin" ? aws_cloudfront_origin_request_policy.visitor.id : data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.timing.id
-  }
-
-  # A pass-through door still caches the build's content-hashed assets.
-  dynamic "ordered_cache_behavior" {
-    for_each = each.value.caching == "pass-through" ? ["/_next/static/*"] : []
-    content {
-      path_pattern               = ordered_cache_behavior.value
-      target_origin_id           = "cloudflare"
-      viewer_protocol_policy     = "redirect-to-https"
-      compress                   = true
-      allowed_methods            = ["GET", "HEAD"]
-      cached_methods             = ["GET", "HEAD"]
-      cache_policy_id            = aws_cloudfront_cache_policy.origin.id
-      response_headers_policy_id = aws_cloudfront_response_headers_policy.timing.id
-    }
   }
 
   # A customer's listing photo, original and display sizes, is never kept here: Cloudflare keeps it and its purge

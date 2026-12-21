@@ -20,8 +20,6 @@ allowBuilds:
   lefthook: true
   protobufjs: true
   sharp: true
-  # The web preview's build adds wrangler, whose local runtime is workerd (scripts/web-preview/deploy.sh).
-  workerd: true
 
 overrides:
   "@grpc/grpc-js@>=1.0.0 <2.0.0": "^1.14.5"

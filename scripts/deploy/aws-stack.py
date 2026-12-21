@@ -84,7 +84,6 @@ import sys
 import tarfile
 import time
 import urllib.error
-import urllib.request
 from typing import Callable
 
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
@@ -103,7 +102,6 @@ SNAPSHOT_MARK = "-pre-apply-"
 # An edge stack's credentials: the environment secrets of GitHub environment cloudflare-prod.
 EDGE_SECRETS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN_ID",
                 "PERFECTORY_CI_TOFU_STATE_TOKEN")
-CLOUDFLARE_API = "https://api.cloudflare.com/client/v4"
 EDGE_WORKFLOW = ".github/workflows/cloudflare-apply.yml"
 # Who applies a stack in CI: `ci` the apply role, `iam` the IAM pipeline role (infra/aws-ci). `sso` is the
 # laptop's only (infra/aws-ci-root, infra/aws-mail-root, infra/cloudflare-tokens).
@@ -238,19 +236,6 @@ def state_kms_region(c: dict, _: dict) -> str:
     return c["region"]
 
 
-def workers_subdomain(c: dict, stack: dict) -> str:
-    """The account's workers.dev subdomain (the preview door's origin), read from the API."""
-    request = urllib.request.Request(f"{CLOUDFLARE_API}/accounts/{account_id(c, stack)}/workers/subdomain",
-                                     headers={"Authorization": f"Bearer {edge_secret('CLOUDFLARE_API_TOKEN')}"})
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            value = json.loads(response.read())["result"]["subdomain"]
-    except urllib.error.HTTPError as error:
-        raise fail(f"reading the workers.dev subdomain answered HTTP {error.code}") from None
-    mask([value])
-    return value
-
-
 # A stack records the commit it was applied from, so no run applies an older one over it. The IAM pipeline's: the newest
 # change to its files up to the checkout's HEAD (main, never the release; W133, 2026-12-09: aws-apply applied its
 # release's infra/aws-ci, older than #2104's, which the coordinator had applied, and every plan failed). A stack that
@@ -307,7 +292,6 @@ PRODUCERS: dict[str, Callable[[dict, dict], object]] = {
     "account_id": account_id,
     "state_kms_key_id": state_kms_key_id,
     "state_kms_region": state_kms_region,
-    "workers_subdomain": workers_subdomain,
 }
 
 

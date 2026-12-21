@@ -72,7 +72,6 @@ login-*.png
 .cache/
 .temp/
 .tmp/
-.wrangler/
 
 
 # === 로컬 MCP 빌드 ===

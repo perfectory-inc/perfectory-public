@@ -3,7 +3,6 @@
 **/node_modules
 **/.next
 **/.turbo
-**/.open-next
 **/coverage
 **/test-results
 **/playwright-report

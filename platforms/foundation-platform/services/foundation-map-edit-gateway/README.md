@@ -29,7 +29,7 @@ last_reviewed: 2026-09-28
   본문은 `{v: 1, m: [{n, l?, v}]}` 하나뿐이고, 지표 이름·레인 문법·크기 한도는 계약
   `map_edit_gateway.real_user_metrics` 가 정본이다. 항목 하나라도 어긋나면 beacon 전체를 400 으로
   버린다. 받은 값은 Workers Analytics Engine `gongzzang_web_rum` 에 (지표, 레인, 국가, 값)으로만 쓴다.
-  국가는 Cloudflare 값이며, 중계(웹 미리보기)가 붙인 `X-Rum-Viewer-Country` 가 있으면 그 값을 쓴다.
+  국가는 Cloudflare 값(`request.cf.country`)이고, 없으면 `XX` 다.
 - `POST /edits/{unit}` — 신뢰된 작성자(foundation-api) 전용. `Authorization: Bearer` 가 쓰기 토큰
   secret 과 같아야 하고 브라우저 Origin 이 붙으면 403 이다. 본문은
   `{feature_id, op: upsert|delete, geometry?, properties?, editor, idempotency_key, base_release_id?}`.

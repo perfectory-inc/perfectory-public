@@ -172,16 +172,15 @@ def tile_of(lon: float, lat: float, z: int) -> tuple[int, int]:
 
 
 def probe_tiles(probe) -> list[str]:
-    """The tile gateway's current tiles: the hosts, the manifest's place and the box come from the contracts the load
-    test reads."""
+    """The tile gateway's current tiles: the host and the manifest's path come from the connection contract, the box
+    from the load test's."""
 
     contract = probe.load(probe.CONTRACT)
     load = probe.load(probe.PLATFORM / "config/load-test.contract.json")
-    door = probe.load(probe.PLATFORM / "config/cdn-front-door.contract.json")["doors"][load["tile_manifest"]["door"]]
     gateway = contract[TILE_GATEWAY]
-    page = probe.Probe(contract, f"https://{door['public_hostname']}")
-    tiles = probe.Probe(contract, f"https://{gateway['public_hostname']}")
-    status, _, body = page.get(load["tile_manifest"]["path"])
+    host = f"https://{gateway['public_hostname']}"
+    tiles = probe.Probe(contract, host)
+    status, _, body = tiles.get(gateway["runtime_manifest"]["path"])
     try:
         units = json.loads(body)["publication_units"] if status == 200 else None
     except (ValueError, KeyError):
@@ -189,16 +188,15 @@ def probe_tiles(probe) -> list[str]:
     if not units:
         tiles.fail(f"the runtime manifest answered {status or body.decode(errors='replace')} without publication units")
         return tiles.failures
-    relay = f"https://{door['public_hostname']}{load['tile_manifest']['relay_prefix']}"
     west, south, east, north = load["sampling"]["bbox"]
     for name, unit in sorted(units.items()):
         template = unit["source"]["tiles_url_template"]
-        if not template.startswith(f"{relay}/"):
-            tiles.fail(f"unit {name}'s tiles are not behind the relay {relay}: {template}")
+        if not template.startswith(f"{host}/"):
+            tiles.fail(f"unit {name}'s tiles are not on the tile host {host}: {template}")
             continue
         z = next(iter(unit["layers"].values()))["tile_min_zoom"]
         x, y = tile_of((west + east) / 2, (south + north) / 2, z)
-        path = template.removeprefix(relay).replace("{z}", str(z)).replace("{x}", str(x)).replace("{y}", str(y))
+        path = template.removeprefix(host).replace("{z}", str(z)).replace("{x}", str(x)).replace("{y}", str(y))
         tiles.hold(path, gateway["content_type"], lambda answer: None if answer[2] else "an empty body")
     return tiles.failures
 

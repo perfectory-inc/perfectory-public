@@ -27,7 +27,6 @@ const flow = load.flows[scenario.flow];
 const tilesHost = connections.vector_tile_gateway.public_hostname;
 const parcelGateway = connections.parcel_by_pnu_gateway;
 const buildingGateway = connections.building_by_pnu_gateway;
-const pageHost = doors.doors[load.tile_manifest.door].public_hostname;
 
 // Each Worker's load-test token (aws-platform checks.load.load_tokens, W139b), which the runner read and put in the
 // environment: sent on that Worker's hosts so it does not count the run as visitors. The header and the hosts come
@@ -62,7 +61,7 @@ if (scenario.flow === "journey") {
   const viewport = side ** 2;
   const explore = flow.explore;
   const tiles = viewport + side + viewport + flow.zoom_out_levels * viewport + explore.zoom_out * viewport + explore.pan * side + explore.zoom_in * viewport;
-  const most = flow.units.length * tiles + panelPaths.length + (flow.building ? 1 : 0) + 1;
+  const most = flow.units.length * tiles + panelPaths.length + (flow.building ? 1 : 0);
   if (most > flow.max_requests_per_iteration) throw new Error("the journey could ask " + most + " requests, over its bound");
 }
 if (scenario.flow === "spread") {
@@ -186,7 +185,7 @@ function count(response, kind) {
 
 function params(kind, binary, url) {
   const expected = kind === "sample" ? [200, 204] : load.slo.kinds[kind].expected_statuses;
-  const headers = { "Accept-Encoding": "br, gzip", Accept: kind === "page" ? "text/html" : "*/*" };
+  const headers = { "Accept-Encoding": "br, gzip", Accept: "*/*" };
   const token = tokenByHost[hostOf(url)];
   if (token) headers[connections.visitor_rate_limit.load_token_header] = token;
   return {
@@ -271,16 +270,15 @@ function pnusOf(body) {
 }
 
 export function setup() {
-  const manifest = http.get("https://" + pageHost + load.tile_manifest.path, {
+  const manifest = http.get("https://" + tilesHost + connections.vector_tile_gateway.runtime_manifest.path, {
     tags: { kind: "sample", name: "manifest" },
     responseType: "text",
     headers: { Accept: "application/json" },
   });
   if (manifest.status !== 200) throw new Error("the runtime manifest answered " + manifest.status);
-  const relay = "https://" + pageHost + load.tile_manifest.relay_prefix;
   const units = {};
   for (const [name, unit] of Object.entries(manifest.json().publication_units)) {
-    const template = unit.source.tiles_url_template.replace(relay, "https://" + tilesHost);
+    const template = unit.source.tiles_url_template;
     if (!template.startsWith("https://" + tilesHost + "/")) throw new Error("unit " + name + " is not on the tile host");
     const layer = Object.values(unit.layers)[0];
     units[name] = { template, min: layer.tile_min_zoom, max: layer.tile_max_zoom };
@@ -368,8 +366,6 @@ export function journey(data) {
     panels.push({ url: "https://" + buildingGateway.public_hostname + buildingGateway.request_path.prefix + pnu + (query ? "?" + query : ""), kind: "panel" });
   }
   step(names.click, panels);
-  think();
-  step(names.page, [{ url: "https://" + pageHost + flow.page_path.replace("{pnu}", pnu), kind: "page" }]);
   if (Math.random() < flow.mix.explore_share) explore(data, seed);
 }
 

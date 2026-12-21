@@ -1,5 +1,4 @@
 import { SiteFrame } from "@/components/layout/site-frame";
-import { isReadOnlyPreview } from "@/lib/preview";
 import { optionalSession } from "@/lib/session/require-session";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +8,5 @@ export const dynamic = "force-dynamic";
  * complexes. A signed-in member sees them as a member; asking, listing, alerts and one's own pages stay a member's.
  */
 export default async function BrowseLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <SiteFrame session={isReadOnlyPreview() ? null : await optionalSession()}>{children}</SiteFrame>
-  );
+  return <SiteFrame session={await optionalSession()}>{children}</SiteFrame>;
 }

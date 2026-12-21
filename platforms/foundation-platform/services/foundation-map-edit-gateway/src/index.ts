@@ -34,9 +34,6 @@ const rum = policy.real_user_metrics;
 const rumMetrics: ReadonlySet<string> = new Set(rum.metrics);
 const rumLanePattern = new RegExp(`^(?:${rum.lane_pattern})$`);
 const countryPattern = /^[A-Z]{2}$/;
-/// A relay that fetches on the browser's behalf (the read-only web preview) names
-/// the browser's country here; Cloudflare's own value would be the relay's colo.
-const relayCountryHeader = "X-Rum-Viewer-Country";
 
 type Position = [number, number];
 type Ring = Position[];
@@ -437,10 +434,8 @@ async function recordRealUserMetrics(request: Request, env: Env): Promise<Respon
   const dataset = env[rum.analytics_engine_binding];
   if (typeof dataset !== "object" || !("writeDataPoint" in dataset)) throw new Rejected(500, "misconfigured");
   const points = rumPoints(await readJson(request, rum.max_body_bytes));
-  const relayed = request.headers.get(relayCountryHeader) ?? "";
   const cfCountry = (request as Request & { cf?: { country?: unknown } }).cf?.country;
-  const country = countryPattern.test(relayed) ? relayed
-    : typeof cfCountry === "string" && countryPattern.test(cfCountry) ? cfCountry : "XX";
+  const country = typeof cfCountry === "string" && countryPattern.test(cfCountry) ? cfCountry : "XX";
   for (const point of points) {
     dataset.writeDataPoint({ indexes: [point.name], blobs: [point.name, point.lane, country], doubles: [point.value] });
   }

@@ -275,8 +275,8 @@ export function resolveVectorTileRuntimeEnv(): EnvLike {
   };
 }
 
-// The runtime manifest the tile gateway serves, which the map reads when no platform base names another (the preview
-// serves a copy at its own origin).
+// The runtime manifest the tile gateway serves, which the map reads when no platform base names another (a local
+// platform serves its own).
 const TILE_GATEWAY_RUNTIME_MANIFEST = platformHosts.vector_tile_runtime_manifest;
 
 export function resolveVectorTileAllowedOrigins(
