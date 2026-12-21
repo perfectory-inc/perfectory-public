@@ -4,11 +4,11 @@
 
 - `tiles/<unit>/inputs`, an observable source asset partitioned by the unit's prefixes (a dynamic partition per
   시도, added as the served table's head holds them): each prefix's input version, the rows and digest sum its 시도
-  has at the served table's head. Observed at the lane's `tiles.inputs` cadence by one run of every prefix (the
-  schedule `<id>_inputs`), in the run's own task (the step reads catalog metadata only).
+  has at the served table's head. Observed by one run of every prefix once a table the lane reads (its Lakekeeper
+  select) was materialized (the sensor `<id>_inputs`), in the run's own task (the step reads catalog metadata only).
 - `tiles/<unit>/partitions`, partitioned the same way: one prefix's archive, baked in the lane's tiles task (GDAL and
   tippecanoe, task_lane.run) unless R2 holds the archive of its rows; started when its input version moves
-  (eager), or again at the cron's tick after a failed run (§4).
+  (eager), or again at the lane's retry tick after a failed run (§4).
 - `tiles/<unit>/merged`, of every prefix (AllPartitionMapping): the archives merged and gated in the tiles task, for
   the served head as it is then; its blocking check `gated` is the gates' verdict, a prefix behind the head
   included, so a refusal fails the run and the release in it does not run (§2).
@@ -25,8 +25,8 @@ import subprocess
 
 from dagster import (AllPartitionMapping, AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetDep, AssetKey,
                      AssetRecordsFilter, AutomationCondition, AutomationConditionSensorDefinition, DataVersion,
-                     DataVersionsByPartition, DefaultScheduleStatus, DynamicPartitionsDefinition,
-                     MaterializeResult, ScheduleDefinition, asset, define_asset_job, observable_source_asset)
+                     DataVersionsByPartition, DynamicPartitionsDefinition, MaterializeResult, RunRequest, asset,
+                     define_asset_job, multi_asset_sensor, observable_source_asset)
 
 from foundation_dagster import collect_lane
 from foundation_dagster import instigators
@@ -130,29 +130,30 @@ PARTITION_SHAPE = ("crates/publisher/foundation-publisher-tiles/src/lakehouse_ti
 
 
 def partition_condition(lane, code_changed):
-    """A prefix bakes when its input version moves (eager), again at the lane's cron tick after a run of it failed (§4:
+    """A prefix bakes when its input version moves (eager), again at the lane's retry tick after a run of it failed (§4:
     else a prefix out of retries stays failed until its input moves, and every merge refuses), and when its code version
     (PARTITION_SHAPE) changes (`code_changed`, definitions.CODE_CHANGED)."""
     retry = (AutomationCondition.execution_failed()
-             & AutomationCondition.cron_tick_passed(*collect_lane.cron_of(lane["tiles"]["inputs"]))
+             & AutomationCondition.cron_tick_passed(*collect_lane.cron_of(lane["tiles"]["retry"]))
              & ~AutomationCondition.in_progress()).with_label("failed_and_cron_ticked")
     return (AutomationCondition.eager() | retry | code_changed).with_label("eager_failed_retry_or_code_changed")
 
 
 def downstream_condition(lane):
-    """The merge and the release: eager, and again after a failed run once the lane's cron has ticked and no prefix is
+    """The merge and the release: eager, and again after a failed run once the lane's retry has ticked and no prefix is
     missing or in progress (W135, 2026-12-10: eager asks again only when a prefix moves, so the parcels' first AWS
     merge, refused by a gate its next release changed, stayed failed while every prefix held still)."""
     retry = (AutomationCondition.execution_failed()
-             & AutomationCondition.cron_tick_passed(*collect_lane.cron_of(lane["tiles"]["inputs"])).since_last_handled()
+             & AutomationCondition.cron_tick_passed(*collect_lane.cron_of(lane["tiles"]["retry"])).since_last_handled()
              & ~AutomationCondition.in_progress()
              & ~AutomationCondition.any_deps_missing()
              & ~AutomationCondition.any_deps_in_progress()).with_label("failed_and_cron_ticked_deps_ready")
     return (AutomationCondition.eager() | retry).with_label("eager_or_failed_retry_deps_ready")
 
 
-def definitions(job_id, lane, platform, job_list, code_changed):
-    """The four assets of tile lane `job_id`, its automation sensor and its job: [assets], sensor, job. A prefix starts
+def definitions(job_id, lane, platform, job_list, code_changed, upstream):
+    """The four assets of tile lane `job_id`, its automation sensor, its jobs and the sensor observing its inputs once
+    an `upstream` asset (the tables it reads) was materialized: [assets], sensor, [jobs], inputs sensor. A prefix starts
     again on `code_changed` (partition_condition)."""
     partitions_def = prefixes(job_id)
     inputs_key, partitions_key, merged_key, release_key = keys(lane)
@@ -257,13 +258,22 @@ def definitions(job_id, lane, platform, job_list, code_changed):
     # Named as every lane's job (definitions.lane_job_name).
     job = define_asset_job(f"{job_id}_job", selection=[merged_key, release_key], run_tags=tags,
                            description=f"Merges and releases {unit(lane)} by hand with the lane's run tags.")
-    # The inputs are observed by one run at the cron's tick, never by a condition of the asset: a condition is judged per
+    # The inputs are observed by one run after a table they read moved, never by a condition of the asset: one is judged per
     # partition, and the prefixes are the dynamic partitions the observation itself adds, so before the first one there
     # is none to start it (W135 2026-12-10: the three lanes' sensors judged every tick and started nothing), and after
     # it there would be one observation run per prefix. One run observes every prefix (DataVersionsByPartition).
     observe = define_asset_job(f"{job_id}_inputs", selection=[inputs_key], run_tags=tags,
                                description=f"Observes every prefix's input version of {unit(lane)}.")
-    schedule = ScheduleDefinition(name=f"{job_id}_inputs", job=observe, cron_schedule=lane["tiles"]["inputs"]["cron"],
-                                  execution_timezone=lane["tiles"]["inputs"]["timezone"], default_status=instigators.default_status(platform, DefaultScheduleStatus),
-                                  description=f"Observes {unit(lane)}'s inputs at the lane's tiles.inputs cadence.")
-    return [inputs, partitions, merged, release], sensor, [job, observe], schedule
+
+    # Its first tick sees each table's latest materialization, so a new location observes once.
+    @multi_asset_sensor(name=f"{job_id}_inputs", monitored_assets=upstream, job=observe,
+                        default_status=instigators.default_status(platform),
+                        minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
+                        description=f"Observes {unit(lane)}'s inputs once a table they read was materialized.")
+    def observe_after(context):
+        if any(context.latest_materialization_records_by_key().values()):
+            context.advance_all_cursors()
+            return RunRequest()
+        return None
+
+    return [inputs, partitions, merged, release], sensor, [job, observe], observe_after

@@ -1150,8 +1150,8 @@
           "unit": "parcels",
           "r2_prefixes": ["gold/vector-tiles/releases/parcels-", "tiles/parcels/"],
           "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
-          "inputs": {"every": "6 hours"},
-          "inputs_reason": "Every six hours: the served table changes with an edition or a fold, and an observation reads only its head's metadata (one run task of the smallest class for about a minute); a 시도 whose version did not move starts nothing."
+          "retry": {"every": "6 hours"},
+          "retry_reason": "After a failed bake or merge, asked again every six hours: a parcel bake is the lane's largest task, so a failure that comes back is not met sooner. Its inputs are observed once the served table it reads was materialized (the sensor parcel_tile_bake_inputs), and a 시도 whose version did not move starts nothing."
         }
       },
       "map_edit_ledger": {
@@ -1394,8 +1394,8 @@
             "tiles/admin/"
           ],
           "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
-          "inputs": {"every": "hour"},
-          "inputs_reason": "Hourly: an edit reaches the ledger within minutes (map_edit_ledger observes the store) and the admin versions build, the larger, eagerly after it, so an edit is on the map within the hour, as the host's hourly fold did. An observation reads only the head's metadata (one run task of the smallest class for about a minute); an unchanged fingerprint starts nothing."
+          "retry": {"every": "hour"},
+          "retry_reason": "After a failed bake or merge, asked again within the hour, so an edit is on the map within the hour as the host's hourly fold did. Its inputs are observed once the admin versions it reads were materialized (an edit reaches the ledger within minutes and the versions build eagerly after it), and an unchanged fingerprint starts nothing."
         }
       },
       "complex_tile_bake": {
@@ -1438,8 +1438,8 @@
             "tiles/complex/"
           ],
           "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
-          "inputs": {"every": "hour"},
-          "inputs_reason": "Hourly: an edit reaches the ledger within minutes (map_edit_ledger observes the store) and its versions build eagerly after it, so an edit is on the map within the hour, as the host's hourly fold did. An observation reads only the head's metadata; an unchanged fingerprint starts nothing."
+          "retry": {"every": "hour"},
+          "retry_reason": "After a failed bake or merge, asked again within the hour, so an edit is on the map within the hour as the host's hourly fold did. Its inputs are observed once the versions it reads were materialized, and an unchanged fingerprint starts nothing."
         }
       },
       "zoning_tile_bake": {
@@ -1480,8 +1480,8 @@
             "tiles/zoning/"
           ],
           "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
-          "inputs": {"every": "day"},
-          "inputs_reason": "Daily: the zones change with a monthly edition the Silver lane loads; an observation reads the layers' small columns once (one task for a few minutes) and a layer whose version did not move starts nothing."
+          "retry": {"every": "day"},
+          "retry_reason": "After a failed bake or merge, asked again the next day: the zones change with a monthly edition the Silver lane loads. Its inputs are observed once that lane materialized them, and a layer whose version did not move starts nothing."
         }
       },
       "gold_parcel_boundary_served_versions_build": {
@@ -3564,8 +3564,8 @@
     "tunnel": "perfectory-member-api",
     "tunnel_secret": "perfectory-platform/member-api-tunnel",
     "business_registry_key": "DATA_GO_KR_SERVICE_KEY",
-    "standing": { "role": "member-standing", "size": "small", "beat": {"every": "day"} },
-    "standing_reason": "EGM review item 5 (coordinator 2026-12-21): the daily standing run, members/standing (orchestration/foundation_dagster/member_standing.py), at 03:00 KST after the roster's daily load, defined once the member service runs (desired_count above 0). Its role (infra/aws member-standing.tf) reads the member service's and the listing service's database secrets and the tax office's key (business_registry_key, whose slot lets it read) and nothing else; the member API's check-standing ends the office memberships the roster no longer bears out and a closed business's memberships, and keeps each business's standing when it changed, so a suspended (휴업) office or business lists nothing new; then the listing API's listers, the member API's lister-standing and the listing API's hold pause the published listings of an office or business that stopped (closed, suspended, or with no member left) and publish them again when it opens (12-02 notifications brief 11.4, 11.8). Small: one connection and one 상태조회 call per 100 businesses.",
+    "standing": { "role": "member-standing", "size": "small", "after": "real_estate_broker_lookup_load", "beat": {"every": "day"} },
+    "standing_reason": "EGM review item 5 (coordinator 2026-12-21): the daily standing run, members/standing (orchestration/foundation_dagster/member_standing.py), started when the roster's load (after, the lane writing the member service's roster copy) changed it and at its daily beat for the tax office, which no asset holds, defined once the member service runs (desired_count above 0). Its role (infra/aws member-standing.tf) reads the member service's and the listing service's database secrets and the tax office's key (business_registry_key, whose slot lets it read) and nothing else; the member API's check-standing ends the office memberships the roster no longer bears out and a closed business's memberships, and keeps each business's standing when it changed, so a suspended (휴업) office or business lists nothing new; then the listing API's listers, the member API's lister-standing and the listing API's hold pause the published listings of an office or business that stopped (closed, suspended, or with no member left) and publish them again when it opens (12-02 notifications brief 11.4, 11.8). Small: one connection and one 상태조회 call per 100 businesses.",
     "identity_agency_secret": "perfectory-platform/member-api-identity-agency",
     "identity_agency_secret_reason": "The identity verification agency's client the member API redeems a 본인인증 with (NICE 통합인증 API v1.0, services/foundation-member-api src/nice.rs; scale-ledger S89): a JSON object {client_id, client_secret} from the owner's NICE contract, written once as {} by infra/aws/member-api.tf, so before the contract the service answers every verification 503 and a claim that needs one is refused, never passed. Only the member task's execution role reads it (its resource policy), and its values are put in the secret, never in this repository (NICE's guide forbids a public one). NICE also takes requests only from the addresses registered with it: the tasks' NAT address (scale-ledger S20). 0.40 USD a month.",
     "business_registry_key_reason": "The data.go.kr service key the member API asks the National Tax Service's 사업자등록 진위확인 with (a business owner's claim, owner 2026-12-20): the source slot of collect.source_secrets the collect lanes read, its execution role a reader besides, and the members' import task's for an old business's standing (collect.tf source_secret).",

@@ -1429,16 +1429,16 @@ def definitions():
     if cycle:
         raise ValueError(f"the lanes {' -> '.join(cycle)} each read the one before as an input: one of them reads that "
                          "table at a pinned snapshot, and its lane says so in pinned_reads (config/aws-platform.contract.json)")
-    assets, sensors, jobs, checks, schedules, loads = [], [], [], [], [], {}
+    assets, sensors, jobs, checks, loads = [], [], [], [], {}
     for job_id, lane in sorted(lanes.items()):
         if job_id in tile_lane.tile_lanes(lanes):
             # A tile lane is the four assets (tile_lane.py), not one lane asset.
-            tile_assets, tile_sensor, tile_jobs, tile_schedule = tile_lane.definitions(job_id, lane, platform, job_list,
-                                                                                         CODE_CHANGED)
+            tile_assets, tile_sensor, tile_jobs, inputs_sensor = tile_lane.definitions(
+                job_id, lane, platform, job_list, CODE_CHANGED,
+                [table_key(table) for table in declaration["lanes"][job_id]["select"]])
             assets.extend(tile_assets)
-            sensors.append(tile_sensor)
+            sensors.extend([tile_sensor, inputs_sensor])
             jobs.extend(tile_jobs)
-            schedules.append(tile_schedule)
             continue
         if edition_lane.by_edition(lane):
             # A lane by edition exports each edition in a partition of its own; its tables commit them.
@@ -1473,7 +1473,7 @@ def definitions():
     # The console's run-now requests start the lane jobs here (operator_requests.py).
     sensors.extend(operator_requests.sensors(jobs, platform))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
-                             jobs=jobs, schedules=schedules)
+                             jobs=jobs)
     # Each Lakekeeper table a lane here writes (its write grants: one writer each) is maintained the day
     # it changed, after the assets that materialize it. Read from the lanes' asset keys alone, the three tables of the
     # place-link lane, cut into slices, had no maintenance (W134 2026-12-10, retiring the host's lakehouse_maintenance).

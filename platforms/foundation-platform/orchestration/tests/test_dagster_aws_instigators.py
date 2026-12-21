@@ -1,4 +1,4 @@
-"""December's pause is one contract flag (dagster.automation.paused, aws/instigators.py): each schedule, and each sensor
+"""December's pause is one contract flag (dagster.automation.paused, aws/instigators.py): each schedule and each sensor
 with a target, starts STOPPED while it holds and RUNNING once it is lowered; an alarm, an observer or a sweep starts no
 run and runs either way. foundation_dagster/lanes.py loaded as test_dagster_aws_collectors loads it; skips without Dagster."""
 
@@ -26,7 +26,7 @@ class ThePauseIsOneFlag(unittest.TestCase):
             starts = [*repository.schedule_defs,
                       *(each for each in repository.sensor_defs if each.targets or each.asset_selection is not None)]
             others = [each for each in repository.sensor_defs if each not in starts]
-            self.assertTrue(repository.schedule_defs and others)
+            self.assertTrue(starts and others)
             self.assertEqual({each.default_status.value for each in starts}, {status}, paused)
             self.assertEqual({each.default_status.value for each in others}, {"RUNNING"}, paused)
 

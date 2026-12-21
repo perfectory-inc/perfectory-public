@@ -132,6 +132,33 @@ class DefinedWithTheMemberService(unittest.TestCase):
         self.assertEqual([asset.key.path for asset in defs.assets], [["members", "standing"]])
         [sensor] = defs.sensors
         self.assertIn("member-standing", json.loads(sensor.run_tags["ecs/task_overrides"])["taskRoleArn"])
+        self.assertIn(platform["member_api"]["standing"]["after"], member_standing.collect_lane.lanes_here(platform))
+
+    def test_it_starts_when_the_roster_s_load_changed_it_and_at_its_beat_not_on_a_same_version_load(self):
+        import datetime
+
+        platform = member_standing.collect_lane.contract()
+        platform["member_api"]["service"]["desired_count"] = 1
+        [standing] = member_standing.definitions(platform).assets
+        roster = dagster.AssetKey(["collect", platform["member_api"]["standing"]["after"]])
+        # The roster's load is an asset of the same location (an external spec's data version is not read the same).
+        defs = dagster.Definitions(assets=[dagster.asset(key=roster)(lambda: None), standing])
+        minute, hour = (int(each) for each in platform["member_api"]["standing"]["beat"]["cron"].split()[:2])
+        start = datetime.datetime(2026, 12, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(hours=hour, minutes=minute + 5)
+        instance, cursor, asked = dagster.DagsterInstance.ephemeral(), None, []
+        for step, version in enumerate(["first", None, "1", "1", None, "beat"]):
+            if version not in (None, "first", "beat"):
+                instance.report_runless_asset_event(dagster.AssetMaterialization(asset_key=roster, tags={
+                    "dagster/data_version": version}))
+            # The next day's beat is 24 hours on; every other step is a minute apart.
+            at = start + (datetime.timedelta(days=1) if version == "beat" else datetime.timedelta(minutes=step))
+            result = dagster.evaluate_automation_conditions(defs=defs, instance=instance, cursor=cursor,
+                                                            asset_selection=dagster.AssetSelection.assets(standing.key),
+                                                            evaluation_time=at)
+            cursor = result.cursor
+            asked.append(result.get_num_requested(standing.key))
+        # New: starts; nothing; the roster's new version: starts; the same version again: nothing; nothing; the beat: starts.
+        self.assertEqual(asked, [1, 0, 1, 0, 0, 1])
 
 
 if __name__ == "__main__":

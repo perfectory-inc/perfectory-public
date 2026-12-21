@@ -93,13 +93,20 @@ def definitions(platform=None):
 
     from foundation_dagster import instigators
 
+    # Imported here: lanes imports this module to merge its definitions.
+    from foundation_dagster import lanes
+
     platform = platform or collect_lane.contract()
     if not privacy.enabled(platform):
         return Definitions()
     key = AssetKey(["members", "standing"])
+    standing = platform["member_api"]["standing"]
+    # Once the roster's load changed it (its data version, as a load's inputs), and at the day's beat for the tax office,
+    # which no asset holds; a beat while the roster loads waits for it (eager's no input in progress).
+    beat = AutomationCondition.cron_tick_passed(*collect_lane.cron_of(standing["beat"])).with_label("beat")
 
-    @asset(key=key, group_name=KIND, kinds={"postgres"},
-           automation_condition=AutomationCondition.on_cron(*collect_lane.cron_of(platform["member_api"]["standing"]["beat"])),
+    @asset(key=key, group_name=KIND, kinds={"postgres"}, deps=[lanes.asset_key(standing["after"])],
+           automation_condition=lanes.inputs_changed(lanes.INPUTS_CHANGED | beat),
            description="Each membership the broker roster and the tax office no longer bear out, ended; each "
                        "business's standing kept when it changed.")
     def member_standing(_context):
@@ -117,5 +124,5 @@ def definitions(platform=None):
         "member_standing_automation", target=[key], run_tags=run_tags(platform),
         default_status=instigators.default_status(platform),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-        description="Starts members/standing on its cron with its run's role and size.")
+        description="Starts members/standing after the roster's load and at its beat with its run's role and size.")
     return Definitions(assets=[member_standing], sensors=[sensor])

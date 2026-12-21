@@ -1,7 +1,7 @@
 """The map tile bakes as the four assets (orchestration/foundation_dagster/tile_lane.py, W135 T4c).
 
 A tile lane (config/aws-platform.contract.json collect.lanes.<id> with a `tiles` block) is four assets of the AWS code
-location, every run of them the lane's: `tiles/<unit>/inputs` observed at the lane's cron, `partitions` one prefix
+location, every run of them the lane's: `tiles/<unit>/inputs` observed once a table it reads moved, `partitions` one prefix
 each (a dynamic partition per 시도 the served head holds), `merged` of every prefix with its blocking check `gated`,
 and `release`. Only the merge and the release are in the lane's pool: they write the unit's one release.
 """
@@ -64,7 +64,7 @@ class TheFourAssets(unittest.TestCase):
             self.assertIsInstance(node.partitions_def, dagster.DynamicPartitionsDefinition)
             self.assertEqual(node.partitions_def.name, f"{JOB_ID}_prefixes")
         self.assertIsNone(self.graph.get(self.key("merged")).partitions_def)
-        # Observed by its schedule's one run, not by a condition judged per partition (none before the first one).
+        # Observed by its sensor's one run, not by a condition judged per partition (none before the first one).
         self.assertIsNone(inputs.automation_condition)
         self.assertEqual(partitions.automation_condition.get_label(), "eager_failed_retry_or_code_changed")
         self.assertIn("code_changed", {child.get_label() for child in partitions.automation_condition.children})
@@ -118,19 +118,31 @@ class TheFourAssets(unittest.TestCase):
         self.assertEqual(sensors[f"{JOB_ID}_automation"].run_tags, tags)
         job = self.repository.get_job(self.module.lane_job_name(JOB_ID))
         self.assertEqual(job.run_tags, tags)
-        schedule = self.repository.get_schedule_def(f"{JOB_ID}_inputs")
-        self.assertEqual((schedule.cron_schedule, schedule.execution_timezone), self.collect_lane.cron_of(self.lane["tiles"]["inputs"]))
-        self.assertEqual(schedule.job.run_tags, tags)
+        self.assertEqual(self.repository.get_job(f"{JOB_ID}_inputs").run_tags, tags)
 
-    def test_one_scheduled_run_observes_every_prefix_before_any_partition_exists(self):
-        """Before the first observation the lane has no prefix: the schedule's run, with no partition key, observes the
-        served head's prefixes and adds them, so the prefixes' conditions have partitions to judge."""
-        schedule = self.repository.get_schedule_def(f"{JOB_ID}_inputs")
+    def test_one_run_observes_every_prefix_once_a_table_it_reads_moved(self):
+        """The served table's load materialized: one run, with no partition key, observes the served head's prefixes and
+        adds them (before the first observation the lane has none, so the prefixes' conditions have partitions to
+        judge); nothing moved since: no run."""
+        sensors = {sensor.name: sensor for sensor in self.repository.sensor_defs}
+        observe = sensors[f"{JOB_ID}_inputs"]
+        read = [self.module.table_key(table) for table in collect_lane.lakekeeper_declaration()["lanes"][JOB_ID]["select"]]
+        # Each is an asset of this location, so its load's materialization is seen here.
+        self.assertTrue(set(read) <= self.graph.materializable_asset_keys)
         instance = dagster.DagsterInstance.ephemeral()
-        context = dagster.build_schedule_context(instance=instance)
-        [request] = schedule.evaluate_tick(context).run_requests
-        self.assertIsNone(request.partition_key)
-        self.assertEqual(schedule.job.selection.resolve(self.graph), {self.key("inputs")})
+
+        def tick(cursor=None):
+            context = dagster.build_multi_asset_sensor_context(
+                monitored_assets=read, instance=instance, repository_def=self.repository, cursor=cursor)
+            return observe(context), context.cursor
+
+        asked, cursor = tick()
+        self.assertIsNone(asked)
+        instance.report_runless_asset_event(dagster.AssetMaterialization(asset_key=read[0]))
+        asked, cursor = tick(cursor)
+        self.assertIsNone(asked.partition_key)
+        self.assertIsNone(tick(cursor)[0])
+        self.assertEqual(observe.job.selection.resolve(self.graph), {self.key("inputs")})
         sensors = {sensor.name: sensor for sensor in self.repository.sensor_defs}
         self.assertNotIn(self.key("inputs"), sensors[f"{JOB_ID}_automation"].asset_selection.resolve(self.graph))
 
