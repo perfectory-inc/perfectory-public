@@ -76,7 +76,11 @@
         "problem_type": "map/too-many-public-requests"
       },
       "data_exposure_policy": {
-        "allowed_data_classes": ["public_listing", "public_parcel_fact", "public_industrial_complex"]
+        "allowed_data_classes": [
+          "public_listing",
+          "public_parcel_fact",
+          "public_industrial_complex"
+        ]
       }
     },
     {
@@ -94,7 +98,11 @@
         "problem_type": "map/too-many-public-requests"
       },
       "data_exposure_policy": {
-        "allowed_data_classes": ["public_listing", "public_parcel_fact", "public_industrial_complex"]
+        "allowed_data_classes": [
+          "public_listing",
+          "public_parcel_fact",
+          "public_industrial_complex"
+        ]
       }
     }
   ],
