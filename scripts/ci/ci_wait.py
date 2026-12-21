@@ -12,7 +12,9 @@ spent the 5,000-an-hour API limit every thread shares; one read an empty run lis
 - the runs of exactly that SHA are watched one at a time, `gh run watch -i 60` (at most one API call a minute);
 - no run found, a GitHub error or the rate limit stops with exit 2: no answer is never a pass;
 - any run that did not succeed stops with exit 1 and names it;
-- `--land` then rebases onto origin/main and pushes HEAD to main, three tries when another thread moved main first;
+- `--land` then rebases onto origin/main, runs the few-second guards again on the rebased HEAD (a commit main took
+  while the branch's CI ran can break them: 2026-12-21 two branches each passed migration-naming and main got one
+  migration version twice) and pushes HEAD to main, three tries when another thread moved main first;
   once the launch gate is on (tools/github/main-launch-gate.json, read from main's live rules, not the file), it opens
   the branch's pull request instead, asks GitHub to merge it through the merge queue, and waits until it is merged;
 - `--pre-push` (the pre-push hook, the refs on stdin) refuses any other push to main: 2026-12-20 a commit pushed
@@ -39,6 +41,9 @@ LAND_TRIES = 3
 PASSING = frozenset({"success", "skipped", "neutral"})
 # What land() sets on its own push to main, which --pre-push lets through.
 LAND_ENV = "PERFECTORY_LAND"
+ROOT = Path(__file__).resolve().parents[2]
+# What land() runs again on the rebased HEAD: guards of a few seconds only, so a land stays as fast as its push.
+REBASED_GUARDS = ("scripts/guard/migration-naming.sh", "scripts/guard/migrations-go-forward-only.sh")
 
 
 class NoAnswer(Exception):
@@ -47,6 +52,10 @@ class NoAnswer(Exception):
 
 class QueueRefused(Exception):
     """The merge queue dropped the pull request: a verdict, like a failed run."""
+
+
+class GuardFailed(Exception):
+    """A guard failed on HEAD rebased onto main: a verdict, like a failed run."""
 
 
 def run(*args: str, check: bool = True, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -86,6 +95,12 @@ def land() -> str:
     for _ in range(LAND_TRIES):
         run("git", "fetch", "-q", "origin", "main")
         run("git", "rebase", "origin/main")
+        for guard in REBASED_GUARDS:
+            env = {**os.environ, "CHANGE_SCOPE_BASE": "origin/main", "CHANGE_SCOPE_HEAD": "HEAD"}
+            checked = run("bash", str(ROOT / guard), check=False, env=env)
+            if checked.returncode != 0:
+                raise GuardFailed(f"{guard} on HEAD rebased onto main, nothing pushed: "
+                                  f"{redact(checked.stderr or checked.stdout).strip()[-600:]}")
         pushed = run("git", "push", "origin", "HEAD:main", check=False, env={**os.environ, LAND_ENV: "ci_wait"})
         if pushed.returncode == 0:
             return run("git", "rev-parse", "HEAD").stdout.strip()
@@ -161,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.land:
             print(f"ci-wait: landed {(queue(branch) if gate_on() else land())[:10]} on main")
         return 0
-    except QueueRefused as error:
+    except (QueueRefused, GuardFailed) as error:
         print(f"ci-wait: FAIL {error}", file=sys.stderr)
         return 1
     except NoAnswer as error:

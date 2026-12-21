@@ -9,8 +9,8 @@ shopt -s nullglob
 fail=0
 declare -A seen=()
 for f in products/gongzzang/migrations/*.sql platforms/*/migrations/*.sql; do
-  base=$(basename "$f")
-  if ! grep -qE '^[0-9]{14}_[a-z0-9_]+\.sql$' <<<"$base"; then
+  base=${f##*/}
+  if ! [[ $base =~ ^[0-9]{14}_[a-z0-9_]+\.sql$ ]]; then
     echo "FAIL migration-naming: $f (want YYYYMMDDHHMMSS_snake_case.sql)" >&2; fail=1
     continue
   fi
