@@ -27,6 +27,8 @@ Analyzer ValidatePolicy, which stops the plan on an ERROR finding (invalid); and
 keeps still holds while it runs (still_held), which no plan can order and the API refuses.
 `--no-lock` (a pull request's plan): the plan role reads the state and writes nothing, not even the lock.
 `--require-no-changes`: exit 3 when the plan is not empty (CI's check of the stack only SSO applies).
+A change to a stack only SSO applies: once its branch's CI is green but for that difference, SSO applies it from the
+branch's commit and the branch lands at once, since every other branch's plan fails here until main has it (12-21).
 `--github-output`: write `changes=true|false` and `changed=<JSON list of the addresses that change>` to GITHUB_OUTPUT
 (the Lakekeeper canary runs only before a prod apply that changes terraform_data.canary_inputs).
 A stack is retired with OpenTofu's own blocks: `removed` (lifecycle destroy = false for what another stack adopts) and

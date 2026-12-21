@@ -59,6 +59,7 @@ resource "cloudflare_dns_record" "listing_api" {
   depends_on = [cloudflare_zero_trust_access_application.listing_api]
 }
 
+# The state keeps its token: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 data "cloudflare_zero_trust_tunnel_cloudflared_token" "listing_api" {
   account_id = var.account_id
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.listing_api.id
@@ -80,6 +81,7 @@ resource "aws_secretsmanager_secret_version" "listing_api_tunnel" {
 # (foundation-listing-api write.rs Members): its own Access service token, which the member hostname
 # admits (member-api-edge.tf), and the token's pair in a secret the listing task reads (contract
 # listing_api.member_access_secret). This stack owns the secret and its value, write-only, as the tunnel's.
+# The state keeps its client_secret: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 resource "cloudflare_zero_trust_access_service_token" "listing_api_members" {
   account_id = var.account_id
   name       = "${local.listing_api.tunnel}-members"

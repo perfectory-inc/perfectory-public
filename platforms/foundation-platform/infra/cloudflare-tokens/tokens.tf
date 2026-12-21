@@ -51,6 +51,7 @@ locals {
 
 # Listing photos purged from the cache the moment a listing closes or is erased (photos.tf's variants of each photo):
 # purge only, perfectory.io only.
+# The state keeps its value: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 resource "cloudflare_account_token" "photo_purge" {
   account_id = local.edge.account_id
   name       = "foundation-platform-edge-cache-writer-prod"
@@ -70,6 +71,7 @@ import {
   id = "${local.edge.account_id}/6651819ab7ae590bf365b00c59f08fbd"
 }
 
+# The state keeps its value: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 resource "cloudflare_account_token" "edge_apply" {
   account_id = local.edge.account_id
   name       = "perfectory-ci-edge-apply"
@@ -105,9 +107,11 @@ resource "aws_secretsmanager_secret" "photo_purge" {
   description = "The Cloudflare token that purges listing photos from perfectory.io's cache; made by infra/cloudflare-tokens."
 }
 
+# Write-only: the version keeps no copy in the state (the token's own resource above does, until its provider can't).
 resource "aws_secretsmanager_secret_version" "photo_purge" {
-  secret_id     = aws_secretsmanager_secret.photo_purge.id
-  secret_string = cloudflare_account_token.photo_purge.value
+  secret_id                = aws_secretsmanager_secret.photo_purge.id
+  secret_string_wo         = cloudflare_account_token.photo_purge.value
+  secret_string_wo_version = 1
 }
 
 # People and the listing API's execution role, which injects it into the task that purges (infra/aws listing-api.tf).

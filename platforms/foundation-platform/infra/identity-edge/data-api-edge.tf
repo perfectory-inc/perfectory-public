@@ -60,6 +60,7 @@ resource "cloudflare_dns_record" "data_api" {
   depends_on = [cloudflare_zero_trust_access_application.data_api]
 }
 
+# The state keeps its token: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 data "cloudflare_zero_trust_tunnel_cloudflared_token" "data_api" {
   account_id = var.account_id
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.data_api.id

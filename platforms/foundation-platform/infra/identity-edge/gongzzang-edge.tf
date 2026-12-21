@@ -61,6 +61,7 @@ resource "cloudflare_zero_trust_access_application" "gongzzang" {
 # Access service token, a non-identity policy of it, and the token's pair in a secret only the load role reads
 # (infra/aws check.tf). This stack owns the secret and its value, write-only, as the listing API's token. It goes with
 # the application at launch.
+# The state keeps its client_secret: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 resource "cloudflare_zero_trust_access_service_token" "gongzzang_load" {
   account_id = var.account_id
   name       = "${local.gongzzang.tunnel}-load-test"
@@ -102,6 +103,7 @@ resource "cloudflare_dns_record" "gongzzang" {
   depends_on = [cloudflare_zero_trust_access_application.gongzzang]
 }
 
+# The state keeps its token: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 data "cloudflare_zero_trust_tunnel_cloudflared_token" "gongzzang" {
   account_id = var.account_id
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.gongzzang.id

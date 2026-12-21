@@ -37,6 +37,7 @@ locals {
   api_browser_origins = join(",", jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).browser_origins.origins)
 }
 
+# The state keeps its result, which the Worker's binding below takes: the random provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 resource "random_password" "api_load_token" {
   length  = local.platform.collect.minted_source_secrets[local.api_load_slot].length
   special = false
@@ -52,6 +53,7 @@ resource "aws_secretsmanager_secret_version" "api_load_token" {
   secret_string_wo_version = 1
 }
 
+# The state keeps its client_secret: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 resource "cloudflare_zero_trust_access_service_token" "api_edge" {
   account_id = var.account_id
   name       = local.api_edge.worker
@@ -65,6 +67,7 @@ resource "cloudflare_zero_trust_access_policy" "api_edge" {
   include    = [{ service_token = { token_id = cloudflare_zero_trust_access_service_token.api_edge.id } }]
 }
 
+# The state keeps its secret_text bindings: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 resource "cloudflare_workers_script" "api_edge" {
   account_id         = var.account_id
   script_name        = local.api_edge.worker

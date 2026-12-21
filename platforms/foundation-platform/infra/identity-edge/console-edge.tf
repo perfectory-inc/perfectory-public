@@ -42,6 +42,7 @@ resource "cloudflare_zero_trust_organization" "console" {
 # is the client's auth method at the Zitadel (OIDC_AUTH_METHOD_TYPE_BASIC). The endpoints are Zitadel's own, public
 # through the identity tunnel (contract identity.public_paths /oauth/v2/). The email comes in the id token
 # (id_token_userinfo_assertion).
+# The state keeps config.client_secret: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 resource "cloudflare_zero_trust_access_identity_provider" "console_zitadel" {
   account_id = var.account_id
   name       = "Zitadel"

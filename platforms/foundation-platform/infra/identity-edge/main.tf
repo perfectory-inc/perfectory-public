@@ -181,6 +181,7 @@ resource "cloudflare_ruleset" "identity_rate_limit" {
   }]
 }
 
+# The state keeps its token: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 data "cloudflare_zero_trust_tunnel_cloudflared_token" "identity" {
   account_id = var.account_id
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.identity.id
@@ -202,6 +203,7 @@ resource "aws_secretsmanager_secret_version" "tunnel" {
 # The console's tunnel (console-edge.tf makes it and its route to Dawneer on 127.0.0.1:3120): the staff task runs its
 # connector (contract staff.console_tunnel), so this stack keeps that tunnel's token in the staff task's secret, the
 # same way as the identity tunnel's.
+# The state keeps its token: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 data "cloudflare_zero_trust_tunnel_cloudflared_token" "console" {
   account_id = var.account_id
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.console.id
