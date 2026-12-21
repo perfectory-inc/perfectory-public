@@ -123,7 +123,13 @@ class TheConsoleEdgeIsAdoptedByImport(unittest.TestCase):
     def test_gongzzang_answers_only_behind_the_staff_access_until_launch(self) -> None:
         app = body("cloudflare_zero_trust_access_application.gongzzang", EDGE)
         self.assertEqual(app["domain"], "${local.gongzzang_hostname}")
-        self.assertEqual(app["policies"], [{"id": "${cloudflare_zero_trust_access_policy.console.id}", "precedence": 1}])
+        self.assertEqual(app["policies"], [{"id": "${cloudflare_zero_trust_access_policy.console.id}", "precedence": 1},
+                                           {"id": "${cloudflare_zero_trust_access_policy.gongzzang_load.id}", "precedence": 2}])
+        # The load test's one other way in: its own service token, no person.
+        load = body("cloudflare_zero_trust_access_policy.gongzzang_load", EDGE)
+        self.assertEqual((load["decision"], load["include"]),
+                         ("non_identity", [{"service_token": {"token_id": "${cloudflare_zero_trust_access_service_token.gongzzang_load.id}"}}]))
+        self.assertEqual(body("aws_secretsmanager_secret.gongzzang_load_access", EDGE)["name"], "${local.gongzzang.load_access_secret}")
         self.assertEqual(body("cloudflare_dns_record.gongzzang", EDGE)["depends_on"],
                          ["${cloudflare_zero_trust_access_application.gongzzang}"])
 
