@@ -68,16 +68,12 @@ data "aws_iam_policy_document" "cloudflare" {
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.staff.tunnel_secret}-*",
       # The data API's tunnel (contract data_api.tunnel_secret; infra/aws data-api.tf injects it).
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.data_api.tunnel_secret}-*",
-      # The listing API's tunnel (contract listing_api.tunnel_secret; infra/aws listing-api.tf injects it).
-      "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.listing_api.tunnel_secret}-*",
       # The member API's tunnel (contract member_api.tunnel_secret; infra/aws member-api.tf injects it).
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.member_api.tunnel_secret}-*",
       # The Gongzzang task's tunnel (contract gongzzang_app.tunnel_secret; infra/aws gongzzang.tf injects it).
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.gongzzang_app.tunnel_secret}-*",
-      # The Access service token the listing API shows the member API's edge (contract listing_api.member_access_secret;
-      # infra/identity-edge listing-api-edge.tf makes it, write-only; infra/aws listing-api.tf injects it).
-      "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.listing_api.member_access_secret}-*",
-      # The listing API's tunnel and member access in one (contract listing_api.edge_secret), which takes both their places.
+      # The listing API's tunnel token and its Access service token to the member API's edge, in one (contract
+      # listing_api.edge_secret; infra/identity-edge listing-api-edge.tf makes it, write-only; infra/aws listing-api.tf injects it).
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.listing_api.edge_secret}-*",
       # The load test's Access service token to the Gongzzang site (contract gongzzang_app.load_access_secret;
       # infra/identity-edge gongzzang-edge.tf makes it, write-only; only the load role reads it).
