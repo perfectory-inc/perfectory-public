@@ -51,14 +51,16 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 VARIABLES = {"dagster_service_image": "dagster", "dagster_image": "code-location", "maintenance_image": "maintenance",
              "runtime_image": "runtime", "raon_image": "raon", "console_image": "console", "identity_image": "identity",
              "tiles_image": "tiles", "matching_image": "matching", "gongzzang_api_image": "gongzzang-api",
-             "gongzzang_web_image": "gongzzang-web"}
+             "gongzzang_web_image": "gongzzang-web", "identity_config_image": "identity-config"}
 # Images a record of an older release does not name: the variable is null there (the stack then defines nothing
 # that runs it), never an error. maintenance: first built by the release that added it; raon: the RAON
 # archives' x86 task, likewise; console and identity: the staff console and the
 # identity runtime for the services that leave the data host (W130), likewise; tiles: the map tile bakes' task (W135),
 # likewise; matching: the masked-lot training task, likewise; gongzzang-api and gongzzang-web:
-# Gongzzang's task (owner decision 8, infra/aws gongzzang.tf), likewise.
-LATER_IMAGES = {"maintenance", "raon", "console", "identity", "tiles", "matching", "gongzzang-api", "gongzzang-web"}
+# Gongzzang's task (owner decision 8, infra/aws gongzzang.tf), likewise; identity-config: the identity configuration's
+# runner (infra/identity-zitadel/Dockerfile), likewise.
+LATER_IMAGES = {"maintenance", "raon", "console", "identity", "tiles", "matching", "gongzzang-api", "gongzzang-web",
+                "identity-config"}
 
 
 def images_contract() -> dict:

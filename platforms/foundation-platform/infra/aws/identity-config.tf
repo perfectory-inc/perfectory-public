@@ -4,8 +4,9 @@
 #
 # The task runs its own Zitadel (`zitadel start` on the same database and master key as the service: Zitadel's
 # processes share their database) and reaches its management API on localhost; nothing else in the VPC reaches
-# Zitadel's port. Once Zitadel is healthy the second container writes the configuration and its lock file from its
-# environment, applies it with the setup task's admin token and keeps the output `results`; the third stores that in
+# Zitadel's port. Once Zitadel is healthy the second container, the release's identity-config image (the module and its
+# lock file in it, infra/identity-zitadel/Dockerfile), checks both against the digests its environment names, applies
+# the module with the setup task's admin token and keeps the output `results`; the third stores that in
 # `identity.secrets.results` (the project id identity-api checks as its audience, the consoles' clients, the
 # provisioner's bindings) and ends the task: its Zitadel is stopped and exits 0 (`server shutdown gracefully`, measured
 # 2026-12-09 on v4.21.0). The service starts after it, so it reads results that exist. The state is in the database
@@ -19,10 +20,11 @@ locals {
   # terraform_data's id is planned as the old one by the ECS service's triggers, and the apply then fails with
   # "Provider produced inconsistent final plan", aws-apply 48452889641, 2026-12-10).
   identity_config_inputs = [
-    # Gzipped and base64'd: a task definition is at most 64 KiB, and main.tf alone was 40 KB (aws-apply 50726499453, 2026-12-21:
-    # 66663 bytes); the apply container decodes them with the image's busybox.
-    { name = "CONFIG_MAIN", value = base64gzip(file("${local.identity_config_directory}/main.tf")) },
-    { name = "CONFIG_LOCK", value = base64gzip(file("${local.identity_config_directory}/.terraform.lock.hcl")) },
+    # The module and its lock file are in the image (a definition is at most 64 KiB, and main.tf alone was 40 KB:
+    # aws-apply 50726499453, 2026-12-21); their digests are here, so a change to either is a new configuration and the
+    # apply refuses an image that holds other bytes. Not the image's digest: a rebuild of the same files changes nothing.
+    { name = "CONFIG_MAIN_SHA256", value = filesha256("${local.identity_config_directory}/main.tf") },
+    { name = "CONFIG_LOCK_SHA256", value = filesha256("${local.identity_config_directory}/.terraform.lock.hcl") },
     { name = "DATABASE_HOST", value = aws_db_instance.platform.address },
     { name = "DATABASE_PORT", value = tostring(aws_db_instance.platform.port) },
     { name = "DATABASE_NAME", value = local.zitadel.config_database },
@@ -302,12 +304,12 @@ resource "aws_ecs_task_definition" "identity_config" {
     },
     {
       name       = "apply"
-      image      = local.identity_images.opentofu
+      image      = var.identity_config_image
       essential  = false
       entryPoint = ["/bin/sh", "-c"]
       command = [join(" ", [
-        "set -eu; mkdir -p /work; cd /work;",
-        "printenv CONFIG_MAIN | base64 -d | gunzip > main.tf; printenv CONFIG_LOCK | base64 -d | gunzip > .terraform.lock.hcl;",
+        "set -eu; cd /work;",
+        "printf '%s  main.tf\\n%s  .terraform.lock.hcl\\n' \"$CONFIG_MAIN_SHA256\" \"$CONFIG_LOCK_SHA256\" | sha256sum -c -;",
         "export PG_CONN_STR=\"postgres://$DATABASE_USER:$DATABASE_PASSWORD@$DATABASE_HOST:$DATABASE_PORT/$DATABASE_NAME?sslmode=require\";",
         "tofu init -input=false -no-color -lockfile=readonly;",
         # The sign-in proof walks the public issuer, which is the service's Zitadel: it runs after the service has
@@ -381,8 +383,10 @@ resource "aws_ecs_task_definition" "identity_config" {
   ])
   depends_on = [aws_secretsmanager_secret_version.identity_config]
 
+  # A record of a release before the identity-config image names none (a worker branch plans with main's last record):
+  # nothing runs the configuration then, as with every later image (scripts/deploy/aws-release-images.py LATER_IMAGES).
   lifecycle {
-    enabled = local.identity_runs
+    enabled = local.identity_runs && var.identity_config_image != null
   }
 }
 
@@ -402,6 +406,6 @@ resource "terraform_data" "identity_config" {
   depends_on = [terraform_data.identity_setup, aws_iam_role_policy.identity_config, aws_iam_role_policy.identity_execution, aws_secretsmanager_secret_version.identity_break_glass, aws_secretsmanager_secret_version.identity_staff_owner, aws_secretsmanager_secret_version.identity_synthetic]
 
   lifecycle {
-    enabled = local.identity_runs
+    enabled = local.identity_runs && var.identity_config_image != null
   }
 }

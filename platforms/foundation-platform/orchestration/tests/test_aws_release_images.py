@@ -109,7 +109,8 @@ class AnApplyTakesOnlyVerifiedImages(unittest.TestCase):
                                    # W130: a record before the service images names neither; the stack defines nothing then.
                                    # Likewise before the matching image.
                                    "console_image": None, "identity_image": None, "matching_image": None,
-                                   "gongzzang_api_image": None, "gongzzang_web_image": None})
+                                   "gongzzang_api_image": None, "gongzzang_web_image": None,
+                                   "identity_config_image": None})
         targets = [call[3] for call in gh.calls]
         self.assertTrue(targets[0].endswith("aws-images.json"), "the record is verified first")
         self.assertEqual(len(targets), 8, "the record and its seven images")

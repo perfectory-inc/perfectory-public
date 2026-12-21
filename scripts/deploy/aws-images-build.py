@@ -41,6 +41,10 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
   (Dockerfile.raon-batch, the package contract's pinned agent) and the release's own linux/amd64 publisher, checks it
   with no network and pushes it by digest; aws-record records it (aws-images-record.py --join --raon-image) as
   <commit>-aws-raon;
+- the identity configuration's runner (infra/identity-zitadel/Dockerfile: the pinned OpenTofu image with that module
+  and its lock file, which the identity config task applies, so its definition carries no source) is built for
+  linux/arm64 only: <commit>-aws-identity-config. Before anything is pushed it holds both files and its OpenTofu
+  answers, with no network;
 - the runtime image (the compose build of services/foundation-api/Dockerfile, the same entry and build
   arguments as the release's) is built for linux/arm64 too, because AWS runs its foundation-migrate before
   every rollout: <commit>-aws-runtime. Before anything is pushed its migrator starts
@@ -146,6 +150,11 @@ GONGZZANG_BUILDS = {
     "gongzzang-api": ("gongzzang-api", "../../products/gongzzang/services/gongzzang-api/Dockerfile", "../..", {}),
     "gongzzang-web": ("gongzzang-web", "../../products/gongzzang/apps/web/Dockerfile", "../../products/gongzzang", {}),
 }
+# The identity configuration's runner (infra/identity-zitadel/Dockerfile: OpenTofu with the module and its lock file),
+# which the identity config task applies with: <commit>-aws-identity-config. Before anything is pushed it holds both
+# files and its OpenTofu answers, with no network.
+CONFIG_IMAGE = "identity-config"
+CONFIG_BUILD = (CONFIG_IMAGE, "infra/identity-zitadel/Dockerfile", "infra/identity-zitadel", {})
 # A service image's start check ends here: one that serves instead of refusing must not hold the job until its timeout.
 START_TIMEOUT_SECONDS = 120
 # The contract's platform key for TARGET, as the publisher names its own (`<os>-<arch>` of the Rust target).
@@ -244,7 +253,7 @@ def identity_build() -> tuple[str, str, str, dict]:
 def service_builds(builds: list) -> dict[str, tuple]:
     """The record name of each service image -> its (name, dockerfile, context, build arguments)."""
     return {"console": next(entry for entry in builds if entry[0] == CONSOLE_IMAGE), "identity": identity_build(),
-            **GONGZZANG_BUILDS}
+            **GONGZZANG_BUILDS, CONFIG_IMAGE: CONFIG_BUILD}
 
 
 def image_inputs(publisher: tuple, runtime: tuple, services: dict | None = None) -> dict[str, list[str]]:
@@ -715,6 +724,22 @@ def service_starts(name: str, archive: Path, config: str) -> None:
     print(f"aws-images: {name} {entrypoint} starts on linux/arm64", flush=True)
 
 
+def config_holds(archive: Path, config: str) -> None:
+    """The identity configuration's image runs on this platform: with no network it holds the module and its lock file
+    where the task applies them, the sha256sum the task checks them with, and its OpenTofu answers."""
+    loaded = run("docker", "load", "--input", str(archive), capture=True)
+    match = re.search(r"Loaded image ID: (sha256:[0-9a-f]{64})", loaded)
+    if (match.group(1) if match else None) != config:
+        raise SystemExit(f"FAIL aws-images: the loaded {CONFIG_IMAGE} image is not {config}: {loaded.strip()}")
+    result = subprocess.run(["docker", "run", "--rm", *OFFLINE, "--entrypoint", "/bin/sh", config, "-c",
+                             "test -s /work/main.tf && test -s /work/.terraform.lock.hcl && command -v sha256sum && tofu version"],
+                            cwd=PLATFORM_TREE, text=True, capture_output=True, check=False)
+    if result.returncode != 0 or "OpenTofu v" not in result.stdout:
+        raise SystemExit(f"FAIL aws-images: the {CONFIG_IMAGE} image does not hold its module or its OpenTofu does "
+                         f"not answer (exit {result.returncode}): {redact(result.stderr + result.stdout).strip()[-400:]}")
+    print(f"aws-images: {CONFIG_IMAGE} holds its module and OpenTofu answers on linux/arm64", flush=True)
+
+
 def migrator_starts(archive: Path, config: str) -> None:
     """The runtime image's migrator runs on this platform: with no database URL it refuses, by the setting's name
     (`<FOUNDATION_MIGRATOR_DATABASE_URL>`, its clap refusal)."""
@@ -854,6 +879,8 @@ def main() -> int:
         for name in SERVICE_IMAGES:
             if f"{name}-arm64" in images:
                 service_starts(name, work / f"{name}-arm64.oci.tar", images[f"{name}-arm64"]["config"])
+        if f"{CONFIG_IMAGE}-arm64" in images:
+            config_holds(work / f"{CONFIG_IMAGE}-arm64.oci.tar", images[f"{CONFIG_IMAGE}-arm64"]["config"])
         if dagster_built:
             dagster_loads(work / "dagster-arm64.oci.tar", images["dagster-arm64"]["config"])
     if check_only:
@@ -870,7 +897,7 @@ def main() -> int:
     for name, image in images.items():
         push(out, name, image["oci_manifest"], f"{repository}:{commit}-aws-{name}")
     entries = {name: entry for name, entry in reused.items() if name != "publisher"}
-    for name in ("code-location", "maintenance", "matching", "tiles", "runtime", *SERVICE_IMAGES):
+    for name in ("code-location", "maintenance", "matching", "tiles", "runtime", *SERVICE_IMAGES, CONFIG_IMAGE):
         if name not in reused:
             tag = f"{repository}:{commit}-aws-{name}"
             run("docker", "buildx", "imagetools", "create", "--tag", tag,
