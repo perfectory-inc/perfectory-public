@@ -3435,6 +3435,7 @@
       "config/search-index.contract.json": [
         "table",
         "parcels.registry",
+        "places.bridge",
         "regions.codes",
         "roads.addresses"
       ]
