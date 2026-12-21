@@ -757,7 +757,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 레이크하우스 사본을 읽지 못했거나 토큰 발급자가 답하지 않았다. */
+            /** @description 매물 저장소를 읽지 못했거나 토큰 발급자가 답하지 않았다. */
             503: {
                 headers: {
                     [name: string]: unknown;

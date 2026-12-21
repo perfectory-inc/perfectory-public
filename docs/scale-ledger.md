@@ -98,7 +98,7 @@ last_reviewed: 2026-12-20
 | S34 | 세션·거부 토큰·갱신 잠금·속도 창이 플랫폼 DB 의 표다(더니어도 Postgres 세션) | Redis·Valkey 묶음(코드는 이미 Redis 프로토콜 클라이언트) | 세션·제한 부하나 DB 연결 압박 | Valkey Serverless 약 7.5 | `platforms/foundation-platform/config/aws-platform.contract.json` (`gongzzang_app.reason`), `consoles/dawneer/server/src/session.rs` |
 | S35 | 검색 엔진(Meilisearch)이 데이터 API 작업 안의 컨테이너, 시작할 때마다 색인을 다시 만든다 | 별도 검색 묶음(색인 빌드와 서빙 분리, 복제) | 검색 부하나 색인 크기가 작업 하나를 넘을 때 | 데이터 API 25.5 안 | `platforms/foundation-platform/config/search-index.contract.json`, `platforms/foundation-platform/infra/aws/data-api.tf` |
 | S36 | 데이터 API 가 시작할 때 DuckDB 사본을 만들어 새 판은 새 배포다 | 무중단 교체(핫 리로드)나 별도 서빙 층 | 판 갱신이 하루보다 잦아질 때 | 미정 | `platforms/foundation-platform/infra/aws/data-api.tf` |
-| S37 | 매물 필터를 메모리에서 하고(수백 행) 웹이 지도 상자의 모든 쪽을 가져온다 | 같은 필터를 SQL 과 타일로 | 매물이 많아질 때 | 0 | `platforms/foundation-platform/services/foundation-listing-api/src/copy.rs`, `products/gongzzang/apps/web/lib/listings/platform.ts` |
+| S37 | 매물 필터를 메모리에서 하고(수백 행) 웹이 지도 상자의 모든 쪽을 가져온다 | 같은 필터를 SQL 과 타일로 | 매물이 많아질 때 | 0 | `platforms/foundation-platform/services/foundation-listing-api/src/lib.rs`, `products/gongzzang/apps/web/lib/listings/platform.ts` |
 | S38 | 카탈로그 검색이 `ILIKE '%…%'` 전체 스캔(약 1,448 행) | `pg_trgm` GIN 인덱스 | 10만 행을 넘거나 키 입력마다 많은 세션이 부를 때 | 0 | `platforms/foundation-platform/crates/catalog/catalog-infrastructure/src/sqlx_repository.rs` |
 | S39 | 공짱 API 가 인증 요청마다 회원 서비스를 한 번 부른다 | 토큰 만료까지 sub→member_id 캐시 | 지연이 보일 때 | 0 | `products/gongzzang/crates/product-identity-infrastructure/src/middleware.rs` |
 | S41 | 공개 GET 캐시에서 검색 결과·매물 목록은 캐시하지 않거나 30초 | 목록 단위 무효화 | 목록 요청이 원본 부하가 될 때 | 0 | `platforms/foundation-platform/infra/identity-edge/api-edge.mjs` |
