@@ -1178,6 +1178,16 @@
       "error": "인증하지 못했어요. 잠시 후 다시 해 주세요.",
       "staffHelp": "여러 번 맞지 않으면 고객센터에 사업자등록증을 보내 주세요. 직원이 확인해 인증해 드려요."
     },
+    "agent": {
+      "toggle": "대표 본인이 아니에요 (회사 담당자)",
+      "help": "대표자명은 사업자등록증에 적힌 그대로 적고, 대표가 써 준 위임장과 대표의 인감증명서를 올려 주세요. 직원이 확인한 뒤 인증돼요.",
+      "representativeName": "대표자명",
+      "powerOfAttorney": "위임장 올리기 (JPEG·PNG·PDF)",
+      "sealCertificate": "인감증명서 올리기 (JPEG·PNG·PDF)",
+      "uploading": "올리는 중...",
+      "uploaded": "올렸어요",
+      "error": "올리지 못했어요. 다시 올려 주세요."
+    },
     "certificate": {
       "upload": "사업자등록증 사진으로 채우기 (JPEG·PNG·PDF)",
       "reading": "사업자등록증을 읽는 중...",
@@ -1193,6 +1203,7 @@
       "represented": "{tradeName}: 이미 다른 분이 이 사업자의 대표로 인증돼 있어요. 직원이 확인한 뒤 알려 드려요.",
       "addressUnchecked": "{tradeName}: 사업장 주소를 확인하지 못했어요. 직원이 확인한 뒤 알려 드려요.",
       "namedInBuilding": "{tradeName}: 같은 건물의 중개사무소 대표로 등록돼 있어요. 직원이 확인한 뒤 알려 드려요.",
+      "delegated": "{tradeName}: 국세청 확인은 끝났어요. 직원이 위임장과 인감증명서를 확인한 뒤 알려 드려요.",
       "refused": "{tradeName}: 직원이 서류를 확인했지만 사업자 인증을 할 수 없었어요. 궁금하면 고객센터로 문의해 주세요."
     }
   },

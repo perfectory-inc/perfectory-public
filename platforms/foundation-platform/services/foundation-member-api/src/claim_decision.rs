@@ -1,6 +1,6 @@
 //! A confirmed business claim's decision once the lane `business_claim_place` placed its address: a broker office's
-//! is refused (`x-member.broker_office`), an uncertain one is left to staff, and the member of any other joins its
-//! business.
+//! is refused (`x-member.broker_office`), an uncertain one or a company agent's is left to staff, and the member of
+//! any other joins its business.
 
 use serde_json::json;
 use sqlx::PgPool;
@@ -11,15 +11,15 @@ use crate::{audit, Queries};
 
 impl Queries {
     /// Decides each claim whose address the lane `business_claim_place` placed and that has no decision yet, the
-    /// oldest first, up to a page: a broker office's is refused (`x-member.broker_office`), one whose business another
-    /// member represents is left to staff, and the member of any other joins its business. How many were decided.
+    /// oldest first, up to a page: a broker office's is refused (`x-member.broker_office`), an uncertain one or a
+    /// company agent's is left to staff, and the member of any other joins its business. How many were decided.
     ///
     /// # Errors
     /// The store cannot be read or written.
     pub async fn decide_placed_claims(&self, pool: &PgPool) -> anyhow::Result<usize> {
         let placed: Vec<PlacedClaim> = sqlx::query_as(
             "SELECT c.claim_id, c.member_id, c.business_no, c.trade_name, c.address_unit, c.named_offices, \
-                    c.main_sector, c.main_item, p.place_id \
+                    c.main_sector, c.main_item, p.place_id, c.power_of_attorney IS NOT NULL AS delegated \
              FROM member.business_claim c JOIN member.business_claim_place p USING (claim_id) \
              WHERE NOT EXISTS (SELECT FROM member.business_claim_decision d WHERE d.claim_id = c.claim_id) \
              ORDER BY c.recorded_at LIMIT 100",
@@ -63,6 +63,8 @@ impl Queries {
             } else if claim.place_id.is_none() && (by_name || !claim.named_offices.is_empty()) {
                 // An address the resolver cannot place passes only when nothing says broker.
                 Decided::AddressUnchecked
+            } else if claim.delegated {
+                Decided::Delegated
             } else {
                 Decided::Joined(claim.business_no.clone())
             };
@@ -141,6 +143,7 @@ struct PlacedClaim {
     main_sector: Option<String>,
     main_item: Option<String>,
     place_id: Option<String>,
+    delegated: bool,
 }
 
 /// Whether two 동·층·호 (`catalog_domain::unit_key`'s form, `101동 2층 201호`) may be one office's: they differ only when
@@ -171,6 +174,9 @@ enum Decided {
     /// The person is the 대표 of this open roster office in the claim's building, no 호·동 setting them apart: staff
     /// decide, the office their evidence.
     NamedInBuilding((String, String)),
+    /// A company agent's, the tax office confirming the 대표 they named: staff check the power of attorney and the
+    /// seal certificate (verification brief 12.0z).
+    Delegated,
 }
 
 /// Records what the claim `claim_id` of `member_id` came to, once, with its audit event, and puts the member in the
@@ -188,6 +194,7 @@ async fn decide(
         }
         Decided::AddressUnchecked => ("address_unchecked", None, None),
         Decided::NamedInBuilding(office) => ("named_in_building", Some(office), None),
+        Decided::Delegated => ("delegated", None, None),
     };
     let recorded = sqlx::query(
         "INSERT INTO member.business_claim_decision \
@@ -215,7 +222,7 @@ async fn decide(
     .await?;
     if let Decided::Joined(business_no) = decided {
         let business_id = business(&mut *tx, business_no).await?;
-        place(&mut *tx, business_id, member_id, None).await?;
+        place(&mut *tx, business_id, member_id, None, true).await?;
     }
     Ok(())
 }

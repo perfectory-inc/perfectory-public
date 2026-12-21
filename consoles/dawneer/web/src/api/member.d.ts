@@ -332,6 +332,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/members/me/business-documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 회사 담당자(대표가 아닌 사람)가 사업자 인증 신청에 낼 위임장(power_of_attorney) 또는 대표의 인감증명서(seal_certificate) 사진(JPEG·PNG·PDF, 10MB 까지)을 올린다. 읽지 않고 남겨, 신청(POST /v1/members/me/businesses 의 agent)에 그 id 를 넣으면 직원이 본다. 같은 파일을 다시 올리면 전에 남긴 것의 id 와 종류를 돌려준다. 사진은 회원과 함께 지워진다. */
+        post: operations["uploadBusinessDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/members/me/businesses": {
         parameters: {
             query?: never;
@@ -546,7 +563,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원 확인을 기다리는 사업자 인증 신청들(represented 다른 회원이 이미 대표, address_unchecked 주소를 못 맞췄는데 중개사무소 신호가 있음, named_in_building 같은 건물 영업중 중개사무소의 명부 대표가 본인), 오래된 것부터. */
+        /** 직원 확인을 기다리는 사업자 인증 신청들(represented 다른 회원이 이미 대표, address_unchecked 주소를 못 맞췄는데 중개사무소 신호가 있음, named_in_building 같은 건물 영업중 중개사무소의 명부 대표가 본인, delegated 회사 담당자가 위임장·인감증명서를 냄 — documents 의 id 를 GET /v1/staff/members/{member_id}/business-documents 에서 연다), 오래된 것부터. */
         get: operations["staffBusinessRequests"];
         put?: never;
         post?: never;
@@ -565,7 +582,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 직원이 서류를 확인하고 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. 받으면 그 회원이 대표로 들고(원래 대표는 그대로, 빼려면 그 회원 화면에서 뺀다), 거절하면 아무 자리도 없다. 근거 메모가 남고, 감사 기록 하나를 쓴다. */
+        /** 직원이 서류를 확인하고 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. 받으면 그 회원이 사업자를 이어받고(쥐고 있던 회원은 빠지고 알림 business_taken_over), 거절하면 아무 자리도 없다. 근거 메모가 남고, 감사 기록 하나를 쓴다. */
         post: operations["staffDecideBusinessRequest"];
         delete?: never;
         options?: never;
@@ -634,6 +651,23 @@ export interface paths {
         };
         /** 직원이 회원이 올린 사업자등록증을 본다: 최신 20장, 각 사진을 5분 동안 여는 서명 링크와 읽은 것. 볼 때마다 감사한다. */
         get: operations["staffMemberBusinessCertificates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/members/{member_id}/business-documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 직원이 회원의 서류(올린 위임장·인감증명서, 옛 공짱에서 가져온 서류)를 본다: 최신 20장, 각 사진을 5분 동안 여는 서명 링크. 볼 때마다 감사한다. */
+        get: operations["staffMemberBusinessDocuments"];
         put?: never;
         post?: never;
         delete?: never;
@@ -768,6 +802,21 @@ export interface components {
              */
             role: "broker" | "assistant";
         };
+        /** @description 회사 담당자의 사업자 인증 신청 쪽(인증 브리프 12.0z, 사장 12-02): 국세청은 이 대표자명으로 묻고(본인인증 실명이 아니다, 비교에만 쓰고 남기지 않는다), 맞으면 직원이 위임장과 인감증명서를 보고 받거나 거절한다. 서류는 POST /v1/members/me/business-documents 로 먼저 올린 이 회원의 것이어야 한다. */
+        BusinessAgent: {
+            /**
+             * Format: uuid
+             * @description 올린 위임장(kind power_of_attorney)의 id.
+             */
+            power_of_attorney: string;
+            /** @description 사업자등록증의 대표자명, 적힌 그대로. */
+            representative_name: string;
+            /**
+             * Format: uuid
+             * @description 올린 대표의 인감증명서(kind seal_certificate)의 id.
+             */
+            seal_certificate: string;
+        };
         /** @description 회원이 올린 사업자등록증 사진 하나와 Amazon Textract 로 한 번 읽은 것. 사업자 인증 신청 칸을 채우는 데 쓰고, 업태·종목은 국세청 API 에 없어 공장 정보로 남긴다. 대표자 생년월일·주민번호와 사진의 글은 남기지 않는다. 사진은 회원의 데이터 키 옆(DB 백업 밖)에 두고 탈퇴하면 지운다. */
         BusinessCertificate: {
             /** @description 사업장 소재지. 못 읽었으면 null. */
@@ -802,6 +851,8 @@ export interface components {
         BusinessClaim: {
             /** @description 사업자등록증의 사업장 소재지, 적힌 그대로(동·층·호까지). 맞으면 사업자 정보로 신청에 남는다. */
             address: string;
+            /** @description 회사 담당자(대표가 아닌 사람)의 신청: 대표자명과 위임장·인감증명서. 있으면 국세청에 이 대표자명으로 묻고, 맞으면 직원이 서류를 확인한다(delegated). 대표 본인이면 뺀다. */
+            agent?: components["schemas"]["BusinessAgent"];
             /** @description 사업자등록번호 10자리(하이픈 없이). */
             business_no: string;
             /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번. */
@@ -818,7 +869,7 @@ export interface components {
             /** @description 사업자등록증의 상호, 적힌 그대로. 맞으면 사업자 정보로 신청에 남는다. */
             trade_name: string;
         };
-        /** @description 국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 하나로 정해진다: joined 대표로 들었다, broker_office 국세청이 확인한 주업태·주종목이 부동산 중개이거나, 영업 중인 중개사무소와 같은 건물이고 상호에 '공인중개사사무소'·'부동산중개'가 있어 거절했다(중개사무소 인증으로 안내), represented 예전 규칙으로 다른 대표가 있어 직원 확인을 기다린 신청(지금은 국세청이 맞다고 한 대표가 사업자를 이어받고 옛 대표는 빠지며 알림을 받는다, 사장 12-02), address_unchecked 주소를 장소로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다, named_in_building 같은 건물 영업 중인 중개사무소의 명부 대표가 본인이라 직원 확인을 기다린다. 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다. */
+        /** @description 국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 하나로 정해진다: joined 대표로 들었다, broker_office 국세청이 확인한 주업태·주종목이 부동산 중개이거나, 영업 중인 중개사무소와 같은 건물이고 상호에 '공인중개사사무소'·'부동산중개'가 있어 거절했다(중개사무소 인증으로 안내), represented 예전 규칙으로 다른 대표가 있어 직원 확인을 기다린 신청(지금은 국세청이 맞다고 한 대표가 사업자를 이어받고 옛 대표는 빠지며 알림을 받는다, 사장 12-02), address_unchecked 주소를 장소로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다, named_in_building 같은 건물 영업 중인 중개사무소의 명부 대표가 본인이라 직원 확인을 기다린다, delegated 회사 담당자의 신청이라 직원이 위임장·인감증명서를 확인한다. 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다. */
         BusinessClaimState: {
             /** @description 사업자등록번호 10자리. */
             business_no: string;
@@ -838,12 +889,22 @@ export interface components {
              */
             decided_at: string | null;
             /**
-             * @description checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 예전 규칙으로 다른 대표가 있어 직원 확인(지금은 이어받음), address_unchecked 주소를 확인하지 못해 직원 확인, named_in_building 같은 건물 중개사무소의 대표로 명부에 있어 직원 확인, refused 직원이 서류를 보고 거절.
+             * @description checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 예전 규칙으로 다른 대표가 있어 직원 확인(지금은 이어받음), address_unchecked 주소를 확인하지 못해 직원 확인, named_in_building 같은 건물 중개사무소의 대표로 명부에 있어 직원 확인, delegated 담당자 신청이라 위임장·인감증명서 직원 확인, refused 직원이 서류를 보고 거절.
              * @enum {unknown}
              */
-            state: "checking" | "joined" | "broker_office" | "represented" | "address_unchecked" | "named_in_building" | "refused";
+            state: "checking" | "joined" | "broker_office" | "represented" | "address_unchecked" | "named_in_building" | "delegated" | "refused";
             /** @description 국세청이 맞다고 한 상호. */
             trade_name: string;
+        };
+        /** @description 회사 담당자가 올린 서류 하나(위임장 또는 인감증명서). 읽지 않고, 회원의 데이터 키 옆(DB 백업 밖)에 두고 탈퇴하면 지운다. */
+        BusinessDocument: {
+            /**
+             * Format: uuid
+             * @description 서류 id (UUID v7). 신청의 agent 에 넣는다.
+             */
+            document_id: string;
+            /** @description power_of_attorney 위임장, seal_certificate 대표의 인감증명서. 같은 파일을 전에 올렸으면 그때의 종류. */
+            kind: string;
         };
         /** @description 회원 하나가 사업자 하나의 대표로 인증됨. 대표자명은 싣지 않는다. */
         BusinessMembership: {
@@ -886,16 +947,29 @@ export interface components {
              * @description 신청한 때.
              */
             claimed_at: string;
+            /** @description delegated 의 서류: 위임장과 인감증명서의 id(GET /v1/staff/members/{member_id}/business-documents 에서 연다). 그 밖에는 null. */
+            documents: {
+                /**
+                 * Format: uuid
+                 * @description 위임장 id.
+                 */
+                power_of_attorney: string;
+                /**
+                 * Format: uuid
+                 * @description 인감증명서 id.
+                 */
+                seal_certificate: string;
+            } | null;
             /**
              * Format: uuid
              * @description 신청한 회원 id.
              */
             member_id: string;
             /**
-             * @description represented 예전 규칙으로 다른 회원이 이미 대표(지금은 새 신청이 이어받아 이 대기열에 안 옴), address_unchecked 주소를 장소로 놓지 못했는데 상호나 명부가 중개사무소라 한다, named_in_building 같은 건물의 영업중 중개사무소 명부 대표가 본인 실명이다(호·동이 어긋나지 않음).
+             * @description represented 예전 규칙으로 다른 회원이 이미 대표(지금은 새 신청이 이어받아 이 대기열에 안 옴), address_unchecked 주소를 장소로 놓지 못했는데 상호나 명부가 중개사무소라 한다, named_in_building 같은 건물의 영업중 중개사무소 명부 대표가 본인 실명이다(호·동이 어긋나지 않음), delegated 회사 담당자가 위임장·인감증명서를 냈다(documents).
              * @enum {unknown}
              */
-            outcome: "represented" | "address_unchecked" | "named_in_building";
+            outcome: "represented" | "address_unchecked" | "named_in_building" | "delegated";
             /** @description 지금 그 사업자의 대표인 회원 id. */
             representatives: string[];
             /** @description named_in_building 의 근거: 같은 건물(장소)과 대표 이름이 맞은 명부 사무소. 그 밖에는 null. */
@@ -1289,10 +1363,40 @@ export interface components {
         };
         /** @description 직원이 서류(사업자등록증·대표 신분)를 확인하고 직원 확인을 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. */
         StaffBusinessDecision: {
-            /** @description 받으면 true(그 회원이 대표로 든다, 원래 대표는 그대로), 거절하면 false. */
+            /** @description 받으면 true(그 회원이 사업자를 이어받고, 쥐고 있던 회원은 빠지며 알림을 받는다), 거절하면 false. */
             approve: boolean;
             /** @description 근거: 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다. */
             evidence: string;
+        };
+        /** @description 직원이 보는 회원의 서류 하나(올린 위임장·인감증명서, 옛 공짱에서 가져온 서류): 사진을 잠깐 여는 서명 링크. 볼 때마다 감사한다. */
+        StaffBusinessDocument: {
+            /**
+             * Format: uuid
+             * @description 서류 id.
+             */
+            document_id: string;
+            /** @description power_of_attorney 위임장, seal_certificate 인감증명서, 그 밖에는 옛 공짱이 붙인 종류 그대로. */
+            document_type: string;
+            /**
+             * @description 사진의 종류.
+             * @enum {unknown}
+             */
+            media_type: "image/jpeg" | "image/png" | "application/pdf";
+            /**
+             * Format: date-time
+             * @description 올린(가져온) 때.
+             */
+            recorded_at: string;
+            /**
+             * Format: uri
+             * @description 사진을 여는 서명 링크(5분).
+             */
+            url: string;
+            /**
+             * Format: date-time
+             * @description 링크가 닫히는 때.
+             */
+            url_expires_at: string;
         };
         /** @description 직원이 서류(사업자등록증·대표 신분 확인)를 확인하고 회원을 사업자의 대표로 넣는다. 국세청 조회가 안 될 때를 위한 것이다. 사업자가 아직 없으면 만든다. */
         StaffBusinessPlacement: {
@@ -2482,6 +2586,83 @@ export interface operations {
             };
         };
     };
+    uploadBusinessDocument: {
+        parameters: {
+            query: {
+                kind: "power_of_attorney" | "seal_certificate";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/pdf": string;
+                "image/jpeg": string;
+                "image/png": string;
+            };
+        };
+        responses: {
+            /** @description 남긴 서류의 id 와 종류. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessDocument"];
+                };
+            };
+            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 10MB 를 넘는다. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description JPEG·PNG·PDF 가 아니다. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description result kind 종류가 둘 중 하나가 아님, empty 빈 본문. 아무것도 남기지 않는다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 지난 하루 올린 서류가 x-member.business_documents.per_day 에 닿았다. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     myBusinesses: {
         parameters: {
             query?: never;
@@ -3553,6 +3734,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StaffBusinessCertificate"][];
+                };
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 회원이 없거나 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    staffMemberBusinessDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 그 회원의 서류들, 최신 것 먼저. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffBusinessDocument"][];
                 };
             };
             /** @description 직원 토큰이 없거나 검증되지 않았다. */

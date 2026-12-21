@@ -224,6 +224,14 @@ async fn async_main() -> Result<(), StartupError> {
                     routes::businesses::CERTIFICATE_MAX_BYTES / 3 * 4 + 1024,
                 )),
         )
+        .route(
+            "/me/business-documents",
+            axum::routing::post(routes::businesses::upload_business_document).layer(
+                axum::extract::DefaultBodyLimit::max(
+                    routes::businesses::CERTIFICATE_MAX_BYTES / 3 * 4 + 1024,
+                ),
+            ),
+        )
         .with_state(brokerages_state)
         .layer(middleware::from_fn_with_state(
             backend_authorization_state.clone(),

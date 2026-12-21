@@ -1,7 +1,7 @@
 /**
  * 사업자 인증(직거래): 회원 서비스가 사업자번호·개업일·상호·사업장 주소와 본인인증 결과의 실명을 국세청 진위확인에 물어
  * 모두 맞고 계속사업자면 신청을 받아요. 주소를 장소로 놓는 몇 분 동안 '확인 중'이고, 그다음 대표로 올리거나 중개사무소면
- * 거절하거나(중개사 인증으로) 다른 대표가 있으면 직원 확인으로 보내요. 그 사업자로 자기 매물을 직접 내요. 공짱 API 가
+ * 거절하거나(중개사 인증으로) 애매하거나 회사 담당자의 신청이면 직원 확인으로 보내요. 그 사업자로 자기 매물을 직접 내요. 공짱 API 가
  * 옮겨 줘요.
  */
 
@@ -32,6 +32,7 @@ const ClaimSchema = z.object({
     "represented",
     "address_unchecked",
     "named_in_building",
+    "delegated",
     "refused",
   ]),
   claimed_at: z.string(),
@@ -68,13 +69,22 @@ export interface BusinessCertificate {
   mainItem: string;
 }
 
+/** 대표가 아닌 회사 담당자의 신청 쪽: 사업자등록증의 대표자명과 먼저 올린 위임장·인감증명서의 id. */
+export interface BusinessAgent {
+  representativeName: string;
+  powerOfAttorney: string;
+  sealCertificate: string;
+}
+
 /**
  * `POST /me/businesses` — 사업자등록증의 값과 본인인증 결과 토큰으로 신청해요. 이미 대표면 그 사업자, 국세청이 맞다고
- * 하면 신청(확인 중 또는 직원 확인)을 돌려줘요.
+ * 하면 신청(확인 중 또는 직원 확인)을 돌려줘요. 회사 담당자는 `agent` 를 함께 보내 국세청에 대표자명으로 묻고, 직원이
+ * 서류를 확인해요.
  */
 export async function claimBusiness(
   certificate: BusinessCertificate,
   identityToken: string,
+  agent?: BusinessAgent,
 ): Promise<BusinessMembership | BusinessClaimState> {
   const json = await apiProxyClient.businessClaim.postJson<unknown>({
     json: {
@@ -85,6 +95,13 @@ export async function claimBusiness(
       main_sector: certificate.mainSector.trim(),
       main_item: certificate.mainItem.trim(),
       identity_token: identityToken,
+      ...(agent && {
+        agent: {
+          representative_name: agent.representativeName.trim(),
+          power_of_attorney: agent.powerOfAttorney,
+          seal_certificate: agent.sealCertificate,
+        },
+      }),
     },
   });
   return z.union([MembershipSchema, ClaimSchema]).parse(json);
@@ -155,6 +172,24 @@ export async function uploadBusinessCertificate(file: File): Promise<Certificate
     json: { media_type: photo.type, photo: await base64(photo) },
   });
   return ReadingSchema.parse(json);
+}
+
+/** 회사 담당자가 내는 서류: 위임장, 대표의 인감증명서. */
+export type BusinessDocumentKind = "power_of_attorney" | "seal_certificate";
+
+/**
+ * `POST /me/business-documents` — 회사 담당자의 위임장이나 인감증명서 사진을 올려요(읽지 않고 직원이 봐요). 신청에
+ * 넣을 그 id 를 돌려줘요.
+ */
+export async function uploadBusinessDocument(
+  kind: BusinessDocumentKind,
+  file: File,
+): Promise<string> {
+  const photo = await shrink(file);
+  const json = await apiProxyClient.businessDocument.postJson<unknown>({
+    json: { kind, media_type: photo.type, photo: await base64(photo) },
+  });
+  return z.object({ document_id: z.string() }).parse(json).document_id;
 }
 
 /** 사업자번호를 읽기 쉽게: 123-45-67890. */

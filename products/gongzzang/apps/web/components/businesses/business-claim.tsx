@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 
+import { type AgentDraft, AgentFields, readyAgent } from "@/components/businesses/agent-fields";
 import { claimRefusal } from "@/lib/members/brokerages";
 import {
   BUSINESS_STANDING_QUERY_KEY,
@@ -28,6 +29,7 @@ const STATE_KEY = {
   represented: "represented",
   address_unchecked: "addressUnchecked",
   named_in_building: "namedInBuilding",
+  delegated: "delegated",
   refused: "refused",
 } as const satisfies Record<BusinessClaimState["state"], string>;
 
@@ -77,6 +79,9 @@ export function BusinessClaim(): React.ReactElement {
   const [unsure, setUnsure] = useState<string[]>([]);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [certificateNote, setCertificateNote] = useState<string | null>(null);
+  // Null: the member is the 대표 themself.
+  const [agent, setAgent] = useState<AgentDraft | null>(null);
+  const ready = agent && readyAgent(agent);
 
   const read = useMutation({
     mutationFn: uploadBusinessCertificate,
@@ -102,6 +107,7 @@ export function BusinessClaim(): React.ReactElement {
       claimBusiness(
         { businessNo, startDate, tradeName, address, mainSector, mainItem },
         await identityToken(verification),
+        ready ?? undefined,
       ),
     onMutate: () => setRefusal(null),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: BUSINESSES_QUERY_KEY }),
@@ -257,6 +263,7 @@ export function BusinessClaim(): React.ReactElement {
           />
           <UnsureNote unsure={unsure} field="items" id="business-main-item-unsure" />
         </div>
+        <AgentFields draft={agent} onChange={setAgent} />
         {refusal && (
           <div role="alert" className="flex flex-col gap-1 text-sm text-[var(--color-error)]">
             <p>{refusal}</p>
@@ -270,7 +277,8 @@ export function BusinessClaim(): React.ReactElement {
             businessNo.trim() === "" ||
             startDate === "" ||
             tradeName.trim() === "" ||
-            address.trim() === ""
+            address.trim() === "" ||
+            (agent !== null && !ready)
           }
         >
           {t("claim.submit")}

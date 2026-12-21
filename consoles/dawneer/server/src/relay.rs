@@ -180,7 +180,7 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
             Literal("staff"),
             Literal("members"),
             Uuid,
-            OneOf(&["businesses", "business-certificates"]),
+            OneOf(&["businesses", "business-certificates", "business-documents"]),
         ],
     ),
     (
@@ -464,6 +464,10 @@ mod tests {
         assert!(member_allowed(
             &Method::GET,
             &format!("staff/members/{member}/business-certificates")
+        ));
+        assert!(member_allowed(
+            &Method::GET,
+            &format!("staff/members/{member}/business-documents")
         ));
         assert!(member_allowed(
             &Method::POST,
