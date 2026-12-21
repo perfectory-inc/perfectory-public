@@ -1,5 +1,5 @@
-//! Terms drafts: staff write a draft of the next terms version, another staff member approves it, and an approved
-//! version never changes after.
+//! Terms drafts: staff write a draft of the next terms version and approve it, its writer too (one staff member, owner
+//! 2026-12-21), once nothing is left to confirm; an approved version never changes after.
 
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::{schema, Decided, Drafted, Queries, TermsDecision};
@@ -10,7 +10,8 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_terms_draft_is_approved_by_another_staff_member_and_never_changed_after() -> TestResult {
+async fn a_terms_draft_is_approved_once_nothing_is_left_to_confirm_and_never_changed_after(
+) -> TestResult {
     run_in_disposable_database("member_terms_drafts", |pool| async move {
         MIGRATOR.run(&pool).await?;
         sqlx::query(
@@ -19,7 +20,7 @@ async fn a_terms_draft_is_approved_by_another_staff_member_and_never_changed_aft
         .execute(&pool)
         .await?;
         let queries = Queries::from_contract(&schema()?)?;
-        // The four imported drafts wait for a staff member's revision: no one approves the import.
+        // The four imported drafts still hold values to confirm: none is approved as imported.
         let imported = queries.terms_drafts(&pool).await?;
         assert_eq!(imported.as_array().map(Vec::len), Some(4));
         let tos = imported
@@ -30,7 +31,7 @@ async fn a_terms_draft_is_approved_by_another_staff_member_and_never_changed_aft
         let approve = |revision| TermsDecision { revision, decision: "approved".to_owned() };
         assert!(matches!(
             queries.decide_terms(&pool, tos_id, &approve(1), "synthetic-approver").await?,
-            Decided::OwnRevision
+            Decided::NotReady(_)
         ));
 
         let mut version = serde_json::json!({ "terms_id": "marketing-2999-01", "kind": "marketing", "title": "합성 마케팅",
@@ -41,13 +42,9 @@ async fn a_terms_draft_is_approved_by_another_staff_member_and_never_changed_aft
         };
         let draft_id: Uuid = written["draft_id"].as_str().ok_or("no id")?.parse()?;
         assert_eq!(written["revision"], 1);
-        // Its writer never approves it; a value left to confirm keeps it from approval.
+        // A value left to confirm keeps it from approval.
         assert!(matches!(
             queries.decide_terms(&pool, draft_id, &approve(1), "synthetic-writer").await?,
-            Decided::OwnRevision
-        ));
-        assert!(matches!(
-            queries.decide_terms(&pool, draft_id, &approve(1), "synthetic-approver").await?,
             Decided::NotReady(_)
         ));
         version["body"] = serde_json::Value::from("합성 전문");
@@ -61,12 +58,15 @@ async fn a_terms_draft_is_approved_by_another_staff_member_and_never_changed_aft
             queries.decide_terms(&pool, draft_id, &approve(1), "synthetic-approver").await?,
             Decided::Conflict(_)
         ));
+        // The revision's own writer approves it.
         let Decided::Recorded(approved) =
-            queries.decide_terms(&pool, draft_id, &approve(2), "synthetic-writer").await?
+            queries.decide_terms(&pool, draft_id, &approve(2), "synthetic-reviser").await?
         else {
             return Err("the approval was not recorded".into());
         };
         assert_eq!(approved["decision"], "approved");
+        assert_eq!(approved["written_by"], "synthetic-reviser");
+        assert_eq!(approved["decided_by"], "synthetic-reviser");
         // Published, announced before its day, and never changed: a decided draft takes no revision, the store refuses
         // a rewrite, and a version is published only by an approval.
         let versions = queries.terms_versions(&pool).await?;
