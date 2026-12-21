@@ -11,8 +11,9 @@
 //!   the job read it (`values.sql`);
 //! - an item list's rows are placed on the served parcels (`place_identity_stage`) and compared with
 //!   the table's current rows (`item_changes.sql`: changed keys, and removal markers when the pass
-//!   was complete); a compared table's rows are compared by key and content (`changed.sql`); the
-//!   bid result and media tables take every row.
+//!   was complete); a compared table's rows are compared by key and content (`changed.sql`), the
+//!   media table's too (2026-12-16: one object loaded again under three code versions appended its
+//!   993 photos three times, against the table's unique gate); the bid result table takes every row.
 //!
 //! The caller appends the staged file, each object in its own commit that records the object even
 //! when it holds no row (`lakehouse_data_commit::append_at_head`).
@@ -136,6 +137,7 @@ impl Role {
         matches!(
             self,
             Self::ItemDetail
+                | Self::ItemPhoto
                 | Self::ItemBidInfo
                 | Self::Announcement
                 | Self::AnnouncementBidResult

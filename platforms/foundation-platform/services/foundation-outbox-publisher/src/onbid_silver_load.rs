@@ -105,7 +105,7 @@ struct Run {
 
 impl Run {
     /// Adds one object's rows to its table's pass, opened by the role's first object (a bid result
-    /// or media table keeps every row, so its pass compares nothing and reads no head); the summary
+    /// table keeps every row, so its pass compares nothing and reads no head); the summary
     /// line of it.
     async fn load(
         &self,
