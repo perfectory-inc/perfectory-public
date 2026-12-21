@@ -101,7 +101,12 @@ fn a_notification_names_the_kinds_an_interest_does() -> Result<(), Box<dyn Error
         schema["$defs"][resource]["properties"][property]["enum"].clone()
     };
     let targets = enumeration("Interest", "target_kind");
-    assert!(targets.is_array());
-    assert_eq!(enumeration("Notification", "target_kind"), targets);
+    let named = enumeration("Notification", "target_kind");
+    let (Some(targets), Some(named)) = (targets.as_array(), named.as_array()) else {
+        return Err("no target kinds".into());
+    };
+    // A notification may also name the member's own business (business_taken_over), which no one follows.
+    assert!(targets.iter().all(|target| named.contains(target)));
+    assert_eq!(named.len(), targets.len() + 1);
     Ok(())
 }

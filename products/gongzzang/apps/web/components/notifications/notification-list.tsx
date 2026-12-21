@@ -34,6 +34,7 @@ export function NotificationList(): React.ReactElement {
       case "listing_taken_down":
       case "listing_warned":
       case "posting_restricted":
+      case "business_taken_over":
         return tKind(kind);
       default:
         return tKind("other");
