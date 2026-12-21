@@ -324,6 +324,46 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         code, lines = run(["token-requests", '{"client": "synthetic-client"}'], clients={"cloudtrail": trail})
         self.assertEqual(lines[:-1], [{"at": "2026-12-21T02:05:00Z", "requests": 1}], "that client's calls alone")
 
+    def test_service_usage_gives_each_service_its_size_and_its_cpu_and_memory_use(self):
+        class Pages:
+            def __init__(self, key, items):
+                self.key, self.items = key, items
+
+            def paginate(self, **_):
+                return iter([{self.key: self.items}])
+
+        class Ecs:
+            def get_paginator(self, name):
+                return {"list_clusters": Pages("clusterArns", ["arn:aws:ecs:r:a:cluster/synthetic"]),
+                        "list_services": Pages("serviceArns", ["arn:aws:ecs:r:a:service/synthetic/api"])}[name]
+
+            def describe_services(self, cluster, services):
+                return {"services": [{"serviceName": "api", "taskDefinition": "api:3", "desiredCount": 1, "runningCount": 1,
+                                      "capacityProviderStrategy": [{"capacityProvider": "FARGATE"}]}]}
+
+            def describe_task_definition(self, taskDefinition):
+                return {"taskDefinition": {"cpu": "256", "memory": "512", "runtimePlatform": {"cpuArchitecture": "ARM64"}}}
+
+        class Watch:
+            asked = []
+
+            def get_metric_data(self, **request):
+                self.asked.append(request)
+                metric = request["MetricDataQueries"][0]["MetricStat"]["Metric"]["MetricName"]
+                if metric == "MemoryUtilization":
+                    return {"MetricDataResults": [{"Id": "mean", "Values": []}, {"Id": "peak", "Values": []}]}
+                return {"MetricDataResults": [{"Id": "mean", "Values": [10.0, 20.0]}, {"Id": "peak", "Values": [30.0, 55.5]}]}
+
+        watch = Watch()
+        code, lines = run(["service-usage", "{}"], clients={"ecs": Ecs(), "cloudwatch": watch})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[0], {"cluster": "synthetic", "service": "api", "cpu": "256", "memory": "512", "architecture": "ARM64",
+                                    "desired": 1, "running": 1, "capacity": ["FARGATE"],
+                                    "CPUUtilization": {"mean": 15.0, "max": 55.5, "hours": 2}, "MemoryUtilization": None})
+        dimensions = watch.asked[0]["MetricDataQueries"][0]["MetricStat"]["Metric"]["Dimensions"]
+        self.assertEqual(dimensions, [{"Name": "ClusterName", "Value": "synthetic"}, {"Name": "ServiceName", "Value": "api"}])
+        self.assertNotEqual(run(["service-usage", '{"days": 30}'], clients={"ecs": Ecs(), "cloudwatch": watch})[0], 0)
+
     def test_ecs_events_with_a_task_says_when_it_started_and_why_it_stopped(self):
         task = {"createdAt": "c", "startedAt": "s", "stoppedAt": "e", "lastStatus": "STOPPED", "availabilityZone": "ap-northeast-2c",
                 "launchType": "FARGATE", "stopCode": "TaskFailedToStart", "stoppedReason": "Timeout waiting for network interface"}
