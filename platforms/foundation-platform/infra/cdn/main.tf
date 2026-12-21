@@ -102,6 +102,8 @@ locals {
       origin_hostname = try(door.origin_hostname, "${door.workers_dev_worker}.${var.workers_subdomain}.workers.dev")
       answered_by     = door.answered_by
       caching         = door.caching
+      # The zone that holds its public hostname: the contract's zone unless the door names its own.
+      zone = try(door.zone, local.contract.zone)
     }
   }
   # Only a door switched to CloudFront has its public name pointed at the distribution.
@@ -130,6 +132,14 @@ data "cloudflare_zone" "front" {
   }
 }
 
+# Each zone a door's public hostname is in: its ACM validation record and its CNAME go there.
+data "cloudflare_zone" "door" {
+  for_each = toset([for door in local.doors : door.zone])
+  filter = {
+    name = each.key
+  }
+}
+
 resource "aws_acm_certificate" "door" {
   for_each          = local.doors
   domain_name       = each.value.public_hostname
@@ -142,7 +152,7 @@ resource "aws_acm_certificate" "door" {
 # One validation name per certificate (one hostname each), DNS-only: ACM must see the record itself.
 resource "cloudflare_dns_record" "validation" {
   for_each = local.doors
-  zone_id  = data.cloudflare_zone.front.zone_id
+  zone_id  = data.cloudflare_zone.door[each.value.zone].zone_id
   name     = trimsuffix(one(aws_acm_certificate.door[each.key].domain_validation_options).resource_record_name, ".")
   type     = one(aws_acm_certificate.door[each.key].domain_validation_options).resource_record_type
   content  = trimsuffix(one(aws_acm_certificate.door[each.key].domain_validation_options).resource_record_value, ".")
@@ -339,6 +349,10 @@ resource "aws_cloudfront_distribution" "door" {
       error_message = "answered_by is cloudflare or cloudfront, caching is origin or pass-through (config/cdn-front-door.contract.json)."
     }
     precondition {
+      condition     = endswith(each.value.public_hostname, ".${each.value.zone}")
+      error_message = "A door's public hostname is in its zone (the door's zone, else the contract's)."
+    }
+    precondition {
       condition     = each.value.origin_hostname != each.value.public_hostname
       error_message = "A door's origin is its public hostname: once switched, CloudFront would ask itself."
     }
@@ -349,7 +363,7 @@ resource "aws_cloudfront_distribution" "door" {
 # takes the hostname back as a custom domain first and this record leaves the state.
 resource "cloudflare_dns_record" "door" {
   for_each = local.switched
-  zone_id  = data.cloudflare_zone.front.zone_id
+  zone_id  = data.cloudflare_zone.door[each.value.zone].zone_id
   name     = each.value.public_hostname
   type     = "CNAME"
   content  = aws_cloudfront_distribution.door[each.key].domain_name
