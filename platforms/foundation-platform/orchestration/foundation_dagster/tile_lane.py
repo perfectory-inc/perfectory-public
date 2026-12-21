@@ -4,7 +4,7 @@
 
 - `tiles/<unit>/inputs`, an observable source asset partitioned by the unit's prefixes (a dynamic partition per
   시도, added as the served table's head holds them): each prefix's input version, the rows and digest sum its 시도
-  has at the served table's head. Observed at the lane's `tiles.inputs` cadence by one run of every prefix (the
+  has at the served table's head. Observed at the lane's `tiles.inputs_cron` by one run of every prefix (the
   schedule `<id>_inputs`), in the run's own task (the step reads catalog metadata only).
 - `tiles/<unit>/partitions`, partitioned the same way: one prefix's archive, baked in the lane's tiles task (GDAL and
   tippecanoe, task_lane.run) unless R2 holds the archive of its rows; started when its input version moves
@@ -134,7 +134,7 @@ def partition_condition(lane, code_changed):
     else a prefix out of retries stays failed until its input moves, and every merge refuses), and when its code version
     (PARTITION_SHAPE) changes (`code_changed`, definitions.CODE_CHANGED)."""
     retry = (AutomationCondition.execution_failed()
-             & AutomationCondition.cron_tick_passed(*collect_lane.cron_of(lane["tiles"]["inputs"]))
+             & AutomationCondition.cron_tick_passed(lane["tiles"]["inputs_cron"], cron_timezone="UTC")
              & ~AutomationCondition.in_progress()).with_label("failed_and_cron_ticked")
     return (AutomationCondition.eager() | retry | code_changed).with_label("eager_failed_retry_or_code_changed")
 
@@ -144,7 +144,7 @@ def downstream_condition(lane):
     missing or in progress (W135, 2026-12-10: eager asks again only when a prefix moves, so the parcels' first AWS
     merge, refused by a gate its next release changed, stayed failed while every prefix held still)."""
     retry = (AutomationCondition.execution_failed()
-             & AutomationCondition.cron_tick_passed(*collect_lane.cron_of(lane["tiles"]["inputs"])).since_last_handled()
+             & AutomationCondition.cron_tick_passed(lane["tiles"]["inputs_cron"], cron_timezone="UTC").since_last_handled()
              & ~AutomationCondition.in_progress()
              & ~AutomationCondition.any_deps_missing()
              & ~AutomationCondition.any_deps_in_progress()).with_label("failed_and_cron_ticked_deps_ready")
@@ -263,7 +263,7 @@ def definitions(job_id, lane, platform, job_list, code_changed):
     # it there would be one observation run per prefix. One run observes every prefix (DataVersionsByPartition).
     observe = define_asset_job(f"{job_id}_inputs", selection=[inputs_key], run_tags=tags,
                                description=f"Observes every prefix's input version of {unit(lane)}.")
-    schedule = ScheduleDefinition(name=f"{job_id}_inputs", job=observe, cron_schedule=lane["tiles"]["inputs"]["cron"],
-                                  execution_timezone=lane["tiles"]["inputs"]["timezone"], default_status=instigators.default_status(platform, DefaultScheduleStatus),
-                                  description=f"Observes {unit(lane)}'s inputs at the lane's tiles.inputs cadence.")
+    schedule = ScheduleDefinition(name=f"{job_id}_inputs", job=observe, cron_schedule=lane["tiles"]["inputs_cron"],
+                                  execution_timezone="UTC", default_status=instigators.default_status(platform, DefaultScheduleStatus),
+                                  description=f"Observes {unit(lane)}'s inputs at the lane's tiles.inputs_cron.")
     return [inputs, partitions, merged, release], sensor, [job, observe], schedule

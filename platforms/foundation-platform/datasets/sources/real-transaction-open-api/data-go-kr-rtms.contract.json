@@ -196,6 +196,11 @@
       }
     }
   },
+  "beat": {
+    "cron": "40 15 * * *",
+    "timezone": "UTC",
+    "reason": "Once a day on AWS, at 00:40 KST: each API's daily traffic counts a KST day, so one run just after the day turns has that day's budget."
+  },
   "base_url": "https://apis.data.go.kr/1613000",
   "user_agent": "perfectory-foundation-rtms/1",
   "result_type": "json",

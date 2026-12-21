@@ -61,15 +61,6 @@ def attempts(result):
     return sum(event.event_type_value in ("STEP_START", "STEP_RESTARTED") for event in result.all_events)
 
 
-def waiting_minute(collect_lane):
-    """The first minute of the hour the waiting cadence ticks at: the times of a test start that far in, so they step
-    across its quarter hours as written."""
-    cron, timezone = collect_lane.cron_of(collect_lane.contract()["collect"]["waiting_load"])
-    first, _, step = cron.split()[0].partition("-59/")
-    assert (step, timezone) == ("15", "UTC") and cron.endswith(" * * * *"), cron
-    return int(first)
-
-
 def load(contract=None, step_retry=ONE_ATTEMPT):
     """foundation_dagster/lanes.py loaded afresh; `contract` the AWS
     contract (by default the real one with every lane's pause cleared), and `step_retry` its lanes' one step retry
@@ -653,12 +644,14 @@ class TheConditionStartsIt(unittest.TestCase):
 
     def test_a_load_that_waits_starts_again_at_each_waiting_tick_until_it_is_ready(self):
         # A load whose catalog slot (or a table it reads) is not there yet waits: while its last ready check failed,
-        # each tick of the contract's waiting_load cadence starts it once; once a run finds it ready, none does.
+        # each tick of the contract's waiting_load_cron starts it once; once a run finds it ready, none does.
         module, collect_lane = load()
         # The lane's first table holds its ready check; its tables run together.
         key = module.lane_keys("industrial_land_sale_notice_silver", {"started_by": "inputs"},
                                collect_lane.lakekeeper_declaration())[0]
-        start = datetime.datetime(2026, 11, 27, 0, 1 + waiting_minute(collect_lane), tzinfo=datetime.timezone.utc)
+        cron = collect_lane.contract()["collect"]["waiting_load_cron"]
+        self.assertEqual(cron.split()[0], "*/15", "the times below step across its quarter hours")
+        start = datetime.datetime(2026, 11, 27, 0, 1, tzinfo=datetime.timezone.utc)
         times = [start + datetime.timedelta(minutes=minutes) for minutes in (0, 5, 10, 16, 20, 31, 46, 61)]
 
         def ready(passed):
@@ -682,7 +675,8 @@ class TheConditionStartsIt(unittest.TestCase):
         key = module.lane_keys(job, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())[0]
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                      and definition.node_def.name == job)
-        start = datetime.datetime(2026, 11, 27, 0, 1 + waiting_minute(collect_lane), tzinfo=datetime.timezone.utc)
+        self.assertEqual(collect_lane.contract()["collect"]["waiting_load_cron"].split()[0], "*/15")
+        start = datetime.datetime(2026, 11, 27, 0, 1, tzinfo=datetime.timezone.utc)
         times = [start + datetime.timedelta(minutes=minutes) for minutes in (0, 5, 15, 20, 30, 45, 60)]
 
         def fails(report):
@@ -711,7 +705,7 @@ class TheConditionStartsIt(unittest.TestCase):
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                      and definition.node_def.name == job)
         upstream = sorted(asset.asset_deps[key], key=dagster.AssetKey.to_user_string)[0]
-        start = datetime.datetime(2026, 11, 27, 0, 1 + waiting_minute(collect_lane), tzinfo=datetime.timezone.utc)
+        start = datetime.datetime(2026, 11, 27, 0, 1, tzinfo=datetime.timezone.utc)
         times = [start + datetime.timedelta(minutes=minutes) for minutes in (0, 5, 15, 20, 30, 45, 50, 55, 60, 65, 75)]
 
         def failed(*args, **kwargs):

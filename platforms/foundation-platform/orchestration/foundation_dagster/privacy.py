@@ -341,7 +341,7 @@ def definitions(platform=None, terms=None):
     key = AssetKey(["privacy", "erasure"])
 
     @asset(key=key, group_name=KIND, kinds={"postgres", "s3"},
-           automation_condition=AutomationCondition.on_cron(*collect_lane.cron_of(platform["privacy"]["erase"]["beat"])),
+           automation_condition=AutomationCondition.on_cron(platform["privacy"]["erase"]["cron"], cron_timezone="UTC"),
            description="Every leaving in the erasure ledger, erased again from the member store, its listings and Zitadel "
                        "(config/privacy-retention.contract.json).")
     def privacy_erasure(context):

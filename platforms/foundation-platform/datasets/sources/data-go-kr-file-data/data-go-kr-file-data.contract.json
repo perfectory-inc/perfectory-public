@@ -39,10 +39,20 @@
     "$comment": "The dataset page's 주기성 과거 데이터 tab: a POST of the current edition's publicDataPk and publicDataDetailPk answers a table of the earlier editions, one row each with its own publicDataDetailPk (data-public-pk) and its registration day. The metadata ask above with that publicDataDetailPk names the edition's file (atchFileId), fetched like the current one. Measured 2026-11-22: 130 editions of 15083277 (data months 2015-12..2026-09, registered 2019-08-05..2026-09-23, 12,984,025,349 bytes) and 16 of 15002150 (registered 2019-06-07..2026-03-04, 2,756 MB), every metadata answer naming its file.",
     "path": "/tcs/dss/selectHistAndCsvData.do"
   },
+  "beat": {
+    "cron": "40 11 * * *",
+    "timezone": "UTC",
+    "reason": "The beat of the files that name no own_job, collected together (data_go_kr_file_data, its AWS lane in overlap beside the host job: W109g root switch PR-A): once a day at 11:40 UTC, the hour the host job runs. Each run asks the portal's metadata once per file and lands a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json)."
+  },
   "files": {
     "registered_factory": {
       "own_job": "registered_factory",
       "table": "silver.registered_factory",
+      "beat": {
+        "cron": "20 11 * * *",
+        "timezone": "UTC",
+        "reason": "Once a day at 11:20 UTC, the hour the host job runs: its AWS lane runs in overlap beside it (W109g root switch PR-A) and asks the portal's metadata once, landing a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json)."
+      },
       "operation": "fileData15105482",
       "name_ko": "한국산업단지공단 전국등록공장현황",
       "institution_ko": "한국산업단지공단",
@@ -546,6 +556,11 @@
       }
     },
     "pension_workplace": {
+      "beat": {
+        "cron": "50 12 * * *",
+        "timezone": "UTC",
+        "reason": "Once a day at 12:50 UTC, the hour the host job ran: the file is released monthly (expected_cadence), and each run asks the portal's metadata once and lands a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json)."
+      },
       "own_job": "pension_workplace_collect",
       "operation": "fileData15083277",
       "name_ko": "국민연금공단 국민연금 가입 사업장 내역",
@@ -566,6 +581,11 @@
       "measured": "2026-11-22: the current edition (2026-10-22, 자료생성년월 2026-09) is one CP949 CSV of about 115 MB and 589,413 rows; its columns are 자료생성년월, 사업장명, 사업자등록번호 (the first six digits only), 사업장가입상태코드 (1 등록, 2 탈퇴), 우편번호, 사업장지번상세주소 and 사업장도로명상세주소 (to the 동·리 or road, no lot or building number), 고객법정동주소코드, 고객행정동주소코드, the 법정동 시도·시군구·읍면동 codes, 사업장형태구분코드 (1 법인, 2 개인), 사업장업종코드 and its name (999999 BIZ_NO미존재사업장 for a workplace without a business number), 적용일자, 재등록일자, 탈퇴일자, 가입자수, 당월고지금액, 신규취득자수, 상실가입자수. Bronze only: no Silver table yet."
     },
     "employment_insurance_workplace": {
+      "beat": {
+        "cron": "20 13 * * *",
+        "timezone": "UTC",
+        "reason": "Once a day at 13:20 UTC, the hour the host job ran: the file is released yearly (expected_cadence), and each run asks the portal's metadata once and lands a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json)."
+      },
       "own_job": "employment_insurance_workplace_collect",
       "operation": "fileData15002150",
       "name_ko": "근로복지공단 고용·산재보험 가입 현황",
