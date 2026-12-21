@@ -77,6 +77,8 @@ data "aws_iam_policy_document" "cloudflare" {
       # The Access service token the listing API shows the member API's edge (contract listing_api.member_access_secret;
       # infra/identity-edge listing-api-edge.tf makes it, write-only; infra/aws listing-api.tf injects it).
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.listing_api.member_access_secret}-*",
+      # The listing API's tunnel and member access in one (contract listing_api.edge_secret), which takes both their places.
+      "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.listing_api.edge_secret}-*",
       # The load test's Access service token to the Gongzzang site (contract gongzzang_app.load_access_secret;
       # infra/identity-edge gongzzang-edge.tf makes it, write-only; only the load role reads it).
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.gongzzang_app.load_access_secret}-*",

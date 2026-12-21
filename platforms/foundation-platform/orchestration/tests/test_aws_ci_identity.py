@@ -1434,7 +1434,7 @@ class TheEdgeRoles(unittest.TestCase):
                          [f"arn:aws:secretsmanager:${{local.region}}:${{local.account}}:secret:${{local.contract.{plane}.tunnel_secret}}-*"
                           for plane in ("identity", "staff", "data_api", "listing_api", "member_api", "gongzzang_app")]
                          + [f"arn:aws:secretsmanager:${{local.region}}:${{local.account}}:secret:${{local.contract.{name}}}-*"
-                            for name in ("listing_api.member_access_secret", "gongzzang_app.load_access_secret")])
+                            for name in ("listing_api.member_access_secret", "listing_api.edge_secret", "gongzzang_app.load_access_secret")])
         self.assertNotIn("secretsmanager:GetSecretValue", secret["actions"])
         self.assertTrue(all(action.startswith("secretsmanager:") and "*" not in action for action in secret["actions"]))
         # W135: the source slots the Workers deploy mints, made and put, never read back (the ceiling's NoWorkloadData).
