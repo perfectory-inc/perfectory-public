@@ -2,7 +2,6 @@
   "$comment": "VWorld 필지고유번호변동연혁 (MK/30527): the official old PNU -> new PNU record, the third step of 법정동 code pairing. How its files are chosen, what each must look like, and how a row is read. The collection (the AWS lane's collect-vworld-parcel-number-change), the parser and loader (scripts/lakehouse/jobs/vworld_parcel_number_change_history.py), the pairing (legal_dong_code_change_pairs.py) and the tests read this file; nothing else restates these values. Measured 2026-10-05 on two province files (인천, 경기) and the provider's table definition (ABPD_UNQ_NO_CHG_HIST.xlsx).",
   "version": 1,
   "endpoint_slug": "vworld-dataset-parcel_number_change_history",
-  "beat": {"cron": "25 5 * * *", "timezone": "UTC", "reason": "Once a day on AWS, at the host job's own time (parcel_number_change_history, 05:25 UTC): the lane is a handoff, so only one copy runs, the AWS one once the host job is off (the S switch). Files come quarterly (expected_cadence quarterly); a day whose listing the ledger holds asks the listing pages and nothing more."},
   "bronze_source": "bronze/source=vworldkr__parcel_number_change_history",
   "provider_dataset_selector": {
     "svc_cde": "MK",

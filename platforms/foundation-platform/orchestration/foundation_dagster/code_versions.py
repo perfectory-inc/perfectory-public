@@ -43,6 +43,7 @@ import tomllib
 
 HERE = pathlib.Path(__file__).resolve().parent
 from foundation_dagster import job_code_version  # noqa: E402
+from foundation_dagster import schedule  # noqa: E402
 
 PLATFORM_ROOT = HERE.parents[1]
 CONTRACT = "config/aws-platform.contract.json"
@@ -434,8 +435,9 @@ NOT_IN_THE_ENTRY = ("started_by", "env_prefix", "read_prefixes", "write_prefixes
 
 def spec_key(lane: dict) -> str:
     """A lane's key in the baked file: the digest of its contract entry as written (without NOT_IN_THE_ENTRY), so a
-    synthetic lane (a test's) finds none and the lane Dagster reads finds the one the image baked."""
-    entry = {key: value for key, value in lane.items() if key not in NOT_IN_THE_ENTRY}
+    synthetic lane (a test's) finds none and the lane Dagster reads finds the one the image baked. Its schedules count as
+    declared, without the time collect_lane.contract placed."""
+    entry = schedule.declared({key: value for key, value in lane.items() if key not in NOT_IN_THE_ENTRY})
     return hashlib.sha256(json.dumps(entry, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 

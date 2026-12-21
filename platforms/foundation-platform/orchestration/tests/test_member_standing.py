@@ -77,12 +77,12 @@ class TheRole(unittest.TestCase):
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class DefinedWithTheMemberService(unittest.TestCase):
     def test_nothing_is_defined_while_the_member_service_does_not_run(self):
-        platform = aws_stack.contract()
+        platform = member_standing.collect_lane.contract()  # its schedules placed, as the location reads it
         platform["member_api"]["service"]["desired_count"] = 0
         self.assertEqual(len(list(member_standing.definitions(platform).assets or [])), 0)
 
     def test_the_asset_and_its_sensor_once_it_runs(self):
-        platform = aws_stack.contract()
+        platform = member_standing.collect_lane.contract()  # its schedules placed, as the location reads it
         platform["member_api"]["service"]["desired_count"] = 1
         defs = member_standing.definitions(platform)
         self.assertEqual([asset.key.path for asset in defs.assets], [["members", "standing"]])
