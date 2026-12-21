@@ -3328,7 +3328,6 @@
       "aws-describe": { "cpu": 256, "memory": 512 },
       "ecs-events": { "cpu": 256, "memory": 512 },
       "token-requests": { "cpu": 256, "memory": 512 },
-      "service-usage": { "cpu": 256, "memory": 512 },
       "rightsizing": { "cpu": 256, "memory": 512 },
       "cost": { "cpu": 256, "memory": 512 },
       "dagster-runs": { "cpu": 256, "memory": 512 },
@@ -3593,7 +3592,7 @@
         "cpu": 256,
         "memory": 512
       },
-      "size_reason": "Coordinator 2026-12-21 (AWS cost): the three containers' peak over the 7 days to 2026-12-21 (prod-check service-usage) was 25.6 % of 0.5 vCPU (0.13 vCPU) and 19 % of 1 GB (195 MB), so the smallest Fargate pairing holds it with room; 0.21 USD a day less.",
+      "size_reason": "Coordinator 2026-12-21 (AWS cost): the three containers' peak over the 7 days to 2026-12-21 (CloudWatch's ECS utilization; Compute Optimizer had too little data before launch) was 25.6 % of 0.5 vCPU (0.13 vCPU) and 19 % of 1 GB (195 MB), so the smallest Fargate pairing holds it with room; 0.21 USD a day less.",
       "desired_count": 1,
       "web_port": 3000,
       "api_port": 8080,
