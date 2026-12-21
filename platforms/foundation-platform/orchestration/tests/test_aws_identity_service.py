@@ -470,6 +470,13 @@ class TheConsoleSignIn(unittest.TestCase):
         self.assertIn("exit 1", console)
         # The name Zitadel gives its Console app (command/instance.go); "Console" alone found none (aws-apply 50797894568).
         self.assertIn('\\"name\\":\\"Management Console\\"', console)
+        # The read-back is a field read, retried while Zitadel's projection catches up; a string match on the whole
+        # answer failed after a good update (aws-apply 50806250887). The image carries jq for it.
+        self.assertIn("jq -c '.app.oidcConfig.loginVersion // {}'", console)
+        self.assertIn("for try in", console)
+        self.assertNotIn("grep", console)
+        image = (aws_stack.PLATFORM / "infra" / "identity-zitadel" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("apk add --no-cache jq=", image)
 
     def test_the_walk_runs_after_the_service_update_never_before_it(self) -> None:
         """2026-12-21: a pool of 5 hung every login; the walk ran inside the configuration, before the service took

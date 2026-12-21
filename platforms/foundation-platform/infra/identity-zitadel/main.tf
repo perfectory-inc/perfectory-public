@@ -544,23 +544,26 @@ resource "zitadel_application_oidc" "access" {
 # this state, so its login version is set through the application API and read back, Login V2 on the issuer as the
 # staff apps'. Run once per instance host; anything but exactly one ZITADEL project and one Console app fails it.
 # Zitadel names the Console app "Management Console" when it sets an instance up (command/instance.go).
+# Not the provider's zitadel_application_oidc: it would own every field of an app Zitadel itself creates and upgrades.
 resource "terraform_data" "console_app_login_v2" {
   triggers_replace = [var.issuer_host, "login_v2"]
   provisioner "local-exec" {
     interpreter = ["/bin/sh", "-c"]
     command     = <<-EOT
       set -eu -o pipefail
-      call() { wget -q -O - --header "Authorization: Bearer $TOKEN" --header "x-zitadel-instance-host: $INSTANCE" --header 'Content-Type: application/json' --post-data "$2" "http://$HOST:$PORT/$1" | tr -d ' \n\t'; }
-      one() { printf '%s' "$1" | grep -q '"totalResult":"1"' || { echo "identity config: not exactly one $2"; exit 1; }; }
-      projects=$(call zitadel.project.v2beta.ProjectService/ListProjects '{"filters":[{"projectNameFilter":{"projectName":"ZITADEL","method":"TEXT_FILTER_METHOD_EQUALS"}}]}')
-      one "$projects" "ZITADEL project"
-      project=$(printf '%s' "$projects" | sed -n 's/.*"projects":\[{"id":"\([0-9]*\)".*/\1/p')
-      apps=$(call zitadel.app.v2beta.AppService/ListApplications "{\"projectId\":\"$project\",\"filters\":[{\"nameFilter\":{\"name\":\"Management Console\",\"method\":\"TEXT_FILTER_METHOD_EQUALS\"}}]}")
-      one "$apps" "Console app"
-      app=$(printf '%s' "$apps" | sed -n 's/.*"applications":\[{"id":"\([0-9]*\)".*/\1/p')
+      call() { wget -q -O - --header "Authorization: Bearer $TOKEN" --header "x-zitadel-instance-host: $INSTANCE" --header 'Content-Type: application/json' --post-data "$2" "http://$HOST:$PORT/$1" 2>/tmp/call.err || { echo "identity config: $1 failed: $(cat /tmp/call.err)" >&2; return 1; }; }
+      only() { n=$(printf '%s' "$1" | jq "(.$2 // []) | length"); [ "$n" = 1 ] || { echo "identity config: $n $3, not exactly one" >&2; return 1; }; printf '%s' "$1" | jq -r ".$2[0].id"; }
+      project=$(only "$(call zitadel.project.v2beta.ProjectService/ListProjects '{"filters":[{"projectNameFilter":{"projectName":"ZITADEL","method":"TEXT_FILTER_METHOD_EQUALS"}}]}')" projects "ZITADEL projects")
+      app=$(only "$(call zitadel.app.v2beta.AppService/ListApplications "{\"projectId\":\"$project\",\"filters\":[{\"nameFilter\":{\"name\":\"Management Console\",\"method\":\"TEXT_FILTER_METHOD_EQUALS\"}}]}")" applications "Console apps")
       call zitadel.app.v2beta.AppService/UpdateApplication "{\"projectId\":\"$project\",\"id\":\"$app\",\"oidcConfigurationRequest\":{\"loginVersion\":{\"loginV2\":{\"baseUri\":\"$LOGIN\"}}}}" > /dev/null
-      call zitadel.app.v2beta.AppService/GetApplication "{\"id\":\"$app\"}" | grep -q "\"loginV2\":{\"baseUri\":\"$LOGIN\"}" || { echo "identity config: the Console app's login version did not read back as Login V2"; exit 1; }
-      echo "identity config: the Console app signs in on Login V2"
+      # Zitadel answers reads from its projections, which can trail the update by a moment (aws-apply 50806250887).
+      for try in 1 2 3 4 5 6 7 8 9 10; do
+        version=$(call zitadel.app.v2beta.AppService/GetApplication "{\"id\":\"$app\"}" | jq -c '.app.oidcConfig.loginVersion // {}')
+        [ "$(printf '%s' "$version" | jq -r '.loginV2.baseUri // "" | rtrimstr("/")')" = "$${LOGIN%/}" ] && { echo "identity config: the Console app signs in on Login V2"; exit 0; }
+        sleep 3
+      done
+      echo "identity config: the Console app's login version read back as $version, not Login V2 at $LOGIN"
+      exit 1
     EOT
     environment = {
       TOKEN    = var.admin_token
