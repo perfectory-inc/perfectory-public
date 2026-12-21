@@ -51,7 +51,41 @@ resource "cloudflare_zero_trust_access_application" "gongzzang" {
   allowed_idps              = [cloudflare_zero_trust_access_identity_provider.console_zitadel.id]
   auto_redirect_to_identity = true
   app_launcher_visible      = false
-  policies                  = [{ id = cloudflare_zero_trust_access_policy.console.id, precedence = 1 }]
+  policies = [
+    { id = cloudflare_zero_trust_access_policy.console.id, precedence = 1 },
+    { id = cloudflare_zero_trust_access_policy.gongzzang_load.id, precedence = 2 },
+  ]
+}
+
+# Our load test's way past that application (contract gongzzang_app.load_access_secret, coordinator 2026-12-21): its own
+# Access service token, a non-identity policy of it, and the token's pair in a secret only the load role reads
+# (infra/aws check.tf). This stack owns the secret and its value, write-only, as the listing API's token. It goes with
+# the application at launch.
+resource "cloudflare_zero_trust_access_service_token" "gongzzang_load" {
+  account_id = var.account_id
+  name       = "${local.gongzzang.tunnel}-load-test"
+  duration   = "forever"
+}
+
+resource "cloudflare_zero_trust_access_policy" "gongzzang_load" {
+  account_id = var.account_id
+  name       = "${local.gongzzang.tunnel}-load-test"
+  decision   = "non_identity"
+  include    = [{ service_token = { token_id = cloudflare_zero_trust_access_service_token.gongzzang_load.id } }]
+}
+
+resource "aws_secretsmanager_secret" "gongzzang_load_access" {
+  name        = local.gongzzang.load_access_secret
+  description = "The load test's Access service token to the Gongzzang site (${local.gongzzang_hostname}); written by infra/identity-edge only."
+}
+
+resource "aws_secretsmanager_secret_version" "gongzzang_load_access" {
+  secret_id = aws_secretsmanager_secret.gongzzang_load_access.id
+  secret_string_wo = jsonencode({
+    client_id     = cloudflare_zero_trust_access_service_token.gongzzang_load.client_id
+    client_secret = cloudflare_zero_trust_access_service_token.gongzzang_load.client_secret
+  })
+  secret_string_wo_version = 1
 }
 
 # Only once Access guards the hostname does the name resolve to the tunnel. The exact name wins over the zone's

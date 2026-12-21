@@ -309,6 +309,12 @@ data "aws_iam_policy_document" "load" {
     actions   = ["ssm:GetParameters"]
     resources = local.check_catalog_client
   }
+  # The Gongzzang site's Access service token (contract gongzzang_app.load_access_secret), which infra/identity-edge makes.
+  statement {
+    sid       = "ReadTheGongzzangAccess"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${local.contract.gongzzang_app.load_access_secret}-*"]
+  }
   statement {
     sid       = "ReadTheSignInApps"
     actions   = ["ssm:GetParameter"]
