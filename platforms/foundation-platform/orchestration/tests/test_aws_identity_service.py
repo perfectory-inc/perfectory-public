@@ -468,6 +468,8 @@ class TheConsoleSignIn(unittest.TestCase):
         console = main.split('resource "terraform_data" "console_app_login_v2"', 1)[1].split("\n}\n", 1)[0]
         self.assertIn("AppService/GetApplication", console)
         self.assertIn("exit 1", console)
+        # The name Zitadel gives its Console app (command/instance.go); "Console" alone found none (aws-apply 50797894568).
+        self.assertIn('\\"name\\":\\"Management Console\\"', console)
 
     def test_the_walk_runs_after_the_service_update_never_before_it(self) -> None:
         """2026-12-21: a pool of 5 hung every login; the walk ran inside the configuration, before the service took

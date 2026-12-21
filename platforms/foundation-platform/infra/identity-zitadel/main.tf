@@ -543,6 +543,7 @@ resource "zitadel_application_oidc" "access" {
 # Zitadel's own management console, the ZITADEL project's built-in app (the break-glass account's way in): not in
 # this state, so its login version is set through the application API and read back, Login V2 on the issuer as the
 # staff apps'. Run once per instance host; anything but exactly one ZITADEL project and one Console app fails it.
+# Zitadel names the Console app "Management Console" when it sets an instance up (command/instance.go).
 resource "terraform_data" "console_app_login_v2" {
   triggers_replace = [var.issuer_host, "login_v2"]
   provisioner "local-exec" {
@@ -554,7 +555,7 @@ resource "terraform_data" "console_app_login_v2" {
       projects=$(call zitadel.project.v2beta.ProjectService/ListProjects '{"filters":[{"projectNameFilter":{"projectName":"ZITADEL","method":"TEXT_FILTER_METHOD_EQUALS"}}]}')
       one "$projects" "ZITADEL project"
       project=$(printf '%s' "$projects" | sed -n 's/.*"projects":\[{"id":"\([0-9]*\)".*/\1/p')
-      apps=$(call zitadel.app.v2beta.AppService/ListApplications "{\"projectId\":\"$project\",\"filters\":[{\"nameFilter\":{\"name\":\"Console\",\"method\":\"TEXT_FILTER_METHOD_EQUALS\"}}]}")
+      apps=$(call zitadel.app.v2beta.AppService/ListApplications "{\"projectId\":\"$project\",\"filters\":[{\"nameFilter\":{\"name\":\"Management Console\",\"method\":\"TEXT_FILTER_METHOD_EQUALS\"}}]}")
       one "$apps" "Console app"
       app=$(printf '%s' "$apps" | sed -n 's/.*"applications":\[{"id":"\([0-9]*\)".*/\1/p')
       call zitadel.app.v2beta.AppService/UpdateApplication "{\"projectId\":\"$project\",\"id\":\"$app\",\"oidcConfigurationRequest\":{\"loginVersion\":{\"loginV2\":{\"baseUri\":\"$LOGIN\"}}}}" > /dev/null
