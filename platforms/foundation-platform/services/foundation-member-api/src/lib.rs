@@ -63,6 +63,9 @@ pub const CONTACT_COLUMNS: [&str; 5] = ["contact_id", "member_id", "name", "emai
 /// The contact columns that hold a person's values, sealed by the vault.
 pub const SEALED_COLUMNS: [&str; 3] = ["name", "email", "phone"];
 
+/// The roster holds the office `o` as 휴업: the membership answer's `suspended`, and a stopped office to the listings.
+const ROSTER_SUSPENDED: &str = "coalesce(o.status_name IN ('휴업', '휴업연장'), false)";
+
 /// The contract.
 ///
 /// # Errors
@@ -193,7 +196,7 @@ impl Queries {
             ),
             // `suspended`: the roster holds the office as 휴업, and the listing service takes no new listing from it.
             membership: format!(
-                "SELECT {} || jsonb_build_object('suspended', coalesce(o.status_name IN ('휴업', '휴업연장'), false)) \
+                "SELECT {} || jsonb_build_object('suspended', {ROSTER_SUSPENDED}) \
                  FROM member.brokerage_membership_current s JOIN member.brokerage b USING (brokerage_id) \
                  LEFT JOIN {office} o ON o.sigungu_code = b.sigungu_code \
                  AND o.registration_no = b.registration_no AND o.retired_by_load_id IS NULL \

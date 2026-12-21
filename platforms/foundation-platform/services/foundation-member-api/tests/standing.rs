@@ -4,13 +4,15 @@
 //! closed business's memberships end, a suspended office or business stays and its membership answer says so, an
 //! unknown number is only counted; a business joined under a broker office's trade name at an open roster office's
 //! place and 동·층·호 ends. A second run changes nothing, and an empty roster ends nothing.
+//! The listing service's lister standing answers from what is kept: an office the roster holds open with a member and a
+//! business with a representative and no suspended or closed standing are open, everything else asked of is stopped.
 
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::business::{BusinessStatus, Registered};
-use foundation_member_api::standing::{ask_now, check, StandingReport};
+use foundation_member_api::standing::{ask_now, check, lister_standing, StandingReport};
 use foundation_member_api::{schema, Queries};
 use sqlx::{postgres::PgPoolOptions, Executor, PgPool};
 use uuid::Uuid;
@@ -447,6 +449,60 @@ async fn a_listing_asks_the_tax_office_now_and_goes_on_the_last_standing_when_it
             ask_now(&runner, Some(&TestTaxOffice), Uuid::now_v7()).await?,
             None
         );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_members_bear_it_out(
+) -> TestResult {
+    run_in_disposable_database("member_lister_standing", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let runner = as_member_role(&pool).await?;
+        let first = load(&pool).await?;
+        for (office, status) in [
+            ("99999-2026-00001", "영업중"),
+            ("99999-2026-00002", "휴업연장"),
+            ("99999-2026-00003", "폐업"),
+            ("99999-2026-00005", "영업중"),
+        ] {
+            roster_office(&pool, first, office, status).await?;
+        }
+        let mut offices = Vec::new();
+        for office in ["99999-2026-00001", "99999-2026-00002", "99999-2026-00003", "99999-2026-00004", "99999-2026-00005"] {
+            offices.push(office_member(&pool, office, member(&pool).await?, None, "broker").await?);
+        }
+        // Office 5's only member left.
+        sqlx::query(
+            "INSERT INTO member.brokerage_membership_version (brokerage_id, member_id, version, role, active, pending, \
+             verified_by, staff_subject, staff_evidence) \
+             SELECT brokerage_id, member_id, 2, role, false, false, 'staff', 'staff-sub', '탈퇴' \
+             FROM member.brokerage_membership_current WHERE brokerage_id = $1",
+        )
+        .bind(offices[4])
+        .execute(&pool)
+        .await?;
+        let open = business_member(&pool, "9999900001", member(&pool).await?, "nts").await?;
+        let suspended = business_member(&pool, "9999900002", member(&pool).await?, "nts").await?;
+        sqlx::query("INSERT INTO member.business_standing (business_id, standing) VALUES ($1, 'suspended')")
+            .bind(suspended)
+            .execute(&pool)
+            .await?;
+        let unknown = Uuid::now_v7();
+
+        let answer = lister_standing(&runner, &[offices.clone(), vec![unknown]].concat(), &[open, suspended, unknown]).await?;
+        let of = |kind: &str, id: Uuid| answer[kind][id.to_string()].as_str().map(str::to_owned);
+        let stopped = Some("stopped".to_owned());
+        assert_eq!(of("brokerages", offices[0]), Some("open".to_owned()));
+        for id in [offices[1], offices[2], offices[3], offices[4], unknown] {
+            assert_eq!(of("brokerages", id), stopped);
+        }
+        assert_eq!(of("businesses", open), Some("open".to_owned()));
+        assert_eq!(of("businesses", suspended), stopped);
+        assert_eq!(of("businesses", unknown), stopped);
+        assert_eq!(lister_standing(&runner, &[], &[]).await?, serde_json::json!({"brokerages": {}, "businesses": {}}));
         Ok(())
     })
     .await
