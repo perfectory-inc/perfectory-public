@@ -5,7 +5,8 @@
 //!
 //! The photo is kept beside its member's data key ([`crate::vault::MemberKeys::keep`]), outside every database backup, and goes with
 //! them when they are erased. What the certificate says is ruled here ([`read`]) from Textract's lines; the 대표's
-//! birth date or resident number is never taken, and the text is not kept.
+//! birth date or resident number is never taken, and the text is not kept: only, for each field read, the box of the
+//! line it was read from and that line's confidence ([`evidence`]), so staff see where on the photo it came from.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -15,7 +16,7 @@ use async_trait::async_trait;
 use aws_lc_rs::digest::{digest, SHA256};
 use aws_sdk_textract::{
     primitives::Blob,
-    types::{BlockType, Document},
+    types::{BlockType, Document, Geometry},
 };
 use axum::{
     body::Bytes,
@@ -44,11 +45,42 @@ const VIEW_SECONDS: u64 = 300;
 /// What Textract reads in one call (a PDF of one page).
 pub const MEDIA_TYPES: [&str; 3] = ["image/jpeg", "image/png", "application/pdf"];
 
+/// Where a line is on its page: ratios of the page's width and height, from its upper-left corner (Textract
+/// `BoundingBox`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Frame {
+    /// From the page's left edge.
+    pub left: f32,
+    /// From the page's top edge.
+    pub top: f32,
+    /// Its width.
+    pub width: f32,
+    /// Its height.
+    pub height: f32,
+}
+
+/// A line of text a reader found, where it is and how sure the reader is of it (0–100).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Line {
+    /// What it reads.
+    pub text: String,
+    /// The reader's confidence, 0–100.
+    pub confidence: f32,
+    /// Its box.
+    pub frame: Frame,
+}
+
+impl AsRef<str> for Line {
+    fn as_ref(&self) -> &str {
+        &self.text
+    }
+}
+
 /// Reads the lines of text in a document.
 #[async_trait]
 pub trait TextReader: Send + Sync {
     /// The lines of `document`, top to bottom; `None` when the reader refuses it (not a document it can read).
-    async fn lines(&self, document: &[u8]) -> anyhow::Result<Option<Vec<String>>>;
+    async fn lines(&self, document: &[u8]) -> anyhow::Result<Option<Vec<Line>>>;
 }
 
 /// Amazon Textract's `DetectDocumentText`, with the task's credentials.
@@ -64,7 +96,7 @@ impl Textract {
 
 #[async_trait]
 impl TextReader for Textract {
-    async fn lines(&self, document: &[u8]) -> anyhow::Result<Option<Vec<String>>> {
+    async fn lines(&self, document: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
         let sent = self
             .0
             .detect_document_text()
@@ -91,7 +123,22 @@ impl TextReader for Textract {
             read.blocks()
                 .iter()
                 .filter(|block| block.block_type() == Some(&BlockType::Line))
-                .filter_map(|block| block.text().map(str::to_owned))
+                .filter_map(|block| {
+                    Some(Line {
+                        text: block.text()?.to_owned(),
+                        confidence: block.confidence().unwrap_or_default(),
+                        frame: block
+                            .geometry()
+                            .and_then(Geometry::bounding_box)
+                            .map(|frame| Frame {
+                                left: frame.left(),
+                                top: frame.top(),
+                                width: frame.width(),
+                                height: frame.height(),
+                            })
+                            .unwrap_or_default(),
+                    })
+                })
                 .collect(),
         ))
     }
@@ -112,6 +159,20 @@ pub struct Reading {
     pub sectors: Vec<String>,
     /// 종목.
     pub items: Vec<String>,
+    /// Which line each value was read from, in the order read.
+    #[serde(skip)]
+    pub traced: Vec<Traced>,
+}
+
+/// A value read and the line it was read from.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Traced {
+    /// Its field: `business_no`, `trade_name`, `start_date`, `address`, `sectors` or `items`.
+    pub field: &'static str,
+    /// The line's place among the lines read.
+    pub line: usize,
+    /// The value as kept (a date as `YYYY-MM-DD`).
+    pub text: String,
 }
 
 /// The value after `label` at the start of `line`, its letters spaced or not (`상 호 : X`), or `None` when the line
@@ -138,25 +199,27 @@ fn labelled(line: &str, label: &str) -> Option<String> {
     )
 }
 
-/// The value of the first line led by one of `labels`, or of the line after it when it holds none; `None` past
-/// `longest` characters (no certificate's value is that long: a misread).
-fn field(lines: &[String], labels: &[&str], longest: usize) -> Option<String> {
-    let value = lines.iter().enumerate().find_map(|(at, line)| {
-        let value = labels.iter().find_map(|label| labelled(line, label))?;
+/// The value of the first line led by one of `labels`, or of the line after it when it holds none, and the line it is
+/// on; `None` past `longest` characters (no certificate's value is that long: a misread).
+fn field(lines: &[impl AsRef<str>], labels: &[&str], longest: usize) -> Option<(String, usize)> {
+    let (value, at) = lines.iter().enumerate().find_map(|(at, line)| {
+        let value = labels
+            .iter()
+            .find_map(|label| labelled(line.as_ref(), label))?;
         Some(if value.is_empty() {
-            lines.get(at + 1)?.trim().to_owned()
+            (lines.get(at + 1)?.as_ref().trim().to_owned(), at + 1)
         } else {
-            value
+            (value, at)
         })
     })?;
-    (!value.is_empty() && value.chars().count() <= longest).then_some(value)
+    (!value.is_empty() && value.chars().count() <= longest).then_some((value, at))
 }
 
 /// What `lines`, a certificate's text top to bottom, say.
 // shortcut: an 업태·종목 or an address that wraps onto an unlabelled line keeps its first line only, until a photo
 // shows one that matters (staff see the photo).
 #[must_use]
-pub fn read(lines: &[String]) -> Reading {
+pub fn read(lines: &[impl AsRef<str>]) -> Reading {
     // Literal patterns, which the tests below compile.
     let (Ok(number), Ok(date), Ok(sector), Ok(item)) = (
         Regex::new(r"(\d{3})\s*-\s*(\d{2})\s*-\s*(\d{5})"),
@@ -166,44 +229,120 @@ pub fn read(lines: &[String]) -> Reading {
     ) else {
         return Reading::default();
     };
-    let business_no = lines.iter().find_map(|line| {
-        number
-            .captures(line)
-            .map(|found| format!("{}{}{}", &found[1], &found[2], &found[3]))
+    let mut traced = Vec::new();
+    let mut trace = |field, line, text: &str| {
+        traced.push(Traced {
+            field,
+            line,
+            text: text.to_owned(),
+        });
+    };
+    let business_no = lines.iter().enumerate().find_map(|(at, line)| {
+        let found = number.captures(line.as_ref())?;
+        Some((format!("{}{}{}", &found[1], &found[2], &found[3]), at))
     });
-    let start_date = field(lines, &["개업연월일"], 40).and_then(|value| {
+    let trade_name = field(lines, &["상호", "법인명(단체명)", "법인명"], 200);
+    let start_date = field(lines, &["개업연월일"], 40).and_then(|(value, at)| {
         let date = date.captures(&value)?;
-        NaiveDate::from_ymd_opt(
+        let date = NaiveDate::from_ymd_opt(
             date[1].parse().ok()?,
             date[2].parse().ok()?,
             date[3].parse().ok()?,
-        )
+        )?;
+        Some((date, at))
     });
-    let (mut sectors, mut items) = (Vec::new(), Vec::new());
-    for line in lines {
-        if let Some(kinds) = sector.captures(line) {
-            sectors.extend(kinds.get(1).map(|sector| sector.as_str().to_owned()));
-            items.extend(kinds.get(2).map(|item| item.as_str().trim().to_owned()));
-        } else if let Some(found) = item.captures(line) {
-            items.push(found[1].trim().to_owned());
+    let address = field(lines, &["사업장소재지"], 300);
+    for (name, value) in [
+        ("business_no", &business_no),
+        ("trade_name", &trade_name),
+        ("address", &address),
+    ] {
+        if let Some((text, at)) = value {
+            trace(name, *at, text);
         }
     }
-    sectors.retain(|sector| !sector.is_empty());
-    items.retain(|item| !item.is_empty());
+    if let Some((date, at)) = start_date {
+        trace("start_date", at, &date.to_string());
+    }
+    let (mut sectors, mut items) = (Vec::new(), Vec::new());
+    for (at, line) in lines.iter().enumerate() {
+        let mut kind = |field, kinds: &mut Vec<String>, value: &str| {
+            let value = value.trim();
+            if !value.is_empty() {
+                trace(field, at, value);
+                kinds.push(value.to_owned());
+            }
+        };
+        if let Some(found) = sector.captures(line.as_ref()) {
+            if let Some(value) = found.get(1) {
+                kind("sectors", &mut sectors, value.as_str());
+            }
+            if let Some(value) = found.get(2) {
+                kind("items", &mut items, value.as_str());
+            }
+        } else if let Some(found) = item.captures(line.as_ref()) {
+            kind("items", &mut items, &found[1]);
+        }
+    }
     Reading {
-        business_no,
-        trade_name: field(lines, &["상호", "법인명(단체명)", "법인명"], 200),
-        start_date,
-        address: field(lines, &["사업장소재지"], 300),
+        business_no: business_no.map(|(value, _)| value),
+        trade_name: trade_name.map(|(value, _)| value),
+        start_date: start_date.map(|(date, _)| date),
+        address: address.map(|(value, _)| value),
         sectors,
         items,
+        traced,
     }
+}
+
+/// Where on the photo each value of `reading` was read (`CertificateEvidence` of the member contract).
+///
+/// Its field, the value as kept, and the box and confidence of the line of `lines` it came from; nothing else of the
+/// text.
+#[must_use]
+pub fn evidence(lines: &[Line], reading: &Reading) -> Value {
+    reading
+        .traced
+        .iter()
+        .filter_map(|traced| {
+            let line = lines.get(traced.line)?;
+            Some(json!({
+                "field": traced.field,
+                "text": traced.text,
+                "confidence": line.confidence,
+                "left": line.frame.left,
+                "top": line.frame.top,
+                "width": line.frame.width,
+                "height": line.frame.height,
+            }))
+        })
+        .collect()
+}
+
+/// The fields whose value (the first, of 업태·종목: the claim's) was read from a line below `floor` confidence
+/// (`x-member.certificates.confidence_floor`): the member is asked to check them against the photo.
+#[must_use]
+pub fn unsure(lines: &[Line], reading: &Reading, floor: f32) -> Vec<&'static str> {
+    let (mut seen, mut fields) = (Vec::new(), Vec::new());
+    for traced in &reading.traced {
+        if seen.contains(&traced.field) {
+            continue;
+        }
+        seen.push(traced.field);
+        if lines
+            .get(traced.line)
+            .is_some_and(|line| line.confidence < floor)
+        {
+            fields.push(traced.field);
+        }
+    }
+    fields
 }
 
 /// The 대표 names the certificate writes, each without spaces (Textract may space a name's letters; `외 1명` left
 /// out): only compared with the member's verified name, never kept.
-fn representatives(lines: &[String]) -> Vec<String> {
-    let Some(value) = field(lines, &["대표자"], 40) else {
+fn representatives(lines: &[impl AsRef<str>]) -> Vec<String> {
+    let Some((value, _)) = field(lines, &["대표자"], 40) else {
         return Vec::new();
     };
     let named = value.split(" 외").next().unwrap_or_default();
@@ -219,7 +358,7 @@ fn representatives(lines: &[String]) -> Vec<String> {
 }
 
 /// Why a certificate read no number: Textract found no text, or no 등록번호 in it.
-const fn unread_reason(lines: &[String], reading: &Reading) -> Option<&'static str> {
+const fn unread_reason<T>(lines: &[T], reading: &Reading) -> Option<&'static str> {
     match (lines.is_empty(), &reading.business_no) {
         (true, _) => Some("no_text"),
         (false, None) => Some("no_number"),
@@ -280,9 +419,18 @@ pub async fn upload(State(state): State<AppState>, headers: HeaderMap, photo: By
     };
     let reading = read(&lines);
     let reason = unread_reason(&lines, &reading);
+    let unsure = unsure(&lines, &reading, state.queries.certificate_confidence_floor);
+    let evidence = evidence(&lines, &reading);
     drop(lines);
-    match keep(&state, member_id, media_type, photo, &reading, reason).await {
-        Ok(certificate) => (StatusCode::CREATED, Json(certificate)).into_response(),
+    match keep(
+        &state, member_id, media_type, photo, &reading, reason, &evidence,
+    )
+    .await
+    {
+        Ok(mut certificate) => {
+            certificate["unsure"] = json!(unsure);
+            (StatusCode::CREATED, Json(certificate)).into_response()
+        }
         Err(error) => failed("a certificate's keeping", &error),
     }
 }
@@ -323,6 +471,7 @@ async fn keep(
     photo: Bytes,
     reading: &Reading,
     reason: Option<&str>,
+    evidence: &Value,
 ) -> anyhow::Result<Value> {
     let certificate_id = Uuid::now_v7();
     let sha256 = digest(&SHA256, &photo)
@@ -337,8 +486,8 @@ async fn keep(
     let object = format!("certificates/{certificate_id}");
     sqlx::query(
         "INSERT INTO member.business_certificate (certificate_id, member_id, object_key, sha256, media_type, bytes, \
-         business_no, unread_reason, trade_name, start_date, address, sectors, items) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+         business_no, unread_reason, trade_name, start_date, address, sectors, items, evidence) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
     )
     .bind(certificate_id)
     .bind(member_id)
@@ -353,6 +502,7 @@ async fn keep(
     .bind(&reading.address)
     .bind(&reading.sectors)
     .bind(&reading.items)
+    .bind(evidence)
     .execute(&mut *tx)
     .await?;
     audit(
@@ -421,7 +571,8 @@ impl Queries {
             "SELECT object_key, jsonb_build_object('certificate_id', certificate_id, \
              'business_no', business_no, 'unread_reason', unread_reason, 'trade_name', trade_name, \
              'start_date', start_date, 'address', address, 'sectors', to_jsonb(sectors), \
-             'items', to_jsonb(items), 'media_type', media_type, 'recorded_at', recorded_at) \
+             'items', to_jsonb(items), 'evidence', evidence, 'media_type', media_type, \
+             'recorded_at', recorded_at) \
              FROM member.business_certificate WHERE member_id = $1 \
              ORDER BY recorded_at DESC, certificate_id DESC LIMIT 20",
         )
@@ -514,12 +665,20 @@ pub async fn read_imported(
             }
         };
         report.read += 1;
-        let (reading, reason, names) = lines.map_or_else(
-            || (Reading::default(), Some("unreadable"), Vec::new()),
+        let (reading, reason, names, evidence) = lines.map_or_else(
+            || {
+                (
+                    Reading::default(),
+                    Some("unreadable"),
+                    Vec::new(),
+                    json!([]),
+                )
+            },
             |lines| {
                 let reading = read(&lines);
                 let reason = unread_reason(&lines, &reading);
-                (reading, reason, representatives(&lines))
+                let evidence = evidence(&lines, &reading);
+                (reading, reason, representatives(&lines), evidence)
             },
         );
         report.business_no += u64::from(reading.business_no.is_some());
@@ -528,8 +687,8 @@ pub async fn read_imported(
         let mut tx = pool.begin().await?;
         sqlx::query(
             "INSERT INTO member.business_certificate (certificate_id, member_id, object_key, sha256, media_type, \
-             bytes, business_no, unread_reason, trade_name, start_date, address, sectors, items, source) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'gongzzang-import')",
+             bytes, business_no, unread_reason, trade_name, start_date, address, sectors, items, evidence, source) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'gongzzang-import')",
         )
         .bind(Uuid::now_v7())
         .bind(member_id)
@@ -544,6 +703,7 @@ pub async fn read_imported(
         .bind(&reading.address)
         .bind(&reading.sectors)
         .bind(&reading.items)
+        .bind(&evidence)
         .execute(&mut *tx)
         .await?;
         crate::import::audit(
@@ -723,7 +883,10 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
 mod tests {
     use chrono::NaiveDate;
 
-    use super::{labelled, read, representatives, unread_reason, Reading};
+    use super::{
+        evidence, labelled, read, representatives, unread_reason, unsure, Frame, Line, Reading,
+        Traced,
+    };
 
     fn lines(text: &str) -> Vec<String> {
         text.lines().map(str::to_owned).collect()
@@ -774,9 +937,66 @@ mod tests {
                 address: Some("예시도 예시시 예시로 1, 2동 3층 401호".to_owned()),
                 sectors: vec!["제조업".to_owned()],
                 items: vec!["금속가공".to_owned()],
+                traced: [
+                    ("business_no", 2, "0000000000"),
+                    ("trade_name", 3, "예시 금속"),
+                    ("address", 7, "예시도 예시시 예시로 1, 2동 3층 401호"),
+                    ("start_date", 5, "2015-03-02"),
+                    ("sectors", 8, "제조업"),
+                    ("items", 8, "금속가공"),
+                ]
+                .into_iter()
+                .map(|(field, line, text)| Traced {
+                    field,
+                    line,
+                    text: text.to_owned()
+                })
+                .collect(),
             }
         );
         assert_eq!(unread_reason(&text, &reading), None);
+    }
+
+    #[test]
+    fn each_field_keeps_its_lines_box_and_confidence_and_a_doubtful_one_is_the_members_to_check() {
+        let at = |text: &str, confidence: f32, top: f32| Line {
+            text: text.to_owned(),
+            confidence,
+            frame: Frame {
+                left: 0.1,
+                top,
+                width: 0.5,
+                height: 0.03,
+            },
+        };
+        let lines = [
+            at("등록번호 : 000-00-00000", 99.5, 0.1),
+            at("상 호 : 예시 금속", 71.0, 0.2),
+            at("대 표 자 : 김예시", 99.0, 0.3),
+            at("개 업 연 월 일 : 2015 년 03 월 02 일", 98.0, 0.4),
+            at("생 년 월 일 : 1980 년 01 월 01 일", 98.0, 0.5),
+            at("업태 제조업 종목 금속가공", 88.0, 0.6),
+            at("업태 도매업", 99.0, 0.7),
+        ];
+        let reading = read(&lines);
+        let kept = evidence(&lines, &reading);
+        assert_eq!(
+            kept[1],
+            serde_json::json!({
+                "field": "trade_name", "text": "예시 금속", "confidence": 71.0,
+                "left": 0.1_f32, "top": 0.2_f32, "width": 0.5_f32, "height": 0.03_f32,
+            })
+        );
+        // Neither the 대표 nor the birth date is kept, nor any line's text.
+        let written = kept.to_string();
+        assert!(
+            !written.contains("김예시") && !written.contains("1980") && !written.contains("대 표")
+        );
+        // The first 업태 is the claim's: the second, surer one does not clear it.
+        assert_eq!(
+            unsure(&lines, &reading, 90.0),
+            ["trade_name", "sectors", "items"]
+        );
     }
 
     #[test]

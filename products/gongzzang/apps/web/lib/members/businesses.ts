@@ -99,6 +99,8 @@ const ReadingSchema = z.object({
   address: z.string().nullable(),
   sectors: z.array(z.string()),
   items: z.array(z.string()),
+  /** 흐리게 읽힌 칸(신뢰도가 계약의 문턱보다 낮음): 회원이 사진과 맞춰 확인해요. */
+  unsure: z.array(z.string()),
 });
 
 /** 등록증 사진에서 읽은 값. 못 읽은 칸은 null 이고, 등록번호를 못 읽으면 `unread_reason` 이 있어요. */

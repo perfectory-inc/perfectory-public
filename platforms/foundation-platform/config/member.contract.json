@@ -14,6 +14,8 @@
     },
     "certificates": {
       "per_day": 5,
+      "confidence_floor": 90,
+      "confidence_floor_reason": "A field read from a line Textract is less than this sure of (Block Confidence, 0-100) is marked on the claim's form for the member to check against their photo before claiming (BusinessCertificate unsure). One threshold, here: the form and staff's view read it from the reading, never their own. 90: clear print reads 95 and over; a blurred or angled photo's lines fall below.",
       "reason": "A member's registration certificate photos (BusinessCertificate) are read by Amazon Textract as they are uploaded, a paid call each (0.0015 USD a page in Seoul) and a photo kept: per_day bounds what one member makes in a day (429 past it), enough for a retake or two of each of a few businesses."
     },
     "broker_office": {
@@ -131,11 +133,26 @@
         "decided_at": { "description": "정해진 때(직원이 정했으면 그때). checking 이면 null.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } }
       }
     },
+    "CertificateEvidence": {
+      "description": "등록증 사진에서 칸 하나를 읽은 자리: 읽은 값과, 그 값을 읽은 Textract LINE 의 상자(쪽 너비·높이에 대한 비율, 왼쪽 위가 0,0)와 신뢰도. 대표자·생년월일과 등록증의 다른 글은 남기지 않는다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "text", "confidence", "left", "top", "width", "height"],
+      "properties": {
+        "field": { "description": "칸: business_no 등록번호, trade_name 상호, start_date 개업연월일, address 소재지, sectors 업태 하나, items 종목 하나.", "enum": ["business_no", "trade_name", "start_date", "address", "sectors", "items"], "x-member": { "pii": "none" } },
+        "text": { "description": "그 칸에 읽어 남긴 값(개업연월일은 YYYY-MM-DD).", "type": "string", "x-member": { "pii": "none" } },
+        "confidence": { "description": "Textract 가 그 줄을 읽은 신뢰도, 0~100.", "type": "number", "minimum": 0, "maximum": 100, "x-member": { "pii": "none" } },
+        "left": { "description": "상자의 왼쪽, 쪽 너비에 대한 비율.", "type": "number", "x-member": { "pii": "none" } },
+        "top": { "description": "상자의 위쪽, 쪽 높이에 대한 비율.", "type": "number", "x-member": { "pii": "none" } },
+        "width": { "description": "상자의 너비, 쪽 너비에 대한 비율.", "type": "number", "x-member": { "pii": "none" } },
+        "height": { "description": "상자의 높이, 쪽 높이에 대한 비율.", "type": "number", "x-member": { "pii": "none" } }
+      }
+    },
     "BusinessCertificate": {
       "description": "회원이 올린 사업자등록증 사진 하나와 Amazon Textract 로 한 번 읽은 것. 사업자 인증 신청 칸을 채우는 데 쓰고, 업태·종목은 국세청 API 에 없어 공장 정보로 남긴다. 대표자 생년월일·주민번호와 사진의 글은 남기지 않는다. 사진은 회원의 데이터 키 옆(DB 백업 밖)에 두고 탈퇴하면 지운다.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["certificate_id", "business_no", "unread_reason", "trade_name", "start_date", "address", "sectors", "items"],
+      "required": ["certificate_id", "business_no", "unread_reason", "trade_name", "start_date", "address", "sectors", "items", "unsure"],
       "properties": {
         "certificate_id": { "description": "등록증 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "business_no": { "description": "읽은 등록번호 10자리. 못 읽었으면 null.", "type": ["string", "null"], "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
@@ -144,14 +161,15 @@
         "start_date": { "description": "개업연월일. 못 읽었으면 null.", "type": ["string", "null"], "format": "date", "x-member": { "pii": "none" } },
         "address": { "description": "사업장 소재지. 못 읽었으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
         "sectors": { "description": "업태, 적힌 그대로.", "type": "array", "items": { "type": "string" }, "x-member": { "pii": "none" } },
-        "items": { "description": "종목, 적힌 그대로.", "type": "array", "items": { "type": "string" }, "x-member": { "pii": "none" } }
+        "items": { "description": "종목, 적힌 그대로.", "type": "array", "items": { "type": "string" }, "x-member": { "pii": "none" } },
+        "unsure": { "description": "신뢰도가 x-member.certificates.confidence_floor 보다 낮은 줄에서 읽은 칸(업태·종목은 첫 줄): 회원이 사진과 맞춰 확인한다.", "type": "array", "items": { "enum": ["business_no", "trade_name", "start_date", "address", "sectors", "items"] }, "x-member": { "pii": "none" } }
       }
     },
     "StaffBusinessCertificate": {
       "description": "직원이 보는 회원의 사업자등록증 하나: 읽은 것과, 사진을 잠깐 여는 서명 링크. 볼 때마다 감사한다.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["certificate_id", "business_no", "unread_reason", "trade_name", "start_date", "address", "sectors", "items", "media_type", "recorded_at", "url", "url_expires_at"],
+      "required": ["certificate_id", "business_no", "unread_reason", "trade_name", "start_date", "address", "sectors", "items", "evidence", "media_type", "recorded_at", "url", "url_expires_at"],
       "properties": {
         "certificate_id": { "description": "등록증 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "business_no": { "description": "읽은 등록번호 10자리. 못 읽었으면 null.", "type": ["string", "null"], "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
@@ -161,6 +179,7 @@
         "address": { "description": "사업장 소재지. 못 읽었으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
         "sectors": { "description": "업태, 적힌 그대로.", "type": "array", "items": { "type": "string" }, "x-member": { "pii": "none" } },
         "items": { "description": "종목, 적힌 그대로.", "type": "array", "items": { "type": "string" }, "x-member": { "pii": "none" } },
+        "evidence": { "description": "칸마다 사진의 어디에서 어떤 글자로 읽었는지(읽은 때부터; 그 전에 읽은 등록증은 빈 목록).", "type": "array", "items": { "$ref": "#/$defs/CertificateEvidence" }, "x-member": { "pii": "none" } },
         "media_type": { "description": "사진의 종류.", "enum": ["image/jpeg", "image/png", "application/pdf"], "x-member": { "pii": "none" } },
         "recorded_at": { "description": "올린 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
         "url": { "description": "사진을 여는 서명 링크. url_expires_at 까지만 열린다.", "type": "string", "format": "uri", "x-member": { "pii": "none" } },

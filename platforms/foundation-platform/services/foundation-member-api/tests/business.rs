@@ -14,7 +14,7 @@ use foundation_member_api::business::{
     StaffBusinessPlacement,
 };
 use foundation_member_api::business_review::{BusinessDecided, StaffBusinessDecision};
-use foundation_member_api::certificate::{read_imported, TextReader};
+use foundation_member_api::certificate::{read_imported, Line, TextReader};
 use foundation_member_api::identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson};
 use foundation_member_api::vault::{MemberKeys, Vault};
 use foundation_member_api::{schema, Queries};
@@ -558,8 +558,10 @@ async fn staff_see_a_members_certificates_newest_first_with_a_link_and_each_look
         ] {
             sqlx::query(
                 "INSERT INTO member.business_certificate (certificate_id, member_id, object_key, sha256, media_type, \
-                 bytes, business_no, unread_reason, trade_name, sectors, items, recorded_at) \
-                 VALUES ($1, $2, $3, repeat('0', 64), 'image/jpeg', 1, $4, $5, '합성 상회', '{제조업}', '{금속}', $6::timestamptz)",
+                 bytes, business_no, unread_reason, trade_name, sectors, items, recorded_at, evidence) \
+                 VALUES ($1, $2, $3, repeat('0', 64), 'image/jpeg', 1, $4, $5, '합성 상회', '{제조업}', '{금속}', $6::timestamptz, \
+                 jsonb_build_array(jsonb_build_object('field', 'trade_name', 'text', '합성 상회', 'confidence', 71.5, \
+                 'left', 0.1, 'top', 0.2, 'width', 0.5, 'height', 0.03)))",
             )
             .bind(Uuid::now_v7())
             .bind(member_id)
@@ -585,6 +587,7 @@ async fn staff_see_a_members_certificates_newest_first_with_a_link_and_each_look
         assert_eq!(seen[0]["business_no"], "9999900001");
         assert_eq!(seen[0]["sectors"], serde_json::json!(["제조업"]));
         assert_eq!(seen[1]["unread_reason"], "no_text");
+        assert_eq!(seen[0]["evidence"][0]["confidence"], 71.5);
         assert!(seen[0]["url_expires_at"].is_string());
         assert!(queries
             .staff_certificates(&pool, &LinkedFiles, "staff-1", Uuid::now_v7())
@@ -630,7 +633,7 @@ struct ImportedPhotos;
 
 #[async_trait]
 impl TextReader for ImportedPhotos {
-    async fn lines(&self, document: &[u8]) -> anyhow::Result<Option<Vec<String>>> {
+    async fn lines(&self, document: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
         let (opened, named) = match document {
             b"certificates/right" => ("2020 년 01 월 01 일", "합 성 대 표"),
             b"certificates/wrong-date" => ("2021 년 01 월 01 일", "합 성 대 표"),
@@ -642,7 +645,6 @@ impl TextReader for ImportedPhotos {
                 "사 업 자 등 록 증",
                 "등록번호 : 999-99-00001",
                 "상 호 : 합성 상회",
-                "대 표 자 : 합 성 대 표",
             ]
             .into_iter()
             .map(str::to_owned)
@@ -650,6 +652,10 @@ impl TextReader for ImportedPhotos {
                 format!("대 표 자 : {named}"),
                 format!("개 업 연 월 일 : {opened}"),
             ])
+            .map(|text| Line {
+                text,
+                ..Line::default()
+            })
             .collect(),
         ))
     }
