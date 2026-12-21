@@ -19,8 +19,10 @@ locals {
   # terraform_data's id is planned as the old one by the ECS service's triggers, and the apply then fails with
   # "Provider produced inconsistent final plan", aws-apply 48452889641, 2026-12-10).
   identity_config_inputs = [
-    { name = "CONFIG_MAIN", value = file("${local.identity_config_directory}/main.tf") },
-    { name = "CONFIG_LOCK", value = file("${local.identity_config_directory}/.terraform.lock.hcl") },
+    # Gzipped and base64'd: a task definition is at most 64 KiB, and main.tf alone was 40 KB (aws-apply 50726499453, 2026-12-21:
+    # 66663 bytes); the apply container decodes them with the image's busybox.
+    { name = "CONFIG_MAIN", value = base64gzip(file("${local.identity_config_directory}/main.tf")) },
+    { name = "CONFIG_LOCK", value = base64gzip(file("${local.identity_config_directory}/.terraform.lock.hcl")) },
     { name = "DATABASE_HOST", value = aws_db_instance.platform.address },
     { name = "DATABASE_PORT", value = tostring(aws_db_instance.platform.port) },
     { name = "DATABASE_NAME", value = local.zitadel.config_database },
@@ -305,7 +307,7 @@ resource "aws_ecs_task_definition" "identity_config" {
       entryPoint = ["/bin/sh", "-c"]
       command = [join(" ", [
         "set -eu; mkdir -p /work; cd /work;",
-        "printenv CONFIG_MAIN > main.tf; printenv CONFIG_LOCK > .terraform.lock.hcl;",
+        "printenv CONFIG_MAIN | base64 -d | gunzip > main.tf; printenv CONFIG_LOCK | base64 -d | gunzip > .terraform.lock.hcl;",
         "export PG_CONN_STR=\"postgres://$DATABASE_USER:$DATABASE_PASSWORD@$DATABASE_HOST:$DATABASE_PORT/$DATABASE_NAME?sslmode=require\";",
         "tofu init -input=false -no-color -lockfile=readonly;",
         # The sign-in proof walks the public issuer, which is the service's Zitadel: it runs after the service has
