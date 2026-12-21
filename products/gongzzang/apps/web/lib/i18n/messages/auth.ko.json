@@ -27,7 +27,8 @@
       "userId": "사용자 ID",
       "role": "역할",
       "logoutButton": "로그아웃",
-      "brokerageLink": "중개사 인증"
+      "brokerageLink": "중개사 인증",
+      "consentsLink": "동의 관리"
     },
     "forbidden": {
       "title": "접근 권한이 없어요",

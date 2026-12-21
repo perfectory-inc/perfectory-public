@@ -9,8 +9,10 @@ use thiserror::Error;
 use crate::{parse_foundation_endpoint_url, FoundationEndpointUrlError};
 
 mod business;
+mod consent;
 mod sign_in;
 pub use business::{BusinessAgent, BusinessDocumentKept, DocumentUploaded};
+pub use consent::{Consent, ConsentAction, ConsentTerms, Consented};
 pub use sign_in::SignInAnswer;
 
 /// What a member keeps an eye on (`Interest` of the member contract).
@@ -307,7 +309,7 @@ pub enum BrokerageClaimed {
 }
 
 /// What a sign-up came to (`signUp`'s answers).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignedUp {
     /// A new member (201).
     Created,
@@ -322,40 +324,12 @@ pub enum SignedUp {
     IdentityRefused,
     /// The verification agency or the sign-in directory could not be reached, or is not set up yet (503).
     Unavailable,
-}
-
-/// A terms version (`ConsentTerms` of the member contract).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConsentTerms {
-    /// The version's id.
-    pub terms_id: String,
-    /// `terms_of_service`, `privacy_policy` (required), `third_party` or `marketing` (optional).
-    pub kind: String,
-    /// The title.
-    pub title: String,
-    /// The day it takes effect.
-    pub effective_from: String,
-    /// A major change, asked again of every member.
-    pub major: bool,
-    /// The full text (Markdown).
-    pub body: String,
-    /// The recipients of a third-party version.
-    pub recipients: Vec<serde_json::Value>,
-    /// The right to refuse.
-    pub refusal_right: String,
-    /// What refusing costs.
-    pub refusal_consequence: String,
-}
-
-/// What a consent or a withdrawal came to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Consented {
-    /// Recorded (201).
-    Recorded,
-    /// No such version, or a consent to one that is not current (422).
-    NotCurrent,
-    /// A withdrawal from a required kind: only leaving ends it (409).
-    Required,
+    /// A required version of joining is not among the consents (403): the action's versions, to ask again.
+    ConsentRequired(Box<ConsentAction>),
+    /// A consent names a version joining does not ask now (422 `consent_not_current`).
+    ConsentNotCurrent,
+    /// A required kind of joining has no current version: joining is closed (503 `consent_unpublished`).
+    ConsentUnpublished,
 }
 
 /// Why a member API call gave no answer.
@@ -1034,25 +1008,24 @@ impl MemberApiClient {
 
     /// Signs the person `token` signs in as up, a person with their own contact, by the identity verification
     /// `identity_token` names when there is one: one person is one member, so a verification whose member exists
-    /// links this sign-in to them. Sent once with a verification, whose token may be good for one redemption.
+    /// links this sign-in to them. Sent once with a verification, whose token may be good for one redemption. The
+    /// member API keeps `consents` with the new member, and refuses before the verification when a required version of
+    /// joining is missing (`ConsentRequired`).
     ///
     /// # Errors
     /// The call failed or was refused.
     pub async fn sign_up(
         &self,
         token: &str,
-        name: Option<&str>,
-        email: Option<&str>,
+        (name, email): (Option<&str>, Option<&str>),
         identity_token: &str,
+        consents: &[String],
     ) -> Result<SignedUp, MemberApiError> {
-        #[derive(Deserialize)]
-        struct Outcome {
-            result: Option<String>,
-        }
         let body = serde_json::json!({
             "kind": "person",
             "contact": { "name": name, "email": email },
             "identity_token": identity_token,
+            "consents": consents,
         });
         let response = self
             .send(Call {
@@ -1066,84 +1039,12 @@ impl MemberApiClient {
             })
             .await?;
         let status = response.status();
-        let result = if status == StatusCode::CONFLICT {
-            response
-                .json::<Outcome>()
-                .await
-                .ok()
-                .and_then(|outcome| outcome.result)
-        } else {
+        let answer = if status == StatusCode::CREATED {
             None
+        } else {
+            response.json::<serde_json::Value>().await.ok()
         };
-        signed_up(status, result.as_deref())
-    }
-
-    /// The current terms version of each kind, for anyone.
-    ///
-    /// # Errors
-    /// The call failed or its answer does not parse.
-    pub async fn current_terms(&self) -> Result<Vec<ConsentTerms>, MemberApiError> {
-        let response = self
-            .send(Call {
-                operation: "consent_terms",
-                method: Method::GET,
-                path: "v1/consents/terms",
-                query: &[],
-                token: "",
-                body: None,
-                retry: true,
-            })
-            .await?;
-        Self::json(response).await
-    }
-
-    /// The current versions the member `token` signs in as has yet to answer: asked at sign-in.
-    ///
-    /// # Errors
-    /// The call failed, was refused or its answer does not parse.
-    pub async fn pending_terms(&self, token: &str) -> Result<Vec<ConsentTerms>, MemberApiError> {
-        let response = self
-            .send(Call {
-                operation: "pending_consent_terms",
-                method: Method::GET,
-                path: "v1/members/me/consents/pending",
-                query: &[],
-                token,
-                body: None,
-                retry: true,
-            })
-            .await?;
-        Self::json(response).await
-    }
-
-    /// The member `token` signs in as consents to the current version `terms_id`, or withdraws from it.
-    ///
-    /// # Errors
-    /// The call failed.
-    pub async fn consent(
-        &self,
-        token: &str,
-        terms_id: &str,
-        given: bool,
-    ) -> Result<Consented, MemberApiError> {
-        let body = serde_json::json!({ "terms_id": terms_id, "given": given });
-        let response = self
-            .send(Call {
-                operation: "consent",
-                method: Method::POST,
-                path: "v1/members/me/consents",
-                query: &[],
-                token,
-                body: Some(CallBody::Json(&body)),
-                retry: true,
-            })
-            .await?;
-        match response.status() {
-            StatusCode::CREATED => Ok(Consented::Recorded),
-            StatusCode::UNPROCESSABLE_ENTITY => Ok(Consented::NotCurrent),
-            StatusCode::CONFLICT => Ok(Consented::Required),
-            status => Err(MemberApiError::Status(status)),
-        }
+        signed_up(status, answer)
     }
 
     /// The member's interests that hold, newest first, of `target_kind` alone when given.
@@ -1380,17 +1281,33 @@ pub enum MemberApiConfigError {
 }
 
 /// What the member service's answer to a sign-up means; a 503 is an answer only when a verification went with it.
-fn signed_up(status: StatusCode, result: Option<&str>) -> Result<SignedUp, MemberApiError> {
-    match status {
-        StatusCode::CREATED => Ok(SignedUp::Created),
-        StatusCode::CONFLICT => Ok(match result {
-            Some("linked") => SignedUp::Linked,
-            Some("leaving") => SignedUp::Leaving,
-            _ => SignedUp::AlreadyMember,
-        }),
-        StatusCode::UNPROCESSABLE_ENTITY => Ok(SignedUp::IdentityRefused),
-        StatusCode::SERVICE_UNAVAILABLE => Ok(SignedUp::Unavailable),
-        status => Err(MemberApiError::Status(status)),
+fn signed_up(
+    status: StatusCode,
+    answer: Option<serde_json::Value>,
+) -> Result<SignedUp, MemberApiError> {
+    let result = answer
+        .as_ref()
+        .and_then(|answer| answer.get("result"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    match (status, result.as_deref()) {
+        (StatusCode::CREATED, _) => Ok(SignedUp::Created),
+        (StatusCode::FORBIDDEN, _) => answer
+            .and_then(|answer| serde_json::from_value(answer).ok())
+            .map(|action| SignedUp::ConsentRequired(Box::new(action)))
+            .ok_or(MemberApiError::Status(status)),
+        (StatusCode::CONFLICT, Some("linked")) => Ok(SignedUp::Linked),
+        (StatusCode::CONFLICT, Some("leaving")) => Ok(SignedUp::Leaving),
+        (StatusCode::CONFLICT, _) => Ok(SignedUp::AlreadyMember),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("consent_not_current")) => {
+            Ok(SignedUp::ConsentNotCurrent)
+        }
+        (StatusCode::UNPROCESSABLE_ENTITY, _) => Ok(SignedUp::IdentityRefused),
+        (StatusCode::SERVICE_UNAVAILABLE, Some("consent_unpublished")) => {
+            Ok(SignedUp::ConsentUnpublished)
+        }
+        (StatusCode::SERVICE_UNAVAILABLE, _) => Ok(SignedUp::Unavailable),
+        (status, _) => Err(MemberApiError::Status(status)),
     }
 }
 
@@ -1423,7 +1340,13 @@ mod tests {
 
     #[test]
     fn a_sign_up_answer_reads_linked_and_leaving_and_a_503_as_no_agency() {
-        let read = |status, result| signed_up(status, result).ok();
+        let read = |status, result: Option<&str>| {
+            signed_up(
+                status,
+                result.map(|result| serde_json::json!({ "result": result })),
+            )
+            .ok()
+        };
         assert_eq!(read(StatusCode::CREATED, None), Some(SignedUp::Created));
         assert_eq!(
             read(StatusCode::CONFLICT, None),
@@ -1442,9 +1365,27 @@ mod tests {
             Some(SignedUp::IdentityRefused)
         );
         assert_eq!(
+            read(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("consent_not_current")
+            ),
+            Some(SignedUp::ConsentNotCurrent)
+        );
+        assert_eq!(
             read(StatusCode::SERVICE_UNAVAILABLE, None),
             Some(SignedUp::Unavailable)
         );
+        assert_eq!(
+            read(StatusCode::SERVICE_UNAVAILABLE, Some("consent_unpublished")),
+            Some(SignedUp::ConsentUnpublished)
+        );
         assert_eq!(read(StatusCode::BAD_REQUEST, None), None);
+        // A 403 is the action's versions still to consent to; one of another shape is no answer.
+        let action = serde_json::json!({ "action": "membership", "published": true, "required": [], "offered": [] });
+        assert!(matches!(
+            signed_up(StatusCode::FORBIDDEN, Some(action)),
+            Ok(SignedUp::ConsentRequired(action)) if action.action == "membership"
+        ));
+        assert!(read(StatusCode::FORBIDDEN, Some("other")).is_none());
     }
 }

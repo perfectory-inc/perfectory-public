@@ -258,6 +258,7 @@ fn new_person() -> NewMember {
             phone: None,
         },
         identity_token: String::new(),
+        consents: Vec::new(),
     }
 }
 
@@ -455,6 +456,7 @@ async fn a_member_signs_up_once() -> TestResult {
                 phone: Some(" 010-0000-0000 ".to_owned()),
             },
             identity_token: String::new(),
+            consents: Vec::new(),
         };
 
         let me = queries
@@ -972,9 +974,9 @@ async fn publish(pool: &PgPool, versions: &serde_json::Value) -> TestResult {
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_major_version_is_asked_again_at_sign_in_and_a_minor_one_carries_the_answer() -> TestResult
-{
-    run_in_disposable_database("member_consent_pending", |pool| async move {
+async fn an_action_asks_only_its_kinds_until_consented_and_a_minor_version_carries_the_consent(
+) -> TestResult {
+    run_in_disposable_database("member_consent_actions", |pool| async move {
         MIGRATOR.run(&pool).await?;
         sqlx::query(
             "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
@@ -987,33 +989,45 @@ async fn a_major_version_is_asked_again_at_sign_in_and_a_minor_one_carries_the_a
         let old_only = member(&pool, "synthetic-sub-old", false).await?;
         let consent = |terms_id: &str, given: bool| NewConsent { terms_id: terms_id.to_owned(), given };
         let recorded = |answer| matches!(answer, Consented::Recorded(_));
-        assert!(recorded(queries.consent(&pool, consenting, &consent("third-party-now", true)).await?));
-        // Asked at sign-in: every current version not answered, unless a minor one carries an earlier answer.
-        let pending = |member| {
+        let open = |member, action: &'static str| {
             let queries = &queries;
             let pool = &pool;
             async move {
-                let pending = queries.pending_terms(pool, member).await?;
-                let mut ids: Vec<String> = pending
-                    .as_array()
-                    .ok_or("no pending list")?
-                    .iter()
-                    .filter_map(|terms| terms["terms_id"].as_str().map(str::to_owned))
-                    .collect();
-                ids.sort_unstable();
-                TestResult::<Vec<String>>::Ok(ids)
+                let action = queries.action_terms(pool, action, Some(member)).await?.ok_or("no action")?;
+                let ids = |key: &str| -> Vec<String> {
+                    action[key]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|terms| terms["terms_id"].as_str().map(str::to_owned))
+                        .collect()
+                };
+                TestResult::<(bool, Vec<String>, Vec<String>)>::Ok((
+                    action["published"] == true,
+                    ids("required"),
+                    ids("offered"),
+                ))
             }
         };
-        assert_eq!(pending(consenting).await?, vec!["marketing-now", "tos-now"]);
+        let ids = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+        // (published, required left, offered left): no privacy policy is published, so joining is closed.
+        assert_eq!(open(consenting, "membership").await?, (false, ids(&["tos-now"]), ids(&["marketing-now"])));
+        assert_eq!(open(consenting, "deal_request").await?, (true, ids(&["third-party-now"]), ids(&[])));
+        assert!(queries.action_terms(&pool, "no_such_action", Some(consenting)).await?.is_none());
+        assert!(recorded(queries.consent(&pool, consenting, &consent("third-party-now", true)).await?));
+        assert_eq!(open(consenting, "deal_request").await?, (true, ids(&[]), ids(&[])));
+        // A refusal is no consent: the offered version stays open.
         assert!(recorded(queries.consent(&pool, consenting, &consent("tos-now", true)).await?));
         assert!(recorded(queries.consent(&pool, consenting, &consent("marketing-now", false)).await?));
-        assert!(pending(consenting).await?.is_empty());
-        // The terms of service end only by leaving.
+        assert_eq!(open(consenting, "membership").await?, (false, ids(&[]), ids(&["marketing-now"])));
+        // The terms of service end only by leaving; a withdrawal from the third party asks it again at the request.
         assert!(matches!(
             queries.consent(&pool, consenting, &consent("tos-now", false)).await?,
             Consented::Required
         ));
-        // An answer to the old major version carries through the minor current one.
+        assert!(recorded(queries.consent(&pool, consenting, &consent("third-party-now", false)).await?));
+        assert_eq!(open(consenting, "deal_request").await?, (true, ids(&["third-party-now"]), ids(&[])));
+        // A consent to the old major version carries through the minor current one.
         sqlx::query(
             "INSERT INTO member.consent (consent_id, member_id, terms_id, given) VALUES ($1, $2, 'tos-old', true)",
         )
@@ -1021,7 +1035,7 @@ async fn a_major_version_is_asked_again_at_sign_in_and_a_minor_one_carries_the_a
         .bind(old_only)
         .execute(&pool)
         .await?;
-        assert_eq!(pending(old_only).await?, vec!["marketing-now", "third-party-now"]);
+        assert_eq!(open(old_only, "membership").await?, (false, ids(&[]), ids(&["marketing-now"])));
         Ok(())
     })
     .await

@@ -44,8 +44,9 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                         "201": answer("새 회원.", "Member"),
                         "401": { "description": "로그인 토큰이 없거나 검증되지 않았다." },
                         "409": { "description": "이 로그인의 회원이 이미 있다. 한 사람은 한 회원: result linked 는 그 본인인증의 회원이 이미 있어 이 로그인 수단을 그 회원에 붙였다(다시 로그인하면 그 회원), result leaving 은 그 회원이 탈퇴해 지우는 중(다음 날 가입)." },
-                        "422": { "description": "result identity_refused: 본인인증 기관이 토큰을 받지 않았다(위조·재사용·만료)." },
-                        "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나, 감사를 쓰지 못했다(그러면 아무것도 남기지 않는다). 또는 본인인증 기관이나 로그인 디렉터리(Zitadel)에 닿지 못했거나 아직 설정되지 않았다(계약 전 값 없음: 가입도 받지 않는다)." }
+                        "403": answer("가입의 필수 판(x-member.consents.membership) 가운데 동의하지 않은 판이 있다: 본인인증을 쓰기 전에 거절한다.", "ConsentAction"),
+                        "422": { "description": "result identity_refused: 본인인증 기관이 토큰을 받지 않았다(위조·재사용·만료). result consent_not_current: consents 에 가입이 묻는 지금의 판이 아닌 id 가 있다." },
+                        "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나, 감사를 쓰지 못했다(그러면 아무것도 남기지 않는다). 또는 본인인증 기관이나 로그인 디렉터리(Zitadel)에 닿지 못했거나 아직 설정되지 않았다(계약 전 값 없음: 가입도 받지 않는다). result consent_unpublished: 가입의 필수 종류에 지금의 판이 없다(약관이 게시되기 전엔 가입을 받지 않는다)." }
                     }
                 },
                 "delete": {

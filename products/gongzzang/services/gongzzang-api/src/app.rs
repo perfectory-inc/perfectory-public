@@ -276,7 +276,7 @@ async fn async_main() -> Result<(), StartupError> {
     let consents_router: Router<()> = Router::new()
         .route(
             "/me/consents",
-            axum::routing::post(routes::membership::answer),
+            get(routes::membership::consents).post(routes::membership::answer),
         )
         .with_state(membership_state)
         .layer(middleware::from_fn_with_state(

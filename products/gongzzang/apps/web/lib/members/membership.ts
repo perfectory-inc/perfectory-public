@@ -1,6 +1,8 @@
 /**
- * 가입과 약관 동의: 로그인했지만 회원이 아니면 지금의 약관에 동의하고 가입해요. 회원은 중대한 변경의 새 판이
- * 시행되면 다음 로그인 때 다시 답해요. 약관 판과 동의 기록은 회원 서비스가 정본이고 공짱 API 가 옮겨 줘요.
+ * 가입과 약관 동의: 약관은 필요한 행동을 할 때 그 행동의 판만 물어요(회원 계약 x-member.consents). 가입은 필수 판에
+ * 동의하고 선택 판(마케팅)은 따로 골라요. 가입의 필수 판이 중대하게 바뀌면 다음 로그인 때, 다른 행동의 판은 그 행동을
+ * 할 때 서버가 `consent-required` 로 거절하고 화면이 그 자리에서 물어요. 약관 판과 동의 기록은 회원 서비스가 정본이고
+ * 공짱 API 가 옮겨 줘요.
  */
 
 import { isHTTPError } from "ky";
@@ -15,9 +17,6 @@ export const TERMS_KINDS = [
 ] as const;
 
 export type TermsKind = (typeof TERMS_KINDS)[number];
-
-/** 동의해야 가입하고 탈퇴로만 끝나는 종류. */
-const REQUIRED_KINDS: ReadonlySet<TermsKind> = new Set(["terms_of_service", "privacy_policy"]);
 
 const RecipientSchema = z.object({
   recipient_id: z.string(),
@@ -42,30 +41,33 @@ const TermsSchema = z.object({
 
 export type ConsentTerms = z.infer<typeof TermsSchema>;
 
+/** 한 행동의 판(회원 계약 `ConsentAction`): 동의해야 하는 판과 같이 묻는 선택 판. `published` 가 false 면 닫혀 있어요. */
+const ConsentActionSchema = z.object({
+  action: z.string(),
+  published: z.boolean(),
+  required: z.array(TermsSchema),
+  offered: z.array(TermsSchema),
+});
+
+export type ConsentAction = z.infer<typeof ConsentActionSchema>;
+
 const MembershipSchema = z.object({
   member: z.boolean(),
   /** 본인인증을 가진 회원인가. 회원인데 false 면 옛 공짱에서 CI 없이 가져온 회원이라 한 번 본인인증해요. */
   identity_verified: z.boolean(),
-  terms: z.array(TermsSchema),
+  terms: ConsentActionSchema,
 });
 
-/** 회원이 아니면 `terms` 는 가입 때 답할 지금의 판 전부, 회원이면 아직 답하지 않은 판. */
+/** 회원이 아니면 `terms` 는 가입이 묻는 지금의 판, 회원이면 그 가운데 아직 동의하지 않은 판. */
 export type Membership = z.infer<typeof MembershipSchema>;
 
 export function parseMembership(json: unknown): Membership {
   return MembershipSchema.parse(json);
 }
 
-export function isRequired(kind: TermsKind): boolean {
-  return REQUIRED_KINDS.has(kind);
-}
-
 /** 필수 판을 모두 골랐는지. */
-export function requiredAllChosen(
-  terms: readonly ConsentTerms[],
-  chosen: ReadonlySet<string>,
-): boolean {
-  return terms.every((version) => !isRequired(version.kind) || chosen.has(version.terms_id));
+export function requiredAllChosen(action: ConsentAction, chosen: ReadonlySet<string>): boolean {
+  return action.required.every((version) => chosen.has(version.terms_id));
 }
 
 /** `GET /me/membership`. */
@@ -81,9 +83,10 @@ export type SignUpResult =
   | { readonly kind: "joined" }
   | { readonly kind: "linked" }
   | { readonly kind: "leaving" }
+  | { readonly kind: "consentRequired"; readonly terms: ConsentAction }
   | { readonly kind: "refused"; readonly message: string | null };
 
-/** `POST /me/sign-up` — 고른 판 id 와 본인인증 결과 토큰으로 가입해요. 고르지 않은 선택 판은 거부로 남아요. */
+/** `POST /me/sign-up` — 동의한 판 id 와 본인인증 결과 토큰으로 가입해요. 고르지 않은 선택 판은 동의로 남지 않아요. */
 export async function signUp(
   consents: readonly string[],
   identityToken: string,
@@ -113,24 +116,84 @@ async function answered(call: () => Promise<unknown>): Promise<SignUpResult> {
     const problem = await problemOf(error.response);
     if (problem.type?.endsWith("/member-linked")) return { kind: "linked" };
     if (problem.type?.endsWith("/member-leaving")) return { kind: "leaving" };
+    if (problem.terms) return { kind: "consentRequired", terms: problem.terms };
     return { kind: "refused", message: problem.title ?? null };
   }
 }
 
-/** `POST /me/consents` — 판마다 동의(true) 또는 거부(false). */
+/** `POST /me/consents` — 판마다 동의(true) 또는 철회(false). */
 export async function answerConsents(
   answers: readonly { terms_id: string; given: boolean }[],
 ): Promise<void> {
   await apiProxyClient.consentsAnswer.post({ json: { answers } });
 }
 
-async function problemOf(response: Response): Promise<{ type?: string; title?: string }> {
+const ConsentsSchema = z.object({
+  terms: z.array(TermsSchema),
+  consents: z.array(
+    z.object({
+      terms_id: z.string(),
+      kind: z.enum(TERMS_KINDS),
+      given: z.boolean(),
+      at: z.string(),
+    }),
+  ),
+  /** 탈퇴로만 끝나는 종류. */
+  required_kinds: z.array(z.enum(TERMS_KINDS)),
+});
+
+export type Consents = z.infer<typeof ConsentsSchema>;
+
+/** `GET /me/consents` — 동의 관리: 지금의 판과 회원의 답. */
+export async function fetchConsents(): Promise<Consents> {
+  return ConsentsSchema.parse(await apiProxyClient.consents.getJson<unknown>());
+}
+
+/** 종류마다 회원의 지금 답: 그 종류에 가장 늦게 한 답이 동의인가. */
+export function givenKinds(consents: Consents["consents"]): ReadonlySet<TermsKind> {
+  const latest = new Map<TermsKind, { at: string; given: boolean }>();
+  for (const consent of consents) {
+    const seen = latest.get(consent.kind);
+    if (!seen || seen.at < consent.at) latest.set(consent.kind, consent);
+  }
+  return new Set([...latest].filter(([, answer]) => answer.given).map(([kind]) => kind));
+}
+
+/**
+ * 동의 게이트: 요청이 `consent-required`(403) 로 거절되면 남은 판을 `ask` 로 물어요. 회원이 동의하면(`ask` 가 동의를
+ * 남기고 true) 같은 요청을 한 번 다시 보내고, 닫거나 거부하면 처음 거절을 그대로 던져요.
+ */
+export async function withConsent<T>(
+  request: () => Promise<T>,
+  ask: (terms: ConsentAction) => Promise<boolean>,
+): Promise<T> {
+  try {
+    return await request();
+  } catch (error) {
+    if (!isHTTPError(error) || error.response.status !== 403) throw error;
+    const { terms } = await problemOf(error.response.clone());
+    if (!terms || !(await ask(terms))) throw error;
+    return request();
+  }
+}
+
+async function problemOf(
+  response: Response,
+): Promise<{ type?: string; title?: string; terms?: ConsentAction }> {
   try {
     const body: unknown = await response.json();
-    const { type, title } = (body ?? {}) as { type?: unknown; title?: unknown };
+    const { type, title, terms } = (body ?? {}) as {
+      type?: unknown;
+      title?: unknown;
+      terms?: unknown;
+    };
+    const action = ConsentActionSchema.safeParse(terms);
     return {
       ...(typeof type === "string" ? { type } : {}),
       ...(typeof title === "string" && title.length > 0 ? { title } : {}),
+      ...(typeof type === "string" && type.endsWith("/consent-required") && action.success
+        ? { terms: action.data }
+        : {}),
     };
   } catch {
     return {};

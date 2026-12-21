@@ -1,0 +1,83 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
+import { answerConsents, fetchConsents, givenKinds } from "@/lib/members/membership";
+
+const CONSENTS_KEY = ["me", "consents"] as const;
+
+/**
+ * 동의 관리: 지금의 판마다 회원의 답. 가입의 필수 판은 탈퇴로만 끝나 끄지 못하고, 선택 판(마케팅·제3자 제공)은 언제든
+ * 켜고 꺼요. 켜면 지금의 판에 동의, 끄면 지금의 판에서 철회로 남아요.
+ */
+export function ConsentsManager(): React.ReactElement {
+  const t = useTranslations("membership.manage");
+  const tTerms = useTranslations("membership.terms");
+  const queryClient = useQueryClient();
+  const consents = useQuery({ queryKey: CONSENTS_KEY, queryFn: fetchConsents });
+  const answer = useMutation({
+    mutationFn: (change: { terms_id: string; given: boolean }) => answerConsents([change]),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: CONSENTS_KEY }),
+  });
+
+  if (consents.isError) {
+    return (
+      <p role="alert" className="text-sm text-[var(--color-error)]">
+        {t("error")}
+      </p>
+    );
+  }
+  if (!consents.data) {
+    return <p className="text-sm text-[var(--color-muted)]">{t("loading")}</p>;
+  }
+  const given = givenKinds(consents.data.consents);
+  const required = new Set(consents.data.required_kinds);
+  return (
+    <div className="flex flex-col gap-3">
+      <ul className="flex flex-col gap-3">
+        {consents.data.terms.map((version) => (
+          <li
+            key={version.terms_id}
+            className="rounded-[var(--radius-md)] border border-[var(--color-hairline)] px-4 py-3 text-sm"
+          >
+            {required.has(version.kind) ? (
+              <p className="flex items-center justify-between gap-2 text-[var(--color-ink)]">
+                <span className="font-medium">
+                  {tTerms("required")} {version.title}
+                </span>
+                <span className="text-[var(--color-muted)]">{t("leaveOnly")}</span>
+              </p>
+            ) : (
+              <label className="flex items-center gap-2 text-[var(--color-ink)]">
+                <input
+                  type="checkbox"
+                  checked={given.has(version.kind)}
+                  disabled={answer.isPending}
+                  onChange={(event) =>
+                    answer.mutate({ terms_id: version.terms_id, given: event.target.checked })
+                  }
+                />
+                <span className="font-medium">
+                  {tTerms("optional")} {version.title}
+                </span>
+              </label>
+            )}
+            <details className="mt-2">
+              <summary className="cursor-pointer text-[var(--color-muted)]">
+                {tTerms("body")}
+              </summary>
+              <div className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap text-[var(--color-ink)]">
+                {version.body}
+              </div>
+            </details>
+          </li>
+        ))}
+      </ul>
+      {answer.isError && (
+        <p role="alert" className="text-sm text-[var(--color-error)]">
+          {t("saveError")}
+        </p>
+      )}
+    </div>
+  );
+}

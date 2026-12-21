@@ -2,27 +2,29 @@ import type { Route } from "next";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { ConsentsForm } from "@/components/members/consents-form";
+import { ConsentsManager } from "@/components/members/consents-manager";
 import { fetchServerMembership } from "@/lib/members/membership-server";
 import { ROUTES } from "@/lib/routes";
 import { requireSession } from "@/lib/session/require-session";
 
-/** `/consents` — 중대한 변경의 새 판이 시행되면 회원이 다음 로그인 때 다시 답해요. 남은 판이 없으면 앱으로. */
+/**
+ * `/consents` — 동의 관리. 가입의 필수 판이 중대하게 바뀌어 동의하지 않은 판이 남았으면 먼저 그 판을 묻고(로그인 때
+ * 여기로 와요), 아니면 판마다 지금의 답을 보여 주고 선택 판을 켜고 끄게 해요.
+ */
 export default async function ConsentsPage(): Promise<React.ReactElement> {
   const membership = await fetchServerMembership(await requireSession());
   if (!membership.member) {
     redirect(ROUTES.signUp as Route);
   }
-  if (membership.terms.length === 0) {
-    redirect(ROUTES.listings.index as Route);
-  }
-  const t = await getTranslations("membership.consents");
+  const asking = membership.terms.required.length > 0;
+  const t = await getTranslations(asking ? "membership.consents" : "membership.manage");
   return (
     <>
       <header className="mb-6">
         <h1 className="text-2xl font-bold text-[var(--color-ink)]">{t("title")}</h1>
         <p className="mt-2 text-sm text-[var(--color-muted)]">{t("description")}</p>
       </header>
-      <ConsentsForm terms={membership.terms} />
+      {asking ? <ConsentsForm terms={membership.terms} /> : <ConsentsManager />}
     </>
   );
 }

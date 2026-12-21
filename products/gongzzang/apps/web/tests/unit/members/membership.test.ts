@@ -14,19 +14,31 @@ vi.mock("@/lib/api/api-proxy-client.generated", () => ({
 
 import {
   answerConsents,
+  type ConsentAction,
   type ConsentTerms,
+  givenKinds,
   recordIdentity,
   requiredAllChosen,
   signUp,
+  withConsent,
 } from "@/lib/members/membership";
 
-async function refusedWith(status: number, type: string, title: string): Promise<unknown> {
+async function refusedWith(
+  status: number,
+  type: string,
+  title: string,
+  extra: Record<string, unknown> = {},
+): Promise<unknown> {
   const fetch = async () =>
-    new Response(JSON.stringify({ type: `https://gongzzang.com/errors/${type}`, title, status }), {
-      status,
-      headers: { "content-type": "application/problem+json" },
-    });
+    new Response(
+      JSON.stringify({ type: `https://gongzzang.com/errors/${type}`, title, status, ...extra }),
+      { status, headers: { "content-type": "application/problem+json" } },
+    );
   return ky("https://gongzzang.invalid/me/sign-up", { fetch, retry: 0 }).catch((e) => e);
+}
+
+function action(required: ConsentTerms[], offered: ConsentTerms[] = []): ConsentAction {
+  return { action: "membership", published: true, required, offered };
 }
 
 function version(terms_id: string, kind: ConsentTerms["kind"]): ConsentTerms {
@@ -50,14 +62,56 @@ describe("가입과 약관 동의", () => {
     consentsPost.mockReset();
   });
 
-  it("필수 판을 모두 골라야 가입할 수 있어요", () => {
-    const terms = [
-      version("tos", "terms_of_service"),
-      version("privacy", "privacy_policy"),
-      version("mk", "marketing"),
-    ];
+  it("필수 판을 모두 골라야 가입할 수 있고, 선택 판은 고르지 않아도 돼요", () => {
+    const terms = action(
+      [version("tos", "terms_of_service"), version("privacy", "privacy_policy")],
+      [version("mk", "marketing")],
+    );
     expect(requiredAllChosen(terms, new Set(["tos"]))).toBe(false);
     expect(requiredAllChosen(terms, new Set(["tos", "privacy"]))).toBe(true);
+  });
+
+  it("그사이 필수 판이 바뀌었으면 남은 판을 받아 다시 물어요", async () => {
+    const left = action([version("tos-2", "terms_of_service")]);
+    signUpPost.mockRejectedValueOnce(
+      await refusedWith(403, "consent-required", "동의가 필요한 약관이 있어요", { terms: left }),
+    );
+    expect(await signUp(["tos"], "fake")).toEqual({ kind: "consentRequired", terms: left });
+  });
+
+  it("동의 게이트는 남은 판에 동의하면 같은 요청을 한 번만 다시 보내요", async () => {
+    const left = action([version("third", "third_party")]);
+    const refusal = await refusedWith(403, "consent-required", "동의가 필요한 약관이 있어요", {
+      terms: left,
+    });
+    const request = vi.fn().mockRejectedValueOnce(refusal).mockResolvedValueOnce("done");
+    const ask = vi.fn().mockResolvedValue(true);
+    expect(await withConsent(request, ask)).toBe("done");
+    expect(ask).toHaveBeenCalledWith(left);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("동의 게이트에서 닫거나 거부하면 다시 보내지 않고 처음 거절을 그대로 줘요", async () => {
+    const refusal = await refusedWith(403, "consent-required", "동의가 필요한 약관이 있어요", {
+      terms: action([version("third", "third_party")]),
+    });
+    const request = vi.fn().mockRejectedValue(refusal);
+    await expect(withConsent(request, vi.fn().mockResolvedValue(false))).rejects.toBe(refusal);
+    expect(request).toHaveBeenCalledTimes(1);
+    // A 403 that names no terms is not the gate's to ask.
+    const forbidden = await refusedWith(403, "forbidden", "권한이 없어요");
+    const ask = vi.fn();
+    await expect(withConsent(vi.fn().mockRejectedValue(forbidden), ask)).rejects.toBe(forbidden);
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it("동의 관리는 종류마다 가장 늦은 답을 봐요", () => {
+    const given = givenKinds([
+      { terms_id: "mk-1", kind: "marketing", given: true, at: "2026-12-01T00:00:00Z" },
+      { terms_id: "mk-2", kind: "marketing", given: false, at: "2026-12-02T00:00:00Z" },
+      { terms_id: "third", kind: "third_party", given: true, at: "2026-12-01T00:00:00Z" },
+    ]);
+    expect([...given]).toEqual(["third_party"]);
   });
 
   it("고른 판과 본인인증 결과 토큰을 보내요", async () => {

@@ -13,7 +13,9 @@ export default async function IdentityPage(): Promise<React.ReactElement> {
     redirect(ROUTES.signUp as Route);
   }
   if (membership.identity_verified) {
-    redirect((membership.terms.length > 0 ? ROUTES.consents : ROUTES.listings.index) as Route);
+    redirect(
+      (membership.terms.required.length > 0 ? ROUTES.consents : ROUTES.listings.index) as Route,
+    );
   }
   const t = await getTranslations("identity.record");
   return (

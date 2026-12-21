@@ -48,6 +48,7 @@ pub async fn member_ref(state: &AppState, subject: &str) -> anyhow::Result<Optio
             phone: None,
         },
         identity_token: String::new(),
+        consents: Vec::new(),
     };
     state
         .queries

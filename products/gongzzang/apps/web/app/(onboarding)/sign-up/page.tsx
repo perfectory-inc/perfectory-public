@@ -6,14 +6,14 @@ import { fetchServerMembership } from "@/lib/members/membership-server";
 import { ROUTES } from "@/lib/routes";
 import { requireSession } from "@/lib/session/require-session";
 
-/** `/sign-up` — 로그인했지만 아직 회원이 아니면 지금의 약관에 동의하고 가입해요. 회원이면 앱으로 보내요. */
+/** `/sign-up` — 로그인했지만 아직 회원이 아니면 가입의 약관에 동의하고 가입해요. 회원이면 앱으로 보내요. */
 export default async function SignUpPage(): Promise<React.ReactElement> {
   const membership = await fetchServerMembership(await requireSession());
   if (membership.member) {
     redirect(
       (!membership.identity_verified
         ? ROUTES.identity
-        : membership.terms.length > 0
+        : membership.terms.required.length > 0
           ? ROUTES.consents
           : ROUTES.listings.index) as Route,
     );

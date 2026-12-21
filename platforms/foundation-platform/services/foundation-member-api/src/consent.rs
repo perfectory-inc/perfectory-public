@@ -2,10 +2,13 @@
 //! and approved in the console and kept here, their one source, and the ledger of each member's consent to or withdrawal
 //! from one version, only ever added to. A staff member writes a draft as revisions; another staff member approves one,
 //! and it is published as a version on its effective date, never changed after. A major version asks every member
-//! again; a minor one carries the answer to the version before it. No answer here holds a person's values; a change
-//! of consent is audited as `member.consent`, each step of a draft as `terms.*`.
+//! again; a minor one carries the answer to the version before it. Each action asks only its own kinds
+//! (`x-member.consents`), when it is taken. No answer here holds a person's values; a change of consent is audited as
+//! `member.consent`, each step of a draft as `terms.*`.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+use anyhow::Context as _;
 
 use axum::{
     extract::{Path, State},
@@ -58,8 +61,49 @@ struct Recipient {
     _retention: String,
 }
 
-/// The kinds a member must agree to: answered once, and left only by leaving.
-const REQUIRED_KINDS: [&str; 2] = ["terms_of_service", "privacy_policy"];
+/// Joining and staying a member: its required kinds are ended only by leaving.
+pub const MEMBERSHIP: &str = "membership";
+
+/// An action's kinds (`x-member.consents` of the member contract): those a member must agree to before taking it, and
+/// the optional ones asked beside them.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Action {
+    /// Consented to, or the action is refused.
+    pub required: Vec<String>,
+    /// Asked beside, unchosen at first.
+    pub offered: Vec<String>,
+}
+
+/// The actions of `x-member.consents`, every kind one of `ConsentTerms.kind`, `membership` among them.
+///
+/// # Errors
+/// The contract has no such map, an action of another shape, an unknown kind, or no `membership`.
+pub fn actions(schema: &Value) -> anyhow::Result<BTreeMap<String, Action>> {
+    let kinds = crate::enumerated(schema, "/$defs/ConsentTerms/properties/kind/enum")?;
+    let map = schema
+        .pointer("/x-member/consents")
+        .and_then(Value::as_object)
+        .context("config/member.contract.json has no x-member.consents")?;
+    let mut actions = BTreeMap::new();
+    for (name, action) in map.iter().filter(|(name, _)| name.as_str() != "reason") {
+        let action: Action = serde_json::from_value(action.clone())
+            .with_context(|| format!("x-member.consents.{name} is not {{required, offered}}"))?;
+        if let Some(kind) = action
+            .required
+            .iter()
+            .chain(&action.offered)
+            .find(|kind| !kinds.contains(kind))
+        {
+            anyhow::bail!("x-member.consents.{name} names {kind:?}, not a ConsentTerms kind");
+        }
+        actions.insert(name.clone(), action);
+    }
+    anyhow::ensure!(
+        actions.contains_key(MEMBERSHIP),
+        "x-member.consents has no {MEMBERSHIP}"
+    );
+    Ok(actions)
+}
 
 /// An id of a version or a recipient: what the store's check and the key ledger accept.
 fn is_id(id: &str) -> bool {
@@ -251,25 +295,45 @@ impl Queries {
         .await
     }
 
-    /// The current versions `member_id` has yet to answer: one they have not answered whose answer no minor
-    /// version carries, that is no answer to it nor to a version of its kind since the latest major one up to it.
+    /// `action`'s current versions (`ConsentAction`), or `None` for no such action. With `member_id`, only those the
+    /// member has not consented to: their latest answer to the version or to one of its kind since the latest major
+    /// one up to it (a minor version carries it) is not a consent.
     ///
     /// # Errors
     /// The store cannot be read.
-    pub async fn pending_terms(&self, pool: &PgPool, member_id: Uuid) -> sqlx::Result<Value> {
+    pub async fn action_terms(
+        &self,
+        pool: &PgPool,
+        action: &str,
+        member_id: Option<Uuid>,
+    ) -> sqlx::Result<Option<Value>> {
+        let Some(kinds) = self.consent_actions.get(action) else {
+            return Ok(None);
+        };
         sqlx::query_scalar(
-            "SELECT COALESCE(jsonb_agg(t.body ORDER BY t.kind), '[]'::jsonb) FROM member.consent_terms_current t \
-             WHERE NOT EXISTS ( \
-                 SELECT 1 FROM member.consent_current g JOIN member.consent_terms o ON o.terms_id = g.terms_id \
-                 WHERE g.member_id = $1 AND o.kind = t.kind AND o.effective_from <= t.effective_from \
-                 AND o.effective_from >= COALESCE(( \
-                     SELECT max(m.effective_from) FROM member.consent_terms m \
-                     WHERE m.kind = t.kind AND m.effective_from <= t.effective_from AND (m.body->>'major')::boolean \
-                 ), '-infinity'::date))",
+            "WITH open AS ( \
+                 SELECT t.kind, t.body FROM member.consent_terms_current t \
+                 WHERE t.kind = ANY($2::text[] || $3::text[]) AND ($4::uuid IS NULL OR NOT COALESCE(( \
+                     SELECT g.given FROM member.consent_current g JOIN member.consent_terms o ON o.terms_id = g.terms_id \
+                     WHERE g.member_id = $4 AND o.kind = t.kind AND o.effective_from <= t.effective_from \
+                     AND o.effective_from >= COALESCE(( \
+                         SELECT max(m.effective_from) FROM member.consent_terms m \
+                         WHERE m.kind = t.kind AND m.effective_from <= t.effective_from AND (m.body->>'major')::boolean \
+                     ), '-infinity'::date) \
+                     ORDER BY g.recorded_at DESC, g.consent_id DESC LIMIT 1), false))) \
+             SELECT jsonb_build_object('action', $1::text, \
+                 'published', (SELECT count(*) FROM member.consent_terms_current c WHERE c.kind = ANY($2::text[])) \
+                     = cardinality($2::text[]), \
+                 'required', COALESCE((SELECT jsonb_agg(body ORDER BY kind) FROM open WHERE kind = ANY($2::text[])), '[]'::jsonb), \
+                 'offered', COALESCE((SELECT jsonb_agg(body ORDER BY kind) FROM open WHERE kind = ANY($3::text[])), '[]'::jsonb))",
         )
+        .bind(action)
+        .bind(&kinds.required)
+        .bind(&kinds.offered)
         .bind(member_id)
         .fetch_one(pool)
         .await
+        .map(Some)
     }
 
     /// `member_id`'s consent to each version they have answered, as it now stands.
@@ -307,28 +371,18 @@ impl Queries {
         .bind(&new.terms_id)
         .fetch_optional(&mut *tx)
         .await?;
+        let left_only_by_leaving = self
+            .consent_actions
+            .get(MEMBERSHIP)
+            .map_or(&[][..], |membership| &membership.required[..]);
         match known {
-            Some((_, kind)) if !new.given && REQUIRED_KINDS.contains(&kind.as_str()) => {
+            Some((_, kind)) if !new.given && left_only_by_leaving.contains(&kind) => {
                 return Ok(Consented::Required)
             }
             Some((current, _)) if current || !new.given => {}
             _ => return Ok(Consented::NotCurrent),
         }
-        sqlx::query("INSERT INTO member.consent (consent_id, member_id, terms_id, given) VALUES ($1, $2, $3, $4)")
-            .bind(Uuid::now_v7())
-            .bind(member_id)
-            .bind(&new.terms_id)
-            .bind(new.given)
-            .execute(&mut *tx)
-            .await?;
-        audit(
-            &mut tx,
-            "member.consent",
-            &format!("member:{member_id}"),
-            &member_id.to_string(),
-            &json!({ "terms_id": new.terms_id, "given": new.given }),
-        )
-        .await?;
+        record(&mut tx, member_id, &new.terms_id, new.given).await?;
         let consent = sqlx::query_scalar(&format!(
             "SELECT {CONSENT} FROM member.consent_current g JOIN member.consent_terms t ON t.terms_id = g.terms_id \
              WHERE g.member_id = $1 AND g.terms_id = $2"
@@ -486,6 +540,80 @@ impl Queries {
     }
 }
 
+/// Adds `member_id`'s consent to or withdrawal from `terms_id` to the ledger, audited as `member.consent` in `tx`.
+pub async fn record(
+    tx: &mut PgConnection,
+    member_id: Uuid,
+    terms_id: &str,
+    given: bool,
+) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO member.consent (consent_id, member_id, terms_id, given) VALUES ($1, $2, $3, $4)")
+        .bind(Uuid::now_v7())
+        .bind(member_id)
+        .bind(terms_id)
+        .bind(given)
+        .execute(&mut *tx)
+        .await?;
+    audit(
+        tx,
+        "member.consent",
+        &format!("member:{member_id}"),
+        &member_id.to_string(),
+        &json!({ "terms_id": terms_id, "given": given }),
+    )
+    .await
+}
+
+/// A sign-up's consents, checked before the identity verification (its token is good for one redemption): `503`
+/// `consent_unpublished` while a required kind of `membership` has no current version, `422` `consent_not_current`
+/// for an id that is not one of its current versions, `403` with the action's versions (`ConsentAction`) when a
+/// required one is missing; `None` when they hold.
+pub async fn sign_up_consents(state: &AppState, consents: &[String]) -> Option<Response> {
+    let action = match state
+        .queries
+        .action_terms(&state.pool, MEMBERSHIP, None)
+        .await
+    {
+        Ok(Some(action)) => action,
+        Ok(None) => return Some(StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+        Err(error) => return Some(failed(&error, "sign-up consent terms")),
+    };
+    if action["published"] != true {
+        return Some(
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({ "result": "consent_unpublished" })),
+            )
+                .into_response(),
+        );
+    }
+    let ids = |key: &str| -> Vec<String> {
+        action[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|version| version["terms_id"].as_str().map(str::to_owned))
+            .collect()
+    };
+    let (required, offered) = (ids("required"), ids("offered"));
+    if consents
+        .iter()
+        .any(|id| !required.contains(id) && !offered.contains(id))
+    {
+        return Some(
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({ "result": "consent_not_current" })),
+            )
+                .into_response(),
+        );
+    }
+    if required.iter().any(|id| !consents.contains(id)) {
+        return Some((StatusCode::FORBIDDEN, Json(action)).into_response());
+    }
+    None
+}
+
 fn failed(error: &sqlx::Error, what: &str) -> Response {
     tracing::error!(what, error = %error, "the member store failed");
     StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -507,15 +635,34 @@ pub async fn terms_versions(State(state): State<AppState>) -> Response {
     }
 }
 
-/// `GET /v1/members/me/consents/pending`: the current versions the member has yet to answer, asked at sign-in.
-pub async fn pending_terms(State(state): State<AppState>, headers: HeaderMap) -> Response {
+/// `GET /v1/consents/actions/{action}`: the action's current versions, for anyone (the sign-up form reads these).
+pub async fn action_terms(State(state): State<AppState>, Path(action): Path<String>) -> Response {
+    match state.queries.action_terms(&state.pool, &action, None).await {
+        Ok(Some(terms)) => Json(terms).into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => failed(&error, "action consent terms"),
+    }
+}
+
+/// `GET /v1/members/me/consents/actions/{action}`: the action's current versions the member has not consented to.
+/// An action's own API asks this first and refuses with it (`403`) while `required` holds any.
+pub async fn my_action_terms(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(action): Path<String>,
+) -> Response {
     let member_id = match me(&state, &headers).await {
         Ok(member_id) => member_id,
         Err(refused) => return refused.into_response(),
     };
-    match state.queries.pending_terms(&state.pool, member_id).await {
-        Ok(terms) => Json(terms).into_response(),
-        Err(error) => failed(&error, "pending consent terms"),
+    match state
+        .queries
+        .action_terms(&state.pool, &action, Some(member_id))
+        .await
+    {
+        Ok(Some(terms)) => Json(terms).into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => failed(&error, "my action consent terms"),
     }
 }
 
@@ -641,6 +788,7 @@ pub async fn decide(
 #[allow(clippy::too_many_lines)]
 pub fn openapi_paths() -> serde_json::Map<String, Value> {
     let (unsigned, no_member, unavailable) = (unsigned(), no_member(), unavailable());
+    let action_parameter = || json!({ "name": "action", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[a-z_]{1,40}$" } });
     let Value::Object(paths) = json!({
         "/v1/consents/terms": {
             "get": {
@@ -718,14 +866,26 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
                 }
             }
         },
-        "/v1/members/me/consents/pending": {
+        "/v1/consents/actions/{action}": {
             "get": {
-                "operationId": "pendingConsentTerms",
-                "summary": "회원이 아직 답하지 않은 지금의 판: 처음 보는 종류이거나 중대한 변경의 판. 로그인 때 묻는다(필수 종류는 답해야 쓴다).",
-                "security": [{ "memberToken": [] }],
+                "operationId": "actionConsentTerms",
+                "summary": "한 행동(x-member.consents: membership 가입, deal_request 매수·매도 의뢰)의 지금 판: 필수 판과 같이 묻는 선택 판. 가입 화면이 읽는다.",
+                "parameters": [action_parameter()],
                 "responses": {
-                    "200": list("답할 판들.", "ConsentTerms"),
-                    "401": unsigned, "404": no_member, "503": unavailable
+                    "200": answer("행동의 판.", "ConsentAction"),
+                    "404": { "description": "그런 행동이 없다." }
+                }
+            }
+        },
+        "/v1/members/me/consents/actions/{action}": {
+            "get": {
+                "operationId": "myActionConsentTerms",
+                "summary": "한 행동의 지금 판 가운데 회원이 아직 동의하지 않은 것. 행동의 API 는 처리 첫 줄에 이것을 묻고, required 가 남았으면 이 답 그대로 403 으로 거절한다. 화면은 그 판을 보여 주고 동의를 받은 뒤 같은 요청을 다시 보낸다. 가입의 필수 판이 남았으면 로그인 때 묻는다.",
+                "security": [{ "memberToken": [] }],
+                "parameters": [action_parameter()],
+                "responses": {
+                    "200": answer("남은 판.", "ConsentAction"),
+                    "401": unsigned, "404": { "description": "그런 행동이 없거나, 이 로그인의 회원이 없거나 탈퇴했다." }, "503": unavailable
                 }
             }
         },

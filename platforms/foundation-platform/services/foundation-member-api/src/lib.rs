@@ -101,6 +101,8 @@ pub struct Queries {
     /// The contacts a recipient may see: of the members whose current row for the current third-party terms
     /// version, which lists the recipient, is a consent.
     recipient_contacts: String,
+    /// The kinds each action asks (`x-member.consents`).
+    consent_actions: std::collections::BTreeMap<String, consent::Action>,
     /// The refused office claims a member may have in a day (`x-member.claims.failures_per_day`).
     claim_failures_per_day: i64,
     /// The certificate photos a member may upload in a day (`x-member.certificates.per_day`).
@@ -243,6 +245,7 @@ impl Queries {
                 .to_owned(),
             target_kinds: enumerated(schema, "/$defs/Interest/properties/target_kind/enum")?,
             notification_kinds: enumerated(schema, "/$defs/Notification/properties/kind/enum")?,
+            consent_actions: consent::actions(schema)?,
         })
     }
 
@@ -422,6 +425,11 @@ impl Queries {
         .execute(&mut *tx)
         .await
         .map_err(PersonalReadError::Store)?;
+        for terms_id in &new.consents {
+            consent::record(&mut tx, member_id, terms_id, true)
+                .await
+                .map_err(PersonalReadError::Store)?;
+        }
         let proof = match proof {
             Some(Proof::Verified(ci_hmac, name_hash)) => Some(
                 sqlx::query(
@@ -641,6 +649,8 @@ pub struct NewMember {
     /// The identity verification's result token (본인인증), required: one person is one member, so a sign-in whose
     /// verification names a member gives that member its logins instead of becoming another.
     pub identity_token: String,
+    /// The current versions consented to: every required one of `membership` and any offered one chosen.
+    pub consents: Vec<String>,
 }
 
 /// A member's kind.
@@ -862,9 +872,10 @@ pub fn router(state: AppState) -> Router {
             "/v1/consents/terms/drafts/{draft_id}/decision",
             post(consent::decide),
         )
+        .route("/v1/consents/actions/{action}", get(consent::action_terms))
         .route(
-            "/v1/members/me/consents/pending",
-            get(consent::pending_terms),
+            "/v1/members/me/consents/actions/{action}",
+            get(consent::my_action_terms),
         )
         .route(
             "/v1/members/me/consents",
@@ -1045,7 +1056,8 @@ async fn me_id(State(state): State<AppState>, headers: HeaderMap) -> Response {
 /// `POST /v1/members/me`: signs the sign-in token's person up by their identity verification; `409` when they already
 /// are a member. One person is one member: `409` `{"result":"linked"}` when a member holds the verification (the
 /// sign-in's logins are theirs now, and it signs in again), `{"result":"leaving"}` while the one who held it is being
-/// erased, `422` `{"result":"identity_refused"}` for a token the agency refused, `503` with no agency configured.
+/// erased, `422` `{"result":"identity_refused"}` for a token the agency refused, `503` with no agency configured. The
+/// consents are checked first (`consent::sign_up_consents`) and recorded with the new member.
 async fn sign_up(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1059,6 +1071,9 @@ async fn sign_up(
     else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
+    if let Some(refused) = consent::sign_up_consents(&state, &new.consents).await {
+        return refused;
+    }
     let person = match verifier.verify(&subject, &new.identity_token).await {
         Ok(person) => person,
         Err(identity::IdentityError::Refused) => {

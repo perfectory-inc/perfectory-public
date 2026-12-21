@@ -9,11 +9,11 @@ pub use listing::{ListingApiAnswer, ListingApiClient, ListingApiConfigError, Lis
 pub use member::{
     BrokerageClaimed, BrokerageInvite, BrokerageInvited, BrokerageMembership, BusinessAgent,
     BusinessCertificateReading, BusinessClaim, BusinessClaimState, BusinessClaimed,
-    BusinessDocumentKept, BusinessMembership, CertificateUploaded, ConsentTerms, Consented,
-    DocumentUploaded, IdentityRecorded, IdentityVerification, IdentityVerificationStarted,
-    InvitedBrokerage, MemberApiClient, MemberApiConfigError, MemberApiError, MemberApiHttpError,
-    MemberInterest, MemberNotification, MemberRef, OfficeMember, OfficeMemberChanged, SignInAnswer,
-    SignedUp,
+    BusinessDocumentKept, BusinessMembership, CertificateUploaded, Consent, ConsentAction,
+    ConsentTerms, Consented, DocumentUploaded, IdentityRecorded, IdentityVerification,
+    IdentityVerificationStarted, InvitedBrokerage, MemberApiClient, MemberApiConfigError,
+    MemberApiError, MemberApiHttpError, MemberInterest, MemberNotification, MemberRef,
+    OfficeMember, OfficeMemberChanged, SignInAnswer, SignedUp,
 };
 
 /// Parses and validates a Foundation Platform endpoint URL.

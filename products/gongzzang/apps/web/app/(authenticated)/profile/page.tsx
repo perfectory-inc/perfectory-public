@@ -34,6 +34,9 @@ export default async function ProfilePage() {
       >
         {t("brokerageLink")}
       </Link>
+      <Link href={ROUTES.consents as Route} className="text-sm text-[var(--color-ink)] underline">
+        {t("consentsLink")}
+      </Link>
 
       <form action={API.auth.logout} method="POST">
         <Button type="submit" variant="secondary">

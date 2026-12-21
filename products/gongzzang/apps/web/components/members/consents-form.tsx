@@ -6,16 +6,12 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
-import { answerConsents, type ConsentTerms, requiredAllChosen } from "@/lib/members/membership";
+import { answerConsents, type ConsentAction, requiredAllChosen } from "@/lib/members/membership";
 import { ROUTES } from "@/lib/routes";
 import { TermsChoice } from "./terms-choice";
 
-/** 다시 묻는 판에 답하는 폼. 필수 판은 동의해야 계속 쓸 수 있고, 고르지 않은 선택 판은 거부로 남아요. */
-export function ConsentsForm({
-  terms,
-}: {
-  readonly terms: readonly ConsentTerms[];
-}): React.ReactElement {
+/** 가입의 필수 판이 중대하게 바뀌면 다음 로그인 때 다시 묻는 폼. 필수 판은 동의해야 계속 쓰고, 선택 판은 고른 것만 남아요. */
+export function ConsentsForm({ terms }: { readonly terms: ConsentAction }): React.ReactElement {
   const t = useTranslations("membership.consents");
   const router = useRouter();
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
@@ -23,10 +19,9 @@ export function ConsentsForm({
   const answer = useMutation({
     mutationFn: () =>
       answerConsents(
-        terms.map((version) => ({
-          terms_id: version.terms_id,
-          given: chosen.has(version.terms_id),
-        })),
+        [...terms.required, ...terms.offered]
+          .filter((version) => chosen.has(version.terms_id))
+          .map((version) => ({ terms_id: version.terms_id, given: true })),
       ),
     onSuccess: () => {
       router.replace(ROUTES.listings.index as Route);

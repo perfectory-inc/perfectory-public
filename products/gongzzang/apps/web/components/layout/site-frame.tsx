@@ -41,7 +41,8 @@ export async function SiteFrame({
     if (membership && !membership.identity_verified) {
       redirect(IDENTITY_ROUTE);
     }
-    if (membership && membership.terms.length > 0) {
+    // Only joining's required versions are asked at sign-in; another action's are asked when it is taken.
+    if (membership && membership.terms.required.length > 0) {
       redirect(CONSENTS_ROUTE);
     }
   }

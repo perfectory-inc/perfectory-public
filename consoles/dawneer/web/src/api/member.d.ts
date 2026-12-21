@@ -106,6 +106,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/consents/actions/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 한 행동(x-member.consents: membership 가입, deal_request 매수·매도 의뢰)의 지금 판: 필수 판과 같이 묻는 선택 판. 가입 화면이 읽는다. */
+        get: operations["actionConsentTerms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/consents/terms": {
         parameters: {
             query?: never;
@@ -385,15 +402,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/members/me/consents/pending": {
+    "/v1/members/me/consents/actions/{action}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** 회원이 아직 답하지 않은 지금의 판: 처음 보는 종류이거나 중대한 변경의 판. 로그인 때 묻는다(필수 종류는 답해야 쓴다). */
-        get: operations["pendingConsentTerms"];
+        /** 한 행동의 지금 판 가운데 회원이 아직 동의하지 않은 것. 행동의 API 는 처리 첫 줄에 이것을 묻고, required 가 남았으면 이 답 그대로 403 으로 거절한다. 화면은 그 판을 보여 주고 동의를 받은 뒤 같은 요청을 다시 보낸다. 가입의 필수 판이 남았으면 로그인 때 묻는다. */
+        get: operations["myActionConsentTerms"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1122,6 +1139,17 @@ export interface components {
             /** @description 판 id. */
             terms_id: string;
         };
+        /** @description 한 행동(x-member.consents)의 지금 판: 동의해야 하는 판(required)과 같이 내놓는 선택 판(offered). 회원에게 물으면 아직 동의하지 않은 판만 담는다. published 가 false 면 필수 종류 가운데 지금의 판이 없는 것이 있어 그 행동은 닫혀 있다. */
+        ConsentAction: {
+            /** @description 행동. */
+            action: string;
+            /** @description 같이 묻는 선택 판(기본 해제). */
+            offered: components["schemas"]["ConsentTerms"][];
+            /** @description 필수 종류마다 지금의 판이 있으면 true. */
+            published: boolean;
+            /** @description 동의해야 그 행동을 하는 판. */
+            required: components["schemas"]["ConsentTerms"][];
+        };
         /** @description 동의서 판이 나열한 받는 자 하나와, 그 받는 자에게 가는 것. */
         ConsentRecipient: {
             /** @description 받는 자에게 가는 항목. */
@@ -1285,6 +1313,8 @@ export interface components {
         };
         /** @description 가입: 로그인 토큰의 사람을 회원으로 만든다. */
         NewMember: {
+            /** @description 동의한 지금의 판 id: 가입(x-member.consents.membership)의 필수 판 전부와, 고른 선택 판. 가입과 같은 트랜잭션에 동의로 남는다. 필수 판이 빠지면 403 consent_required. */
+            consents: string[];
             /** @description 회원 자신의 연락처. */
             contact: components["schemas"]["NewContact"];
             /** @description 본인인증 결과 토큰(필수, 한 사람은 한 회원) "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 를 받고 그 HMAC 만 남긴다. 한 사람은 한 회원: 그 본인인증의 회원이 이미 있으면 새 회원을 만들지 않고 이 로그인 수단을 그 회원에 붙인다. */
@@ -1895,6 +1925,35 @@ export interface operations {
             };
         };
     };
+    actionConsentTerms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                action: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 행동의 판. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentAction"];
+                };
+            };
+            /** @description 그런 행동이 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     consentTerms: {
         parameters: {
             query?: never;
@@ -2234,6 +2293,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description 가입의 필수 판(x-member.consents.membership) 가운데 동의하지 않은 판이 있다: 본인인증을 쓰기 전에 거절한다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentAction"];
+                };
+            };
             /** @description 이 로그인의 회원이 이미 있다. 한 사람은 한 회원: result linked 는 그 본인인증의 회원이 이미 있어 이 로그인 수단을 그 회원에 붙였다(다시 로그인하면 그 회원), result leaving 은 그 회원이 탈퇴해 지우는 중(다음 날 가입). */
             409: {
                 headers: {
@@ -2241,14 +2309,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description result identity_refused: 본인인증 기관이 토큰을 받지 않았다(위조·재사용·만료). */
+            /** @description result identity_refused: 본인인증 기관이 토큰을 받지 않았다(위조·재사용·만료). result consent_not_current: consents 에 가입이 묻는 지금의 판이 아닌 id 가 있다. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했거나, 감사를 쓰지 못했다(그러면 아무것도 남기지 않는다). 또는 본인인증 기관이나 로그인 디렉터리(Zitadel)에 닿지 못했거나 아직 설정되지 않았다(계약 전 값 없음: 가입도 받지 않는다). */
+            /** @description 로그인 토큰의 서명 키를 읽지 못했거나, 감사를 쓰지 못했다(그러면 아무것도 남기지 않는다). 또는 본인인증 기관이나 로그인 디렉터리(Zitadel)에 닿지 못했거나 아직 설정되지 않았다(계약 전 값 없음: 가입도 받지 않는다). result consent_unpublished: 가입의 필수 종류에 지금의 판이 없다(약관이 게시되기 전엔 가입을 받지 않는다). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3061,22 +3129,24 @@ export interface operations {
             };
         };
     };
-    pendingConsentTerms: {
+    myActionConsentTerms: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                action: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 답할 판들. */
+            /** @description 남은 판. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConsentTerms"][];
+                    "application/json": components["schemas"]["ConsentAction"];
                 };
             };
             /** @description 로그인 토큰이 없거나 검증되지 않았다. */
@@ -3086,7 +3156,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 그런 행동이 없거나, 이 로그인의 회원이 없거나 탈퇴했다. */
             404: {
                 headers: {
                     [name: string]: unknown;

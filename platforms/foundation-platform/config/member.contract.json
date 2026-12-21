@@ -32,6 +32,19 @@
       "open_status_name": "영업중",
       "reason": "A business claim the tax office confirmed is a broker office's on any one of three (owner 2026-12-21, coordinator: the tax office's own word over a probability): (1) its 주업태 or 주종목, which the claim gave and the tax office confirmed (진위확인 b_sector·b_type, valid 01), holds one of sector_words, spaces removed; (2) its trade name holds one of trade_name_words and its address is placed in the building (place_id) of an open roster office (status_name open_status_name), whatever its 동·층·호; (3) an open roster office in that building has the verified person as its 대표, unless both addresses name a 호, or both a 동 (a complex of several buildings on one parcel), and those differ: (3) never refuses by itself: staff decide it on the evidence card (named_in_building, the office kept as their evidence; owner 2026-12-21). trade_name_words are 공인중개사법 제18조①'s, which 제18조② forbids anyone but an 개업공인중개사 (a person or a corporation, 제2조4호) to use; '공인중개사' alone is not one (OO공인중개사학원). sector_words are the 업종 of 부동산 중개 (한국표준산업분류 68221 부동산 중개 및 대리업); '중개' alone is not one (상품 중개업). A broker office is refused and told to claim its office instead. The 대표 is compared with every name of the roster's representative cell, spaces removed, and never kept: the claim keeps only which roster offices that name matched. The address is placed by the one place resolver (the lane business_claim_place, the roster load's place_addresses and place-id bridge); its 동·층·호 is catalog_domain unit_key's, the roster's form. An address the resolver cannot place waits for staff (address_unchecked) when the trade name holds a word or the person is a roster office's 대표, else passes; a 동·층·호 never sends a claim to staff. A 주업태·주종목 the tax office does not confirm is no refusal: the claim is asked again without them and they go unconfirmed (not kept). A business is one person's (owner 2026-12-02): a claim decided joined takes the business over from every other member holding it, who is let go and told (Notification business_taken_over); the tax office matching the number, the opening date and the verified name makes the claimant its legal 대표, so no one's approval is asked. A namesake would need the same number and opening date too: no real risk. Every day check-standing decides a business joined on the tax office's word again by (2) (the 대표 was not kept): its membership ends; staff's decisions stand. No probability model (Splink): there is no labelled sample, and a score's near-threshold cases would go to refusal or staff, which the owner wants none of."
     },
+    "consents": {
+      "membership": {
+        "required": ["terms_of_service", "privacy_policy"],
+        "offered": ["marketing"],
+        "reason": "가입할 때 묻고 철회는 탈퇴로만 끝난다(필수). 마케팅 수신은 같은 화면에 따로 고르는 선택 칸(기본 해제)으로만 내놓고, 동의 관리에서 언제든 켜고 끈다."
+      },
+      "deal_request": {
+        "required": ["third_party"],
+        "offered": [],
+        "reason": "매수·매도 의뢰는 중개법인이나 새날로 넘긴다(받는 자는 판의 recipients). 의뢰 API 는 처리 첫 줄에 GET /v1/members/me/consents/actions/deal_request 로 남은 판을 묻고, 남았으면 그 답 그대로 403 consent_required 로 거절한다."
+      },
+      "reason": "행동마다 동의해야 하는 약관 종류(required)와 같이 내놓는 선택 종류(offered): 한 곳. 회원 서비스가 이 지도로 막고, 화면은 회원 서비스에 행동의 판을 묻는다. 어느 행동에도 없는 종류는 동의 관리에서만 받는다."
+    },
     "terms_staff": ["Admin", "Operator"],
     "terms_staff_reason": "The staff roles (the staff project's, in a staff token the console relays) that write a terms draft and approve one in the console (owner 2026-12-20: managed in the admin, versions going up as a large company's do). Approval is two people's: never the writer of the revision approved, and an imported draft only after someone writes a revision.",
     "office_staff": ["BrokerVerifier"],
@@ -341,10 +354,11 @@
       "description": "가입: 로그인 토큰의 사람을 회원으로 만든다.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "contact", "identity_token"],
+      "required": ["kind", "contact", "identity_token", "consents"],
       "x-member": { "request": true },
       "properties": {
         "kind": { "description": "회원 종류: 개인 또는 법인.", "enum": ["person", "company"], "x-member": { "pii": "none" } },
+        "consents": { "description": "동의한 지금의 판 id: 가입(x-member.consents.membership)의 필수 판 전부와, 고른 선택 판. 가입과 같은 트랜잭션에 동의로 남는다. 필수 판이 빠지면 403 consent_required.", "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 63 }, "maxItems": 16, "x-member": { "pii": "none" } },
         "contact": { "description": "회원 자신의 연락처.", "$ref": "#/$defs/NewContact", "x-member": { "pii": "none", "pii_reason": "The reference itself names no one; the NewContact it holds carries its own marks." } },
         "identity_token": { "description": "본인인증 결과 토큰(필수, 한 사람은 한 회원) \"<handle>.<web_transaction_id>\": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 를 받고 그 HMAC 만 남긴다. 한 사람은 한 회원: 그 본인인증의 회원이 이미 있으면 새 회원을 만들지 않고 이 로그인 수단을 그 회원에 붙인다.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
       }
@@ -653,6 +667,18 @@
       "properties": {
         "revision": { "description": "결정하는 개정: 초안의 마지막 개정.", "type": "integer", "minimum": 1, "x-member": { "pii": "none" } },
         "decision": { "description": "approved 는 게시, withdrawn 은 초안을 끝낸다.", "enum": ["approved", "withdrawn"], "x-member": { "pii": "none" } }
+      }
+    },
+    "ConsentAction": {
+      "description": "한 행동(x-member.consents)의 지금 판: 동의해야 하는 판(required)과 같이 내놓는 선택 판(offered). 회원에게 물으면 아직 동의하지 않은 판만 담는다. published 가 false 면 필수 종류 가운데 지금의 판이 없는 것이 있어 그 행동은 닫혀 있다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "published", "required", "offered"],
+      "properties": {
+        "action": { "description": "행동.", "type": "string", "x-member": { "pii": "none" } },
+        "published": { "description": "필수 종류마다 지금의 판이 있으면 true.", "type": "boolean", "x-member": { "pii": "none" } },
+        "required": { "description": "동의해야 그 행동을 하는 판.", "type": "array", "items": { "$ref": "#/$defs/ConsentTerms" }, "x-member": { "pii": "none" } },
+        "offered": { "description": "같이 묻는 선택 판(기본 해제).", "type": "array", "items": { "$ref": "#/$defs/ConsentTerms" }, "x-member": { "pii": "none" } }
       }
     },
     "NewConsent": {
