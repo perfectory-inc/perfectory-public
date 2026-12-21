@@ -245,6 +245,22 @@ pub fn kept_token(token_uri: &str, client_id: &str, scope: &str) -> Option<(Stri
     )
 }
 
+/// Keeps `bearer`, a token the process exchanged itself for the client, in [`TOKENS`], so the
+/// catalogs it opens with that client attach it rather than ask the token endpoint again (the
+/// Lakekeeper reconciler's management token: two tokens a run before, one per apply).
+pub async fn keep_token(token_uri: &str, client_id: &str, scope: &str, bearer: &str) {
+    if let Ok(mut authorization) =
+        reqwest::header::HeaderValue::from_str(&format!("Bearer {bearer}"))
+    {
+        authorization.set_sensitive(true);
+        let exp = token_expiry(&authorization);
+        TOKENS.lock().await.insert(
+            client_key(token_uri, client_id, scope),
+            (authorization, exp),
+        );
+    }
+}
+
 fn kept(
     tokens: &HashMap<String, (reqwest::header::HeaderValue, Option<i64>)>,
     key: &str,
@@ -361,7 +377,24 @@ fn token_expiry(header: &reqwest::header::HeaderValue) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{client_key, fresh, handed, kept, token_expiry, RENEW_BEFORE_EXPIRY_SECONDS};
+    use super::{
+        client_key, fresh, handed, keep_token, kept, kept_token, token_expiry,
+        RENEW_BEFORE_EXPIRY_SECONDS,
+    };
+
+    #[tokio::test]
+    async fn a_token_the_process_exchanged_itself_is_the_one_its_catalogs_attach() {
+        use base64::Engine as _;
+        let exp = chrono::Utc::now().timestamp() + 3600;
+        let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(serde_json::json!({ "exp": exp }).to_string());
+        let jwt = format!("h.{claims}.s");
+        let uri = "https://idp.example.invalid/token";
+        keep_token(uri, "reconciler", "s", &jwt).await;
+        let (bearer, attached) = kept_token(uri, "reconciler", "s").expect("kept");
+        assert_eq!(bearer, jwt);
+        assert!(attached > 3000);
+    }
 
     #[test]
     fn a_stage_reads_the_process_s_token_of_its_client_while_it_is_attached() {

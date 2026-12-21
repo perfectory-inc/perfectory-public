@@ -757,8 +757,17 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(60))
         .build()?;
+    let jwt = settings.token(&http).await?;
+    // The catalog this run opens with the same client attaches this token, not one of its own.
+    foundation_publisher_core::lakehouse_rest_catalog::keep_token(
+        &settings.token_uri,
+        &settings.client_id,
+        &settings.scope,
+        &jwt,
+    )
+    .await;
     let api = Management {
-        jwt: settings.token(&http).await?,
+        jwt,
         http,
         base: settings.catalog_url.clone(),
     };
