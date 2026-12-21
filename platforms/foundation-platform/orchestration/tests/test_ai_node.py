@@ -48,6 +48,8 @@ class TheContractsAgree(unittest.TestCase):
         self.assertEqual(NODE["host"]["hostname"], STACK["host"])
         self.assertEqual(monitoring["region"], AWS["region"])
         self.assertIn("/", monitoring["disks"])
+        # Every file system the agent measures has its full-disk alarm, and no alarm watches one it does not.
+        self.assertEqual(sorted(STACK["alarms"]["disk_percent"]), sorted(monitoring["disks"]))
         playbook = (INTELLIGENCE / "infra" / "ai-node" / "site.yml").read_text(encoding="utf-8")
         self.assertIn('AWS_REGION: "{{ contract.monitoring.region }}"', playbook)
         self.assertIn('changed_when: (cloudwatch_agent.stdout | from_json).status != "running"', playbook)

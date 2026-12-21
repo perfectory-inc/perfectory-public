@@ -118,7 +118,7 @@
     "log_groups": ["syslog", "ssm-agent"],
     "alarms": {
       "silent_minutes": 15,
-      "root_disk_percent": 92
+      "disk_percent": {"/": 92, "/data": 92}
     }
   },
   "ci": {
