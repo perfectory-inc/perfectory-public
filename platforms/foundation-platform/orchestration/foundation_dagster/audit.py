@@ -1,12 +1,12 @@
 """The audit chain on AWS, in this code location: two assets, defined only while the contract's
 `audit.enabled` is true (the switch PR turns it on with the host's audit_import and audit_digest off).
 
-- `audit/import`, daily (`audit.import.cron`, UTC): reads CloudTrail's event history (LookupEvents) in each of
+- `audit/import`, daily (`audit.import.beat`): reads CloudTrail's event history (LookupEvents) in each of
   `audit.cloudtrail.regions` for write events by people and CI (§2), and the GitHub events the audit-events workflow
   wrote under the bucket's `audit.github_prefix` (merged pull requests, aws-apply runs), from the last run's end less
   the overlap (90 days the first time), and hands them to the publisher's import-audit-events as one events file
   (FOUNDATION_AUDIT_EVENTS_FILE); the importer appends them through audit.append, each row once.
-- `audit/digest`, hourly (`audit.digest.cron`, UTC): prepare-audit-digest, then the pinned cosign
+- `audit/digest`, hourly (`audit.digest.beat`): prepare-audit-digest, then the pinned cosign
   signs each pending digest with the KMS witness key (`awskms:///<alias>`, the key never leaves KMS) into the public
   Rekor log, then record-audit-digest keeps each bundle; the first run of each week also verifies every kept bundle
   against a declared key (the KMS key, or a retired one under config/audit-witness-keys).
@@ -304,7 +304,7 @@ def definitions(platform=None):
     import_key, digest_key = AssetKey(["audit", "import"]), AssetKey(["audit", "digest"])
 
     @asset(key=import_key, group_name=KIND, kinds={"postgres"},
-           automation_condition=AutomationCondition.on_cron(audit["import"]["cron"], cron_timezone="UTC"),
+           automation_condition=AutomationCondition.on_cron(*collect_lane.cron_of(audit["import"]["beat"])),
            description="CloudTrail's changes and GitHub's merged pull requests and deploys, into the audit chain "
                        ".")
     def audit_import(context):
@@ -329,7 +329,7 @@ def definitions(platform=None):
         return MaterializeResult(metadata={"read_until": mark, "read_since": since.isoformat(), **counts})
 
     @asset(key=digest_key, group_name=KIND, kinds={"postgres"},
-           automation_condition=AutomationCondition.on_cron(audit["digest"]["cron"], cron_timezone="UTC"),
+           automation_condition=AutomationCondition.on_cron(*collect_lane.cron_of(audit["digest"]["beat"])),
            description="The hourly digest of the audit chain, witnessed in Rekor with the KMS key.")
     def audit_digest(context):
         import boto3

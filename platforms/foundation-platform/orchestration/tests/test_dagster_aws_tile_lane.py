@@ -119,7 +119,7 @@ class TheFourAssets(unittest.TestCase):
         job = self.repository.get_job(self.module.lane_job_name(JOB_ID))
         self.assertEqual(job.run_tags, tags)
         schedule = self.repository.get_schedule_def(f"{JOB_ID}_inputs")
-        self.assertEqual((schedule.cron_schedule, schedule.execution_timezone), (self.lane["tiles"]["inputs_cron"], "UTC"))
+        self.assertEqual((schedule.cron_schedule, schedule.execution_timezone), self.collect_lane.cron_of(self.lane["tiles"]["inputs"]))
         self.assertEqual(schedule.job.run_tags, tags)
 
     def test_one_scheduled_run_observes_every_prefix_before_any_partition_exists(self):

@@ -1,11 +1,11 @@
 """A collector on AWS, with no host under it: the one engine every lane runs.
 
 The lanes are the contract's (config/aws-platform.contract.json, collect.lanes): a job of the job list
-(orchestration/jobs.v1.json `aws_jobs`, same id; SSOT 19 deleted the host's list with the host), the publisher command it runs, its env prefix, its beat (a pointer into its
-source contract), its size class, its hand-over kind and its scope. lanes.py makes one asset per lane from
+(orchestration/jobs.v1.json `aws_jobs`, same id; SSOT 19 deleted the host's list with the host), the publisher command it runs, its env prefix, its beat (how often it
+starts, schedule.py), its size class, its hand-over kind and its scope. lanes.py makes one asset per lane from
 this module; nothing here names a lane. For a run:
 
-1. When: at the beat its source contract declares, only when no run of it is in progress.
+1. When: at its beat (schedule.py places the time), only when no run of it is in progress.
 2. Its lakehouse access, from the credential vendor (infra/aws/r2-vend) through the lane's own alias under the
    lane's own role, with the run's id: object read-write on its write prefixes and its state prefix (and read-only
    on its read prefixes), with an expiration. Step one: a collector commits as it goes and stops
@@ -166,7 +166,7 @@ def contract(job_list=None):
             raise KeyError(f"lane {job_id}: command {lane['command']} has no collect.command_env_prefixes entry")
         lane["env_prefix"] = prefixes[lane["command"]]
         lane.update(generated["lanes"][job_id])
-    return platform
+    return _beside("schedule").resolve(platform, contract_value)
 
 
 def jobs():
@@ -544,12 +544,13 @@ def contract_value(reference):
     return resolve(json.loads(path.read_text(encoding="utf-8")), pointer)
 
 
-def beat(lane):
-    """(cron, timezone) of the lane's beat, from the pointer into its source contract: a file of
-    contracts/lakehouse, or `@<path>` of a file under the platform root (the V-World and HUB sweeps' beats live
-    with their daily collection in the endpoint catalog, W123g), as source_secret_fields names a canonical file."""
-    declared = contract_value(lane["beat"])
+def cron_of(declared):
+    """(cron, timezone) of a schedule declaration (schedule.py), placed when the contract was read."""
     return declared["cron"], declared["timezone"]
+
+
+def beat(lane):
+    return cron_of(lane["beat"])
 
 
 def freshness_days(lane):
@@ -655,15 +656,15 @@ def is_login(platform, key):
 
 def pool(job_id, lane, platform=None):
     """The lane's Dagster pool. Each pool has one slot (dagster.yaml `concurrency.pools.default_limit`), so one run of
-    a lane at a time, however it was started. A lane that signs in with a login (is_login: the
-    V-World account) is in that login's pool instead, so one run of every lane of the login at a time: the provider
-    keeps one session of an account. A key that is no login (data.go.kr's service key) pools nothing: the provider
-    limits each API on its own and a run paces each API it asks, and no two
-    lanes ask the same API."""
+    a lane at a time, however it was started. A lane that signs in with a login (is_login: the V-World account) is in
+    that login's pool, as the provider keeps one session of an account; one that names its provider `site`, in that
+    site's, so a site's lanes take turns whenever their days put them. A key that is no login (data.go.kr's service
+    key) pools nothing: the provider limits each API on its own, a run paces each it asks, and no two lanes share one."""
     keys = lane.get("secrets", [])
     if len(keys) > 1:
         raise ValueError(f"{job_id} asks with {len(keys)} provider keys; a run is in one pool")
-    return f"key/{keys[0]}" if keys and is_login(platform or contract(), keys[0]) else job_id
+    login = keys and is_login(platform or contract(), keys[0])
+    return f"key/{keys[0]}" if login else f"site/{lane['site']}" if "site" in lane else job_id
 
 
 def run_tags(platform, job_id, lane, job_list=None):
