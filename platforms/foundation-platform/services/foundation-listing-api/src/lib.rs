@@ -774,7 +774,7 @@ pub struct ListingApiSettings {
     #[arg(long = "listen", env = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value_parser = non_blank, default_value = "127.0.0.1:8080")]
     pub listen: String,
     /// The `foundation` database, whose `listing` schema is the store.
-    #[arg(long = "database-url", env = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value_parser = non_blank)]
+    #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::LISTING_API_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
     /// Where the lakehouse copy is staged. The catalog is the service principal's
     /// (`FOUNDATION_PLATFORM_LAKEHOUSE_*`); without one the list answers `503`.
