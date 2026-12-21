@@ -106,3 +106,21 @@ resource "aws_secretsmanager_secret_version" "listing_api_member_access" {
   })
   secret_string_wo_version = 1
 }
+
+# The listing task's tunnel token and its Access service token in one secret (contract listing_api.edge_secret): this
+# stack writes both and the listing task's execution role alone reads both (contract secrets.rule). The two secrets above
+# go once the task reads this one. The values are the Cloudflare resources' own, as above: nothing new is made.
+resource "aws_secretsmanager_secret" "listing_api_edge" {
+  name        = local.listing_api.edge_secret
+  description = "The listing API task's tunnel token and its Access service token to the member API (${local.member_api.hostname}); written by infra/identity-edge only."
+}
+
+resource "aws_secretsmanager_secret_version" "listing_api_edge" {
+  secret_id = aws_secretsmanager_secret.listing_api_edge.id
+  secret_string_wo = jsonencode({
+    tunnel_token  = data.cloudflare_zero_trust_tunnel_cloudflared_token.listing_api.token
+    client_id     = cloudflare_zero_trust_access_service_token.listing_api_members.client_id
+    client_secret = cloudflare_zero_trust_access_service_token.listing_api_members.client_secret
+  })
+  secret_string_wo_version = 1
+}

@@ -230,3 +230,15 @@ class TheConsoleTunnelsTokenIsKeptForTheStaffTask(unittest.TestCase):
         self.assertEqual(version["secret_string_wo"], "${data.cloudflare_zero_trust_tunnel_cloudflared_token.console.token}")
         self.assertNotIn("resource \"cloudflare_zero_trust_tunnel_cloudflared\" \"console\"",
                          (EDGE / "main.tf").read_text(encoding="utf-8"))
+
+
+class TheListingTasksEdgeValuesAreOneSecret(unittest.TestCase):
+    def test_the_tunnel_and_the_member_access_token_are_written_together_write_only(self) -> None:
+        version = body("aws_secretsmanager_secret_version.listing_api_edge", EDGE)
+        self.assertEqual(body("aws_secretsmanager_secret.listing_api_edge", EDGE)["name"], "${local.listing_api.edge_secret}")
+        self.assertNotIn("secret_string", version)
+        for key, source in (("tunnel_token", "data.cloudflare_zero_trust_tunnel_cloudflared_token.listing_api.token"),
+                            ("client_id", "cloudflare_zero_trust_access_service_token.listing_api_members.client_id"),
+                            ("client_secret", "cloudflare_zero_trust_access_service_token.listing_api_members.client_secret")):
+            self.assertRegex(version["secret_string_wo"], rf"{key}\s*=\s*{re.escape(source)}")
+
