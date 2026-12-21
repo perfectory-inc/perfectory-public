@@ -2,6 +2,7 @@
 
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -281,6 +282,19 @@ class TheImageBakesTheVersions(unittest.TestCase):
             for path in [*found["entry"], *found["declared"]]:
                 self.assertTrue(any(path == source or path.startswith(source + "/") for source in sources),
                                 f"{name}: the code-versions stage does not copy {path}")
+        # And the package modules code_versions imports, each (12-21: schedule.py was not copied and main's image failed).
+        copied = {pathlib.PurePosixPath(each).name for line in stage.splitlines() if line.startswith("COPY ")
+                  for each in line.split()[1:-1]}
+        package = PLATFORM / "orchestration" / "foundation_dagster"
+        todo, seen = ["code_versions"], set()
+        while todo:
+            module = todo.pop()
+            if module in seen:
+                continue
+            seen.add(module)
+            text = (package / f"{module}.py").read_text(encoding="utf-8")
+            todo.extend(re.findall(r"^from foundation_dagster import (\w+)", text, re.MULTILINE))
+        self.assertEqual(sorted(f"{each}.py" for each in seen if f"{each}.py" not in copied), [])
         target = "/opt/foundation-platform/current/" + code_versions.BAKED.relative_to(PLATFORM).as_posix()
         self.assertIn(f"COPY --from=code-versions /code-versions.json {target}", dockerfile)
 
