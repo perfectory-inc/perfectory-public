@@ -200,22 +200,26 @@ resource "aws_ecs_task_definition" "listing_api" {
       essential = true
       command   = ["/opt/foundation-platform/release/foundation-listing-api"]
       # The password reaches sqlx as PGPASSWORD (the URL names none), as the staff task's (staff.tf).
-      environment = [
-        { name = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value = "127.0.0.1:${local.listing_api_service.api_port}" },
-        { name = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value = "postgres://${local.foundation.listing_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-listing-api" },
-        { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },
-        # Writes: a member's token is verified against the public issuer, and the member API answers who they are and
-        # which offices they hold, as the member task verifies (member-api.tf).
-        { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
-        { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value = "https://${local.member_api.hostname}" },
-        # Photo uploads: the vendor's keys through the task's own alias.
-        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR", value = aws_lambda_function.r2_vend.function_name },
-        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS", value = aws_lambda_alias.listing_photos.name },
-        # Photo purges: the queue, the zone and the URL prefixes of a key.
-        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_QUEUE", value = aws_sqs_queue.listing_photo_purge.url },
-        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_ZONE", value = local.contract.ci.cloudflare.zones["perfectory.io"] },
-        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_PREFIXES", value = jsonencode(local.listing_photo_purge_prefixes) },
-      ]
+      environment = concat(
+        [
+          { name = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value = "127.0.0.1:${local.listing_api_service.api_port}" },
+          { name = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value = "postgres://${local.foundation.listing_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-listing-api" },
+          { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },
+          # Writes: a member's token is verified against the public issuer, and the member API answers who they are and
+          # which offices they hold, as the member task verifies (member-api.tf).
+          { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
+          { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value = "https://${local.member_api.hostname}" },
+          # Photo uploads: the vendor's keys through the task's own alias.
+          { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR", value = aws_lambda_function.r2_vend.function_name },
+          { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS", value = aws_lambda_alias.listing_photos.name },
+          # Photo purges: the queue, the zone and the URL prefixes of a key.
+          { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_QUEUE", value = aws_sqs_queue.listing_photo_purge.url },
+          { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_ZONE", value = local.contract.ci.cloudflare.zones["perfectory.io"] },
+          { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_PREFIXES", value = jsonencode(local.listing_photo_purge_prefixes) },
+        ],
+        # One-off (item 12): the old listings' public photos moved to the private form at the start (src/rehome.rs).
+        [for mode in compact([try(local.listing_api.rehome_photos, "")]) : { name = "FOUNDATION_PLATFORM_LISTING_API_REHOME_PHOTOS", value = mode }],
+      )
       secrets = concat(
         [{ name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_listing.arn}:password::" }],
         [for name, parameter in local.listing_api_catalog : { name = name, valueFrom = parameter }],

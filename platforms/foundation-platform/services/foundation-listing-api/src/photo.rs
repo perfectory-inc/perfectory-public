@@ -130,6 +130,20 @@ impl Photos {
             .replace("{upload_id}", &upload_id.to_string())
     }
 
+    /// The private photo form's head, before its `{sha256}`.
+    pub(crate) fn photo_head(&self) -> String {
+        self.photo_form
+            .split("{sha256}")
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    /// The photo store.
+    pub(crate) const fn storage(&self) -> &R2ObjectStorage {
+        &self.storage
+    }
+
     fn photo_key(&self, hash: &Sha256Hex, format: MediaFormat) -> String {
         self.photo_form
             .replace("{sha256}", hash.as_str())

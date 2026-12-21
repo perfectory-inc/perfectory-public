@@ -49,8 +49,9 @@ locals {
     # The listing API's photo upload (listing-api.tf): reads and writes the upload keys, the photo keys and their
     # markers (a shown photo's, which the parcel edge serves it by).
     (local.listing_api.photos.vend_alias) = {
+      # One-off (item 12): it reads the public copies the rehome moves (src/rehome.rs) while the contract declares it.
       write_prefixes = local.listing_photo_prefixes
-      read_prefixes  = []
+      read_prefixes  = try(local.contract.listing_api.rehome_photos, null) == null ? [] : ["media/display/sha256/"]
     }
     # The erasure run (privacy.tf): deletes the photos of a listing past its period, on the prefix the copy lane reads,
     # and the markers of the photos no shown version names.

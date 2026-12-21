@@ -15,6 +15,7 @@ pub mod members;
 pub mod photo;
 mod places;
 mod purge;
+pub mod rehome;
 pub mod report;
 pub mod write;
 pub mod write_openapi;
@@ -906,6 +907,9 @@ pub struct ListingApiSettings {
     /// The vendor's alias of the listing API (`listing_api.photos.vend_alias` of the AWS contract).
     #[arg(long = "photo-vendor-alias", env = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS", value_parser = non_blank)]
     pub photo_vendor_alias: Option<String>,
+    /// The old listings' public photos moved to the private form once at the start (`dry-run` reports only); one-off.
+    #[arg(long = "rehome-photos", env = "FOUNDATION_PLATFORM_LISTING_API_REHOME_PHOTOS", value_parser = ["dry-run", "apply"])]
+    pub rehome_photos: Option<String>,
     /// The photo purge queue's URL (`listing_api.photo_purge` of the AWS contract); with the zone, the token and the
     /// prefixes, a photo no published listing names any longer is purged from the edge cache.
     #[arg(long = "photo-purge-queue", env = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_QUEUE", value_parser = non_blank)]
@@ -1016,9 +1020,23 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
                 photos.purge = photo_purge(settings).await;
                 let photos = Arc::new(photos);
                 let (marking, store) = (Arc::clone(&photos), pool.clone());
+                let rehome = settings.rehome_photos.clone();
                 // At the start and every hour after: the daily standing run pauses and resumes listings outside this
                 // service, so their markers follow within the hour.
                 tokio::spawn(async move {
+                    // Before the first marking, so the moved keys are marked in it.
+                    if let Some(mode) = rehome {
+                        let done = async {
+                            rehome::run(&marking, &store, &Contract::load()?, mode == "apply").await
+                        };
+                        match done.await {
+                            Ok(summary) => tracing::info!(summary = %summary, "rehome-photos"),
+                            Err(error) => tracing::error!(
+                                error = format!("{error:#}"),
+                                "rehome-photos failed"
+                            ),
+                        }
+                    }
                     let mut every = tokio::time::interval(std::time::Duration::from_secs(3600));
                     loop {
                         every.tick().await;
