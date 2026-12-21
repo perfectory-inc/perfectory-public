@@ -50,6 +50,8 @@ locals {
     protected_namespaces = try(local.reconciler.protected_namespaces, [])
     # The tables no longer declared that it drops with their files.
     retired = try(local.reconciler.retired, [])
+    # The principals of lanes no longer declared, whose grants are taken back.
+    retired_principals = try(local.reconciler.retired_principals, [])
   }
 }
 
