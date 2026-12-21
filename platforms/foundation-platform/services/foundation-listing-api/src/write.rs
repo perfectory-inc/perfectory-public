@@ -610,21 +610,17 @@ pub async fn mine(
         Ok(None) => return status(StatusCode::FORBIDDEN, "only a member has listings"),
         Err(error) => return unavailable(error),
     };
-    let (offices, businesses) = if office {
-        match (
-            writes.members.offices(token).await,
-            writes.members.businesses(token).await,
-        ) {
-            (Ok(offices), Ok(businesses)) => (offices, businesses),
-            (Err(error), _) | (_, Err(error)) => return unavailable(error),
-        }
-    } else {
-        (Vec::new(), Vec::new())
+    let (offices, businesses) = match (
+        writes.members.offices(token).await,
+        writes.members.businesses(token).await,
+    ) {
+        (Ok(offices), Ok(businesses)) => (offices, businesses),
+        (Err(error), _) | (_, Err(error)) => return unavailable(error),
     };
     let mine = if office {
         Mine::ByOffices(&offices, &businesses)
     } else {
-        Mine::Owned(member)
+        Mine::Owned(member, &offices, &businesses)
     };
     match members_listings(&state.pool, mine, after, limit + 1).await {
         Ok(mut rows) => {

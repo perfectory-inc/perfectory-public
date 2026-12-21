@@ -809,7 +809,7 @@ export interface operations {
     myListings: {
         parameters: {
             query?: {
-                /** @description own(기본): 소유한 매물. office: 소속 사무소들과 대표인 사업자들이 낸 매물(그 소속·대표는 매물의 당사자). */
+                /** @description own(기본): 소유한 매물 중 사무소·사업자가 없거나 아직 그 소속·대표인 것(매물은 그 사무소·사업자의 것이라 나간 사람의 목록엔 없음). office: 소속 사무소들과 대표인 사업자들이 낸 매물(그 소속·대표는 매물의 당사자). */
                 scope?: "own" | "office";
                 /** @description 한 쪽의 매물 수, 1~200(기본 50). */
                 limit?: number;

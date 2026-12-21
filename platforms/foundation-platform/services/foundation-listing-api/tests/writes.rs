@@ -514,6 +514,8 @@ async fn a_members_list_pages_reads_only_their_offices_and_keeps_a_rejection_unt
         let issuer = issuer().await;
         let (owner, colleague, outsider, office, other) =
             (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let leaver = Uuid::now_v7();
+        let leaver_t = token(&issuer.uri(), "leaver-sub", &["Broker"])?;
         let (owner_t, colleague_t, outsider_t, reviewer_t) = (
             token(&issuer.uri(), "owner-sub", &["Broker"])?,
             token(&issuer.uri(), "colleague-sub", &["Broker"])?,
@@ -521,7 +523,12 @@ async fn a_members_list_pages_reads_only_their_offices_and_keeps_a_rejection_unt
             token(&issuer.uri(), "reviewer-sub", &["Operator"])?,
         );
         let members = members(
-            &[(owner_t.as_str(), owner), (colleague_t.as_str(), colleague), (outsider_t.as_str(), outsider)],
+            &[
+                (owner_t.as_str(), owner),
+                (colleague_t.as_str(), colleague),
+                (outsider_t.as_str(), outsider),
+                (leaver_t.as_str(), leaver),
+            ],
             office,
             &[owner, colleague],
         )
@@ -537,6 +544,8 @@ async fn a_members_list_pages_reads_only_their_offices_and_keeps_a_rejection_unt
         businesses(&members, &owner_t, &[firm]).await;
         offices(&members, &colleague_t, &[office]).await;
         offices(&members, &outsider_t, &[other]).await;
+        offices(&members, &leaver_t, &[]).await;
+        businesses(&members, &leaver_t, &[]).await;
         let app = app(pool.clone(), &issuer, &members)?;
         let (owner_t, colleague_t, outsider_t, reviewer_t) =
             (Some(owner_t.as_str()), Some(colleague_t.as_str()), Some(outsider_t.as_str()), Some(reviewer_t.as_str()));
@@ -612,6 +621,18 @@ async fn a_members_list_pages_reads_only_their_offices_and_keeps_a_rejection_unt
         assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), owner_t, Some("\"4\""), None).await?.0, StatusCode::OK);
         let (_, _, body) = ask(&app, Method::GET, "/v1/listings/mine", owner_t, None, None).await?;
         assert_eq!(reason_of(&body), Some(Value::Null));
+
+        // A listing is its office's: one who owns it but left the office no longer lists it as theirs.
+        let mut left = fields();
+        let now = json!(chrono::Utc::now());
+        left["listing_id"] = json!(Uuid::now_v7());
+        left["version"] = json!(1);
+        left["status"] = json!("draft");
+        left["updated_at"] = now;
+        let contract = Contract::load()?;
+        assert!(append_in(&mut *pool.acquire().await?, &contract, &left, Some(leaver), Some(office), None, None, false).await?);
+        let (listed, _, body) = ask(&app, Method::GET, "/v1/listings/mine", Some(leaver_t.as_str()), None, None).await?;
+        assert_eq!((listed, page(&body)), (StatusCode::OK, (Vec::<String>::new(), None)));
         Ok(())
     })
     .await
