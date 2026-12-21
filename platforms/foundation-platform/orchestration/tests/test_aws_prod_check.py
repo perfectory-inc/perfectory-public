@@ -455,7 +455,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             code, _ = run(["asset-checks", json.dumps(refused)], clients={"ecs": Ecs()}, urlopen=urlopen)
             self.assertEqual(code, 2)
 
-    def instigators(self, action):
+    def instigators(self, action, name=None):
         sent = []
         node = {"name": "__repository__", "location": {"name": "foundation-aws"},
                 "schedules": [{"name": "tiles_inputs", "defaultStatus": "RUNNING", "scheduleState": {"id": "s1", "status": "RUNNING"}}],
@@ -478,8 +478,18 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 field, "scheduleState")
             return Answer(json.dumps({"data": {field: {"__typename": "Ok", state: {"status": status}}}}).encode())
 
-        code, lines = run(["instigators", json.dumps({"action": action} if action else {})], clients={"ecs": Ecs()}, urlopen=urlopen)
+        args = {**({"action": action} if action else {}), **({"name": name} if name else {})}
+        code, lines = run(["instigators", json.dumps(args)], clients={"ecs": Ecs()}, urlopen=urlopen)
         return code, lines, sent[1:]
+
+    def test_instigators_with_a_name_take_that_one_alone(self):
+        code, lines, mutations = self.instigators("stop", "lane_automation")
+        self.assertEqual(code, 0)
+        self.assertEqual([payload["variables"] for payload in mutations], [{"id": "a1"}])
+        self.assertEqual([(line["name"], line["status"]) for line in lines[:-1]], [("lane_automation", "STOPPED")])
+        # The alarm starts no run, so it is no name here; nor is a name nobody has.
+        self.assertEqual(self.instigators("start", "alarm_on_check_failure")[0], 2)
+        self.assertEqual(self.instigators("start", "nobody")[:3:2], (2, []))
 
     def test_instigators_stop_and_start_what_can_start_a_run_and_leave_the_rest(self):
         # By nature, not by name: a schedule and a sensor with a target; the alarm, with none, is never listed or touched.
