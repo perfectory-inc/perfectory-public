@@ -151,6 +151,23 @@ class TheIdentityProvidersMailDomain(unittest.TestCase):
         smtp = json.loads(CONTRACT.read_text(encoding="utf-8"))["identity"]["smtp"]
         self.assertEqual((smtp["port"], smtp["sender_address"].split("@")[1]), (587, smtp["domain"]))
 
+    def test_gongzzang_s_mail_waits_for_its_zone_and_then_comes_verified_and_aligned_at_once(self) -> None:
+        # Owner 2026-12-21: gongzzang.com's zone is made on launch day; before its id is a contract zone nothing is planned.
+        contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
+        mail = contract["gongzzang_app"]["mail"]
+        self.assertNotIn(mail["zone"], contract["ci"]["cloudflare"]["zones"])
+        self.assertTrue(mail["domain"].endswith("." + mail["zone"]) and mail["reply_to"].endswith("@" + mail["zone"]))
+        self.assertTrue(mail["dmarc"].startswith("v=DMARC1; p="))
+        names = ["aws_sesv2_email_identity.gongzzang_mail", "aws_sesv2_email_identity_mail_from_attributes.gongzzang_mail",
+                 "cloudflare_dns_record.gongzzang_mail_from_mx", "cloudflare_dns_record.gongzzang_mail_from_spf",
+                 "cloudflare_dns_record.gongzzang_mail_dmarc"]
+        for name in names:
+            self.assertEqual(body(name, EDGE)["count"], "${local.gongzzang_mail_ready ? 1 : 0}", name)
+        dkim = body("cloudflare_dns_record.gongzzang_mail_dkim", EDGE)
+        self.assertEqual((dkim["count"], dkim["type"], dkim["proxied"]), ("${local.gongzzang_mail_ready ? 3 : 0}", "CNAME", False))
+        self.assertEqual(body("cloudflare_dns_record.gongzzang_mail_dmarc", EDGE)["name"], "_dmarc.${local.gongzzang_mail.domain}")
+        self.assertIn("include:amazonses.com", body("cloudflare_dns_record.gongzzang_mail_from_spf", EDGE)["content"])
+
 class TheLoadTestSkipsTheLoginLimitForItsRunAlone(unittest.TestCase):
     """Coordinator 2026-12-19 (round 2, slice B): the login flow's requests leave from the NAT's fixed address, which
     the zone's custom rules let skip the rate limiting phase on the issuer's host, only while the contract's switch

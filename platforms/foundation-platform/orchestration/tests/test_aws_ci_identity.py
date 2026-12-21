@@ -1443,9 +1443,10 @@ class TheEdgeRoles(unittest.TestCase):
         access = statements["ReadTheAccessClient"]
         self.assertEqual(access["actions"], ["secretsmanager:GetSecretValue"])
         self.assertEqual(access["resources"], ceiling()["NoWorkloadData"]["not_resources"][1:])
-        # W130c: the identity provider's mail domain, this one SES identity only.
+        # W130c: the identity provider's mail domain and Gongzzang's members' (gongzzang_app.mail), these two SES identities only.
         mail = statements["KeepTheMailDomain"]
-        self.assertEqual(mail["resources"], ["arn:aws:ses:${local.region}:${local.account}:identity/${local.contract.identity.smtp.domain}"])
+        self.assertEqual(mail["resources"], [f"arn:aws:ses:${{local.region}}:${{local.account}}:identity/${{local.contract.{domain}}}"
+                                             for domain in ("identity.smtp.domain", "gongzzang_app.mail.domain")])
         self.assertTrue(all(action.startswith("ses:") and "*" not in action and "Send" not in action for action in mail["actions"]))
         self.assertEqual(set(statements), {"EncryptTheEdgeStacksState", "AskTheVendorForTheSmokesReadGrant", "TellTheAlarmTopic",
                                            "KeepTheTunnelSecrets", "ValidateThePlansPolicies", "MintTheSlotsItSets",
