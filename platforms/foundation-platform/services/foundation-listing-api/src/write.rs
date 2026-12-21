@@ -29,7 +29,7 @@ use uuid::Uuid;
 
 use crate::{
     append_in, held, in_review, members_listings, published, rejection, AppState, Audience,
-    Contract, Held, Mine,
+    Contract, Held, Mine, Writer,
 };
 
 /// The fields the service sets on every version; a write's body cannot set them. The way of the deal follows who
@@ -203,7 +203,7 @@ pub(crate) fn status(code: StatusCode, detail: &str) -> Refusal {
     (code, Json(json!({ "detail": detail }))).into_response()
 }
 
-fn unavailable(error: MemberError) -> Refusal {
+pub(crate) fn unavailable(error: MemberError) -> Refusal {
     match error {
         MemberError::Unauthorized => StatusCode::UNAUTHORIZED.into_response(),
         MemberError::Unavailable => status(
@@ -345,6 +345,7 @@ pub(crate) async fn seen(
         .ok_or_else(not_found)?;
     if parties(writes, &caller, held.owner, held.brokerage, held.business)
         .await?
+        .0
         .is_empty()
     {
         return Err(not_found());
@@ -404,7 +405,8 @@ pub async fn shown_photos(
     }
 }
 
-/// The parties `caller` is of a listing that names `owner` and `brokerage` or `business`.
+/// The parties `caller` is of a listing that names `owner` and `brokerage` or `business`, and what they write it as
+/// when they are of its office (their role there) or its business (`business`).
 ///
 /// The owner is a party only while they are still of the listing's office or business: the listing is the office's
 /// (12-02 notifications brief 12.1), and one who left it keeps no hold on it.
@@ -414,35 +416,42 @@ async fn parties(
     owner: Option<Uuid>,
     brokerage: Option<Uuid>,
     business: Option<Uuid>,
-) -> Result<BTreeSet<Party>, Refusal> {
+) -> Result<(BTreeSet<Party>, Option<String>), Refusal> {
     let mut parties = BTreeSet::new();
     if caller.reviewer {
         parties.insert(Party::Reviewer);
     }
+    let mut part = None;
     if let Some(member) = caller.member {
         let of = match (brokerage, business) {
             (Some(brokerage), _) => writes
                 .members
-                .holds(brokerage, member)
+                .office_membership(brokerage, member)
                 .await
                 .map_err(unavailable)?
-                .map(|_| Party::Broker),
+                .map(|membership| (Party::Broker, role(&membership))),
             (None, Some(business)) => writes
                 .members
                 .represents(business, member)
                 .await
                 .map_err(unavailable)?
-                .map(|_| Party::Business),
+                .map(|_| (Party::Business, "business".to_owned())),
             (None, None) => None,
         };
-        if let Some(of) = of {
+        if let Some((of, written_as)) = of {
             parties.insert(of);
+            part = Some(written_as);
             if owner == Some(member) {
                 parties.insert(Party::Owner);
             }
         }
     }
-    Ok(parties)
+    Ok((parties, part))
+}
+
+/// A member's role in an office as the member service answers it (`representative`, `broker` or `assistant`).
+fn role(membership: &Value) -> String {
+    membership["role"].as_str().unwrap_or("broker").to_owned()
 }
 
 /// The way of the deal of a listing listed by `brokerage` (brokered) or by a business (direct).
@@ -670,7 +679,7 @@ pub async fn newest_one(
         }
     };
     match parties(writes, &caller, held.owner, held.brokerage, held.business).await {
-        Ok(parties) if parties.is_empty() => return StatusCode::NOT_FOUND.into_response(),
+        Ok((parties, _)) if parties.is_empty() => return StatusCode::NOT_FOUND.into_response(),
         Ok(_) => {}
         Err(refusal) => return refusal,
     }
@@ -795,6 +804,10 @@ pub(crate) async fn audit_object(
 pub(crate) struct Write<'a> {
     pub(crate) action: &'a str,
     pub(crate) actor: Actor<'a>,
+    /// The member who writes it, `None` for staff and the system.
+    pub(crate) member: Option<Uuid>,
+    /// What they write it as (`Writer::part`).
+    pub(crate) part: &'a str,
     pub(crate) document: Value,
     pub(crate) owner: Option<Uuid>,
     pub(crate) brokerage: Option<Uuid>,
@@ -823,6 +836,11 @@ pub(crate) async fn commit(
         write.recorded,
         // The contract's hand-over lets the owner go: the office holds the listing (12-02 notifications brief 12.1).
         write.action == "hand_over",
+        &Writer {
+            member: write.member,
+            part: write.part,
+            action: write.action,
+        },
     )
     .await?
     {
@@ -833,6 +851,8 @@ pub(crate) async fn commit(
         "status": write.document["status"],
         "brokerage_id": write.brokerage,
         "business_id": write.business,
+        "written_by": write.member,
+        "written_as": write.part,
     });
     let listing_id: Uuid = serde_json::from_value(write.document["listing_id"].clone())?;
     audit(
@@ -900,14 +920,14 @@ pub struct CreateParams {
     pub business_id: Option<Uuid>,
 }
 
-/// Whether `member` holds a place in the office `brokerage` (`Some` whether it is suspended, or `None`), and whose a
-/// listing they make is: an 중개보조원 is no listing's 담당자, so theirs is the office's 대표's, or with none the
-/// office's alone (owner 2026-12-02); the audit still names who wrote it.
+/// Whether `member` holds a place in the office `brokerage` (`Some` whether it is suspended, or `None`), whose a
+/// listing they make is (an 중개보조원 is no listing's 담당자, so theirs is the office's 대표's, or with none the
+/// office's alone, owner 2026-12-02), and their role there, which the version records as who wrote it.
 async fn office_lister(
     members: &Members,
     brokerage: Uuid,
     member: Uuid,
-) -> (Result<Option<bool>, MemberError>, Option<Uuid>) {
+) -> (Result<Option<bool>, MemberError>, Option<Uuid>, String) {
     let held = members.office_membership(brokerage, member).await;
     let owner = match &held {
         Ok(Some(membership)) if membership["role"] == "assistant" => membership
@@ -916,10 +936,14 @@ async fn office_lister(
             .and_then(|id| Uuid::parse_str(id).ok()),
         _ => Some(member),
     };
+    let part = match &held {
+        Ok(Some(membership)) => role(membership),
+        _ => "broker".to_owned(),
+    };
     let held = held.map(|membership| {
         membership.map(|membership| membership["suspended"].as_bool().unwrap_or(false))
     });
-    (held, owner)
+    (held, owner, part)
 }
 
 /// `POST /v1/listings`: a new listing, its first version a draft, owned by the caller (an 중개보조원's by its office's 대표).
@@ -949,16 +973,17 @@ pub async fn create(
     else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    let (held, refused, owner) =
+    let (held, refused, owner, part) =
         match (params.brokerage_id, params.business_id) {
             (Some(brokerage), None) => {
-                let (held, owner) = office_lister(&writes.members, brokerage, member).await;
-                (held, "the caller is no member of the office", owner)
+                let (held, owner, part) = office_lister(&writes.members, brokerage, member).await;
+                (held, "the caller is no member of the office", owner, part)
             }
             (None, Some(business)) => (
                 writes.members.represents(business, member).await,
                 "the caller does not represent the business",
                 Some(member),
+                "business".to_owned(),
             ),
             _ => return status(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -1009,6 +1034,8 @@ pub async fn create(
         Write {
             action: &transition.action,
             actor: Actor::Member(&caller.subject),
+            member: Some(member),
+            part: &part,
             document: Value::Object(document),
             owner,
             brokerage: params.brokerage_id,
@@ -1134,9 +1161,9 @@ async fn transition(
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
-    let parties = match parties(writes, &caller, owner, brokerage, business).await {
-        Ok(parties) if parties.is_empty() => return StatusCode::NOT_FOUND.into_response(),
-        Ok(parties) => parties,
+    let (parties, part) = match parties(writes, &caller, owner, brokerage, business).await {
+        Ok((parties, _)) if parties.is_empty() => return StatusCode::NOT_FOUND.into_response(),
+        Ok(found) => found,
         Err(refusal) => return refusal,
     };
     let version = current["version"].as_i64().unwrap_or_default();
@@ -1239,6 +1266,9 @@ async fn transition(
         Write {
             action,
             actor: Actor::Member(&caller.subject),
+            // A party of its office or business writes as their part; one who is only a reviewer, as staff.
+            member: part.as_ref().and(caller.member),
+            part: part.as_deref().unwrap_or("staff"),
             document: Value::Object(document),
             owner,
             brokerage,

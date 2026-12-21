@@ -595,6 +595,11 @@ async fn take_down(
         business,
         None,
         false,
+        &crate::Writer {
+            member: None,
+            part: "staff",
+            action: &transition.action,
+        },
     )
     .await?
     {
@@ -607,7 +612,7 @@ async fn take_down(
         Actor::Member(subject),
         &listing_id.to_string(),
         Some(&json!({ "version": version, "status": from })),
-        &json!({ "version": version + 1, "status": transition.to, "brokerage_id": brokerage }),
+        &json!({ "version": version + 1, "status": transition.to, "brokerage_id": brokerage, "written_by": null, "written_as": "staff" }),
         Some(&format!("report {report_id}")),
     )
     .await?;

@@ -8,6 +8,7 @@
 //! the history and analysis record. A listing is read from Postgres, so its writer
 //! sees the write at once; the list reads the lakehouse's copy (`copy`).
 
+pub mod activity;
 mod copy;
 pub mod erase;
 pub mod filter;
@@ -127,12 +128,12 @@ const APPEND: &str = "WITH input AS (SELECT $1::jsonb AS l),
     appended AS (
         INSERT INTO listing.listing_version
             (listing_id, version, status, published_at, updated_at, primary_pnu, place_id, contract, attributes,
-             owner_member_id, brokerage_id, business_id)
+             owner_member_id, brokerage_id, business_id, written_by, written_as, action)
         SELECT (l->>'listing_id')::uuid, (l->>'version')::integer, l->>'status',
             (l->>'published_at')::timestamptz, (l->>'updated_at')::timestamptz, l->>'primary_pnu',
             l->>'place_id', $5, l - $2::text[],
             CASE WHEN $9 THEN NULL ELSE coalesce($6::uuid, newest.owner_member_id) END, coalesce($7::uuid, newest.brokerage_id),
-            coalesce($8::uuid, newest.business_id)
+            coalesce($8::uuid, newest.business_id), $10::uuid, $11, $12
         FROM input LEFT JOIN listing.listing_current AS newest ON newest.listing_id = (l->>'listing_id')::uuid
         WHERE (l->>'version')::integer = 1 + coalesce(
             (SELECT max(version) FROM listing.listing_version WHERE listing_id = (l->>'listing_id')::uuid), 0)
@@ -348,11 +349,22 @@ pub async fn in_review(
         .await?)
 }
 
+/// Who writes a version and as what: the member (`None` for staff and the system), their `part` (`representative`,
+/// `broker`, `assistant`, `business`, `staff` or `system`) and the lifecycle `action`.
+pub struct Writer<'a> {
+    /// The member who writes it.
+    pub member: Option<Uuid>,
+    /// What they write it as.
+    pub part: &'a str,
+    /// The lifecycle action.
+    pub action: &'a str,
+}
+
 /// Appends `listing` in `connection` as its listing's next version with its event, after the contract checks it.
 ///
 /// It is held by `owner` and `brokerage` or `business` (each the newest version's when `None`; no owner when
 /// `owner_let_go`), and records `recorded` as its contract (an erasure keeps the closed version's), this contract's
-/// `$id` when `None`; `false` when its version is not one past its listing's newest.
+/// `$id` when `None`, and `writer`; `false` when its version is not one past its listing's newest.
 ///
 /// # Errors
 /// The listing breaks the contract, or the store refuses the write.
@@ -366,6 +378,7 @@ pub async fn append_in(
     business: Option<Uuid>,
     recorded: Option<&str>,
     owner_let_go: bool,
+    writer: &Writer<'_>,
 ) -> anyhow::Result<bool> {
     let violations = contract.violations(listing);
     if !violations.is_empty() {
@@ -381,6 +394,9 @@ pub async fn append_in(
         .bind(brokerage)
         .bind(business)
         .bind(owner_let_go)
+        .bind(writer.member)
+        .bind(writer.part)
+        .bind(writer.action)
         .execute(connection)
         .await?
         .rows_affected();
@@ -402,6 +418,12 @@ pub async fn append(pool: &PgPool, contract: &Contract, listing: &Value) -> anyh
         None,
         None,
         false,
+        &Writer {
+            member: None,
+            part: "system",
+            // Its one caller is the old gongzzang listings' import.
+            action: "import",
+        },
     )
     .await?
     {
@@ -436,6 +458,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/listings", get(listings).post(write::create))
         .route("/v1/listings/queryables", get(queryables))
         .route("/v1/listings/mine", get(write::mine))
+        .route("/v1/listings/activity", get(activity::activity))
         .route("/v1/listings/photos", post(photo::upload))
         .route("/v1/listings/photos/{upload_id}", post(photo::confirm))
         // POST is a transition, `{listing_id}:{action}` (write::act): one segment, as places:lookup.
@@ -732,6 +755,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
         }
     });
     write_openapi::operations(&mut document, &lifecycle);
+    activity::operations(&mut document["paths"]);
     photo::operations(&mut document);
     publish(&mut document);
     Ok(document)

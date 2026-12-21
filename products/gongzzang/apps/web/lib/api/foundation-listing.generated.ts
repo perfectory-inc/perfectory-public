@@ -22,6 +22,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/listings/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 사무소 매물의 판마다 누가(회원 id)·무엇으로(대표·공인중개사·중개보조원·직원·시스템)·무엇을(동작) 했는지, 가장 최근에 쓴 것부터 쪽으로. 그 사무소의 대표만 부른다. 이름은 없다. */
+        get: operations["officeActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/listings/mine": {
         parameters: {
             query?: never;
@@ -792,6 +809,84 @@ export interface operations {
             };
             /** @description 본문이 계약에 맞지 않거나, 사무소와 사업자 중 하나만 이름 대지 않았다. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 토큰 발급자·회원 서비스·저장소가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    officeActivity: {
+        parameters: {
+            query: {
+                /** @description 사무소. 부른 회원이 그 대표여야 한다. */
+                brokerage_id: string;
+                /** @description 한 쪽의 판 수, 1~200(기본 50). */
+                limit?: number;
+                /** @description 앞 쪽이 준 next_cursor. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 사무소 활동. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description 다음 쪽의 cursor. 마지막 쪽이면 null. */
+                        next_cursor: string | null;
+                        versions: {
+                            /** @description 매물 수명주기의 동작(create·edit·submit·close·hand_over 등). 이 기록 전에 쓴 판은 null. */
+                            action: string | null;
+                            /** Format: uuid */
+                            listing_id: string;
+                            /** Format: date-time */
+                            recorded_at: string;
+                            status: string;
+                            version: number;
+                            /**
+                             * @description 무엇으로 썼는지. 이 기록 전에 쓴 판은 null.
+                             * @enum {string|null}
+                             */
+                            written_as: "representative" | "broker" | "assistant" | "business" | "staff" | "system" | null;
+                            /**
+                             * Format: uuid
+                             * @description 쓴 회원. 직원·시스템이 쓴 판과 이 기록 전에 쓴 판은 null.
+                             */
+                            written_by: string | null;
+                        }[];
+                    };
+                };
+            };
+            /** @description brokerage_id·limit·cursor 가 맞지 않다. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 토큰이 없거나 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 부른 회원이 그 사무소의 대표가 아니다. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

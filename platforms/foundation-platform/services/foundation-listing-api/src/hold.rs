@@ -133,6 +133,8 @@ pub async fn hold(
             let write = Write {
                 action,
                 actor: Actor::Standing,
+                member: None,
+                part: "system",
                 document: next.into(),
                 owner,
                 brokerage,

@@ -20,7 +20,7 @@ use foundation_listing_api::{
     hold::{hold, listers, Holding, Listers},
     router, schema,
     write::{Lifecycle, Members, Writes},
-    AppState, Contract,
+    AppState, Contract, Writer,
 };
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use serde_json::{json, Value};
@@ -33,6 +33,13 @@ use wiremock::{
 };
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
+
+/// The writer of a version a test seeds straight into the store.
+const SEEDED: Writer<'static> = Writer {
+    member: None,
+    part: "system",
+    action: "seed",
+};
 
 const AUDIENCE: &str = "platform-project";
 const KID: &str = "listing-test-key";
@@ -630,7 +637,7 @@ async fn a_members_list_pages_reads_only_their_offices_and_keeps_a_rejection_unt
         left["status"] = json!("draft");
         left["updated_at"] = now;
         let contract = Contract::load()?;
-        assert!(append_in(&mut *pool.acquire().await?, &contract, &left, Some(leaver), Some(office), None, None, false).await?);
+        assert!(append_in(&mut *pool.acquire().await?, &contract, &left, Some(leaver), Some(office), None, None, false, &SEEDED).await?);
         let (listed, _, body) = ask(&app, Method::GET, "/v1/listings/mine", Some(leaver_t.as_str()), None, None).await?;
         assert_eq!((listed, page(&body)), (StatusCode::OK, (Vec::<String>::new(), None)));
         Ok(())
@@ -699,7 +706,7 @@ async fn a_listing_closed_past_its_period_leaves_with_its_events() -> TestResult
             listing["updated_at"] = now.clone();
             listing["published_at"] = now;
             listing["photos"] = json!(photos);
-            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(Uuid::now_v7()), None, None, None, false).await?);
+            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(Uuid::now_v7()), None, None, None, false, &SEEDED).await?);
             sqlx::query("UPDATE listing.listing_version SET recorded_at = now() - make_interval(days => $2) WHERE listing_id = $1")
                 .bind(id)
                 .bind(age_days)
@@ -753,7 +760,7 @@ async fn a_stopped_offices_listings_pause_and_show_again_when_it_opens() -> Test
             listing["status"] = json!("published");
             listing["updated_at"] = now.clone();
             listing["published_at"] = now;
-            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(Uuid::now_v7()), brokerage, business, None, false).await?);
+            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(Uuid::now_v7()), brokerage, business, None, false, &SEEDED).await?);
             ids.push(id);
         }
         assert_eq!(listers(&pool).await?, Listers { brokerages: vec![office], businesses: vec![firm] });
@@ -814,7 +821,7 @@ async fn erasure_closes_a_leaving_members_listings_hands_their_offices_over_once
             if status != "draft" {
                 listing["published_at"] = now;
             }
-            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(owner), brokerage, None, Some(&older), false).await?);
+            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(owner), brokerage, None, Some(&older), false, &SEEDED).await?);
             ids.push(id);
         }
 
@@ -1095,6 +1102,63 @@ async fn an_assistants_listing_is_its_offices_representatives_or_the_offices_alo
         let writers: Vec<String> =
             sqlx::query_scalar("SELECT actor_subject FROM listing.audit_event WHERE source = 'listing'").fetch_all(&pool).await?;
         assert_eq!(writers, vec!["assistant-sub".to_owned(), "assistant-sub".to_owned()]);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn each_version_names_its_writer_and_only_the_offices_representative_reads_the_activity(
+) -> TestResult<()> {
+    run_in_disposable_database("listing_activity", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user)")
+            .execute(&pool)
+            .await?;
+        let issuer = issuer().await;
+        let (assistant, representative, office) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let assistant_t = token(&issuer.uri(), "assistant-sub", &["Broker"])?;
+        let representative_t = token(&issuer.uri(), "representative-sub", &["Broker"])?;
+        let members = members(
+            &[(assistant_t.as_str(), assistant), (representative_t.as_str(), representative)],
+            office,
+            &[],
+        )
+        .await;
+        for (member, role) in [(assistant, "assistant"), (representative, "representative")] {
+            Mock::given(method("GET"))
+                .and(path(format!("/v1/brokerages/{office}/members/{member}")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "brokerage_id": office, "member_id": member, "role": role,
+                    "suspended": false, "representative_member_id": representative })))
+                .mount(&members)
+                .await;
+        }
+        let app = app(pool.clone(), &issuer, &members)?;
+        let (made, _, listing) =
+            ask(&app, Method::POST, &format!("/v1/listings?brokerage_id={office}"), Some(&assistant_t), None, Some(&fields()))
+                .await?;
+        assert_eq!(made, StatusCode::CREATED);
+        let activity = format!("/v1/listings/activity?brokerage_id={office}");
+
+        let (read, _, answer) = ask(&app, Method::GET, &activity, Some(&representative_t), None, None).await?;
+        assert_eq!(read, StatusCode::OK);
+        assert_eq!(
+            answer["versions"],
+            json!([{
+                "listing_id": listing["listing_id"], "version": 1, "action": "create",
+                "written_by": assistant, "written_as": "assistant", "status": listing["status"],
+                "recorded_at": answer["versions"][0]["recorded_at"],
+            }])
+        );
+        assert_eq!(answer["next_cursor"], Value::Null);
+        let (read, _, _) = ask(&app, Method::GET, &activity, Some(&assistant_t), None, None).await?;
+        assert_eq!(read, StatusCode::FORBIDDEN, "an assistant reads no office's activity");
+        // The audit event says the same.
+        let after: Value =
+            sqlx::query_scalar("SELECT after FROM listing.audit_event WHERE source = 'listing'").fetch_one(&pool).await?;
+        assert_eq!((&after["written_by"], &after["written_as"]), (&json!(assistant), &json!("assistant")));
         Ok(())
     })
     .await

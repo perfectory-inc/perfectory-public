@@ -175,6 +175,8 @@ pub async fn erase_owners(
         let write = Write {
             action: &transition.action,
             actor: Actor::Erasure,
+            member: None,
+            part: "system",
             document: closed.into(),
             owner,
             brokerage,
