@@ -45,17 +45,12 @@ locals {
   )
 }
 
-# The tunnel's secret, which infra/identity-edge makes, by its full ARN, as the identity and staff tasks name theirs
-# (identity.tf, staff.tf): the task named it by its ARN without the random suffix and Secrets Manager refused the
-# execution role (prod-check aws-describe 2026-12-17: AccessDenied however the policy named it).
-data "aws_secretsmanager_secret" "listing_api_tunnel" {
-  name = local.listing_api.tunnel_secret
-}
-
-# The Access service token the listing API shows the member API's edge (infra/identity-edge listing-api-edge.tf), by its
-# full ARN for the same reason.
-data "aws_secretsmanager_secret" "listing_api_member_access" {
-  name = local.listing_api.member_access_secret
+# The tunnel's token and the Access service token the listing API shows the member API's edge, in the one secret
+# infra/identity-edge makes (listing-api-edge.tf, contract listing_api.edge_secret), by its full ARN, as the identity and
+# staff tasks name theirs (identity.tf, staff.tf): the task named it by its ARN without the random suffix and Secrets
+# Manager refused the execution role (prod-check aws-describe 2026-12-17: AccessDenied however the policy named it).
+data "aws_secretsmanager_secret" "listing_api_edge" {
+  name = local.listing_api.edge_secret
 }
 
 # The photo purge token, which infra/cloudflare-tokens makes and lets this task's execution role read, by its full ARN.
@@ -120,9 +115,8 @@ data "aws_iam_policy_document" "listing_api_execution" {
   statement {
     sid     = "InjectItsSecrets"
     actions = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_listing.arn, data.aws_secretsmanager_secret.listing_api_tunnel.arn,
-      aws_secretsmanager_secret.identity_results.arn, data.aws_secretsmanager_secret.listing_api_member_access.arn,
-    data.aws_secretsmanager_secret.listing_photo_purge.arn]
+    resources = [aws_secretsmanager_secret.foundation_listing.arn, data.aws_secretsmanager_secret.listing_api_edge.arn,
+    aws_secretsmanager_secret.identity_results.arn, data.aws_secretsmanager_secret.listing_photo_purge.arn]
   }
   statement {
     sid       = "InjectItsCatalogClient"
@@ -227,8 +221,8 @@ resource "aws_ecs_task_definition" "listing_api" {
         [for name, parameter in local.listing_api_catalog : { name = name, valueFrom = parameter }],
         [
           { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:listing_api_audience::" },
-          { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_ID", valueFrom = "${data.aws_secretsmanager_secret.listing_api_member_access.arn}:client_id::" },
-          { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_SECRET", valueFrom = "${data.aws_secretsmanager_secret.listing_api_member_access.arn}:client_secret::" },
+          { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_ID", valueFrom = "${data.aws_secretsmanager_secret.listing_api_edge.arn}:client_id::" },
+          { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_SECRET", valueFrom = "${data.aws_secretsmanager_secret.listing_api_edge.arn}:client_secret::" },
           { name = "FOUNDATION_PLATFORM_EDGE_CACHE_WRITER_TOKEN", valueFrom = data.aws_secretsmanager_secret.listing_photo_purge.arn },
         ],
       )
@@ -242,7 +236,7 @@ resource "aws_ecs_task_definition" "listing_api" {
       essential   = true
       command     = ["tunnel", "--no-autoupdate", "run"]
       environment = [{ name = "TUNNEL_METRICS", value = local.tunnel_metrics }]
-      secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.listing_api_tunnel.arn }]
+      secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = "${data.aws_secretsmanager_secret.listing_api_edge.arn}:tunnel_token::" }]
       dependsOn   = [{ containerName = "api", condition = "HEALTHY" }]
       # Healthy only while the tunnel holds a connection to the edge, as the identity task's (identity.tf).
       healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
