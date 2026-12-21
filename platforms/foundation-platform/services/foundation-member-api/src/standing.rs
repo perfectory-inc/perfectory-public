@@ -13,6 +13,8 @@
 //! - A business a member joined on the tax office's word is decided again by its trade name: when its claim's place and
 //!   동·층·호 are an open roster office's today and its trade name holds a broker office's word, the membership ends (a
 //!   broker office joins as an office). Who the roster's 대표 is was not kept, and staff's decisions stand.
+//!
+//! `lister-standing` answers the listing service's daily closing of stopped listers from what is kept, asking no one.
 
 use std::collections::BTreeMap;
 
@@ -35,6 +37,83 @@ pub struct StandingSettings {
     /// The data.go.kr service key the tax office's standing is asked with.
     #[arg(long = "data-go-kr-service-key", env = "DATA_GO_KR_SERVICE_KEY", hide_env_values = true, value_parser = non_blank)]
     pub data_go_kr_service_key: String,
+}
+
+/// The settings of a lister standing answer.
+#[derive(clap::Args)]
+pub struct ListerStandingSettings {
+    /// The `foundation` database as the member service's role (`foundation_member`).
+    #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::MEMBER_API_DATABASE_URL, value_parser = non_blank)]
+    pub database_url: String,
+    /// The offices asked of.
+    #[arg(long, num_args = 0..)]
+    pub brokerages: Vec<Uuid>,
+    /// The businesses asked of.
+    #[arg(long, num_args = 0..)]
+    pub businesses: Vec<Uuid>,
+}
+
+/// Answers whether each office and business `settings` names may still list, on the store it names.
+///
+/// # Errors
+/// The store failed.
+pub async fn run_lister_standing(settings: &ListerStandingSettings) -> anyhow::Result<Value> {
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&settings.database_url)
+        .await
+        .context("the member store does not connect")?;
+    Ok(lister_standing(&pool, &settings.brokerages, &settings.businesses).await?)
+}
+
+/// `{"brokerages": {id: "open"|"stopped"}, "businesses": {…}}` from what is kept, nothing asked of the tax office.
+///
+/// An office is open while the roster holds it neither 휴업 (as the membership answer's `suspended`), 폐업 nor 업무정지
+/// and it has an active member; a business is open while its kept standing is neither suspended nor closed and it has
+/// an active representative. An id there is no such office or business of is stopped.
+///
+/// # Errors
+/// The store failed.
+pub async fn lister_standing(
+    pool: &PgPool,
+    brokerages: &[Uuid],
+    businesses: &[Uuid],
+) -> sqlx::Result<Value> {
+    let open_offices: Vec<Uuid> = sqlx::query_scalar(&format!(
+        "SELECT b.brokerage_id FROM member.brokerage b \
+         JOIN member.real_estate_broker_office o ON o.sigungu_code = b.sigungu_code \
+         AND o.registration_no = b.registration_no AND o.retired_by_load_id IS NULL \
+         WHERE b.brokerage_id = ANY($1) AND NOT {} AND o.status_name NOT IN ('폐업', '업무정지') \
+         AND EXISTS (SELECT FROM member.brokerage_membership_current s WHERE s.brokerage_id = b.brokerage_id AND s.active)",
+        crate::ROSTER_SUSPENDED
+    ))
+    .bind(brokerages)
+    .fetch_all(pool)
+    .await?;
+    let open_businesses: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT b.business_id FROM member.business b WHERE b.business_id = ANY($1) \
+         AND EXISTS (SELECT FROM member.business_membership_current s WHERE s.business_id = b.business_id AND s.active) \
+         AND NOT EXISTS (SELECT FROM member.business_standing_current t \
+                         WHERE t.business_id = b.business_id AND t.standing IN ('suspended', 'closed'))",
+    )
+    .bind(businesses)
+    .fetch_all(pool)
+    .await?;
+    let answer = |asked: &[Uuid], open: &[Uuid]| {
+        asked
+            .iter()
+            .map(|id| {
+                (
+                    id.to_string(),
+                    if open.contains(id) { "open" } else { "stopped" },
+                )
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    Ok(json!({
+        "brokerages": answer(brokerages, &open_offices),
+        "businesses": answer(businesses, &open_businesses),
+    }))
 }
 
 /// What a run did, as its one JSON line says it.
