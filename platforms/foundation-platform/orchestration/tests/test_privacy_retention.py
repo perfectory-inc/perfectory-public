@@ -22,7 +22,8 @@ GONGZZANG_STACK = PLATFORM / "infra/aws/gongzzang.tf"
 # The first privacy policy draft the console imports and the revisions a release adds to it (staff revise it there; the
 # store is the wording's one source).
 PRIVACY_POLICY_DRAFT = [PLATFORM / "migrations/20261223090000_terms_versions_are_drafted_and_approved_in_the_console.sql",
-                        PLATFORM / "migrations/20261226160000_a_closed_listings_papers_go_and_the_privacy_policy_says_when.sql"]
+                        PLATFORM / "migrations/20261226160000_a_closed_listings_papers_go_and_the_privacy_policy_says_when.sql",
+                        PLATFORM / "migrations/20261226170000_a_decided_claims_agent_papers_go_and_the_privacy_policy_says_when.sql"]
 
 
 def text(path):

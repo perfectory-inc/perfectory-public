@@ -1232,7 +1232,7 @@ impl MemberKeys for Shreds {
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_listings_papers_go_once_every_listing_they_are_on_has_been_closed_their_days(
+async fn a_papers_go_once_its_listings_closed_and_its_claims_were_decided_their_days_before(
 ) -> TestResult {
     run_in_disposable_database("member_paper_expiry", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -1274,13 +1274,34 @@ async fn a_listings_papers_go_once_every_listing_they_are_on_has_been_closed_the
                 .await?;
             papers.push(document_id);
         }
+        // An agent's claims: decided by staff 31 days ago, 29 days ago, and not yet.
+        let mut decided = Vec::new();
+        for reviewed in [Some(31), Some(29), None] {
+            decided.push(agent_claim(&pool, owner, reviewed).await?);
+        }
         let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30)]
             .map(|(kind, days)| (kind.to_owned(), days));
         let keys = Shreds::default();
         assert!(erasure::erase(&pool, &keys, &[], &keep).await?.is_empty());
-        // Only the paper on the one listing closed past its days goes, its file first, then every row of it.
-        let shredded = std::mem::take(&mut *keys.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
-        assert_eq!(shredded, [(owner, Some(format!("business-documents/{}", papers[0])))]);
+        // Only the paper on the one listing closed past its days and the papers of the one claim decided past them go,
+        // each file first, then every row of it; the claim and its decision stay.
+        let mut shredded = std::mem::take(&mut *keys.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        shredded.sort();
+        let mut gone = [papers[0], decided[0].1[0], decided[0].1[1]];
+        gone.sort();
+        assert_eq!(
+            shredded,
+            gone.iter().map(|id| (owner, Some(format!("business-documents/{id}")))).collect::<Vec<_>>()
+        );
+        let stayed: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM member.business_claim c JOIN member.business_claim_review r USING (claim_id) \
+             WHERE c.claim_id = $1 AND c.power_of_attorney IS NOT NULL",
+        )
+        .bind(decided[0].0)
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(stayed, 1);
+        papers.extend(decided[1..].iter().flat_map(|(_, documents)| *documents));
         let mut kept: Vec<Uuid> = sqlx::query_scalar(
             "SELECT document_id FROM member.broker_document UNION SELECT document_id FROM member.listing_document \
              UNION SELECT document_id FROM member.title_deed_reading",
@@ -1288,11 +1309,47 @@ async fn a_listings_papers_go_once_every_listing_they_are_on_has_been_closed_the
         .fetch_all(&pool)
         .await?;
         kept.sort();
-        assert_eq!(kept, papers[1..]);
+        let mut want = papers[1..].to_vec();
+        want.sort();
+        assert_eq!(kept, want);
         // A second run ends nothing more.
         erasure::erase(&pool, &keys, &[], &keep).await?;
         assert!(keys.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty());
         Ok(())
     })
     .await
+}
+
+/// An agent's claim of `owner` with its two papers, decided by staff `reviewed` days ago if at all.
+async fn agent_claim(
+    pool: &PgPool,
+    owner: Uuid,
+    reviewed: Option<i32>,
+) -> TestResult<(Uuid, [Uuid; 2])> {
+    let (claim_id, attorney, seal) = (
+        Uuid::now_v7(),
+        document(pool, owner, "power_of_attorney").await?,
+        document(pool, owner, "seal_certificate").await?,
+    );
+    sqlx::query(
+        "INSERT INTO member.business_claim (claim_id, member_id, business_no, start_date, trade_name, address, \
+         power_of_attorney, seal_certificate) VALUES ($1, $2, '9999900001', '2020-01-01', '합성 상호', '예시도', $3, $4)",
+    )
+    .bind(claim_id)
+    .bind(owner)
+    .bind(attorney)
+    .bind(seal)
+    .execute(pool)
+    .await?;
+    if let Some(days) = reviewed {
+        sqlx::query(
+            "INSERT INTO member.business_claim_review (claim_id, approved, staff_subject, staff_evidence, reviewed_at) \
+             VALUES ($1, true, 'staff-1', '합성', now() - make_interval(days => $2))",
+        )
+        .bind(claim_id)
+        .bind(days)
+        .execute(pool)
+        .await?;
+    }
+    Ok((claim_id, [attorney, seal]))
 }

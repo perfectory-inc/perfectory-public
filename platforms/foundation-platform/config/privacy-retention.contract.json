@@ -29,7 +29,7 @@
       "on_leave": "erase",
       "days": 0,
       "days_after_close": 30,
-      "basis": "개인정보 보호법 제21조. A direct listing's papers (its 등기부, an agent's 위임장·인감증명서, each a file beside the member's key and its link to the listing; a 등기부's reading and place) prove its owner while it is reviewed and shown: the erasure run deletes each, file and rows, once every listing it is on has been closed days_after_close days (room for a reopening or a report on it), and with its member at once. A paper a business claim names stays with the claim (member_activity). The period is temporary until legal review.",
+      "basis": "개인정보 보호법 제21조, 제24조의2 (a 인감증명서 carries a resident registration number: kept no longer than its need). A direct listing's papers (its 등기부, an agent's 위임장·인감증명서) prove its owner while it is reviewed and shown, and a company agent's 위임장·인감증명서 their right to claim its business while staff decide: each is a file beside the member's key, with its link to the listing and a 등기부's reading and place. The erasure run deletes each, file and rows, once every listing it is on has been closed days_after_close days (room for a reopening or a report on it) and every claim naming it was decided by staff that long ago, and with its member at once. The claim and staff's decision stay (member_activity), naming the paper by id. No text of a 위임장 or 인감증명서 is read or kept. The period is temporary until legal review.",
       "stores": ["member.listing_document", "member.title_deed_reading", "member.title_deed_place"]
     },
     {

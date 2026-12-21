@@ -201,9 +201,10 @@ pub struct EraseSettings {
 /// The kinds this store ends by their days, by their retention contract name, and what ends each.
 ///
 /// Each ends once its days (`$1`) are past: the rejoin checks by when the member left, a leaving member's consents once
-/// their leaving is that old (the newest leaving: a restore's re-appended one never moves it later), and a listing's
-/// papers ([`PAPERS`]: what this statement names, each with its file) once every listing they are on has been closed
-/// that long, unless a business claim names them.
+/// their leaving is that old (the newest leaving: a restore's re-appended one never moves it later), and the papers
+/// ([`PAPERS`]: what this statement names, each with its file) of listings and business claims once every listing they
+/// are on has been closed that long and every claim naming them was decided by staff that long ago (the claim and its
+/// decision stay, naming the paper by id).
 pub const EXPIRIES: [(&str, &str); 3] = [
     (
         "rejoin_check",
@@ -217,17 +218,21 @@ pub const EXPIRIES: [(&str, &str); 3] = [
     (
         "ownership_document",
         "SELECT d.document_id, d.member_id, d.object_key FROM member.broker_document d \
-         WHERE EXISTS (SELECT 1 FROM member.listing_document l WHERE l.document_id = d.document_id) \
+         WHERE (EXISTS (SELECT 1 FROM member.listing_document l WHERE l.document_id = d.document_id) \
+             OR EXISTS (SELECT 1 FROM member.business_claim c \
+                 WHERE d.document_id IN (c.power_of_attorney, c.seal_certificate))) \
          AND NOT EXISTS (SELECT 1 FROM member.listing_document l WHERE l.document_id = d.document_id \
              AND NOT coalesce((SELECT e.status = 'closed' AND e.occurred_at < now() - make_interval(days => $1) \
                  FROM member.listing_event e WHERE e.listing_id = l.listing_id::text \
                  ORDER BY e.version DESC, e.occurred_at DESC LIMIT 1), false)) \
          AND NOT EXISTS (SELECT 1 FROM member.business_claim c \
-             WHERE d.document_id IN (c.power_of_attorney, c.seal_certificate))",
+             WHERE d.document_id IN (c.power_of_attorney, c.seal_certificate) \
+             AND NOT EXISTS (SELECT 1 FROM member.business_claim_review r \
+                 WHERE r.claim_id = c.claim_id AND r.reviewed_at < now() - make_interval(days => $1)))",
     ),
 ];
 
-/// A closed listing's papers (its title deed, an agent's power of attorney and seal certificate).
+/// A closed listing's or a decided claim's papers (a title deed, an agent's power of attorney and seal certificate).
 const PAPERS: &str = EXPIRIES[2].0;
 
 /// What a paper's rows are deleted by, after its file: a deed's place and reading and its listings go before it.
