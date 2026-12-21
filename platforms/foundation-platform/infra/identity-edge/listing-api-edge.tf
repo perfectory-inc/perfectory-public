@@ -65,22 +65,9 @@ data "cloudflare_zero_trust_tunnel_cloudflared_token" "listing_api" {
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.listing_api.id
 }
 
-# This stack owns the secret and its value, write-only, as the data API tunnel's.
-resource "aws_secretsmanager_secret" "listing_api_tunnel" {
-  name        = local.listing_api.tunnel_secret
-  description = "The listing API task's Cloudflare tunnel token (${local.listing_api.hostname}); written by infra/identity-edge only."
-}
-
-resource "aws_secretsmanager_secret_version" "listing_api_tunnel" {
-  secret_id                = aws_secretsmanager_secret.listing_api_tunnel.id
-  secret_string_wo         = data.cloudflare_zero_trust_tunnel_cloudflared_token.listing_api.token
-  secret_string_wo_version = 1
-}
-
 # The listing service asks the member service, server to server, who a caller is and which office they hold a place in
 # (foundation-listing-api write.rs Members): its own Access service token, which the member hostname
-# admits (member-api-edge.tf), and the token's pair in a secret the listing task reads (contract
-# listing_api.member_access_secret). This stack owns the secret and its value, write-only, as the tunnel's.
+# admits (member-api-edge.tf), and the token's pair in the listing task's edge secret below.
 # The state keeps its client_secret: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 resource "cloudflare_zero_trust_access_service_token" "listing_api_members" {
   account_id = var.account_id
@@ -95,23 +82,9 @@ resource "cloudflare_zero_trust_access_policy" "listing_api_members" {
   include    = [{ service_token = { token_id = cloudflare_zero_trust_access_service_token.listing_api_members.id } }]
 }
 
-resource "aws_secretsmanager_secret" "listing_api_member_access" {
-  name        = local.listing_api.member_access_secret
-  description = "The listing API's Access service token to the member API (${local.member_api.hostname}); written by infra/identity-edge only."
-}
-
-resource "aws_secretsmanager_secret_version" "listing_api_member_access" {
-  secret_id = aws_secretsmanager_secret.listing_api_member_access.id
-  secret_string_wo = jsonencode({
-    client_id     = cloudflare_zero_trust_access_service_token.listing_api_members.client_id
-    client_secret = cloudflare_zero_trust_access_service_token.listing_api_members.client_secret
-  })
-  secret_string_wo_version = 1
-}
-
 # The listing task's tunnel token and its Access service token in one secret (contract listing_api.edge_secret): this
-# stack writes both and the listing task's execution role alone reads both (contract secrets.rule). The two secrets above
-# go once the task reads this one. The values are the Cloudflare resources' own, as above: nothing new is made.
+# stack writes both and the listing task's execution role alone reads both (contract secrets.rule). The values are the
+# Cloudflare resources' own: nothing new is made.
 resource "aws_secretsmanager_secret" "listing_api_edge" {
   name        = local.listing_api.edge_secret
   description = "The listing API task's tunnel token and its Access service token to the member API (${local.member_api.hostname}); written by infra/identity-edge only."
