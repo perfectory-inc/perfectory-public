@@ -91,21 +91,25 @@ resource "aws_cloudwatch_metric_alarm" "ai_node_silent" {
   }
 }
 
-resource "aws_cloudwatch_metric_alarm" "ai_node_root_disk" {
-  alarm_name          = "${local.project}-ai-node-root-disk"
-  alarm_description   = "The AI node's root file system is over ${local.ai_node.alarms.root_disk_percent} % full."
+# One per file system the agent measures (the node's contract monitoring.disks): the root, and /data that holds the
+# containers and models (12-16: a dockerd log burst filled it with no alarm). Armed once the node reports, like the rest.
+resource "aws_cloudwatch_metric_alarm" "ai_node_disk" {
+  for_each            = local.ai_node.registered ? local.ai_node.alarms.disk_percent : {}
+  alarm_name          = "${local.project}-ai-node-${each.key == "/" ? "root" : trimprefix(each.key, "/")}-disk"
+  alarm_description   = "The AI node's file system ${each.key} is over ${each.value} % full."
   namespace           = "CWAgent"
   metric_name         = "disk_used_percent"
-  dimensions          = { host = local.ai_node.host, path = "/", fstype = "ext4" }
+  dimensions          = { host = local.ai_node.host, path = each.key, fstype = "ext4" }
   statistic           = "Maximum"
   period              = 300
   evaluation_periods  = 2
-  threshold           = local.ai_node.alarms.root_disk_percent
+  threshold           = each.value
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "missing"
   alarm_actions       = [aws_sns_topic.alarms.arn]
+}
 
-  lifecycle {
-    enabled = local.ai_node.registered
-  }
+moved {
+  from = aws_cloudwatch_metric_alarm.ai_node_root_disk
+  to   = aws_cloudwatch_metric_alarm.ai_node_disk["/"]
 }
