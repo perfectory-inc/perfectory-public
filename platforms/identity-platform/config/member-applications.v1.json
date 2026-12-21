@@ -12,6 +12,8 @@
       "display": "Gongzzang web",
       "redirect_uris": ["https://next.gongzzang.app/api/auth/callback", "https://gongzzang.app/api/auth/callback"],
       "post_logout_redirect_uris": ["https://next.gongzzang.app/", "https://gongzzang.app/"],
+      "login_base_uri": "https://next.gongzzang.app",
+      "login_reason": "Zitadel sends this app's sign-in to <login_base_uri>/login?authRequest=, the web's own sign-in pages (products/gongzzang apps/web app/(public)/login), which the member API finishes; next.gongzzang.app until launch, then gongzzang.app with the web's address.",
       "redirect_reason": "next.gongzzang.app is the check address until launch; gongzzang.app is the launch address, listed now so the switch is one address in the web's settings and no change here."
     }
   ]

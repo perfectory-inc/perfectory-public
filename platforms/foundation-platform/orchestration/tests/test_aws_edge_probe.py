@@ -332,6 +332,20 @@ class TheSignIn(unittest.TestCase):
         slow = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (200, None)}, clock, 6.0)
         self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=slow, clock=clock), ["the login page took 12.0 s, over 10 s"])
 
+    def test_a_member_app_is_sent_to_the_product_s_own_login_page_and_the_walk_stops_there(self):
+        # The product's pages sit behind the site's staff gate until launch: only Zitadel's redirect is held.
+        member = {**self.APP, "login": "https://app.example.invalid"}
+        ours = SignInOpener({self.AUTHORIZE: (302, "https://app.example.invalid/login?authRequest=V2_1")})
+        self.assertEqual(handler.sign_in(self.ISSUER, member, 10, opener=ours), [])
+        self.assertEqual(len(ours.opened), 1)
+        issuer_s = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1")})
+        self.assertEqual(handler.sign_in(self.ISSUER, member, 10, opener=issuer_s),
+                         ["authorize sent the browser to /ui/v2/login/login, not https://app.example.invalid/login"])
+        # A staff app's login on the issuer is walked into the page as before.
+        staff = {**self.APP, "login": f"https://{self.ISSUER}/ui/v2/login"}
+        opener = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (200, None)})
+        self.assertEqual(handler.sign_in(self.ISSUER, staff, 10, opener=opener), [])
+
     def test_every_web_app_is_walked_and_a_failure_names_its_app(self):
         walked = []
 
