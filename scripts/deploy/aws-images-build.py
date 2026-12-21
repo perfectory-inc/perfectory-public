@@ -732,7 +732,7 @@ def config_holds(archive: Path, config: str) -> None:
     if (match.group(1) if match else None) != config:
         raise SystemExit(f"FAIL aws-images: the loaded {CONFIG_IMAGE} image is not {config}: {loaded.strip()}")
     result = subprocess.run(["docker", "run", "--rm", *OFFLINE, "--entrypoint", "/bin/sh", config, "-c",
-                             "test -s /work/main.tf && test -s /work/.terraform.lock.hcl && command -v sha256sum && tofu version"],
+                             "test -s /work/main.tf && test -s /work/.terraform.lock.hcl && test -s /work/member-login-text.json && command -v sha256sum && tofu version"],
                             cwd=PLATFORM_TREE, text=True, capture_output=True, check=False)
     if result.returncode != 0 or "OpenTofu v" not in result.stdout:
         raise SystemExit(f"FAIL aws-images: the {CONFIG_IMAGE} image does not hold its module or its OpenTofu does "

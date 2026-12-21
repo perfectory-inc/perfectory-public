@@ -629,6 +629,19 @@ resource "zitadel_login_policy" "members" {
   )
 }
 
+# The members' login pages in Korean. Login V2 ships no Korean (v4.21.0 apps/login/locales: ar de en es fr hu it ja nl
+# pl pt ru tr uk zh) and drops a language it lacks, so a Korean browser's ko falls back to the instance default, en
+# (apps/login/src/i18n/request.ts); the members' organization's en text is therefore our Korean, every key of the
+# login's v4.21.0 en.json in member-login-text.json, the one list of our wording (a key a later login adds shows
+# English until it is added). The login takes it from ?organization=, which the members' org scope sets; the staff
+# organization keeps the built-in text.
+# shortcut: Korean held as en, language = "ko" once the login ships a ko.json.
+resource "zitadel_hosted_login_translation" "members" {
+  org_id       = zitadel_org.members.id
+  language     = "en"
+  translations = jsonencode(jsondecode(file("${path.module}/member-login-text.json")))
+}
+
 output "results" {
   sensitive = true
   precondition {
