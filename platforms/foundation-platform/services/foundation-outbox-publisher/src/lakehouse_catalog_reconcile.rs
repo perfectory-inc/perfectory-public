@@ -37,8 +37,12 @@
 //!    `reconciler.retired`): a table nothing writes or reads any more leaves the catalog in the
 //!    deploy that stops declaring it, and is never drift.
 //!
+//! 9. takes back every grant of a principal the declaration retires (the environment contract's
+//!    `reconciler.retired_principals`): a lane's client goes in the deploy that stops declaring the
+//!    lane, its grants stay in Lakekeeper until taken back.
+//!
 //! It removes nothing else. What it would have to remove or change is drift: a namespace or table
-//! the declaration does not hold, a grant to a principal that is no declared lane, a declared table whose schema is not its contract's or
+//! the declaration does not hold, a grant to a principal that is no declared or retired lane, a declared table whose schema is not its contract's or
 //! that holds a declared property at another value, a
 //! warehouse whose profile is not the declaration's (its key prefix cannot change). Drift fails
 //! the run in `fail` mode (prod) and is only printed in `report` mode (dev, whose probes make
@@ -108,6 +112,10 @@ struct Declaration {
     /// The tables no longer declared that the reconciler drops, with their files.
     #[serde(default)]
     retired: Vec<String>,
+    /// The principals (`oidc~<client id>`) of lanes no longer declared, whose grants the reconciler
+    /// takes back: the deploy that stops declaring a lane deletes its client, not its grants.
+    #[serde(default)]
+    retired_principals: Vec<String>,
 }
 
 impl Declaration {
@@ -385,8 +393,8 @@ fn declared_grants(declaration: &Declaration, table: &str) -> BTreeSet<Grant> {
 }
 
 /// The grants to make (declared, not live), the grants to take back (live, not declared, held by a
-/// declared lane: the declaration is the whole of what a lane may do) and the drift (live, not
-/// declared, held by a principal no lane is). The operator's own assignments (its ownership of what
+/// declared lane or a retired lane's principal: the declaration is the whole of what a lane may do)
+/// and the drift (live, not declared, held by a principal no lane is or was). The operator's own assignments (its ownership of what
 /// it created) are none of them.
 fn grant_changes(
     live: &BTreeSet<Grant>,
@@ -399,7 +407,9 @@ fn grant_changes(
         .difference(&declared)
         .filter(|(_, user)| *user != declaration.operator)
         .cloned()
-        .partition(|(_, user)| declaration.lanes.contains_key(user));
+        .partition(|(_, user)| {
+            declaration.lanes.contains_key(user) || declaration.retired_principals.contains(user)
+        });
     (missing, revoke, extra)
 }
 

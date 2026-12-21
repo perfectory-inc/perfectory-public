@@ -141,6 +141,29 @@ fn a_grant_a_declared_lane_no_longer_declares_is_taken_back() -> anyhow::Result<
     Ok(())
 }
 
+/// 2026-12-21: the deploy that stopped declaring listing_version_silver_load deleted its client, and
+/// its selects stayed in Lakekeeper as drift that failed every apply. A retired lane's principal
+/// loses its grants; an unknown principal's are still drift.
+#[test]
+fn a_retired_lanes_grants_are_taken_back() -> anyhow::Result<()> {
+    let mut declared = declaration(&[TABLE.as_str()], json!({LANE: {"select": [TABLE]}}))?;
+    declared.retired_principals = vec!["oidc~retired".to_owned()];
+    let live: BTreeSet<Grant> = [
+        ("select".to_owned(), LANE.to_owned()),
+        ("select".to_owned(), "oidc~retired".to_owned()),
+        ("select".to_owned(), "oidc~other".to_owned()),
+    ]
+    .into();
+    let (missing, revoke, extra) = grant_changes(&live, &declared, TABLE.as_str());
+    assert!(missing.is_empty());
+    assert_eq!(
+        revoke,
+        vec![("select".to_owned(), "oidc~retired".to_owned())]
+    );
+    assert_eq!(extra, vec![("select".to_owned(), "oidc~other".to_owned())]);
+    Ok(())
+}
+
 /// A pin is granted as Lakekeeper's `write` (2026-12-10: six by-PNU bakes holding select alone were
 /// refused 403 on the tag that pins the Gold they serve), so a live write is no drift.
 #[test]
