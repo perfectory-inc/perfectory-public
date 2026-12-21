@@ -5,7 +5,7 @@ import { createServerApi } from "@/lib/api";
 import { clientAddress } from "@/lib/http/client-address";
 import { problem } from "@/lib/http/problem";
 import { GENERATED_API_PROXY_ROUTE_POLICIES } from "@/lib/policies/traffic-auth-policy.generated";
-import { checkRate } from "@/lib/ratelimit";
+import { checkRate, LOAD_TOKEN_HEADER } from "@/lib/ratelimit";
 import { SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { freshSession } from "@/lib/session/refresh";
 import { hasAnyRole } from "@/lib/session/roles";
@@ -59,6 +59,9 @@ async function buildProxyRequestOptions(
   // A listing edit names the version it changes; the platform answers 428 without it.
   const ifMatch = req.headers.get("if-match");
   if (ifMatch) headers["If-Match"] = ifMatch;
+  // The API skips its rate limit for our load test's token too, so it goes on.
+  const loadToken = req.headers.get(LOAD_TOKEN_HEADER);
+  if (loadToken) headers[LOAD_TOKEN_HEADER] = loadToken;
 
   // throwHttpErrors=false: 4xx/5xx 도 정상 Response 로 받아 body 한 번만 읽음.
   // 기존 동작 (throw → catch → err.response.text()) 은 ky 가 error 생성 시 body 를
@@ -195,6 +198,7 @@ async function checkApiProxyRateLimit(
     resolveApiProxyRateKey(req, policy, session),
     policy.rate.limit,
     policy.rate.windowSec,
+    req.headers,
   );
   if (result.allowed) return null;
 

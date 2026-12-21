@@ -89,7 +89,7 @@ data "aws_iam_policy_document" "gongzzang_execution" {
     sid     = "InjectItsSecrets"
     actions = ["secretsmanager:GetSecretValue"]
     resources = [local.gongzzang_secret, local.gongzzang_placed, data.aws_secretsmanager_secret.gongzzang_tunnel.arn,
-    aws_secretsmanager_secret.identity_results.arn]
+    aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.source[local.gongzzang.load_token_source].arn]
   }
 }
 
@@ -121,11 +121,26 @@ locals {
   gongzzang_shared_secrets = [
     { name = "ZITADEL_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:gongzzang_app_audience::" },
     { name = "INTERNAL_AUTH_SECRET", valueFrom = "${local.gongzzang_secret}:internal_auth_secret::" },
+    # Our load test's token (contract gongzzang_app.load_token_source): a request carrying it skips the rate limits.
+    { name = "GONGZZANG_LOAD_TOKEN", valueFrom = aws_secretsmanager_secret.source[local.gongzzang.load_token_source].arn },
   ]
   # How long audit_log keeps a month: the privacy retention contract's kind whose stores name it, written nowhere else;
   # the migrate task's grants step writes it into the database (gongzzang-grants-aws.sql), where the API cannot change it.
   gongzzang_retention_kinds = jsondecode(file("${path.module}/../../config/privacy-retention.contract.json")).kinds
   gongzzang_audit_keep_days = one([for kind in local.gongzzang_retention_kinds : kind.days if contains(kind.stores, "gongzzang.audit_log")])
+}
+
+# Our load test's token, in its source slot (contract gongzzang_app.load_token_source; collect.tf): the load role reads
+# it, the task gets it. A new version only needs the task to start again.
+ephemeral "aws_secretsmanager_random_password" "gongzzang_load_token" {
+  password_length     = 40
+  exclude_punctuation = true
+}
+
+resource "aws_secretsmanager_secret_version" "gongzzang_load_token" {
+  secret_id                = aws_secretsmanager_secret.source[local.gongzzang.load_token_source].id
+  secret_string_wo         = ephemeral.aws_secretsmanager_random_password.gongzzang_load_token.random_password
+  secret_string_wo_version = 1
 }
 
 resource "aws_ecs_task_definition" "gongzzang" {

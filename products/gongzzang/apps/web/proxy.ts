@@ -203,6 +203,7 @@ async function checkAuthRateLimit(req: NextRequest): Promise<NextResponse | null
     resolveAuthRateKey(req, policy),
     policy.rate.limit,
     policy.rate.windowSec,
+    req.headers,
   );
   if (r.allowed) return null;
 
@@ -225,6 +226,7 @@ async function checkPublicMapRateLimit(req: NextRequest): Promise<NextResponse |
     `${policy.rate.keyPrefix}:${clientAddress(req.headers)}`,
     policy.rate.limit,
     policy.rate.windowSec,
+    req.headers,
   );
   if (r.allowed) return null;
 

@@ -28,6 +28,7 @@ vi.mock("@/lib/session/refresh", () => ({
 
 vi.mock("@/lib/ratelimit", () => ({
   checkRate: checkRateMock,
+  LOAD_TOKEN_HEADER: "Foundation-Load-Token",
 }));
 
 const { GET, POST, PUT } = await import("@/app/api/proxy/[...path]/route");
@@ -149,6 +150,33 @@ describe("api proxy route", () => {
     );
   });
 
+  it("passes our load test's token on to the API, whose rate limit skips it too", async () => {
+    getSessionMock.mockResolvedValueOnce(session());
+    apiMock.mockResolvedValueOnce(
+      new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
+    );
+
+    await PUT(
+      new NextRequest("http://localhost:3000/api/proxy/listings/l_1", {
+        method: "PUT",
+        headers: {
+          cookie: "sid=sid_1",
+          "foundation-load-token": "t",
+          "content-type": "application/json",
+        },
+        body: "{}",
+      }),
+      { params: Promise.resolve({ path: ["listings", "l_1"] }) },
+    );
+
+    expect(apiMock).toHaveBeenCalledWith(
+      "listings/l_1",
+      expect.objectContaining({
+        headers: expect.objectContaining({ "Foundation-Load-Token": "t" }),
+      }),
+    );
+  });
+
   it("preserves binary responses as bytes", async () => {
     getSessionMock.mockResolvedValueOnce(session());
     const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xdb]);
@@ -224,7 +252,12 @@ describe("api proxy route", () => {
       type: "https://gongzzang.com/errors/proxy/too-many-requests",
       status: 429,
     });
-    expect(checkRateMock).toHaveBeenCalledWith("api-proxy:authenticated-read:user_1", 240, 60);
+    expect(checkRateMock).toHaveBeenCalledWith(
+      "api-proxy:authenticated-read:user_1",
+      240,
+      60,
+      expect.any(Headers),
+    );
     expect(apiMock).not.toHaveBeenCalled();
   });
 

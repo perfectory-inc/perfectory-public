@@ -177,6 +177,9 @@ const ServerEnvSchema = PublicEnvSchema.extend({
   INTERNAL_AUTH_SECRET: isProduction
     ? requiredInternalAuthSecret
     : requiredInternalAuthSecret.default(devInternalAuthSecret),
+  // Our load test's token (the platform's gongzzang_app.load_token_source): a request carrying it skips the rate
+  // limits (lib/ratelimit.ts). Absent, nothing is skipped.
+  GONGZZANG_LOAD_TOKEN: z.string().min(1).optional(),
 });
 
 const isServer = typeof window === "undefined";
@@ -201,6 +204,7 @@ const parsed = Schema.safeParse({
   DATABASE_URL: process.env.DATABASE_URL,
   SESSION_SECRET: process.env.SESSION_SECRET,
   INTERNAL_AUTH_SECRET: process.env.INTERNAL_AUTH_SECRET,
+  GONGZZANG_LOAD_TOKEN: process.env.GONGZZANG_LOAD_TOKEN,
 });
 
 if (!parsed.success) {

@@ -81,14 +81,41 @@ pub trait BackendRateLimiter: Send + Sync {
 pub struct BackendRateLimitState {
     limiter: Arc<dyn BackendRateLimiter>,
     routes: RoutePolicies,
+    /// Our load test's token (the platform's `gongzzang_app.load_token_source`); none skips nothing.
+    load_token: Option<Arc<str>>,
 }
 
 impl BackendRateLimitState {
     #[must_use]
-    pub fn new(limiter: Arc<dyn BackendRateLimiter>, routes: RoutePolicies) -> Self {
-        Self { limiter, routes }
+    pub fn new(
+        limiter: Arc<dyn BackendRateLimiter>,
+        routes: RoutePolicies,
+        load_token: Option<String>,
+    ) -> Self {
+        Self {
+            limiter,
+            routes,
+            load_token: load_token.filter(|token| !token.is_empty()).map(Arc::from),
+        }
+    }
+
+    /// Whether the request carries our load test's token in [`LOAD_TOKEN_HEADER`]: both sides hashed, so the
+    /// comparison runs over equal lengths whatever was sent, in constant time.
+    fn is_our_load_test(&self, parts: &Parts) -> bool {
+        use sha2::{Digest, Sha256};
+        use subtle::ConstantTimeEq;
+        let (Some(token), Some(sent)) = (&self.load_token, parts.headers.get(LOAD_TOKEN_HEADER))
+        else {
+            return false;
+        };
+        Sha256::digest(sent.as_bytes())
+            .ct_eq(&Sha256::digest(token.as_bytes()))
+            .into()
     }
 }
+
+/// The header our load test sends its token in (the platform's r2-connections `visitor_rate_limit.load_token_header`).
+pub const LOAD_TOKEN_HEADER: &str = "foundation-load-token";
 
 pub struct PgBackendRateLimiter {
     pool: sqlx::PgPool,
@@ -147,6 +174,9 @@ pub async fn enforce_backend_rate_limit(
         return next.run(req).await;
     };
     let (mut parts, body) = req.into_parts();
+    if state.is_our_load_test(&parts) {
+        return next.run(Request::from_parts(parts, body)).await;
+    }
     let key = resolve_rate_key(&rule, &mut parts).await;
     let req = Request::from_parts(parts, body);
     match state
@@ -336,7 +366,7 @@ mod tests {
         Router::new()
             .route("/listings/{id}", get(|| async { "ok" }))
             .layer(middleware::from_fn_with_state(
-                BackendRateLimitState::new(limiter, routes),
+                BackendRateLimitState::new(limiter, routes, Some("load-secret".to_owned())),
                 enforce_backend_rate_limit,
             ))
             .layer(source.into_extension())
@@ -365,6 +395,21 @@ mod tests {
         let body =
             String::from_utf8(to_bytes(second.into_body(), 1024).await.unwrap().to_vec()).unwrap();
         assert!(body.contains("https://gongzzang.com/errors/backend/too-many-requests"));
+    }
+
+    #[tokio::test]
+    async fn our_load_tests_token_alone_skips_the_limit() {
+        let limiter = Arc::new(InMemoryBackendRateLimiter::default());
+        let app = limited_listing_app(limiter, ClientIpSource::RightmostXForwardedFor);
+        let client = ("x-forwarded-for", "203.0.113.10");
+
+        for _ in 0..3 {
+            let ours = get_listing(&app, &[client, (LOAD_TOKEN_HEADER, "load-secret")]).await;
+            assert_eq!(ours.status(), StatusCode::OK);
+        }
+        assert_eq!(get_listing(&app, &[client]).await.status(), StatusCode::OK);
+        let forged = get_listing(&app, &[client, (LOAD_TOKEN_HEADER, "guess")]).await;
+        assert_eq!(forged.status(), StatusCode::TOO_MANY_REQUESTS);
     }
 
     /// Regression for the leftmost `X-Forwarded-For` key: the caller writes the left of the list
@@ -439,7 +484,7 @@ mod tests {
         let app = Router::new()
             .route("/users/me", get(|| async { "ok" }))
             .layer(middleware::from_fn_with_state(
-                BackendRateLimitState::new(limiter.clone(), routes),
+                BackendRateLimitState::new(limiter.clone(), routes, None),
                 enforce_backend_rate_limit,
             ))
             .layer(middleware::from_fn(insert_auth))
