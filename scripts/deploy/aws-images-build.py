@@ -103,7 +103,7 @@ def _record_module():
 
 _record = _record_module()
 TARGET, DIGEST, SCHEMA, RECORD, BUILT = _record.TARGET, _record.DIGEST, _record.SCHEMA, _record.RECORD, _record.BUILT
-images_contract, push, index_digest, readable = _record.images_contract, _record.push, _record.index_digest, _record.readable
+images_contract, push, tag_index, readable = _record.images_contract, _record.push, _record.tag_index, _record.readable
 EXTENSIONS_CONTRACT = PLATFORM_TREE / "contracts" / "lakehouse" / "duckdb-extensions.contract.json"
 CODE_LOCATION_DOCKERFILE = "orchestration/deploy/Dockerfile.aws"
 MAINTENANCE_DOCKERFILE = "orchestration/deploy/Dockerfile.maintenance"
@@ -873,15 +873,12 @@ def main() -> int:
     for name in ("code-location", "maintenance", "matching", "tiles", "runtime", *SERVICE_IMAGES):
         if name not in reused:
             tag = f"{repository}:{commit}-aws-{name}"
-            run("docker", "buildx", "imagetools", "create", "--tag", tag,
-                f"{repository}@{images[f'{name}-arm64']['oci_manifest']}")
-            entries[name] = {"tag": tag, "digest": index_digest(tag), "platforms": [TARGET],
+            entries[name] = {"tag": tag, "digest": tag_index(tag, f"{repository}@{images[f'{name}-arm64']['oci_manifest']}"), "platforms": [TARGET],
                              TARGET: images[f"{name}-arm64"]["oci_manifest"]}
     mirror_images(repository)
     if dagster_built:
-        run("docker", "buildx", "imagetools", "create", "--tag", dagster_reference,
-            f"{repository}@{images['dagster-arm64']['oci_manifest']}")
-        dagster_found, dagster_commit = index_digest(dagster_reference), commit
+        dagster_found = tag_index(dagster_reference, f"{repository}@{images['dagster-arm64']['oci_manifest']}")
+        dagster_commit = commit
     # The digest read once; its signature is its source commit's (this one when this run built it).
     entries["dagster"] = {"tag": dagster_reference, "digest": dagster_found, "platforms": [TARGET],
                           "source_commit": dagster_commit}

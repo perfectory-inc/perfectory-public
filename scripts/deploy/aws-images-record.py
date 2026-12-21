@@ -92,9 +92,18 @@ def push(layout: Path, name: str, digest: str, reference: str) -> None:
         raise SystemExit(f"FAIL aws-images: {reference} is not readable as {digest} after {sum(READ_DELAYS)}s")
 
 
-def index_digest(reference: str) -> str:
-    raw = subprocess.run(["skopeo", "inspect", "--raw", f"docker://{reference}"], check=True, capture_output=True).stdout
-    return "sha256:" + hashlib.sha256(raw).hexdigest()
+def tag_index(reference: str, *sources: str) -> str:
+    """Tags `reference` with an index over `sources` and returns its digest, hashed from the bytes imagetools pushes
+    (--dry-run prints them: buildx commands/imagetools/create.go), so nothing is read back by tag right after the push,
+    which GHCR may answer with manifest unknown (registry.read_delays_reason); the push is then read back by digest."""
+    command = ["docker", "buildx", "imagetools", "create", "--tag", reference, *sources]
+    index = subprocess.run([*command[:4], "--dry-run", *command[4:]], cwd=PLATFORM_TREE, check=True,
+                           capture_output=True).stdout.removesuffix(b"\n")
+    digest = "sha256:" + hashlib.sha256(index).hexdigest()
+    run(*command)
+    if not readable(f"{reference.rsplit(':', 1)[0]}@{digest}", digest):
+        raise SystemExit(f"FAIL aws-images: {reference} is not readable as {digest} after {sum(READ_DELAYS)}s")
+    return digest
 
 
 def join(out: Path, repository: str, release_publisher: str | None, raon_image: str | None = None) -> int:
@@ -111,17 +120,15 @@ def join(out: Path, repository: str, release_publisher: str | None, raon_image: 
         if not DIGEST.fullmatch(release_publisher or "") or not DIGEST.fullmatch(publisher.get(TARGET, "")):
             raise SystemExit("FAIL aws-images: joining the publisher takes the release's amd64 and the arm64 digest")
         joined = f"{repository}:{commit}-aws-publisher"
-        run("docker", "buildx", "imagetools", "create", "--tag", joined,
-            f"{repository}@{release_publisher}", f"{repository}@{publisher[TARGET]}")
-        publisher = {"tag": joined, "digest": index_digest(joined), "platforms": ["linux/amd64", TARGET],
+        publisher = {"tag": joined, "digest": tag_index(joined, f"{repository}@{release_publisher}",
+                                                        f"{repository}@{publisher[TARGET]}"), "platforms": ["linux/amd64", TARGET],
                      "linux/amd64": release_publisher, TARGET: publisher[TARGET]}
     images = {"publisher": publisher, **built["images"]}
     if raon_image is not None:
         if not DIGEST.fullmatch(raon_image):
             raise SystemExit("FAIL aws-images: --raon-image is not a sha256 digest")
         raon = f"{repository}:{commit}-aws-raon"
-        run("docker", "buildx", "imagetools", "create", "--tag", raon, f"{repository}@{raon_image}")
-        images["raon"] = {"tag": raon, "digest": index_digest(raon), "platforms": ["linux/amd64"],
+        images["raon"] = {"tag": raon, "digest": tag_index(raon, f"{repository}@{raon_image}"), "platforms": ["linux/amd64"],
                           "linux/amd64": raon_image}
     record = {"schema_version": SCHEMA, "source_commit": commit, "images": images, "measured": built["measured"]}
     (out / RECORD).write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
