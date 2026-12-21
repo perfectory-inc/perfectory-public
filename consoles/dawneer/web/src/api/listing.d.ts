@@ -560,7 +560,7 @@ export interface components {
         };
         /**
          * Listing
-         * @description 쓰기의 본문: 매물의 필드. listing_id·version·status·published_at·updated_at·place_id 는 서비스가 정하고, transaction_method 는 내는 쪽을 따른다(사무소면 brokerage, 사업자면 direct).
+         * @description 쓰기의 본문: 매물의 필드. listing_id·version·status·published_at·updated_at·place_id·real_ownership_verified 는 서비스가 정하고(회원이 자기 실소유를 적지 않는다), transaction_method 는 내는 쪽을 따른다(사무소면 brokerage, 사업자면 direct).
          */
         ListingFields: {
             /** @description 대표 자산의 종류. */
@@ -613,8 +613,6 @@ export interface components {
             price_negotiable?: boolean;
             /** @description 대표 자산의 PNU (19자리). */
             primary_pnu?: string | null;
-            /** @description 실소유 확인됨. */
-            real_ownership_verified?: boolean;
             /** @description 매매가 (원). */
             sale_price_krw?: number;
             /** @description 태그. */
