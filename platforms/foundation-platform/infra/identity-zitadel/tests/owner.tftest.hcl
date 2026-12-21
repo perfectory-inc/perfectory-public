@@ -45,7 +45,11 @@ variables {
   # The break-glass account's: synthetic, not credentials.
   break_glass_credentials = jsonencode({ password = "synthetic", totp_secret = "SYNTHETICSYNTHETICSYNTHETIC23456" }) # gitleaks:allow (synthetic)
   # The owner's address slot as this stack first writes it: empty.
-  staff_owner = "{}"
+  staff_owner       = "{}"
+  synthetic_members = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.synthetic_members)
+  # The synthetic members' passwords: synthetic, not credentials.
+  load_members_credentials = jsonencode({ password = "synthetic" }) # gitleaks:allow (synthetic)
+  owner_trial_credentials  = jsonencode({ password = "synthetic" }) # gitleaks:allow (synthetic)
 }
 
 # As the first instance stores the owner: at the org's domain; with the address slot empty nothing is renamed.
@@ -79,6 +83,14 @@ run "the_owner_is_found_at_the_org_domain" {
   assert {
     condition     = length(zitadel_machine_user.load_test) == jsondecode(file("../../config/aws-platform.contract.json")).identity.load_test.clients && alltrue([for user in zitadel_machine_user.load_test : user.with_secret])
     error_message = "the load test's machine users are the contract's number, each with a client secret"
+  }
+  assert {
+    condition     = length(zitadel_human_user.load_member) == jsondecode(file("../../config/aws-platform.contract.json")).identity.synthetic_members.load.count && alltrue([for user in zitadel_human_user.load_member : user.org_id == zitadel_org.members.id && user.is_email_verified])
+    error_message = "the load members are the contract's number, in the members' organization"
+  }
+  assert {
+    condition     = length(zitadel_human_user.owner_trial) == 0
+    error_message = "with the address slot empty there is no temporary member for the owner"
   }
   assert {
     condition     = local.owner_ids == tolist(["999999999999999999"])
@@ -202,6 +214,10 @@ run "a_renamed_owner_is_found_by_the_address" {
   assert {
     condition     = terraform_data.owner_login == null && zitadel_user_grant.platform_owner.user_id == "999999999999999999"
     error_message = "a renamed owner keeps their grants and is not renamed again"
+  }
+  assert {
+    condition     = length(zitadel_human_user.owner_trial) == 1 && zitadel_human_user.owner_trial[0].user_name == "owner-trial" && nonsensitive(zitadel_human_user.owner_trial[0].email == "owner@example.test")
+    error_message = "the owner's temporary member signs in by the slot's address, under its own user name"
   }
 }
 

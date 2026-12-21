@@ -190,6 +190,23 @@ variable "member_link" {
   })
 }
 
+variable "synthetic_members" {
+  description = "The contract's identity.synthetic_members (aws-platform.contract.json), as JSON: the load members' number and user name prefix, and whether the owner's temporary member exists."
+  type        = string
+}
+
+variable "load_members_credentials" {
+  description = "The load members' one password (identity.secrets.load_members), as JSON {\"password\": ...}."
+  type        = string
+  sensitive   = true
+}
+
+variable "owner_trial_credentials" {
+  description = "The owner's temporary member's password (identity.secrets.owner_trial), as JSON {\"password\": ...}."
+  type        = string
+  sensitive   = true
+}
+
 variable "principal_kind_action" {
   description = "platforms/identity-platform/infra/zitadel/actions/principal-kind.js, as read."
   type        = string
@@ -793,12 +810,49 @@ resource "zitadel_personal_access_token" "member_link" {
   expiration_date = var.member_link.token_expires
 }
 
+# Synthetic members (contract identity.synthetic_members): human users of the members' organization, made here alone,
+# never by hand. The load members sign in with one password; the owner's temporary member by the staff owner slot's
+# address, while the slot names one. Their passwords are set as they are made (write-only: in no state). The member
+# link output names each one's id and kind, and the member service marks the member it makes of such a sign-in.
+locals {
+  synthetic_members = jsondecode(var.synthetic_members)
+}
+
+resource "zitadel_human_user" "load_member" {
+  count                        = local.synthetic_members.load.count
+  org_id                       = zitadel_org.members.id
+  user_name                    = "${local.synthetic_members.load.username_prefix}${count.index + 1}"
+  first_name                   = "Load"
+  last_name                    = "Member ${count.index + 1}"
+  email                        = "${local.synthetic_members.load.username_prefix}${count.index + 1}@${zitadel_org.members.primary_domain}"
+  is_email_verified            = true
+  initial_password             = jsondecode(var.load_members_credentials).password
+  initial_skip_password_change = true
+}
+
+resource "zitadel_human_user" "owner_trial" {
+  count                        = local.synthetic_members.owner_trial && local.owner_login_set ? 1 : 0
+  org_id                       = zitadel_org.members.id
+  user_name                    = "owner-trial"
+  first_name                   = "Owner"
+  last_name                    = "Trial"
+  email                        = local.owner_login
+  is_email_verified            = true
+  initial_password             = jsondecode(var.owner_trial_credentials).password
+  initial_skip_password_change = true
+}
+
 # Written to the member link secret alone (infra/aws identity-internal.tf), which only the member API's task reads.
 output "member_link" {
   sensitive = true
   value = {
     token        = zitadel_personal_access_token.member_link.token
     organization = zitadel_org.members.id
+    # One string, as the member task's secret takes a key's value: {"<user id>": "load" | "temporary"}. zipmap, as the
+    # mocked provider of tests/ gives every user one id.
+    synthetic = jsonencode(merge(
+      zipmap(zitadel_human_user.load_member[*].id, [for _ in zitadel_human_user.load_member : "load"]),
+    zipmap(zitadel_human_user.owner_trial[*].id, [for _ in zitadel_human_user.owner_trial : "temporary"])))
   }
 }
 

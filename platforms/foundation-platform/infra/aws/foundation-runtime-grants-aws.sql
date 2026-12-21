@@ -68,6 +68,8 @@ GRANT INSERT ON TABLE member.business_claim, member.business_claim_decision, mem
 GRANT INSERT ON TABLE member.business_certificate, member.business_certificate_attempt TO foundation_member;
 -- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member).
 GRANT INSERT ON TABLE member.identity_verification TO foundation_member;
+-- A synthetic member's mark (identity.synthetic_members), made with the member at its first look.
+GRANT INSERT ON TABLE member.synthetic_member TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
 -- A listing's owner and what review made of it come from the listing service's version events, and a report's
 -- decision from its decision events, which the outbox relay delivers to the member service's own member.listing_event

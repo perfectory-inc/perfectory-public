@@ -21,7 +21,7 @@ use foundation_member_api::{
     schema, tell_reviewed_listings,
     vault::{phone_digits, MemberKeys, Vault},
     Claim, Consented, Decided, Decision, Drafted, MemberKind, NewConsent, NewContact, NewMember,
-    PersonalReadError, Queries, Refusal, SignUp, TermsDecision,
+    PersonalReadError, Proof, Queries, Refusal, SignUp, TermsDecision,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -475,6 +475,15 @@ async fn a_member_signs_up_once() -> TestResult {
         .fetch_one(&pool)
         .await?;
         assert_eq!(created, 1);
+        // A synthetic member (identity.synthetic_members): no contact, and its mark alone stands in for a verification.
+        let blank = NewContact { name: None, email: None, phone: None };
+        let blank = NewMember { contact: blank, ..new };
+        let load = Some(Proof::Synthetic("load"));
+        let load = queries.sign_up(&pool, &TestVault, "synthetic-load-1", &blank, load).await?;
+        let marked = queries.member_ref(&pool, "synthetic-load-1").await?.ok_or("no member")?;
+        assert_eq!(Some(marked.0.to_string()), load.and_then(|m| m["member_id"].as_str().map(str::to_owned)));
+        assert!(marked.1);
+        assert!(!queries.member_ref(&pool, "synthetic-sub-1").await?.ok_or("no member")?.1);
 
         Ok(())
     })
