@@ -49,7 +49,7 @@
       "origin_hostname": "profiles-origin.perfectory.io",
       "answered_by": "cloudfront",
       "caching": "origin",
-      "answered_by_reason": "Its public hostname is new (profiles.gongzzang.app, attached in the dashboard, retires with the gongzzang.app aliases, W123i), so it never is a Worker custom domain and starts on CloudFront, as web_preview did."
+      "answered_by_reason": "Its public hostname is new (profiles.gongzzang.app, attached in the dashboard, retires with the gongzzang.app aliases, W123i), so it never is a Worker custom domain and starts on CloudFront."
     },
     "api": {
       "public_hostname": "api.perfectory.io",
@@ -57,17 +57,6 @@
       "answered_by": "cloudfront",
       "caching": "pass-through",
       "caching_reason": "The API platform's edge Worker (config/aws-platform.contract.json api_edge, deployed by infra/identity-edge api-edge.tf, which attaches origin_hostname as its custom domain while this door answers on CloudFront). Its answers depend on the query string (search q, limit), on Authorization (a member's own routes) and on writes (POST, PUT, PATCH, DELETE), none of which the origin caching passes: the cache policy keys no query string and CloudFront drops Authorization, and that behavior takes only GET, HEAD and OPTIONS. Pass-through sends every method, header (Origin and the preflight's included) and query string, and the Worker keeps its own ETag-revalidated copies in Cloudflare's cache, so CloudFront storing nothing costs no reuse. Measured 2026-12-21 from KT: api.perfectory.io answered at LAX, 0.45 to 1.0 s to the first byte."
-    },
-    "web_preview": {
-      "public_hostname": "web-preview.perfectory.io",
-      "health": {
-        "path": "/",
-        "status": 200
-      },
-      "workers_dev_worker": "gongzzang-web-preview",
-      "answered_by": "cloudfront",
-      "caching": "pass-through",
-      "caching_reason": "The temporary preview is a Next.js app: its answers vary by RSC headers and query strings CloudFront would have to know. It passes every request through uncached (Managed-CachingDisabled with Managed-AllViewerExceptHostHeader) and caches only /_next/static/*, whose names are content hashes. It still gains the Seoul edge and AWS's network to the Cloudflare origin. Its hostname is new, so it never was a Worker custom domain and starts on CloudFront."
     }
   },
   "budget": {

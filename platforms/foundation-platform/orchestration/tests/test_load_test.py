@@ -19,7 +19,6 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 ROOT = PLATFORM.parents[1]
 LOAD = json.loads((PLATFORM / "config" / "load-test.contract.json").read_text(encoding="utf-8"))
 CONNECTIONS = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
-DOORS = json.loads((PLATFORM / "config" / "cdn-front-door.contract.json").read_text(encoding="utf-8"))
 PLATFORM_CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
 SCRIPT = (PLATFORM / "orchestration" / "load" / "read-paths.js").read_text(encoding="utf-8")
 SCRIPTS = {name: (PLATFORM / "orchestration" / "load" / name).read_text(encoding="utf-8") for name in ("read-paths.js", "services.js", "stages.js")}
@@ -89,7 +88,7 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
     def test_the_journey_s_bound_is_its_own_count(self):
         journey = LOAD["flows"]["journey"]
         side = 2 * journey["viewport_radius"] + 1
-        base = len(journey["units"]) * (side * side + side + side * side) + 1 + len(journey["parcel_lanes"]) + journey["building"] + 1
+        base = len(journey["units"]) * (side * side + side + side * side) + 1 + len(journey["parcel_lanes"]) + journey["building"]
         explore = journey["explore"]
         extra = len(journey["units"]) * (journey["zoom_out_levels"] * side * side + explore["zoom_out"] * side * side
                                          + explore["pan"] * side + explore["zoom_in"] * side * side)
@@ -114,8 +113,7 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
     def test_every_lane_gateway_and_door_is_the_contracts(self):
         for lane in LOAD["flows"]["journey"]["parcel_lanes"]:
             self.assertEqual(CONNECTIONS["by_pnu_lanes"][lane]["host"], "parcel_by_pnu_gateway", lane)
-        self.assertIn(LOAD["tile_manifest"]["door"], DOORS["doors"])
-        self.assertIn("public_hostname", DOORS["doors"][LOAD["tile_manifest"]["door"]])
+        self.assertIn("connections.vector_tile_gateway.runtime_manifest.path", SCRIPT)
         self.assertIn(LOAD["sampling"]["seed_unit"], LOAD["flows"]["journey"]["units"])
         for name in ("vector_tile_gateway", "parcel_by_pnu_gateway", "building_by_pnu_gateway"):
             self.assertIn(f"connections.{name}", SCRIPT, name)
@@ -173,7 +171,7 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
         self.assertIn(gongzzang["service"], LOAD["watch"]["services"])
 
     def test_the_slo_names_each_kind_the_flows_ask(self):
-        self.assertEqual({kind for kind, slo in LOAD["slo"]["kinds"].items() if "script" not in slo}, {"tile", "panel", "page"})
+        self.assertEqual({kind for kind, slo in LOAD["slo"]["kinds"].items() if "script" not in slo}, {"tile", "panel"})
         self.assertEqual({flow["kind"] for flow in LOAD["flows"].values() if "kind" in flow},
                          {kind for kind, slo in LOAD["slo"]["kinds"].items() if slo.get("script") == "services.js"})
         for kind, slo in LOAD["slo"]["kinds"].items():

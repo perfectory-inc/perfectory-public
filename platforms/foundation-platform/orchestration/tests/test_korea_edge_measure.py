@@ -18,7 +18,8 @@ class KoreaEdgeMeasureTest(unittest.TestCase):
             "tiles": {"gateway": "tile", "origin_hostname": "tiles-origin.example.test", "answered_by": "cloudflare"},
             "catalog": {"gateway": "parcel", "origin_hostname": "catalog-origin.example.test",
                         "answered_by": "cloudfront"},
-            "web_preview": {"public_hostname": "preview.example.test", "answered_by": "cloudfront"},
+            "api": {"public_hostname": "api.example.test", "origin_hostname": "api-origin.example.test",
+                    "answered_by": "cloudfront"},
         }}
         r2 = {"tile": {"public_hostname": "tiles.example.test"}, "parcel": {"public_hostname": "catalog.example.test"}}
         self.assertEqual(measure.doors(contract, r2), {

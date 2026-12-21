@@ -10,7 +10,6 @@ import {
   GENERATED_PAGE_ROUTE_POLICIES,
   GENERATED_PUBLIC_MAP_ROUTE_POLICIES,
 } from "@/lib/policies/traffic-auth-policy.generated";
-import { isReadOnlyPreview, isReadOnlyPreviewPage } from "@/lib/preview";
 import { checkRate } from "@/lib/ratelimit";
 import { API, AUTH_PATH_PREFIX, ROUTES } from "@/lib/routes";
 import { SID_COOKIE_NAME } from "@/lib/session/cookie";
@@ -313,10 +312,6 @@ function redirectToLogin(req: NextRequest, pathname: string): NextResponse {
 export async function proxy(req: NextRequest) {
   const url = req.nextUrl;
 
-  if (isReadOnlyPreview()) {
-    return readOnlyPreviewProxy(req);
-  }
-
   // 1. Rate limit
   const rateBlocked = await checkAuthRateLimit(req);
   if (rateBlocked) return rateBlocked;
@@ -328,7 +323,7 @@ export async function proxy(req: NextRequest) {
   const cspHeader = buildCspHeader(url.hostname, nonce);
   const reqHeaders = new Headers(req.headers);
   // Next 는 요청의 Content-Security-Policy 에서 'nonce-…' 를 읽어 자기 스크립트에 붙인다
-  // (Next 16 「Content Security Policy」 가이드). 응답에만 두면 OpenNext 밖(`next start`)에서는 못 본다.
+  // (Next 16 「Content Security Policy」 가이드). 응답에만 두면 `next start` 에서는 못 본다.
   reqHeaders.set("Content-Security-Policy", cspHeader);
 
   // 3. Auth gate
@@ -361,24 +356,6 @@ export async function proxy(req: NextRequest) {
     return NextResponse.redirect(new URL(ROUTES.forbidden, req.url));
   }
 
-  return nextWithSecurityHeaders(reqHeaders, cspHeader);
-}
-
-/** The read-only preview never reaches the session store or the rate limiter (both the database). */
-function readOnlyPreviewProxy(req: NextRequest): NextResponse {
-  const url = req.nextUrl;
-  const nonce = randomBytes(16).toString("base64");
-  const cspHeader = buildCspHeader(url.hostname, nonce);
-  if (url.pathname === ROUTES.home) {
-    return redirectWithSecurityHeaders(new URL(ROUTES.listings.index, req.url), cspHeader);
-  }
-  if (!isReadOnlyPreviewPage(url.pathname)) {
-    return notFoundWithSecurityHeaders(cspHeader);
-  }
-  const reqHeaders = new Headers(req.headers);
-  // Next 는 요청의 Content-Security-Policy 에서 'nonce-…' 를 읽어 자기 스크립트에 붙인다
-  // (Next 16 「Content Security Policy」 가이드). 응답에만 두면 OpenNext 밖(`next start`)에서는 못 본다.
-  reqHeaders.set("Content-Security-Policy", cspHeader);
   return nextWithSecurityHeaders(reqHeaders, cspHeader);
 }
 

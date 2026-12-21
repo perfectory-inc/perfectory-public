@@ -70,7 +70,7 @@ gongzzang/
 ├── contracts/                  코드가 읽는 경계·연동 계약(JSON)
 ├── infra/                      로컬 Docker·Zitadel·엣지 정책 생성물
 ├── migrations/                 sqlx migrate
-├── scripts/                    CI·sqlx·웹 미리보기 스크립트
+├── scripts/                    CI·sqlx 스크립트
 └── tests/                      부하 시험·마이그레이션 시험
 ```
 

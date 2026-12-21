@@ -337,18 +337,21 @@ describe("real-user metrics", () => {
     } as never;
   });
 
-  function beacon(body: unknown, headers: Record<string, string> = {}): Promise<Response> {
-    return call(rum.path, {
+  function beacon(body: unknown, country?: string): Promise<Response> {
+    const request = new Request(`${base}${rum.path}`, {
       method: "POST",
-      headers: { "Content-Type": "text/plain;charset=UTF-8", Origin: origin, ...headers },
+      headers: { "Content-Type": "text/plain;charset=UTF-8", Origin: origin },
       body: typeof body === "string" ? body : JSON.stringify(body),
     });
+    // Cloudflare's own country, which a test Request has no field for.
+    if (country !== undefined) Object.defineProperty(request, "cf", { value: { country } });
+    return worker.fetch(request, env as never);
   }
 
   it("writes one data point per metric: name, lane, country and the value, nothing else", async () => {
     const response = await beacon(
       { v: 1, m: [{ n: "LCP", v: 1234.5 }, { n: "panel_data_ready", l: "parcel.unit-prices", v: 812 }] },
-      { "X-Rum-Viewer-Country": "KR" },
+      "KR",
     );
     expect(response.status).toBe(204);
     expect(written).toEqual([
@@ -357,8 +360,8 @@ describe("real-user metrics", () => {
     ]);
   });
 
-  it("records an unknown country when neither a relay nor Cloudflare names one", async () => {
-    expect((await beacon({ v: 1, m: [{ n: "CLS", v: 0.02 }] }, { "X-Rum-Viewer-Country": "Korea" })).status).toBe(204);
+  it("records an unknown country when Cloudflare names none it can read", async () => {
+    expect((await beacon({ v: 1, m: [{ n: "CLS", v: 0.02 }] }, "Korea")).status).toBe(204);
     expect(written[0]?.blobs?.[2]).toBe("XX");
   });
 

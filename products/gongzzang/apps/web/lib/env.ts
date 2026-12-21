@@ -121,7 +121,7 @@ const requiredZitadelIdentifier = z
 // The Gongzzang API, which only the server calls (the browser goes through /api/proxy): in the same task, so a
 // loopback http URL is right in production too.
 const gongzzangApiUrl = isProduction ? requiredUrl : requiredUrl.default("http://localhost:8080");
-// The preview serves the runtime manifest at its own origin; without one, the map reads the tile gateway's
+// A local platform serves the runtime manifest at its own origin; without one, the map reads the tile gateway's
 // (lib/map/vector-tile-manifest.ts).
 const foundationPlatformBaseUrl = isProduction ? optionalProductionPublicUrl : optionalUrl;
 const tilesManifestUrl = isProduction ? optionalProductionPublicUrl : optionalUrl;

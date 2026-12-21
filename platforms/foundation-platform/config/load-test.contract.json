@@ -1,12 +1,6 @@
 {
-  "$comment": "the load tests of the read paths, declared once. The k6 script (orchestration/load/read-paths.js) builds its options, its thresholds and its flows from this file and reads every host from the contracts that own it (r2-connections.contract.json: the gateways' public_hostname and request paths; cdn-front-door.contract.json: the preview's door); it holds no number of its own. The check runner (orchestration/foundation_dagster/prod_check.py, check load-test) admits a scenario named here, and the launcher (infra/aws check.tf) starts that scenario's instances, each one execution segment of it (k6's own way to split one test across machines). orchestration/tests/test_load_test.py holds the plan to the budget: every scenario's planned requests within its budget_requests, their sum within cost.request_budget, and that budget's worst case within cost.cap_usd. Round 3 adds the sign-in's login page and the member API's public reads, and the CloudWatch metrics a run prints beside its summary (watch); a later round (signed-in reads, the Gongzzang web) adds its flows and kinds here and keeps these numbers.",
+  "$comment": "the load tests of the read paths, declared once. The k6 script (orchestration/load/read-paths.js) builds its options, its thresholds and its flows from this file and reads every host from the contracts that own it (r2-connections.contract.json: the gateways' public_hostname, request paths and the tile gateway's runtime manifest; cdn-front-door.contract.json: each gateway's front door origin); it holds no number of its own. The check runner (orchestration/foundation_dagster/prod_check.py, check load-test) admits a scenario named here, and the launcher (infra/aws check.tf) starts that scenario's instances, each one execution segment of it (k6's own way to split one test across machines). orchestration/tests/test_load_test.py holds the plan to the budget: every scenario's planned requests within its budget_requests, their sum within cost.request_budget, and that budget's worst case within cost.cap_usd. Round 3 adds the sign-in's login page and the member API's public reads, and the CloudWatch metrics a run prints beside its summary (watch); a later round (signed-in reads, the Gongzzang web) adds its flows and kinds here and keeps these numbers.",
   "schema_version": "foundation-platform.load_test.v1",
-  "tile_manifest": {
-    "door": "web_preview",
-    "path": "/catalog/v1/vector-tiles/runtime-manifest",
-    "relay_prefix": "/edge/tiles",
-    "reason": "The runtime manifest the map reads. Its own public edge is planned, so today the one served copy is the preview's (products/gongzzang/scripts/web-preview/deploy.sh), whose tile templates point at the preview's relay (relay_prefix); the script takes the release ids from it and asks the tile gateway's public host for the tiles, as the product's web app does."
-  },
   "sampling": {
     "bbox": [
       124.6,
@@ -44,19 +38,17 @@
         "parcel-sub-parcels"
       ],
       "building": true,
-      "page_path": "/listings?p=parcel:{pnu}.summary",
       "think_seconds": [
         0.5,
         1.5
       ],
-      "max_requests_per_iteration": 328,
-      "reason": "A visitor's one look: a 3x3 viewport of the map units at start_zoom, a pan (one new column), a zoom in (a 3x3 viewport one zoom deeper), a click on a parcel of the centre tile (the parcel document, the lanes the summary card shows (components/panels/parcel/summary.tsx) and the building document), then the listings page of that parcel on the preview; in the mix's share of looks, then also the zoom-out and the free exploration (mix). Each step after a think time, each step one group (report.steps_reason). A unit is asked only within its layer's tile zooms (the manifest's). max_requests_per_iteration bounds a look: units x (9 + 3 + 9 + zoom_out_levels x 9 + explore.zoom_out x 9 + explore.pan x 3 + explore.zoom_in x 9) + 1 + lanes + building + page; the script refuses to start when the flow could ask more. mean_requests_per_iteration is the same count with the mix's share of the exploration (rounded up): the budgets and each instance's stop are counted in it.",
+      "max_requests_per_iteration": 327,
+      "reason": "A visitor's one look: a 3x3 viewport of the map units at start_zoom, a pan (one new column), a zoom in (a 3x3 viewport one zoom deeper), a click on a parcel of the centre tile (the parcel document, the lanes the summary card shows (components/panels/parcel/summary.tsx) and the building document); in the mix's share of looks, then also the zoom-out and the free exploration (mix). Each step after a think time, each step one group (report.steps_reason). A unit is asked only within its layer's tile zooms (the manifest's). max_requests_per_iteration bounds a look: units x (9 + 3 + 9 + zoom_out_levels x 9 + explore.zoom_out x 9 + explore.pan x 3 + explore.zoom_in x 9) + 1 + lanes + building; the script refuses to start when the flow could ask more. mean_requests_per_iteration is the same count with the mix's share of the exploration (rounded up): the budgets and each instance's stop are counted in it.",
       "steps": {
         "open": "map open (3x3)",
         "pan": "pan",
         "zoom": "zoom in",
         "click": "parcel click (parcel + panels + building)",
-        "page": "listings page",
         "zoom_out": "zoom out x4",
         "explore": "free explore"
       },
@@ -70,7 +62,7 @@
         "explore_share": 0.25,
         "reason": "One look in four (one draw a look) also zooms out four times from start_zoom (a 3x3 viewport each zoom) and then explores freely (three zoom-outs, a pan, two zoom-ins), the actions another map service's load report found weakest (coordinator 2026-12-11, option B): the per-scenario budgets and the total stay, so the rates are lower by the mean's growth, and each of the two groups has a quarter of the looks as samples."
       },
-      "mean_requests_per_iteration": 139
+      "mean_requests_per_iteration": 138
     },
     "cold": {
       "zoom": 16,
@@ -253,13 +245,6 @@
           404
         ]
       },
-      "page": {
-        "p95_ms": 1500,
-        "p99_ms": 3000,
-        "expected_statuses": [
-          200
-        ]
-      },
       "listing": {
         "script": "services.js",
         "p95_ms": 300,
@@ -324,7 +309,7 @@
     "error_rate": 0.01,
     "abort_error_rate": 0.05,
     "abort_after": "30s",
-    "reason": "What a Korean visitor must get from the read paths, measured where the visitor stands (AWS Seoul, through the Seoul front door): a tile or a panel answer in 300 ms at p95 and a second at p99, a page in 1.5 s at p95 and 3 s at p99, at most 1% of answers outside each kind's expected statuses (a lane with no document for a PNU answers 404, which the panel shows as empty; an empty tile is 204). A test stops itself when more than abort_error_rate of every answer fails for abort_after (the ramp's break point). Round 1 sets these from the first measurements' order (the 2026-12-11 probe: a cold tile 1.2 s, a cached one tens of ms); a round that changes them changes them here, and CI and every round read the same numbers.",
+    "reason": "What a Korean visitor must get from the read paths, measured where the visitor stands (AWS Seoul, through the Seoul front door): a tile or a panel answer in 300 ms at p95 and a second at p99, at most 1% of answers outside each kind's expected statuses (a lane with no document for a PNU answers 404, which the panel shows as empty; an empty tile is 204). A test stops itself when more than abort_error_rate of every answer fails for abort_after (the ramp's break point). Round 1 sets these from the first measurements' order (the 2026-12-11 probe: a cold tile 1.2 s, a cached one tens of ms); a round that changes them changes them here, and CI and every round read the same numbers.",
     "services_reason": "Round 2's kinds (script services.js; read-paths.js holds only its own): a listing page or a listing, a data API answer (a place lookup is a 303 to the place, and a place nobody had is a 404), 300 ms at p95 and a second at p99, as round 1's panels; a catalog table load 500 ms at p95, the round 2 memo's proposal. The run reads the stage where one first fails (report.steps_reason): that stage's service CPU, less the headroom, is the service's cpu_target_percent (aws-platform scaling).",
     "round_3_reason": "Round 3's kinds: the sign-in's authorize (302 into the login page) and the Login V2 pages (307 to the login name page, then 200) together in a page's 1.5 s at p95 and 3 s at p99, a page being what the person waits for; the member API's public reads as the other APIs', 300 ms at p95."
   },

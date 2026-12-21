@@ -166,19 +166,16 @@ class TileProbe:
 class TheTileLane(unittest.TestCase):
     def setUp(self):
         load = TileProbe.load(PLATFORM / "config/load-test.contract.json")
-        door = TileProbe.load(PLATFORM / "config/cdn-front-door.contract.json")["doors"][load["tile_manifest"]["door"]]
         gateway = TileProbe.load(TileProbe.CONTRACT)["vector_tile_gateway"]
-        self.page = f"https://{door['public_hostname']}"
-        self.manifest = self.page + load["tile_manifest"]["path"]
-        self.relay = self.page + load["tile_manifest"]["relay_prefix"]
         self.tiles = f"https://{gateway['public_hostname']}"
+        self.manifest = self.tiles + gateway["runtime_manifest"]["path"]
         self.content_type = gateway["content_type"]
         west, south, east, north = load["sampling"]["bbox"]
         self.middle = ((west + east) / 2, (south + north) / 2)
 
     def manifest_of(self, **zooms):
         return json.dumps({"publication_units": {name: {
-            "source": {"tiles_url_template": f"{self.relay}/{name}-release-1/{{z}}/{{x}}/{{y}}"},
+            "source": {"tiles_url_template": f"{self.tiles}/{name}-release-1/{{z}}/{{x}}/{{y}}"},
             "layers": {name: {"tile_min_zoom": z}}} for name, z in zooms.items()}}).encode()
 
     def tile(self, name, z):
@@ -220,28 +217,24 @@ class ThePublicServices(unittest.TestCase):
     HOSTS = {"public": {"a_gw": "a.example.test", "b_gw": "b.example.test", "api_edge": "api.example.test"}}
     DEPLOYS = {"workers": [{"gateway": "a_gw", "smoke": {"kind": "by-pnu", "lane": "a"}},
                            {"gateway": "b_gw", "smoke": {"kind": "http", "path": "/x", "status": 404, "reason": "why"}}]}
-    DOORS = {"doors": {"a": {"gateway": "a_gw", "answered_by": "cloudfront"}, "b": {"gateway": "b_gw", "answered_by": "cloudflare"},
-                       "web_preview": {"public_hostname": "w.example.test", "answered_by": "cloudfront",
-                                       "health": {"path": "/", "status": 200}}}}
     AWS = {"api_edge": {"apis": {"one_api": "x.json", "two_api": "y.json"}},
            "one_api": {"health": {"path": "/v1/one", "status": 200}, "service": {"desired_count": 1}},
            "two_api": {"health": {"path": "/v1/two", "status": 200}, "service": {"desired_count": 0}}}
 
     def test_every_public_hostname_is_a_service_with_its_health(self):
-        services = declared.public_services(self.HOSTS, self.DEPLOYS, self.DOORS, self.AWS)["services"]
+        services = declared.public_services(self.HOSTS, self.DEPLOYS, self.AWS)["services"]
         self.assertEqual(services["a_gw"], {"hostname": "a.example.test", "health": {"kind": "by-pnu", "lane": "a"},
                                             "enabled": True})
         self.assertEqual(services["b_gw"], {"hostname": "b.example.test", "enabled": True,
                                             "health": {"kind": "http", "path": "/x", "status": 404}}, "the smoke's reason is left out")
         self.assertEqual(services["api_edge.one_api"]["health"], {"kind": "http", "path": "/v1/one", "status": 200})
         self.assertFalse(services["api_edge.two_api"]["enabled"], "an API with no task is not watched yet")
-        self.assertEqual(services["web_preview"]["health"], {"kind": "http", "path": "/", "status": 200})
 
     def test_a_public_service_without_a_health_read_is_refused(self):
         with self.assertRaises(declared.DefinitionError):
-            declared.public_services({"public": {**self.HOSTS["public"], "c_gw": "c.example.test"}}, self.DEPLOYS, self.DOORS, self.AWS)
+            declared.public_services({"public": {**self.HOSTS["public"], "c_gw": "c.example.test"}}, self.DEPLOYS, self.AWS)
         with self.assertRaises(declared.DefinitionError):
-            declared.public_services(self.HOSTS, self.DEPLOYS, self.DOORS, {**self.AWS, "two_api": {"service": {"desired_count": 0}}})
+            declared.public_services(self.HOSTS, self.DEPLOYS, {**self.AWS, "two_api": {"service": {"desired_count": 0}}})
 
 
 class TheStack(unittest.TestCase):
@@ -264,8 +257,7 @@ class TheStack(unittest.TestCase):
             self.assertIn(relative, probe)
         self.assertIn('"scripts/ops/by-pnu-edge-probe.py"', text)
         reads = (STACK / "edge-probe/handler.py").read_text(encoding="utf-8")
-        for relative in ("config/load-test.contract.json", "config/cdn-front-door.contract.json",
-                         "config/public-services.v1.json"):
+        for relative in ("config/load-test.contract.json", "config/public-services.v1.json"):
             self.assertIn(f'"{relative}"', text)
             self.assertIn(relative, reads)
 
@@ -363,8 +355,8 @@ class TheSignIn(unittest.TestCase):
     def test_the_sign_in_run_reads_the_members_api_onto_its_own_metric(self):
         services = {"api_edge.member_api": {"hostname": "api.example.invalid", "enabled": True,
                                             "health": {"kind": "http", "path": "/v1/consents/terms", "status": 200}},
-                    "web_preview": {"hostname": "web.example.invalid", "enabled": True,
-                                    "health": {"kind": "http", "path": "/", "status": 200}}}
+                    "b_gw": {"hostname": "b.example.invalid", "enabled": True,
+                             "health": {"kind": "http", "path": "/", "status": 200}}}
         ssm = mock.Mock(**{"get_parameter.return_value": {"Parameter": {"Value": "{}"}}})
         cloudwatch = mock.Mock()
         probed = {}
