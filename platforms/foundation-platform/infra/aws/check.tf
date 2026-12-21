@@ -25,7 +25,8 @@ data "aws_iam_policy_document" "reader" {
     actions   = ["logs:DescribeLogStreams", "logs:FilterLogEvents", "logs:GetLogEvents", "logs:StartQuery"]
     resources = flatten([for group in local.reader_log_groups : ["arn:aws:logs:${local.contract.region}:${local.contract.account.id}:log-group:${group}", "arn:aws:logs:${local.contract.region}:${local.contract.account.id}:log-group:${group}:*"]])
   }
-  # A query's results and its stop are by query id, and the groups' list is the Region's: no resource narrows them.
+  # A query's results and its stop are by query id, and the groups' list is the Region's (check log-groups lists them
+  # all, with their retention and size): no resource narrows them.
   statement {
     sid       = "FollowItsQueries"
     actions   = ["logs:DescribeLogGroups", "logs:DescribeQueries", "logs:GetQueryResults", "logs:StopQuery"]
