@@ -189,6 +189,26 @@
       "session_minutes": 60,
       "reason": "The GitHub events' writer (.github/workflows/audit-events.yml, GitHub environment audit-events, main only) lists the audit bucket's github/ prefix and adds what it lacks, create-only, and nothing else. Its own role, not the apply role: the role the audit watches neither writes its own audit inputs nor assumes or changes this one (the role and its trust are the fixed layer's, its policy the IAM pipeline's)."
     },
+    "size_limits": {
+      "margin": 0.8,
+      "carriers": {
+        "aws_iam_policy": { "attribute": "policy", "limit": 6144, "counted": "iam" },
+        "aws_iam_role": { "attribute": "assume_role_policy", "limit": 2048, "counted": "iam" },
+        "aws_iam_role_policy": { "attribute": "policy", "limit": 10240, "counted": "iam", "per": "role" },
+        "aws_kms_key": { "attribute": "policy", "limit": 32768, "counted": "bytes" },
+        "aws_secretsmanager_secret_policy": { "attribute": "policy", "limit": 20480, "counted": "bytes" },
+        "aws_ecs_task_definition": { "attribute": "container_definitions", "limit": 65536, "counted": "bytes" },
+        "aws_lambda_function": { "attribute": "environment", "limit": 4096, "counted": "variables" },
+        "cloudflare_workers_script": { "attribute": "bindings", "limit": 5120, "counted": "each_binding" }
+      },
+      "reason": "Each place a stack carries a document or settings that grow, with the size its service refuses past, and the share a plan may fill (scripts/deploy/aws-stack.py oversized, before anything is printed or applied): the same kind of incident four times, a growing setting in a field with a size limit (W128 2026-12-04 the CI apply role's inline policy past IAM's 10,240; 2026-12-17 and twice after an ECS task definition past 64 KiB; 2026-12-21 the API edge's route table past a Worker binding's 5 KB, Cloudflare 10054). IAM counts characters without white space (IAM quotas: a managed policy 6,144, a role's inline policies 10,240 all told, a trust 2,048); KMS a key policy of 32 KB and Secrets Manager a resource policy of 20 KB as sent; ECS a task definition of 64 KiB (its container definitions the most of it); Lambda a function's environment variables of 4 KB all told; Cloudflare a Worker's variable of 5 KB each. counted: iam, bytes, variables (keys and values all told) or each_binding (each binding's text or JSON). A branch's plan plans every AWS stack, so it fails there before it lands; the Cloudflare stacks are planned on main alone (their tokens are main's), so a Worker binding is held there, before its apply."
+    },
+    "inputs_check": {
+      "launcher": "perfectory-platform-inputs-check",
+      "check": "lake-snapshot",
+      "wait_seconds": 600,
+      "reason": "A service that reads the catalog (its block's catalog_principal, the tables its reads name) is raised from no task only once production holds a snapshot of every one (coordinator 2026-12-21: the data API was raised before silver.juso_road_address was ever loaded; its init stopped, restarted, failed two applies and minted a token each time). scripts/deploy/aws-stack.py checks it after the plan and before anything else, on a worker branch's plan (so it does not land) and before main's apply: each table read by prod-check's lake-snapshot with held (it does not finish on a table with no current snapshot, so the run's status is the answer; the plan and apply roles read no workload's log) in the check task, through this launcher (infra/aws check.tf), which runs that one read-only check alone, so the plan role a public branch assumes can start nothing else (the check launcher also runs launch-run). The plan and apply roles may start it and read its runs (infra/aws-ci inputs.tf)."
+    },
     "check": {
       "role": "perfectory-ci-check",
       "repository": {
@@ -3332,6 +3352,7 @@
       "metric-stats": { "cpu": 256, "memory": 512 },
       "asset-checks": { "cpu": 256, "memory": 512 },
       "lake-snapshot": { "cpu": 256, "memory": 512 },
+      "lanes-unproven": { "cpu": 256, "memory": 512 },
       "r2-list": { "cpu": 256, "memory": 512 },
       "load-test": { "cpu": 4096, "memory": 8192 }
     },

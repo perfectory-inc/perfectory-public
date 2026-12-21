@@ -97,6 +97,9 @@ def policy(characters: int) -> str:
     return json.dumps(head, indent=2)
 
 
+LIMITS = json.loads((pathlib.Path(__file__).resolve().parents[2] / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["ci"]["size_limits"]
+
+
 def policy_change(address: str, attribute: str, document, actions=("update",), **after) -> dict:
     return {"address": address, "type": address.split(".")[0],
             "change": {"actions": list(actions), "after": None if document is None and actions == ("delete",) else {attribute: document, **after}}}
@@ -104,7 +107,8 @@ def policy_change(address: str, attribute: str, document, actions=("update",), *
 
 class APlanHoldsEveryPolicyUnderItsLimit(unittest.TestCase):
     """W128 2026-12-04: the CI apply role's one inline policy reached 10,835 characters and its SSO apply was refused
-    (IAM: 10,240 all told). Every plan now measures what it would write, at 90 % of each limit."""
+    (IAM: 10,240 all told). Every plan now measures what it would write, at the contract's share of each limit
+    (ci.size_limits: an ECS task definition past 64 KiB three times, a Worker binding past 5 KB, 2026-12-21)."""
 
     def test_a_role_s_inline_policies_count_together(self) -> None:
         module = load()
@@ -113,7 +117,7 @@ class APlanHoldsEveryPolicyUnderItsLimit(unittest.TestCase):
             policy_change("aws_iam_role_policy.b", "policy", policy(4500), role="perfectory-ci-apply"),
             policy_change("aws_iam_role_policy.c", "policy", policy(5000), role="another"),
         ]}
-        [found] = module.oversized(plan)
+        [found] = module.oversized(plan, LIMITS)
         self.assertIn("perfectory-ci-apply", found)
         self.assertIn("aws_iam_role_policy.a, aws_iam_role_policy.b", found)
         self.assertIn("9500 of 10240", found)
@@ -121,19 +125,41 @@ class APlanHoldsEveryPolicyUnderItsLimit(unittest.TestCase):
     def test_a_managed_policy_a_trust_and_a_key_policy_each_against_its_own_limit(self) -> None:
         module = load()
         self.assertEqual(module.oversized({"resource_changes": [
-            policy_change("aws_iam_policy.ci[\"read\"]", "policy", policy(5500)),
-            policy_change("aws_iam_role.apply", "assume_role_policy", policy(1800)),
-            policy_change("aws_kms_key.parameters", "policy", policy(29000)),
-        ]}), [])
+            policy_change("aws_iam_policy.ci[\"read\"]", "policy", policy(4800)),
+            policy_change("aws_iam_role.apply", "assume_role_policy", policy(1600)),
+            policy_change("aws_kms_key.parameters", "policy", policy(25000)),
+        ]}, LIMITS), [])
         found = module.oversized({"resource_changes": [
             policy_change("aws_iam_policy.ci[\"read\"]", "policy", policy(5600)),
             policy_change("aws_iam_role.apply", "assume_role_policy", policy(1900)),
-        ]})
+        ]}, LIMITS)
         self.assertEqual(len(found), 2, found)
         self.assertIn("5600 of 6144", found[0])
-        # KMS counts the document as sent, white space and all (IAM would count 28,000 of this one).
-        pretty = policy(28000) + " " * 2000
-        self.assertEqual(len(module.oversized({"resource_changes": [policy_change("aws_kms_key.parameters", "policy", pretty)]})), 1)
+        # KMS counts the document as sent, white space and all (IAM would count 25,000 of this one).
+        pretty = policy(25000) + " " * 2000
+        self.assertEqual(len(module.oversized({"resource_changes": [policy_change("aws_kms_key.parameters", "policy", pretty)]}, LIMITS)), 1)
+
+    def test_a_task_definition_a_function_s_environment_and_a_worker_s_binding_each_against_its_own_limit(self) -> None:
+        module = load()
+        containers = json.dumps([{"name": "c", "environment": [{"name": "BIG", "value": "x" * 54000}]}])
+        [found] = module.oversized({"resource_changes": [policy_change("aws_ecs_task_definition.identity_config", "container_definitions", containers)]}, LIMITS)
+        self.assertIn("of 65536", found)
+        self.assertNotIn("xxxx", found)
+        environment = [{"variables": {"A": "a" * 3000, "B": "b" * 400}}]
+        [found] = module.oversized({"resource_changes": [policy_change("aws_lambda_function.vend", "environment", environment)]}, LIMITS)
+        self.assertIn("3402 of 4096", found)
+        bindings = [{"type": "plain_text", "name": "ROUTES", "text": "r" * 4200}, {"type": "json", "name": "SMALL", "json": {"a": 1}}]
+        [found] = module.oversized({"resource_changes": [policy_change("cloudflare_workers_script.api_edge", "bindings", bindings)]}, LIMITS)
+        self.assertIn("bindings ROUTES: 4200 of 5120", found)
+        self.assertEqual(module.oversized({"resource_changes": [
+            policy_change("aws_ecs_task_definition.small", "container_definitions", "[]"),
+            policy_change("aws_lambda_function.none", "environment", []),
+            policy_change("cloudflare_workers_script.none", "bindings", bindings[1:]),
+        ]}, LIMITS), [])
+
+    def test_the_limits_are_the_contract_s_one_table_and_a_plan_is_held_to_them(self) -> None:
+        self.assertEqual(LIMITS["margin"], 0.8)
+        self.assertIn('oversized(plan, c["ci"]["size_limits"])', inspect.getsource(load().run))
 
     def test_what_the_plan_cannot_know_or_deletes_is_not_measured_and_no_content_is_printed(self) -> None:
         module = load()
@@ -141,8 +167,8 @@ class APlanHoldsEveryPolicyUnderItsLimit(unittest.TestCase):
             policy_change("aws_iam_policy.new", "policy", None),
             {"address": "aws_iam_role_policy.gone", "type": "aws_iam_role_policy", "change": {"actions": ["delete"], "after": None}},
         ]}
-        self.assertEqual(module.oversized(plan), [])
-        [found] = module.oversized({"resource_changes": [policy_change("aws_iam_policy.ci[\"read\"]", "policy", policy(6000))]})
+        self.assertEqual(module.oversized(plan, LIMITS), [])
+        [found] = module.oversized({"resource_changes": [policy_change("aws_iam_policy.ci[\"read\"]", "policy", policy(6000))]}, LIMITS)
         self.assertNotIn("s3:GetObject", found)
 
     def test_a_role_holds_no_more_managed_policies_than_the_account_allows(self) -> None:
@@ -173,12 +199,82 @@ class APlanHoldsEveryPolicyUnderItsLimit(unittest.TestCase):
 
     def test_every_plan_is_measured_before_anything_is_printed_or_applied(self) -> None:
         source = inspect.getsource(load().run)
-        self.assertLess(source.index("oversized(plan)"), source.index("changes(plan)"))
+        self.assertLess(source.index("oversized(plan, "), source.index("changes(plan)"))
         self.assertLess(source.index("over_attached(plan)"), source.index("changes(plan)"))
 
 
 def change(address: str, actions: tuple, before: dict | None, after: dict | None = None) -> dict:
     return {"address": address, "type": address.split(".")[0], "change": {"actions": list(actions), "before": before, "after": after}}
+
+
+class AServiceIsRaisedOnlyOverTablesProductionHolds(unittest.TestCase):
+    """2026-12-20: the data API was raised to one task before silver.juso_road_address was ever loaded (its lane's sensor
+    was stopped); its init stopped on the missing snapshot, restarted, failed two applies and minted a token each time."""
+
+    DATA_API = "perfectory-platform-data-api"
+
+    def test_a_catalog_reader_raised_from_no_task_names_the_tables_it_reads(self) -> None:
+        module = load()
+        c = json.loads(module.CONTRACT.read_text(encoding="utf-8"))
+        grants = json.loads(module.DECLARATION.read_text(encoding="utf-8"))["services"][c["data_api"]["catalog_principal"]]["select"]
+        raised = {"resource_changes": [change("aws_ecs_service.data_api", ("update",), {"name": self.DATA_API, "desired_count": 0},
+                                              {"name": self.DATA_API, "desired_count": 1})]}
+        self.assertEqual(module.raised_services(raised, c), {self.DATA_API: grants})
+        made = {"resource_changes": [change("aws_ecs_service.data_api", ("create",), None, {"name": self.DATA_API, "desired_count": 1})]}
+        self.assertEqual(module.raised_services(made, c), {self.DATA_API: grants})
+        # Already running, stopped, or a service that reads no catalog: nothing to ask.
+        for before, after, name in ((1, 2, self.DATA_API), (1, 0, self.DATA_API), (0, 1, "perfectory-platform-identity")):
+            plan = {"resource_changes": [change("aws_ecs_service.x", ("update",), {"name": name, "desired_count": before},
+                                                {"name": name, "desired_count": after})]}
+            self.assertEqual(module.raised_services(plan, c), {}, (before, after, name))
+
+    def test_each_table_is_asked_at_once_and_one_whose_check_fails_is_not_ready(self) -> None:
+        module = load()
+        c = json.loads(module.CONTRACT.read_text(encoding="utf-8"))
+        started, statuses = [], {"arn:run:a": ["RUNNING", "SUCCEEDED"], "arn:run:b": ["FAILED"]}
+
+        def answer(*args):
+            if args[:2] == ("stepfunctions", "start-execution"):
+                sent = json.loads(args[args.index("--input") + 1])
+                started.append((args[args.index("--state-machine-arn") + 1], sent["check"], json.loads(sent["args"])))
+                return json.dumps({"executionArn": f"arn:run:{'ab'[len(started) - 1]}"})
+            if args[:2] == ("stepfunctions", "describe-execution"):
+                return json.dumps({"status": statuses[args[args.index("--execution-arn") + 1]].pop(0)})
+            raise AssertionError(args)
+
+        slept = []
+        with mock.patch.object(module, "aws", side_effect=answer):
+            unready = module.unready_inputs(c, ["silver.a", "silver.b"], sleep=slept.append)
+        self.assertEqual(len(unready), 1)
+        self.assertTrue(unready[0].startswith("silver.b (its check failed"), unready)
+        check = c["ci"]["inputs_check"]
+        self.assertEqual({machine.rsplit(":", 1)[-1] for machine, _, _ in started}, {check["launcher"]})
+        self.assertEqual([(name, args) for _, name, args in started],
+                         [(check["check"], {"table": "silver.a", "limit": 1, "held": True}), (check["check"], {"table": "silver.b", "limit": 1, "held": True})])
+        self.assertEqual(slept, [10])
+
+    def test_a_check_still_running_past_the_wait_is_not_ready(self) -> None:
+        module = load()
+        c = json.loads(module.CONTRACT.read_text(encoding="utf-8"))
+        answers = {("stepfunctions", "start-execution"): json.dumps({"executionArn": "arn:run:a"}),
+                   ("stepfunctions", "describe-execution"): json.dumps({"status": "RUNNING"})}
+        with mock.patch.object(module, "aws", side_effect=lambda *args: answers[args[:2]]):
+            [unready] = module.unready_inputs(c, ["silver.a"], sleep=lambda seconds: None)
+        self.assertIn("running", unready)
+
+    def test_a_branch_s_plan_asks_before_it_prints_and_an_apply_does_not(self) -> None:
+        source = inspect.getsource(load().run)
+        self.assertLess(source.index("unready_inputs("), source.index("changes(plan)"))
+        self.assertIn('raised_services(plan, c) if arguments.command == "plan" else {}', source)
+
+    def test_every_table_a_service_reads_is_written_by_a_lane(self) -> None:
+        # A table no lane writes never gets a snapshot, so its reader could never be raised.
+        module = load()
+        declaration = json.loads(module.DECLARATION.read_text(encoding="utf-8"))
+        written = {table for lane in declaration["lanes"].values() for table in lane.get("write", [])}
+        for principal, grant in declaration["services"].items():
+            for table in grant["select"]:
+                self.assertIn(table.removesuffix("__current"), written, f"{principal}: {table}")
 
 
 class NoDeleteOfWhatRunningTasksHold(unittest.TestCase):
