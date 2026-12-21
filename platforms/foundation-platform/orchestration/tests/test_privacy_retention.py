@@ -19,8 +19,10 @@ LISTING_ERASURE = PLATFORM / "services/foundation-listing-api/src/erase.rs"
 LISTING_LOAD = PLATFORM / "services/foundation-outbox-publisher/src/listing_version_load.rs"
 PRIVACY_RUN = PLATFORM / "orchestration/foundation_dagster/privacy.py"
 GONGZZANG_STACK = PLATFORM / "infra/aws/gongzzang.tf"
-# The first privacy policy draft the console imports (staff revise it there; the store is the wording's one source).
-PRIVACY_POLICY_DRAFT = PLATFORM / "migrations/20261223090000_terms_versions_are_drafted_and_approved_in_the_console.sql"
+# The first privacy policy draft the console imports and the revisions a release adds to it (staff revise it there; the
+# store is the wording's one source).
+PRIVACY_POLICY_DRAFT = [PLATFORM / "migrations/20261223090000_terms_versions_are_drafted_and_approved_in_the_console.sql",
+                        PLATFORM / "migrations/20261226160000_a_closed_listings_papers_go_and_the_privacy_policy_says_when.sql"]
 
 
 def text(path):
@@ -122,10 +124,13 @@ class RetentionContract(unittest.TestCase):
                     self.assertGreater(kind["days"], 0)
                 else:
                     self.assertIsNone(kind["days"])
+                if "days_after_close" in kind:
+                    self.assertIsInstance(kind["days_after_close"], int)
+                    self.assertGreater(kind["days_after_close"], 0)
 
     def test_every_kept_store_has_the_code_that_ends_it(self):
         for kind in self.contract["kinds"]:
-            if kind["on_leave"] != "keep":
+            if kind["on_leave"] != "keep" and "days_after_close" not in kind:
                 continue
             for store in kind["stores"]:
                 with self.subTest(kind=kind["kind"], store=store):
@@ -147,7 +152,7 @@ class RetentionContract(unittest.TestCase):
 
     def test_the_privacy_policy_states_each_kinds_period_and_the_backup_sentence(self):
         """Each kind's row in the draft (marked <!-- kind -->) says this list's period; the backup sentence is verbatim."""
-        policy = text(PRIVACY_POLICY_DRAFT)
+        policy = "\n".join(text(path) for path in PRIVACY_POLICY_DRAFT)
 
         def period(days):
             if days % 365 == 0:
@@ -161,6 +166,8 @@ class RetentionContract(unittest.TestCase):
                 self.assertIn("지체 없이", rows[0], kind["kind"])
             elif kind["on_leave"] == "keep":
                 self.assertIn(period(kind["days"]), rows[0], kind["kind"])
+            if "days_after_close" in kind:
+                self.assertIn(period(kind["days_after_close"]), rows[0], kind["kind"])
         self.assertIn(self.contract["backup"]["notice"], policy)
 
     def test_an_unreviewed_period_says_so_where_a_member_reads_it(self):

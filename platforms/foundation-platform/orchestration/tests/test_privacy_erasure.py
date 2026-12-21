@@ -66,7 +66,8 @@ class TheLedger(unittest.TestCase):
 class TheStores(unittest.TestCase):
     def test_erase_answers_for_every_member_or_the_run_fails(self):
         def run(command, env, **_):
-            self.assertEqual(command[1:6], ["erase", "--keep", "consent_record=1095", "--keep", "rejoin_check=365"])
+            self.assertEqual(command[1:8], ["erase", "--keep", "consent_record=1095", "--keep", "ownership_document=30",
+                                            "--keep", "rejoin_check=365"])
             self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL", env)
             self.assertEqual(env["FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS"], "s3://keys/members/")
             out = "\n".join(json.dumps(each) for each in [line("m1", "1"), {"member_id": "m2", "skipped": "unknown"}])

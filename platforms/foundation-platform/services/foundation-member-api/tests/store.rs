@@ -101,7 +101,7 @@ impl MemberKeys for Shredded {
     async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
         Ok(true)
     }
-    async fn shred(&self, member_id: Uuid) -> anyhow::Result<()> {
+    async fn shred(&self, member_id: Uuid, _: Option<&str>) -> anyhow::Result<()> {
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1116,6 +1116,7 @@ fn keep() -> Vec<(String, u16)> {
     vec![
         ("rejoin_check".to_owned(), 365),
         ("consent_record".to_owned(), 1095),
+        ("ownership_document".to_owned(), 30),
     ]
 }
 

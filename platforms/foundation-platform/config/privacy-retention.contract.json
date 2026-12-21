@@ -22,7 +22,15 @@
       "on_leave": "erase",
       "days": 0,
       "basis": "개인정보 보호법 제21조.",
-      "stores": ["member.interest_version", "member.listing_event", "member.listing_report_event", "member.notification", "member.notification_read", "member.brokerage_membership_version", "member.business_membership_version", "member.business_claim", "member.business_claim_place", "member.business_claim_decision", "member.business_certificate", "member.business_certificate_attempt", "member.broker_document", "member.listing_document", "member.title_deed_reading", "member.title_deed_place", "member.business_claim_review", "member.brokerage_claim_failure", "gongzzang.session"]
+      "stores": ["member.interest_version", "member.listing_event", "member.listing_report_event", "member.notification", "member.notification_read", "member.brokerage_membership_version", "member.business_membership_version", "member.business_claim", "member.business_claim_place", "member.business_claim_decision", "member.business_certificate", "member.business_certificate_attempt", "member.broker_document", "member.business_claim_review", "member.brokerage_claim_failure", "gongzzang.session"]
+    },
+    {
+      "kind": "ownership_document",
+      "on_leave": "erase",
+      "days": 0,
+      "days_after_close": 30,
+      "basis": "개인정보 보호법 제21조. A direct listing's papers (its 등기부, an agent's 위임장·인감증명서, each a file beside the member's key and its link to the listing; a 등기부's reading and place) prove its owner while it is reviewed and shown: the erasure run deletes each, file and rows, once every listing it is on has been closed days_after_close days (room for a reopening or a report on it), and with its member at once. A paper a business claim names stays with the claim (member_activity). The period is temporary until legal review.",
+      "stores": ["member.listing_document", "member.title_deed_reading", "member.title_deed_place"]
     },
     {
       "kind": "identity_verification",

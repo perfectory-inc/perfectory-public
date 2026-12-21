@@ -198,11 +198,13 @@ pub struct EraseSettings {
     pub members: Vec<Uuid>,
 }
 
-/// The kinds this store keeps after a leaving, by their retention contract name, and what ends each.
+/// The kinds this store ends by their days, by their retention contract name, and what ends each.
 ///
 /// Each ends once its days (`$1`) are past: the rejoin checks by when the member left, a leaving member's consents once
-/// their leaving is that old (the newest leaving: a restore's re-appended one never moves it later).
-pub const EXPIRIES: [(&str, &str); 2] = [
+/// their leaving is that old (the newest leaving: a restore's re-appended one never moves it later), and a listing's
+/// papers ([`PAPERS`]: what this statement names, each with its file) once every listing they are on has been closed
+/// that long, unless a business claim names them.
+pub const EXPIRIES: [(&str, &str); 3] = [
     (
         "rejoin_check",
         "DELETE FROM member.left_identity WHERE left_at < now() - make_interval(days => $1)",
@@ -212,7 +214,57 @@ pub const EXPIRIES: [(&str, &str); 2] = [
         "DELETE FROM member.consent WHERE member_id IN (SELECT member_id FROM member.member_version \
          GROUP BY member_id HAVING max(left_at) < now() - make_interval(days => $1))",
     ),
+    (
+        "ownership_document",
+        "SELECT d.document_id, d.member_id, d.object_key FROM member.broker_document d \
+         WHERE EXISTS (SELECT 1 FROM member.listing_document l WHERE l.document_id = d.document_id) \
+         AND NOT EXISTS (SELECT 1 FROM member.listing_document l WHERE l.document_id = d.document_id \
+             AND NOT coalesce((SELECT e.status = 'closed' AND e.occurred_at < now() - make_interval(days => $1) \
+                 FROM member.listing_event e WHERE e.listing_id = l.listing_id::text \
+                 ORDER BY e.version DESC, e.occurred_at DESC LIMIT 1), false)) \
+         AND NOT EXISTS (SELECT 1 FROM member.business_claim c \
+             WHERE d.document_id IN (c.power_of_attorney, c.seal_certificate))",
+    ),
 ];
+
+/// A closed listing's papers (its title deed, an agent's power of attorney and seal certificate).
+const PAPERS: &str = EXPIRIES[2].0;
+
+/// What a paper's rows are deleted by, after its file: a deed's place and reading and its listings go before it.
+const PAPER_ROWS: [&str; 4] = [
+    "DELETE FROM member.title_deed_place WHERE document_id = $1",
+    "DELETE FROM member.title_deed_reading WHERE document_id = $1",
+    "DELETE FROM member.listing_document WHERE document_id = $1",
+    "DELETE FROM member.broker_document WHERE document_id = $1",
+];
+
+/// Deletes each paper `named` names (with `days`) past its period: its file, then its rows. How many it ended.
+async fn end_papers(
+    pool: &PgPool,
+    keys: &dyn MemberKeys,
+    named: &str,
+    days: u16,
+) -> anyhow::Result<u64> {
+    let papers: Vec<(Uuid, Uuid, String)> = sqlx::query_as(named)
+        .bind(i32::from(days))
+        .fetch_all(pool)
+        .await?;
+    let mut ended = 0;
+    for (document_id, member_id, object_key) in papers {
+        // The file first: a run failing after it leaves the rows, which the next run names and ends again.
+        keys.shred(member_id, Some(&object_key)).await?;
+        let mut tx = pool.begin().await?;
+        for statement in PAPER_ROWS {
+            sqlx::query(statement)
+                .bind(document_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        ended += 1;
+    }
+    Ok(ended)
+}
 
 /// `<kind>=<days>`.
 fn kept(raw: &str) -> Result<(String, u16), String> {
@@ -310,7 +362,7 @@ pub async fn erase(
                 .fetch_optional(&mut *tx)
                 .await?;
         let Some(subject) = subject else {
-            keys.shred(member_id).await?;
+            keys.shred(member_id, None).await?;
             lines.push(json!({ "member_id": member_id, "skipped": "unknown" }));
             continue;
         };
@@ -350,7 +402,7 @@ pub async fn erase(
             deleted.insert(table.to_owned(), json!(rows));
         }
         tx.commit().await?;
-        keys.shred(member_id).await?;
+        keys.shred(member_id, None).await?;
         let mut line =
             json!({ "member_id": member_id, "zitadel_sub": subject, "deleted": deleted });
         if restored.is_some() {
@@ -359,12 +411,17 @@ pub async fn erase(
         lines.push(line);
     }
     for (kind, statement, days) in expiries {
-        let expired = sqlx::query(statement)
-            .bind(i32::from(days))
-            .execute(pool)
-            .await
-            .with_context(|| format!("ending {kind} past its period"))?
-            .rows_affected();
+        let expired = if kind == PAPERS {
+            end_papers(pool, keys, statement, days).await
+        } else {
+            sqlx::query(statement)
+                .bind(i32::from(days))
+                .execute(pool)
+                .await
+                .map(|done| done.rows_affected())
+                .map_err(anyhow::Error::from)
+        }
+        .with_context(|| format!("ending {kind} past its period"))?;
         tracing::info!(kind, expired, "kept rows past their period deleted");
     }
     Ok(lines)
@@ -397,13 +454,21 @@ mod tests {
                 .map(|(kind, days)| ((*kind).to_owned(), *days))
                 .collect()
         };
-        let given = expiries(&keep(&[("consent_record", 1095), ("rejoin_check", 365)]));
+        let given = expiries(&keep(&[
+            ("consent_record", 1095),
+            ("rejoin_check", 365),
+            ("ownership_document", 30),
+        ]));
         assert_eq!(
             given.ok().map(|all| all
                 .iter()
                 .map(|(kind, _, days)| (*kind, *days))
                 .collect::<Vec<_>>()),
-            Some(vec![("rejoin_check", 365), ("consent_record", 1095)])
+            Some(vec![
+                ("rejoin_check", 365),
+                ("consent_record", 1095),
+                ("ownership_document", 30)
+            ])
         );
         assert!(
             expiries(&keep(&[("rejoin_check", 365)])).is_err(),

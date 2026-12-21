@@ -18,6 +18,7 @@ use foundation_member_api::business::{
 };
 use foundation_member_api::business_review::{BusinessDecided, StaffBusinessDecision};
 use foundation_member_api::certificate::{read_imported, Job, Line, TextReader};
+use foundation_member_api::erasure;
 use foundation_member_api::identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson};
 use foundation_member_api::roster::PgRealEstateBrokerRoster;
 use foundation_member_api::title_deed::ownership;
@@ -63,7 +64,7 @@ impl MemberKeys for LinkedFiles {
     async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
         Ok(true)
     }
-    async fn shred(&self, _: Uuid) -> anyhow::Result<()> {
+    async fn shred(&self, _: Uuid, _: Option<&str>) -> anyhow::Result<()> {
         Ok(())
     }
     async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<()> {
@@ -870,7 +871,7 @@ impl MemberKeys for ImportedFiles {
     async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
         Ok(true)
     }
-    async fn shred(&self, _: Uuid) -> anyhow::Result<()> {
+    async fn shred(&self, _: Uuid, _: Option<&str>) -> anyhow::Result<()> {
         Ok(())
     }
     async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<()> {
@@ -1192,6 +1193,105 @@ async fn staff_see_a_listings_title_deed_read_and_its_owners_compared_with_the_l
         .fetch_one(&pool)
         .await?;
         assert_eq!(audited, 1);
+        Ok(())
+    })
+    .await
+}
+
+/// The objects the erasure deleted: (member, the one object, or none for all of theirs).
+#[derive(Default)]
+struct Shreds(std::sync::Mutex<Vec<(Uuid, Option<String>)>>);
+
+#[async_trait]
+impl MemberKeys for Shreds {
+    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
+        Ok(true)
+    }
+    async fn shred(&self, member_id: Uuid, only: Option<&str>) -> anyhow::Result<()> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((member_id, only.map(str::to_owned)));
+        Ok(())
+    }
+    async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn view_url(
+        &self,
+        _: Uuid,
+        name: &str,
+        _: std::time::Duration,
+    ) -> anyhow::Result<String> {
+        Ok(format!("https://example.invalid/{name}"))
+    }
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listings_papers_go_once_every_listing_they_are_on_has_been_closed_their_days(
+) -> TestResult {
+    run_in_disposable_database("member_paper_expiry", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let owner = member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+        // Closed 31 days ago, closed 29 days ago, and still shown.
+        let (long_closed, just_closed, shown) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        for (listing, status, days) in [
+            (long_closed, "published", 40),
+            (long_closed, "closed", 31),
+            (just_closed, "closed", 29),
+            (shown, "published", 40),
+        ] {
+            sqlx::query(
+                "INSERT INTO member.listing_event (event_id, listing_id, version, status, owner_member_id, occurred_at) \
+                 VALUES ($1, $2::text, (SELECT count(*) + 1 FROM member.listing_event WHERE listing_id = $2::text), \
+                         $3, $4, now() - make_interval(days => $5))",
+            )
+            .bind(Uuid::now_v7())
+            .bind(listing)
+            .bind(status)
+            .bind(owner)
+            .bind(days)
+            .execute(&pool)
+            .await?;
+        }
+        let mut papers = Vec::new();
+        for listings in [vec![long_closed], vec![long_closed, shown], vec![just_closed]] {
+            let document_id = document(&pool, owner, "title_deed").await?;
+            for listing in listings {
+                sqlx::query("INSERT INTO member.listing_document (document_id, listing_id) VALUES ($1, $2)")
+                    .bind(document_id)
+                    .bind(listing)
+                    .execute(&pool)
+                    .await?;
+            }
+            sqlx::query("INSERT INTO member.title_deed_reading (document_id, unread_reason) VALUES ($1, 'job_gone')")
+                .bind(document_id)
+                .execute(&pool)
+                .await?;
+            papers.push(document_id);
+        }
+        let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30)]
+            .map(|(kind, days)| (kind.to_owned(), days));
+        let keys = Shreds::default();
+        assert!(erasure::erase(&pool, &keys, &[], &keep).await?.is_empty());
+        // Only the paper on the one listing closed past its days goes, its file first, then every row of it.
+        let shredded = std::mem::take(&mut *keys.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        assert_eq!(shredded, [(owner, Some(format!("business-documents/{}", papers[0])))]);
+        let mut kept: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT document_id FROM member.broker_document UNION SELECT document_id FROM member.listing_document \
+             UNION SELECT document_id FROM member.title_deed_reading",
+        )
+        .fetch_all(&pool)
+        .await?;
+        kept.sort();
+        assert_eq!(kept, papers[1..]);
+        // A second run ends nothing more.
+        erasure::erase(&pool, &keys, &[], &keep).await?;
+        assert!(keys.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty());
         Ok(())
     })
     .await

@@ -113,7 +113,8 @@ resource "aws_iam_role_policy" "member_import_keys" {
   policy = data.aws_iam_policy_document.member_keys_use.json
 }
 
-# The erasure run deletes a member's key (a delete marker; the old version expires noncurrent_days later).
+# The erasure run deletes a member's key (a delete marker; the old version expires noncurrent_days later), and a closed
+# listing's paper alone once its days are past (privacy-retention ownership_document).
 data "aws_iam_policy_document" "member_keys_shred" {
   statement {
     sid       = "DeleteALeftMembersKey"

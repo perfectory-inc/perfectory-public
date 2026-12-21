@@ -203,7 +203,7 @@ impl MemberKeys for TestMemberFiles {
     async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
         Ok(true)
     }
-    async fn shred(&self, _: Uuid) -> anyhow::Result<()> {
+    async fn shred(&self, _: Uuid, _: Option<&str>) -> anyhow::Result<()> {
         Ok(())
     }
     async fn keep(

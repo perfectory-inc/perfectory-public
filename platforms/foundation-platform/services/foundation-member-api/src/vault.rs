@@ -54,8 +54,9 @@ pub trait MemberKeys: Send + Sync {
     async fn get(&self, member_id: Uuid) -> anyhow::Result<Option<Vec<u8>>>;
     /// Keeps `wrapped` as `member_id`'s key unless they have one: false when one was there first.
     async fn create(&self, member_id: Uuid, wrapped: &[u8]) -> anyhow::Result<bool>;
-    /// Deletes `member_id`'s key and every object kept beside it; a member without one is a success.
-    async fn shred(&self, member_id: Uuid) -> anyhow::Result<()>;
+    /// Deletes `member_id`'s key and every object kept beside it, or with `only` that one object alone (a closed
+    /// listing's paper); a member or an object already gone is a success.
+    async fn shred(&self, member_id: Uuid, only: Option<&str>) -> anyhow::Result<()>;
     /// Keeps `body` as `member_id`'s object `name` beside their key, outside every database backup (a certificate's
     /// photo), until [`MemberKeys::shred`].
     async fn keep(
@@ -271,7 +272,17 @@ impl MemberKeys for S3MemberKeys {
         }
     }
 
-    async fn shred(&self, member_id: Uuid) -> anyhow::Result<()> {
+    async fn shred(&self, member_id: Uuid, only: Option<&str>) -> anyhow::Result<()> {
+        if let Some(name) = only {
+            self.client
+                .delete_object()
+                .bucket(&self.bucket)
+                .key(format!("{}/{name}", self.object(member_id)))
+                .send()
+                .await
+                .context("deleting a member's object")?;
+            return Ok(());
+        }
         // Every object listed under the member, so one kept without its row (a write that failed after it) goes too.
         let mut listed = self
             .client
@@ -559,7 +570,7 @@ mod tests {
             }
         }
 
-        async fn shred(&self, member_id: Uuid) -> anyhow::Result<()> {
+        async fn shred(&self, member_id: Uuid, _: Option<&str>) -> anyhow::Result<()> {
             self.0
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -634,7 +645,7 @@ mod tests {
         let (member, staying, contact) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let backup = seal_with(&Wrap, &keys, member, "phone", contact, "010-0000-0000").await?;
         let kept = seal_with(&Wrap, &keys, staying, "phone", contact, "010-0000-0000").await?;
-        keys.shred(member).await?;
+        keys.shred(member, None).await?;
         assert!(open_with(&Wrap, &keys, member, "phone", contact, &backup)
             .await
             .is_err());

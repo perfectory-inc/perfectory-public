@@ -9,7 +9,8 @@ follows the restore (the restore's runbook runs it before traffic comes back):
    (member_api.contact_keys, so their contact opens in no backup either): takes every id as left (it
    appends the leaving a restore took back), deletes its contact, interests, notifications and memberships, one JSON
    line a member (`skipped: unknown` for an id the store never had), then ends the kinds the member store keeps after
-   a leaving once past their days (`--keep <kind>=<days>`, kept(terms, "member")), every day, also with no leaving;
+   a leaving once past their days and a closed listing's papers (file and rows) once it has been closed theirs
+   (`--keep <kind>=<days>`, kept(terms, "member")), every day, also with no leaving;
 2. the listing API's `erase-owner --keep dispute_record=<days> --keep listing_advertisement=<days> <member_id…>` as foundation_listing_eraser for
    every erased member: closes each listing whose newest version is still open (a copy of it, status closed), so a
    restore's reopened listing closes again, then deletes every listing closed longer ago than its days with its outbox
@@ -86,8 +87,11 @@ def owner(kind):
 
 
 def kept(terms, store):
-    """{kind: days} of each kind `store` keeps after a leaving (on_leave keep), which that store's own run ends."""
-    return {kind["kind"]: kind["days"] for kind in terms["kinds"] if kind["on_leave"] == "keep" and owner(kind) == store}
+    """{kind: days} of each kind `store`'s own run ends by its days: kept after a leaving (on_leave keep), or after the
+    listing it is on closes (days_after_close)."""
+    return {kind["kind"]: kind["days"] if kind["on_leave"] == "keep" else kind["days_after_close"]
+            for kind in terms["kinds"]
+            if (kind["on_leave"] == "keep" or "days_after_close" in kind) and owner(kind) == store}
 
 
 def keep_arguments(days):

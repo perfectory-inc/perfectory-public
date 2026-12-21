@@ -344,7 +344,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
         "/v1/members/me/business-documents": {
             "post": {
                 "operationId": "uploadBusinessDocument",
-                "summary": "회사 담당자(대표가 아닌 사람)가 사업자 인증 신청에 낼 위임장(power_of_attorney) 또는 대표의 인감증명서(seal_certificate), 직거래 매물을 올린 사람이 그 매물의 등기부(title_deed, 등기사항증명서) 사진(JPEG·PNG·PDF, 10MB 까지)을 올린다. 신청(POST /v1/members/me/businesses 의 agent)에 그 id 를 넣거나 listing_id 로 자기 매물에 붙이면 직원이 본다. 등기부는 listing_id 가 꼭 있고, Textract 가 소재지·소유자를 읽어 직원 카드에 보인다(GET /v1/staff/listings/{listing_id}/ownership). 같은 파일을 다시 올리면 전에 남긴 것의 id 와 종류를 돌려준다. 사진은 회원과 함께 지워진다.",
+                "summary": "회사 담당자(대표가 아닌 사람)가 사업자 인증 신청에 낼 위임장(power_of_attorney) 또는 대표의 인감증명서(seal_certificate), 직거래 매물을 올린 사람이 그 매물의 등기부(title_deed, 등기사항증명서) 사진(JPEG·PNG·PDF, 10MB 까지)을 올린다. 신청(POST /v1/members/me/businesses 의 agent)에 그 id 를 넣거나 listing_id 로 자기 매물에 붙이면 직원이 본다. 등기부는 listing_id 가 꼭 있고, Textract 가 소재지·소유자를 읽어 직원 카드에 보인다(GET /v1/staff/listings/{listing_id}/ownership). 같은 파일을 다시 올리면 전에 남긴 것의 id 와 종류를 돌려준다. 사진은 회원과 함께 지워지고, 매물에 붙인 서류는 붙은 매물이 모두 닫히고 30일 뒤에도 지워진다(사업자 신청에 낸 것은 신청과 함께 남는다).",
                 "security": [{ "memberToken": [] }],
                 "parameters": [
                     { "name": "kind", "in": "query", "required": true, "schema": { "enum": KINDS } },
