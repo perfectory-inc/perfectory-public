@@ -628,6 +628,8 @@ async fn raise(
         name: verified,
         trade_name: "",
         address: "",
+        sector: "",
+        item: "",
     };
     match registry.validate(&asked).await {
         Ok(Registered::Open | Registered::Suspended) => report.valid += 1,

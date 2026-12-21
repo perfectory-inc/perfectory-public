@@ -45,6 +45,12 @@ pub struct BusinessClaim {
     pub trade_name: String,
     /// The business's address as the certificate writes it.
     pub address: String,
+    /// The 주업태 as the certificate writes it, or empty.
+    #[serde(default)]
+    pub main_sector: String,
+    /// The 주종목 as the certificate writes it, or empty.
+    #[serde(default)]
+    pub main_item: String,
     /// The identity verification's result token.
     pub identity_token: String,
 }
@@ -75,6 +81,10 @@ pub struct Asked<'a> {
     pub trade_name: &'a str,
     /// The address.
     pub address: &'a str,
+    /// The 주업태, or empty: not compared.
+    pub sector: &'a str,
+    /// The 주종목, or empty: not compared.
+    pub item: &'a str,
 }
 
 /// The tax office's record of businesses.
@@ -154,18 +164,16 @@ impl BusinessRegistry for NtsRegistry {
     async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered> {
         // A member does not wait past ANSWER_WITHIN. p_nm2 stays out: it is a foreign 대표's Korean name, never a
         // second 대표's (v1.1.0's notes).
-        let mut business = json!({
+        // An optional value left empty is not compared (the spec's blank: an empty string, v1.1.0).
+        let body = json!({ "businesses": [{
             "b_no": asked.business_no,
             "start_dt": asked.start_date.format("%Y%m%d").to_string(),
             "p_nm": asked.name,
-        });
-        // The trade name and address are optional: one left empty is not compared (an imported certificate's check).
-        for (key, value) in [("b_nm", asked.trade_name), ("b_adr", asked.address)] {
-            if !value.is_empty() {
-                business[key] = json!(value);
-            }
-        }
-        let body = json!({ "businesses": [business] });
+            "b_nm": asked.trade_name,
+            "b_adr": asked.address,
+            "b_sector": asked.sector,
+            "b_type": asked.item,
+        }] });
         registered(&self.ask(&self.url, &body, ANSWER_WITHIN).await?)
     }
 }
@@ -420,10 +428,12 @@ impl Queries {
         }
         let business_no = claim.business_no.trim();
         let (trade_name, address) = (claim.trade_name.trim(), claim.address.trim());
-        let (true, true, true, Ok(start_date)) = (
+        let (sector, item) = (claim.main_sector.trim(), claim.main_item.trim());
+        let (true, true, true, true, Ok(start_date)) = (
             ten_digits(business_no),
             (1..=200).contains(&trade_name.chars().count()),
             (1..=300).contains(&address.chars().count()),
+            sector.chars().count() <= 100 && item.chars().count() <= 100,
             NaiveDate::parse_from_str(claim.start_date.trim(), "%Y-%m-%d"),
         ) else {
             return refuse(pool, member_id, BusinessRefusal::Invalid).await;
@@ -441,15 +451,22 @@ impl Queries {
         if let Some(membership) = standing {
             return Ok(BusinessClaimed::Joined(membership));
         }
-        let registered = registry
-            .validate(&Asked {
-                business_no,
-                start_date,
-                name: &person.name,
-                trade_name,
-                address,
-            })
-            .await;
+        let asked = |sector, item| Asked {
+            business_no,
+            start_date,
+            name: &person.name,
+            trade_name,
+            address,
+            sector,
+            item,
+        };
+        let mut kinds = (!sector.is_empty() || !item.is_empty()).then_some((sector, item));
+        let mut registered = registry.validate(&asked(sector, item)).await;
+        if kinds.is_some() && matches!(registered, Ok(Registered::NoMatch)) {
+            // A 주업태·주종목 read or written otherwise is no refusal: asked again without them, unconfirmed.
+            registered = registry.validate(&asked("", "")).await;
+            kinds = None;
+        }
         let refusal = match registered {
             Ok(Registered::Open) => None,
             Ok(Registered::NoMatch) => Some(BusinessRefusal::NoMatch),
@@ -480,8 +497,9 @@ impl Queries {
         let mut tx = pool.begin().await?;
         sqlx::query(
             "INSERT INTO member.business_claim \
-             (claim_id, member_id, business_no, start_date, trade_name, address, address_unit, named_offices) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+             (claim_id, member_id, business_no, start_date, trade_name, address, address_unit, named_offices, \
+              main_sector, main_item) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
         .bind(claim_id)
         .bind(member_id)
@@ -491,6 +509,8 @@ impl Queries {
         .bind(address)
         .bind(unit_key(address))
         .bind(&named_offices)
+        .bind(kinds.map(|(sector, _)| sector).filter(|sector| !sector.is_empty()))
+        .bind(kinds.map(|(_, item)| item).filter(|item| !item.is_empty()))
         .execute(&mut *tx)
         .await?;
         audit(
@@ -541,52 +561,55 @@ impl Queries {
     /// # Errors
     /// The store cannot be read or written.
     pub async fn decide_placed_claims(&self, pool: &PgPool) -> anyhow::Result<usize> {
-        let placed: Vec<PlacedClaim> =
-            sqlx::query_as(
-                "SELECT c.claim_id, c.member_id, c.business_no, c.trade_name, c.address_unit, c.named_offices, \
-                        p.place_id \
-                 FROM member.business_claim c JOIN member.business_claim_place p USING (claim_id) \
-                 WHERE NOT EXISTS (SELECT FROM member.business_claim_decision d WHERE d.claim_id = c.claim_id) \
-                 ORDER BY c.recorded_at LIMIT 100",
-            )
-            .fetch_all(pool)
-            .await?;
+        let placed: Vec<PlacedClaim> = sqlx::query_as(
+            "SELECT c.claim_id, c.member_id, c.business_no, c.trade_name, c.address_unit, c.named_offices, \
+                    c.main_sector, c.main_item, p.place_id \
+             FROM member.business_claim c JOIN member.business_claim_place p USING (claim_id) \
+             WHERE NOT EXISTS (SELECT FROM member.business_claim_decision d WHERE d.claim_id = c.claim_id) \
+             ORDER BY c.recorded_at LIMIT 100",
+        )
+        .fetch_all(pool)
+        .await?;
         let decided = placed.len();
-        for PlacedClaim {
-            claim_id,
-            member_id,
-            business_no,
-            trade_name,
-            address_unit: unit,
-            named_offices: named,
-            place_id,
-        } in placed
-        {
+        for claim in placed {
             let mut tx = pool.begin().await?;
-            let by_name = self.broker_words(&trade_name);
-            let (office, unchecked) = match (place_id, unit) {
-                (Some(place_id), Some(unit)) => (
-                    self.broker_office(&mut tx, &place_id, &unit, by_name, &named)
-                        .await?,
-                    false,
-                ),
-                // An address that cannot be compared passes only when nothing says broker.
-                _ => (None, by_name || !named.is_empty()),
+            let by_name = self.broker_words(&claim.trade_name);
+            let by_sector = [&claim.main_sector, &claim.main_item]
+                .into_iter()
+                .flatten()
+                .any(|kind| self.broker_sector(kind));
+            let office = match &claim.place_id {
+                Some(place_id) => {
+                    self.broker_office(
+                        &mut tx,
+                        place_id,
+                        claim.address_unit.as_deref(),
+                        by_name,
+                        &claim.named_offices,
+                    )
+                    .await?
+                }
+                None => None,
             };
-            let decided = if let Some((sigungu_code, registration_no, matched_by)) = office {
+            let decided = if by_sector {
                 Decided::BrokerOffice {
-                    sigungu_code,
-                    registration_no,
+                    office: None,
+                    matched_by: "sector",
+                }
+            } else if let Some((office, matched_by)) = office {
+                Decided::BrokerOffice {
+                    office: Some(office),
                     matched_by,
                 }
-            } else if unchecked {
+            } else if claim.place_id.is_none() && (by_name || !claim.named_offices.is_empty()) {
+                // An address the resolver cannot place passes only when nothing says broker.
                 Decided::AddressUnchecked
-            } else if represented_by_another(&mut tx, &business_no, member_id).await? {
+            } else if represented_by_another(&mut tx, &claim.business_no, claim.member_id).await? {
                 Decided::Represented
             } else {
-                Decided::Joined(business_no)
+                Decided::Joined(claim.business_no.clone())
             };
-            decide(&mut tx, claim_id, member_id, &decided).await?;
+            decide(&mut tx, claim.claim_id, claim.member_id, &decided).await?;
             tx.commit().await?;
         }
         Ok(decided)
@@ -600,37 +623,52 @@ impl Queries {
             .any(|word| compact.contains(word.as_str()))
     }
 
-    /// The open roster office at `place_id` and `unit` that makes a claim a broker office's: by a word of its trade
-    /// name (`by_name`), else by its 대표 among `named` (x-member.broker_office). Its key and what matched.
+    /// Whether a 주업태 or 주종목, its spaces removed, is a broker office's (`x-member.broker_office.sector_words`).
+    fn broker_sector(&self, kind: &str) -> bool {
+        let compact: String = kind.chars().filter(|c| !c.is_whitespace()).collect();
+        self.broker_sector_words
+            .iter()
+            .any(|word| compact.contains(word.as_str()))
+    }
+
+    /// The open roster office in the building `place_id` that makes a claim at `unit` a broker office's: any, when its
+    /// trade name holds a word (`by_name`); else one whose 대표 is the person (among `named`) and whose 동·층·호 may be
+    /// the claim's ([`units_may_meet`]). Its key and what matched (x-member.broker_office).
     async fn broker_office(
         &self,
         tx: &mut sqlx::PgConnection,
         place_id: &str,
-        unit: &str,
+        unit: Option<&str>,
         by_name: bool,
         named: &[String],
-    ) -> sqlx::Result<Option<(String, String, &'static str)>> {
-        let office: Option<(String, String)> = sqlx::query_as(
-            "SELECT sigungu_code, registration_no FROM member.real_estate_broker_office \
-             WHERE retired_by_load_id IS NULL AND status_name = $1 AND place_id = $2 AND address_unit = $3 \
-               AND ($4 OR sigungu_code || ':' || registration_no = ANY ($5)) \
-             ORDER BY sigungu_code, registration_no LIMIT 1",
+    ) -> sqlx::Result<Option<((String, String), &'static str)>> {
+        let offices: Vec<(String, String, Option<String>, bool)> = sqlx::query_as(
+            "SELECT sigungu_code, registration_no, address_unit, sigungu_code || ':' || registration_no = ANY ($3) \
+             FROM member.real_estate_broker_office \
+             WHERE retired_by_load_id IS NULL AND status_name = $1 AND place_id = $2 \
+             ORDER BY sigungu_code, registration_no",
         )
         .bind(&self.broker_office_open)
         .bind(place_id)
-        .bind(unit)
-        .bind(by_name)
         .bind(named)
-        .fetch_optional(&mut *tx)
+        .fetch_all(&mut *tx)
         .await?;
-        Ok(office.map(|(sigungu_code, registration_no)| {
-            let matched_by = if by_name {
-                "trade_name"
-            } else {
-                "representative"
-            };
-            (sigungu_code, registration_no, matched_by)
-        }))
+        if by_name {
+            return Ok(offices
+                .into_iter()
+                .next()
+                .map(|(sigungu_code, registration_no, _, _)| {
+                    ((sigungu_code, registration_no), "trade_name")
+                }));
+        }
+        Ok(offices
+            .into_iter()
+            .find(|(_, _, office_unit, is_named)| {
+                *is_named && units_may_meet(unit, office_unit.as_deref())
+            })
+            .map(|(sigungu_code, registration_no, _, _)| {
+                ((sigungu_code, registration_no), "representative")
+            }))
     }
 
     /// The businesses the sign-in token's member represents now, or `None` when its person is no member.
@@ -845,22 +883,37 @@ struct PlacedClaim {
     trade_name: String,
     address_unit: Option<String>,
     named_offices: Vec<String>,
+    main_sector: Option<String>,
+    main_item: Option<String>,
     place_id: Option<String>,
+}
+
+/// Whether two 동·층·호 (`catalog_domain::unit_key`'s form, `101동 2층 201호`) may be one office's: they differ only when
+/// both name a 호, or both a 동, and those differ; a 층 alone, or a unit on one side only, never sets them apart.
+pub(crate) fn units_may_meet(claim: Option<&str>, office: Option<&str>) -> bool {
+    fn part(unit: Option<&str>, mark: char) -> Option<&str> {
+        unit?.split_whitespace().find(|piece| piece.ends_with(mark))
+    }
+    ['호', '동']
+        .into_iter()
+        .all(|mark| match (part(claim, mark), part(office, mark)) {
+            (Some(one), Some(other)) => one == other,
+            _ => true,
+        })
 }
 
 /// What a confirmed claim came to.
 enum Decided {
     /// The member joins the business of this number.
     Joined(String),
-    /// The roster office of this key at the claim's address makes it a broker office's, by this match.
+    /// A broker office's, by this match: the roster office of this key in the claim's building, or none (by sector).
     BrokerOffice {
-        sigungu_code: String,
-        registration_no: String,
+        office: Option<(String, String)>,
         matched_by: &'static str,
     },
     /// Another member represents the business: staff decide.
     Represented,
-    /// The address could not be compared, and the trade name or the roster says broker: staff decide.
+    /// The address could not be placed, and the trade name or the roster says broker: staff decide.
     AddressUnchecked,
 }
 
@@ -872,18 +925,13 @@ async fn decide(
     member_id: Uuid,
     decided: &Decided,
 ) -> anyhow::Result<()> {
-    let (outcome, office) = match decided {
-        Decided::Joined(_) => ("joined", None),
-        Decided::BrokerOffice {
-            sigungu_code,
-            registration_no,
-            matched_by,
-        } => (
-            "broker_office",
-            Some((sigungu_code, registration_no, *matched_by)),
-        ),
-        Decided::Represented => ("represented", None),
-        Decided::AddressUnchecked => ("address_unchecked", None),
+    let (outcome, office, matched_by) = match decided {
+        Decided::Joined(_) => ("joined", None, None),
+        Decided::BrokerOffice { office, matched_by } => {
+            ("broker_office", office.as_ref(), Some(*matched_by))
+        }
+        Decided::Represented => ("represented", None, None),
+        Decided::AddressUnchecked => ("address_unchecked", None, None),
     };
     let recorded = sqlx::query(
         "INSERT INTO member.business_claim_decision \
@@ -892,9 +940,9 @@ async fn decide(
     )
     .bind(claim_id)
     .bind(outcome)
-    .bind(office.map(|(sigungu, _, _)| sigungu))
-    .bind(office.map(|(_, registration, _)| registration))
-    .bind(office.map(|(_, _, matched_by)| matched_by))
+    .bind(office.map(|(sigungu, _)| sigungu))
+    .bind(office.map(|(_, registration)| registration))
+    .bind(matched_by)
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -1391,6 +1439,16 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn units_set_offices_apart_only_by_a_ho_or_a_dong_both_name() {
+        assert!(units_may_meet(Some("3층 301호"), Some("3층 301호")));
+        assert!(!units_may_meet(Some("3층 302호"), Some("3층 301호")));
+        assert!(units_may_meet(Some("5층"), Some("3층 301호")));
+        assert!(units_may_meet(None, Some("3층 301호")));
+        assert!(!units_may_meet(Some("102동 3층"), Some("101동 3층 301호")));
+        assert!(units_may_meet(Some("101동"), Some("101동 3층 301호")));
+    }
 
     #[test]
     fn an_answer_is_read_as_the_tax_office_documents_it() {

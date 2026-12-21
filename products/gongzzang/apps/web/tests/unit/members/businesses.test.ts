@@ -33,6 +33,8 @@ describe("사업자 인증", () => {
       startDate: "2020-01-01",
       tradeName: " 합성 상회 ",
       address: " 예시도 예시시 예시로 99, 3층 301호 ",
+      mainSector: " 도매 및 소매업 ",
+      mainItem: "",
     };
     expect(await claimBusiness(certificate, "token")).toEqual(claim);
     expect(post).toHaveBeenCalledWith({
@@ -41,6 +43,8 @@ describe("사업자 인증", () => {
         start_date: "2020-01-01",
         trade_name: "합성 상회",
         address: "예시도 예시시 예시로 99, 3층 301호",
+        main_sector: "도매 및 소매업",
+        main_item: "",
         identity_token: "token",
       },
     });
@@ -59,6 +63,8 @@ describe("사업자 인증", () => {
       startDate: "2020-01-01",
       tradeName: "가",
       address: "나",
+      mainSector: "",
+      mainItem: "",
     };
     expect(await claimBusiness(certificate, "token")).toEqual(membership);
   });

@@ -47,6 +47,8 @@ export function BusinessClaim(): React.ReactElement {
   const [startDate, setStartDate] = useState("");
   const [tradeName, setTradeName] = useState("");
   const [address, setAddress] = useState("");
+  const [mainSector, setMainSector] = useState("");
+  const [mainItem, setMainItem] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
   const [certificateNote, setCertificateNote] = useState<string | null>(null);
 
@@ -59,6 +61,9 @@ export function BusinessClaim(): React.ReactElement {
       if (reading.start_date) setStartDate(reading.start_date);
       if (reading.trade_name) setTradeName(reading.trade_name);
       if (reading.address) setAddress(reading.address);
+      // The first 업태·종목 is the main one the tax office keeps.
+      setMainSector(reading.sectors[0] ?? "");
+      setMainItem(reading.items[0] ?? "");
       setCertificateNote(t(reading.business_no ? "certificate.read" : "certificate.unread"));
     },
     onError: async (error) =>
@@ -68,7 +73,7 @@ export function BusinessClaim(): React.ReactElement {
   const claim = useMutation({
     mutationFn: async (verification: Promise<string | null>) =>
       claimBusiness(
-        { businessNo, startDate, tradeName, address },
+        { businessNo, startDate, tradeName, address, mainSector, mainItem },
         await identityToken(verification),
       ),
     onMutate: () => setRefusal(null),
@@ -191,6 +196,26 @@ export function BusinessClaim(): React.ReactElement {
             autoComplete="off"
             value={address}
             onChange={(event) => setAddress(event.target.value)}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="business-main-sector">{t("claim.mainSector")}</Label>
+          <Input
+            id="business-main-sector"
+            maxLength={100}
+            autoComplete="off"
+            value={mainSector}
+            onChange={(event) => setMainSector(event.target.value)}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="business-main-item">{t("claim.mainItem")}</Label>
+          <Input
+            id="business-main-item"
+            maxLength={100}
+            autoComplete="off"
+            value={mainItem}
+            onChange={(event) => setMainItem(event.target.value)}
           />
         </div>
         {refusal && (

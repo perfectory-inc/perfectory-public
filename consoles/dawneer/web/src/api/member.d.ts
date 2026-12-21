@@ -732,6 +732,10 @@ export interface components {
             business_no: string;
             /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번. */
             identity_token: string;
+            /** @description 사업자등록증의 주종목(첫 종목), 적힌 그대로. main_sector 와 같이 다룬다(b_type). */
+            main_item?: string;
+            /** @description 사업자등록증의 주업태(첫 업태), 적힌 그대로. 있으면 국세청 진위확인에 같이 보내고(b_sector), 맞지 않아도 거절하지 않고 빼고 다시 묻는다. 국세청이 맞다 한 것만 신청에 남는다. 부동산 중개면 중개사무소로 판정한다. */
+            main_sector?: string;
             /**
              * Format: date
              * @description 사업자등록증의 개업일. 맞으면 사업자 정보로 신청에 남는다.
