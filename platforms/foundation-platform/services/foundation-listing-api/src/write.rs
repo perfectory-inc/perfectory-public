@@ -554,7 +554,9 @@ pub async fn review_one(
         return refusal;
     }
     match held(&state.pool, listing_id).await {
-        Ok(Some(held)) => Json(held.document).into_response(),
+        Ok(Some(held)) => {
+            Json(json!({ "listing": held.document, "business_id": held.business })).into_response()
+        }
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
             tracing::error!(%listing_id, error = format!("{error:#}"), "a listing read failed");
@@ -1205,6 +1207,11 @@ async fn transition(
         current["published_at"].clone()
     };
     document.insert("published_at".to_owned(), published_at);
+    // A reviewer publishing a direct listing out of review has checked the owner's papers (등기부, 12-21): the version
+    // says so. Every other write leaves it out, as a member's body cannot carry it.
+    if from == "in_review" && transition.to == "published" {
+        document.insert("real_ownership_verified".to_owned(), json!(true));
+    }
     written(
         state,
         writes,

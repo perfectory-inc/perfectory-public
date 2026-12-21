@@ -187,8 +187,6 @@ fn member_reads(paths: &mut Value, refused: &impl Fn(Value) -> Value, id: &Value
 /// The reviewer's reads, for `operations`.
 fn review_operations(paths: &mut Value) {
     let id = json!({ "name": "listing_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } });
-    let listing =
-        json!({ "application/json": { "schema": { "$ref": "#/components/schemas/Listing" } } });
     let review = |extra: Value| {
         let mut answers = json!({
             "401": { "description": "로그인 토큰이 없거나 맞지 않다." },
@@ -221,11 +219,19 @@ fn review_operations(paths: &mut Value) {
     });
     paths["/v1/review/listings/{listing_id}"]["get"] = json!({
         "operationId": "reviewListing",
-        "summary": "매물 하나의 가장 새 판, 상태와 상관없이.",
+        "summary": "매물 하나의 가장 새 판(상태와 상관없이)과 그것을 낸 사업자: 직거래 승인 때 등기부의 소유자(법인등록번호)를 그 사업자와 맞춰 본다. 사업자는 공개 읽기에는 없다.",
         "security": [{ "member": [] }],
         "parameters": [id],
         "responses": review(json!({
-            "200": { "description": "가장 새 판.", "content": listing },
+            "200": { "description": "가장 새 판과 그 사업자(직거래가 아니면 null).", "content": { "application/json": { "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["listing", "business_id"],
+                "properties": {
+                    "listing": { "$ref": "#/components/schemas/Listing" },
+                    "business_id": { "type": ["string", "null"], "format": "uuid" }
+                }
+            } } } },
             "404": { "description": "그런 매물이 없다." }
         }))
     });

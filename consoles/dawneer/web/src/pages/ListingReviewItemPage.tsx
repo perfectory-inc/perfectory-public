@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { DawneerClient, Listing } from "../api/client";
+import type { DawneerClient, Listing, ReviewedListing } from "../api/client";
 import { ApiError } from "../api/client";
 import {
   ASSET_TYPE_LABEL,
@@ -26,7 +26,9 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
   const [notice, setNotice] = useState<string | null>(null);
 
   const settled = (next: Listing) => {
-    queries.setQueryData(["review-listing", listingId], next);
+    queries.setQueryData<ReviewedListing>(["review-listing", listingId], (read) =>
+      read ? { ...read, listing: next } : read,
+    );
     void queries.invalidateQueries({ queryKey: ["review-listings"] });
     setNotice(`${LISTING_STATUS_LABEL[next.status]}(으)로 기록했습니다 — 판 ${next.version}.`);
     setReason("");
@@ -44,7 +46,7 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
 
   if (listing.isPending) return <p className="text-slate-500">불러오는 중…</p>;
   if (listing.isError) return <p className="text-red-700">{message(listing.error)}</p>;
-  const data = listing.data;
+  const data = listing.data.listing;
   const reviewable = data.status === "in_review";
   const busy = publish.isPending || reject.isPending;
   const description = descriptionText(data.description);

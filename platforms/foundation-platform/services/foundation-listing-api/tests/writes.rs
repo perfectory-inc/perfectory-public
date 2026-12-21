@@ -335,7 +335,8 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         assert_eq!(waiting["listings"].as_array().map(Vec::len), Some(1));
         assert_eq!((waiting["listings"][0]["listing_id"].as_str(), &waiting["next_cursor"]), (Some(mine_id), &Value::Null));
         let (_, _, waits) = ask(&app, Method::GET, &format!("/v1/review/listings/{mine_id}"), reviewer_t, None, None).await?;
-        assert_eq!((waits["status"].as_str(), waits["version"].as_i64()), (Some("in_review"), Some(3)));
+        assert_eq!((waits["listing"]["status"].as_str(), waits["listing"]["version"].as_i64()), (Some("in_review"), Some(3)));
+        assert_eq!(waits["business_id"].as_str(), Some(firm.to_string().as_str()), "the reviewer sees whose papers to match");
         assert_eq!(
             ask(&app, Method::POST, &format!("{mine}:reject"), reviewer_t, Some("\"3\""), None).await?.0,
             StatusCode::UNPROCESSABLE_ENTITY
@@ -344,6 +345,7 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         assert_eq!((published, shown["status"].as_str()), (StatusCode::OK, Some("published")));
         let (public, _, read) = ask(&app, Method::GET, &mine, None, None, None).await?;
         assert_eq!((public, read["sale_price_krw"].as_i64()), (StatusCode::OK, Some(900_000_000)));
+        assert_eq!(read["real_ownership_verified"], json!(true), "a reviewer's approval checked the owner's papers");
 
         // The office's broker publishes its listing at once, no review (the law holds the broker to it); another member
         // of the office edits it, and its published version stays shown until published again.
@@ -356,6 +358,7 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         assert_eq!((revision, tag.as_deref()), (StatusCode::OK, Some("\"3\"")));
         let (_, _, still) = ask(&app, Method::GET, &one, None, None, None).await?;
         assert_eq!((still["version"].as_i64(), still["sale_price_krw"].as_i64()), (Some(2), Some(1_000_000_000)));
+        assert_eq!(still.get("real_ownership_verified"), None, "no review, no ownership check");
 
         // Every write is one audit event of its action, actor and listing, and one outbox event.
         let actions: Vec<(String, String)> =

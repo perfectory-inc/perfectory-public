@@ -42,6 +42,9 @@ export type AuditEventPage = DataCatalogSchemas["AuditEventPage"];
 export type AuditImportStatus = DataCatalogSchemas["AuditImportStatusPage"];
 /** A listing version as the listing API writes it (its contract). */
 export type Listing = ListingComponents["schemas"]["Listing"];
+/** One listing's newest version for a reviewer, with the business that listed it (null unless direct). */
+export type ReviewedListing =
+	ListingOperations["reviewListing"]["responses"][200]["content"]["application/json"];
 /** The review queue: listings waiting for review, oldest submission first. */
 export type ReviewListingPage =
 	ListingOperations["reviewListings"]["responses"][200]["content"]["application/json"];
@@ -358,8 +361,8 @@ export class DawneerClient {
 		return this.call(`review/listings?${query.toString()}`, {}, "listing");
 	}
 
-	/** One listing's newest version, whatever its state. */
-	reviewListing(listingId: string): Promise<Listing> {
+	/** One listing's newest version, whatever its state, with the business that listed it. */
+	reviewListing(listingId: string): Promise<ReviewedListing> {
 		return this.call(
 			`review/listings/${encodeURIComponent(listingId)}`,
 			{},
