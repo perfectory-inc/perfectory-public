@@ -1,7 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { BusinessRequest, DawneerClient } from "../api/client";
+import type {
+	BusinessRequest,
+	DawneerClient,
+	StaffBusinessCertificate,
+} from "../api/client";
 
 /** Why a claim waits for staff. */
 const OUTCOME_LABEL: Record<BusinessRequest["outcome"], string> = {
@@ -15,6 +19,63 @@ function businessNo(no: string): string {
 	return no.length === 10
 		? `${no.slice(0, 3)}-${no.slice(3, 5)}-${no.slice(5)}`
 		: no;
+}
+
+type Evidence = StaffBusinessCertificate["evidence"][number];
+
+const FIELD_LABEL: Record<Evidence["field"], string> = {
+	business_no: "등록번호",
+	trade_name: "상호",
+	start_date: "개업일",
+	address: "소재지",
+	sectors: "업태",
+	items: "종목",
+};
+
+/** Where on the photo each field was read: numbered boxes over the picture (ratios of the page, as Textract gives them),
+ * and each box's field, what it read and how sure (%). A PDF shows the list alone. */
+function Readings({ certificate }: { certificate: StaffBusinessCertificate }) {
+	if (certificate.evidence.length === 0) return null;
+	const percent = (ratio: number) => `${ratio * 100}%`;
+	return (
+		<figure className="mt-2 flex flex-col gap-1">
+			{certificate.media_type !== "application/pdf" && (
+				<div className="relative max-w-xl">
+					<img
+						src={certificate.url}
+						alt="사업자등록증 사진"
+						className="block w-full"
+					/>
+					{certificate.evidence.map((e, at) => (
+						<span
+							key={`${e.field}-${at}`}
+							aria-hidden="true"
+							className="absolute border-2 border-red-600 text-xs text-red-700"
+							style={{
+								left: percent(e.left),
+								top: percent(e.top),
+								width: percent(e.width),
+								height: percent(e.height),
+							}}
+						>
+							<span className="absolute -top-4 left-0 bg-white px-0.5">
+								{at + 1}
+							</span>
+						</span>
+					))}
+				</div>
+			)}
+			<figcaption>
+				<ol className="list-decimal pl-5">
+					{certificate.evidence.map((e, at) => (
+						<li key={`${e.field}-${at}`}>
+							{FIELD_LABEL[e.field]} → {e.text} ({Math.round(e.confidence)}%)
+						</li>
+					))}
+				</ol>
+			</figcaption>
+		</figure>
+	);
 }
 
 /** The claimant's registration certificates, asked for only when staff open them (each look is audited); a link
@@ -46,20 +107,22 @@ function Certificates({
 	return (
 		<span>
 			{certificates.data.map((c) => (
-				<a
-					key={c.certificate_id}
-					href={c.url}
-					target="_blank"
-					rel="noreferrer"
-					className="mr-2 underline"
-				>
-					등록증 {c.recorded_at.slice(0, 10)}
-					{c.business_no
-						? ` (${businessNo(c.business_no)})`
-						: c.unread_reason === "not_read"
-							? " (옛 공짱에서 옮김, 안 읽음)"
-							: " (번호 못 읽음)"}
-				</a>
+				<span key={c.certificate_id} className="block">
+					<a
+						href={c.url}
+						target="_blank"
+						rel="noreferrer"
+						className="mr-2 underline"
+					>
+						등록증 {c.recorded_at.slice(0, 10)}
+						{c.business_no
+							? ` (${businessNo(c.business_no)})`
+							: c.unread_reason === "not_read"
+								? " (옛 공짱에서 옮김, 안 읽음)"
+								: " (번호 못 읽음)"}
+					</a>
+					<Readings certificate={c} />
+				</span>
 			))}
 		</span>
 	);

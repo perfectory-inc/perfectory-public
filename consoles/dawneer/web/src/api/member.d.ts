@@ -723,6 +723,8 @@ export interface components {
              * @enum {unknown}
              */
             unread_reason: "no_text" | "no_number" | null;
+            /** @description 신뢰도가 x-member.certificates.confidence_floor 보다 낮은 줄에서 읽은 칸(업태·종목은 첫 줄): 회원이 사진과 맞춰 확인한다. */
+            unsure: ("business_no" | "trade_name" | "start_date" | "address" | "sectors" | "items")[];
         };
         /** @description 사업자 인증 신청: 국세청 사업자등록 진위확인에 사업자번호·개업일·대표자명·상호·사업장 주소를 함께 보내 모두 맞아야(valid 01) 하고, 계속사업자여야 한다. 대표자명은 본인인증 결과의 실명이고(폼의 이름이 아니다) 비교에만 쓰고 남기지 않는다. 상호와 주소는 사업자등록증에 적힌 그대로 적는다(국세청은 공백만 무시하고 글자를 그대로 맞춘다). 맞으면 신청이 '확인 중'으로 남고, 주소를 장소로 놓아 중개사무소인지 본 뒤 대표로 든다(BusinessClaimState). */
         BusinessClaim: {
@@ -844,6 +846,26 @@ export interface components {
              * @enum {unknown}
              */
             standing: "open" | "suspended" | "closed" | "unregistered" | "unknown";
+        };
+        /** @description 등록증 사진에서 칸 하나를 읽은 자리: 읽은 값과, 그 값을 읽은 Textract LINE 의 상자(쪽 너비·높이에 대한 비율, 왼쪽 위가 0,0)와 신뢰도. 대표자·생년월일과 등록증의 다른 글은 남기지 않는다. */
+        CertificateEvidence: {
+            /** @description Textract 가 그 줄을 읽은 신뢰도, 0~100. */
+            confidence: number;
+            /**
+             * @description 칸: business_no 등록번호, trade_name 상호, start_date 개업연월일, address 소재지, sectors 업태 하나, items 종목 하나.
+             * @enum {unknown}
+             */
+            field: "business_no" | "trade_name" | "start_date" | "address" | "sectors" | "items";
+            /** @description 상자의 높이, 쪽 높이에 대한 비율. */
+            height: number;
+            /** @description 상자의 왼쪽, 쪽 너비에 대한 비율. */
+            left: number;
+            /** @description 그 칸에 읽어 남긴 값(개업연월일은 YYYY-MM-DD). */
+            text: string;
+            /** @description 상자의 위쪽, 쪽 높이에 대한 비율. */
+            top: number;
+            /** @description 상자의 너비, 쪽 너비에 대한 비율. */
+            width: number;
         };
         /** @description 회원이 동의서 판 하나에 준 지금의 동의 또는 철회. */
         Consent: {
@@ -1131,6 +1153,8 @@ export interface components {
              * @description 등록증 id (UUID v7).
              */
             certificate_id: string;
+            /** @description 칸마다 사진의 어디에서 어떤 글자로 읽었는지(읽은 때부터; 그 전에 읽은 등록증은 빈 목록). */
+            evidence: components["schemas"]["CertificateEvidence"][];
             /** @description 종목, 적힌 그대로. */
             items: string[];
             /**

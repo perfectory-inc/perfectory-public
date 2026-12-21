@@ -31,6 +31,30 @@ const STATE_KEY = {
   refused: "refused",
 } as const satisfies Record<BusinessClaimState["state"], string>;
 
+/** 칸이 흐리게 읽혔으면 그 아래 확인 요청의 id. */
+function unsureNoteId(unsure: string[], field: string, id: string): string | undefined {
+  return unsure.includes(field) ? id : undefined;
+}
+
+/** 흐리게 읽힌 칸(`unsure` 에 `field` 가 있음) 아래의 확인 요청. */
+function UnsureNote({
+  unsure,
+  field,
+  id,
+}: {
+  unsure: string[];
+  field: string;
+  id: string;
+}): React.ReactElement | null {
+  const t = useTranslations("business");
+  if (!unsure.includes(field)) return null;
+  return (
+    <p id={id} className="text-xs font-medium text-[var(--color-error)]">
+      {t("certificate.unsure")}
+    </p>
+  );
+}
+
 /** 내 사업자, 최근 신청의 결과와 사업자 인증 신청 폼. 확인 중이면 끝날 때까지 다시 읽어요. */
 export function BusinessClaim(): React.ReactElement {
   const t = useTranslations("business");
@@ -50,6 +74,7 @@ export function BusinessClaim(): React.ReactElement {
   const [address, setAddress] = useState("");
   const [mainSector, setMainSector] = useState("");
   const [mainItem, setMainItem] = useState("");
+  const [unsure, setUnsure] = useState<string[]>([]);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [certificateNote, setCertificateNote] = useState<string | null>(null);
 
@@ -65,6 +90,7 @@ export function BusinessClaim(): React.ReactElement {
       // The first 업태·종목 is the main one the tax office keeps.
       setMainSector(reading.sectors[0] ?? "");
       setMainItem(reading.items[0] ?? "");
+      setUnsure(reading.unsure);
       setCertificateNote(t(reading.business_no ? "certificate.read" : "certificate.unread"));
     },
     onError: async (error) =>
@@ -161,63 +187,75 @@ export function BusinessClaim(): React.ReactElement {
           <Label htmlFor="business-no">{t("claim.businessNo")}</Label>
           <Input
             id="business-no"
+            aria-describedby={unsureNoteId(unsure, "business_no", "business-no-unsure")}
             inputMode="numeric"
             required
             placeholder="000-00-00000"
             value={businessNo}
             onChange={(event) => setBusinessNo(event.target.value)}
           />
+          <UnsureNote unsure={unsure} field="business_no" id="business-no-unsure" />
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="business-start">{t("claim.startDate")}</Label>
           <Input
             id="business-start"
+            aria-describedby={unsureNoteId(unsure, "start_date", "business-start-unsure")}
             type="date"
             required
             value={startDate}
             onChange={(event) => setStartDate(event.target.value)}
           />
+          <UnsureNote unsure={unsure} field="start_date" id="business-start-unsure" />
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="business-trade-name">{t("claim.tradeName")}</Label>
           <Input
             id="business-trade-name"
+            aria-describedby={unsureNoteId(unsure, "trade_name", "business-trade-name-unsure")}
             required
             maxLength={200}
             value={tradeName}
             onChange={(event) => setTradeName(event.target.value)}
           />
+          <UnsureNote unsure={unsure} field="trade_name" id="business-trade-name-unsure" />
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="business-address">{t("claim.address")}</Label>
           <Input
             id="business-address"
+            aria-describedby={unsureNoteId(unsure, "address", "business-address-unsure")}
             required
             maxLength={300}
             autoComplete="off"
             value={address}
             onChange={(event) => setAddress(event.target.value)}
           />
+          <UnsureNote unsure={unsure} field="address" id="business-address-unsure" />
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="business-main-sector">{t("claim.mainSector")}</Label>
           <Input
             id="business-main-sector"
+            aria-describedby={unsureNoteId(unsure, "sectors", "business-main-sector-unsure")}
             maxLength={100}
             autoComplete="off"
             value={mainSector}
             onChange={(event) => setMainSector(event.target.value)}
           />
+          <UnsureNote unsure={unsure} field="sectors" id="business-main-sector-unsure" />
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="business-main-item">{t("claim.mainItem")}</Label>
           <Input
             id="business-main-item"
+            aria-describedby={unsureNoteId(unsure, "items", "business-main-item-unsure")}
             maxLength={100}
             autoComplete="off"
             value={mainItem}
             onChange={(event) => setMainItem(event.target.value)}
           />
+          <UnsureNote unsure={unsure} field="items" id="business-main-item-unsure" />
         </div>
         {refusal && (
           <div role="alert" className="flex flex-col gap-1 text-sm text-[var(--color-error)]">

@@ -140,6 +140,9 @@ pub struct BusinessCertificateReading {
     pub sectors: Vec<String>,
     /// 종목.
     pub items: Vec<String>,
+    /// The fields read below the member contract's confidence floor, for the member to check against the photo.
+    #[serde(default)]
+    pub unsure: Vec<String>,
 }
 
 /// What a certificate's upload came to (`uploadBusinessCertificate`'s answers).

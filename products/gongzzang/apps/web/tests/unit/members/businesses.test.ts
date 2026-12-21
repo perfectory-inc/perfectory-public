@@ -88,6 +88,7 @@ describe("사업자등록증 읽기", () => {
       address: "예시도 예시시 예시로 99",
       sectors: ["제조업"],
       items: ["금속가공"],
+      unsure: ["trade_name"],
     };
     upload.mockResolvedValue(reading);
     const file = new File([new Uint8Array([37, 80, 68, 70])], "c.pdf", { type: "application/pdf" });

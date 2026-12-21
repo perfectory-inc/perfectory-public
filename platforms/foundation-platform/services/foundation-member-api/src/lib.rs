@@ -94,6 +94,9 @@ pub struct Queries {
     claim_failures_per_day: i64,
     /// The certificate photos a member may upload in a day (`x-member.certificates.per_day`).
     certificates_per_day: i64,
+    /// The confidence (0–100) below which a field read from a certificate is the member's to check
+    /// (`x-member.certificates.confidence_floor`).
+    certificate_confidence_floor: f32,
     /// The words of a broker office's trade name (`x-member.broker_office.trade_name_words`).
     broker_office_words: Vec<String>,
     /// The roster's name of an open office's standing (`x-member.broker_office.open_status_name`).
@@ -202,6 +205,13 @@ impl Queries {
                 .and_then(Value::as_i64)
                 .filter(|cap| *cap > 0)
                 .context("config/member.contract.json has no positive x-member.certificates.per_day")?,
+            #[allow(clippy::cast_possible_truncation)] // a confidence, 0–100
+            certificate_confidence_floor: schema
+                .pointer("/x-member/certificates/confidence_floor")
+                .and_then(Value::as_f64)
+                .filter(|floor| (0.0..=100.0).contains(floor))
+                .context("config/member.contract.json has no x-member.certificates.confidence_floor in 0–100")?
+                as f32,
             broker_office_words: enumerated(schema, "/x-member/broker_office/trade_name_words")?,
             broker_sector_words: enumerated(schema, "/x-member/broker_office/sector_words")?,
             broker_office_open: schema
