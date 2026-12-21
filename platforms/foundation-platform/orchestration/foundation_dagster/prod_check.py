@@ -72,11 +72,7 @@ artifact, where a worker reads them with gh.
   a lane the pause holds runs once by its own automation, as a lane by edition must: its editions, each edition's
   export and the commit are three steps its sensors order). Its mutations (INSTIGATOR_MUTATIONS) are those six alone;
   with launch-run's, the only writes of this file.
-- lanes-unproven (coordinator 2026-12-21: silver_refresh_juso_road_address never ran, its sensor stopped by default,
-  and nobody saw it until the data API that reads it was raised): each lane of the contract that has never succeeded
-  (no asset of its job was ever materialized, or Dagster holds no asset of it) or whose sensors that start it
-  (LANE_SENSORS) are not all running, with their states and code defaults (dagster.automation.paused sets every
-  default while December's pause holds), then the lists of both. It reads; no arguments.
+- lanes-unproven: each lane of the contract never succeeded or not started by a running sensor (lanes_unproven.py).
 - code-changed-lanes: the lanes Dagster holds stale for their own new code version, each with a national run's price
   estimated from its longest recent successful run (the owner's January list, 2026-12-17), and the preview of approving
   them all (coordinator 2026-12-19): the loads downstream of them, each lane's runs in Dagster's order, the totals and
@@ -143,8 +139,7 @@ from foundation_dagster import code_change  # noqa: E402
 from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
-from foundation_dagster import secret_reads  # noqa: E402
-from foundation_dagster import token_requests  # noqa: E402
+from foundation_dagster import lanes_unproven, secret_reads, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -1015,42 +1010,6 @@ def instigators(args, context):
         yield row
 
 
-# Each lane's materializations, newest first: the one query lanes-unproven reads.
-LANES_QUERY = """query Lanes {
-  assetNodes { assetKey { path } jobNames assetMaterializations(limit: 1) { timestamp } }
-}"""
-# The sensors that start a lane, by the names lanes.py and tile_lane.py give them.
-LANE_SENSORS = ("_automation", "_files_automation", "_inputs")
-
-
-def lanes_unproven(args, context):
-    url = webserver(context)
-    lanes = context.contract["collect"]["lanes"]
-    assets, done = {}, set()
-    for node in graphql(context, LANES_QUERY, {}, url).get("assetNodes") or []:
-        for job in node.get("jobNames") or []:
-            lane = job.removesuffix("_job")
-            if job.endswith("_job") and lane in lanes:
-                assets[lane] = assets.get(lane, 0) + 1
-                if node.get("assetMaterializations"):
-                    done.add(lane)
-    sensors = {name: (status, default) for kind, name, _, _, status, default in runnable_instigators(context, url)
-               if kind == "sensor"}
-    unproven, stopped = [], []
-    for lane in sorted(lanes):
-        its = {lane + suffix: sensors[lane + suffix] for suffix in LANE_SENSORS if lane + suffix in sensors}
-        idle = sorted(name for name, (status, _) in its.items() if status != "RUNNING")
-        if lane in done and not idle:
-            continue
-        if lane not in done:
-            unproven.append(lane)
-        if idle:
-            stopped.append(lane)
-        yield {"lane": lane, "assets": assets.get(lane, 0), "succeeded": lane in done,
-               "sensors": {name: {"status": status, "default": default} for name, (status, default) in sorted(its.items())}}
-    yield {"lanes": len(lanes), "unproven": unproven, "stopped": stopped}
-
-
 def logs_query_text(contains, stream, limit):
     """The one query logs-query runs: lines that contain the text, newest first."""
     match = f'@message like "{contains}"' + (f' and @logStream like "{stream}"' if stream else "")
@@ -1171,8 +1130,7 @@ def lake_snapshot(args, context):
         raise Refused("table is one of the catalog's declared tables (config/lakekeeper-declaration.v1.json)")
     limit = bounded(args, "limit", 1, 100, 10)
     wanted = named(args, "property")
-    held = args.get("held", False)
-    if not isinstance(held, bool):
+    if not isinstance(held := args.get("held", False), bool):
         raise Refused("held is true or false")
     uri, warehouse, token = catalog_token(context)
     config = catalog_get(context, token, f"{uri}/v1/config?{urllib.parse.urlencode({'warehouse': warehouse})}", "the catalog's config")
@@ -1453,7 +1411,7 @@ CHECKS = {
     "launch-run": (launch_run, ("lane", "sido", "reason", "approved", "verify_sido")),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
-    "lanes-unproven": (lanes_unproven, ()),
+    "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators), ()),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "metric-stats": (metric_stats, ("namespace", "metric", "dimensions", "stats", "minutes", "period")),
     "asset-checks": (asset_checks, ("table", "lane", "check", "limit")),
