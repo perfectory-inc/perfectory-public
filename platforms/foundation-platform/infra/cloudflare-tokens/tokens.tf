@@ -106,7 +106,8 @@ resource "cloudflare_account_token" "edge_apply" {
 # PERFECTORY_CI_EDGE_PLAN_TOKEN and _TOKEN_ID, which a fork's pull request never gets). The plan refreshes nothing
 # (-refresh=false: drift is the daily plan's), so it reads only what the stacks' data sources read, the zones and their
 # DNS records, and the edge states' objects, as the R2 key pair of the token's id and its value's SHA-256. No account
-# group: Workers R2 Storage Read would read every bucket's objects.
+# group: Workers R2 Storage Read would read every bucket's objects. Its value goes to the secrets from the state, by hand.
+# The state keeps its value: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 resource "cloudflare_account_token" "edge_plan" {
   account_id = local.edge.account_id
   name       = "perfectory-ci-edge-plan"
@@ -122,16 +123,6 @@ resource "cloudflare_account_token" "edge_plan" {
       resources         = jsonencode({ "com.cloudflare.edge.r2.bucket.${local.edge.account_id}_default_${local.edge.state_bucket}" = "*" })
     },
   ]
-}
-
-output "edge_plan_token_id" {
-  value     = cloudflare_account_token.edge_plan.id
-  sensitive = true
-}
-
-output "edge_plan_token" {
-  value     = cloudflare_account_token.edge_plan.value
-  sensitive = true
 }
 
 resource "aws_secretsmanager_secret" "photo_purge" {
