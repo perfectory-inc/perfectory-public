@@ -3,11 +3,14 @@
 //! that waits for its address's place; another person, a malformed number, the wrong 대표 and a closed or suspended
 //! business are refused and counted with office claims toward one daily limit. A placed claim is decided once: a broker
 //! office's refused, one whose business another member represents left to staff, the rest joined. Staff put a member
-//! in a business on documents they checked, and take them out, each with one audit event and never the memo.
+//! in a business on documents they checked, and take them out, each with one audit event and never the memo. A member
+//! of an office claims no business, and a business's member claims or joins no office.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use async_trait::async_trait;
+use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::business::{
     Asked, BusinessClaim, BusinessClaimed, BusinessRefusal, BusinessRegistry, Registered,
@@ -16,8 +19,9 @@ use foundation_member_api::business::{
 use foundation_member_api::business_review::{BusinessDecided, StaffBusinessDecision};
 use foundation_member_api::certificate::{read_imported, Line, TextReader};
 use foundation_member_api::identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson};
+use foundation_member_api::roster::PgRealEstateBrokerRoster;
 use foundation_member_api::vault::{MemberKeys, Vault};
-use foundation_member_api::{schema, Queries};
+use foundation_member_api::{schema, Claim, Queries, Refusal};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -871,6 +875,49 @@ async fn a_broker_office_is_found_by_its_confirmed_sector_or_in_its_building_and
                 row("9999900007", "joined", None, None),
             ]
         );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_offices_member_claims_no_business_and_a_businesss_member_joins_no_office() -> TestResult
+{
+    run_in_disposable_database("member_office_or_business", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)")
+            .execute(&pool)
+            .await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        let broker = member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+        let brokerage = Uuid::now_v7();
+        sqlx::query("INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) VALUES ($1, '99999', '99999-2026-00001')")
+            .bind(brokerage)
+            .execute(&pool)
+            .await?;
+        sqlx::query(
+            "INSERT INTO member.brokerage_membership_version (brokerage_id, member_id, version, role, active, pending, \
+             verified_by, staff_subject, staff_evidence) VALUES ($1, $2, 1, 'broker', true, false, 'staff', 'staff-sub', '합성')",
+        )
+        .bind(brokerage)
+        .bind(broker)
+        .execute(&pool)
+        .await?;
+        let claimed = queries
+            .claim_business(&pool, Some(&FakeRegistry), Some(&FakeIdentity), &TestVault, "synthetic-sub-1",
+                &business_claim("9999900001", "2020-01-01", "synthetic-ci-1|합성 대표"))
+            .await?;
+        assert!(matches!(claimed, BusinessClaimed::Refused(BusinessRefusal::InOffice)), "{claimed:?}");
+
+        // The business's 대표 is refused before anything is asked of the identity agency or the roster.
+        let (representative, _) = imported_representative(&pool, "9999900004").await?;
+        assert_ne!(representative, broker);
+        let roster = VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
+        let claim = queries.claim(&pool, &roster, None, &TestVault, "synthetic-sub-3", "99999-2026-00001", "x").await?;
+        assert!(matches!(claim, Claim::Refused(Refusal::InBusiness)), "{claim:?}");
+        let join = queries.join(&pool, &roster, None, &TestVault, "synthetic-sub-3", "ABCDEFGH", "x").await?;
+        assert!(matches!(join, Claim::Refused(Refusal::InBusiness)), "{join:?}");
         Ok(())
     })
     .await

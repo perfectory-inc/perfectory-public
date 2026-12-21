@@ -149,7 +149,7 @@ const UNKNOWN_INVITE: (&str, &str) = (
 );
 
 /// 회원 서비스가 거절한 사유(`invalid`·`identity_refused`·`identity_mismatch`·`no_match`·`office_not_open`·
-/// `not_representative`·`unknown_invite`)의 문제 종류.
+/// `not_representative`·`unknown_invite`·`in_business`)의 문제 종류.
 fn claim_refusal(outcome: &str) -> (&'static str, &'static str, StatusCode) {
     let (type_id, title) = match outcome {
         "identity_refused" => (
@@ -173,6 +173,10 @@ fn claim_refusal(outcome: &str) -> (&'static str, &'static str, StatusCode) {
             "사무소 대표만 등록번호로 인증해요. 대표에게 초대 코드를 받아 합류해 주세요",
         ),
         "unknown_invite" => UNKNOWN_INVITE,
+        "in_business" => (
+            "brokerage-in-business",
+            "회사(사업자)에 소속된 회원은 중개사무소에 들 수 없어요. 회사에서 먼저 나와 주세요",
+        ),
         _ => ("brokerage-claim-invalid", "등록번호를 확인해 주세요"),
     };
     (type_id, title, StatusCode::UNPROCESSABLE_ENTITY)

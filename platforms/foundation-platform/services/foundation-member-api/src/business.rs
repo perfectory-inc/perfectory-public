@@ -314,6 +314,8 @@ pub enum BusinessRefusal {
     Suspended,
     /// The business is closed.
     Closed,
+    /// The member belongs to an office: an office's people and a business's are never the same (owner 2026-12-02).
+    InOffice,
 }
 
 impl BusinessRefusal {
@@ -327,6 +329,7 @@ impl BusinessRefusal {
             Self::NoMatch => "no_match",
             Self::Suspended => "suspended",
             Self::Closed => "closed",
+            Self::InOffice => "in_office",
         }
     }
 }
@@ -399,6 +402,15 @@ impl Queries {
         };
         if self.claims_refused_today(pool, member_id).await? {
             return Ok(BusinessClaimed::TooManyFailures);
+        }
+        let in_office: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM member.brokerage_membership_current WHERE member_id = $1 AND active)",
+        )
+        .bind(member_id)
+        .fetch_one(pool)
+        .await?;
+        if in_office {
+            return refuse(pool, member_id, BusinessRefusal::InOffice).await;
         }
         let (Some(registry), Some(identity)) = (registry, identity) else {
             return Ok(BusinessClaimed::Unavailable);
@@ -1165,7 +1177,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
                     "401": unsigned,
                     "403": { "description": "본인인증한 회원이 아니다(비교할 본인인증 기록이 없다)." },
                     "404": no_member,
-                    "422": { "description": "거절했다(result: invalid 번호·날짜 형식이 틀리거나 상호·주소가 비었거나 김, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 국세청 기록과 번호·개업일·대표자명·상호·주소 중 하나가 맞지 않음(등록증에 적힌 그대로 적어야 한다), suspended 휴업, closed 폐업). 하루 실패 수에 센다." },
+                    "422": { "description": "거절했다(result: invalid 번호·날짜 형식이 틀리거나 상호·주소가 비었거나 김, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 국세청 기록과 번호·개업일·대표자명·상호·주소 중 하나가 맞지 않음(등록증에 적힌 그대로 적어야 한다), suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다." },
                     "429": { "description": "지난 하루 거절이 너무 많다(x-member.claims.failures_per_day, 사무소 청구와 함께 센다). 본인인증을 묻지도 않는다." },
                     "503": { "description": "로그인 토큰의 서명 키, 본인인증 기관이나 국세청에 묻지 못했다. 실패로 세지 않는다." }
                 }

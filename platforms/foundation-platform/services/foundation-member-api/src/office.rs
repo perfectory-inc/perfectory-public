@@ -67,6 +67,8 @@ pub enum Refusal {
     NotRepresentative,
     /// No office's current invite code is this one.
     UnknownInvite,
+    /// The member belongs to a business: an office's people and a business's are never the same (owner 2026-12-02).
+    InBusiness,
 }
 
 impl Refusal {
@@ -81,6 +83,7 @@ impl Refusal {
             Self::OfficeNotOpen => "office_not_open",
             Self::NotRepresentative => "not_representative",
             Self::UnknownInvite => "unknown_invite",
+            Self::InBusiness => "in_business",
         }
     }
 }
@@ -328,6 +331,9 @@ impl Queries {
         if self.claims_refused_today(pool, member_id).await? {
             return Ok(Claim::TooManyFailures);
         }
+        if in_business(pool, member_id).await? {
+            return refuse(pool, member_id, Refusal::InBusiness).await;
+        }
         let found = match Self::look_up(
             pool,
             broker,
@@ -456,6 +462,9 @@ impl Queries {
         };
         if self.claims_refused_today(pool, member_id).await? {
             return Ok(Claim::TooManyFailures);
+        }
+        if in_business(pool, member_id).await? {
+            return refuse(pool, member_id, Refusal::InBusiness).await;
         }
         let Some((brokerage_id, sigungu_code, registration_no, inviter)) =
             self.invited_office(pool, typed).await?
@@ -780,6 +789,16 @@ impl Queries {
     }
 }
 
+/// Whether `member_id` belongs to a business now.
+async fn in_business(pool: &PgPool, member_id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM member.business_membership_current WHERE member_id = $1 AND active)",
+    )
+    .bind(member_id)
+    .fetch_one(pool)
+    .await
+}
+
 /// Counts a refused claim against the member's day, with its audit event, and answers it.
 async fn refuse(pool: &PgPool, member_id: Uuid, refusal: Refusal) -> anyhow::Result<Claim> {
     let mut tx = pool.begin().await?;
@@ -1050,7 +1069,7 @@ pub async fn memberships(State(state): State<AppState>, headers: HeaderMap) -> R
 pub fn openapi_paths() -> serde_json::Map<String, Value> {
     let (unsigned, no_member, unavailable) = (unsigned(), no_member(), unavailable());
     let code_parameter = json!({ "name": "code", "in": "path", "required": true, "description": "초대 코드(8자, 대소문자·띄어쓰기·- 는 따지지 않는다).", "schema": { "type": "string", "minLength": 1, "maxLength": 32 } });
-    let refused = "거절했다(result: invalid 등록번호가 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님";
+    let refused = "거절했다(result: invalid 등록번호가 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, in_business 회사(사업자)에 소속된 회원";
     let too_many = json!({ "description": "지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 본인인증도 코드도 묻지 않는다." });
     let not_representative =
         json!({ "description": "이 사무소의 대표가 아니다(또는 회원이 아니다)." });
@@ -1181,7 +1200,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
                     "401": unsigned,
                     "403": { "description": "본인인증한 회원이 아니다(비교할 본인인증 기록이 없다)." },
                     "404": no_member,
-                    "422": { "description": "거절했다(result: identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, office_not_open 명부의 그 사무소가 영업중이 아님, unknown_invite 지금 어느 사무소의 코드도 아님). 하루 실패 수에 센다." },
+                    "422": { "description": "거절했다(result: identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, office_not_open 명부의 그 사무소가 영업중이 아님, unknown_invite 지금 어느 사무소의 코드도 아님, in_business 회사(사업자)에 소속된 회원). 하루 실패 수에 센다." },
                     "429": too_many,
                     "503": { "description": "로그인 토큰의 서명 키, 본인인증 기관이나 명부를 읽지 못했다." }
                 }

@@ -137,6 +137,10 @@ fn claim_refusal(outcome: &str) -> (&'static str, &'static str, StatusCode) {
         ),
         "suspended" => ("business-suspended", "휴업 중인 사업자는 인증할 수 없어요"),
         "closed" => ("business-closed", "폐업한 사업자는 인증할 수 없어요"),
+        "in_office" => (
+            "business-in-office",
+            "중개사무소에 소속된 회원은 회사(사업자)로 인증할 수 없어요. 사무소에서 먼저 나와 주세요",
+        ),
         _ => (
             "business-claim-invalid",
             "사업자번호 10자리·개업일·상호·사업장 주소를 확인해 주세요",
