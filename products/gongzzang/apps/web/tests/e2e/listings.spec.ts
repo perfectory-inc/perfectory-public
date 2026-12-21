@@ -5,10 +5,12 @@ import { requireZitadelE2eCredentials } from "./zitadel-e2e-credentials";
 const ZITADEL_REAL = process.env.ZITADEL_E2E_REAL === "true";
 
 test.describe("listings search", () => {
-  test("/(authenticated)/listings 미인증 → /login redirect", async ({ page }) => {
+  test("/listings 는 로그인 없이 열리고, 회원 화면은 /login 으로", async ({ page }) => {
     await page.goto("/listings");
+    expect(new URL(page.url()).pathname).toBe("/listings");
+    await page.goto("/profile");
     await page.waitForURL(/\/login/, { timeout: 10000 });
-    expect(page.url()).toContain("returnTo=%2Flistings");
+    expect(page.url()).toContain("returnTo=%2Fprofile");
   });
 
   test("a11y on /listings (real Zitadel — CI 에서는 skip)", async ({ page }) => {
