@@ -72,9 +72,10 @@ pub struct BusinessClaimState {
     /// The trade name the tax office confirmed.
     pub trade_name: String,
     /// `checking` (its address is being placed, minutes), `joined`, `broker_office` (refused: claim the office
-    /// instead), `represented` (another member is its 대표: staff decide), `address_unchecked` (its address could not
-    /// be compared with the broker roster: staff decide) or `refused` (staff refused it on the documents; one staff
-    /// approve reads `joined`).
+    /// instead), `represented` (another member is its 대표: staff decide), `named_in_building` (its person is the
+    /// 대표 of a broker office in its building: staff decide), `address_unchecked` (its address could not be compared
+    /// with the broker roster: staff decide) or `refused` (staff refused it on the documents; one staff approve reads
+    /// `joined`).
     pub state: String,
     /// When it was claimed (RFC 3339).
     pub claimed_at: String,

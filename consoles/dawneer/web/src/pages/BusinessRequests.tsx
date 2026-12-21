@@ -1,7 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { DawneerClient } from "../api/client";
+import type { BusinessRequest, DawneerClient } from "../api/client";
+
+/** Why a claim waits for staff. */
+const OUTCOME_LABEL: Record<BusinessRequest["outcome"], string> = {
+	represented: "다른 대표 있음",
+	address_unchecked: "주소 확인 못 함",
+	named_in_building: "같은 건물 중개사무소 대표",
+};
 
 /** 123-45-67890. */
 function businessNo(no: string): string {
@@ -124,10 +131,9 @@ export function BusinessRequests({
 							>
 								<span>
 									<span className="font-mono">{businessNo(r.business_no)}</span>{" "}
-									{r.trade_name} ·{" "}
-									{r.outcome === "represented"
-										? "다른 대표 있음"
-										: "주소 확인 못 함"}{" "}
+									{r.trade_name} · {OUTCOME_LABEL[r.outcome]}
+									{r.roster_office &&
+										` (명부 ${r.roster_office.registration_no}: 같은 건물 ✓ · 대표 이름 같음 ✓ · 호수 ${r.roster_office.units === "met" ? "어긋나지 않음 ✓" : "비교 못 함"})`}{" "}
 									· 신청한 회원{" "}
 									<button
 										type="button"

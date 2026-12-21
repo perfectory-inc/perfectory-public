@@ -477,7 +477,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원 확인을 기다리는 사업자 인증 신청들(represented 다른 회원이 이미 대표, address_unchecked 주소를 못 맞췄는데 중개사무소 신호가 있음), 오래된 것부터. */
+        /** 직원 확인을 기다리는 사업자 인증 신청들(represented 다른 회원이 이미 대표, address_unchecked 주소를 못 맞췄는데 중개사무소 신호가 있음, named_in_building 같은 건물 영업중 중개사무소의 명부 대표가 본인), 오래된 것부터. */
         get: operations["staffBusinessRequests"];
         put?: never;
         post?: never;
@@ -744,7 +744,7 @@ export interface components {
             /** @description 사업자등록증의 상호, 적힌 그대로. 맞으면 사업자 정보로 신청에 남는다. */
             trade_name: string;
         };
-        /** @description 국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 셋 중 하나로 정해진다: joined 대표로 들었다, broker_office 영업 중인 중개사무소와 주소(장소·동·층·호)가 같고 상호에 '공인중개사사무소'·'부동산중개'가 있거나 명부 대표가 본인이라 거절했다(중개사무소 인증으로 안내), represented 다른 사람이 이미 이 사업자의 대표로 인증돼 있어 직원 확인을 기다린다(원래 대표는 그대로), address_unchecked 주소를 장소·동·층·호로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다. 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다. */
+        /** @description 국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 하나로 정해진다: joined 대표로 들었다, broker_office 국세청이 확인한 주업태·주종목이 부동산 중개이거나, 영업 중인 중개사무소와 같은 건물이고 상호에 '공인중개사사무소'·'부동산중개'가 있어 거절했다(중개사무소 인증으로 안내), represented 다른 사람이 이미 이 사업자의 대표로 인증돼 있어 직원 확인을 기다린다(원래 대표는 그대로), address_unchecked 주소를 장소로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다, named_in_building 같은 건물 영업 중인 중개사무소의 명부 대표가 본인이라 직원 확인을 기다린다. 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다. */
         BusinessClaimState: {
             /** @description 사업자등록번호 10자리. */
             business_no: string;
@@ -764,10 +764,10 @@ export interface components {
              */
             decided_at: string | null;
             /**
-             * @description checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 다른 대표가 있어 직원 확인, address_unchecked 주소를 확인하지 못해 직원 확인, refused 직원이 서류를 보고 거절.
+             * @description checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 다른 대표가 있어 직원 확인, address_unchecked 주소를 확인하지 못해 직원 확인, named_in_building 같은 건물 중개사무소의 대표로 명부에 있어 직원 확인, refused 직원이 서류를 보고 거절.
              * @enum {unknown}
              */
-            state: "checking" | "joined" | "broker_office" | "represented" | "address_unchecked" | "refused";
+            state: "checking" | "joined" | "broker_office" | "represented" | "address_unchecked" | "named_in_building" | "refused";
             /** @description 국세청이 맞다고 한 상호. */
             trade_name: string;
         };
@@ -818,12 +818,22 @@ export interface components {
              */
             member_id: string;
             /**
-             * @description represented 다른 회원이 이미 대표, address_unchecked 주소를 장소·동·층·호로 놓지 못했는데 상호나 명부가 중개사무소라 한다.
+             * @description represented 다른 회원이 이미 대표, address_unchecked 주소를 장소로 놓지 못했는데 상호나 명부가 중개사무소라 한다, named_in_building 같은 건물의 영업중 중개사무소 명부 대표가 본인 실명이다(호·동이 어긋나지 않음).
              * @enum {unknown}
              */
-            outcome: "represented" | "address_unchecked";
+            outcome: "represented" | "address_unchecked" | "named_in_building";
             /** @description 지금 그 사업자의 대표인 회원 id. */
             representatives: string[];
+            /** @description named_in_building 의 근거: 같은 건물(장소)과 대표 이름이 맞은 명부 사무소. 그 밖에는 null. */
+            roster_office: {
+                /** @description 명부의 중개사무소 등록번호. */
+                registration_no: string;
+                /**
+                 * @description 동·층·호: met 양쪽에 있고 호·동이 어긋나지 않음, unknown 한쪽에 없어 비교 못 함.
+                 * @enum {unknown}
+                 */
+                units: "met" | "unknown";
+            } | null;
             /** @description 국세청이 맞다고 한 상호. */
             trade_name: string;
         };

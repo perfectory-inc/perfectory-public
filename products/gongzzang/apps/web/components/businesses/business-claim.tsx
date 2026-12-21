@@ -27,6 +27,7 @@ const STATE_KEY = {
   broker_office: "brokerOffice",
   represented: "represented",
   address_unchecked: "addressUnchecked",
+  named_in_building: "namedInBuilding",
   refused: "refused",
 } as const satisfies Record<BusinessClaimState["state"], string>;
 

@@ -596,6 +596,9 @@ impl Queries {
                     office: None,
                     matched_by: "sector",
                 }
+            } else if let Some((office, "representative")) = office {
+                // The owner is deciding whether the 대표 in the building alone refuses: staff decide it meanwhile.
+                Decided::NamedInBuilding(office)
             } else if let Some((office, matched_by)) = office {
                 Decided::BrokerOffice {
                     office: Some(office),
@@ -915,6 +918,9 @@ enum Decided {
     Represented,
     /// The address could not be placed, and the trade name or the roster says broker: staff decide.
     AddressUnchecked,
+    /// The person is the 대표 of this open roster office in the claim's building, no 호·동 setting them apart: staff
+    /// decide, the office their evidence.
+    NamedInBuilding((String, String)),
 }
 
 /// Records what the claim `claim_id` of `member_id` came to, once, with its audit event, and puts the member in the
@@ -932,6 +938,7 @@ async fn decide(
         }
         Decided::Represented => ("represented", None, None),
         Decided::AddressUnchecked => ("address_unchecked", None, None),
+        Decided::NamedInBuilding(office) => ("named_in_building", Some(office), None),
     };
     let recorded = sqlx::query(
         "INSERT INTO member.business_claim_decision \
