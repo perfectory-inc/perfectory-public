@@ -609,7 +609,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         def urlopen(request, timeout):
             payload = json.loads(request.data)
             sent.append(payload["query"])
-            if payload["query"] == prod_check.LANES_QUERY:
+            if payload["query"] == prod_check.lanes_unproven.QUERY:
                 return Answer(json.dumps({"data": {"assetNodes": nodes}}).encode())
             if payload["query"] == prod_check.INSTIGATORS_QUERY:
                 return Answer(json.dumps({"data": {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": [repository]}}}).encode())
@@ -620,7 +620,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual([(line["lane"], line["succeeded"]) for line in lines[:-2]], [(never, False), (idle, True)])
         self.assertEqual(lines[1]["sensors"], {f"{idle}_automation": {"status": "STOPPED", "default": "STOPPED"}})
         self.assertEqual(lines[-2], {"lanes": len(CONTRACT["collect"]["lanes"]), "unproven": [never], "stopped": [idle]})
-        self.assertNotRegex(prod_check.LANES_QUERY.lower(), r"mutation|subscription")
+        self.assertNotRegex(prod_check.lanes_unproven.QUERY.lower(), r"mutation|subscription")
 
     def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True, platform=None, version="v2"):
         sent = []
