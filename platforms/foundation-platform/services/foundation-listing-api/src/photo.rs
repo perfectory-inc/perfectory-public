@@ -47,6 +47,8 @@ struct Rules {
 /// Where photos are put and what they may be.
 pub struct Photos {
     storage: R2ObjectStorage,
+    /// The vendor's read-only keys' store, when the alias declares prefixes it only reads (the one-off rehome's).
+    reader: Option<R2ObjectStorage>,
     rules: Rules,
     upload_form: String,
     photo_form: String,
@@ -69,6 +71,7 @@ impl Photos {
             client: aws_sdk_lambda::Client::new(&aws),
             function: format!("{function}:{alias}"),
             alias: alias.to_owned(),
+            role: "writer",
         };
         let answer = vendor.answer().await?;
         let (Some(account), Some(bucket)) =
@@ -76,11 +79,23 @@ impl Photos {
         else {
             bail!("the vendor's answer names no account or bucket");
         };
-        Self::new(
-            bucket,
-            &format!("https://{account}.r2.cloudflarestorage.com"),
-            vendor,
-        )
+        let endpoint = format!("https://{account}.r2.cloudflarestorage.com");
+        let reader = answer["reader"].is_object().then(|| Vendor {
+            client: vendor.client.clone(),
+            function: vendor.function.clone(),
+            alias: vendor.alias.clone(),
+            role: "reader",
+        });
+        let mut photos = Self::new(bucket, &endpoint, vendor)?;
+        photos.reader = reader.map(|reader| {
+            R2ObjectStorage::from_provider(
+                bucket.to_owned(),
+                endpoint,
+                reader,
+                Duration::from_secs(60),
+            )
+        });
+        Ok(photos)
     }
 
     fn new(
@@ -108,6 +123,7 @@ impl Photos {
                 credentials,
                 renew,
             ),
+            reader: None,
             rules,
             upload_form: form("listing_photo_upload")?,
             photo_form: form("listing_photo")?,
@@ -142,6 +158,11 @@ impl Photos {
     /// The photo store.
     pub(crate) const fn storage(&self) -> &R2ObjectStorage {
         &self.storage
+    }
+
+    /// The read-only store, when the vendor mints read-only keys.
+    pub(crate) const fn reader(&self) -> Option<&R2ObjectStorage> {
+        self.reader.as_ref()
     }
 
     fn photo_key(&self, hash: &Sha256Hex, format: MediaFormat) -> String {
@@ -180,6 +201,8 @@ struct Vendor {
     client: aws_sdk_lambda::Client,
     function: String,
     alias: String,
+    /// Which half of the answer it provides: `writer` or `reader`.
+    role: &'static str,
 }
 
 impl Vendor {
@@ -215,13 +238,13 @@ impl Vendor {
     }
 }
 
-/// The writer keys of a vendor answer, expiring when it says.
-fn writer(answer: &Value) -> anyhow::Result<Credentials> {
-    let writer = &answer["writer"];
+/// The `role` keys (`writer` or `reader`) of a vendor answer, expiring when it says.
+fn keys(answer: &Value, role: &str) -> anyhow::Result<Credentials> {
+    let half = &answer[role];
     let field = |name: &str| {
-        writer[name]
+        half[name]
             .as_str()
-            .with_context(|| format!("the vendor's writer has no {name}"))
+            .with_context(|| format!("the vendor's {role} has no {name}"))
     };
     let expires = chrono::DateTime::parse_from_rfc3339(field("expiration")?)
         .context("the vendor's expiration")?;
@@ -244,7 +267,8 @@ impl ProvideCredentials for Vendor {
                 .answer()
                 .await
                 .map_err(|error| CredentialsError::provider_error(format!("{error:#}")))?;
-            writer(&answer).map_err(|error| CredentialsError::provider_error(format!("{error:#}")))
+            keys(&answer, self.role)
+                .map_err(|error| CredentialsError::provider_error(format!("{error:#}")))
         })
     }
 }
@@ -707,13 +731,13 @@ mod tests {
     #[test]
     fn a_vendor_answer_gives_its_writer_keys_until_they_expire() -> anyhow::Result<()> {
         let answer = json!({ "writer": { "access_key_id": "a", "secret_access_key": "s", "session_token": "t", "expiration": "2099-01-01T00:00:00Z" } });
-        let keys = writer(&answer)?;
+        let writer = keys(&answer, "writer")?;
         assert_eq!(
-            (keys.access_key_id(), keys.session_token()),
+            (writer.access_key_id(), writer.session_token()),
             ("a", Some("t"))
         );
-        assert!(keys.expiry().is_some());
-        assert!(writer(&json!({ "writer": null })).is_err());
+        assert!(writer.expiry().is_some());
+        assert!(keys(&json!({ "writer": null }), "writer").is_err());
         Ok(())
     }
 

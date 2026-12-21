@@ -16,6 +16,8 @@ use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use foundation_outbox::R2ObjectStorage;
+
 use crate::{append, held, photo::Photos, Contract};
 
 /// Where the import put them: the shared public media store.
@@ -111,36 +113,33 @@ async fn plan(pool: &PgPool, contract: &Contract, private: &str) -> anyhow::Resu
     Ok(plan)
 }
 
-/// The public keys whose bytes do not hash to their name.
-async fn mismatched(
-    photos: &Photos,
-    keys: impl Iterator<Item = &String>,
-) -> anyhow::Result<Vec<String>> {
-    let (client, bucket) = (photos.storage().client(), photos.storage().bucket_name());
-    let mut mismatched = Vec::new();
-    for key in keys {
-        let object = client
-            .get_object()
-            .bucket(bucket)
-            .key(key)
-            .send()
-            .await
-            .with_context(|| format!("reading {key}"))?;
-        let bytes = object
-            .body
-            .collect()
-            .await
-            .with_context(|| format!("reading {key}"))?
-            .into_bytes();
-        let named = key
-            .strip_prefix(PUBLIC)
-            .and_then(|name| name.split_once('.'))
-            .map(|(hash, _)| hash);
-        if named != Some(format!("{:x}", Sha256::digest(&bytes)).as_str()) {
-            mismatched.push(key.clone());
-        }
-    }
-    Ok(mismatched)
+/// The bytes and type of the public photo `key`, read with the vendor's read-only keys, and whether they hash to its
+/// name.
+async fn fetch(
+    reader: &R2ObjectStorage,
+    key: &str,
+) -> anyhow::Result<(aws_sdk_s3::primitives::ByteStream, Option<String>, bool)> {
+    let object = reader
+        .client()
+        .get_object()
+        .bucket(reader.bucket_name())
+        .key(key)
+        .send()
+        .await
+        .with_context(|| format!("reading {key}"))?;
+    let content_type = object.content_type;
+    let bytes = object
+        .body
+        .collect()
+        .await
+        .with_context(|| format!("reading {key}"))?
+        .into_bytes();
+    let named = key
+        .strip_prefix(PUBLIC)
+        .and_then(|name| name.split_once('.'))
+        .map(|(hash, _)| hash);
+    let same = named == Some(format!("{:x}", Sha256::digest(&bytes)).as_str());
+    Ok((bytes.into(), content_type, same))
 }
 
 /// Moves the public photos when `apply`, or only reports what it would do; one JSON summary either way.
@@ -154,7 +153,15 @@ pub async fn run(
     apply: bool,
 ) -> anyhow::Result<Value> {
     let plan = plan(pool, contract, &photos.photo_head()).await?;
-    let mismatched = mismatched(photos, plan.moves.keys()).await?;
+    let reader = photos
+        .reader()
+        .context("the vendor mints no read-only keys: the contract declares no rehome")?;
+    let mut mismatched = Vec::new();
+    for key in plan.moves.keys() {
+        if !fetch(reader, key).await?.2 {
+            mismatched.push(key.clone());
+        }
+    }
     let mut summary = json!({
         "mode": if apply { "apply" } else { "dry-run" },
         "listings": plan.listings,
@@ -182,14 +189,18 @@ pub async fn run(
         {
             continue;
         }
+        // Read again and put, not a server-side copy: the writer's keys do not reach the public store.
+        let (body, content_type, same) = fetch(reader, old).await?;
+        anyhow::ensure!(same, "{old} no longer hashes to its name");
         client
-            .copy_object()
+            .put_object()
             .bucket(bucket)
             .key(new)
-            .copy_source(format!("{bucket}/{old}"))
+            .body(body)
+            .set_content_type(content_type)
             .send()
             .await
-            .with_context(|| format!("copying {old}"))?;
+            .with_context(|| format!("putting {new}"))?;
         copied += 1;
     }
     summary["copied"] = json!(copied);
