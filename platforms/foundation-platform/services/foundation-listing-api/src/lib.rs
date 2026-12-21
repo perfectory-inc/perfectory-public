@@ -5,22 +5,27 @@
 //! `attributes` object beside the few columns no field redesign touches (`COLUMNS`). A read joins the
 //! two back into the contract's shape in the database, so a new field reaches the API by the contract
 //! alone. Postgres is the write record; every version goes out with its outbox event to the lakehouse,
-//! the history and analysis record. A listing is read from Postgres, so its writer
-//! sees the write at once; the list reads the lakehouse's copy (`copy`).
+//! the history and analysis record. A listing and the list are read from Postgres, so a write is
+//! seen at once; the list takes each listing's point and place attributes from the lakehouse (`places`).
 
 pub mod activity;
-mod copy;
 pub mod erase;
 pub mod filter;
 pub mod hold;
 pub mod members;
 pub mod photo;
+mod places;
 mod purge;
 pub mod report;
 pub mod write;
 pub mod write_openapi;
 
-use std::{net::SocketAddr, path::PathBuf, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    net::SocketAddr,
+    path::PathBuf,
+    sync::Arc,
+};
 
 use anyhow::{anyhow, bail, Context};
 use axum::{
@@ -60,13 +65,13 @@ macro_rules! shaped {
     };
 }
 
-pub use copy::{Listed, ListingCopy, Page};
+pub use places::{Listed, ListingPlaces, Located, Page};
 
 /// What the public sees of the listings in `versions`.
 ///
 /// Each one's newest published, paused or closed version, when that one is published, narrowed by `and`
 /// (` AND …` or empty). A revision in draft or review never hides it; a pause or a close does. The one statement of the rule: the store's read of one
-/// listing and the lakehouse copy the list reads both run it (Postgres and `DuckDB` read it alike).
+/// listing and the list both run it.
 #[must_use]
 pub fn shown(versions: &str, and: &str) -> String {
     format!(
@@ -78,7 +83,7 @@ pub fn shown(versions: &str, and: &str) -> String {
 
 /// Who reads, and so which visibilities of a shown listing they see.
 ///
-/// The contract's `visibility`, and the one rule every read applies over [`shown`]. The list's copy keeps a page to what its caller sees, the one read answers
+/// The contract's `visibility`, and the one rule every read applies over [`shown`]. The list keeps a page to what its caller sees, the one read answers
 /// `404` for any other, and the photos the edge serves are those [`Audience::Anyone`] sees. A listing's holders (its
 /// owner, a member of its office, a representative of its business) and reviewers see it whatever its visibility, on
 /// the one read; a version that names no visibility is seen by none but them.
@@ -202,6 +207,75 @@ pub async fn published(pool: &PgPool, listing_id: Uuid) -> anyhow::Result<Option
         .bind(listing_id)
         .fetch_optional(pool)
         .await?)
+}
+
+/// One page of the public listings `audience` sees, read from the store.
+///
+/// The store's [`shown`] versions, newest id first, each with where its place is (`places`; none without them),
+/// that `filter` keeps and whose point is in `bbox` (west, south, east, north), after `after` (an id), at most
+/// `limit` of them.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn page(
+    pool: &PgPool,
+    places: Option<&ListingPlaces>,
+    audience: Audience,
+    after: Option<&str>,
+    limit: u32,
+    filter: Option<&filter::Filter>,
+    bbox: Option<[f64; 4]>,
+) -> anyhow::Result<Page> {
+    let query = format!(
+        "SELECT {} FROM ({}) AS shown ORDER BY listing_id DESC",
+        shaped!(),
+        shown("listing.listing_version", "")
+    );
+    let seen: Vec<Value> = sqlx::query_scalar::<_, Value>(&query)
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .filter(|document| audience.sees(document))
+        .collect();
+    let wanted: BTreeSet<String> = seen
+        .iter()
+        .filter_map(|document| document["place_id"].as_str().map(str::to_owned))
+        .collect();
+    let located = match places {
+        Some(places) if !wanted.is_empty() => places.of(&wanted).await,
+        _ => BTreeMap::new(),
+    };
+    // shortcut: [scale-ledger S37] the filter judges every public listing in memory, until there are too many for
+    // that (then the same filter is served as SQL and tiles).
+    let kept: Vec<Listed> = seen
+        .into_iter()
+        .map(|document| {
+            let at = document["place_id"]
+                .as_str()
+                .and_then(|place| located.get(place))
+                .cloned()
+                .unwrap_or_default();
+            Listed {
+                document,
+                point: at.point,
+                place: at.place,
+            }
+        })
+        .filter(|listed| filter.is_none_or(|filter| filter.keeps(&listed.document, &listed.place)))
+        .filter(|listed| {
+            bbox.is_none_or(|bbox| listed.point.is_some_and(|at| places::within(at, bbox)))
+        })
+        .collect();
+    Ok(Page {
+        number_matched: kept.len() as u64,
+        listings: kept
+            .into_iter()
+            .filter(|listed| {
+                after.is_none_or(|after| listed.document["listing_id"].as_str() < Some(after))
+            })
+            .take(limit as usize)
+            .collect(),
+    })
 }
 
 /// The newest version of `listing_id` in the contract's shape, whatever its stage, or `None`.
@@ -436,13 +510,13 @@ pub async fn append(pool: &PgPool, contract: &Contract, listing: &Value) -> anyh
     Ok(())
 }
 
-/// What every request reads: the store, and the lakehouse copy when the service has a catalog.
+/// What every request reads: the store, and the places when the service has a catalog.
 #[derive(Clone)]
 pub struct AppState {
     /// The listing store.
     pub pool: PgPool,
-    /// The copy the list reads; `None` answers the list `503`.
-    pub copy: Option<Arc<ListingCopy>>,
+    /// Where the listed listings are; `None` lists every listing without a point or place attributes.
+    pub places: Option<Arc<ListingPlaces>>,
     /// What the list's filter may name (the contract's filters).
     pub queryables: Arc<filter::Queryables>,
     /// What the writes need; `None` answers every write `503`.
@@ -523,7 +597,7 @@ fn bbox(text: &str) -> Result<[f64; 4], &'static str> {
 
 /// A page as a `GeoJSON` feature collection: each listing a feature at its point (none when it has
 /// none), its document the feature's properties.
-fn feature_collection(listings: &[Arc<Listed>], number_matched: u64, next: &Value) -> Value {
+fn feature_collection(listings: &[Listed], number_matched: u64, next: &Value) -> Value {
     let features: Vec<Value> = listings
         .iter()
         .map(|listed| {
@@ -577,18 +651,16 @@ async fn listings(
         Ok(audience) => audience,
         Err(refusal) => return refusal,
     };
-    let Some(copy) = state.copy else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    match copy
-        .page(
-            audience,
-            params.after.map(|id| id.to_string()).as_deref(),
-            limit,
-            filter.as_ref(),
-            bbox,
-        )
-        .await
+    match page(
+        &state.pool,
+        state.places.as_deref(),
+        audience,
+        params.after.map(|id| id.to_string()).as_deref(),
+        limit,
+        filter.as_ref(),
+        bbox,
+    )
+    .await
     {
         Ok(Page {
             listings,
@@ -612,7 +684,7 @@ async fn listings(
         Err(error) => {
             tracing::error!(
                 error = format!("{error:#}"),
-                "the listing copy did not answer"
+                "the listing store did not answer the list"
             );
             StatusCode::SERVICE_UNAVAILABLE.into_response()
         }
@@ -711,7 +783,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                         },
                         "400": { "description": "limit 이 1~100 밖이거나, 필터를 읽을 수 없거나 queryables 밖의 속성을 말하거나, bbox·f 가 틀렸다." },
                         "401": { "description": "로그인 토큰이 맞지 않다." },
-                        "503": { "description": "레이크하우스 사본을 읽지 못했거나 토큰 발급자가 답하지 않았다." }
+                        "503": { "description": "매물 저장소를 읽지 못했거나 토큰 발급자가 답하지 않았다." }
                     }
                 }
             },
@@ -809,7 +881,7 @@ pub struct ListingApiSettings {
     /// The `foundation` database, whose `listing` schema is the store.
     #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::LISTING_API_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
-    /// Where the lakehouse copy is staged. The catalog is the service principal's
+    /// Where the places are read (a `DuckDB` stage). The catalog is the service principal's
     /// (`FOUNDATION_PLATFORM_LAKEHOUSE_*`); without one the list answers `503`.
     #[arg(long = "copy-dir", env = "FOUNDATION_PLATFORM_LISTING_API_COPY_DIR", value_parser = non_blank, default_value = "/tmp/listing-copy")]
     pub copy_dir: String,
@@ -921,12 +993,12 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
         .listen
         .parse()
         .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
-    let copy = match ListingCopy::from_env(PathBuf::from(&settings.copy_dir)).await {
-        Ok(copy) => Some(Arc::new(copy)),
+    let places = match ListingPlaces::from_env(PathBuf::from(&settings.copy_dir)).await {
+        Ok(places) => Some(Arc::new(places)),
         Err(error) => {
             tracing::warn!(
                 error = format!("{error:#}"),
-                "no lakehouse catalog: the list is not answered"
+                "no lakehouse catalog: the list has no points"
             );
             None
         }
@@ -978,7 +1050,7 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
         listener,
         router(AppState {
             pool,
-            copy,
+            places,
             queryables,
             writes,
             photos,
@@ -990,8 +1062,6 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use serde_json::{json, Value};
 
     use super::{bbox, feature_collection, Audience, Listed};
@@ -1026,16 +1096,16 @@ mod tests {
     #[test]
     fn a_page_for_the_map_is_a_feature_per_listing_at_its_point() {
         let listings = [
-            Arc::new(Listed {
+            Listed {
                 document: json!({"listing_id": "a"}),
                 point: Some([127.1235, 36.1235]),
                 place: Value::Null,
-            }),
-            Arc::new(Listed {
+            },
+            Listed {
                 document: json!({"listing_id": "b"}),
                 point: None,
                 place: Value::Null,
-            }),
+            },
         ];
         let collection = feature_collection(&listings, 7, &Value::Null);
         assert_eq!(collection["numberMatched"], 7);

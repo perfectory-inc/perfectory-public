@@ -7,12 +7,12 @@ last_reviewed: 2026-12-20
 
 # foundation-listing-api
 
-API 플랫폼 도메인 2(매물)의 서비스입니다. 경로는 게시된 매물 하나 `GET /v1/listings/{listing_id}`(저장소에서 읽어 쓴 사람이 곧바로 봄)와 게시된 매물 목록·개수 `GET /v1/listings`(레이크하우스 사본, `filter` 는 CQL2-JSON), 그 필터가 말할 수 있는 속성 `GET /v1/listings/queryables`(계약의 `x-listing.filter`) 입니다.
+API 플랫폼 도메인 2(매물)의 서비스입니다. 경로는 게시된 매물 하나 `GET /v1/listings/{listing_id}`(저장소에서 읽어 쓴 사람이 곧바로 봄)와 게시된 매물 목록·개수 `GET /v1/listings`(저장소에서 읽어 쓰기 직후 보임, `filter` 는 CQL2-JSON), 그 필터가 말할 수 있는 속성 `GET /v1/listings/queryables`(계약의 `x-listing.filter`) 입니다.
 
 - 필드 정본: [`config/listing.contract.json`](../../config/listing.contract.json) — 쓰기 검증·API 스키마·(필터 조각에서) 필터가 모두 여기서 나옵니다. 필드는 코드에 없습니다.
 - 계약 문서: [`generated/openapi/listing.v1.json`](../../generated/openapi/listing.v1.json) — `cargo run -p foundation-listing-api --bin export-listing-openapi -- generated/openapi/listing.v1.json`
 - 저장소: 플랫폼 RDS `foundation` 의 `listing` 스키마. 판은 덧붙이기만 하고(`listing.listing_version`), 현재 판은 `listing.listing_current` 입니다.
-- 목록 사본: `silver.listing_version` 의 머리에서 공개 규칙(`shown`, 하나 읽기와 같은 문장)으로 만든 DuckDB 표. 30초마다 머리를 묻고 움직였을 때만 다시 만든다. 카탈로그는 서비스 주체의 것(`FOUNDATION_PLATFORM_LAKEHOUSE_*`)이고, 없으면 목록은 `503` 입니다.
+- 목록(`src/lib.rs` `page`): 저장소의 판에 공개 규칙(`shown`, 하나 읽기와 같은 문장)을 돌려 읽고, 점·장소 속성은 매물의 `place_id` 로 레이크하우스에서 붙입니다(`src/places.rs`: 장소 등록부·필지 경계·장소 속성 표의 머리를 30초마다 묻고, 장소마다 기억했다가 머리가 움직이면 버림). 카탈로그는 서비스 주체의 것(`FOUNDATION_PLATFORM_LAKEHOUSE_*`)이고, 없거나 늦으면 점만 비고 목록은 그대로입니다. 레이크하우스 사본 `silver.listing_version` 은 이력·분석 기록으로 남습니다.
 - 쓰기(`src/write.rs`): `POST /v1/listings`(새 초안, 부른 회원이 소유자(중개보조원이면 사무소 대표), `brokerage_id` 는 그 소속일 때만), `PUT /v1/listings/{id}`(고친 새 초안), `POST /v1/listings/{id}:{submit|publish|reject|close}`. 전이와 누가 하는지는 계약의 `x-listing.transitions`·`reviewers` 가 정본입니다. 쓰기마다 `If-Match: "<판>"` 가 가장 새 판이어야 하고(없으면 428, 다르면 412), 새 판·outbox 사건·감사 사건(출처 `listing`)을 한 트랜잭션에 씁니다. 로그인은 Zitadel 토큰(`..._OIDC_ISSUER`·`..._OIDC_AUDIENCE`), 회원 id·사무소 소속은 회원 서비스(`..._MEMBER_API_URL`, Access 서비스 토큰 `..._MEMBER_API_ACCESS_CLIENT_ID`·`_SECRET`)가 답합니다. 셋 중 하나라도 없으면 쓰기는 `503` 입니다.
 - 사무소 활동(`src/activity.rs`): 판마다 쓴 회원(`written_by`, 직원·시스템이면 없음)·무엇으로(`written_as`: representative·broker·assistant·business·staff·system)·동작(`action`)을 남기고, 감사 사건의 `after` 에도 같은 두 값을 넣습니다. 그 사무소의 대표만 `GET /v1/listings/activity?brokerage_id&limit&cursor` 로 사무소 매물의 판을 최근 것부터 읽습니다(아니면 403). 이름은 없습니다.
 - 검토자 읽기(`src/write.rs`): `GET /v1/review/listings?limit&cursor`(검토 중인 매물, 오래 기다린 것부터, `{"listings":[…],"next_cursor"}`)와 `GET /v1/review/listings/{id}`(상태와 상관없이 가장 새 판). 토큰 역할이 계약의 `reviewers` 일 때만(아니면 403), 회원 서비스는 묻지 않습니다. GET 의 ETag 는 본문 해시라서, 게시·반려의 `If-Match` 는 문서의 `version` 으로 적습니다.

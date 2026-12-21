@@ -204,7 +204,7 @@ async fn ask(
 fn app(pool: PgPool, issuer: &MockServer, members: &MockServer) -> TestResult<Router> {
     Ok(router(AppState {
         pool,
-        copy: None,
+        places: None,
         queryables: Arc::new(Queryables::from_contract(&schema()?)?),
         writes: Some(Arc::new(Writes {
             contract: Contract::load()?,
@@ -353,6 +353,11 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         let (public, _, read) = ask(&app, Method::GET, &mine, None, None, None).await?;
         assert_eq!((public, read["sale_price_krw"].as_i64()), (StatusCode::OK, Some(900_000_000)));
         assert_eq!(read["real_ownership_verified"], json!(true), "a reviewer's approval checked the owner's papers");
+
+        // The list reads the store: the published listing is listed at once, with no point while its place is unresolved.
+        let (_, _, listed) = ask(&app, Method::GET, "/v1/listings?f=geojson", None, None, None).await?;
+        let feature = listed["features"].as_array().into_iter().flatten().find(|feature| feature["id"] == read["listing_id"]);
+        assert_eq!(feature.map(|feature| &feature["geometry"]), Some(&Value::Null), "listed at once, no point yet");
 
         // An approved direct listing's price changes at once, still published and still checked; moved to another
         // parcel, it goes back to review, unchecked until a reviewer publishes it again.
@@ -920,7 +925,7 @@ async fn erasure_closes_a_leaving_members_listings_hands_their_offices_over_once
 fn app_without_writes(pool: PgPool) -> TestResult<Router> {
     Ok(router(AppState {
         pool,
-        copy: None,
+        places: None,
         queryables: Arc::new(Queryables::from_contract(&schema()?)?),
         writes: None,
         photos: None,
