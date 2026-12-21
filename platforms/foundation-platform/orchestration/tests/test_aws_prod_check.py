@@ -200,7 +200,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                      ["aws-describe", '{"x": 1}'], ["dagster-runs", '{"limit": 0}'], ["dagster-runs", '{"limit": true}'],
                      ["dagster-runs", '{"statuses": ["RUNNING!"]}'], ["dagster-runs", '{"job": "a b"}'],
                      ["logs-query", '{"log_group": "/aws/lambda/other", "contains": "x"}'],
-                     ["logs-query", '{"log_group": "/perfectory-platform/identity", "contains": "x"}'],
+                     ["logs-query", '{"log_group": "/perfectory-platform/not-declared", "contains": "x"}'],
                      ["logs-query", '{"log_group": "/perfectory-platform/dagster/x", "contains": "x"}'],
                      ["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": ""}'],
                      ["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "a\\" | replace(@message"}'],
@@ -1463,11 +1463,11 @@ class TheReadsAreOneSet(unittest.TestCase):
                 self.assertTrue(action.split(":", 1)[1].startswith(reads), f"{sid}: {action}")
         self.assertEqual(body("aws_iam_policy.reader", STACK)["name"], "${local.contract.reader.policy}")
         # Each log group by its exact name, of the services reader.reads names; every service that declares one is decided
-        # (deny by default), and the withheld identity service's is not read.
+        # (deny by default). The identity service's is read (coordinator 2026-12-21), its lines may name a person.
         lakekeeper = json.loads((PLATFORM / "config" / "lakekeeper-prod.contract.json").read_text(encoding="utf-8"))["name"]
         groups = declared.reader_log_groups(CONTRACT, lakekeeper)["log_groups"]
         for service in ("staff", "identity"):
-            self.assertEqual(CONTRACT[service]["service"]["log_group"] in groups, service == "staff", service)
+            self.assertIn(CONTRACT[service]["service"]["log_group"], groups, service)
         for api in ("listing_api", "member_api", "data_api", "gongzzang_app"):
             self.assertIn(CONTRACT[api]["task"]["log_group"], groups, api)
         self.assertLessEqual({CONTRACT["dagster"]["log_group"], f"/{lakekeeper}"}, set(groups))
@@ -1479,6 +1479,10 @@ class TheReadsAreOneSet(unittest.TestCase):
                 declared.reader_log_groups({**CONTRACT, "reader": wrong}, lakekeeper)
         attached = body("aws_iam_role_policy_attachment.check_reader", STACK)
         self.assertEqual((attached["role"], attached["policy_arn"]), ("${aws_iam_role.check.name}", "${aws_iam_policy.reader.arn}"))
+        # The identity service's lines may name a person: the reader policy is the check task's role's alone.
+        holders = sorted(name for name, attachment in aws_stack.stack(STACK)["resource"].get("aws_iam_role_policy_attachment", {}).items()
+                         if attachment["policy_arn"] == "${aws_iam_policy.reader.arn}")
+        self.assertEqual(holders, ["check_reader"])
         made = aws_stack.stack(STACK)["resource"]
         own = sorted(name for name, policy in made.get("aws_iam_role_policy", {}).items() if policy["role"] in ("${aws_iam_role.check.id}", "${aws_iam_role.check.name}"))
         self.assertEqual(own, ["check_catalog", "check_r2_list"],
