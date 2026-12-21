@@ -53,6 +53,18 @@ data "aws_iam_policy_document" "reader" {
       values   = [local.contract.region]
     }
   }
+  # The secrets' names and when each was last read (check secret-reads); ListSecrets returns no value and has no
+  # resource of its own.
+  statement {
+    sid       = "ListTheSecrets"
+    actions   = ["secretsmanager:ListSecrets"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [local.contract.region]
+    }
+  }
   # Cost Explorer has one endpoint (us-east-1) and no resource of its own; its anomaly monitors and subscriptions
   # are read as a list.
   statement {

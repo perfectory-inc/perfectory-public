@@ -324,6 +324,40 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         code, lines = run(["token-requests", '{"client": "synthetic-client"}'], clients={"cloudtrail": trail})
         self.assertEqual(lines[:-1], [{"at": "2026-12-21T02:05:00Z", "requests": 1}], "that client's calls alone")
 
+    def test_secret_reads_lists_the_secrets_then_counts_their_reads_by_role_and_secret(self):
+        class Pages:
+            def __init__(self, pages):
+                self.pages = pages
+
+            def paginate(self, **_):
+                return iter(self.pages)
+
+        class Listing:
+            def get_paginator(self, name):
+                assert name == "list_secrets"
+                return Pages([{"SecretList": [{"Name": "synthetic/b"}, {"Name": "synthetic/a", "LastAccessedDate": "2026-12-21"}]}])
+
+        def read(role, secret):
+            return {"CloudTrailEvent": json.dumps({
+                "userIdentity": {"sessionContext": {"sessionIssuer": {"userName": role}}},
+                "requestParameters": {"secretId": secret}, "userAgent": "Boto3/1"})}
+
+        class Trail:
+            def get_paginator(self, name):
+                assert name == "lookup_events"
+                return Pages([{"Events": [read("synthetic-role", "arn:aws:secretsmanager:r:a:secret:synthetic/a-AbCdEf"),
+                                          read("synthetic-role", "synthetic/a"),
+                                          read("other-role", "synthetic/b")]}])
+
+        code, lines = run(["secret-reads", "{}"], clients={"secretsmanager": Listing(), "cloudtrail": Trail()})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:6], [
+            {"name": "synthetic/a", "last_read": "2026-12-21"}, {"name": "synthetic/b", "last_read": None}, {"listed": 2},
+            {"calls": 2, "role": "synthetic-role", "name": "synthetic/a", "user_agent": "Boto3/1"},
+            {"calls": 1, "role": "other-role", "name": "synthetic/b", "user_agent": "Boto3/1"},
+            {"calls_total": 3, "hours": 1}])
+        self.assertNotEqual(run(["secret-reads", '{"hours": 7}'], clients={"secretsmanager": Listing(), "cloudtrail": Trail()})[0], 0)
+
     def test_ecs_events_with_a_task_says_when_it_started_and_why_it_stopped(self):
         task = {"createdAt": "c", "startedAt": "s", "stoppedAt": "e", "lastStatus": "STOPPED", "availabilityZone": "ap-northeast-2c",
                 "launchType": "FARGATE", "stopCode": "TaskFailedToStart", "stoppedReason": "Timeout waiting for network interface"}
