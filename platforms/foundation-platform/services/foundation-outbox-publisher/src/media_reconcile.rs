@@ -161,15 +161,24 @@ fn listed_key(prefix: &str, key: &str) -> anyhow::Result<Option<String>> {
 }
 
 /// Of the listed keys of this store, the ones that left it: no index or key list names them and a
-/// copy of the same name is among `moved` (names, without their store's prefix).
+/// copy of the same name is among `moved` (names, without their store's prefix), and R2 says it was
+/// written before `cutoff`: a younger one's line may still be on its way, and one with no time waits.
 fn retirable(
     prefix: &str,
     listed: &[R2InventoryObject],
     referenced: &BTreeSet<String>,
     moved: &BTreeSet<String>,
+    cutoff: DateTime<Utc>,
 ) -> BTreeSet<String> {
     listed
         .iter()
+        .filter(|object| {
+            object
+                .last_modified
+                .as_deref()
+                .and_then(|time| DateTime::parse_from_rfc3339(time).ok())
+                .is_some_and(|modified| modified <= cutoff)
+        })
         .map(|object| &object.key)
         .filter(|key| {
             !referenced.contains(*key)
@@ -310,7 +319,14 @@ pub async fn run() -> anyhow::Result<()> {
                 .map(str::to_owned),
         );
     }
-    let mut retire = retirable(&store.prefix, listing.objects(), &referenced, &moved);
+    let cutoff = Utc::now() - Duration::hours(store.orphan_min_age_hours);
+    let mut retire = retirable(
+        &store.prefix,
+        listing.objects(),
+        &referenced,
+        &moved,
+        cutoff,
+    );
     // An index without a snapshot named nothing this run, so none of its keys may be retired.
     let kept = if unread_indexes == 0 {
         0
@@ -339,7 +355,6 @@ pub async fn run() -> anyhow::Result<()> {
             }
         }
     }
-    let cutoff = Utc::now() - Duration::hours(store.orphan_min_age_hours);
     let verdict = compare(&referenced, &present, cutoff)?;
     let mut summary = json!({
         "prefix": store.prefix,
@@ -411,18 +426,23 @@ mod tests {
         let shared = key_of(prefix, &hash('b'), "jpg").unwrap();
         let unmoved = key_of(prefix, &hash('c'), "jpg").unwrap();
         let other_format = key_of(prefix, &hash('d'), "png").unwrap();
-        let listed: Vec<_> = [&moved_one, &shared, &unmoved, &other_format]
+        let young = key_of(prefix, &hash('e'), "jpg").unwrap();
+        let untimed = key_of(prefix, &hash('f'), "jpg").unwrap();
+        let old = Some("2026-12-01T00:00:00Z");
+        let mut listed: Vec<_> = [&moved_one, &shared, &unmoved, &other_format]
             .into_iter()
-            .map(|key| object(key, None))
+            .map(|key| object(key, old))
             .collect();
+        listed.push(object(&young, Some("2026-12-18T00:00:00Z")));
+        listed.push(object(&untimed, None));
         let referenced = BTreeSet::from([shared]);
-        let moved = BTreeSet::from([
-            format!("{}.jpg", hash('a')),
-            format!("{}.jpg", hash('b')),
-            format!("{}.jpg", hash('d')),
-        ]);
+        let moved: BTreeSet<_> = ['a', 'b', 'd', 'e', 'f']
+            .into_iter()
+            .map(|c| format!("{}.jpg", hash(c)))
+            .collect();
+        let cutoff: DateTime<Utc> = "2026-12-17T00:00:00Z".parse().unwrap();
         assert_eq!(
-            retirable(prefix, &listed, &referenced, &moved),
+            retirable(prefix, &listed, &referenced, &moved, cutoff),
             BTreeSet::from([moved_one])
         );
     }
