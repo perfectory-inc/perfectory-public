@@ -6,7 +6,12 @@ member_secret) with the tax office's key (member_api.business_registry_key): it 
 roster no longer bears out (the office dropped or 업무정지, the person gone from it) and the memberships of a
 business the National Tax Service says closed, and keeps each business's standing when it changed, so a suspended
 (휴업) office or business lists nothing new (the listing service asks the membership answer). The old Gongzzang's
-imported memberships are checked with the rest. A failed run tells Slack and the next day's run asks again.
+imported memberships are checked with the rest. Then it holds the listings to the same standing (12-02 notifications
+brief 11.4, 11.8): the listing API's `listers` (as the listing service's role, database.foundation listing_secret) names
+the offices and businesses with a published or paused listing, the member API's `lister-standing` says which stopped
+(closed, suspended, or with no member left; the one rule of an open one), and the listing API's `hold` pauses a stopped
+one's published listings and publishes an open one's paused listings again. A failed run tells Slack and the next day's
+run asks again.
 """
 
 import json
@@ -48,6 +53,39 @@ def check_standing(url, key, run=subprocess.run):
     return counts
 
 
+def one_line(command, env, run):
+    """`command`'s one JSON line, the run failed when it exits otherwise than 0."""
+    done = run(command, env={**os.environ, **env}, capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        raise RuntimeError(f"{command[1]} exited {done.returncode}: {collect_lane.redact(done.stderr[-2000:])}")
+    [line] = [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
+    return line
+
+
+def hold_listings(listing_url, member_url, run=subprocess.run):
+    """Pauses the listings of the offices and businesses that stopped and publishes those of the open ones again: the
+    counts of `hold`."""
+    listing_env = {collect_lane.env_name("LISTING_API_DATABASE_URL"): listing_url}
+    listers = one_line([privacy.LISTING_API, "listers"], listing_env, run)
+    if not listers["brokerages"] and not listers["businesses"]:
+        return {"paused": 0, "resumed": 0}
+    ask = [os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", privacy.MEMBER_API), "lister-standing"]
+    for flag, ids in (("--brokerages", listers["brokerages"]), ("--businesses", listers["businesses"])):
+        if ids:
+            ask += [flag, *ids]
+    said = one_line(ask, {collect_lane.env_name("MEMBER_API_DATABASE_URL"): member_url}, run)
+    standing = {**said["brokerages"], **said["businesses"]}
+    unanswered = set(listers["brokerages"] + listers["businesses"]) - set(standing)
+    if unanswered:
+        raise RuntimeError(f"lister-standing did not answer for {len(unanswered)} office(s) or business(es)")
+    hold = [privacy.LISTING_API, "hold"]
+    for flag, kind in (("--stopped", "stopped"), ("--open", "open")):
+        ids = sorted(lister for lister, said in standing.items() if said == kind)
+        if ids:
+            hold += [flag, *ids]
+    return one_line(hold, listing_env, run)
+
+
 def definitions(platform=None):
     """The standing asset and its automation sensor, or nothing while the member service does not run."""
     from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, Definitions,
@@ -69,9 +107,12 @@ def definitions(platform=None):
         import boto3
 
         secrets = boto3.Session(region_name=platform["region"]).client("secretsmanager")
-        counts = check_standing(privacy.database_url(secrets, platform, "member"), service_key(secrets, platform))
+        member_url = privacy.database_url(secrets, platform, "member")
+        counts = check_standing(member_url, service_key(secrets, platform))
         ended = counts.pop("brokerage_ended")
-        return MaterializeResult(metadata={**counts, **{f"brokerage_ended_{why}": n for why, n in ended.items()}})
+        held = hold_listings(privacy.database_url(secrets, platform, "listing"), member_url)
+        return MaterializeResult(metadata={**counts, **{f"brokerage_ended_{why}": n for why, n in ended.items()},
+                                           "listings_paused": held["paused"], "listings_resumed": held["resumed"]})
 
     sensor = AutomationConditionSensorDefinition(
         "member_standing_automation", target=[key], run_tags=run_tags(platform),
