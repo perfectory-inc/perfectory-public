@@ -327,12 +327,12 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         let ended = BTreeMap::from([
             ("office_gone".to_owned(), 1),
             ("office_stopped".to_owned(), 1),
-            ("person_gone".to_owned(), 1),
         ]);
         assert_eq!(
             report,
             StandingReport {
                 brokerage_ended: ended,
+                representatives_off_roster: 1,
                 businesses_asked: 4,
                 businesses_changed: 4,
                 businesses_suspended: 1,
@@ -347,13 +347,14 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         )
         .fetch_all(&pool)
         .await?;
-        let mut expected = vec![m[0], m[2], m[5], m[6], m[7], m[8], m[11], stays];
+        // The representative the roster dropped (m[1]) stays too: the roster is only counted for them.
+        let mut expected = vec![m[0], m[1], m[2], m[5], m[6], m[7], m[8], m[11], stays];
         expected.sort();
         assert_eq!(held, expected);
         assert_eq!(
             count(&pool, "SELECT count(*) FROM member.audit_event WHERE source = 'member' \
                           AND action IN ('brokerage.standing_end', 'business.standing_end')").await?,
-            6
+            5
         );
 
         // A suspended office or business keeps its members, and the membership answer says it is suspended.
@@ -367,7 +368,13 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         let again = check(&runner, &TestTaxOffice, &queries).await?;
         assert_eq!(
             again,
-            StandingReport { businesses_asked: 3, businesses_suspended: 1, businesses_unknown: 1, ..StandingReport::default() }
+            StandingReport {
+                representatives_off_roster: 1,
+                businesses_asked: 3,
+                businesses_suspended: 1,
+                businesses_unknown: 1,
+                ..StandingReport::default()
+            }
         );
 
         // A roster load gone wrong (no office at all) ends nothing.
@@ -379,7 +386,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         assert!(check(&runner, &TestTaxOffice, &queries).await.is_err());
         assert_eq!(
             count(&pool, "SELECT count(*) FROM member.brokerage_membership_current WHERE active").await?,
-            5
+            6
         );
         Ok(())
     })
