@@ -12,7 +12,7 @@
 //!
 //! The lane also leaves the data API's `DuckDB` copy (`write_parcel_copy`) in the work store, one per
 //! scope, when the snapshots it is written from moved or a code change asks it whole: written once
-//! here, not by every start of the task.
+//! here, not by every start of the task. The init takes the copy its record names and writes none.
 
 use std::{
     collections::BTreeSet,
@@ -209,13 +209,7 @@ impl CopyStore {
         heads: CopyHeads,
         held: Option<CopyRecord>,
     ) -> anyhow::Result<String> {
-        let mut digest = Sha256::new();
-        std::io::copy(&mut std::fs::File::open(path)?, &mut digest)?;
-        let sha256: String = digest
-            .finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let sha256 = file_sha256(path)?;
         let key = format!("{}parcels-{sha256}.duckdb", self.prefix);
         let bytes = self.storage.put_file(&key, path).await?;
         let (previous, stale) = succession(held, &key);
@@ -235,6 +229,33 @@ impl CopyStore {
         }
         Ok(key)
     }
+}
+
+impl CopyStore {
+    /// Takes the copy `record` names to `path` (downloaded aside and renamed, so the service never
+    /// opens half a file), refused when its bytes are not the record's.
+    async fn take(&self, record: &CopyRecord, path: &Path) -> anyhow::Result<()> {
+        let aside = path.with_extension("next");
+        let bytes = self.storage.get_file(&record.key, &aside).await?;
+        ensure!(
+            bytes == record.bytes && file_sha256(&aside)? == record.sha256,
+            "{} is not the copy its record names",
+            record.key
+        );
+        std::fs::rename(&aside, path)
+            .with_context(|| format!("failed to move the parcel copy to {}", path.display()))
+    }
+}
+
+/// The lowercase hexadecimal sha256 of the file at `path`, read as a stream.
+fn file_sha256(path: &Path) -> anyhow::Result<String> {
+    let mut digest = Sha256::new();
+    std::io::copy(&mut std::fs::File::open(path)?, &mut digest)?;
+    Ok(digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 /// What a record naming `key` keeps after `held`: the copy before it, and the one no record names any more.
@@ -843,30 +864,44 @@ pub async fn run() -> anyhow::Result<()> {
     };
     let serving = settings::one(SERVING_DIR_ENV)?.map(PathBuf::from);
     let store = CopyStore::from_env(&scope).await?;
-    let heads = if serving.is_some() || store.is_some() {
-        Some(CopyHeads {
-            registry: copy_pin(&catalog, &contract.parcels.registry, "parcel codes").await?,
-            bridge: copy_pin(&catalog, &contract.places.bridge, "places").await?,
-            codes: copy_pin(&catalog, &contract.regions.codes, "region moves").await?,
-            addresses: copy_pin(&catalog, &contract.roads.addresses, "road addresses").await?,
-        })
-    } else {
-        None
-    };
     let record = match &store {
         Some(store) => store.record().await?,
         None => None,
     };
-    let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
-    // The init writes its copy; the lane, when the store's is of other snapshots or a code change.
-    let copy_path = match (&serving, heads) {
-        (Some(dir), _) => Some(dir.join(&contract.serving_files.parcels)),
-        (None, Some(heads)) if whole || record.as_ref().is_none_or(|held| held.heads != heads) => {
-            Some(work.join(&contract.serving_files.parcels))
+    // The init takes the lane's copy of its scope; it writes none.
+    let taken = match &serving {
+        Some(dir) => {
+            let store = store.as_ref().with_context(|| {
+                format!("the init takes the lane's copy: {COPY_STORE_ENV} is not set")
+            })?;
+            let record = record.as_ref().with_context(|| {
+                format!(
+                    "{} holds no copy yet: the index lane writes it",
+                    store.prefix
+                )
+            })?;
+            store
+                .take(record, &dir.join(&contract.serving_files.parcels))
+                .await?;
+            Some(record.parcels)
         }
+        None => None,
+    };
+    let heads = match (&serving, &store) {
+        (None, Some(_)) => Some(CopyHeads {
+            registry: copy_pin(&catalog, &contract.parcels.registry, "parcel codes").await?,
+            bridge: copy_pin(&catalog, &contract.places.bridge, "places").await?,
+            codes: copy_pin(&catalog, &contract.regions.codes, "region moves").await?,
+            addresses: copy_pin(&catalog, &contract.roads.addresses, "road addresses").await?,
+        }),
         _ => None,
     };
-    let (head_seq, plan, expected, parcels) = plan(
+    let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
+    // The lane writes the copy when the store's is of other snapshots or a code change asks it whole.
+    let copy_path = heads
+        .filter(|heads| whole || record.as_ref().is_none_or(|held| held.heads != *heads))
+        .map(|_| work.join(&contract.serving_files.parcels));
+    let (head_seq, plan, expected, written) = plan(
         &contract,
         head,
         &scope,
@@ -874,12 +909,13 @@ pub async fn run() -> anyhow::Result<()> {
         &work,
         copy_path.as_deref().zip(heads),
     )?;
-    let copy = match (&store, &serving, &copy_path, parcels, heads) {
-        (Some(store), None, Some(path), Some(parcels), Some(heads)) => {
+    let copy = match (&store, &copy_path, written, heads) {
+        (Some(store), Some(path), Some(parcels), Some(heads)) => {
             Some(store.publish(path, parcels, heads, record).await?)
         }
         _ => None,
     };
+    let parcels = written.or(taken);
     let index = client.index(&contract.index);
     let (mode, upserted, deleted) = match plan {
         Plan::Unchanged => ("unchanged", 0, 0),

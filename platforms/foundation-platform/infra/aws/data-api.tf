@@ -1,9 +1,10 @@
 # The domain-1 data API (contract data_api): one always-on task of four
 # containers, after the identity service's shape (identity.tf):
 #   init         the release's code-location image, `foundation-outbox-publisher sync-search-names` once: builds the
-#                index on the empty engine and leaves the search-only key and the DuckDB copy (registry, regions) on the
-#                shared volume (config/search-index.contract.json serving_files). The same subcommand the Dagster lane
-#                runs, so the index has one writer path. Reads the catalog as the data API's own principal (select on
+#                index on the empty engine, takes the DuckDB copy (registry, places, regions, roads) the index lane left
+#                in the work store (contract data_api.copy_prefix) and leaves it and the search-only key on the shared
+#                volume (config/search-index.contract.json serving_files). The same subcommand the Dagster lane runs,
+#                so the index has one writer path and the copy one writer. Reads the catalog as the data API's own principal (select on
 #                the tables its contracts name; infra/aws-lakekeeper identity.tf services).
 #   meilisearch  the engine (engine_image, mirrored by digest); its data is rebuilt by the init at every start.
 #   api          foundation-data-api on the loopback (api_port), once the init succeeded.
@@ -64,8 +65,8 @@ resource "aws_secretsmanager_secret_version" "data_api_engine_key" {
   secret_string_wo_version = 1
 }
 
-# Execution: pull, write its log, inject the engine key, the tunnel token and its catalog client. The task has no role
-# of its own: none of its containers calls AWS.
+# Execution: pull, write its log, inject the engine key, the tunnel token and its catalog client. The task's own role
+# (below) reads the copy alone.
 resource "aws_iam_role" "data_api_execution" {
   name                 = local.contract.data_api.task.execution_role
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -151,6 +152,7 @@ resource "aws_ecs_task_definition" "data_api" {
   cpu                      = local.data_api_service.size.cpu
   memory                   = local.data_api_service.size.memory
   execution_role_arn       = aws_iam_role.data_api_execution.arn
+  task_role_arn            = aws_iam_role.data_api.arn
   runtime_platform {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
@@ -185,6 +187,9 @@ resource "aws_ecs_task_definition" "data_api" {
         { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_URL", value = local.data_api_engine_url },
         { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_SERVING_DIR", value = local.data_api_serving },
         { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_SIDO", value = local.data_api_service.index_sido },
+        { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_COPY_STORE", value = local.contract.collect.work_store.bucket },
+        { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_COPY_REGION", value = local.contract.region },
+        { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_COPY_PREFIX", value = local.data_api.copy_prefix },
       ]
       secrets = concat(
         [{ name = "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY", valueFrom = aws_secretsmanager_secret.source[local.data_api.engine_key_source].arn }],
@@ -249,6 +254,37 @@ data "aws_iam_policy_document" "data_api_copy_writer" {
     actions   = ["s3:AbortMultipartUpload", "s3:DeleteObject", "s3:GetObject", "s3:PutObject"]
     resources = ["${local.work_bucket}/${local.data_api.copy_prefix}*"]
   }
+}
+
+# The task's own role: the init reads the copies (contract data_api.copy_prefix) in the work store, nothing else.
+resource "aws_iam_role" "data_api" {
+  name                 = local.contract.data_api.task.role
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+data "aws_iam_policy_document" "data_api" {
+  statement {
+    sid       = "ListTheCopies"
+    actions   = ["s3:ListBucket"]
+    resources = [local.work_bucket]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["${local.data_api.copy_prefix}*"]
+    }
+  }
+  statement {
+    sid       = "ReadTheCopies"
+    actions   = ["s3:GetObject"]
+    resources = ["${local.work_bucket}/${local.data_api.copy_prefix}*"]
+  }
+}
+
+resource "aws_iam_role_policy" "data_api" {
+  name   = "data-api"
+  role   = aws_iam_role.data_api.id
+  policy = data.aws_iam_policy_document.data_api.json
 }
 
 resource "aws_ecs_service" "data_api" {

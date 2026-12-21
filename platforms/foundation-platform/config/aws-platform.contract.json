@@ -3443,23 +3443,20 @@
     "task": {
       "family": "perfectory-platform-data-api",
       "execution_role": "perfectory-platform-data-api-execution",
+      "role": "perfectory-platform-data-api",
       "security_group": "perfectory-platform-data-api",
       "log_group": "/perfectory-platform/data-api"
     },
     "catalog_principal": "data-api",
     "reads": {
       "config/search-index.contract.json": [
-        "table",
-        "parcels.registry",
-        "places.bridge",
-        "regions.codes",
-        "roads.addresses"
+        "table"
       ]
     },
     "engine_image": "getmeili/meilisearch:v1.60.1",
     "index_lane": "search_name_index_sync",
     "copy_prefix": "serving/data-api/",
-    "copy_prefix_reason": "Coordinator 2026-12-21 (the one PNU-to-place rule, risk 3): the index lane writes the task's DuckDB copy (config/search-index.contract.json serving_files.parcels) once, of the task's scope (its environment SIDO is service.index_sido), into the work store under <copy_prefix><scope>/ with a record parcels.json naming it by its sha256, when the snapshots it is written from moved or a code change asks it whole; the task's start reads it instead of writing it from the lakehouse. The work store, not R2: an AWS task's every byte written to R2 is internet egress (collect.work_store.reason), and here neither the write nor the task's read leaves the VPC's gateway endpoint. The lane's role writes the prefix and the task's role reads it (infra/aws data-api.tf); the lifecycle keeps it (collect.work_store.expiring_prefix). The lane is medium: it holds the copy's build the init held, in the task's own 4 GB.",
+    "copy_prefix_reason": "Coordinator 2026-12-21 (the one PNU-to-place rule, risk 3): the index lane writes the task's DuckDB copy (config/search-index.contract.json serving_files.parcels) once, of the task's scope (its environment SIDO is service.index_sido), into the work store under <copy_prefix><scope>/ with a record parcels.json naming it by its sha256, when the snapshots it is written from moved or a code change asks it whole; the task's init takes it (its sha256 checked) and writes none, so a start reads one file from the work store and of the lakehouse the index table alone (reads). The work store, not R2: an AWS task's every byte written to R2 is internet egress (collect.work_store.reason), and here neither the write nor the task's read leaves the VPC's gateway endpoint. The lane's role writes the prefix and the task's role reads it (infra/aws data-api.tf); the lifecycle keeps it (collect.work_store.expiring_prefix). The lane is medium: it holds the copy's build the init held, in the task's own 4 GB.",
     "engine_key_source": "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY",
     "tunnel": "perfectory-data-api",
     "tunnel_secret": "perfectory-platform/data-api-tunnel",
