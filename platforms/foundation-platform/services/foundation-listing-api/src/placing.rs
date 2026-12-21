@@ -67,7 +67,8 @@ impl Lookup {
     /// The HTTP client cannot be built.
     pub fn new(base: &str) -> anyhow::Result<Self> {
         Ok(Self {
-            // The lookup answers 303 (or 301 for a redirected place) with the place in Location: read, not followed.
+            // The lookup answers 303 with the place in Location (an old code too: place_ids_sql's rule): read, not
+            // followed.
             client: reqwest::Client::builder()
                 .redirect(Policy::none())
                 .build()
@@ -92,7 +93,7 @@ impl Lookup {
             }
         };
         match response.status() {
-            StatusCode::SEE_OTHER | StatusCode::MOVED_PERMANENTLY => response
+            StatusCode::SEE_OTHER => response
                 .headers()
                 .get(reqwest::header::LOCATION)
                 .and_then(|location| location.to_str().ok())
