@@ -473,4 +473,28 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: None,
         required_roles: &[],
     },
+    BackendRoutePolicy {
+        method: "POST",
+        path: "/internal/sign-in/options",
+        rate: None,
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "POST",
+        path: "/internal/sign-in/password",
+        rate: None,
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "POST",
+        path: "/internal/sign-in/idp",
+        rate: None,
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "POST",
+        path: "/internal/sign-in/idp/finish",
+        rate: None,
+        required_roles: &[],
+    },
 ];

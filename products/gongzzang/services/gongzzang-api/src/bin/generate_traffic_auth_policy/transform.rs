@@ -246,6 +246,9 @@ pub fn resolve_auth_path_source(path_source: &str) -> Result<&'static str, Strin
         "API.auth.callback" => Ok("/api/auth/callback"),
         "API.auth.refresh" => Ok("/api/auth/refresh"),
         "API.auth.logout" => Ok("/api/auth/logout"),
+        "API.auth.signIn" => Ok("/api/auth/sign-in"),
+        "API.auth.signInIdp" => Ok("/api/auth/sign-in/idp"),
+        "API.auth.signInIdpDone" => Ok("/api/auth/sign-in/idp/done"),
         other => Err(format!("Unsupported auth path source '{other}'")),
     }
 }

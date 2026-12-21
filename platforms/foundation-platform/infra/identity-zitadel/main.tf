@@ -834,6 +834,29 @@ resource "zitadel_personal_access_token" "member_link" {
   expiration_date = var.member_link.token_expires
 }
 
+# The members' own sign-in pages (Gongzzang web, through the member API's /v1/sign-in routes): Zitadel's documented
+# custom login UI, the session API and the auth request's callback, which only an IAM_LOGIN_CLIENT may call. That role
+# is instance-wide, so its token sits in the member link secret, which only the member API reads, and the member API
+# finishes only the member apps' requests for the members' organization and refuses a user of any other (sign_in.rs).
+# A user of the staff organization, so that no member sign-in finds it by name; its token renews with the member link's.
+resource "zitadel_machine_user" "member_sign_in" {
+  org_id            = local.org_id
+  user_name         = "member-sign-in"
+  name              = "MemberSignIn"
+  access_token_type = "ACCESS_TOKEN_TYPE_BEARER"
+}
+
+resource "zitadel_instance_member" "member_sign_in" {
+  user_id = zitadel_machine_user.member_sign_in.id
+  roles   = ["IAM_LOGIN_CLIENT"]
+}
+
+resource "zitadel_personal_access_token" "member_sign_in" {
+  org_id          = local.org_id
+  user_id         = zitadel_machine_user.member_sign_in.id
+  expiration_date = var.member_link.token_expires
+}
+
 # Synthetic members (contract identity.synthetic_members): human users of the members' organization, made here alone,
 # never by hand. The load members sign in with one password; the owner's temporary member by the staff owner slot's
 # address, while the slot names one. Their passwords are set as they are made (write-only: in no state). The member
@@ -872,6 +895,9 @@ output "member_link" {
   value = {
     token        = zitadel_personal_access_token.member_link.token
     organization = zitadel_org.members.id
+    # The sign-in routes' login client and the member apps whose requests they finish, as one comma list.
+    sign_in_token   = zitadel_personal_access_token.member_sign_in.token
+    sign_in_clients = join(",", [for app in zitadel_application_oidc.member : app.client_id])
     # One string, as the member task's secret takes a key's value: {"<user id>": "load" | "temporary"}. zipmap, as the
     # mocked provider of tests/ gives every user one id.
     synthetic = jsonencode(merge(

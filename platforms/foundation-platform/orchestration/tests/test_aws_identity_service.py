@@ -252,6 +252,34 @@ class IdentityOnAws(unittest.TestCase):
                          if "zitadel_machine_user.member_link.id" in json.dumps(value))
         self.assertEqual(granted, ["zitadel_org_member.member_link", "zitadel_personal_access_token.member_link"])
 
+    def test_the_member_sign_in_client_is_a_staff_side_login_client_the_member_api_alone_holds(self) -> None:
+        # The members' own sign-in pages finish auth requests through the session API, which only an IAM_LOGIN_CLIENT
+        # may call: an instance-wide role, so its token rides the member link secret alone, which only the member API
+        # reads; its user lives in the staff organization, where no member's sign-in by name can find it.
+        zitadel = aws_stack.STACK.parent / "identity-zitadel"
+        self.assertEqual(body("zitadel_machine_user.member_sign_in", zitadel)["org_id"], "${local.org_id}")
+        self.assertEqual(body("zitadel_instance_member.member_sign_in", zitadel)["roles"], ["IAM_LOGIN_CLIENT"])
+        output = json.dumps(aws_stack.stack(zitadel)["output"]["member_link"])
+        self.assertIn("zitadel_personal_access_token.member_sign_in.token", output)
+        self.assertIn("zitadel_application_oidc.member", output)
+        api = body("aws_ecs_task_definition.member_api")["container_definitions"]
+        self.assertIn("identity_member_link.arn}:sign_in_token::", api)
+        self.assertIn("identity_member_link.arn}:sign_in_clients::", api)
+
+    def test_the_sign_in_routes_answer_gongzzang_s_api_alone(self) -> None:
+        # The API edge is public: the member API's sign-in routes answer only the bearer the two tasks share, a secret
+        # no other role reads, so no one checks a member's password past the web's per-address limits.
+        only = statements("data.aws_iam_policy_document.member_sign_in_caller")["OnlyTheTwoTasksRead"]
+        self.assertEqual(only["effect"], "Deny")
+        self.assertIs(body("aws_secretsmanager_secret_policy.member_sign_in_caller")["block_public_policy"], True)
+        readers = json.dumps(only["condition"])
+        self.assertIn("local.member_api.task.execution_role", readers)
+        self.assertIn("local.contract.gongzzang_app.task.execution_role", readers)
+        member_api = body("aws_ecs_task_definition.member_api")["container_definitions"]
+        self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER", member_api)
+        gongzzang = body("aws_ecs_task_definition.gongzzang")["container_definitions"]
+        self.assertIn("FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", gongzzang)
+
     def test_the_tunnel_reaches_cloudflare_s_edge_from_the_identity_task_alone(self) -> None:
         # 2026-12-08: the tasks' group lets out 443 only; cloudflared's edge port is 7844 (QUIC, then HTTP/2) and the
         # first identity task's tunnel never connected.

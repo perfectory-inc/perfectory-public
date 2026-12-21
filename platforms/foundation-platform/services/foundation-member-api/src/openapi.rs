@@ -100,6 +100,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
             "schemas": schemas,
             "securitySchemes": {
                 "memberToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "회원의 로그인 토큰 (Zitadel)." },
+                "productCaller": { "type": "http", "scheme": "bearer", "description": "공짱 API 만 가진 비밀(회원 로그인 경로): 회원 API 와 둘이 나눠 가진다." },
                 "staffToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "직원의 토큰 (Zitadel 직원 프로젝트, 더니어가 옮긴다). 경로마다 역할: 약관은 x-member.terms_staff, 사무소 소속은 x-member.office_staff." }
             }
         }
@@ -116,6 +117,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
         paths.extend(business_document::openapi_paths());
         paths.extend(title_deed::openapi_paths());
         paths.extend(identity::openapi_paths());
+        paths.extend(crate::sign_in::openapi_paths());
     }
     publish(&mut document);
     Ok(document)

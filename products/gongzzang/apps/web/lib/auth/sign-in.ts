@@ -1,0 +1,49 @@
+/**
+ * 우리 로그인 화면(`/login?authRequest=`)의 단계: 웹 서버가 공짱 API 의 `/internal/sign-in/<step>` 을 shared secret
+ * 으로 부르고, 공짱 API 가 회원 서비스(Zitadel 의 로그인 클라이언트를 쥔 곳)에 옮겨요. server-only (BFF).
+ */
+
+import { env } from "@/lib/env";
+import { ROUTES } from "@/lib/routes";
+
+export type SignInStep = "options" | "password" | "idp" | "idp/finish";
+
+/** 회원 서비스의 답: 200 이면 `callback_url`·`idps`·`auth_url`, 아니면 `result`(gone·refused·wrong·locked·needs_email). */
+export type SignInAnswer = {
+  readonly status: number;
+  readonly body: {
+    readonly callback_url?: string;
+    readonly auth_url?: string;
+    readonly idps?: readonly { readonly id: string; readonly name: string }[];
+    readonly result?: string;
+  };
+};
+
+export async function signInStep(
+  step: SignInStep,
+  body: Record<string, string>,
+): Promise<SignInAnswer> {
+  const res = await fetch(`${env.GONGZZANG_API_URL}/internal/sign-in/${step}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-internal-auth": env.INTERNAL_AUTH_SECRET },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  const json = (await res.json().catch(() => ({}))) as SignInAnswer["body"];
+  return { status: res.status, body: json };
+}
+
+/** 로그인 화면으로 돌아가는 상대 주소: 같은 로그인 요청에 무엇이 틀렸는지 붙여요. */
+export function backToLogin(authRequest: string, error: string): string {
+  const query = new URLSearchParams({ authRequest, error });
+  return `${ROUTES.login}?${query.toString()}`;
+}
+
+/** 200 이면 Zitadel 의 callback 으로(로그인을 끝내 code 를 우리 `/api/auth/callback` 에 줘요), 아니면 화면으로. */
+export function afterSignIn(authRequest: string, answer: SignInAnswer): Response {
+  const location =
+    answer.status === 200 && answer.body.callback_url
+      ? answer.body.callback_url
+      : backToLogin(authRequest, answer.body.result ?? "unavailable");
+  return new Response(null, { status: 303, headers: { Location: location } });
+}

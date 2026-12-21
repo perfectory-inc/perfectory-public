@@ -84,6 +84,42 @@
         "window_seconds": 60,
         "problem_type": "auth/too-many-requests"
       }
+    },
+    {
+      "source_policy_id": "gongzzang.auth.sign_in",
+      "path_source": "API.auth.signIn",
+      "methods": ["POST"],
+      "rate": {
+        "key_strategy": "client_ip",
+        "key_prefix": "auth:sign-in",
+        "limit": 10,
+        "window_seconds": 60,
+        "problem_type": "auth/too-many-requests"
+      }
+    },
+    {
+      "source_policy_id": "gongzzang.auth.sign_in_idp",
+      "path_source": "API.auth.signInIdp",
+      "methods": ["POST"],
+      "rate": {
+        "key_strategy": "client_ip",
+        "key_prefix": "auth:sign-in-idp",
+        "limit": 10,
+        "window_seconds": 60,
+        "problem_type": "auth/too-many-requests"
+      }
+    },
+    {
+      "source_policy_id": "gongzzang.auth.sign_in_idp_done",
+      "path_source": "API.auth.signInIdpDone",
+      "methods": ["GET"],
+      "rate": {
+        "key_strategy": "client_ip",
+        "key_prefix": "auth:sign-in-idp-done",
+        "limit": 10,
+        "window_seconds": 60,
+        "problem_type": "auth/too-many-requests"
+      }
     }
   ],
   "api_proxy_route_rules": [

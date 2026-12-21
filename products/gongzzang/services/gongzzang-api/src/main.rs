@@ -33,6 +33,7 @@ mod routes {
     pub mod members;
     pub mod membership;
     pub mod notifications;
+    pub mod sign_in;
     pub mod users;
 }
 

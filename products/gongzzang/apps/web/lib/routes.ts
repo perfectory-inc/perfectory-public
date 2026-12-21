@@ -60,6 +60,12 @@ export const API = {
     logout: "/api/auth/logout",
     callback: "/api/auth/callback",
     refresh: "/api/auth/refresh",
+    /** 우리 로그인 화면의 아이디·비밀번호 제출(비밀번호를 가진 시험 회원). */
+    signIn: "/api/auth/sign-in",
+    /** 소셜 로그인 시작. */
+    signInIdp: "/api/auth/sign-in/idp",
+    /** 소셜 로그인 기관에서 돌아오는 곳. */
+    signInIdpDone: "/api/auth/sign-in/idp/done",
   },
   proxy: {
     base: API_PROXY_BASE,

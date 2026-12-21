@@ -28,6 +28,13 @@ pub struct Settings {
     /// listing API, where listings live.
     #[arg(long, env = "FOUNDATION_PLATFORM_API_BASE_URL")]
     pub foundation_platform_api_base_url: Option<String>,
+    /// Our bearer on the member API's sign-in routes, which answer no other caller; with none they answer `503`.
+    #[arg(
+        long,
+        env = "FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER",
+        hide_env_values = true
+    )]
+    pub foundation_platform_member_sign_in_caller: Option<String>,
     /// Release named in Sentry.
     #[arg(long, env = "GIT_SHA")]
     pub git_sha: Option<String>,

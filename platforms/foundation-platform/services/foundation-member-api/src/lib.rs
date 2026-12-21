@@ -43,6 +43,7 @@ mod office;
 mod openapi;
 pub use openapi::openapi_document;
 pub mod roster;
+pub mod sign_in;
 pub mod staff;
 pub mod standing;
 pub mod synthetic;
@@ -787,6 +788,9 @@ pub struct AppState {
     pub files: Arc<dyn vault::MemberKeys>,
     /// The synthetic members' sign-ins, subject to kind (contract `identity.synthetic_members`).
     pub synthetic: Arc<std::collections::HashMap<String, String>>,
+    /// The members' sign-in on the product's own screens; none without the login client's token, and those routes
+    /// answer `503`.
+    pub sign_in: Option<Arc<sign_in::SignIn>>,
 }
 
 /// The routes.
@@ -927,6 +931,10 @@ pub fn router(state: AppState) -> Router {
             "/v1/businesses/{business_id}/standing",
             get(standing::business_standing),
         )
+        .route("/v1/sign-in/options", post(sign_in::options))
+        .route("/v1/sign-in/password", post(sign_in::password))
+        .route("/v1/sign-in/idp", post(sign_in::start))
+        .route("/v1/sign-in/idp/finish", post(sign_in::finish))
         .with_state(state)
 }
 
@@ -1203,6 +1211,28 @@ pub struct MemberApiSettings {
     /// The synthetic members' sign-ins, a JSON object of subject to kind (the member link secret's `synthetic`).
     #[arg(long = "synthetic", env = "FOUNDATION_PLATFORM_MEMBER_API_SYNTHETIC", value_parser = non_blank)]
     pub synthetic: Option<String>,
+    /// The login client's token (`IAM_LOGIN_CLIENT`), for members to sign in on the product's own screens; with none
+    /// those routes answer `503`. Only this service holds it.
+    #[arg(long = "sign-in-token", env = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_TOKEN", hide_env_values = true, value_parser = non_blank, requires = "zitadel_url")]
+    pub sign_in_token: Option<String>,
+    /// The member apps' client ids, comma-separated: the only auth requests a sign-in finishes.
+    #[arg(long = "sign-in-clients", env = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CLIENTS", value_parser = non_blank, requires = "sign_in_token")]
+    pub sign_in_clients: Option<String>,
+    /// The secret the product's API sends as its bearer on the sign-in routes, which answer no one else (the edge is
+    /// public).
+    #[arg(long = "sign-in-caller", env = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER", hide_env_values = true, value_parser = non_blank, requires = "sign_in_token")]
+    pub sign_in_caller: Option<String>,
+}
+
+/// Comma-separated values, trimmed, none empty.
+fn listed(values: Option<&str>) -> Vec<String> {
+    values
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The identity verification agency the settings name: none while NICE's secret is `{}` or absent.
@@ -1221,15 +1251,7 @@ fn identity(
     else {
         return Ok(None);
     };
-    let origins = settings
-        .identity_return_origins
-        .as_deref()
-        .unwrap_or_default()
-        .split(',')
-        .map(str::trim)
-        .filter(|origin| !origin.is_empty())
-        .map(str::to_owned)
-        .collect();
+    let origins = listed(settings.identity_return_origins.as_deref());
     Ok(Some(Arc::new(nice::Nice::new(
         nice::NICE_URL,
         client,
@@ -1258,6 +1280,41 @@ fn logins(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<dyn link::L
     Ok(Some(Arc::new(link::ZitadelLogins::new(
         api,
         organization.clone(),
+    ))))
+}
+
+/// The members' sign-in the settings name: none without the login client's token.
+///
+/// # Errors
+/// The token comes without the Zitadel URL's organization or the member apps, the issuer has no host, or the HTTP
+/// client cannot be built.
+fn members_sign_in(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<sign_in::SignIn>>> {
+    let (Some(token), Some(url)) = (&settings.sign_in_token, &settings.zitadel_url) else {
+        return Ok(None);
+    };
+    let organization = settings
+        .zitadel_organization
+        .clone()
+        .context("the sign-in needs the members' organization")?;
+    let clients = listed(settings.sign_in_clients.as_deref());
+    if clients.is_empty() {
+        bail!("the sign-in needs the member apps' client ids");
+    }
+    let issuer_host = reqwest::Url::parse(&settings.oidc_issuer)
+        .ok()
+        .and_then(|issuer| issuer.host_str().map(str::to_owned))
+        .context("the issuer names no host")?;
+    let caller = settings
+        .sign_in_caller
+        .clone()
+        .context("the sign-in needs the product API's caller secret")?;
+    let api = zitadel::Api::new(url.clone(), issuer_host, token.clone())?;
+    Ok(Some(Arc::new(sign_in::SignIn::new(
+        Arc::new(sign_in::ZitadelDirectory::new(api)),
+        organization,
+        clients,
+        listed(settings.identity_return_origins.as_deref()),
+        caller,
     ))))
 }
 
@@ -1368,6 +1425,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
             reader: Arc::new(certificate::Textract::new().await),
             files: Arc::new(vault::S3MemberKeys::new(&settings.contact_keys).await?),
             synthetic: Arc::new(synthetic::kinds(settings.synthetic.as_deref())?),
+            sign_in: members_sign_in(settings)?,
         }),
     )
     .await?;

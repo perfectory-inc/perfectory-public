@@ -62,6 +62,42 @@
         "path": "/api/auth/logout",
         "path_source": "API.auth.logout"
       }
+    },
+    {
+      "source_policy_id": "gongzzang.auth.sign_in",
+      "priority": 1050,
+      "aggregate_key_type": "IP",
+      "limit_per_5m": 50,
+      "match": {
+        "path_match": "EXACT",
+        "methods": ["POST"],
+        "path": "/api/auth/sign-in",
+        "path_source": "API.auth.signIn"
+      }
+    },
+    {
+      "source_policy_id": "gongzzang.auth.sign_in_idp",
+      "priority": 1060,
+      "aggregate_key_type": "IP",
+      "limit_per_5m": 50,
+      "match": {
+        "path_match": "EXACT",
+        "methods": ["POST"],
+        "path": "/api/auth/sign-in/idp",
+        "path_source": "API.auth.signInIdp"
+      }
+    },
+    {
+      "source_policy_id": "gongzzang.auth.sign_in_idp_done",
+      "priority": 1070,
+      "aggregate_key_type": "IP",
+      "limit_per_5m": 50,
+      "match": {
+        "path_match": "EXACT",
+        "methods": ["GET"],
+        "path": "/api/auth/sign-in/idp/done",
+        "path_source": "API.auth.signInIdpDone"
+      }
     }
   ],
   "blocked_query_shape_rules": [],

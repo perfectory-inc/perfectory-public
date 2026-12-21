@@ -9,7 +9,9 @@ use thiserror::Error;
 use crate::{parse_foundation_endpoint_url, FoundationEndpointUrlError};
 
 mod business;
+mod sign_in;
 pub use business::{BusinessAgent, BusinessDocumentKept, DocumentUploaded};
+pub use sign_in::SignInAnswer;
 
 /// What a member keeps an eye on (`Interest` of the member contract).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

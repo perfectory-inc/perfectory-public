@@ -292,7 +292,9 @@ async fn async_main() -> Result<(), StartupError> {
             auth_layer,
         ));
 
-    let notifications_state = routes::notifications::NotificationsState { members };
+    let notifications_state = routes::notifications::NotificationsState {
+        members: members.clone(),
+    };
     let notifications_router: Router<()> = Router::new()
         .route(
             "/me/notifications",
@@ -321,12 +323,39 @@ async fn async_main() -> Result<(), StartupError> {
         ))
         .layer(middleware::from_fn_with_state(auth_state, auth_layer));
 
+    let sign_in_state = routes::sign_in::SignInState {
+        members,
+        internal_auth_secret: auth_event_state.internal_auth_secret.clone(),
+        caller: Settings::from_env()
+            .foundation_platform_member_sign_in_caller
+            .filter(|caller| !caller.is_empty())
+            .map(Arc::from),
+    };
+    let sign_in: Router<()> = Router::new()
+        .route(
+            "/internal/sign-in/options",
+            axum::routing::post(routes::sign_in::options),
+        )
+        .route(
+            "/internal/sign-in/password",
+            axum::routing::post(routes::sign_in::password),
+        )
+        .route(
+            "/internal/sign-in/idp",
+            axum::routing::post(routes::sign_in::idp),
+        )
+        .route(
+            "/internal/sign-in/idp/finish",
+            axum::routing::post(routes::sign_in::idp_finish),
+        )
+        .with_state(sign_in_state);
     let internal: Router<()> = Router::new()
         .route(
             "/internal/auth/event",
             axum::routing::post(routes::auth_event::post_auth_event),
         )
-        .with_state(auth_event_state);
+        .with_state(auth_event_state)
+        .merge(sign_in);
 
     let app = public
         .merge(protected)

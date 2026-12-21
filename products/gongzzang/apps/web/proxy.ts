@@ -85,6 +85,12 @@ function resolveAuthPath(pathSource: string): string {
       return API.auth.refresh;
     case "API.auth.logout":
       return API.auth.logout;
+    case "API.auth.signIn":
+      return API.auth.signIn;
+    case "API.auth.signInIdp":
+      return API.auth.signInIdp;
+    case "API.auth.signInIdpDone":
+      return API.auth.signInIdpDone;
     default:
       throw new Error(`Unknown auth rate route policy path source: ${pathSource}`);
   }

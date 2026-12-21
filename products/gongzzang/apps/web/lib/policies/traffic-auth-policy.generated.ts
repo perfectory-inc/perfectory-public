@@ -58,6 +58,39 @@ export const GENERATED_AUTH_RATE_ROUTE_POLICIES: readonly GeneratedAuthRateRoute
       problemType: "auth/too-many-requests",
     },
   },
+  {
+    pathSource: "API.auth.signIn",
+    methods: ["POST"],
+    rate: {
+      keyPrefix: "auth:sign-in",
+      keyStrategy: "client_ip",
+      limit: 10,
+      windowSec: 60,
+      problemType: "auth/too-many-requests",
+    },
+  },
+  {
+    pathSource: "API.auth.signInIdp",
+    methods: ["POST"],
+    rate: {
+      keyPrefix: "auth:sign-in-idp",
+      keyStrategy: "client_ip",
+      limit: 10,
+      windowSec: 60,
+      problemType: "auth/too-many-requests",
+    },
+  },
+  {
+    pathSource: "API.auth.signInIdpDone",
+    methods: ["GET"],
+    rate: {
+      keyPrefix: "auth:sign-in-idp-done",
+      keyStrategy: "client_ip",
+      limit: 10,
+      windowSec: 60,
+      problemType: "auth/too-many-requests",
+    },
+  },
 ];
 
 export type GeneratedPageRoutePolicy = {

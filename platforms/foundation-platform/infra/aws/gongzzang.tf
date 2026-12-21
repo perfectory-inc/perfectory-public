@@ -89,7 +89,8 @@ data "aws_iam_policy_document" "gongzzang_execution" {
     sid     = "InjectItsSecrets"
     actions = ["secretsmanager:GetSecretValue"]
     resources = [local.gongzzang_secret, local.gongzzang_placed, data.aws_secretsmanager_secret.gongzzang_tunnel.arn,
-    aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.source[local.gongzzang.load_token_source].arn]
+    aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.source[local.gongzzang.load_token_source].arn,
+    aws_secretsmanager_secret.member_sign_in_caller.arn]
   }
 }
 
@@ -172,6 +173,8 @@ resource "aws_ecs_task_definition" "gongzzang" {
       ]
       secrets = concat(local.gongzzang_shared_secrets, [
         { name = "PGPASSWORD", valueFrom = "${local.gongzzang_secret}:api::" },
+        # Its bearer on the member API's sign-in routes (member-api.tf member_sign_in_caller).
+        { name = "FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", valueFrom = aws_secretsmanager_secret.member_sign_in_caller.arn },
       ])
       # The image is Debian with bash and no curl: the liveness route over bash's own TCP.
       healthCheck      = merge(local.health_check, { command = ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${local.gongzzang_service.api_port} && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"], startPeriod = 15 })

@@ -158,6 +158,45 @@
         "window_seconds": 60,
         "problem_type": "auth/too-many-requests"
       }
+    },
+    {
+      "id": "gongzzang.auth.sign_in",
+      "description": "Member password sign-in on our own login page (temporary and test members).",
+      "path_source": "API.auth.signIn",
+      "methods": ["POST"],
+      "rate_policy": {
+        "key_prefix": "auth:sign-in",
+        "key_strategy": "client_ip",
+        "limit": 10,
+        "window_seconds": 60,
+        "problem_type": "auth/too-many-requests"
+      }
+    },
+    {
+      "id": "gongzzang.auth.sign_in_idp",
+      "description": "Member social sign-in start on our own login page.",
+      "path_source": "API.auth.signInIdp",
+      "methods": ["POST"],
+      "rate_policy": {
+        "key_prefix": "auth:sign-in-idp",
+        "key_strategy": "client_ip",
+        "limit": 10,
+        "window_seconds": 60,
+        "problem_type": "auth/too-many-requests"
+      }
+    },
+    {
+      "id": "gongzzang.auth.sign_in_idp_done",
+      "description": "Member social sign-in return from the provider.",
+      "path_source": "API.auth.signInIdpDone",
+      "methods": ["GET"],
+      "rate_policy": {
+        "key_prefix": "auth:sign-in-idp-done",
+        "key_strategy": "client_ip",
+        "limit": 10,
+        "window_seconds": 60,
+        "problem_type": "auth/too-many-requests"
+      }
     }
   ],
   "route_rate_profiles": [
@@ -833,6 +872,38 @@
     {
       "id": "gongzzang.backend.internal_auth_event",
       "path": "/internal/auth/event",
+      "methods": ["POST"],
+      "router_group": "internal",
+      "exposure_class": "service_to_service",
+      "auth_policy": "internal_shared_secret"
+    },
+    {
+      "id": "gongzzang.backend.internal_sign_in_options",
+      "path": "/internal/sign-in/options",
+      "methods": ["POST"],
+      "router_group": "internal",
+      "exposure_class": "service_to_service",
+      "auth_policy": "internal_shared_secret"
+    },
+    {
+      "id": "gongzzang.backend.internal_sign_in_password",
+      "path": "/internal/sign-in/password",
+      "methods": ["POST"],
+      "router_group": "internal",
+      "exposure_class": "service_to_service",
+      "auth_policy": "internal_shared_secret"
+    },
+    {
+      "id": "gongzzang.backend.internal_sign_in_idp",
+      "path": "/internal/sign-in/idp",
+      "methods": ["POST"],
+      "router_group": "internal",
+      "exposure_class": "service_to_service",
+      "auth_policy": "internal_shared_secret"
+    },
+    {
+      "id": "gongzzang.backend.internal_sign_in_idp_finish",
+      "path": "/internal/sign-in/idp/finish",
       "methods": ["POST"],
       "router_group": "internal",
       "exposure_class": "service_to_service",

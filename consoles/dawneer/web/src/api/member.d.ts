@@ -556,6 +556,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sign-in/idp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 외부 로그인(카카오·네이버·구글) 시작. 돌아올 주소는 브라우저 출처(browser_origins)만 받는다. */
+        post: operations["startSignInWithIdp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sign-in/idp/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 외부 로그인 끝: 연결된 회원으로, 없으면 제공자의 프로필로 새 회원 로그인을 만들어 로그인한다. */
+        post: operations["finishSignInWithIdp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sign-in/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 로그인 요청 하나에 회원이 쓸 수 있는 외부 로그인 제공자. 공짱 웹 서버가 우리 로그인 화면을 그릴 때 부른다. */
+        post: operations["signInOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sign-in/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 아이디와 비밀번호로 로그인(임시·시험 회원만, 비밀번호 가입은 없다). 회원 조직 안에서만 찾는다. */
+        post: operations["signInWithPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/business-requests": {
         parameters: {
             query?: never;
@@ -3490,6 +3558,240 @@ export interface operations {
                 content?: never;
             };
             /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    startSignInWithIdp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    auth_request: string;
+                    failure_url: string;
+                    idp_id: string;
+                    success_url: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 제공자의 로그인 주소: 브라우저를 auth_url 로 보낸다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        auth_url: string;
+                    };
+                };
+            };
+            /** @description result refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). 본문 없는 403 은 공짱 API 가 아닌 호출자다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description result gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 클라이언트가 설정되지 않았거나 Zitadel 에 닿지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    finishSignInWithIdp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    auth_request: string;
+                    intent_id: string;
+                    intent_token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 로그인 끝: 브라우저를 callback_url(앱의 callback, code 포함)로 보낸다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        callback_url: string;
+                    };
+                };
+            };
+            /** @description result wrong: 외부 로그인을 확인하지 못했다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description result refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). 본문 없는 403 은 공짱 API 가 아닌 호출자다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description result gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description result needs_email: 제공자가 이메일을 주지 않아 새 회원을 만들 수 없다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 클라이언트가 설정되지 않았거나 Zitadel 에 닿지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    signInOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    auth_request: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 회원 조직의 로그인 정책이 내놓는 외부 로그인 제공자(키가 들어온 것만). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        idps: {
+                            id: string;
+                            name: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description result refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). 본문 없는 403 은 공짱 API 가 아닌 호출자다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description result gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 클라이언트가 설정되지 않았거나 Zitadel 에 닿지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    signInWithPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    auth_request: string;
+                    login_name: string;
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 로그인 끝: 브라우저를 callback_url(앱의 callback, code 포함)로 보낸다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        callback_url: string;
+                    };
+                };
+            };
+            /** @description result wrong: 아이디나 비밀번호가 틀렸다(어느 쪽인지 말하지 않는다). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description result refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). 본문 없는 403 은 공짱 API 가 아닌 호출자다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description result gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description result locked: 비밀번호를 여러 번 틀려 잠겼다. */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 클라이언트가 설정되지 않았거나 Zitadel 에 닿지 못했다. */
             503: {
                 headers: {
                     [name: string]: unknown;

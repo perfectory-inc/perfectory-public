@@ -33,6 +33,18 @@ pub struct AuthEventState {
 
 const INTERNAL_AUTH_HEADER: &str = "x-internal-auth";
 
+/// 웹(Next.js BFF)이 보낸 요청인지: `X-Internal-Auth` 가 같은 shared secret 인지 *constant-time* 으로 비교해요.
+pub fn from_the_web(headers: &HeaderMap, secret: &str) -> bool {
+    let provided = headers
+        .get(INTERNAL_AUTH_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let expected = secret.as_bytes();
+    let actual = provided.as_bytes();
+    // 길이 다른 경우 ct_eq 가 false 이지만 *길이 자체* 가 leak 가능 → 길이 검증 후 ct_eq.
+    actual.len() == expected.len() && actual.ct_eq(expected).unwrap_u8() == 1
+}
+
 /// 요청 본문.
 #[derive(Debug, Deserialize)]
 pub struct AuthEventPayload {
@@ -52,15 +64,7 @@ pub async fn post_auth_event(
     headers: HeaderMap,
     Json(body): Json<AuthEventPayload>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    // shared secret header 검증 — *constant-time* 비교로 timing attack 방어.
-    let provided = headers
-        .get(INTERNAL_AUTH_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let expected = state.internal_auth_secret.as_bytes();
-    let actual = provided.as_bytes();
-    // 길이 다른 경우 ct_eq 가 false 이지만 *길이 자체* 가 leak 가능 → 길이 검증 후 ct_eq.
-    if actual.len() != expected.len() || actual.ct_eq(expected).unwrap_u8() != 1 {
+    if !from_the_web(&headers, &state.internal_auth_secret) {
         return Err((StatusCode::UNAUTHORIZED, "invalid internal auth".to_owned()));
     }
 

@@ -12,7 +12,8 @@ pub use member::{
     BusinessDocumentKept, BusinessMembership, CertificateUploaded, ConsentTerms, Consented,
     DocumentUploaded, IdentityRecorded, IdentityVerification, IdentityVerificationStarted,
     InvitedBrokerage, MemberApiClient, MemberApiConfigError, MemberApiError, MemberApiHttpError,
-    MemberInterest, MemberNotification, MemberRef, OfficeMember, OfficeMemberChanged, SignedUp,
+    MemberInterest, MemberNotification, MemberRef, OfficeMember, OfficeMemberChanged, SignInAnswer,
+    SignedUp,
 };
 
 /// Parses and validates a Foundation Platform endpoint URL.
