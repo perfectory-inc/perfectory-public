@@ -31,7 +31,7 @@ pub const LISTING_NEWS_EVERY: Duration = Duration::from_secs(30);
 
 /// Tells each owner of a listing version review just published or rejected (the version before it was in review), from
 /// the listing service's version events the outbox relay delivered to this service's own `member.listing_event`: one
-/// notification per event, its id the event's, so a second look adds none. A week back is far more than a look misses; an event older than that, or of an owner who left, tells no one.
+/// notification per event, its id the event's, so a second look adds none. A week back is far more than a look misses; an event older than that, or of an owner who left or is synthetic (`identity.synthetic_members`), tells no one.
 const TELL_REVIEWED: &str = "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
      SELECT e.event_id, e.owner_member_id, \
          CASE e.status WHEN 'published' THEN 'listing_approved' ELSE 'listing_rejected' END, 'listing', e.listing_id \
@@ -39,12 +39,13 @@ const TELL_REVIEWED: &str = "INSERT INTO member.notification (notification_id, m
      JOIN member.listing_event prior \
          ON prior.listing_id = e.listing_id AND prior.version = e.version - 1 AND prior.status = 'in_review' \
      JOIN member.member_current m ON m.member_id = e.owner_member_id AND m.left_at IS NULL \
+     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
      WHERE e.status IN ('published', 'rejected') AND e.occurred_at > now() - interval '7 days' \
      ON CONFLICT DO NOTHING";
 
 /// Tells a report's reporter its decision, and the listing's owner what a decision but a dismissal did, from the report
 /// decision events in the service's inbox (the outbox relay delivers them) alone: the reporter's notification id is the event's, the owner's one derived from it, so a
-/// second look adds none. Neither names the other (no actor); a week back, and one who left hears nothing.
+/// second look adds none. Neither names the other (no actor); a week back, and one who left or is synthetic hears nothing.
 const TELL_DECIDED_REPORTS: &str = "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
      SELECT told.notification_id, told.member_id, told.kind, 'listing', e.listing_id \
      FROM member.listing_report_event e \
@@ -54,17 +55,19 @@ const TELL_DECIDED_REPORTS: &str = "INSERT INTO member.notification (notificatio
           CASE e.decision WHEN 'take_down' THEN 'listing_taken_down' WHEN 'warn' THEN 'listing_warned' \
               WHEN 'restrict' THEN 'posting_restricted' END)) AS told (notification_id, member_id, kind) \
      JOIN member.member_current m ON m.member_id = told.member_id AND m.left_at IS NULL \
+     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
      WHERE told.kind IS NOT NULL AND e.occurred_at > now() - interval '7 days' \
      ON CONFLICT DO NOTHING";
 
 /// Tells a listing's owner (its newest version event's) that `$2` took an interest in it, once per person; never the
-/// owner of their own listing, nor one who left.
+/// owner of their own listing, nor one who left or is synthetic.
 const TELL_BOOKMARKED: &str = "INSERT INTO member.notification \
          (notification_id, member_id, kind, target_kind, target_id, actor_member_id) \
      SELECT $1, owner.owner_member_id, 'listing_bookmarked', 'listing', $3, $2 \
      FROM (SELECT owner_member_id FROM member.listing_event WHERE listing_id = $3 \
            ORDER BY version DESC LIMIT 1) owner \
      JOIN member.member_current m ON m.member_id = owner.owner_member_id AND m.left_at IS NULL \
+     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
      WHERE owner.owner_member_id <> $2 \
      ON CONFLICT DO NOTHING";
 

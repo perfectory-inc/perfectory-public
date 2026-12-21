@@ -48,6 +48,7 @@ locals {
     { name = "TF_VAR_member_login_policy", value = file("${local.identity_platform}/config/member-login-policy.v1.json") },
     # Its generation renews the break-glass account: a new one is a new configuration, which makes the new user.
     { name = "TF_VAR_break_glass", value = jsonencode({ username = local.contract.identity.break_glass.username, generation = local.contract.identity.break_glass.generation }) },
+    { name = "TF_VAR_synthetic_members", value = jsonencode(local.contract.identity.synthetic_members) },
   ]
   # The SMTP credentials the fixed layer keeps (infra/aws-ci-root smtp.tf), by name: this stack never makes or reads it.
   identity_smtp_secret   = "arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${local.contract.identity.smtp.secret}"
@@ -337,6 +338,8 @@ resource "aws_ecs_task_definition" "identity_config" {
         { name = "TF_VAR_member_idps", valueFrom = aws_secretsmanager_secret.identity_member_idps.arn },
         { name = "TF_VAR_break_glass_credentials", valueFrom = aws_secretsmanager_secret.identity_break_glass.arn },
         { name = "TF_VAR_staff_owner", valueFrom = aws_secretsmanager_secret.identity_staff_owner.arn },
+        { name = "TF_VAR_load_members_credentials", valueFrom = aws_secretsmanager_secret.identity_synthetic["load_members"].arn },
+        { name = "TF_VAR_owner_trial_credentials", valueFrom = aws_secretsmanager_secret.identity_synthetic["owner_trial"].arn },
       ]
       dependsOn        = [{ containerName = "zitadel", condition = "HEALTHY" }]
       mountPoints      = [{ sourceVolume = "results", containerPath = "/results" }]
@@ -394,7 +397,7 @@ resource "terraform_data" "identity_config" {
       SECURITY_GROUP  = join(",", [aws_security_group.tasks.id, aws_security_group.identity_mail.id])
     })
   }
-  depends_on = [terraform_data.identity_setup, aws_iam_role_policy.identity_config, aws_iam_role_policy.identity_execution, aws_secretsmanager_secret_version.identity_break_glass, aws_secretsmanager_secret_version.identity_staff_owner]
+  depends_on = [terraform_data.identity_setup, aws_iam_role_policy.identity_config, aws_iam_role_policy.identity_execution, aws_secretsmanager_secret_version.identity_break_glass, aws_secretsmanager_secret_version.identity_staff_owner, aws_secretsmanager_secret_version.identity_synthetic]
 
   lifecycle {
     enabled = local.identity_runs

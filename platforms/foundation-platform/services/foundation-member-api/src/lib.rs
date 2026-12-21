@@ -42,6 +42,7 @@ mod office;
 pub mod roster;
 pub mod staff;
 pub mod standing;
+pub mod synthetic;
 pub mod vault;
 pub mod zitadel;
 
@@ -192,7 +193,8 @@ impl Queries {
                  JOIN member.consent_current g ON g.terms_id = t.terms_id AND g.given \
                  JOIN member.member_current v ON v.member_id = g.member_id AND v.left_at IS NULL \
                  JOIN member.contact_current c ON c.contact_id = v.contact_id \
-                 WHERE g.member_id <> member.canary_id() AND t.kind = 'third_party' AND t.body->'recipients' @> jsonb_build_array(jsonb_build_object('recipient_id', $1::text)) \
+                 WHERE g.member_id <> member.canary_id() \
+                 AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = g.member_id) AND t.kind = 'third_party' AND t.body->'recipients' @> jsonb_build_array(jsonb_build_object('recipient_id', $1::text)) \
                  ORDER BY g.member_id"
             ),
             claim_failures_per_day: schema
@@ -319,8 +321,9 @@ impl Queries {
         Ok(Some(member))
     }
 
-    /// Signs `zitadel_sub` up as a member with their own contact and, verified, the HMAC of their CI, and answers the
-    /// new member, audited as `member.create` in the same transaction; `None` when the sign-in already has a member.
+    /// Signs `zitadel_sub` up as a member with their own contact and its `proof` (the HMAC of their CI, or a synthetic
+    /// member's mark), and answers the new member, audited as `member.create` in the same transaction; `None` when the
+    /// sign-in already has a member.
     ///
     /// # Errors
     /// The store cannot be written (another member holds `ci_hmac`), or the audit event cannot be written (then
@@ -331,7 +334,7 @@ impl Queries {
         vault: &dyn Vault,
         zitadel_sub: &str,
         new: &NewMember,
-        ci_hmac: Option<&[u8]>,
+        proof: Option<Proof<'_>>,
     ) -> Result<Option<Value>, PersonalReadError> {
         let mut tx = pool.begin().await.map_err(PersonalReadError::Store)?;
         let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
@@ -399,15 +402,26 @@ impl Queries {
         .execute(&mut *tx)
         .await
         .map_err(PersonalReadError::Store)?;
-        if let Some(ci_hmac) = ci_hmac {
-            sqlx::query(
-                "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, now())",
-            )
-            .bind(member_id)
-            .bind(ci_hmac)
-            .execute(&mut *tx)
-            .await
-            .map_err(PersonalReadError::Store)?;
+        let proof = match proof {
+            Some(Proof::Verified(ci_hmac)) => Some(
+                sqlx::query(
+                    "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, now())",
+                )
+                .bind(member_id)
+                .bind(ci_hmac),
+            ),
+            Some(Proof::Synthetic(kind)) => Some(
+                sqlx::query("INSERT INTO member.synthetic_member (member_id, kind) VALUES ($1, $2)")
+                    .bind(member_id)
+                    .bind(kind),
+            ),
+            None => None,
+        };
+        if let Some(proof) = proof {
+            proof
+                .execute(&mut *tx)
+                .await
+                .map_err(PersonalReadError::Store)?;
         }
         let member = self
             .audited_member(&mut tx, vault, zitadel_sub, "member.create")
@@ -471,7 +485,13 @@ impl Queries {
                 Ok(SignUp::Linked)
             }
             None => Ok(self
-                .sign_up(pool, vault, zitadel_sub, new, Some(ci_hmac))
+                .sign_up(
+                    pool,
+                    vault,
+                    zitadel_sub,
+                    new,
+                    Some(Proof::Verified(ci_hmac)),
+                )
                 .await?
                 .map_or(SignUp::AlreadyMember, SignUp::Joined)),
         }
@@ -493,8 +513,8 @@ impl Queries {
         .await?)
     }
 
-    /// The member who signs in as `zitadel_sub` and whether they hold an identity verification, or `None`: no such
-    /// member, or they left. No personal value, so no audit.
+    /// The member who signs in as `zitadel_sub` and whether they hold an identity verification (a synthetic member's
+    /// mark stands in for one), or `None`: no such member, or they left. No personal value, so no audit.
     ///
     /// # Errors
     /// The store cannot be read.
@@ -505,6 +525,7 @@ impl Queries {
     ) -> anyhow::Result<Option<(Uuid, bool)>> {
         Ok(sqlx::query_as(
             "SELECT m.member_id, EXISTS (SELECT FROM member.identity_verification i WHERE i.member_id = m.member_id) \
+             OR EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
              FROM member.member m JOIN member.member_current v ON v.member_id = m.member_id \
              WHERE m.zitadel_sub = $1 AND v.left_at IS NULL",
         )
@@ -564,6 +585,14 @@ impl Queries {
             .fetch_optional(pool)
             .await?)
     }
+}
+
+/// What a new member is signed up on.
+pub enum Proof<'a> {
+    /// The HMAC of the person's CI, from their identity verification.
+    Verified(&'a [u8]),
+    /// A synthetic member's kind (`load` or `temporary`, contract `identity.synthetic_members`).
+    Synthetic(&'a str),
 }
 
 /// What a verified sign-up came to.
@@ -734,6 +763,8 @@ pub struct AppState {
     pub reader: Arc<dyn certificate::TextReader>,
     /// Keeps a member's files beside their data key, gone when they are erased (a certificate's photo).
     pub files: Arc<dyn vault::MemberKeys>,
+    /// The synthetic members' sign-ins, subject to kind (contract `identity.synthetic_members`).
+    pub synthetic: Arc<std::collections::HashMap<String, String>>,
 }
 
 /// The routes.
@@ -950,15 +981,11 @@ async fn me_id(State(state): State<AppState>, headers: HeaderMap) -> Response {
         Err(refused) => return refused.into_response(),
     };
     found(
-        state
-            .queries
-            .member_ref(&state.pool, &subject)
-            .await
-            .map(|found| {
-                found.map(|(member_id, verified)| {
+        synthetic::member_ref(&state, &subject).await.map(|found| {
+            found.map(|(member_id, verified)| {
                 json!({ "member_id": member_id, "identity_verified": verified })
             })
-            }),
+        }),
         "member id",
     )
 }
@@ -1252,6 +1279,9 @@ pub struct MemberApiSettings {
     /// The origins a verification may send the person back to, comma-separated (contract `browser_origins`).
     #[arg(long = "identity-return-origins", env = "FOUNDATION_PLATFORM_MEMBER_API_IDENTITY_RETURN_ORIGINS", value_parser = non_blank)]
     pub identity_return_origins: Option<String>,
+    /// The synthetic members' sign-ins, a JSON object of subject to kind (the member link secret's `synthetic`).
+    #[arg(long = "synthetic", env = "FOUNDATION_PLATFORM_MEMBER_API_SYNTHETIC", value_parser = non_blank)]
+    pub synthetic: Option<String>,
 }
 
 /// The identity verification agency the settings name: none while NICE's secret is `{}` or absent.
@@ -1416,6 +1446,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
             staff,
             reader: Arc::new(certificate::Textract::new().await),
             files: Arc::new(vault::S3MemberKeys::new(&settings.contact_keys).await?),
+            synthetic: Arc::new(synthetic::kinds(settings.synthetic.as_deref())?),
         }),
     )
     .await?;
