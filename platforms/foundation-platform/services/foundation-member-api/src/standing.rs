@@ -2,10 +2,10 @@
 //! no longer bear out, the old Gongzzang's imported ones with the rest.
 //!
 //! - An office the roster dropped (a row loaded before, none now: closed) or holds as 업무정지 ends every membership in
-//!   it; a representative the roster proved (`verified_roster_member_id`) and no longer holds at that office ends
-//!   theirs. Anyone else stays until the representative takes them out (owner 2026-12-02: the roster is not the last
-//!   word on an office's people). An office the roster never held (staff placed it on documents) is not the roster's
-//!   to end.
+//!   it. A representative the roster proved (`verified_roster_member_id`) and no longer holds at that office is only
+//!   counted, as is everyone else the roster drops: no one's membership ends and no one is told; the representative
+//!   takes people out (owner 2026-12-02: the roster is not the last word on an office's people). An office the roster
+//!   never held (staff placed it on documents) is not the roster's to end.
 //! - Every business a member represents is asked of the tax office (상태조회) in batches; a change of its standing is
 //!   kept (`member.business_standing`), and a closed one's memberships end. A suspended one stays: its membership
 //!   answer says `suspended` and the listing service takes no new listing for it, as for an office the roster holds
@@ -119,8 +119,10 @@ pub async fn lister_standing(
 /// What a run did, as its one JSON line says it.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct StandingReport {
-    /// Office memberships ended, by why: `office_gone`, `office_stopped`, `person_gone`.
+    /// Office memberships ended, by why: `office_gone`, `office_stopped`.
     pub brokerage_ended: BTreeMap<String, u64>,
+    /// Representatives the roster no longer holds at their office: counted, their membership kept.
+    pub representatives_off_roster: u64,
     /// Businesses asked of the tax office.
     pub businesses_asked: u64,
     /// Businesses whose standing changed since it was last kept.
@@ -214,7 +216,7 @@ async fn broker_office_memberships(
     .await
 }
 
-/// The active office memberships the roster no longer bears out, with why.
+/// The active office memberships the roster no longer bears out, with why (`person_gone` is only counted).
 const UNBORNE_OFFICE_MEMBERSHIPS: &str = "\
 SELECT brokerage_id, member_id, version, role, why FROM (
 SELECT s.brokerage_id, s.member_id, s.version, s.role,
@@ -250,6 +252,10 @@ async fn check_offices(pool: &PgPool, report: &mut StandingReport) -> anyhow::Re
             .fetch_all(pool)
             .await?;
     for (brokerage_id, member_id, version, role, why) in unborne {
+        if why == "person_gone" {
+            report.representatives_off_roster += 1;
+            continue;
+        }
         let mut tx = pool.begin().await?;
         sqlx::query(
             "INSERT INTO member.brokerage_membership_version \
