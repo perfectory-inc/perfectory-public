@@ -48,8 +48,11 @@ async fn async_main() -> Result<(), StartupError> {
         Arc::new(PgBackendRateLimiter::new(pool.clone()));
     // One table from the registry, looked up by the route axum matched (route_policy.rs).
     let route_policies = RoutePolicies::new(traffic_auth_policy::BACKEND_ROUTE_POLICIES);
-    let backend_rate_limit_state =
-        BackendRateLimitState::new(backend_rate_limiter, route_policies.clone());
+    let backend_rate_limit_state = BackendRateLimitState::new(
+        backend_rate_limiter,
+        route_policies.clone(),
+        settings.gongzzang_load_token,
+    );
     let backend_authorization_state = BackendAuthorizationState::new(route_policies);
     // The front door's client-address source, read by the rate limiter and the audit context.
     let client_ip_source = build_client_ip_source(is_production)?;

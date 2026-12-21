@@ -31,6 +31,9 @@ pub struct Settings {
     /// Release named in Sentry.
     #[arg(long, env = "GIT_SHA")]
     pub git_sha: Option<String>,
+    /// Our load test's token: a request carrying it skips the rate limits (`backend_rate_limit`).
+    #[arg(long, env = "GONGZZANG_LOAD_TOKEN", hide_env_values = true)]
+    pub gongzzang_load_token: Option<String>,
     /// Shared secret of `/internal/auth/event`.
     #[arg(long, env = "INTERNAL_AUTH_SECRET", hide_env_values = true)]
     pub internal_auth_secret: Option<String>,

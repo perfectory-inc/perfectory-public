@@ -102,6 +102,9 @@ locals {
     data_api = name == local.contract.data_api.engine_key_source
     # The tax office's key (contract member_api.business_registry_key): the member API's execution role injects it.
     member_api = name == local.contract.member_api.business_registry_key
+    # Gongzzang's load token (contract gongzzang_app.load_token_source): gongzzang.tf makes its value, its execution role
+    # injects it.
+    gongzzang = name == local.contract.gongzzang_app.load_token_source
   } }
 }
 
@@ -146,7 +149,7 @@ resource "aws_secretsmanager_secret_policy" "r2_mint_token" {
 resource "aws_secretsmanager_secret" "source" {
   for_each    = local.source_secrets
   name        = "${local.project}/source/${each.value.slot}"
-  description = "${each.key} of ${join(", ", concat([for id in each.value.lanes : "lane ${id}"], each.value.code_server ? ["the Dagster code server's observer"] : [], each.value.load ? ["the load test's task"] : []))}. ${each.value.data_api ? "the data API task. Made by infra/aws data-api.tf" : each.value.minted ? "Minted by the Workers deploy" : "Put by the owner"}; read only by those roles."
+  description = "${each.key} of ${join(", ", concat([for id in each.value.lanes : "lane ${id}"], each.value.code_server ? ["the Dagster code server's observer"] : [], each.value.load ? ["the load test's task"] : []))}. ${each.value.data_api ? "the data API task. Made by infra/aws data-api.tf" : each.value.gongzzang ? "the Gongzzang task. Made by infra/aws gongzzang.tf" : each.value.minted ? "Minted by the Workers deploy" : "Put by the owner"}; read only by those roles."
 }
 
 data "aws_iam_policy_document" "source_secret" {
@@ -174,6 +177,7 @@ data "aws_iam_policy_document" "source_secret" {
         # The members' import task asks an old business's standing with the same key, and the daily standing run every
         # business's.
         each.value.member_api ? [aws_iam_role.member_api_execution.arn, "arn:aws:iam::${local.contract.account.id}:role/${local.project}-identity-member_import-execution", aws_iam_role.member_standing.arn] : [],
+        each.value.gongzzang ? [aws_iam_role.gongzzang_execution.arn] : [],
       )
     }
   }
