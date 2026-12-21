@@ -38,8 +38,13 @@ env:
 # One run of this workflow at a time on main; a newer run that waits replaces an older one that waits (both apply
 # the newest release). Never cancelled while it runs. Each
 # stack's job also keeps its own group below.
+# Only a release build that succeeded starts an apply (its jobs' `if`, GitHub's workflow_run pattern): a whole release
+# is published only by a build whose every job succeeded (aws-record needs them all), so a cancelled or failed one
+# brings nothing new. 2026-12-21: each waiting release build a newer push replaced ended cancelled, and each started a
+# run that applied the newest whole release again, an older one that failed at identity config every time. Such a run
+# waits in a group of its own and runs no job, so it never replaces the waiting run of a release that succeeded.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && '-unbuilt' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -48,7 +53,7 @@ jobs:
   # stacks' bash steps are the same there, as the Lakekeeper canary's plan on arm shows.
   target:
     name: Choose the release to apply
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     outputs:
@@ -268,8 +273,9 @@ jobs:
     # role trusts.
     # Every run of main, whether or not the target job chose a release: they need no image. Gated on the release, runs
     # 48203570093, 48203587351 and 48205438275 (2026-12-09) chose none (the newest predated this workflow) and skipped
-    # this job, which left an earlier run's rollback applied (W133).
-    if: ${{ github.ref == 'refs/heads/main' }}
+    # this job, which left an earlier run's rollback applied (W133). A run of a build that did not succeed runs nothing;
+    # the next release build's run applies them.
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}
     name: Apply the CI's own permissions
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
@@ -414,7 +420,7 @@ jobs:
   ci-root:
     # main's HEAD on every run, as the ci job: the fixed layer runs no image, and the SSO apply is of a merged commit, not
     # a release (W133).
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}
     name: Check the CI identity's fixed layer needs no SSO apply
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30

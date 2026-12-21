@@ -1295,7 +1295,7 @@ class TheCiPipelineJobs(unittest.TestCase):
             [checkout] = [step for step in jobs[job_id]["steps"] if str(step.get("uses", "")).startswith("actions/checkout@")]
             self.assertNotIn("ref", checkout["with"], f"{job_id} checks out main's HEAD")
         for job_id in ("ci", "ci-root"):
-            self.assertEqual(jobs[job_id]["if"], "${{ github.ref == 'refs/heads/main' }}", job_id)
+            self.assertEqual(jobs[job_id]["if"], "${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}", job_id)
         # The self-check plans HEAD with the newest release's images, as a pull request's plan does.
         self.assertIn("aws-stack.py check-plans --commit newest", self.runs(jobs["ci-check"]))
         self.assertEqual(jobs["ci-check"]["steps"][0]["with"]["fetch-depth"], 0)
@@ -1323,7 +1323,7 @@ class TheCiPipelineJobs(unittest.TestCase):
         # No newer apply of infra/aws-ci can come between this run's apply and its rollback (2026-12-05 review): one run of
         # the workflow at a time on main, never cancelled while it runs.
         whole = workflow("aws-apply.yml")["concurrency"]
-        self.assertEqual(whole, {"group": "${{ github.workflow }}-${{ github.ref }}", "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"})
+        self.assertEqual((whole["group"][:40], whole["cancel-in-progress"]), ("${{ github.workflow }}-${{ github.ref }}", "${{ github.event_name == 'pull_request' }}"))
 
 
 

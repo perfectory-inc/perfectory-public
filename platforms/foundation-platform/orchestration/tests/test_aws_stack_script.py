@@ -799,12 +799,16 @@ class TheReleaseAnApplyRunApplies(unittest.TestCase):
         self.assertEqual(self.choose(self.commits[0], ref=self.commits[1]), self.commits[0])
 
     def test_no_run_can_strand_a_release(self) -> None:
-        # Whichever release build started the run and however it ended, the run applies the newest release: a run that
-        # replaced the waiting run of the newest release applies that release in its place.
+        # Whichever succeeded release build started the run, it applies the newest release: a run that replaced the
+        # waiting run of the newest release applies that release in its place. A build that did not succeed published no
+        # release (aws-record needs every job) and starts a run that waits in a group of its own and runs nothing, so it
+        # never replaces a waiting apply (2026-12-21: cancelled builds re-applied an older failing release each time).
         self.assertNotIn("released", inspect.signature(self.module.target).parameters)
-        job = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "aws-apply.yml")["jobs"]["target"]
-        self.assertEqual(job["if"], "${{ github.ref == 'refs/heads/main' }}")
-        self.assertNotIn("workflow_run", json.dumps(job))
+        workflow = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "aws-apply.yml")
+        self.assertEqual(workflow["jobs"]["target"]["if"], "${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}")
+        self.assertIn("-unbuilt", workflow["concurrency"]["group"])
+        release = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "foundation-release-build.yml")["jobs"]
+        self.assertEqual(set(release["aws-record"]["needs"]), set(release) - {"aws-record"})
 
     def test_release_builds_of_main_coalesce_and_the_running_one_finishes(self) -> None:
         # One group for main's pushes, so a waiting older build is replaced by
