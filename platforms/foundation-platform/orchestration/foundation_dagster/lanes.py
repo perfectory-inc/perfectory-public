@@ -948,6 +948,11 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         facts = {name: result[name] for name in ("state_read", "state_written", "seconds") if result[name] is not None}
         facts.update(collect_lane.memory_facts(platform, lane, result["report"], context.log.warning, job_id))
         metadata = {"outcome": word, **facts}
+        redeployed = collect_lane.redeploy(platform, lane, result["report"],
+                                           lambda: boto3.client("ecs", region_name=platform["region"]))
+        if redeployed is not None:
+            context.log.info(f"{job_id}: started a new deployment of {redeployed}, whose tasks take what this run left")
+            metadata["redeployed"] = redeployed
         sido = config.sido
         if probe is not None:
             summary = result["report"].summary or {}

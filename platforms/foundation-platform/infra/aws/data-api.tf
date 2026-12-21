@@ -231,7 +231,8 @@ resource "aws_ecs_task_definition" "data_api" {
 }
 
 # The task's copy (contract data_api.copy_prefix): the index lane's run role writes it, under the copy prefix of the work
-# store (work.tf) alone, and deletes the one its record no longer names.
+# store (work.tf) alone, and deletes the one its record no longer names; a run that left a new one starts this service's
+# new deployment (contract collect lane redeploys), and nothing else of ECS.
 resource "aws_iam_role_policy" "data_api_copy_writer" {
   name   = "data-api-copy"
   role   = aws_iam_role.lane[local.data_api.index_lane].id
@@ -253,6 +254,11 @@ data "aws_iam_policy_document" "data_api_copy_writer" {
     sid       = "WriteTheCopies"
     actions   = ["s3:AbortMultipartUpload", "s3:DeleteObject", "s3:GetObject", "s3:PutObject"]
     resources = ["${local.work_bucket}/${local.data_api.copy_prefix}*"]
+  }
+  statement {
+    sid       = "RedeployTheService"
+    actions   = ["ecs:UpdateService"]
+    resources = [aws_ecs_service.data_api.id]
   }
 }
 
@@ -295,9 +301,10 @@ resource "aws_ecs_service" "data_api" {
   launch_type      = "FARGATE"
   platform_version = "LATEST"
   propagate_tags   = "SERVICE"
-  # One task, and a new one replaces it: the engine and the copy are rebuilt at start, so two never need to overlap.
-  deployment_minimum_healthy_percent = 0
-  deployment_maximum_percent         = 100
+  # The old task answers until the new one is healthy (coordinator 2026-12-21): the index lane's new copy starts a new
+  # deployment, and the init takes a copy and rebuilds its own engine, so the two tasks never share a write.
+  deployment_minimum_healthy_percent = 100
+  deployment_maximum_percent         = 200
   deployment_circuit_breaker {
     enable   = local.deployment_circuit_breaker.enable
     rollback = local.deployment_circuit_breaker.rollback

@@ -516,10 +516,9 @@ fn write_parcel_copy(
         .replace(CURRENT_ROWS_FILTER, &format!("kind = '{}'", regions.kind));
     road_addresses(connection, &contract.roads, heads.addresses, scope)?;
     pin_bridge(connection, &contract.places, heads.bridge)?;
-    let place_of_code = place_of_code_table(
-        &format!("parcel_copy.{}", contract.places.codes_table),
-        scope,
-    )?;
+    // Every 시도, whatever the search serves: a listing anywhere asks its PNU's place (coordinator 2026-12-21).
+    let place_of_code =
+        place_of_code_table(&format!("parcel_copy.{}", contract.places.codes_table))?;
     let aside = path.with_extension("next");
     let _ = std::fs::remove_file(&aside);
     let aside_sql = aside.to_string_lossy().replace('\'', "''");
@@ -594,25 +593,13 @@ fn pin_bridge(connection: &Connection, places: &PlaceCopy, head: i64) -> anyhow:
     Ok(())
 }
 
-/// `target`: every parcel code of `scope` (every 시도 when empty) with its place by the one
-/// PNU-to-place rule (`place_id_join::place_ids_sql`), sorted by code. The lanes join with the same
-/// text, so the lookup and a lane never name two places for one PNU.
-fn place_of_code_table(target: &str, scope: &[String]) -> anyhow::Result<String> {
-    let within = if scope.is_empty() {
-        "TRUE".to_owned()
-    } else {
-        format!(
-            "left(code, 2) IN ({})",
-            scope
-                .iter()
-                .map(|sido| format!("'{sido}'"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    };
+/// `target`: every parcel code of every 시도 with its place by the one PNU-to-place rule
+/// (`place_id_join::place_ids_sql`), sorted by code. The lanes join with the same text, so the
+/// lookup and a lane never name two places for one PNU.
+fn place_of_code_table(target: &str) -> anyhow::Result<String> {
     let rule = foundation_publisher_silver::place_id_join::place_ids_sql(
         &foundation_publisher_silver::parcel_nearby_stage::Source::Local,
-        &within,
+        "TRUE",
     )?;
     Ok(format!(
         "CREATE TABLE {target} AS SELECT pnu, place_id, place_unit, place_code_until \
@@ -970,8 +957,9 @@ pub async fn run() -> anyhow::Result<()> {
         "copy": copy,
     });
     println!("search-sync {summary}");
+    // A new copy is a change too: Dagster starts the data API's new deployment on it (lane redeploys).
     foundation_publisher_core::pipes::outcome(
-        if mode == "unchanged" {
+        if mode == "unchanged" && copy.is_none() {
             "unchanged"
         } else {
             "changed"
@@ -1053,7 +1041,7 @@ mod tests {
                 ("p6", "9999910101100042000", "2025-06-01", None),
             ],
         )?;
-        connection.execute_batch(&place_of_code_table("place_of_code", &[])?)?;
+        connection.execute_batch(&place_of_code_table("place_of_code")?)?;
         let place = |pnu: &str| -> anyhow::Result<Option<(String, Option<String>)>> {
             let mut statement = connection
                 .prepare("SELECT place_id, place_code_until FROM place_of_code WHERE pnu = ?")?;
@@ -1077,10 +1065,6 @@ mod tests {
         let codes: i64 =
             connection.query_row("SELECT count(*) FROM place_of_code", [], |row| row.get(0))?;
         assert_eq!(codes, 7, "one row per code");
-        connection.execute_batch(&place_of_code_table("scoped", &["98".to_owned()])?)?;
-        let scoped: i64 =
-            connection.query_row("SELECT count(*) FROM scoped", [], |row| row.get(0))?;
-        assert_eq!(scoped, 0, "a 시도 outside the scope holds no code");
         Ok(())
     }
 

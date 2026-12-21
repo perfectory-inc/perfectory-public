@@ -1302,3 +1302,26 @@ class ARunsMemoryIsRecordedBesideItsTasks(unittest.TestCase):
         self.assertTrue(sizes)
         for name, size in sizes.items():
             self.assertIsInstance(size["memory"], int, name)
+
+
+class ARunThatLeftANewCopyRedeploysItsService(unittest.TestCase):
+    def setUp(self):
+        self.platform = collect_lane.contract()
+        self.lane = self.platform["collect"]["lanes"]["search_name_index_sync"]
+        self.calls = []
+        self.ecs = types.SimpleNamespace(update_service=lambda **call: self.calls.append(call))
+
+    def test_a_new_copy_starts_the_data_apis_new_deployment(self):
+        report = collect_lane.Report(outcome="changed", summary={"copy": "serving/data-api/28/parcels-ab.duckdb"})
+        service = collect_lane.redeploy(self.platform, self.lane, report, lambda: self.ecs)
+        self.assertEqual(service, self.platform["data_api"]["service"]["name"])
+        self.assertEqual(self.calls, [{"cluster": self.platform["ecs"]["cluster"], "service": service,
+                                       "forceNewDeployment": True}])
+
+    def test_no_new_copy_or_no_redeploy_asks_nothing(self):
+        unchanged = collect_lane.Report(outcome="changed", summary={"copy": None})
+        self.assertIsNone(collect_lane.redeploy(self.platform, self.lane, unchanged, lambda: self.ecs))
+        other = self.platform["collect"]["lanes"]["legal_dong_code_current"]
+        copied = collect_lane.Report(outcome="changed", summary={"copy": "x"})
+        self.assertIsNone(collect_lane.redeploy(self.platform, other, copied, lambda: self.ecs))
+        self.assertEqual(self.calls, [])
