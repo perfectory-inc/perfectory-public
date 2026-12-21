@@ -38,7 +38,7 @@ data "aws_iam_policy_document" "privacy_erase" {
   statement {
     sid       = "ReadTheErasureRoles"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_member_erase.arn, aws_secretsmanager_secret.foundation_listing_eraser.arn]
+    resources = [aws_secretsmanager_secret.foundation_erasure.arn]
   }
   statement {
     sid       = "ListTheLedger"
