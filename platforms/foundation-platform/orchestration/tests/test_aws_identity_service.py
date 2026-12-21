@@ -450,6 +450,24 @@ class TheConsoleSignIn(unittest.TestCase):
         self.assertIn('https://$ISSUER/oauth/v2/authorize?response_type=code&scope=openid&client_id=$CLIENT&redirect_uri=$REDIRECT', proof)
         self.assertIn("location: (/[^/]|https://$ISSUER/)[^ ]*authRequest=", proof)
         self.assertIn("exit 1", proof)
+        # A member app is sent to the product's own pages (login_version), staff apps to the issuer's Login V2.
+        self.assertIn('grep -q -i -F "location: $LOGIN/login?authRequest="', proof)
+        self.assertIn("LOGIN = one(one(each.value.login_version).login_v2).base_uri", proof)
+
+    def test_no_app_is_left_on_login_v1_when_the_instance_stops_forcing_v2(self) -> None:
+        # Owner 2026-12-21: every app names Login V2 (the console's built-in app through the API, read back) before the
+        # instance feature is lifted, and the member app's base is the product's own pages.
+        main = (aws_stack.PLATFORM / "infra" / "identity-zitadel" / "main.tf").read_text(encoding="utf-8")
+        for app in ("console", "member", "access"):
+            block = main.split(f'resource "zitadel_application_oidc" "{app}"', 1)[1].split("\n}\n", 1)[0]
+            self.assertIn("login_v2 {", block, app)
+            self.assertIn("base_uri = ", block, app)
+        features = main.split('resource "zitadel_instance_features" "login"', 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("required = false", features)
+        self.assertIn("terraform_data.console_app_login_v2", features)
+        console = main.split('resource "terraform_data" "console_app_login_v2"', 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("AppService/GetApplication", console)
+        self.assertIn("exit 1", console)
 
     def test_the_walk_runs_after_the_service_update_never_before_it(self) -> None:
         """2026-12-21: a pool of 5 hung every login; the walk ran inside the configuration, before the service took

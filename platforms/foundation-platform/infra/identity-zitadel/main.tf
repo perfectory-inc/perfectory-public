@@ -228,6 +228,9 @@ locals {
   roles      = { for role in jsondecode(var.member_applications).roles : role.key => role }
   login      = jsondecode(var.login_policy)
   principals = { for principal in jsondecode(var.principal_policy).principals : principal.service_slug => principal }
+  # The issuer's own Login V2, which staff sign in on. Named outright: the provider sends no login version for an
+  # empty login_v2 block, and an app without one would fall to Login V1 once the instance no longer forces V2.
+  login_v2_page = "https://${var.issuer_host}/ui/v2/login"
 }
 
 data "zitadel_orgs" "staff" {
@@ -366,6 +369,11 @@ resource "zitadel_application_oidc" "console" {
   access_token_type           = "OIDC_TOKEN_TYPE_JWT"
   access_token_role_assertion = true
   dev_mode                    = false
+  login_version {
+    login_v2 {
+      base_uri = local.login_v2_page
+    }
+  }
 }
 
 # The owner holds the platform's Admin role and the office verifier role, so the first reviewer and verifier exist
@@ -434,6 +442,13 @@ resource "zitadel_application_oidc" "member" {
   id_token_role_assertion     = true
   id_token_userinfo_assertion = true
   dev_mode                    = false
+  # The product's own sign-in pages (member-applications.v1.json login_base_uri): Zitadel sends the browser to
+  # <base>/login?authRequest=, and the member API finishes the request (services/foundation-member-api sign_in.rs).
+  login_version {
+    login_v2 {
+      base_uri = each.value.login_base_uri
+    }
+  }
 }
 
 # The console's sign-in, walked without credentials after each update of the service (2026-12-11: a sign-in through the
@@ -449,11 +464,24 @@ resource "terraform_data" "console_sign_in_proof" {
   triggers_replace = [each.value.client_id, plantimestamp()]
   provisioner "local-exec" {
     interpreter = ["/bin/sh", "-c"]
-    command     = "out=$(wget -S -O /dev/null \"https://$ISSUER/oauth/v2/authorize?response_type=code&scope=openid&client_id=$CLIENT&redirect_uri=$REDIRECT&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256\" 2>&1) || { printf '%s\\n' \"$out\" | grep -i -e 'HTTP/' -e 'location:' -e 'error'; exit 1; }; first=$(printf '%s\\n' \"$out\" | grep -i -m1 'location:'); printf '%s\\n' \"$first\" | grep -q -i -E \"location: (/[^/]|https://$ISSUER/)[^ ]*authRequest=\" && echo \"identity config: the console's sign-in reaches the issuer's login page ($first)\""
+    command     = <<-EOT
+      out=$(wget -S -O /dev/null "https://$ISSUER/oauth/v2/authorize?response_type=code&scope=openid&client_id=$CLIENT&redirect_uri=$REDIRECT&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256" 2>&1) && ok=1 || ok=0
+      first=$(printf '%s\n' "$out" | grep -i -m1 'location:')
+      case "$LOGIN" in
+        "https://$ISSUER/"*)
+          [ "$ok" = 1 ] && printf '%s\n' "$first" | grep -q -i -E "location: (/[^/]|https://$ISSUER/)[^ ]*authRequest=" || { printf '%s\n' "$out" | grep -i -e 'HTTP/' -e 'location:' -e 'error'; exit 1; } ;;
+        *)
+          # A member app's own pages sit behind the site's staff gate until launch: Zitadel sending the browser there is the proof.
+          printf '%s\n' "$first" | grep -q -i -F "location: $LOGIN/login?authRequest=" || { printf '%s\n' "$out" | grep -i -e 'HTTP/' -e 'location:'; exit 1; } ;;
+      esac
+      echo "identity config: the sign-in of $CLIENT reaches its login page ($first)"
+    EOT
     environment = {
       ISSUER   = var.issuer_host
       CLIENT   = each.value.client_id
       REDIRECT = urlencode(each.value.redirect_uris[0])
+      # Where this app's login page is: the issuer's Login V2, or a member app's own pages.
+      LOGIN = one(one(each.value.login_version).login_v2).base_uri
     }
   }
 }
@@ -505,6 +533,54 @@ resource "zitadel_application_oidc" "access" {
   auth_method_type            = "OIDC_AUTH_METHOD_TYPE_BASIC"
   id_token_userinfo_assertion = true
   dev_mode                    = false
+  login_version {
+    login_v2 {
+      base_uri = local.login_v2_page
+    }
+  }
+}
+
+# Zitadel's own management console, the ZITADEL project's built-in app (the break-glass account's way in): not in
+# this state, so its login version is set through the application API and read back, Login V2 on the issuer as the
+# staff apps'. Run once per instance host; anything but exactly one ZITADEL project and one Console app fails it.
+resource "terraform_data" "console_app_login_v2" {
+  triggers_replace = [var.issuer_host, "login_v2"]
+  provisioner "local-exec" {
+    interpreter = ["/bin/sh", "-c"]
+    command     = <<-EOT
+      set -eu -o pipefail
+      call() { wget -q -O - --header "Authorization: Bearer $TOKEN" --header "x-zitadel-instance-host: $INSTANCE" --header 'Content-Type: application/json' --post-data "$2" "http://$HOST:$PORT/$1" | tr -d ' \n\t'; }
+      one() { printf '%s' "$1" | grep -q '"totalResult":"1"' || { echo "identity config: not exactly one $2"; exit 1; }; }
+      projects=$(call zitadel.project.v2beta.ProjectService/ListProjects '{"filters":[{"projectNameFilter":{"projectName":"ZITADEL","method":"TEXT_FILTER_METHOD_EQUALS"}}]}')
+      one "$projects" "ZITADEL project"
+      project=$(printf '%s' "$projects" | sed -n 's/.*"projects":\[{"id":"\([0-9]*\)".*/\1/p')
+      apps=$(call zitadel.app.v2beta.AppService/ListApplications "{\"projectId\":\"$project\",\"filters\":[{\"nameFilter\":{\"name\":\"Console\",\"method\":\"TEXT_FILTER_METHOD_EQUALS\"}}]}")
+      one "$apps" "Console app"
+      app=$(printf '%s' "$apps" | sed -n 's/.*"applications":\[{"id":"\([0-9]*\)".*/\1/p')
+      call zitadel.app.v2beta.AppService/UpdateApplication "{\"projectId\":\"$project\",\"id\":\"$app\",\"oidcConfigurationRequest\":{\"loginVersion\":{\"loginV2\":{\"baseUri\":\"$LOGIN\"}}}}" > /dev/null
+      call zitadel.app.v2beta.AppService/GetApplication "{\"id\":\"$app\"}" | grep -q "\"loginV2\":{\"baseUri\":\"$LOGIN\"}" || { echo "identity config: the Console app's login version did not read back as Login V2"; exit 1; }
+      echo "identity config: the Console app signs in on Login V2"
+    EOT
+    environment = {
+      TOKEN    = var.admin_token
+      INSTANCE = var.issuer_host
+      HOST     = var.zitadel_host
+      PORT     = tostring(var.zitadel_port)
+      LOGIN    = local.login_v2_page
+    }
+  }
+}
+
+# Login V2 is no longer forced on the whole instance (it was, from the instance's creation): each app's own login
+# version holds, so the member app reaches the product's pages while every staff app and the console keep the issuer's
+# Login V2, and no app is left on Login V1. Turned off only after every app names its version. Destroying this
+# resource would reset every instance feature, so it stays.
+resource "zitadel_instance_features" "login" {
+  login_v2 {
+    required = false
+  }
+  depends_on = [zitadel_application_oidc.console, zitadel_application_oidc.member, zitadel_application_oidc.access,
+  terraform_data.console_app_login_v2]
 }
 
 output "access" {
@@ -924,5 +1000,5 @@ output "sign_in_probe" {
   sensitive = true
   value = { for name, app in merge(zitadel_application_oidc.console, zitadel_application_oidc.member,
     { (zitadel_application_oidc.access.name) = zitadel_application_oidc.access }) :
-  name => { client_id = app.client_id, redirect_uri = app.redirect_uris[0] } }
+  name => { client_id = app.client_id, redirect_uri = app.redirect_uris[0], login = one(one(app.login_version).login_v2).base_uri } }
 }

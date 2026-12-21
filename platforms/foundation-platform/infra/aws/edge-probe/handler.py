@@ -67,6 +67,14 @@ def sign_in(issuer: str, app: dict, within: float, opener=None, clock=time.monot
     status, location = get(authorize)
     if status not in (302, 303) or "authRequest=" not in (location or ""):
         return [f"authorize answered {status}, not a redirect into the login page"]
+    # A member app signs in on the product's own pages (its login_version's base URI), which sit behind the site's
+    # staff gate until launch: the walk holds Zitadel to sending the browser there and stops.
+    login = app.get("login") or ""
+    if login and urllib.parse.urlsplit(login).hostname != issuer:
+        if not location.startswith(f"{login}/login?"):
+            return [f"authorize sent the browser to {location.split('?')[0]}, not {login}/login"]
+        elapsed = clock() - started
+        return [f"the redirect took {elapsed:.1f} s, over {within:g} s"] if elapsed > within else []
     # Login V2 moves the request on within itself (307 to the page that asks for the name), as a browser follows.
     url = authorize
     for _ in range(MAX_LOGIN_REDIRECTS):

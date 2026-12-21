@@ -81,7 +81,9 @@ locals {
     { name = "ZITADEL_DATABASE_POSTGRES_ADMIN_USERNAME", value = local.zitadel.username },
     { name = "ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE", value = "require" },
     { name = "ZITADEL_DATABASE_POSTGRES_ADMIN_EXISTINGDATABASE", value = local.zitadel.database },
-    # Login V2 (its own container, below) is the login (upstream deploy/compose/docker-compose.yml).
+    # Login V2 (its own container, below) is the login (upstream deploy/compose/docker-compose.yml). Forced only as a new
+    # instance's default: the configuration names each app's login version and then lifts it (identity-zitadel
+    # zitadel_instance_features.login), so the member app reaches the product's own sign-in pages.
     { name = "ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED", value = "true" },
     { name = "ZITADEL_OIDC_DEFAULTLOGINURLV2", value = "${local.identity_service.login_path}/login?authRequest=" },
     { name = "ZITADEL_OIDC_DEFAULTLOGOUTURLV2", value = "${local.identity_service.login_path}/logout?post_logout_redirect=" },
