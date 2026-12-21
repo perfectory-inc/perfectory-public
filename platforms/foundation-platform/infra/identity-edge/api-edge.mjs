@@ -4,7 +4,9 @@
 // all from api-edge.tf: ACCESS_CLIENT_ID and ACCESS_CLIENT_SECRET, the Access service token every
 // service's hostname admits; VISITOR_RATE_LIMIT, the per-visitor allowance; LOAD_TOKEN and LOAD_TOKEN_HEADER, our
 // load test's token and the header it comes in (a request carrying it is not counted, as at the by-PNU Workers'
-// edge-visitor); ALLOWED_ORIGINS, the browser apps that may read it (r2-connections browser_origins, comma-joined).
+// edge-visitor); ALLOWED_ORIGINS, the browser apps that may read it (r2-connections browser_origins, comma-joined);
+// VIEWER_ADDRESS_HEADER and VIEWER_ADDRESS_ASN, where the Seoul front door names the visitor (r2-connections
+// visitor_rate_limit).
 // No path is written here.
 //
 // Each GET's body is kept in this data centre's cache (Cloudflare's Cache API) under the service URL and asked again
@@ -58,8 +60,7 @@ async function served(request, env, send, store, later) {
   const route = matching.find((r) => r.methods.includes(request.method));
   if (!route) return new Response(null, { status: 405, headers: { allow } });
   if (!(await loadTest(request, env))) {
-    const visitor = request.headers.get("cf-connecting-ip") ?? "unknown";
-    const { success } = await env.VISITOR_RATE_LIMIT.limit({ key: visitor });
+    const { success } = await env.VISITOR_RATE_LIMIT.limit({ key: visitorAddress(request, env) });
     if (!success) return problem(429, "Too Many Requests", "This address has asked too often; wait a few seconds.");
   }
 
@@ -98,6 +99,18 @@ async function served(request, env, send, store, later) {
   }
   response.headers.delete("set-cookie");
   return response;
+}
+
+/** The visitor's address: the one CloudFront names (ip:port) when the request came from Amazon's network
+ * (request.cf.asn, which Cloudflare sets and no client can), else the address that connected; behind the front door
+ * every request connects from CloudFront (edge-visitor visitorAddress). */
+function visitorAddress(request, env) {
+  const viewer = env.VIEWER_ADDRESS_HEADER ? request.headers.get(env.VIEWER_ADDRESS_HEADER) : null;
+  if (viewer !== null && String(request.cf?.asn) === env.VIEWER_ADDRESS_ASN) {
+    const address = viewer.slice(0, Math.max(0, viewer.lastIndexOf(":")));
+    if (/^[0-9a-fA-F:.]+$/.test(address)) return address;
+  }
+  return request.headers.get("cf-connecting-ip") ?? "unknown";
 }
 
 /** Whether `request` carries our load test's token. Both sides are hashed so the comparison runs over equal lengths

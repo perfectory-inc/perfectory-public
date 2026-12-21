@@ -19,6 +19,11 @@ locals {
   # variable size; Cloudflare 10054 at 6.7 kB, cloudflare-apply 50759153608, 2026-12-21), the script 64 MiB.
   api_edge_source     = file("${path.module}/api-edge.mjs")
   api_edge_routes_tag = "const ROUTES = [];"
+  # The Seoul front door (config/cdn-front-door.contract.json doors.api): while CloudFront answers the public hostname,
+  # the Worker answers the door's origin hostname, which CloudFront asks.
+  api_edge_door   = jsondecode(file("${path.module}/../../config/cdn-front-door.contract.json")).doors.api
+  api_edge_domain = local.api_edge_door.answered_by == "cloudfront" ? local.api_edge_door.origin_hostname : local.api_edge.hostname
+  api_edge_viewer = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).visitor_rate_limit
 }
 
 # Our load test's token (contract checks.load.load_tokens api_edge, collect.minted_source_secrets minted_by): made here,
@@ -72,6 +77,8 @@ resource "cloudflare_workers_script" "api_edge" {
     { type = "secret_text", name = local.api_edge.load_token_binding, text = random_password.api_load_token.result },
     { type = "plain_text", name = "LOAD_TOKEN_HEADER", text = local.api_load_header },
     { type = "plain_text", name = "ALLOWED_ORIGINS", text = local.api_browser_origins },
+    { type = "plain_text", name = "VIEWER_ADDRESS_HEADER", text = local.api_edge_viewer.viewer_address_header },
+    { type = "plain_text", name = "VIEWER_ADDRESS_ASN", text = tostring(local.api_edge_viewer.viewer_address_asn) },
     {
       type         = "ratelimit"
       name         = "VISITOR_RATE_LIMIT"
@@ -91,7 +98,7 @@ resource "cloudflare_workers_script" "api_edge" {
 resource "cloudflare_workers_custom_domain" "api_edge" {
   account_id = var.account_id
   zone_id    = data.cloudflare_zone.issuer.zone_id
-  hostname   = local.api_edge.hostname
+  hostname   = local.api_edge_domain
   service    = cloudflare_workers_script.api_edge.script_name
   # The services admit the Worker before its name serves anything.
   depends_on = [
@@ -99,4 +106,10 @@ resource "cloudflare_workers_custom_domain" "api_edge" {
     cloudflare_zero_trust_access_application.data_api,
     cloudflare_zero_trust_access_application.member_api,
   ]
+  lifecycle {
+    precondition {
+      condition     = local.api_edge_door.public_hostname == local.api_edge.hostname
+      error_message = "The front door's api door stands before the API edge's hostname (config/aws-platform.contract.json api_edge)."
+    }
+  }
 }
