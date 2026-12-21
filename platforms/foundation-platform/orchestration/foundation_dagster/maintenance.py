@@ -2,7 +2,7 @@
 
 - one asset per table of the Lakekeeper catalog that a lane of this location materializes (lanes.py),
   `maintenance/<ns>/<table>`, on the table's own asset `iceberg/<ns>/<table>`;
-- it starts by AutomationCondition.on_cron at the beat of lakehouse-maintenance.contract.json `aws.beat`: after the beat,
+- it starts by AutomationCondition.on_cron at the beat of aws-platform.contract.json `maintenance.beat`: after the beat,
   once the table changed since it (Dagster 1.13 "on_cron"); one automation sensor at the platform contract's interval,
   whose runs carry the maintenance role, the small size of a run that only waits, and the kind
   label; its op's Dagster pool, `lakehouse_maintenance`, holds it to one run at a time (dagster.yaml
@@ -171,7 +171,7 @@ def definitions(tables, platform=None, maintenance=None, spark=run_spark, materi
 
     platform = platform or collect_lane.contract()
     maintenance = maintenance or contract()
-    beat = maintenance["aws"]["beat"]
+    beat = platform["maintenance"]["beat"]
     condition = AutomationCondition.on_cron(beat["cron"], cron_timezone=beat["timezone"])
     materialized_by = materialized_by or {}
     specs = [AssetSpec(maintenance_key(table), deps=materialized_by.get(table, [table_key(table)]),

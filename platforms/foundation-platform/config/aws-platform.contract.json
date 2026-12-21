@@ -369,7 +369,7 @@
       "minimum_interval_seconds": 300,
       "paused": true,
       "paused_reason": "December's pause (owner 2026-12-19: every code change lands first, then one paid run): each schedule, and each sensor with a target, starts STOPPED in code (collect_lane.default_status), so a sensor new in a release starts no run. The restart is the commit that sets this false; prod-check instigators reset first hands each state back to its code, so that commit alone starts them. Alarms, observers and sweeps start no run and stay RUNNING.",
-      "reason": "How often each lane's automation sensor is evaluated (Dagster's AutomationConditionSensorDefinition minimum_interval_seconds, default 30). A lane has its own sensor because its runs carry its own role and size (run tags; Dagster's documented way to give a set of assets its own run tags, and one sensor over several lanes would put them in one run under one role), and each sensor's tick costs the same whatever it holds: 52 SQL statements and about 0.18 s of CPU in steady state (Dagster 1.13.27, the AWS definitions on a test instance, 2026-12-02), about 0.47 vCPU-s on the daemon's 0.25 vCPU (0.198 vCPU over 25.2 ticks a minute, CloudWatch and the daemon's log, 2026-12-02 00:40-01:13Z). At 30 s the 15 lanes ticked 25.2 times a minute: 1,310 statements a minute, the daemon at 79 % and the database's CPU from 6 % to 16 %. Every beat is daily (the lanes' source contracts) and a load follows its collectors, so 300 s delays a start by at most five minutes per step against a one-day promise, and holds the projected 63 lanes (W109g's 48 tables and about 15 collectors) at 12.6 ticks a minute, about 0.1 vCPU, under two thirds of the daemon's 0.25; 180 s would be the least that does."
+      "reason": "How often each lane's automation sensor is evaluated (Dagster's AutomationConditionSensorDefinition minimum_interval_seconds, default 30). A lane has its own sensor because its runs carry its own role and size (run tags; Dagster's documented way to give a set of assets its own run tags, and one sensor over several lanes would put them in one run under one role), and each sensor's tick costs the same whatever it holds: 52 SQL statements and about 0.18 s of CPU in steady state (Dagster 1.13.27, the AWS definitions on a test instance, 2026-12-02), about 0.47 vCPU-s on the daemon's 0.25 vCPU (0.198 vCPU over 25.2 ticks a minute, CloudWatch and the daemon's log, 2026-12-02 00:40-01:13Z). At 30 s the 15 lanes ticked 25.2 times a minute: 1,310 statements a minute, the daemon at 79 % and the database's CPU from 6 % to 16 %. Every beat is daily (collect.lanes.<id>.beat) and a load follows its collectors, so 300 s delays a start by at most five minutes per step against a one-day promise, and holds the projected 63 lanes (W109g's 48 tables and about 15 collectors) at 12.6 ticks a minute, about 0.1 vCPU, under two thirds of the daemon's 0.25; 180 s would be the least that does."
     },
     "pipes": {
       "termination_timeout_seconds": 10,
@@ -586,6 +586,7 @@
     "spark_family": "perfectory-platform-maintenance-spark",
     "spark_container": "spark",
     "size": {"cpu": 256, "memory": 512},
+    "beat": {"every": "day"},
     "reason": "Iceberg's own maintenance of the Lakekeeper catalog's tables. Its assets are the AWS code location's (orchestration/foundation_dagster/maintenance.py); a run is the location's own small task (`size`), with the role <tags.project>-<role> under ecs.run_role_path, and it starts one ECS task of the task definition `spark_family` through Dagster Pipes (dagster_aws.pipes.PipesECSClient): the stock Spark image with Iceberg's runtime (orchestration/deploy/Dockerfile.maintenance, the release's `maintenance_image`). That task's execution role, <tags.project>-<spark_execution_role>, is the one reader of the catalog client slot of the principal `principal` (infra/aws-lakekeeper identity.tf), which holds `write` on every declared table (the reconciler grants it as it grants a lane), and it injects the client into the container. No code server of its own: a second always-on location cost about 12 USD a month for a job of minutes a day (owner, 2026-12-02). What it does and when is contracts/lakehouse/lakehouse-maintenance.contract.json `aws`."
   },
   "matching": {
@@ -697,7 +698,7 @@
     "state_reason": "A collector keeps state between runs in its state dir (onbid state.json with the KST day's call budget, rt.molit state.json with its 90-a-day count, data.go.kr accepted.json and past.json, juso cursor.json), and a task's disk ends with its run. So the state is one R2 object per lane per run: <state_prefix><lane>/aws/<UTC time>-<run id>.tar.gz, written after every run that started its command and never overwritten (append-only); a run reads the newest. A lane with none of its own starts from the newest <state_prefix><lane>/host/ object, which a host copy of the collector wrote after each of its runs until the host retired (W136); with neither, a handoff lane asks its source nothing, and a lane whose handover is none (no host copy ever to wait for) starts from nothing. A handoff collector never starts from empty state: that would ask its whole history again and, for a quota source, spend the day's budget twice. The vendor grants each lane <state_prefix><lane>/ beside its write prefixes, generated from the lane's id, never declared per lane.",
     "step_retry": {"max_retries": 4, "delay_seconds": 60, "backoff": "EXPONENTIAL", "jitter": "PLUS_MINUS"},
     "step_retry_reason": "Every lane's step, a collector's or a load's, is retried by the one Dagster RetryPolicy the lane factory gives every lane asset (lanes.py), its waits growing exponentially with jitter (Dagster's Backoff and Jitter names): about 1, 3, 7 and 15 minutes ((2^n - 1) x delay_seconds), some 26 minutes in all, in the same run, whose task waits meanwhile. That spans the transient failures seen: on 2026-12-09 the catalog's authorization backend answered 503 for 14 minutes, then a table the reconciler had not made yet and a grant not yet in force refused the lineage derive, whose three immediate run retries were spent within four minutes and left the lane stopped until its inputs changed. A step that would only meet the same stop again is not retried: a rule ended it (the outcome stopped: a provider's block or account refusal, every planned API parked until its quota's reset; Failure(allow_retries=False)), or a blocking check failed (the files lacking past their bound; Dagster retries no check failure). Which other failures run again is one classification, by the command's exit code (collect_lane.retried_in_run): the platform's (no command ran, or a signal other than SIGKILL ended it) do; an OOM kill (SIGKILL, collect_lane.OOM_KILLED) never does, since the same size meets the same limit (every step's Failure goes through collect_lane.step_failure or deterministic_failure); a refusal of the inputs (exit 65, the publisher's REFUSED_EXIT_CODE) never does; any other exit of a load does not, since failed_again asks for it at the waiting cron's next tick within the budget, and a collector's does. Dagster's run retries (dagster.yaml run_retries, SSOT item 23) start a failed run again from its failure: a run whose worker died (a Spot reclaim, a lost task), or whose step failed past these attempts in a way a later run may pass; a step that failed deterministically tags its run so they pass over it (collect_lane.deterministic_failure, no_run_retry). A collector's retry resumes from the state the failed attempt saved; a load's step is idempotent (its plan reads the ledger and the table's commits), so a retry adds nothing twice. A load that is not ready does not fail: it waits (waiting_load_cron).",
-    "waiting_load_cron": "*/15 * * * *",
+    "waiting_load": {"every": "15 minutes"},
     "probe": {
       "sido": "41",
       "reason": "Owner 2026-12-17: a load held by its new code version (orchestration/foundation_dagster/lanes.py held) that commits a 시도 at a time builds this one 시도 under the new code instead of holding; nothing appended settles it with no national run. 경기 (41): the default 시도 the code already names (gold_takeover_sides DEFAULT_SIDO), about a quarter of the country, so a change that moves rows elsewhere only is less likely to pass unseen than with a small 시도."
@@ -706,7 +707,7 @@
       "codes": ["11", "26", "27", "28", "29", "30", "31", "36", "41", "43", "44", "46", "47", "48", "50", "51", "52"],
       "reason": "The 시도 the tables a lane commits a 시도 at a time are partitioned into (coordinator 2026-12-18; orchestration/foundation_dagster/sido_partitions.py): the 17 시도 by their current codes (강원특별자치도 51 since 2023-06, 전북특별자치도 52 since 2024-01). A run is one 시도, so each 시도 has its own data version. A 시도 a build finds that is not here fails its run (sido_partitions.CHECK), so a code the provider adds is seen, not skipped. All 17 from the start: the January national run fills them."
     },
-    "waiting_load_cron_reason": "A load whose run found it was not ready (its catalog slot not yet written: 2026-12-01 21:24Z ILIS, written two minutes later, W109g) ends its run with its ready check failed and materializes nothing; while that check stays failed, Dagster starts it again at each tick of this cron (definitions.start_condition, UTC), so it waits for the catalog without a person and without failing. Every quarter hour: one small task, a minute or so, while it waits; a Lakekeeper apply that fails leaves the platform's apply free to go on (aws-apply, W131, coordinator 2026-12-05). The same tick asks again for a load whose last run failed with no rule ending it, until a run of it succeeds (definitions.failed_again, W134, coordinator 2026-12-10): the catalog's 503s of 2026-12-09 15Z to 21Z outlasted the step retry (step_retry, about 26 minutes) and the failed loads stayed stale until a hand re-execution. Such a failure is no incident: one is sent when no table of it is asked again, or when its streak has used the retry budget (step_retry max_retries runs after the first), and a line when a run of the lane succeeds (alerts.py).",
+    "waiting_load_reason": "A load whose run found it was not ready (its catalog slot not yet written: 2026-12-01 21:24Z ILIS, written two minutes later, W109g) ends its run with its ready check failed and materializes nothing; while that check stays failed, Dagster starts it again at each tick of this cron (definitions.start_condition, UTC), so it waits for the catalog without a person and without failing. Every quarter hour: one small task, a minute or so, while it waits; a Lakekeeper apply that fails leaves the platform's apply free to go on (aws-apply, W131, coordinator 2026-12-05). The same tick asks again for a load whose last run failed with no rule ending it, until a run of it succeeds (definitions.failed_again, W134, coordinator 2026-12-10): the catalog's 503s of 2026-12-09 15Z to 21Z outlasted the step retry (step_retry, about 26 minutes) and the failed loads stayed stale until a hand re-execution. Such a failure is no incident: one is sent when no table of it is asked again, or when its streak has used the retry budget (step_retry max_retries runs after the first), and a line when a run of the lane succeeds (alerts.py).",
     "size_classes": {
       "small": { "cpu": 256, "memory": 1024 },
       "medium": { "cpu": 512, "memory": 4096 },
@@ -1143,8 +1144,8 @@
           "unit": "parcels",
           "r2_prefixes": ["gold/vector-tiles/releases/parcels-", "tiles/parcels/"],
           "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
-          "inputs_cron": "40 */6 * * *",
-          "inputs_cron_reason": "Every six hours: the served table changes with an edition or a fold, and an observation reads only its head's metadata (one run task of the smallest class for about a minute); a 시도 whose version did not move starts nothing."
+          "inputs": {"every": "6 hours"},
+          "inputs_reason": "Every six hours: the served table changes with an edition or a fold, and an observation reads only its head's metadata (one run task of the smallest class for about a minute); a 시도 whose version did not move starts nothing."
         }
       },
       "map_edit_ledger": {
@@ -1387,8 +1388,8 @@
             "tiles/admin/"
           ],
           "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
-          "inputs_cron": "50 * * * *",
-          "inputs_cron_reason": "Hourly, at 50 past: an edit reaches the ledger within minutes (map_edit_ledger observes the store) and the admin versions build, the larger, eagerly after it, so an edit is on the map within the hour, as the host's hourly fold did. An observation reads only the head's metadata (one run task of the smallest class for about a minute); an unchanged fingerprint starts nothing."
+          "inputs": {"every": "hour"},
+          "inputs_reason": "Hourly: an edit reaches the ledger within minutes (map_edit_ledger observes the store) and the admin versions build, the larger, eagerly after it, so an edit is on the map within the hour, as the host's hourly fold did. An observation reads only the head's metadata (one run task of the smallest class for about a minute); an unchanged fingerprint starts nothing."
         }
       },
       "complex_tile_bake": {
@@ -1431,8 +1432,8 @@
             "tiles/complex/"
           ],
           "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
-          "inputs_cron": "20 * * * *",
-          "inputs_cron_reason": "Hourly, at 20 past: an edit reaches the ledger within minutes (map_edit_ledger observes the store) and its versions build eagerly after it, so an edit saved before 5 past is on the map within the hour, as the host's hourly fold did. An observation reads only the head's metadata; an unchanged fingerprint starts nothing."
+          "inputs": {"every": "hour"},
+          "inputs_reason": "Hourly: an edit reaches the ledger within minutes (map_edit_ledger observes the store) and its versions build eagerly after it, so an edit is on the map within the hour, as the host's hourly fold did. An observation reads only the head's metadata; an unchanged fingerprint starts nothing."
         }
       },
       "zoning_tile_bake": {
@@ -1473,8 +1474,8 @@
             "tiles/zoning/"
           ],
           "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
-          "inputs_cron": "20 10 * * *",
-          "inputs_cron_reason": "Daily, at 10:20 UTC, the host unit's hour: the zones change with a monthly edition the Silver lane loads; an observation reads the layers' small columns once (one task for a few minutes) and a layer whose version did not move starts nothing."
+          "inputs": {"every": "day"},
+          "inputs_reason": "Daily: the zones change with a monthly edition the Silver lane loads; an observation reads the layers' small columns once (one task for a few minutes) and a layer whose version did not move starts nothing."
         }
       },
       "gold_parcel_boundary_served_versions_build": {
@@ -2637,7 +2638,7 @@
       "onbid_public_auction_collect": {
         "role": "collect-onbid",
         "command": "collect-data-go-kr-onbid",
-        "beat": "@datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json#/beat",
+        "beat": {"every": "day", "window": {"from": 0, "hours": 2, "timezone": "Asia/Seoul"}, "reason": "Within the first two hours of the KST day: the provider counts each API's daily traffic by KST day, so the one run spends that day's budget and ends before the next. Once a day (owner decision 2026-11-27, after the check the owner asked for on 2026-11-26). The owner accepts the rounds a daily read never sees: a round leaves the item list when its bidding ends and a round the list never showed is never asked at item_bid_result, so a round listed under a day is lost for good. Measured in Silver 2026-11-27 (rounds first listed 11-10..11-26 that had ended): 12 of 2,227 rounds (0.54 %) were listed under 24 h, 9 under 12 h; median 167.7 h. The bid results of the rounds it does see are not lost: a closed round is asked after it closes (pending_results). On the host the job ran hourly with a full list pass every 3 hours (item_list.every_hours). One daily run does what 24 hourly runs did: every per-run limit is 24 times its hourly size, never above the media's daily limit, and the media time budgets are 24 times theirs. Since 2026-12-02 (owner) no API has a bound of our own: the provider's quota answer stops it for the KST day."},
         "size": "large",
         "handover": "none",
         "secrets": ["DATA_GO_KR_SERVICE_KEY"],
@@ -2658,7 +2659,7 @@
       "data_go_kr_file_data_collect": {
         "role": "collect-data-go-kr-file-data",
         "command": "collect-data-go-kr-file-data",
-        "beat": "@datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json#/beat",
+        "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
         "secrets": [],
@@ -2684,7 +2685,7 @@
       "employment_insurance_workplace_collect": {
         "role": "collect-employment-insurance-workplace",
         "command": "collect-data-go-kr-file-data",
-        "beat": "@datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json#/files/employment_insurance_workplace/beat",
+        "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
         "secrets": [],
@@ -2697,7 +2698,7 @@
       "registered_factory_collect": {
         "role": "collect-registered-factory",
         "command": "collect-data-go-kr-file-data",
-        "beat": "@datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json#/files/registered_factory/beat",
+        "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
         "secrets": [],
@@ -2710,7 +2711,7 @@
       "pension_workplace_collect": {
         "role": "collect-pension-workplace",
         "command": "collect-data-go-kr-file-data",
-        "beat": "@datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json#/files/pension_workplace/beat",
+        "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
         "secrets": [],
@@ -2723,7 +2724,7 @@
       "juso_electronic_map": {
         "role": "collect-juso-electronic-map",
         "command": "collect-juso-electronic-map",
-        "beat": "@datasets/sources/juso-electronic-map-bulk/juso-electronic-map.contract.json#/beat",
+        "beat": {"every": "day"},
         "size": "large",
         "handover": "none",
         "secrets": ["FOUNDATION_PLATFORM_JUSO_APP_KEY"],
@@ -2742,7 +2743,7 @@
       "legal_dong_code_changes": {
         "role": "collect-code-go-kr-legal-dong",
         "command": "collect-code-go-kr-legal-dong",
-        "beat": "@datasets/sources/code-go-kr/code-go-kr-legal-dong.contract.json#/beat",
+        "beat": {"every": "day"},
         "freshness": "@datasets/sources/code-go-kr/code-go-kr-legal-dong.contract.json#/projection/max_age_days",
         "size": "small",
         "handover": "none",
@@ -2797,7 +2798,7 @@
       "data_go_kr_rtms_collect": {
         "role": "collect-data-go-kr-rtms",
         "command": "collect-data-go-kr-rtms",
-        "beat": "@datasets/sources/real-transaction-open-api/data-go-kr-rtms.contract.json#/beat",
+        "beat": {"every": "day", "window": {"from": 0, "hours": 2, "timezone": "Asia/Seoul"}, "reason": "Within the first two hours of the KST day: each API's daily traffic counts a KST day, so the one run spends that day's budget and ends before the next."},
         "size": "medium",
         "handover": "none",
         "secrets": ["DATA_GO_KR_SERVICE_KEY"],
@@ -2822,7 +2823,7 @@
       "industrial_land_sale_notice_factoryon_collect": {
         "role": "collect-sale-notice-factoryon",
         "command": "collect-industrial-land-sale-notices",
-        "beat": "@datasets/silver/industrial-land-sale-notice/industrial-land-sale-notice.contract.json#/sources/factoryon/beat",
+        "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
         "state": "table",
@@ -2837,7 +2838,8 @@
       "industrial_land_sale_notice_ilis_collect": {
         "role": "collect-sale-notice-ilis",
         "command": "collect-industrial-land-sale-notices",
-        "beat": "@datasets/silver/industrial-land-sale-notice/industrial-land-sale-notice.contract.json#/sources/ilis/beat",
+        "beat": {"every": "day", "window": {"from_hour_of": "@datasets/silver/industrial-land-sale-notice/industrial-land-sale-notice.contract.json#/full_walk_hour_utc", "hours": 1, "timezone": "UTC"}, "reason": "In full_walk_hour_utc, so the one daily run walks the whole list (the collector walks it only in that hour)."},
+        "site": "industryland.or.kr",
         "size": "medium",
         "handover": "none",
         "state": "table",
@@ -2853,7 +2855,7 @@
       "industrial_land_sale_notice_kicox_collect": {
         "role": "collect-sale-notice-kicox",
         "command": "collect-industrial-land-sale-notices",
-        "beat": "@datasets/silver/industrial-land-sale-notice/industrial-land-sale-notice.contract.json#/sources/kicox/beat",
+        "beat": {"every": "day", "window": {"from_hour_of": "@datasets/silver/industrial-land-sale-notice/industrial-land-sale-notice.contract.json#/full_walk_hour_utc", "hours": 1, "timezone": "UTC"}, "reason": "In full_walk_hour_utc, so the one daily run walks the whole board and sees a correction deep in it (the collector walks it only in that hour)."},
         "size": "medium",
         "handover": "none",
         "state": "table",
@@ -2886,7 +2888,8 @@
       "industrial_complex_notice_collect": {
         "role": "collect-complex-notice",
         "command": "collect-industrial-complex-notice-attachments",
-        "beat": "@datasets/silver/industrial-complex-notice/industryland-or-kr.contract.json#/beat",
+        "beat": {"every": "day"},
+        "site": "industryland.or.kr",
         "size": "medium",
         "handover": "none",
         "state": "table",
@@ -2961,7 +2964,7 @@
       "vworld_parcel_edition": {
         "role": "collect-vworld-parcel-edition",
         "command": "collect-vworld-parcel-edition",
-        "beat": "@datasets/silver/parcel-boundary/vworld-parcel-source-objects.json#/beat",
+        "beat": {"every": "day"},
         "size": "small",
         "handover": "none",
         "state": "ledger",
@@ -2977,7 +2980,7 @@
       "parcel_number_change_history": {
         "role": "collect-parcel-number-change",
         "command": "collect-vworld-parcel-number-change",
-        "beat": "@datasets/gold/lineage-stewardship/vworld-parcel-number-change-history.contract.json#/beat",
+        "beat": {"every": "day"},
         "size": "small",
         "handover": "none",
         "state": "ledger",
@@ -3012,7 +3015,7 @@
         "size": "small",
         "handover": "none",
         "state": "table",
-        "beat": "industrial_complex_lakehouse_contracts.json#/contracts/silver.legal_dong_code_current/computed/day",
+        "beat": {"every": "day", "at": "industrial_complex_lakehouse_contracts.json#/contracts/silver.legal_dong_code_current/computed/day", "reason": "When the table's day moves: its rows follow the KST day (its table contract's own day, COMPUTED_DAY_CRON)."},
         "secrets": [],
         "environment": {
           "TABLE": "silver.legal_dong_code_current"
@@ -3042,7 +3045,8 @@
       "building_register_titles_collect": {
         "role": "collect-building-register-titles",
         "command": "collect-building-hub-bulk",
-        "beat": "@datasets/silver/building-register-titles/hub-building-register-title-source-objects.json#/beat",
+        "beat": {"every": "day"},
+        "site": "hub.go.kr",
         "size": "medium",
         "handover": "none",
         "state": "ledger",
@@ -3061,7 +3065,7 @@
       "vworld_dataset_sweep": {
         "role": "collect-vworld-dataset-sweep",
         "command": "collect-vworld-dataset-sweep",
-        "beat": "@contracts/public-source-endpoint-catalog.v1.json#/daily_collections/source_sweep/aws_beats/vworld_dataset_sweep",
+        "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
         "state": "ledger",
@@ -3141,7 +3145,8 @@
       "building_hub_bulk_sweep": {
         "role": "collect-building-hub-bulk-sweep",
         "command": "collect-building-hub-bulk",
-        "beat": "@contracts/public-source-endpoint-catalog.v1.json#/daily_collections/source_sweep/aws_beats/building_hub_bulk_sweep",
+        "beat": {"every": "day"},
+        "site": "hub.go.kr",
         "size": "medium",
         "handover": "none",
         "state": "ledger",
@@ -3223,7 +3228,8 @@
       "industrial_complex_address_source_collect": {
         "role": "collect-industrial-complex-address",
         "command": "collect-industrial-complex-address-source",
-        "beat": "@datasets/silver/industrial-complex-notice/industryland-or-kr.contract.json#/address_source/beat",
+        "beat": {"every": "day"},
+        "site": "industryland.or.kr",
         "size": "medium",
         "handover": "none",
         "state": "ledger",
@@ -3257,7 +3263,7 @@
       "court_auction_collect": {
         "role": "collect-court-auction",
         "command": "collect-courtauction-go-kr",
-        "beat": "@datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json#/beat",
+        "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
         "state": "table",
@@ -3287,7 +3293,8 @@
     },
     "editions_reason": "A lane whose source comes in editions (the VWorld land and real estate broker lanes: a release is a vintage of one object per region) states editions: true. Its run is three Dagster assets (orchestration/foundation_dagster/edition_lane.py): the editions its table lacks (step editions), each edition's export to the work store as a dynamic partition of its own run and task (step export), and its tables, which commit the exported editions oldest first (step commit; the first not exported ends the run, so no edition commits before an older one). Dagster holds which editions there are, what failed and what to retry; the command holds no pool and no loop over editions. Before W144 one run exported every edition's regions on a thread pool sized from the memory peak of the first (land.rs export_side_by_side, process_memory::workers_that_fit) and committed them in a loop.",
     "selects_tables_reason": "A lane of several tables runs some of them alone only when its command reads the selection Dagster passes (<env_prefix>_SELECTED_TABLES; the HUB family's members, W121g): selects_tables true. Any other lane of tables writes all of them in each run, so Dagster asks for all of them together (can_subset false) and records each at its own data version: a run asked for one table records every table it committed, and a table it left as it was starts nothing. A lane cut into slices selects its slices (SELECTED_SLICES).",
-    "lanes_reason": "A lane is one job of the job list (orchestration/jobs.v1.json, same id; the job of a `none` lane, which has no host copy, is AWS-only: a definition's `aws_jobs`, generated under `aws_jobs` beside the host's jobs, with no host unit, schedule or caps; a lane whose host copy is off for good moves there, and its rollback is a revert) that runs on AWS: the publisher command it runs (its env prefix is the command's, command_env_prefixes; work_dirs are more <prefix>_<name> directories, empty, in the run's work directory; environment is more <prefix>_<name> values), when it starts (a collector's beat, a JSON pointer into its source contract, which states the cadence and why; `@<path>#<pointer>` names a file of the platform root instead, the endpoint catalog's source_sweep block for the two sweep lanes, W123g; `started_by: inputs`, a Silver or Gold load, eager() on the AWS lanes whose jobs produce its inputs), its size class, its hand-over kind and its scope. Its run's kind tag is its job's dagster_group. The Bronze prefixes are the ones it wrote on the host, read from the host's Bronze ledger (2026-11-27, 45 days, read-only). A lane reads or writes a table only through the Lakekeeper catalog: its grants and its catalog client are generated from the pipeline graph (config/lakekeeper-declaration.v1.json, scripts/catalog/declared_definitions.py lakekeeper_declaration), never declared here; the first components on it are the industrial land sale notice (W109e) and the ILIS industrial-complex notice (W109f). The court auction collector's lane (handoff, `state: table`: its owed work is read from its Silver tables) waits for its component's switch (root PR-B): it runs only once its job is off on the host, and on the Lakekeeper catalog it asks the site nothing until those tables hold a snapshot (their rebuild from Bronze comes first). A lane that states `state: table` keeps no state object: what it owes is its table in the catalog (granted select), so collect_lane neither restores nor saves one, and its command asks nothing while that table holds no snapshot (it waits for its load's first commit: never from empty state). A lane that states `state: ledger` keeps no state object either: what it has done is the Bronze ledger and the objects it wrote, and it starts from those (the V-World parcel edition lane: the provider's listing against the source contract and the editions it accepted; W101c 2026-12-02). platform_files are files of the release the command reads, as <prefix>_<name> = their absolute path under the code location's platform root (the host's job passes the same release paths; the binary does not compile them in). Its write prefixes are Bronze and, for that lane only, the source contract's accepted_editions.prefix, the one place an edition is accepted with no pull request (coordinator 2026-12-02). A collector that states `freshness` (a JSON pointer into its source contract to a number of days) has a FreshnessPolicy.time_window on its asset that fails when no run has read its source to the end within those days; every such run materializes, changed or not, and alerts.py posts the failure (the legal-dong collector: the HUB exports' crosswalk no longer asks the collector's private state, coordinator 2026-12-02). A lane that states `paused: true` (with `paused_reason`) runs nowhere while it says so: collect_lane.lanes_here leaves it out whatever its handover, for a move that must have neither side write (the Bronze epoch). What starts a lane is its job's started_by, said only by its definition (SSOT item 5, W136 2026-12-16): collect_lane.contract fills it in, and the generator refuses a lane that states it."
+    "site_reason": "A lane's `site` is the provider site it asks; the lanes of one site share its Dagster pool (collect_lane.pool, one run at a time), so two never ask the site at once, whenever their days put them.",
+    "lanes_reason": "A lane is one job of the job list (orchestration/jobs.v1.json, same id; the job of a `none` lane, which has no host copy, is AWS-only: a definition's `aws_jobs`, generated under `aws_jobs` beside the host's jobs, with no host unit, schedule or caps; a lane whose host copy is off for good moves there, and its rollback is a revert) that runs on AWS: the publisher command it runs (its env prefix is the command's, command_env_prefixes; work_dirs are more <prefix>_<name> directories, empty, in the run's work directory; environment is more <prefix>_<name> values), when it starts (a collector's beat, how often it starts and, where its source has a reason, the window it starts in (orchestration/foundation_dagster/schedule.py places the minute; no person picks a time); `started_by: inputs`, a Silver or Gold load, eager() on the AWS lanes whose jobs produce its inputs), its size class, its hand-over kind and its scope. Its run's kind tag is its job's dagster_group. The Bronze prefixes are the ones it wrote on the host, read from the host's Bronze ledger (2026-11-27, 45 days, read-only). A lane reads or writes a table only through the Lakekeeper catalog: its grants and its catalog client are generated from the pipeline graph (config/lakekeeper-declaration.v1.json, scripts/catalog/declared_definitions.py lakekeeper_declaration), never declared here; the first components on it are the industrial land sale notice (W109e) and the ILIS industrial-complex notice (W109f). The court auction collector's lane (handoff, `state: table`: its owed work is read from its Silver tables) waits for its component's switch (root PR-B): it runs only once its job is off on the host, and on the Lakekeeper catalog it asks the site nothing until those tables hold a snapshot (their rebuild from Bronze comes first). A lane that states `state: table` keeps no state object: what it owes is its table in the catalog (granted select), so collect_lane neither restores nor saves one, and its command asks nothing while that table holds no snapshot (it waits for its load's first commit: never from empty state). A lane that states `state: ledger` keeps no state object either: what it has done is the Bronze ledger and the objects it wrote, and it starts from those (the V-World parcel edition lane: the provider's listing against the source contract and the editions it accepted; W101c 2026-12-02). platform_files are files of the release the command reads, as <prefix>_<name> = their absolute path under the code location's platform root (the host's job passes the same release paths; the binary does not compile them in). Its write prefixes are Bronze and, for that lane only, the source contract's accepted_editions.prefix, the one place an edition is accepted with no pull request (coordinator 2026-12-02). A collector that states `freshness` (a JSON pointer into its source contract to a number of days) has a FreshnessPolicy.time_window on its asset that fails when no run has read its source to the end within those days; every such run materializes, changed or not, and alerts.py posts the failure (the legal-dong collector: the HUB exports' crosswalk no longer asks the collector's private state, coordinator 2026-12-02). A lane that states `paused: true` (with `paused_reason`) runs nowhere while it says so: collect_lane.lanes_here leaves it out whatever its handover, for a move that must have neither side write (the Bronze epoch). What starts a lane is its job's started_by, said only by its definition (SSOT item 5, W136 2026-12-16): collect_lane.contract fills it in, and the generator refuses a lane that states it."
   },
   "reader": {
     "policy": "perfectory-platform-reader",
@@ -3495,7 +3502,7 @@
     "erase": {
       "role": "privacy-erase",
       "size": "small",
-      "cron": "40 16 * * *",
+      "beat": {"every": "day"},
       "launcher": "perfectory-platform-privacy-erase",
       "zitadel_family": "perfectory-platform-identity-erase",
       "zitadel_container": "erase",
@@ -3548,7 +3555,7 @@
     "tunnel": "perfectory-member-api",
     "tunnel_secret": "perfectory-platform/member-api-tunnel",
     "business_registry_key": "DATA_GO_KR_SERVICE_KEY",
-    "standing": { "role": "member-standing", "size": "small", "cron": "0 18 * * *" },
+    "standing": { "role": "member-standing", "size": "small", "beat": {"every": "day"} },
     "standing_reason": "EGM review item 5 (coordinator 2026-12-21): the daily standing run, members/standing (orchestration/foundation_dagster/member_standing.py), at 03:00 KST after the roster's daily load, defined once the member service runs (desired_count above 0). Its role (infra/aws member-standing.tf) reads the member service's database secret and the tax office's key (business_registry_key, whose slot lets it read) and nothing else; the member API's check-standing ends the office memberships the roster no longer bears out and a closed business's memberships, and keeps each business's standing when it changed, so a suspended (휴업) office or business lists nothing new. Small: one connection and one 상태조회 call per 100 businesses.",
     "identity_agency_secret": "perfectory-platform/member-api-identity-agency",
     "identity_agency_secret_reason": "The identity verification agency's client the member API redeems a 본인인증 with (NICE 통합인증 API v1.0, services/foundation-member-api src/nice.rs; scale-ledger S89): a JSON object {client_id, client_secret} from the owner's NICE contract, written once as {} by infra/aws/member-api.tf, so before the contract the service answers every verification 503 and a claim that needs one is refused, never passed. Only the member task's execution role reads it (its resource policy), and its values are put in the secret, never in this repository (NICE's guide forbids a public one). NICE also takes requests only from the addresses registered with it: the tasks' NAT address (scale-ledger S20). 0.40 USD a month.",
@@ -3621,12 +3628,12 @@
     "import": {
       "role": "audit-import",
       "size": "small",
-      "cron": "20 0 * * *"
+      "beat": {"every": "day"}
     },
     "digest": {
       "role": "audit-digest",
       "size": "small",
-      "cron": "5 * * * *"
+      "beat": {"every": "hour"}
     },
     "cloudtrail": {
       "regions": [
