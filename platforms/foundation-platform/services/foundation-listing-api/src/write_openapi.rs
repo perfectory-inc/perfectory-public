@@ -160,7 +160,7 @@ fn member_reads(paths: &mut Value, refused: &impl Fn(Value) -> Value, id: &Value
         "summary": "부른 회원의 매물마다 가장 새 판(상태와 상관없이), 가장 최근에 쓴 것부터 쪽으로, 아직 다시 검토를 요청하지 않은 반려면 그 사유와 함께. scope=office 면 부른 회원이 소속된 사무소들과 대표인 사업자들의 매물.",
         "security": [{ "member": [] }],
         "parameters": [
-            { "name": "scope", "in": "query", "description": "own(기본): 소유한 매물. office: 소속 사무소들과 대표인 사업자들이 낸 매물(그 소속·대표는 매물의 당사자).", "schema": { "type": "string", "enum": ["own", "office"] } },
+            { "name": "scope", "in": "query", "description": "own(기본): 소유한 매물 중 사무소·사업자가 없거나 아직 그 소속·대표인 것(매물은 그 사무소·사업자의 것이라 나간 사람의 목록엔 없음). office: 소속 사무소들과 대표인 사업자들이 낸 매물(그 소속·대표는 매물의 당사자).", "schema": { "type": "string", "enum": ["own", "office"] } },
             { "name": "limit", "in": "query", "description": "한 쪽의 매물 수, 1~200(기본 50).", "schema": { "type": "integer", "minimum": 1, "maximum": 200 } },
             { "name": "cursor", "in": "query", "description": "앞 쪽이 준 next_cursor.", "schema": { "type": "string" } }
         ],

@@ -263,8 +263,9 @@ const REJECTION: &str = "(SELECT r.reason FROM listing.rejection_reason AS r \
 /// Which listings a member's list holds.
 #[derive(Clone, Copy, Debug)]
 pub enum Mine<'a> {
-    /// Those the member owns.
-    Owned(Uuid),
+    /// Those the member owns, of no office or business or of one they still hold (a listing is its office's or
+    /// business's: one who left it no longer sees it as theirs).
+    Owned(Uuid, &'a [Uuid], &'a [Uuid]),
     /// Those listed by one of these offices or businesses: the member's colleagues'.
     ByOffices(&'a [Uuid], &'a [Uuid]),
 }
@@ -283,13 +284,15 @@ pub async fn members_listings(
     limit: i64,
 ) -> anyhow::Result<Vec<(Value, Option<String>, i64, Uuid)>> {
     let (owner, offices, businesses): (Option<Uuid>, &[Uuid], &[Uuid]) = match mine {
-        Mine::Owned(owner) => (Some(owner), &[], &[]),
+        Mine::Owned(owner, offices, businesses) => (Some(owner), offices, businesses),
         Mine::ByOffices(offices, businesses) => (None, offices, businesses),
     };
     let query = format!(
         "SELECT {}, {REJECTION}, stamp, listing_id FROM (SELECT *, \
          floor(extract(epoch FROM updated_at) * 1000000)::bigint AS stamp FROM listing.listing_current \
-         WHERE owner_member_id = $1 OR brokerage_id = ANY($2) OR business_id = ANY($6)) AS c \
+         WHERE CASE WHEN $1::uuid IS NULL THEN brokerage_id = ANY($2) OR business_id = ANY($6) \
+         ELSE owner_member_id = $1 AND coalesce(brokerage_id = ANY($2), true) \
+         AND coalesce(business_id = ANY($6), true) END) AS c \
          WHERE $3::bigint IS NULL OR (stamp, listing_id) < ($3, $4) ORDER BY stamp DESC, listing_id DESC LIMIT $5",
         shaped!()
     );
