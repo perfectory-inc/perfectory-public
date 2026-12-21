@@ -3400,7 +3400,7 @@
         "cpu": 512,
         "memory": 4096
       },
-      "desired_count": 1,
+      "desired_count": 0,
       "api_port": 8080,
       "log_prefix": "data-api",
       "index_sido": "28",
