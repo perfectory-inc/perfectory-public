@@ -156,7 +156,7 @@ class EveryImageCheckRunsOffline(unittest.TestCase):
             self.module.config_holds(Path("identity-config.oci.tar"), CONFIG)
         call = tuple(started.call_args.args[0])
         self.assert_offline(call)
-        self.assertIn("test -s /work/main.tf && test -s /work/.terraform.lock.hcl && command -v sha256sum && tofu version", call)
+        self.assertIn("test -s /work/main.tf && test -s /work/.terraform.lock.hcl && test -s /work/member-login-text.json && command -v sha256sum && tofu version", call)
         missing = mock.Mock(returncode=1, stdout="", stderr="")
         with mock.patch.object(self.module, "run", side_effect=self.run), \
                 mock.patch.object(self.module.subprocess, "run", return_value=missing), self.assertRaises(SystemExit):
@@ -197,6 +197,7 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         config = self.module.dockerfile_inputs(dockerfile, context)
         self.assertIn(f"{TREE}/infra/identity-zitadel/main.tf", config)
         self.assertIn(f"{TREE}/infra/identity-zitadel/.terraform.lock.hcl", config)
+        self.assertIn(f"{TREE}/infra/identity-zitadel/member-login-text.json", config)
 
     """--base: an image whose inputs nothing touched since the newest release on the base's line is that release's;
     on a pull request the publisher and the runtime were 762 of the first check run's 893 seconds."""

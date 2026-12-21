@@ -25,6 +25,7 @@ locals {
     # apply refuses an image that holds other bytes. Not the image's digest: a rebuild of the same files changes nothing.
     { name = "CONFIG_MAIN_SHA256", value = filesha256("${local.identity_config_directory}/main.tf") },
     { name = "CONFIG_LOCK_SHA256", value = filesha256("${local.identity_config_directory}/.terraform.lock.hcl") },
+    { name = "CONFIG_TEXT_SHA256", value = filesha256("${local.identity_config_directory}/member-login-text.json") },
     { name = "DATABASE_HOST", value = aws_db_instance.platform.address },
     { name = "DATABASE_PORT", value = tostring(aws_db_instance.platform.port) },
     { name = "DATABASE_NAME", value = local.zitadel.config_database },
@@ -309,7 +310,7 @@ resource "aws_ecs_task_definition" "identity_config" {
       entryPoint = ["/bin/sh", "-c"]
       command = [join(" ", [
         "set -eu; cd /work;",
-        "printf '%s  main.tf\\n%s  .terraform.lock.hcl\\n' \"$CONFIG_MAIN_SHA256\" \"$CONFIG_LOCK_SHA256\" | sha256sum -c -;",
+        "printf '%s  main.tf\\n%s  .terraform.lock.hcl\\n%s  member-login-text.json\\n' \"$CONFIG_MAIN_SHA256\" \"$CONFIG_LOCK_SHA256\" \"$CONFIG_TEXT_SHA256\" | sha256sum -c -;",
         "export PG_CONN_STR=\"postgres://$DATABASE_USER:$DATABASE_PASSWORD@$DATABASE_HOST:$DATABASE_PORT/$DATABASE_NAME?sslmode=require\";",
         "tofu init -input=false -no-color -lockfile=readonly;",
         # The sign-in proof walks the public issuer, which is the service's Zitadel: it runs after the service has
