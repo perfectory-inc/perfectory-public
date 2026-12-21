@@ -85,6 +85,9 @@ GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundati
 -- claim's address and adds its place once; the member service decides the claim.
 GRANT SELECT (claim_id, address, recorded_at) ON TABLE member.business_claim TO foundation_api;
 GRANT SELECT, INSERT ON TABLE member.business_claim_place TO foundation_api;
+-- And the title deeds read whose location waits for a place, the same way; staff compare it with the listing's.
+GRANT SELECT (document_id, address, recorded_at) ON TABLE member.title_deed_reading TO foundation_api;
+GRANT SELECT, INSERT ON TABLE member.title_deed_place TO foundation_api;
 -- The listing outbox's relay, foundation-api's background task (listing_relay.rs; on AWS the staff role, a member of
 -- this role), delivers the listing service's version events to the member service's inbox, once by event id: it adds
 -- rows and reads none. Its report decision events go to member.listing_report_event the same way.

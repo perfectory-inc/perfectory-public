@@ -53,12 +53,12 @@ impl Queries {
                     matched_by: "sector",
                 }
             } else if let Some((office, "representative")) = office {
-                // The owner is deciding whether the 대표 in the building alone refuses: staff decide it meanwhile.
+                // The 대표 in the building never refuses by itself: staff decide on the evidence card (owner 2026-12-21).
                 Decided::NamedInBuilding(office)
-            } else if let Some((office, matched_by)) = office {
+            } else if let Some((office, "trade_name")) = office {
                 Decided::BrokerOffice {
                     office: Some(office),
-                    matched_by,
+                    matched_by: "trade_name",
                 }
             } else if claim.place_id.is_none() && (by_name || !claim.named_offices.is_empty()) {
                 // An address the resolver cannot place passes only when nothing says broker.

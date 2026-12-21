@@ -68,6 +68,9 @@ GRANT INSERT ON TABLE member.business_claim, member.business_claim_decision, mem
 GRANT INSERT ON TABLE member.business_certificate, member.business_certificate_attempt TO foundation_member;
 -- An office's invite codes, a version each time its representative remakes one.
 GRANT INSERT ON TABLE member.brokerage_invite TO foundation_member;
+-- A member's documents (an agent's power of attorney and seal certificate, a direct listing's title deed), the listing a
+-- document is for and what Textract read in a deed.
+GRANT INSERT ON TABLE member.broker_document, member.listing_document, member.title_deed_reading TO foundation_member;
 -- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member).
 GRANT INSERT ON TABLE member.identity_verification TO foundation_member;
 -- A synthetic member's mark (identity.synthetic_members), made with the member at its first look.
@@ -98,7 +101,8 @@ GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, m
     member.brokerage_claim_failure, member.business_membership_version, member.listing_event,
     member.listing_report_event, member.business_claim, member.business_claim_place,
     member.business_claim_decision, member.business_claim_review, member.business_certificate,
-    member.business_certificate_attempt, member.broker_document TO foundation_member_erase;
+    member.business_certificate_attempt, member.broker_document, member.listing_document, member.title_deed_reading,
+    member.title_deed_place TO foundation_member_erase;
 -- Before it deletes a verification it keeps the HMAC apart for the rejoin check (rejoin_check).
 GRANT SELECT, INSERT, DELETE ON TABLE member.left_identity TO foundation_member_erase;
 -- A leaving member's consents go once the leaving is older than consent_record's days.

@@ -1,11 +1,14 @@
 //! A company agent's documents (회사 담당자, not its 대표): the power of attorney (위임장) and the 대표's seal
-//! certificate (인감증명서).
+//! certificate (인감증명서), and a direct listing's title deed (등기사항증명서).
 //!
-//! A business claim by an agent brings them, and staff check them (verification brief 12.0z, owner 2026-12-02).
+//! A business claim by an agent brings them, and staff check them (verification brief 12.0z, owner 2026-12-02). A
+//! direct listing's lister uploads its deed, and an agent's two documents, for the listing: staff compare the deed
+//! with the listing before publishing it (owner 2026-12-21, [`crate::title_deed`]); nothing else of a document is
+//! read.
 //!
 //! Each photo is a member document (`member.broker_document`, beside the old Gongzzang's documents the import copied),
 //! kept beside its member's data key ([`crate::vault::MemberKeys::keep`]), outside every database backup, and goes with
-//! them when they are erased; nothing in it is read. Staff open a member's documents by links that last minutes, each
+//! them when they are erased. Staff open a member's documents by links that last minutes, each
 //! look audited.
 
 use std::fmt::Write as _;
@@ -28,16 +31,22 @@ use crate::inbox::{list, no_member, unsigned};
 use crate::staff::{failed, is_member, staff_subject};
 use crate::{answer, audit, subject, uuid_parameter, AppState};
 
-/// What an agent's claim brings: a power of attorney and the 대표's seal certificate.
-pub const KINDS: [&str; 2] = ["power_of_attorney", "seal_certificate"];
+/// What an agent brings, a power of attorney and the 대표's seal certificate, and a direct listing's title deed.
+pub const KINDS: [&str; 3] = [
+    "power_of_attorney",
+    "seal_certificate",
+    crate::title_deed::KIND,
+];
 /// How long a staff member's link to a document opens it.
 const VIEW_SECONDS: u64 = 300;
 
-/// `?kind=` of an upload.
+/// `?kind=&listing_id=` of an upload.
 #[derive(Deserialize)]
 pub struct KindQuery {
     /// One of [`KINDS`].
     kind: String,
+    /// The caller's listing the document is for: a title deed's always.
+    listing_id: Option<Uuid>,
 }
 
 /// `POST /v1/members/me/business-documents?kind=`: the caller's photo of a power of attorney or a seal certificate
@@ -59,6 +68,13 @@ pub async fn upload(
         )
             .into_response();
     };
+    if *kind == crate::title_deed::KIND && query.listing_id.is_none() {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({ "result": "listing" })),
+        )
+            .into_response();
+    }
     let media_type = headers
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
@@ -84,26 +100,55 @@ pub async fn upload(
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
         Err(error) => return failed("the member read", &error),
     };
-    match keep(&state, member_id, kind, media_type, photo).await {
-        Ok(Some((document_id, kind))) => (
-            StatusCode::CREATED,
-            Json(json!({ "document_id": document_id, "kind": kind })),
+    if let Some(listing_id) = query.listing_id {
+        // The listing service's newest event of the listing names its owner.
+        let theirs: sqlx::Result<bool> = sqlx::query_scalar(
+            "SELECT coalesce((SELECT owner_member_id = $2 FROM member.listing_event WHERE listing_id = $1::text \
+             ORDER BY version DESC LIMIT 1), false)",
         )
-            .into_response(),
+        .bind(listing_id)
+        .bind(member_id)
+        .fetch_one(&state.pool)
+        .await;
+        match theirs {
+            Ok(true) => {}
+            Ok(false) => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Json(json!({ "result": "listing" })),
+                )
+                    .into_response()
+            }
+            Err(error) => return failed("a listing's owner read", &error.into()),
+        }
+    }
+    match keep(&state, member_id, kind, media_type, photo, query.listing_id).await {
+        Ok(Some((document_id, kind, job))) => {
+            if let Some(job) = job {
+                crate::title_deed::follow(state.clone(), document_id, job);
+            }
+            (
+                StatusCode::CREATED,
+                Json(json!({ "document_id": document_id, "kind": kind })),
+            )
+                .into_response()
+        }
         Ok(None) => StatusCode::TOO_MANY_REQUESTS.into_response(),
         Err(error) => failed("a business document's keeping", &error),
     }
 }
 
-/// Keeps `photo` as `member_id`'s document of `kind`: its id and kind, those of the same file kept before, or `None`
-/// past `x-member.business_documents.per_day` uploads in the last day (one member's uploads at a time).
+/// Keeps `photo` as `member_id`'s document of `kind`, for `listing` if one: its id and kind, those of the same file kept
+/// before, or `None` past `x-member.business_documents.per_day` uploads in the last day (one member's uploads at a
+/// time). A new title deed's reading starts: its Textract job comes back, to be followed.
 async fn keep(
     state: &AppState,
     member_id: Uuid,
     kind: &str,
     media_type: &str,
     photo: Bytes,
-) -> anyhow::Result<Option<(Uuid, String)>> {
+    listing: Option<Uuid>,
+) -> anyhow::Result<Option<(Uuid, String, Option<String>)>> {
     let mut tx = state.pool.begin().await?;
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended('business_document:' || $1::text, 0))",
@@ -138,8 +183,22 @@ async fn keep(
     .bind(&sha256)
     .fetch_optional(&mut *tx)
     .await?;
-    if before.is_some() {
-        return Ok(before);
+    if let Some((document_id, kind)) = before {
+        if let Some(listing_id) = listing {
+            // The same file for another listing is that document there too, read once.
+            sqlx::query(
+                "INSERT INTO member.listing_document (document_id, listing_id, textract_job) \
+                 SELECT $1, $2, (SELECT textract_job FROM member.listing_document WHERE document_id = $1 \
+                                 AND textract_job IS NOT NULL LIMIT 1) \
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(document_id)
+            .bind(listing_id)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+        }
+        return Ok(Some((document_id, kind, None)));
     }
     let object = format!("business-documents/{document_id}");
     sqlx::query(
@@ -169,8 +228,53 @@ async fn keep(
         .files
         .keep(member_id, &object, photo.into(), media_type)
         .await?;
+    let job = match listing {
+        Some(listing_id) => {
+            attach(
+                state,
+                &mut tx,
+                (member_id, document_id),
+                kind,
+                &object,
+                listing_id,
+            )
+            .await?
+        }
+        None => None,
+    };
     tx.commit().await?;
-    Ok(Some((document_id, kind.to_owned())))
+    Ok(Some((document_id, kind.to_owned(), job)))
+}
+
+/// Puts the new document `document_id` of `member_id` on their listing `listing_id`; a title deed's reading starts
+/// (its Textract job, or none when Textract refused it: an unread reading).
+async fn attach(
+    state: &AppState,
+    tx: &mut sqlx::PgConnection,
+    (member_id, document_id): (Uuid, Uuid),
+    kind: &str,
+    object: &str,
+    listing_id: Uuid,
+) -> anyhow::Result<Option<String>> {
+    let job = if kind == crate::title_deed::KIND {
+        let (bucket, key) = state.files.location(member_id, object)?;
+        state.reader.start(&bucket, &key).await?
+    } else {
+        None
+    };
+    sqlx::query("INSERT INTO member.listing_document (document_id, listing_id, textract_job) VALUES ($1, $2, $3)")
+        .bind(document_id)
+        .bind(listing_id)
+        .bind(&job)
+        .execute(&mut *tx)
+        .await?;
+    if kind == crate::title_deed::KIND && job.is_none() {
+        sqlx::query("INSERT INTO member.title_deed_reading (document_id, unread_reason) VALUES ($1, 'refused')")
+            .bind(document_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(job)
 }
 
 /// `GET /v1/staff/members/{member_id}/business-documents`: the member's documents for staff.
@@ -240,9 +344,13 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
         "/v1/members/me/business-documents": {
             "post": {
                 "operationId": "uploadBusinessDocument",
-                "summary": "회사 담당자(대표가 아닌 사람)가 사업자 인증 신청에 낼 위임장(power_of_attorney) 또는 대표의 인감증명서(seal_certificate) 사진(JPEG·PNG·PDF, 10MB 까지)을 올린다. 읽지 않고 남겨, 신청(POST /v1/members/me/businesses 의 agent)에 그 id 를 넣으면 직원이 본다. 같은 파일을 다시 올리면 전에 남긴 것의 id 와 종류를 돌려준다. 사진은 회원과 함께 지워진다.",
+                "summary": "회사 담당자(대표가 아닌 사람)가 사업자 인증 신청에 낼 위임장(power_of_attorney) 또는 대표의 인감증명서(seal_certificate), 직거래 매물을 올린 사람이 그 매물의 등기부(title_deed, 등기사항증명서) 사진(JPEG·PNG·PDF, 10MB 까지)을 올린다. 신청(POST /v1/members/me/businesses 의 agent)에 그 id 를 넣거나 listing_id 로 자기 매물에 붙이면 직원이 본다. 등기부는 listing_id 가 꼭 있고, Textract 가 소재지·소유자를 읽어 직원 카드에 보인다(GET /v1/staff/listings/{listing_id}/ownership). 같은 파일을 다시 올리면 전에 남긴 것의 id 와 종류를 돌려준다. 사진은 회원과 함께 지워진다.",
                 "security": [{ "memberToken": [] }],
-                "parameters": [{ "name": "kind", "in": "query", "required": true, "schema": { "enum": KINDS } }],
+                "parameters": [
+                    { "name": "kind", "in": "query", "required": true, "schema": { "enum": KINDS } },
+                    { "name": "listing_id", "in": "query", "required": false, "schema": { "type": "string", "format": "uuid" },
+                      "description": "이 서류를 붙일 자기 매물(직거래 소유 확인). 등기부는 꼭 있다." }
+                ],
                 "requestBody": {
                     "required": true,
                     "content": { "image/jpeg": photo, "image/png": photo, "application/pdf": photo }
@@ -253,7 +361,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
                     "404": no_member(),
                     "413": { "description": "10MB 를 넘는다." },
                     "415": { "description": "JPEG·PNG·PDF 가 아니다." },
-                    "422": { "description": "result kind 종류가 둘 중 하나가 아님, empty 빈 본문. 아무것도 남기지 않는다." },
+                    "422": { "description": "result kind 종류가 셋 중 하나가 아님, listing 등기부에 listing_id 가 없거나 자기 매물이 아님, empty 빈 본문. 아무것도 남기지 않는다." },
                     "429": { "description": "지난 하루 올린 서류가 x-member.business_documents.per_day 에 닿았다." },
                     "503": { "description": "로그인 토큰의 서명 키를 읽지 못했다." }
                 }

@@ -76,6 +76,7 @@ export function BusinessClaim(): React.ReactElement {
   const [address, setAddress] = useState("");
   const [mainSector, setMainSector] = useState("");
   const [mainItem, setMainItem] = useState("");
+  const [corpNo, setCorpNo] = useState("");
   const [unsure, setUnsure] = useState<string[]>([]);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [certificateNote, setCertificateNote] = useState<string | null>(null);
@@ -105,7 +106,7 @@ export function BusinessClaim(): React.ReactElement {
   const claim = useMutation({
     mutationFn: async (verification: Promise<string | null>) =>
       claimBusiness(
-        { businessNo, startDate, tradeName, address, mainSector, mainItem },
+        { businessNo, startDate, tradeName, address, mainSector, mainItem, corpNo },
         await identityToken(verification),
         ready ?? undefined,
       ),
@@ -262,6 +263,17 @@ export function BusinessClaim(): React.ReactElement {
             onChange={(event) => setMainItem(event.target.value)}
           />
           <UnsureNote unsure={unsure} field="items" id="business-main-item-unsure" />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="business-corp-no">{t("claim.corpNo")}</Label>
+          <Input
+            id="business-corp-no"
+            inputMode="numeric"
+            maxLength={14}
+            autoComplete="off"
+            value={corpNo}
+            onChange={(event) => setCorpNo(event.target.value)}
+          />
         </div>
         <AgentFields draft={agent} onChange={setAgent} />
         {refusal && (

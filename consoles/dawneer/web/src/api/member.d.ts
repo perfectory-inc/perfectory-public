@@ -341,7 +341,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 회사 담당자(대표가 아닌 사람)가 사업자 인증 신청에 낼 위임장(power_of_attorney) 또는 대표의 인감증명서(seal_certificate) 사진(JPEG·PNG·PDF, 10MB 까지)을 올린다. 읽지 않고 남겨, 신청(POST /v1/members/me/businesses 의 agent)에 그 id 를 넣으면 직원이 본다. 같은 파일을 다시 올리면 전에 남긴 것의 id 와 종류를 돌려준다. 사진은 회원과 함께 지워진다. */
+        /** 회사 담당자(대표가 아닌 사람)가 사업자 인증 신청에 낼 위임장(power_of_attorney) 또는 대표의 인감증명서(seal_certificate), 직거래 매물을 올린 사람이 그 매물의 등기부(title_deed, 등기사항증명서) 사진(JPEG·PNG·PDF, 10MB 까지)을 올린다. 신청(POST /v1/members/me/businesses 의 agent)에 그 id 를 넣거나 listing_id 로 자기 매물에 붙이면 직원이 본다. 등기부는 listing_id 가 꼭 있고, Textract 가 소재지·소유자를 읽어 직원 카드에 보인다(GET /v1/staff/listings/{listing_id}/ownership). 같은 파일을 다시 올리면 전에 남긴 것의 id 와 종류를 돌려준다. 사진은 회원과 함께 지워진다. */
         post: operations["uploadBusinessDocument"];
         delete?: never;
         options?: never;
@@ -584,6 +584,23 @@ export interface paths {
         put?: never;
         /** 직원이 서류를 확인하고 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. 받으면 그 회원이 사업자를 이어받고(쥐고 있던 회원은 빠지고 알림 business_taken_over), 거절하면 아무 자리도 없다. 근거 메모가 남고, 감사 기록 하나를 쓴다. */
         post: operations["staffDecideBusinessRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/listings/{listing_id}/ownership": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 직원이 직거래 매물의 소유 확인 서류(올린 등기부, 대리인이면 위임장·인감증명서)를 본다: 각 사진을 5분 동안 여는 서명 링크, 등기부는 Textract 가 읽은 소재지(배치된 place_id)·소유자 대조(본인인증 실명·사업자 대표·법인등록번호)·근거 상자. 결정은 직원이 한다. 볼 때마다 감사한다. */
+        get: operations["staffListingOwnership"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -855,6 +872,8 @@ export interface components {
             agent?: components["schemas"]["BusinessAgent"];
             /** @description 사업자등록번호 10자리(하이픈 없이). */
             business_no: string;
+            /** @description 법인이면 사업자등록증의 법인등록번호 13자리(하이픈 있어도 됨). 있으면 국세청 진위확인에 같이 보내(corp_no) 맞아야 하고, 신청에 남아 직거래 매물 등기부의 법인 소유자와 맞춘다. 개인사업자면 뺀다. */
+            corp_no?: string;
             /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번. */
             identity_token: string;
             /** @description 사업자등록증의 주종목(첫 종목), 적힌 그대로. main_sector 와 같이 다룬다(b_type). */
@@ -903,7 +922,7 @@ export interface components {
              * @description 서류 id (UUID v7). 신청의 agent 에 넣는다.
              */
             document_id: string;
-            /** @description power_of_attorney 위임장, seal_certificate 대표의 인감증명서. 같은 파일을 전에 올렸으면 그때의 종류. */
+            /** @description power_of_attorney 위임장, seal_certificate 대표의 인감증명서, title_deed 직거래 매물의 등기부. 같은 파일을 전에 올렸으면 그때의 종류. */
             kind: string;
         };
         /** @description 회원 하나가 사업자 하나의 대표로 인증됨. 대표자명은 싣지 않는다. */
@@ -1415,6 +1434,65 @@ export interface components {
             /** @description 서류에 적힌 휴대폰 번호. 숫자만 비교한다. */
             phone: string;
         };
+        /** @description 직원이 보는 직거래 매물의 소유 확인 서류 하나(올린 등기부, 대리인이면 위임장·인감증명서): 사진을 잠깐 여는 서명 링크, 등기부면 읽은 것과 대조. 결정은 직원이 한다. 볼 때마다 감사한다. */
+        StaffOwnershipDocument: {
+            /** @description 등기부(kind title_deed)만: Textract 가 읽은 것과 대조. */
+            deed?: components["schemas"]["StaffTitleDeed"];
+            /**
+             * Format: uuid
+             * @description 서류 id.
+             */
+            document_id: string;
+            /** @description title_deed 등기부, power_of_attorney 위임장, seal_certificate 인감증명서. */
+            kind: string;
+            /**
+             * @description 사진의 종류.
+             * @enum {unknown}
+             */
+            media_type: "image/jpeg" | "image/png" | "application/pdf";
+            /**
+             * Format: date-time
+             * @description 올린 때.
+             */
+            recorded_at: string;
+            /**
+             * Format: uri
+             * @description 사진을 여는 서명 링크(5분).
+             */
+            url: string;
+            /**
+             * Format: date-time
+             * @description 링크가 닫히는 때.
+             */
+            url_expires_at: string;
+        };
+        /** @description 등기부에서 읽은 소재지와 소유자, 그 대조. 소유자 이름은 남기지 않고 키 해시로만 맞춘다(본인인증 실명, 사업자의 국세청 확인 대표). 소재지는 장소로 놓여(place_id) 매물의 장소와 맞춘다. */
+        StaffTitleDeed: {
+            /** @description 등기부의 소재지([토지]·[건물]·[집합건물] 줄, 고유번호 뺌). 못 찾았으면 null. */
+            address?: string | null;
+            /** @description 법인 소유자의 법인등록번호 13자리(개인의 주민번호는 등기부가 가려 읽지 않는다). */
+            corp_nos?: string[];
+            /** @description 칸마다 사진의 어느 쪽 어디에서 읽었는지. */
+            evidence?: components["schemas"]["TitleDeedEvidence"][];
+            /** @description 사업자 신청의 법인등록번호가 corp_nos 에 있는가. 사업자가 없거나 법인등록번호가 없으면 null. */
+            is_company?: boolean | null;
+            /** @description 현재 소유자(요약의 소유자·공유자, 요약이 없으면 갑구의 마지막 소유자)마다 대조. */
+            owners?: components["schemas"]["TitleDeedOwner"][];
+            /** @description 소재지를 놓은 장소. 아직 놓지 않았거나 놓지 못했으면 null. */
+            place_id?: string | null;
+            /** @description 소재지를 장소로 놓지 못한 까닭. 놓았거나 아직이면 null. */
+            place_unresolved_reason?: string | null;
+            /**
+             * @description reading Textract 가 읽는 중, read 읽음, unread 읽지 못함(unread_reason).
+             * @enum {unknown}
+             */
+            state: "reading" | "read" | "unread";
+            /**
+             * @description refused Textract 가 받지 않음(깨진 파일·지원하지 않는 형식), failed 읽다 실패, job_gone 읽은 결과가 7일 지나 사라짐.
+             * @enum {unknown}
+             */
+            unread_reason?: "refused" | "failed" | "job_gone";
+        };
         /** @description 초안의 마지막 개정에 대한 결정: 승인(그 개정을 쓰지 않은 직원만, 게시)이나 철회. */
         TermsDecision: {
             /**
@@ -1455,6 +1533,35 @@ export interface components {
             written_at: string;
             /** @description 마지막 개정을 쓴 직원(토큰의 sub). 처음 가져온 초안은 import. */
             written_by: string;
+        };
+        /** @description 등기부 사진에서 칸 하나를 읽은 자리: 남긴 값(소유자는 법인등록번호만, 이름은 없음)과 그 줄의 상자(쪽 너비·높이에 대한 비율), 신뢰도, 쪽. */
+        TitleDeedEvidence: {
+            /** @description Textract 가 그 줄을 읽은 신뢰도, 0~100. */
+            confidence: number;
+            /**
+             * @description address 소재지, owner 소유자.
+             * @enum {unknown}
+             */
+            field: "address" | "owner";
+            /** @description 상자의 높이, 쪽 높이에 대한 비율. */
+            height: number;
+            /** @description 상자의 왼쪽, 쪽 너비에 대한 비율. */
+            left: number;
+            /** @description 쪽, 1부터. */
+            page: number;
+            /** @description 소재지, 또는 법인 소유자의 법인등록번호. 개인 소유자는 null. */
+            text: string | null;
+            /** @description 상자의 위쪽, 쪽 높이에 대한 비율. */
+            top: number;
+            /** @description 상자의 너비, 쪽 너비에 대한 비율. */
+            width: number;
+        };
+        /** @description 등기부의 소유자 하나의 대조. 이름은 보이지 않는다. */
+        TitleDeedOwner: {
+            /** @description 매물을 올린 회원의 본인인증 기관이 돌려준 실명(회원이 적은 이름이 아님)과 같은가. 본인인증이 없거나 그 실명을 남기기 전에 인증했으면 null. */
+            is_lister: boolean | null;
+            /** @description 매물의 사업자를 국세청이 확인한 대표자명과 같은가. 사업자가 없으면 null. */
+            is_representative: boolean | null;
         };
         /** @description 안 읽은 알림 수 (배지). */
         UnreadNotifications: {
@@ -2589,7 +2696,9 @@ export interface operations {
     uploadBusinessDocument: {
         parameters: {
             query: {
-                kind: "power_of_attorney" | "seal_certificate";
+                kind: "power_of_attorney" | "seal_certificate" | "title_deed";
+                /** @description 이 서류를 붙일 자기 매물(직거래 소유 확인). 등기부는 꼭 있다. */
+                listing_id?: string;
             };
             header?: never;
             path?: never;
@@ -2640,7 +2749,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description result kind 종류가 둘 중 하나가 아님, empty 빈 본문. 아무것도 남기지 않는다. */
+            /** @description result kind 종류가 셋 중 하나가 아님, listing 등기부에 listing_id 가 없거나 자기 매물이 아님, empty 빈 본문. 아무것도 남기지 않는다. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3479,6 +3588,52 @@ export interface operations {
             };
             /** @description 근거가 비었거나 너무 길다. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    staffListingOwnership: {
+        parameters: {
+            query?: {
+                /** @description 매물을 올린 사업자(매물 검토 읽기의 business_id): 대표·법인등록번호와 대조한다. */
+                business_id?: string;
+            };
+            header?: never;
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 그 매물에 올린 서류들, 최신 것 먼저. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffOwnershipDocument"][];
+                };
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

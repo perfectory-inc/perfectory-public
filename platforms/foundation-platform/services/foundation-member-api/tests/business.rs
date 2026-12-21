@@ -17,9 +17,10 @@ use foundation_member_api::business::{
     StaffBusinessPlacement,
 };
 use foundation_member_api::business_review::{BusinessDecided, StaffBusinessDecision};
-use foundation_member_api::certificate::{read_imported, Line, TextReader};
+use foundation_member_api::certificate::{read_imported, Job, Line, TextReader};
 use foundation_member_api::identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson};
 use foundation_member_api::roster::PgRealEstateBrokerRoster;
+use foundation_member_api::title_deed::ownership;
 use foundation_member_api::vault::{MemberKeys, Vault};
 use foundation_member_api::{schema, Claim, Queries, Refusal};
 use sqlx::PgPool;
@@ -99,7 +100,8 @@ impl IdentityVerifier for FakeIdentity {
     }
 }
 
-/// A member signed in as `sub` whose identity verification on record is `ci`'s (their contact is not read here).
+/// A member signed in as `sub` whose identity verification on record is `ci`'s, its name 합성 대표 (their contact is
+/// not read here).
 async fn member(pool: &PgPool, sub: &str, ci: &str) -> TestResult<Uuid> {
     let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
     sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
@@ -122,11 +124,13 @@ async fn member(pool: &PgPool, sub: &str, ci: &str) -> TestResult<Uuid> {
     .bind(contact_id)
     .execute(pool)
     .await?;
+    // Every synthetic member's verified name is 합성 대표, as the agency returned it.
     sqlx::query(
-        "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, now())",
+        "INSERT INTO member.identity_verification (member_id, ci_hmac, name_hash, verified_at) VALUES ($1, $2, $3, now())",
     )
     .bind(member_id)
     .bind(TestVault.identity(ci).await?)
+    .bind(TestVault.identity("name:합성대표").await?)
     .execute(pool)
     .await?;
     Ok(member_id)
@@ -191,6 +195,7 @@ fn business_claim(business_no: &str, start_date: &str, token: &str) -> BusinessC
         main_item: String::new(),
         identity_token: token.to_owned(),
         agent: None,
+        corp_no: None,
     }
 }
 
@@ -1066,6 +1071,127 @@ async fn an_offices_member_claims_no_business_and_a_businesss_member_joins_no_of
         assert!(matches!(claim, Claim::Refused(Refusal::InBusiness)), "{claim:?}");
         let join = queries.join(&pool, &roster, None, &TestVault, "synthetic-sub-3", "ABCDEFGH", "x").await?;
         assert!(matches!(join, Claim::Refused(Refusal::InBusiness)), "{join:?}");
+        Ok(())
+    })
+    .await
+}
+
+/// A vault whose every member's verified name is 합성 대표, its hashes [`TestVault`]'s.
+struct DeedVault;
+
+#[async_trait]
+impl Vault for DeedVault {
+    async fn seal(&self, _: Uuid, _: &str, _: Uuid, _: &str) -> anyhow::Result<Vec<u8>> {
+        anyhow::bail!("a deed seals nothing")
+    }
+    async fn open(&self, _: Uuid, _: &str, _: Uuid, _: &[u8]) -> anyhow::Result<String> {
+        Ok("합성 대표".to_owned())
+    }
+    async fn lookup(&self, _: &str) -> anyhow::Result<Vec<u8>> {
+        anyhow::bail!("a deed looks up no phone")
+    }
+    async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>> {
+        TestVault.identity(ci).await
+    }
+}
+
+/// Textract's jobs on synthetic deeds: `job-read` read a co-owned deed, `job-running` still reads, any other is gone.
+struct DeedJobs;
+
+#[async_trait]
+impl TextReader for DeedJobs {
+    async fn lines(&self, _: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
+        anyhow::bail!("a deed is read where it is kept")
+    }
+    async fn job(&self, job: &str) -> anyhow::Result<Job> {
+        Ok(match job {
+            "job-read" => Job::Read(
+                [
+                    "[토지] 예시도 예시시 예시동 1-1 고유번호 0000-0000-000000",
+                    "합성 대표 (공유자)",
+                    "700101-*******",
+                    "주식회사합성 (공유자) 110111-1234569",
+                ]
+                .into_iter()
+                .map(|text| Line {
+                    text: text.to_owned(),
+                    confidence: 90.0,
+                    page: 1,
+                    ..Line::default()
+                })
+                .collect(),
+            ),
+            "job-running" => Job::Running,
+            _ => Job::Refused("job_gone"),
+        })
+    }
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn staff_see_a_listings_title_deed_read_and_its_owners_compared_with_the_lister_and_the_business(
+) -> TestResult {
+    run_in_disposable_database("member_title_deed", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)")
+            .execute(&pool)
+            .await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        let owner = member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+        let mut claim = business_claim("9999900001", "2020-01-01", "synthetic-ci-1|합성 대표");
+        claim.corp_no = Some("110111-1234569".to_owned());
+        let BusinessClaimed::Claimed(claimed) = queries
+            .claim_business(&pool, Some(&FakeRegistry), Some(&FakeIdentity), &DeedVault, "synthetic-sub-1", &claim)
+            .await?
+        else {
+            return Err("the claim was not kept".into());
+        };
+        placed(&pool, claimed["claim_id"].as_str().ok_or("no id")?, None).await?;
+        assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
+        let business: Uuid = sqlx::query_scalar("SELECT business_id FROM member.business").fetch_one(&pool).await?;
+        let listing = Uuid::now_v7();
+        let mut deeds = BTreeMap::new();
+        for job in ["job-read", "job-running", "job-gone"] {
+            let document_id = document(&pool, owner, "title_deed").await?;
+            sqlx::query("INSERT INTO member.listing_document (document_id, listing_id, textract_job) VALUES ($1, $2, $3)")
+                .bind(document_id)
+                .bind(listing)
+                .bind(job)
+                .execute(&pool)
+                .await?;
+            deeds.insert(document_id.to_string(), job);
+        }
+        let seen = ownership(&pool, (&DeedVault, &LinkedFiles, &DeedJobs), "staff-1", listing, Some(business)).await?;
+        let by_job: BTreeMap<&str, &serde_json::Value> = seen
+            .iter()
+            .filter_map(|card| Some((*deeds.get(card["document_id"].as_str()?)?, &card["deed"])))
+            .collect();
+        assert_eq!(by_job.len(), 3);
+        assert_eq!(by_job["job-running"]["state"], "reading");
+        assert_eq!(by_job["job-gone"]["unread_reason"], "job_gone");
+        let read = by_job["job-read"];
+        assert_eq!(read["address"], "예시도 예시시 예시동 1-1");
+        assert_eq!(
+            read["owners"],
+            serde_json::json!([
+                { "is_lister": true, "is_representative": true },
+                { "is_lister": false, "is_representative": false },
+            ])
+        );
+        assert_eq!(read["is_company"], true);
+        assert_eq!(read["corp_nos"], serde_json::json!(["1101111234569"]));
+        // Its location waits for the lane, whose observer it moves; no owner's name is kept.
+        assert!(read["place_id"].is_null());
+        let kept: String = sqlx::query_scalar("SELECT row_to_json(r)::text FROM member.title_deed_reading r WHERE r.address IS NOT NULL")
+            .fetch_one(&pool)
+            .await?;
+        assert!(!kept.contains("합성"), "{kept}");
+        let audited: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM member.audit_event WHERE source = 'member' AND action = 'staff.document_view'",
+        )
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(audited, 1);
         Ok(())
     })
     .await

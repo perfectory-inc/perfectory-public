@@ -24,8 +24,10 @@
 //! Each run first places the business claims that wait for a place (`member.business_claim`, which the member service
 //! writes once the tax office confirms a claim) the same way and with the same pins, into
 //! `member.business_claim_place`; the member service then decides each claim against the roster
-//! (`x-member.broker_office`). The lane observes the claims' head (`collect.observed_sources` `business_claims`), so a
-//! new claim starts it and is placed within minutes whether or not the roster changed.
+//! (`x-member.broker_office`). A direct listing's title deed's location the member service read
+//! (`member.title_deed_reading`) is placed the same way into `member.title_deed_place`, which staff compare with the
+//! listing's place. The lane observes the claims' head (`collect.observed_sources` `business_claims`, which counts the
+//! deeds read too), so a new claim or deed starts it and is placed within minutes whether or not the roster changed.
 //!
 //! It runs as the AWS lane `real_estate_broker_lookup_load` and writes
 //! the roster in the AWS ledger, which it fills from Silver by its own first load: the roster is not the
@@ -364,9 +366,10 @@ async fn placed_rows<T: serde::de::DeserializeOwned>(
     ))
 }
 
-/// A business claim's place, or why it has none.
+/// A business claim's or a title deed's place, or why it has none.
 #[derive(Deserialize)]
 struct PlacedClaim {
+    /// The claim's id, or the deed's document id.
     claim_id: String,
     pnu: Option<String>,
     place_id: Option<String>,
@@ -383,14 +386,47 @@ async fn place_business_claims(
     reader: &LakehouseReader,
     conn: &mut PgConnection,
 ) -> anyhow::Result<usize> {
-    let waiting: Vec<(String, String)> = sqlx::query_as(
+    place_waiting(
+        reader,
+        conn,
         "SELECT claim_id::text, address FROM member.business_claim c \
          WHERE NOT EXISTS (SELECT FROM member.business_claim_place p WHERE p.claim_id = c.claim_id) \
          ORDER BY recorded_at LIMIT $1",
+        "INSERT INTO member.business_claim_place (claim_id, pnu, place_id, place_unresolved_reason) \
+         VALUES ($1::uuid, $2, $3, $4) ON CONFLICT (claim_id) DO NOTHING",
     )
-    .bind(CLAIMS_PER_RUN)
-    .fetch_all(&mut *conn)
-    .await?;
+    .await
+}
+
+/// Places every title deed read whose location waits for its place, as a claim is: the deeds placed.
+async fn place_title_deeds(
+    reader: &LakehouseReader,
+    conn: &mut PgConnection,
+) -> anyhow::Result<usize> {
+    place_waiting(
+        reader,
+        conn,
+        "SELECT document_id::text, address FROM member.title_deed_reading r WHERE address IS NOT NULL \
+         AND NOT EXISTS (SELECT FROM member.title_deed_place p WHERE p.document_id = r.document_id) \
+         ORDER BY recorded_at LIMIT $1",
+        "INSERT INTO member.title_deed_place (document_id, pnu, place_id, place_unresolved_reason) \
+         VALUES ($1::uuid, $2, $3, $4) ON CONFLICT (document_id) DO NOTHING",
+    )
+    .await
+}
+
+/// Places the rows `waiting` gives (an id and an address, the oldest first) with the one resolver, and adds each
+/// place by `insert`: the rows placed.
+async fn place_waiting(
+    reader: &LakehouseReader,
+    conn: &mut PgConnection,
+    waiting: &str,
+    insert: &str,
+) -> anyhow::Result<usize> {
+    let waiting: Vec<(String, String)> = sqlx::query_as(waiting)
+        .bind(CLAIMS_PER_RUN)
+        .fetch_all(&mut *conn)
+        .await?;
     if waiting.is_empty() {
         return Ok(0);
     }
@@ -409,16 +445,13 @@ async fn place_business_claims(
     let placed: Vec<PlacedClaim> =
         placed_rows(reader, "business_claims", &["address".to_owned()]).await?;
     for claim in &placed {
-        sqlx::query(
-            "INSERT INTO member.business_claim_place (claim_id, pnu, place_id, place_unresolved_reason) \
-             VALUES ($1::uuid, $2, $3, $4) ON CONFLICT (claim_id) DO NOTHING",
-        )
-        .bind(&claim.claim_id)
-        .bind(&claim.pnu)
-        .bind(&claim.place_id)
-        .bind(&claim.place_unresolved_reason)
-        .execute(&mut *conn)
-        .await?;
+        sqlx::query(insert)
+            .bind(&claim.claim_id)
+            .bind(&claim.pnu)
+            .bind(&claim.place_id)
+            .bind(&claim.place_unresolved_reason)
+            .execute(&mut *conn)
+            .await?;
     }
     Ok(placed.len())
 }
@@ -479,6 +512,7 @@ pub async fn run() -> anyhow::Result<()> {
             .await?
             .detach();
     let claims_placed = place_business_claims(&reader, &mut conn).await?;
+    let deeds_placed = place_title_deeds(&reader, &mut conn).await?;
     let completed = sqlx::query(
         "SELECT id, office_watermark, member_watermark FROM member.real_estate_broker_lookup_load
          WHERE completes_load ORDER BY id DESC LIMIT 1",
@@ -520,6 +554,7 @@ pub async fn run() -> anyhow::Result<()> {
                 "office_snapshot": office.snapshot_id,
                 "member_snapshot": member.snapshot_id,
                 "business_claims_placed": claims_placed,
+                "title_deeds_placed": deeds_placed,
                 "roster": roster_coverage(&mut conn).await?,
             })),
         );
@@ -596,6 +631,7 @@ pub async fn run() -> anyhow::Result<()> {
             "load": load_id,
             "first": first,
             "business_claims_placed": claims_placed,
+                "title_deeds_placed": deeds_placed,
             "changed_offices": changed.len(),
             "resumed_offices": resumed.len(),
             "batches": batches.len(),

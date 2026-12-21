@@ -69,6 +69,9 @@ pub struct ClaimBusinessRequest {
     /// 대표가 아닌 회사 담당자의 신청 — 대표자명과 먼저 올린 위임장·인감증명서. 대표 본인이면 없어요.
     #[serde(default)]
     pub agent: Option<AgentRequest>,
+    /// 법인이면 사업자등록증의 법인등록번호 — 국세청이 같이 확인하고, 직거래 매물 등기부의 법인 소유자와 맞춰요.
+    #[serde(default)]
+    pub corp_no: Option<String>,
 }
 
 /// 회사 담당자의 신청 쪽 — 국세청에는 이 대표자명으로 묻고, 맞으면 직원이 서류를 확인해요.
@@ -106,6 +109,10 @@ pub async fn claim_business(
                     power_of_attorney: &agent.power_of_attorney,
                     seal_certificate: &agent.seal_certificate,
                 }),
+                corp_no: body
+                    .corp_no
+                    .as_deref()
+                    .filter(|corp_no| !corp_no.trim().is_empty()),
             },
             &body.identity_token,
         )
@@ -240,12 +247,16 @@ pub async fn upload_business_certificate(
     Err(problem(type_id, title, status, None))
 }
 
-/// `POST /me/business-documents` 요청 — 회사 담당자의 위임장 또는 인감증명서 사진과 그 종류. 사진은 base64 로 와요.
+/// `POST /me/business-documents` 요청 — 회사 담당자의 위임장·인감증명서, 직거래 매물의 등기부 사진과 그 종류. 사진은
+/// base64 로 와요.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UploadDocumentRequest {
-    /// `power_of_attorney` 위임장 또는 `seal_certificate` 인감증명서.
+    /// `power_of_attorney` 위임장, `seal_certificate` 인감증명서 또는 `title_deed` 등기부.
     pub kind: String,
+    /// 이 서류를 붙일 자기 매물 — 등기부는 꼭 있어요.
+    #[serde(default)]
+    pub listing_id: Option<String>,
     /// `image/jpeg`, `image/png` 또는 `application/pdf`.
     pub media_type: String,
     /// 사진, base64(표준).
@@ -275,13 +286,23 @@ pub async fn upload_business_document(
         return Err(too_large());
     }
     let uploaded = client(&state.members)?
-        .upload_business_document(auth.token.as_str(), &body.kind, &body.media_type, &photo)
+        .upload_business_document(
+            auth.token.as_str(),
+            (&body.kind, body.listing_id.as_deref()),
+            &body.media_type,
+            &photo,
+        )
         .await
         .map_err(|error| refused(&error))?;
     let (type_id, title, status) = match uploaded {
         DocumentUploaded::Kept(kept) => {
             return Ok((StatusCode::CREATED, Json(kept)).into_response())
         }
+        DocumentUploaded::Refused(why) if why == "listing" => (
+            "document-listing",
+            "등기부는 내 매물에만 올릴 수 있어요",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
         DocumentUploaded::Refused(_) => return Err(invalid()),
         DocumentUploaded::TooLarge => return Err(too_large()),
         DocumentUploaded::TooMany => (

@@ -38,6 +38,7 @@ describe("사업자 인증", () => {
       address: " 예시도 예시시 예시로 99, 3층 301호 ",
       mainSector: " 도매 및 소매업 ",
       mainItem: "",
+      corpNo: " 110111-1234567 ",
     };
     expect(await claimBusiness(certificate, "token")).toEqual(claim);
     expect(post).toHaveBeenCalledWith({
@@ -49,6 +50,7 @@ describe("사업자 인증", () => {
         main_sector: "도매 및 소매업",
         main_item: "",
         identity_token: "token",
+        corp_no: "110111-1234567",
       },
     });
   });
@@ -138,6 +140,22 @@ describe("회사 담당자 서류", () => {
     expect(await uploadBusinessDocument("seal_certificate", file)).toBe("d");
     expect(document).toHaveBeenCalledWith({
       json: { kind: "seal_certificate", media_type: "application/pdf", photo: "JVBERg==" },
+    });
+  });
+
+  it("직거래 매물의 등기부는 그 매물 id 를 함께 보내요", async () => {
+    document.mockResolvedValue({ document_id: "d", kind: "title_deed" });
+    const file = new File([new Uint8Array([37, 80, 68, 70])], "deed.pdf", {
+      type: "application/pdf",
+    });
+    expect(await uploadBusinessDocument("title_deed", file, "l-1")).toBe("d");
+    expect(document).toHaveBeenCalledWith({
+      json: {
+        kind: "title_deed",
+        listing_id: "l-1",
+        media_type: "application/pdf",
+        photo: "JVBERg==",
+      },
     });
   });
 });

@@ -15,8 +15,9 @@ use anyhow::Context as _;
 use async_trait::async_trait;
 use aws_lc_rs::digest::{digest, SHA256};
 use aws_sdk_textract::{
+    operation::get_document_text_detection::GetDocumentTextDetectionError,
     primitives::Blob,
-    types::{BlockType, Document, Geometry},
+    types::{Block, BlockType, Document, DocumentLocation, Geometry, JobStatus, S3Object},
 };
 use axum::{
     body::Bytes,
@@ -68,6 +69,8 @@ pub struct Line {
     pub confidence: f32,
     /// Its box.
     pub frame: Frame,
+    /// Its page, from 1 (0 when the reader names none).
+    pub page: u32,
 }
 
 impl AsRef<str> for Line {
@@ -81,6 +84,54 @@ impl AsRef<str> for Line {
 pub trait TextReader: Send + Sync {
     /// The lines of `document`, top to bottom; `None` when the reader refuses it (not a document it can read).
     async fn lines(&self, document: &[u8]) -> anyhow::Result<Option<Vec<Line>>>;
+    /// Starts reading the stored object `key` of `bucket`, a document of several pages (a title deed): the job's id,
+    /// or `None` when the reader refuses it.
+    async fn start(&self, _bucket: &str, _key: &str) -> anyhow::Result<Option<String>> {
+        anyhow::bail!("this reader reads no stored document")
+    }
+    /// Where the job `job` is.
+    async fn job(&self, _job: &str) -> anyhow::Result<Job> {
+        anyhow::bail!("this reader reads no stored document")
+    }
+}
+
+/// Where a reading of a stored document is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Job {
+    /// Still reading.
+    Running,
+    /// Read nothing, and why (the reader's word: `failed`, `job_gone`).
+    Refused(&'static str),
+    /// Its lines, page by page, top to bottom.
+    Read(Vec<Line>),
+}
+
+/// The lines among Textract's blocks.
+fn lines_of(blocks: &[Block]) -> Vec<Line> {
+    blocks
+        .iter()
+        .filter(|block| block.block_type() == Some(&BlockType::Line))
+        .filter_map(|block| {
+            Some(Line {
+                text: block.text()?.to_owned(),
+                confidence: block.confidence().unwrap_or_default(),
+                frame: block
+                    .geometry()
+                    .and_then(Geometry::bounding_box)
+                    .map(|frame| Frame {
+                        left: frame.left(),
+                        top: frame.top(),
+                        width: frame.width(),
+                        height: frame.height(),
+                    })
+                    .unwrap_or_default(),
+                page: block
+                    .page()
+                    .and_then(|page| u32::try_from(page).ok())
+                    .unwrap_or(1),
+            })
+        })
+        .collect()
 }
 
 /// Amazon Textract's `DetectDocumentText`, with the task's credentials.
@@ -119,28 +170,74 @@ impl TextReader for Textract {
                 return Err(anyhow::Error::new(error).context("Textract did not read a certificate"))
             }
         };
-        Ok(Some(
-            read.blocks()
-                .iter()
-                .filter(|block| block.block_type() == Some(&BlockType::Line))
-                .filter_map(|block| {
-                    Some(Line {
-                        text: block.text()?.to_owned(),
-                        confidence: block.confidence().unwrap_or_default(),
-                        frame: block
-                            .geometry()
-                            .and_then(Geometry::bounding_box)
-                            .map(|frame| Frame {
-                                left: frame.left(),
-                                top: frame.top(),
-                                width: frame.width(),
-                                height: frame.height(),
-                            })
-                            .unwrap_or_default(),
-                    })
-                })
-                .collect(),
-        ))
+        Ok(Some(lines_of(read.blocks())))
+    }
+
+    async fn start(&self, bucket: &str, key: &str) -> anyhow::Result<Option<String>> {
+        let location = DocumentLocation::builder()
+            .s3_object(S3Object::builder().bucket(bucket).name(key).build())
+            .build();
+        match self
+            .0
+            .start_document_text_detection()
+            .document_location(location)
+            .send()
+            .await
+        {
+            Ok(started) => Ok(started.job_id().map(str::to_owned)),
+            Err(error)
+                if error.as_service_error().is_some_and(|refused| {
+                    refused.is_bad_document_exception()
+                        || refused.is_unsupported_document_exception()
+                        || refused.is_document_too_large_exception()
+                        || refused.is_invalid_parameter_exception()
+                }) =>
+            {
+                Ok(None)
+            }
+            Err(error) => {
+                Err(anyhow::Error::new(error).context("Textract did not start reading a document"))
+            }
+        }
+    }
+
+    async fn job(&self, job: &str) -> anyhow::Result<Job> {
+        let mut lines = Vec::new();
+        let mut next: Option<String> = None;
+        loop {
+            let sent = self
+                .0
+                .get_document_text_detection()
+                .job_id(job)
+                .set_next_token(next.take())
+                .send()
+                .await;
+            let page = match sent {
+                Ok(page) => page,
+                // A job's result is kept seven days.
+                Err(error)
+                    if error.as_service_error().is_some_and(
+                        GetDocumentTextDetectionError::is_invalid_job_id_exception,
+                    ) =>
+                {
+                    return Ok(Job::Refused("job_gone"))
+                }
+                Err(error) => {
+                    return Err(anyhow::Error::new(error)
+                        .context("Textract did not say how a reading went"))
+                }
+            };
+            match page.job_status() {
+                Some(JobStatus::InProgress) => return Ok(Job::Running),
+                Some(JobStatus::Succeeded | JobStatus::PartialSuccess) => {}
+                _ => return Ok(Job::Refused("failed")),
+            }
+            lines.extend(lines_of(page.blocks()));
+            match page.next_token() {
+                Some(token) => next = Some(token.to_owned()),
+                None => return Ok(Job::Read(lines)),
+            }
+        }
     }
 }
 
@@ -764,20 +861,10 @@ async fn raise(
     let Some((business_id, version)) = held else {
         return Ok(Err("not_an_imported_business"));
     };
-    // The name their identity verification returned (a member without one gave theirs: not a verified name).
-    let contact: Option<(Uuid, Option<Vec<u8>>, bool)> = sqlx::query_as(
-        "SELECT c.contact_id, c.name, EXISTS (SELECT FROM member.identity_verification i WHERE i.member_id = v.member_id) \
-         FROM member.member_current v JOIN member.contact_current c ON c.contact_id = v.contact_id \
-         WHERE v.member_id = $1",
-    )
-    .bind(member_id)
-    .fetch_optional(pool)
-    .await?;
-    let Some((contact_id, Some(sealed), true)) = contact else {
+    let Some(verified) = verified_name(pool, vault, member_id).await? else {
         return Ok(Err("no_identity"));
     };
-    let verified = vault.open(member_id, "name", contact_id, &sealed).await?;
-    let verified = verified.trim();
+    let verified = verified.as_str();
     let key: String = verified.chars().filter(|c| !c.is_whitespace()).collect();
     if !names.contains(&key) {
         return Ok(Err("not_the_representative"));
@@ -790,6 +877,7 @@ async fn raise(
         address: "",
         sector: "",
         item: "",
+        corp_no: "",
     };
     match registry.validate(&asked).await {
         Ok(Registered::Open | Registered::Suspended) => report.valid += 1,
@@ -877,6 +965,31 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
         unreachable!("an object literal")
     };
     paths
+}
+
+/// The name `member_id`'s identity verification returned; none when they have none (a name they gave themselves is
+/// no verified name).
+///
+/// # Errors
+/// A read fails, or their key is gone.
+async fn verified_name(
+    pool: &PgPool,
+    vault: &dyn Vault,
+    member_id: Uuid,
+) -> anyhow::Result<Option<String>> {
+    let contact: Option<(Uuid, Option<Vec<u8>>, bool)> = sqlx::query_as(
+        "SELECT c.contact_id, c.name, EXISTS (SELECT FROM member.identity_verification i WHERE i.member_id = v.member_id) \
+         FROM member.member_current v JOIN member.contact_current c ON c.contact_id = v.contact_id \
+         WHERE v.member_id = $1",
+    )
+    .bind(member_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some((contact_id, Some(sealed), true)) = contact else {
+        return Ok(None);
+    };
+    let name = vault.open(member_id, "name", contact_id, &sealed).await?;
+    Ok(Some(name.trim().to_owned()))
 }
 
 #[cfg(test)]
@@ -968,6 +1081,7 @@ mod tests {
                 width: 0.5,
                 height: 0.03,
             },
+            page: 1,
         };
         let lines = [
             at("등록번호 : 000-00-00000", 99.5, 0.1),

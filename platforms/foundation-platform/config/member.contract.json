@@ -30,7 +30,7 @@
       "sector_words": ["부동산중개"],
       "trade_name_words": ["공인중개사사무소", "부동산중개"],
       "open_status_name": "영업중",
-      "reason": "A business claim the tax office confirmed is a broker office's on any one of three (owner 2026-12-21, coordinator: the tax office's own word over a probability): (1) its 주업태 or 주종목, which the claim gave and the tax office confirmed (진위확인 b_sector·b_type, valid 01), holds one of sector_words, spaces removed; (2) its trade name holds one of trade_name_words and its address is placed in the building (place_id) of an open roster office (status_name open_status_name), whatever its 동·층·호; (3) an open roster office in that building has the verified person as its 대표, unless both addresses name a 호, or both a 동 (a complex of several buildings on one parcel), and those differ: for now (3) waits for staff instead (named_in_building), the office kept as their evidence, while the owner decides whether it alone refuses (coordinator 2026-12-21). trade_name_words are 공인중개사법 제18조①'s, which 제18조② forbids anyone but an 개업공인중개사 (a person or a corporation, 제2조4호) to use; '공인중개사' alone is not one (OO공인중개사학원). sector_words are the 업종 of 부동산 중개 (한국표준산업분류 68221 부동산 중개 및 대리업); '중개' alone is not one (상품 중개업). A broker office is refused and told to claim its office instead. The 대표 is compared with every name of the roster's representative cell, spaces removed, and never kept: the claim keeps only which roster offices that name matched. The address is placed by the one place resolver (the lane business_claim_place, the roster load's place_addresses and place-id bridge); its 동·층·호 is catalog_domain unit_key's, the roster's form. An address the resolver cannot place waits for staff (address_unchecked) when the trade name holds a word or the person is a roster office's 대표, else passes; a 동·층·호 never sends a claim to staff. A 주업태·주종목 the tax office does not confirm is no refusal: the claim is asked again without them and they go unconfirmed (not kept). A business is one person's (owner 2026-12-02): a claim decided joined takes the business over from every other member holding it, who is let go and told (Notification business_taken_over); the tax office matching the number, the opening date and the verified name makes the claimant its legal 대표, so no one's approval is asked. A namesake would need the same number and opening date too: no real risk. Every day check-standing decides a business joined on the tax office's word again by (2) (the 대표 was not kept): its membership ends; staff's decisions stand. No probability model (Splink): there is no labelled sample, and a score's near-threshold cases would go to refusal or staff, which the owner wants none of."
+      "reason": "A business claim the tax office confirmed is a broker office's on any one of three (owner 2026-12-21, coordinator: the tax office's own word over a probability): (1) its 주업태 or 주종목, which the claim gave and the tax office confirmed (진위확인 b_sector·b_type, valid 01), holds one of sector_words, spaces removed; (2) its trade name holds one of trade_name_words and its address is placed in the building (place_id) of an open roster office (status_name open_status_name), whatever its 동·층·호; (3) an open roster office in that building has the verified person as its 대표, unless both addresses name a 호, or both a 동 (a complex of several buildings on one parcel), and those differ: (3) never refuses by itself: staff decide it on the evidence card (named_in_building, the office kept as their evidence; owner 2026-12-21). trade_name_words are 공인중개사법 제18조①'s, which 제18조② forbids anyone but an 개업공인중개사 (a person or a corporation, 제2조4호) to use; '공인중개사' alone is not one (OO공인중개사학원). sector_words are the 업종 of 부동산 중개 (한국표준산업분류 68221 부동산 중개 및 대리업); '중개' alone is not one (상품 중개업). A broker office is refused and told to claim its office instead. The 대표 is compared with every name of the roster's representative cell, spaces removed, and never kept: the claim keeps only which roster offices that name matched. The address is placed by the one place resolver (the lane business_claim_place, the roster load's place_addresses and place-id bridge); its 동·층·호 is catalog_domain unit_key's, the roster's form. An address the resolver cannot place waits for staff (address_unchecked) when the trade name holds a word or the person is a roster office's 대표, else passes; a 동·층·호 never sends a claim to staff. A 주업태·주종목 the tax office does not confirm is no refusal: the claim is asked again without them and they go unconfirmed (not kept). A business is one person's (owner 2026-12-02): a claim decided joined takes the business over from every other member holding it, who is let go and told (Notification business_taken_over); the tax office matching the number, the opening date and the verified name makes the claimant its legal 대표, so no one's approval is asked. A namesake would need the same number and opening date too: no real risk. Every day check-standing decides a business joined on the tax office's word again by (2) (the 대표 was not kept): its membership ends; staff's decisions stand. No probability model (Splink): there is no labelled sample, and a score's near-threshold cases would go to refusal or staff, which the owner wants none of."
     },
     "terms_staff": ["Admin", "Operator"],
     "terms_staff_reason": "The staff roles (the staff project's, in a staff token the console relays) that write a terms draft and approve one in the console (owner 2026-12-20: managed in the admin, versions going up as a large company's do). Approval is two people's: never the writer of the revision approved, and an imported draft only after someone writes a revision.",
@@ -95,7 +95,8 @@
         "main_sector": { "description": "사업자등록증의 주업태(첫 업태), 적힌 그대로. 있으면 국세청 진위확인에 같이 보내고(b_sector), 맞지 않아도 거절하지 않고 빼고 다시 묻는다. 국세청이 맞다 한 것만 신청에 남는다. 부동산 중개면 중개사무소로 판정한다.", "type": "string", "maxLength": 100, "x-member": { "pii": "none" } },
         "main_item": { "description": "사업자등록증의 주종목(첫 종목), 적힌 그대로. main_sector 와 같이 다룬다(b_type).", "type": "string", "maxLength": 100, "x-member": { "pii": "none" } },
         "identity_token": { "description": "본인인증 결과 토큰 \"<handle>.<web_transaction_id>\": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } },
-        "agent": { "description": "회사 담당자(대표가 아닌 사람)의 신청: 대표자명과 위임장·인감증명서. 있으면 국세청에 이 대표자명으로 묻고, 맞으면 직원이 서류를 확인한다(delegated). 대표 본인이면 뺀다.", "$ref": "#/$defs/BusinessAgent", "x-member": { "pii": "identity" } }
+        "agent": { "description": "회사 담당자(대표가 아닌 사람)의 신청: 대표자명과 위임장·인감증명서. 있으면 국세청에 이 대표자명으로 묻고, 맞으면 직원이 서류를 확인한다(delegated). 대표 본인이면 뺀다.", "$ref": "#/$defs/BusinessAgent", "x-member": { "pii": "identity" } },
+        "corp_no": { "description": "법인이면 사업자등록증의 법인등록번호 13자리(하이픈 있어도 됨). 있으면 국세청 진위확인에 같이 보내(corp_no) 맞아야 하고, 신청에 남아 직거래 매물 등기부의 법인 소유자와 맞춘다. 개인사업자면 뺀다.", "type": "string", "pattern": "^[0-9]{6}-?[0-9]{7}$", "x-member": { "pii": "none" } }
       }
     },
     "BusinessAgent": {
@@ -117,7 +118,65 @@
       "required": ["document_id", "kind"],
       "properties": {
         "document_id": { "description": "서류 id (UUID v7). 신청의 agent 에 넣는다.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
-        "kind": { "description": "power_of_attorney 위임장, seal_certificate 대표의 인감증명서. 같은 파일을 전에 올렸으면 그때의 종류.", "type": "string", "x-member": { "pii": "none" } }
+        "kind": { "description": "power_of_attorney 위임장, seal_certificate 대표의 인감증명서, title_deed 직거래 매물의 등기부. 같은 파일을 전에 올렸으면 그때의 종류.", "type": "string", "x-member": { "pii": "none" } }
+      }
+    },
+    "StaffOwnershipDocument": {
+      "description": "직원이 보는 직거래 매물의 소유 확인 서류 하나(올린 등기부, 대리인이면 위임장·인감증명서): 사진을 잠깐 여는 서명 링크, 등기부면 읽은 것과 대조. 결정은 직원이 한다. 볼 때마다 감사한다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["document_id", "kind", "media_type", "recorded_at", "url", "url_expires_at"],
+      "properties": {
+        "document_id": { "description": "서류 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
+        "kind": { "description": "title_deed 등기부, power_of_attorney 위임장, seal_certificate 인감증명서.", "type": "string", "x-member": { "pii": "none" } },
+        "media_type": { "description": "사진의 종류.", "enum": ["image/jpeg", "image/png", "application/pdf"], "x-member": { "pii": "none" } },
+        "recorded_at": { "description": "올린 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
+        "url": { "description": "사진을 여는 서명 링크(5분).", "type": "string", "format": "uri", "x-member": { "pii": "none" } },
+        "url_expires_at": { "description": "링크가 닫히는 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
+        "deed": { "description": "등기부(kind title_deed)만: Textract 가 읽은 것과 대조.", "$ref": "#/$defs/StaffTitleDeed", "x-member": { "pii": "none" } }
+      }
+    },
+    "StaffTitleDeed": {
+      "description": "등기부에서 읽은 소재지와 소유자, 그 대조. 소유자 이름은 남기지 않고 키 해시로만 맞춘다(본인인증 실명, 사업자의 국세청 확인 대표). 소재지는 장소로 놓여(place_id) 매물의 장소와 맞춘다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": {
+        "state": { "description": "reading Textract 가 읽는 중, read 읽음, unread 읽지 못함(unread_reason).", "enum": ["reading", "read", "unread"], "x-member": { "pii": "none" } },
+        "unread_reason": { "description": "refused Textract 가 받지 않음(깨진 파일·지원하지 않는 형식), failed 읽다 실패, job_gone 읽은 결과가 7일 지나 사라짐.", "enum": ["refused", "failed", "job_gone"], "x-member": { "pii": "none" } },
+        "address": { "description": "등기부의 소재지([토지]·[건물]·[집합건물] 줄, 고유번호 뺌). 못 찾았으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
+        "place_id": { "description": "소재지를 놓은 장소. 아직 놓지 않았거나 놓지 못했으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
+        "place_unresolved_reason": { "description": "소재지를 장소로 놓지 못한 까닭. 놓았거나 아직이면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
+        "owners": { "description": "현재 소유자(요약의 소유자·공유자, 요약이 없으면 갑구의 마지막 소유자)마다 대조.", "type": "array", "items": { "$ref": "#/$defs/TitleDeedOwner" }, "x-member": { "pii": "none" } },
+        "corp_nos": { "description": "법인 소유자의 법인등록번호 13자리(개인의 주민번호는 등기부가 가려 읽지 않는다).", "type": "array", "items": { "type": "string", "pattern": "^[0-9]{13}$" }, "x-member": { "pii": "none" } },
+        "is_company": { "description": "사업자 신청의 법인등록번호가 corp_nos 에 있는가. 사업자가 없거나 법인등록번호가 없으면 null.", "type": ["boolean", "null"], "x-member": { "pii": "none" } },
+        "evidence": { "description": "칸마다 사진의 어느 쪽 어디에서 읽었는지.", "type": "array", "items": { "$ref": "#/$defs/TitleDeedEvidence" }, "x-member": { "pii": "none" } }
+      }
+    },
+    "TitleDeedOwner": {
+      "description": "등기부의 소유자 하나의 대조. 이름은 보이지 않는다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["is_lister", "is_representative"],
+      "properties": {
+        "is_lister": { "description": "매물을 올린 회원의 본인인증 기관이 돌려준 실명(회원이 적은 이름이 아님)과 같은가. 본인인증이 없거나 그 실명을 남기기 전에 인증했으면 null.", "type": ["boolean", "null"], "x-member": { "pii": "none" } },
+        "is_representative": { "description": "매물의 사업자를 국세청이 확인한 대표자명과 같은가. 사업자가 없으면 null.", "type": ["boolean", "null"], "x-member": { "pii": "none" } }
+      }
+    },
+    "TitleDeedEvidence": {
+      "description": "등기부 사진에서 칸 하나를 읽은 자리: 남긴 값(소유자는 법인등록번호만, 이름은 없음)과 그 줄의 상자(쪽 너비·높이에 대한 비율), 신뢰도, 쪽.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "text", "confidence", "page", "left", "top", "width", "height"],
+      "properties": {
+        "field": { "description": "address 소재지, owner 소유자.", "enum": ["address", "owner"], "x-member": { "pii": "none" } },
+        "text": { "description": "소재지, 또는 법인 소유자의 법인등록번호. 개인 소유자는 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
+        "confidence": { "description": "Textract 가 그 줄을 읽은 신뢰도, 0~100.", "type": "number", "minimum": 0, "maximum": 100, "x-member": { "pii": "none" } },
+        "page": { "description": "쪽, 1부터.", "type": "integer", "minimum": 1, "x-member": { "pii": "none" } },
+        "left": { "description": "상자의 왼쪽, 쪽 너비에 대한 비율.", "type": "number", "x-member": { "pii": "none" } },
+        "top": { "description": "상자의 위쪽, 쪽 높이에 대한 비율.", "type": "number", "x-member": { "pii": "none" } },
+        "width": { "description": "상자의 너비, 쪽 너비에 대한 비율.", "type": "number", "x-member": { "pii": "none" } },
+        "height": { "description": "상자의 높이, 쪽 높이에 대한 비율.", "type": "number", "x-member": { "pii": "none" } }
       }
     },
     "StaffBusinessDocument": {

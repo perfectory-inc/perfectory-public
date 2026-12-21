@@ -1271,7 +1271,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "deleted": {
                     "notification_read": 2, "notification": 2, "interest_version": 1,
                     "listing_event": 0, "listing_report_event": 0, "brokerage_membership_version": 1, "brokerage_claim_failure": 0,
-                    "identity_verification": 1, "business_claim_place": 0, "business_claim_decision": 0, "business_claim_review": 0, "business_claim": 0, "business_certificate": 0, "business_certificate_attempt": 0, "broker_document": 0, "business_membership_version": 0, "contact_version": 1 } }),
+                    "identity_verification": 1, "business_claim_place": 0, "business_claim_decision": 0, "business_claim_review": 0, "business_claim": 0, "business_certificate": 0, "business_certificate_attempt": 0, "title_deed_place": 0, "title_deed_reading": 0, "listing_document": 0, "broker_document": 0, "business_membership_version": 0, "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
                 serde_json::json!({ "member_id": the_canary, "skipped": "canary" }),
             ]
@@ -1328,7 +1328,7 @@ async fn one_person_is_one_member_and_a_second_sign_in_joins_its_logins() -> Tes
         let (one, other) = (TestVault.identity("ci-one").await?, TestVault.identity("ci-other").await?);
         let up = |sub: &'static str, ci: Vec<u8>| {
             let (queries, logins, new, pool) = (&queries, &logins, &new, &pool);
-            async move { queries.sign_up_verified(pool, &TestVault, logins, sub, new, &ci).await }
+            async move { queries.sign_up_verified(pool, &TestVault, logins, sub, new, (&ci, b"name")).await }
         };
 
         let SignUp::Joined(member) = up("synthetic-kakao", one.clone()).await? else {
@@ -1380,7 +1380,7 @@ async fn a_person_who_left_signs_up_again_and_the_rejoin_check_finds_them() -> T
         .await?;
         let rejoining = TestVault.identity("ci-erased").await?;
         let SignUp::Joined(again) = queries
-            .sign_up_verified(&pool, &TestVault, &logins, "synthetic-again", &new, &rejoining)
+            .sign_up_verified(&pool, &TestVault, &logins, "synthetic-again", &new, (&rejoining, b"name"))
             .await?
         else {
             return Err("a person who left may sign up again".into());
@@ -1392,7 +1392,7 @@ async fn a_person_who_left_signs_up_again_and_the_rejoin_check_finds_them() -> T
         verified(&pool, leaving, "ci-leaving").await?;
         let waiting = TestVault.identity("ci-leaving").await?;
         assert!(matches!(
-            queries.sign_up_verified(&pool, &TestVault, &logins, "synthetic-soon", &new, &waiting).await?,
+            queries.sign_up_verified(&pool, &TestVault, &logins, "synthetic-soon", &new, (&waiting, b"name")).await?,
             SignUp::Leaving
         ));
         assert!(logins.taken().is_empty());

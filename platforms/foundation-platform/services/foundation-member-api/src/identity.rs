@@ -147,7 +147,7 @@ pub async fn record(
     ledger: &dyn crate::erasure::ErasureLedger,
     member_id: uuid::Uuid,
     zitadel_sub: &str,
-    ci_hmac: &[u8],
+    (ci_hmac, name_hash): (&[u8], &[u8]),
 ) -> anyhow::Result<Recorded> {
     let own: Option<Vec<u8>> =
         sqlx::query_scalar("SELECT ci_hmac FROM member.identity_verification WHERE member_id = $1")
@@ -191,10 +191,12 @@ pub async fn record(
         None => {
             let mut tx = pool.begin().await?;
             sqlx::query(
-                "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, now())",
+                "INSERT INTO member.identity_verification (member_id, ci_hmac, name_hash, verified_at) \
+                 VALUES ($1, $2, $3, now())",
             )
             .bind(member_id)
             .bind(ci_hmac)
+            .bind(name_hash)
             .execute(&mut *tx)
             .await?;
             let member_id = member_id.to_string();
@@ -266,6 +268,10 @@ pub async fn record_verification(
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
+    let Ok(name_hash) = crate::title_deed::name_hash(state.vault.as_ref(), &person.name).await
+    else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
     drop(person);
     let held =
         |result: &str| (StatusCode::CONFLICT, Json(json!({ "result": result }))).into_response();
@@ -275,7 +281,7 @@ pub async fn record_verification(
         state.ledger.as_ref(),
         member_id,
         &subject,
-        &ci_hmac,
+        (&ci_hmac, &name_hash),
     )
     .await
     {
