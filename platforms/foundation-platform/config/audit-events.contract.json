@@ -18,7 +18,8 @@
     { "source": "listing", "writer_role": "foundation_listing", "verifies_actor": true },
     { "source": "erasure", "writer_role": "foundation_member_erase", "verifies_actor": false },
     { "source": "erasure", "writer_role": "foundation_listing_eraser", "verifies_actor": false },
-    { "source": "member_import", "writer_role": "foundation_member_import", "verifies_actor": false }
+    { "source": "member_import", "writer_role": "foundation_member_import", "verifies_actor": false },
+    { "source": "standing", "writer_role": "foundation_listing_holder", "verifies_actor": false }
   ],
   "operations": ["create", "modify", "remove", "execute", "access"],
   "actor_kinds": ["staff", "service", "system", "unlinked"],
@@ -67,8 +68,8 @@
     { "action": "listing.publish", "source": "listing" },
     { "action": "listing.reject", "source": "listing" },
     { "action": "listing.close", "source": "listing" },
-    { "action": "listing.pause", "source": "listing" },
-    { "action": "listing.resume", "source": "listing" },
+    { "action": "listing.pause", "source": "standing" },
+    { "action": "listing.resume", "source": "standing" },
     { "action": "listing_report.file", "source": "listing" },
     { "action": "listing_report.decide", "source": "listing" },
     { "action": "member.leave", "source": "erasure" },

@@ -40,6 +40,18 @@ ERASER_HELD = {
     "text, jsonb, jsonb, text, text, text, text, text, uuid)": "EXECUTE",
 }
 
+HOLDER_ROLE = "foundation_listing_holder"
+# The daily hold: reads which offices and businesses list and appends a pause or a resume (a version, its outbox event,
+# its audit event); it deletes nothing and calls no retention function.
+HOLDER_HELD = {
+    "SCHEMA listing": "USAGE",
+    "TABLE listing.listing_current": "SELECT",
+    "TABLE listing.listing_version": "SELECT, INSERT",
+    "TABLE listing.outbox_event": "INSERT",
+    "FUNCTION listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "
+    "text, jsonb, jsonb, text, text, text, text, text, uuid)": "EXECUTE",
+}
+
 
 def held_by(role):
     held = {}
@@ -57,6 +69,9 @@ class TheListingRoleAppendsAndNeverRewrites(unittest.TestCase):
 
     def test_the_erasure_role_holds_what_erasure_needs_alone(self):
         self.assertEqual(held_by(ERASER_ROLE), ERASER_HELD)
+
+    def test_the_hold_role_holds_what_the_daily_hold_needs_alone(self):
+        self.assertEqual(held_by(HOLDER_ROLE), HOLDER_HELD)
 
 
 if __name__ == "__main__":

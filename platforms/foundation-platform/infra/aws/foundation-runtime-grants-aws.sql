@@ -147,6 +147,18 @@ GRANT EXECUTE ON FUNCTION
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
     TO foundation_listing_eraser;
 
+-- The daily standing run's listing side: listers reads which offices and businesses list, hold appends a pause or a
+-- resume with its outbox event and one audit event of source standing (listing.pause, listing.resume); the version's
+-- triggers hold it to those.
+GRANT USAGE ON SCHEMA listing TO foundation_listing_holder;
+GRANT SELECT ON TABLE listing.listing_current TO foundation_listing_holder;
+GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_holder;
+GRANT INSERT ON TABLE listing.outbox_event TO foundation_listing_holder;
+GRANT EXECUTE ON FUNCTION
+    listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
+                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
+    TO foundation_listing_holder;
+
 -- The monthly restore check logs in to the restored copy as the instance's master login and reads the canary member's
 -- sealed contact through member.canary_contact() (SECURITY DEFINER, the canary's row alone), nothing else of the store.
 GRANT USAGE ON SCHEMA member TO platform_admin;

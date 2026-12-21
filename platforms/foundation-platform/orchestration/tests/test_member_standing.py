@@ -2,7 +2,8 @@
 member_standing.py).
 
 What failing this prevents: a closed business or an office gone from the roster whose members keep listing because no
-run asks again; a run that reads a secret beyond the member role and the tax office's key; a key the run cannot read
+run asks again; a run that reads a secret beyond the member role, the listing hold role and the tax office's key, or
+holds listings as the listing service's own role; a key the run cannot read
 because the slot's own policy left its role out; a failed check that the run calls done.
 """
 
@@ -99,11 +100,11 @@ class TheHold(unittest.TestCase):
 
 
 class TheRole(unittest.TestCase):
-    def test_the_run_reads_the_member_role_and_the_key_and_no_other_secret(self):
+    def test_the_run_reads_the_member_and_listing_hold_roles_and_the_key_and_no_other_secret(self):
         policy = aws_stack.statements("data.aws_iam_policy_document.member_standing")
         reads = [each["resources"] for each in policy.values() if "secretsmanager:GetSecretValue" in each["actions"]]
         self.assertEqual(reads, [["${aws_secretsmanager_secret.foundation_member.arn}",
-                                  "${aws_secretsmanager_secret.foundation_listing.arn}",
+                                  "${aws_secretsmanager_secret.foundation_listing_holder.arn}",
                                   "${aws_secretsmanager_secret.source[local.contract.member_api.business_registry_key].arn}"]])
         self.assertEqual([action for each in policy.values() for action in each["actions"]], ["secretsmanager:GetSecretValue"])
 
