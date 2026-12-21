@@ -1304,12 +1304,13 @@ def show(root, rev, path):
         for directory in held_at:
             for name, data in _files(root, rev, directory).items():
                 (tree / JOB_DEFINITIONS / name).write_bytes(data)
-        for name, data in _files(root, rev, DATASETS, DATASET_FILE, recursive=True).items():
+        # Each dataset folder's definition and the lane contracts beside it (silver_refresh_sources reads both).
+        for name, data in _files(root, rev, DATASETS, "*.json", recursive=True).items():
             (tree / DATASETS / name).parent.mkdir(parents=True, exist_ok=True)
             (tree / DATASETS / name).write_bytes(data)
         family = tree / FAMILY_CONTRACTS
         family.mkdir(parents=True)
-        for name, data in _files(root, rev, FAMILY_CONTRACTS, FAMILY_GLOB).items():
+        for name, data in _files(root, rev, FAMILY_CONTRACTS, "*.json").items():
             (family / name).write_bytes(data)
         held = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{CONTRACTS_PATH}"], capture_output=True, check=False)
         if held.returncode == 0:
@@ -1320,11 +1321,12 @@ def show(root, rev, path):
             return dump(documents[path])
         (tree / ENDPOINTS).parent.mkdir(parents=True, exist_ok=True)
         (tree / ENDPOINTS).write_bytes(_git(root, "show", f"{rev}:{ENDPOINTS}"))
-        for optional in (AWS, CDN, LISTING):
-            found = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{optional}"], capture_output=True, check=False)
-            if found.returncode == 0:
-                (tree / optional).parent.mkdir(parents=True, exist_ok=True)
-                (tree / optional).write_bytes(found.stdout)
+        # Every contract of the platform's config the derived artifacts read (aws, the front door, the listing, the
+        # Worker deploys, the filters, the land categories, ...), as that commit holds them.
+        config = pathlib.PurePosixPath(AWS).parent.as_posix()
+        (tree / config).mkdir(parents=True, exist_ok=True)
+        for name, data in _files(root, rev, config, "*.json").items():
+            (tree / config / name).write_bytes(data)
         return derived(tree, documents, renderers_root=root)[path]
 
 
