@@ -63,7 +63,9 @@ artifact, where a worker reads them with gh.
   A sensor with none (the alarms, an observer, a sweep) starts no run and is never touched. `action` list (the
   default) reads each one's state and its code default; stop stops each one running; start starts each one stopped;
   reset hands each one's state back to its code (dagster.automation.paused: STOPPED while December's pause holds), so
-  the commit that lowers the flag alone restarts them all. Its mutations (INSTIGATOR_MUTATIONS) are those six alone;
+  the commit that lowers the flag alone restarts them all. With `name` the action takes that one alone (owner 2026-12-21:
+  a lane the pause holds runs once by its own automation, as a lane by edition must: its editions, each edition's
+  export and the commit are three steps its sensors order). Its mutations (INSTIGATOR_MUTATIONS) are those six alone;
   with launch-run's, the only writes of this file.
 - code-changed-lanes: the lanes Dagster holds stale for their own new code version, each with a national run's price
   estimated from its longest recent successful run (the owner's January list, 2026-12-17), and the preview of approving
@@ -975,10 +977,18 @@ def instigators(args, context):
     action = args.get("action", "list")
     if action not in INSTIGATOR_ACTIONS:
         raise Refused(f"action is one of {', '.join(INSTIGATOR_ACTIONS)}")
+    only = args.get("name")
+    if only is not None and (not isinstance(only, str) or not LITERAL.match(only)):
+        raise Refused('name is one instigator\'s name, 1 to 200 characters with no ", \\ or line break')
     url = webserver(context)
+    found = runnable_instigators(context, url)
+    if only is not None and only not in {each[1] for each in found}:
+        raise Refused(f"no schedule or sensor that can start a run is named {only}")
     # Reset takes each one whatever its state: a stored STOPPED reads the same as its code's STOPPED.
     wanted = {"stop": ("RUNNING",), "start": ("STOPPED",), "reset": ("RUNNING", "STOPPED")}.get(action, ())
-    for kind, name, where, state_id, status, default in sorted(runnable_instigators(context, url), key=lambda each: each[:2]):
+    for kind, name, where, state_id, status, default in sorted(found, key=lambda each: each[:2]):
+        if only is not None and name != only:
+            continue
         row = {"kind": kind, "name": name, "status": status, "default": default}
         if status in wanted:
             variables = {"id": state_id} if action == "stop" else {"selector": {**where, f"{kind}Name": name}}
@@ -1384,7 +1394,7 @@ CHECKS = {
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "sido", "reason", "approved", "verify_sido")),
     "launch-training": (launch_training, ("reason", "retry")),
-    "instigators": (instigators, ("action",)),
+    "instigators": (instigators, ("action", "name")),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "metric-stats": (metric_stats, ("namespace", "metric", "dimensions", "stats", "minutes", "period")),
     "asset-checks": (asset_checks, ("table", "lane", "check", "limit")),
