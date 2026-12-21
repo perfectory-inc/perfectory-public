@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
@@ -33,7 +34,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PYTHON = sys.executable or "python3"
 # Every generator of a committed file, and the uncommitted declared artifacts they read.
 GENERATORS = (
-    ["bash", "scripts/ci/generate-declared.sh"],
+    # PATH's bash: Windows looks in System32 first, where bash is WSL's and fails while WSL cannot start (2026-12-21).
+    [shutil.which("bash") or "bash", "scripts/ci/generate-declared.sh"],
     # Not a writer: what generating cannot refuse by itself (a generated artifact git tracks, a bucket spelled outside
     # the naming registry, a table node writing its own name). Until 2026-12-18 a guard of its own (SSOT 26).
     [PYTHON, "scripts/catalog/declared_definitions.py", "check"],
