@@ -3416,13 +3416,13 @@
         "cpu": 512,
         "memory": 4096
       },
-      "desired_count": 0,
+      "desired_count": 1,
       "api_port": 8080,
       "log_prefix": "data-api",
       "index_sido": "28",
       "index_sido_reason": "The 시도 the init container's index and copy hold (FOUNDATION_PLATFORM_SEARCH_INDEX_SIDO, comma-separated two-digit codes): 인천 alone for the December one-시도 verification (owner 2026-12-17); nationwide (every 시도) from 2027-01, an owner-approved change."
     },
-    "desired_count_reason": "Owner 2026-12-17 (AWS under 500 USD a month; coordinator msg_9eddba484fe8 (4)): in December the task stays at 0 and is brought to 1 only for a one-시도 verification, then back to 0; from 2027-01 it is always on (1). One task of 0.5 vCPU and 4 GB on demand is about 25.5 USD a month (0.5 x 0.04656 + 4 x 0.00511 USD an hour in Seoul, ARM).",
+    "desired_count_reason": "Owner 2026-12-21 (사장 12-21, 12월 500 초과 인지 후 승인; coordinator): one task from now until launch, so the address search answers on the Gongzzang site (road addresses filled 2026-12-21, silver.juso_road_address edition 202610), about 0.85 USD a day. Before, owner 2026-12-17 (AWS under 500 USD a month; coordinator msg_9eddba484fe8 (4)): in December the task stays at 0 and is brought to 1 only for a one-시도 verification, then back to 0; from 2027-01 it is always on (1). One task of 0.5 vCPU and 4 GB on demand is about 25.5 USD a month (0.5 x 0.04656 + 4 x 0.00511 USD an hour in Seoul, ARM).",
     "task": {
       "family": "perfectory-platform-data-api",
       "execution_role": "perfectory-platform-data-api-execution",
