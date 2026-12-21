@@ -16,10 +16,9 @@ use super::members::{client, refused, Members};
 use crate::http::problem::{problem, ProblemResponse};
 
 /// 회원 서비스가 아는 알림 종류.
-const KINDS: [&str; 8] = [
+const KINDS: [&str; 7] = [
     "listing_approved",
     "listing_rejected",
-    "listing_bookmarked",
     "listing_report_decided",
     "listing_taken_down",
     "listing_warned",
@@ -59,7 +58,6 @@ impl From<MemberNotification> for NotificationResponse {
         let mut payload = serde_json::json!({
             "target_kind": n.target_kind,
             "target_id": n.target_id,
-            "actor_member_id": n.actor_member_id,
         });
         if n.target_kind == "listing" {
             payload["listing_id"] = serde_json::Value::String(n.target_id);

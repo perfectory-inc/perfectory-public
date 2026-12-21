@@ -217,7 +217,6 @@
       "description": "최근 365일 동안 받은 알림이에요."
     },
     "fallbackListingTitle": "매물",
-    "fallbackBookmarker": "한 사용자",
     "default": "알림이 도착했어요",
     "approved": {
       "title": "매물 \"{title}\" 이(가) 승인됐어요",
@@ -227,9 +226,6 @@
       "title": "매물 \"{title}\" 이(가) 반려됐어요",
       "reasonPrefix": "사유: {reason}",
       "descriptionFallback": "사유는 매물 상세에서 확인해 주세요."
-    },
-    "bookmarked": {
-      "title": "{bookmarker} 님이 \"{title}\" 를 즐겨찾기 했어요"
     },
     "reportDecided": {
       "title": "신고하신 매물의 검토가 끝났어요",
@@ -266,7 +262,6 @@
       "kind": {
         "listing_approved": "매물 승인",
         "listing_rejected": "매물 반려",
-        "listing_bookmarked": "즐겨찾기",
         "listing_report_decided": "신고 결과",
         "listing_taken_down": "매물 내림",
         "listing_warned": "경고",

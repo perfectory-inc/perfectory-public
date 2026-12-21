@@ -30,8 +30,6 @@ pub struct MemberNotification {
     pub target_kind: String,
     /// The id of what it is about.
     pub target_id: String,
-    /// The member who caused it, or none.
-    pub actor_member_id: Option<String>,
     /// When it was read (RFC 3339), or none.
     pub read_at: Option<String>,
     /// When it came (RFC 3339).

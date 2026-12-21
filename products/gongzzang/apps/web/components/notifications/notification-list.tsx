@@ -29,7 +29,6 @@ export function NotificationList(): React.ReactElement {
     switch (kind) {
       case "listing_approved":
       case "listing_rejected":
-      case "listing_bookmarked":
       case "listing_report_decided":
       case "listing_taken_down":
       case "listing_warned":

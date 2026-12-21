@@ -135,7 +135,6 @@
     "card": {
       "viewCount": "조회",
       "viewCountWithCount": "조회 {count}",
-      "bookmarkCount": "관심",
       "favoritePlaceholder": "즐겨찾기",
       "leasePrice": "보증금 {deposit} · 월 {rent}",
       "negotiable": "협의 가능",

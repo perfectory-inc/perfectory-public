@@ -13,7 +13,6 @@ import {
   Building2,
   EyeOff,
   Flag,
-  Heart,
   ListChecks,
   type LucideIcon,
   TriangleAlert,
@@ -94,17 +93,6 @@ function renderByKind(n: Notification, t: TFn): RenderResult {
         href: listingId ? ROUTES.listings.detail(listingId) : undefined,
         Icon: XCircle,
       };
-    case "listing_bookmarked": {
-      const bookmarker =
-        typeof payload.bookmarker_name === "string"
-          ? payload.bookmarker_name
-          : t("fallbackBookmarker");
-      return {
-        title: t("bookmarked.title", { bookmarker, title: listingTitle }),
-        href: listingId ? ROUTES.listings.detail(listingId) : undefined,
-        Icon: Heart,
-      };
-    }
     // A report's decision: the reporter hears it, the owner hears what it did; neither hears who.
     case "listing_report_decided":
       return {

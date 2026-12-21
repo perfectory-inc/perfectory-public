@@ -59,18 +59,6 @@ const TELL_DECIDED_REPORTS: &str = "INSERT INTO member.notification (notificatio
      WHERE told.kind IS NOT NULL AND e.occurred_at > now() - interval '7 days' \
      ON CONFLICT DO NOTHING";
 
-/// Tells a listing's owner (its newest version event's) that `$2` took an interest in it, once per person; never the
-/// owner of their own listing, nor one who left or is synthetic.
-const TELL_BOOKMARKED: &str = "INSERT INTO member.notification \
-         (notification_id, member_id, kind, target_kind, target_id, actor_member_id) \
-     SELECT $1, owner.owner_member_id, 'listing_bookmarked', 'listing', $3, $2 \
-     FROM (SELECT owner_member_id FROM member.listing_event WHERE listing_id = $3 \
-           ORDER BY version DESC LIMIT 1) owner \
-     JOIN member.member_current m ON m.member_id = owner.owner_member_id AND m.left_at IS NULL \
-     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
-     WHERE owner.owner_member_id <> $2 \
-     ON CONFLICT DO NOTHING";
-
 impl Queries {
     /// Whether `kind` is a target kind of the contract.
     #[must_use]
@@ -132,14 +120,6 @@ impl Queries {
             .bind(current.map_or(1, |(version, _)| version + 1))
             .execute(&mut *tx)
             .await?;
-            if target_kind == "listing" {
-                sqlx::query(TELL_BOOKMARKED)
-                    .bind(Uuid::now_v7())
-                    .bind(member_id)
-                    .bind(target_id)
-                    .execute(&mut *tx)
-                    .await?;
-            }
         }
         let interest = sqlx::query_scalar(&format!(
             "SELECT {INTEREST} FROM member.interest_current i \
@@ -192,7 +172,7 @@ impl Queries {
         sqlx::query_scalar(&format!(
             "SELECT COALESCE(jsonb_agg(s.notification ORDER BY s.recorded_at DESC, s.notification_id DESC), '[]'::jsonb) \
              FROM (SELECT jsonb_build_object('notification_id', n.notification_id, 'kind', n.kind, \
-                   'target_kind', n.target_kind, 'target_id', n.target_id, 'actor_member_id', n.actor_member_id, \
+                   'target_kind', n.target_kind, 'target_id', n.target_id, \
                    'read_at', r.recorded_at, 'created_at', n.recorded_at) AS notification, n.recorded_at, n.notification_id \
                    FROM member.notification n LEFT JOIN member.notification_read r ON r.notification_id = n.notification_id \
                    WHERE n.member_id = $1 AND {NOTIFIED_WITHIN} AND (NOT $2 OR r.notification_id IS NULL) \

@@ -787,15 +787,14 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
         assert_eq!(versions, vec![(1, true), (2, false), (3, true)]);
 
         // Every kind the contract names is one the store keeps; one person's news about one target is kept once.
-        let tell = |kind: String, actor: Option<Uuid>| {
+        let tell = |kind: String| {
             sqlx::query(
-                "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, actor_member_id) \
-                 VALUES ($1, $2, $3, 'listing', 'lst_synthetic_1', $4) ON CONFLICT DO NOTHING",
+                "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
+                 VALUES ($1, $2, $3, 'listing', 'lst_synthetic_1') ON CONFLICT DO NOTHING",
             )
             .bind(Uuid::now_v7())
             .bind(owner)
             .bind(kind)
-            .bind(actor)
             .execute(&pool)
         };
         let schema = schema()?;
@@ -803,17 +802,13 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
             .as_array()
             .ok_or("no notification kinds")?;
         for kind in kinds {
-            tell(kind.as_str().ok_or("not a string")?.to_owned(), None).await?;
+            tell(kind.as_str().ok_or("not a string")?.to_owned()).await?;
         }
-        tell("listing_bookmarked".to_owned(), Some(fan)).await?;
-        tell("listing_bookmarked".to_owned(), Some(fan)).await?;
-        // One of each kind, and the bookmark that names its person once.
-        let told = i64::try_from(kinds.len())? + 1;
+        let told = i64::try_from(kinds.len())?;
         assert_eq!(queries.unread(&pool, owner).await?, told);
         let all = queries.notifications(&pool, owner, false, 50).await?;
         let all = all.as_array().ok_or("not a list")?;
         assert_eq!(i64::try_from(all.len())?, told);
-        assert_eq!(all[0]["actor_member_id"], fan.to_string());
         assert!(all[0]["read_at"].is_null());
 
         let first: Uuid = all[0]["notification_id"].as_str().ok_or("no id")?.parse()?;
@@ -857,7 +852,7 @@ async fn listing_event(
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_listings_owner_hears_its_review_and_an_interest_from_its_version_events() -> TestResult {
+async fn a_listings_owner_hears_its_review_from_its_version_events_and_no_interest() -> TestResult {
     run_in_disposable_database("member_listing_news", |pool| async move {
         MIGRATOR.run(&pool).await?;
         let queries = Queries::from_contract(&schema()?)?;
@@ -865,9 +860,11 @@ async fn a_listings_owner_hears_its_review_and_an_interest_from_its_version_even
         let fan = member(&pool, "synthetic-sub-fan", false).await?;
         let left = member(&pool, "synthetic-sub-left", true).await?;
         let (approved, rejected, edited, gone) = ("l-approved", "l-rejected", "l-edited", "l-gone");
-        for (listing, owner, last) in
-            [(approved, owner, "published"), (rejected, owner, "rejected"), (gone, left, "published")]
-        {
+        for (listing, owner, last) in [
+            (approved, owner, "published"),
+            (rejected, owner, "rejected"),
+            (gone, left, "published"),
+        ] {
             listing_event(&pool, listing, 1, "draft", owner).await?;
             listing_event(&pool, listing, 2, "in_review", owner).await?;
             listing_event(&pool, listing, 3, last, owner).await?;
@@ -877,7 +874,11 @@ async fn a_listings_owner_hears_its_review_and_an_interest_from_its_version_even
         listing_event(&pool, edited, 2, "closed", owner).await?;
 
         assert_eq!(tell_reviewed_listings(&pool).await?, 2);
-        assert_eq!(tell_reviewed_listings(&pool).await?, 0, "a second look adds none");
+        assert_eq!(
+            tell_reviewed_listings(&pool).await?,
+            0,
+            "a second look adds none"
+        );
         let told: Vec<(String, String)> = sqlx::query_as(
             "SELECT kind, target_id FROM member.notification WHERE member_id = $1 ORDER BY kind",
         )
@@ -892,18 +893,14 @@ async fn a_listings_owner_hears_its_review_and_an_interest_from_its_version_even
             ]
         );
 
-        // An interest tells the owner once, however often it is dropped and taken again; their own tells no one.
-        queries.take_interest(&pool, fan, "listing", approved).await?;
-        queries.drop_interest(&pool, fan, "listing", approved).await?;
-        queries.take_interest(&pool, fan, "listing", approved).await?;
-        queries.take_interest(&pool, owner, "listing", rejected).await?;
-        queries.take_interest(&pool, fan, "listing", gone).await?;
-        let bookmarked: Vec<(Uuid, String, Option<Uuid>)> = sqlx::query_as(
-            "SELECT member_id, target_id, actor_member_id FROM member.notification WHERE kind = 'listing_bookmarked'",
-        )
-        .fetch_all(&pool)
-        .await?;
-        assert_eq!(bookmarked, vec![(owner, approved.to_owned(), Some(fan))]);
+        // An interest tells no one: who is interested, or how many, is never the owner's to hear (owner 2026-12-02).
+        queries
+            .take_interest(&pool, fan, "listing", approved)
+            .await?;
+        let notifications: i64 = sqlx::query_scalar("SELECT count(*) FROM member.notification")
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(notifications, 2);
         Ok(())
     })
     .await

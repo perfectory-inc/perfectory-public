@@ -11,7 +11,6 @@ import { apiProxyClient } from "@/lib/api/api-proxy-client.generated";
 export const NOTIFICATION_KINDS = [
   "listing_approved",
   "listing_rejected",
-  "listing_bookmarked",
   "listing_report_decided",
   "listing_taken_down",
   "listing_warned",

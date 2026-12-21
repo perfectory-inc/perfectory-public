@@ -1132,20 +1132,15 @@ export interface components {
         /** @description 회원에게 온 알림 하나. 무엇에 관한 것인지 id 와 종류만 싣고, 이름·연락처는 싣지 않는다. */
         Notification: {
             /**
-             * Format: uuid
-             * @description 알림을 낳은 회원 (관심을 둔 사람). 없으면 null.
-             */
-            actor_member_id: string | null;
-            /**
              * Format: date-time
              * @description 알림이 온 때.
              */
             created_at: string;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 누가 내 매물에 관심을 둠, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청 확인으로 내 사업자의 대표가 되어 내가 빠짐(대상은 그 사업자).
+             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청 확인으로 내 사업자의 대표가 되어 내가 빠짐(대상은 그 사업자).
              * @enum {unknown}
              */
-            kind: "listing_approved" | "listing_rejected" | "listing_bookmarked" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over";
+            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over";
             /**
              * Format: uuid
              * @description 알림 id (UUID v7).
