@@ -1037,6 +1037,12 @@ async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restrict
         let (refused, _, why) = ask(&app, Method::POST, &direct, partner_t, None, Some(&fields())).await?;
         assert_eq!(refused, StatusCode::FORBIDDEN);
         assert!(why["detail"].as_str().is_some_and(|detail| detail.starts_with("posting is restricted until")));
+        // Nor does it rewrite the listing it keeps published: an edit that stays out is posting too.
+        let (_, _, live) = ask(&app, Method::GET, &ids[1], None, None, None).await?;
+        let tag = format!("\"{}\"", live["version"].as_i64().ok_or("no version")?);
+        let (refused, _, why) = ask(&app, Method::PUT, &ids[1], owner_t, Some(&tag), Some(&fields())).await?;
+        assert_eq!(refused, StatusCode::FORBIDDEN);
+        assert!(why["detail"].as_str().is_some_and(|detail| detail.starts_with("posting is restricted until")));
 
         // Each report and decision is one audit event and one outbox event; the take-down is a reviewer's close.
         let actions: Vec<String> = sqlx::query_scalar(
