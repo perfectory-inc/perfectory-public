@@ -39,8 +39,11 @@ export function fetchMyListings(
   });
 }
 
-/** The transitions a member makes: a draft to review, a published listing closed (the platform's lifecycle). */
-export type MemberAction = "submit" | "close";
+/**
+ * The transitions a member makes (the platform's lifecycle): an office's draft published at once, a direct one sent to
+ * review, a published or paused listing closed.
+ */
+export type MemberAction = "publish" | "submit" | "close";
 
 /** A transition (`POST /listings/{id}:{action}`) of the version `listing` is; another version since is `412`. */
 export function actOnListing(listing: Listing, action: MemberAction): Promise<Listing> {

@@ -397,7 +397,9 @@ mod tests {
                 ('a', 1, 'published'), ('a', 2, 'draft'),
                 ('b', 1, 'published'), ('b', 2, 'closed'),
                 ('c', 1, 'closed'), ('c', 2, 'published'), ('c', 3, 'published'),
-                ('d', 1, 'draft')
+                ('d', 1, 'draft'),
+                ('e', 1, 'published'), ('e', 2, 'paused'),
+                ('f', 1, 'published'), ('f', 2, 'paused'), ('f', 3, 'published')
             ) AS v(listing_id, version, status)",
         )?;
         let mut statement = connection.prepare(&format!(
@@ -409,7 +411,14 @@ mod tests {
                 Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        assert_eq!(shown, [("a".to_owned(), 1), ("c".to_owned(), 3)]);
+        assert_eq!(
+            shown,
+            [
+                ("a".to_owned(), 1),
+                ("c".to_owned(), 3),
+                ("f".to_owned(), 3)
+            ]
+        );
         Ok(())
     }
 

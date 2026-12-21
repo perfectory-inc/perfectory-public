@@ -23,6 +23,7 @@ const ORDER: readonly Listing["status"][] = [
   "rejected",
   "in_review",
   "published",
+  "paused",
   "closed",
 ];
 const SCOPES: readonly MyListingsScope[] = ["own", "office"];

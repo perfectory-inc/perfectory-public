@@ -1,0 +1,176 @@
+//! The daily standing run's step for the listing store: a stopped office's or business's listings pause.
+//!
+//! An office or business that stopped (closed, suspended, or with no member left) shows no listing, and one open again
+//! shows its listings again (12-02 notifications brief 11.4, 11.8).
+//!
+//! `listers` names every office and business with a published or paused listing; the member service says which of them
+//! stopped (`foundation-member-api lister-standing`, the one rule of an open office or business); `hold` then appends
+//! to each published listing of a stopped one a paused copy (the contract's `pause`, by `system`) and to each paused
+//! listing of an open one a published copy (`resume`), each with its outbox event and one audit event of source
+//! `listing`, in one transaction. A second run changes nothing.
+
+use std::collections::BTreeSet;
+
+use anyhow::{bail, Context};
+use foundation_shared_kernel::settings::non_blank;
+use serde::Serialize;
+use serde_json::json;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::{
+    held,
+    write::{commit, method_of, Actor, Lifecycle, Write},
+    Contract, Held,
+};
+
+/// `listers`' and `hold`'s settings.
+#[derive(Debug, clap::Args)]
+pub struct HoldSettings {
+    /// The `foundation` database as the listing service's role.
+    #[arg(long = "database-url", env = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value_parser = non_blank)]
+    pub database_url: String,
+    /// Offices and businesses the member service holds stopped: their published listings pause.
+    #[arg(long, num_args = 0..)]
+    pub stopped: Vec<Uuid>,
+    /// Offices and businesses the member service holds open: their paused listings are published again.
+    #[arg(long, num_args = 0..)]
+    pub open: Vec<Uuid>,
+}
+
+/// The offices and businesses with a published or paused listing, as `listers` prints them.
+#[derive(Debug, Default, Eq, PartialEq, Serialize)]
+pub struct Listers {
+    /// Offices, sorted.
+    pub brokerages: Vec<Uuid>,
+    /// Businesses, sorted.
+    pub businesses: Vec<Uuid>,
+}
+
+/// The offices and businesses whose listings `hold` may change.
+///
+/// # Errors
+/// The store refuses the read.
+pub async fn listers(pool: &PgPool) -> anyhow::Result<Listers> {
+    let (brokerages, businesses): (Vec<Option<Uuid>>, Vec<Option<Uuid>>) =
+        sqlx::query_as::<_, (Option<Uuid>, Option<Uuid>)>(
+            "SELECT DISTINCT brokerage_id, business_id FROM listing.listing_current \
+             WHERE status IN ('published', 'paused')",
+        )
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .unzip();
+    let sorted = |ids: Vec<Option<Uuid>>| {
+        ids.into_iter()
+            .flatten()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    };
+    Ok(Listers {
+        brokerages: sorted(brokerages),
+        businesses: sorted(businesses),
+    })
+}
+
+/// What a `hold` run did: the run prints it as one JSON line.
+#[derive(Debug, Default, Eq, PartialEq, Serialize)]
+pub struct Holding {
+    /// The listings it paused.
+    pub paused: usize,
+    /// The listings it published again.
+    pub resumed: usize,
+}
+
+/// Pauses the published listings of `stopped` and publishes again the paused listings of `open`.
+///
+/// # Errors
+/// An id is both stopped and open, the store refuses a read or a write, or another write changed a listing meanwhile
+/// (a second run finishes it).
+pub async fn hold(
+    pool: &PgPool,
+    contract: &Contract,
+    lifecycle: &Lifecycle,
+    stopped: &[Uuid],
+    open: &[Uuid],
+) -> anyhow::Result<Holding> {
+    if stopped.iter().any(|id| open.contains(id)) {
+        bail!("an office or business is both stopped and open");
+    }
+    let mut done = Holding::default();
+    for (action, from, of) in [("pause", "published", stopped), ("resume", "paused", open)] {
+        let listings: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT listing_id FROM listing.listing_current WHERE status = $1 \
+             AND (brokerage_id = ANY($2) OR business_id = ANY($2)) ORDER BY listing_id",
+        )
+        .bind(from)
+        .bind(of)
+        .fetch_all(pool)
+        .await?;
+        for listing_id in listings {
+            let Some(Held {
+                document,
+                owner,
+                brokerage,
+                business,
+                contract: recorded,
+            }) = held(pool, listing_id).await?
+            else {
+                continue;
+            };
+            let transition = lifecycle
+                .find(action, Some(from), method_of(brokerage))
+                .with_context(|| format!("the contract has no {action} of a {from} listing"))?;
+            let version = document["version"].as_i64().unwrap_or_default();
+            let serde_json::Value::Object(mut next) = document else {
+                bail!("listing {listing_id} is not an object");
+            };
+            next.insert("version".to_owned(), json!(version + 1));
+            next.insert("status".to_owned(), json!(transition.to));
+            next.insert("updated_at".to_owned(), json!(chrono::Utc::now()));
+            let write = Write {
+                action,
+                actor: Actor::Standing,
+                document: next.into(),
+                owner,
+                brokerage,
+                business,
+                before: Some(json!({ "version": version, "status": from })),
+                reason: None,
+                recorded: Some(&recorded),
+            };
+            if !commit(pool, contract, &write).await? {
+                bail!("listing {listing_id} changed while it was held; run again");
+            }
+            if action == "pause" {
+                done.paused += 1;
+            } else {
+                done.resumed += 1;
+            }
+        }
+    }
+    Ok(done)
+}
+
+/// Runs `listers` (`list` true) or `hold`: one JSON line.
+///
+/// # Errors
+/// The store does not connect, or the read or [`hold`] fails.
+pub async fn run(settings: &HoldSettings, list: bool) -> anyhow::Result<serde_json::Value> {
+    let pool = PgPool::connect(&settings.database_url)
+        .await
+        .context("the listing store does not connect")?;
+    if list {
+        return Ok(serde_json::to_value(listers(&pool).await?)?);
+    }
+    let held = hold(
+        &pool,
+        &Contract::load()?,
+        &Lifecycle::from_contract(&crate::schema()?)?,
+        &settings.stopped,
+        &settings.open,
+    )
+    .await?;
+    Ok(serde_json::to_value(held)?)
+}

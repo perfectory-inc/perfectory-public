@@ -1,9 +1,10 @@
 "use client";
 
 /**
- * What a member does with a listing besides editing it: a draft goes to review, a published listing is closed. The
- * platform's lifecycle decides which applies (its transitions `submit` and `close`); a rejection is edited into a
- * draft first. After a transition the owner's reads are fetched again.
+ * What a member does with a listing besides editing it: an office's draft is published at once (the broker answers for
+ * it), a direct one goes to review, a published or paused listing is closed. The platform's lifecycle decides which
+ * applies (its transitions `publish`, `submit` and `close`); a rejection is edited into a draft first. After a
+ * transition the owner's reads are fetched again.
  */
 
 import {
@@ -29,15 +30,22 @@ import {
 } from "@/lib/listings/mutations";
 import type { Listing } from "@/lib/listings/platform";
 
-const ACTION: Partial<Record<Listing["status"], MemberAction>> = {
-  draft: "submit",
-  published: "close",
-};
+function actionOf(listing: Listing): MemberAction | null {
+  switch (listing.status) {
+    case "draft":
+      return listing.transaction_method === "brokerage" ? "publish" : "submit";
+    case "published":
+    case "paused":
+      return "close";
+    default:
+      return null;
+  }
+}
 
 export function ListingActions({ listing }: { listing: Listing }): React.ReactElement | null {
   const t = useTranslations("listingForm.actions");
   const queryClient = useQueryClient();
-  const action = ACTION[listing.status];
+  const action = actionOf(listing);
   const act = useMutation({
     mutationFn: (to: MemberAction) => actOnListing(listing, to),
     onSuccess(_, to) {
@@ -54,16 +62,16 @@ export function ListingActions({ listing }: { listing: Listing }): React.ReactEl
   });
   const [confirming, setConfirming] = useState(false);
   if (!action) return null;
-  if (action === "submit") {
+  if (action !== "close") {
     return (
       <Button
         type="button"
         variant="primary"
         size="sm"
         disabled={act.isPending}
-        onClick={() => act.mutate("submit")}
+        onClick={() => act.mutate(action)}
       >
-        {t("submit")}
+        {t(action)}
       </Button>
     );
   }
