@@ -3,7 +3,8 @@
 // ({ origin, pattern, methods }); ACCESS_CLIENT_ID and ACCESS_CLIENT_SECRET, the Access service token every
 // service's hostname admits; VISITOR_RATE_LIMIT, the per-visitor allowance; LOAD_TOKEN and LOAD_TOKEN_HEADER, our
 // load test's token and the header it comes in (a request carrying it is not counted, as at the by-PNU Workers'
-// edge-visitor). No path is written here.
+// edge-visitor); ALLOWED_ORIGINS, the browser apps that may read it (r2-connections browser_origins, comma-joined).
+// No path is written here.
 //
 // Each GET's body is kept in this data centre's cache (Cloudflare's Cache API) under the service URL and asked again
 // with its ETag every time: the service answers 304 with no body while it is unchanged
@@ -17,18 +18,42 @@
 const FORWARDED_HEADERS = ["accept", "if-none-match", "if-match", "authorization", "content-type"];
 
 /** The answer to `request`, asking a service's hostname with `send` (fetch), keeping GET bodies in `store` (a Cache)
- * through `later` (ctx.waitUntil). */
+ * through `later` (ctx.waitUntil). A browser app of ALLOWED_ORIGINS may read every answer (CORS); another origin's
+ * browser is refused before anything is counted or asked. */
 export async function answer(request, env, send, store = null, later = () => {}) {
+  const origin = request.headers.get("origin");
+  const allowed = (env.ALLOWED_ORIGINS ?? "").split(",").filter(Boolean);
+  if (origin !== null && !allowed.includes(origin)) return problem(403, "Forbidden", "This origin may not read the API.");
+  const response = await served(request, env, send, store, later);
+  if (origin === null) return response;
+  const shared = new Response(response.body, response);
+  shared.headers.set("access-control-allow-origin", origin);
+  shared.headers.append("vary", "Origin");
+  shared.headers.set("access-control-expose-headers", "etag, location");
+  return shared;
+}
+
+async function served(request, env, send, store, later) {
   const url = new URL(request.url);
   // A path may match more than one operation's pattern (/v1/listings/{id} and /v1/listings/{id}:submit): the one
   // that takes the method answers.
   const matching = env.ROUTES.filter((r) => new RegExp(r.pattern).test(url.pathname));
   if (!matching.length) return problem(404, "Not Found", "No API serves this path.");
-  const route = matching.find((r) => r.methods.includes(request.method));
-  if (!route) {
-    const allow = [...new Set(matching.flatMap((r) => r.methods))].sort();
-    return new Response(null, { status: 405, headers: { allow: allow.join(", ") } });
+  const allow = [...new Set(matching.flatMap((r) => r.methods))].sort().join(", ");
+  // A browser's preflight: the methods this path takes and the headers the edge passes on, answered here.
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        allow,
+        "access-control-allow-methods": allow,
+        "access-control-allow-headers": FORWARDED_HEADERS.join(", "),
+        "access-control-max-age": "86400",
+      },
+    });
   }
+  const route = matching.find((r) => r.methods.includes(request.method));
+  if (!route) return new Response(null, { status: 405, headers: { allow } });
   if (!(await loadTest(request, env))) {
     const visitor = request.headers.get("cf-connecting-ip") ?? "unknown";
     const { success } = await env.VISITOR_RATE_LIMIT.limit({ key: visitor });

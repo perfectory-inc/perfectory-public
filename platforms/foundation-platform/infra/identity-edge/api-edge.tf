@@ -23,6 +23,9 @@ locals {
 locals {
   api_load_slot   = one([for name, entry in local.platform.collect.minted_source_secrets : name if entry.gateway == "api_edge"])
   api_load_header = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).visitor_rate_limit.load_token_header
+
+  # The browser apps that read the edge (the Gongzzang web reads the public list from the browser).
+  api_browser_origins = join(",", jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).browser_origins.origins)
 }
 
 resource "random_password" "api_load_token" {
@@ -65,6 +68,7 @@ resource "cloudflare_workers_script" "api_edge" {
     { type = "secret_text", name = "ACCESS_CLIENT_SECRET", text = cloudflare_zero_trust_access_service_token.api_edge.client_secret },
     { type = "secret_text", name = local.api_edge.load_token_binding, text = random_password.api_load_token.result },
     { type = "plain_text", name = "LOAD_TOKEN_HEADER", text = local.api_load_header },
+    { type = "plain_text", name = "ALLOWED_ORIGINS", text = local.api_browser_origins },
     {
       type         = "ratelimit"
       name         = "VISITOR_RATE_LIMIT"

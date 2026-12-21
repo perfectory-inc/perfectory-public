@@ -187,3 +187,32 @@ test("a transition reaches the operation that takes its method, with the version
   assert.equal(del.status, 405);
   assert.equal(del.headers.get("allow"), "GET, POST, PUT");
 });
+
+test("a browser app of the list reads the answer and its preflight is answered here; another origin is refused", async () => {
+  asked.length = 0;
+  const browser = { ...env(), ALLOWED_ORIGINS: "https://app.example.test,http://localhost:3000" };
+  const read = await answer(
+    new Request("https://api.example.test/v1/listings", { headers: { origin: "https://app.example.test" } }),
+    browser,
+    send,
+  );
+  assert.equal(read.status, 200);
+  assert.equal(read.headers.get("access-control-allow-origin"), "https://app.example.test");
+  assert.match(read.headers.get("vary"), /Origin/);
+  const preflight = await answer(
+    new Request("https://api.example.test/v1/listings/abc", { method: "OPTIONS", headers: { origin: "http://localhost:3000" } }),
+    browser,
+    send,
+  );
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), "http://localhost:3000");
+  assert.equal(preflight.headers.get("access-control-allow-methods"), "GET, PUT");
+  assert.match(preflight.headers.get("access-control-allow-headers"), /if-match/);
+  const stranger = await answer(
+    new Request("https://api.example.test/v1/listings", { headers: { origin: "https://evil.example.test" } }),
+    browser,
+    send,
+  );
+  assert.equal(stranger.status, 403);
+  assert.equal(asked.length, 1);
+});
