@@ -1,7 +1,7 @@
 # The daily standing run (EGM review item 5; contract member_api.standing): its run role, under the run path Dagster may
 # pass. The run (orchestration/foundation_dagster/member_standing.py) runs the member API's `check-standing` as the
 # member service's role and asks the tax office with the data.go.kr key, whose slot lets this role read it (collect.tf),
-# then holds the listings to the same standing as the listing service's role (the listing API's listers and hold).
+# then holds the listings to the same standing as the listing hold role (the listing API's listers and hold).
 
 resource "aws_iam_role" "member_standing" {
   name                 = "${local.project}-${local.contract.member_api.standing.role}"
@@ -12,9 +12,9 @@ resource "aws_iam_role" "member_standing" {
 
 data "aws_iam_policy_document" "member_standing" {
   statement {
-    sid       = "ReadTheMemberAndListingRolesAndTheTaxOfficeKey"
+    sid       = "ReadTheMemberAndListingHoldRolesAndTheTaxOfficeKey"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_member.arn, aws_secretsmanager_secret.foundation_listing.arn, aws_secretsmanager_secret.source[local.contract.member_api.business_registry_key].arn]
+    resources = [aws_secretsmanager_secret.foundation_member.arn, aws_secretsmanager_secret.foundation_listing_holder.arn, aws_secretsmanager_secret.source[local.contract.member_api.business_registry_key].arn]
   }
 }
 

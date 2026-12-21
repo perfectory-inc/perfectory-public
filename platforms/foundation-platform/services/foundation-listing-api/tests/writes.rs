@@ -714,7 +714,9 @@ async fn a_listing_closed_past_its_period_leaves_with_its_events() -> TestResult
 async fn a_stopped_offices_listings_pause_and_show_again_when_it_opens() -> TestResult<()> {
     run_in_disposable_database("listing_hold", |pool| async move {
         MIGRATOR.run(&pool).await?;
-        sqlx::query("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user)")
+        // The test's login writes the standing source here, as foundation_listing_holder does on AWS; the listing
+        // source for the versions it starts from.
+        sqlx::query("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('standing', session_user), ('listing', session_user)")
             .execute(&pool)
             .await?;
         let contract = Contract::load()?;
@@ -749,7 +751,7 @@ async fn a_stopped_offices_listings_pause_and_show_again_when_it_opens() -> Test
         assert_eq!(hold(&pool, &contract, &lifecycle, &[], &[office, firm]).await?, Holding { paused: 0, resumed: 1 });
         assert_eq!(ask(&app, Method::GET, &paused, None, None, None).await?.0, StatusCode::OK);
         let actions: Vec<String> =
-            sqlx::query_scalar("SELECT action FROM listing.audit_event WHERE source = 'listing' ORDER BY event_id")
+            sqlx::query_scalar("SELECT action FROM listing.audit_event WHERE source = 'standing' ORDER BY event_id")
                 .fetch_all(&pool)
                 .await?;
         assert_eq!(actions, ["listing.pause", "listing.resume"]);

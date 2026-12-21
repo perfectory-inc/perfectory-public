@@ -726,7 +726,7 @@ pub(crate) enum Actor<'a> {
     Member(&'a str),
     /// The erasure run: source `erasure`, its own, so it never writes an event that reads as the listing service's.
     Erasure,
-    /// The daily standing run (`hold`): source `listing`, a system's change, no person's.
+    /// The daily standing run (`hold`): source `standing`, its own, a system's change, no person's.
     Standing,
 }
 
@@ -771,7 +771,7 @@ pub(crate) async fn audit_object(
     let (source, kind, subject, verified) = match actor {
         Actor::Member(subject) => ("listing", "unlinked", subject, true),
         Actor::Erasure => ("erasure", "system", "erase-owner", false),
-        Actor::Standing => ("listing", "system", "hold", false),
+        Actor::Standing => ("standing", "system", "hold", false),
     };
     sqlx::query(
         "SELECT listing.audit($1, now(), $10, $2, $3, $4, $11, NULL, $5, NULL, \
