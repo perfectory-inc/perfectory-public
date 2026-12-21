@@ -30,17 +30,25 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "work" {
   }
 }
 
-# A handoff lives until its commit and its run's retries are over; S3's lifecycle removes it after the contract's days,
-# and an upload a killed task never completed after its own.
+# A handoff lives until its commit and its run's retries are over; S3's lifecycle removes it after the contract's days.
+# Only the handoffs' prefix expires: the data API's copy (data-api.tf) is kept until its lane replaces it. An upload a
+# killed task never completed is aborted after its own days, anywhere in the bucket.
 resource "aws_s3_bucket_lifecycle_configuration" "work" {
   bucket = aws_s3_bucket.work.id
   rule {
     id     = "handoffs-expire"
     status = "Enabled"
-    filter {}
+    filter {
+      prefix = local.contract.collect.work_store.expiring_prefix
+    }
     expiration {
       days = local.contract.collect.work_store.expire_days
     }
+  }
+  rule {
+    id     = "uploads-abort"
+    status = "Enabled"
+    filter {}
     abort_incomplete_multipart_upload {
       days_after_initiation = local.contract.collect.work_store.abort_incomplete_multipart_days
     }

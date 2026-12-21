@@ -225,6 +225,32 @@ resource "aws_ecs_task_definition" "data_api" {
   ])
 }
 
+# The task's copy (contract data_api.copy_prefix): the index lane's run role writes it, under the copy prefix of the work
+# store (work.tf) alone, and deletes the one its record no longer names.
+resource "aws_iam_role_policy" "data_api_copy_writer" {
+  name   = "data-api-copy"
+  role   = aws_iam_role.lane[local.data_api.index_lane].id
+  policy = data.aws_iam_policy_document.data_api_copy_writer.json
+}
+
+data "aws_iam_policy_document" "data_api_copy_writer" {
+  statement {
+    sid       = "ListTheCopies"
+    actions   = ["s3:ListBucket"]
+    resources = [local.work_bucket]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["${local.data_api.copy_prefix}*"]
+    }
+  }
+  statement {
+    sid       = "WriteTheCopies"
+    actions   = ["s3:AbortMultipartUpload", "s3:DeleteObject", "s3:GetObject", "s3:PutObject"]
+    resources = ["${local.work_bucket}/${local.data_api.copy_prefix}*"]
+  }
+}
+
 resource "aws_ecs_service" "data_api" {
   name             = local.data_api_service.name
   cluster          = aws_ecs_cluster.platform.id

@@ -9,6 +9,10 @@
 //! rows and swaps it in, so the served index is never empty. The settings are
 //! `config/search-index.contract.json`'s, applied every run. A run whose index then holds another
 //! count than the table's current rows fails.
+//!
+//! The lane also leaves the data API's `DuckDB` copy (`write_parcel_copy`) in the work store, one per
+//! scope, when the snapshots it is written from moved or a code change asks it whole: written once
+//! here, not by every start of the task.
 
 use std::{
     collections::BTreeSet,
@@ -17,6 +21,7 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
+use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
 use foundation_publisher_core::code_change;
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
@@ -49,6 +54,14 @@ const SIDO_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_SIDO";
 const WORK_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_WORK_DIR";
 /// The init container's shared volume: where the domain-1 service's files go; unset: none written.
 const SERVING_DIR_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_SERVING_DIR";
+/// The work store the lane leaves the copy in (contract `collect.work_store.bucket`); unset: none left.
+const COPY_STORE_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_COPY_STORE";
+/// The work store's Region.
+const COPY_REGION_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_COPY_REGION";
+/// The prefix of the copies in it (contract `data_api.copy_prefix`), one `<scope>/` under it each.
+const COPY_PREFIX_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_COPY_PREFIX";
+/// The record of a scope's copy, under its prefix.
+const COPY_RECORD: &str = "parcels.json";
 /// How long one engine task may take before the run gives up.
 const TASK_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -119,12 +132,131 @@ struct RoadCopy {
 
 /// The snapshots the copy is written from: the registry's, the bridge's, the code-current table's
 /// and the road addresses'.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 struct CopyHeads {
     registry: i64,
     bridge: i64,
     codes: i64,
     addresses: i64,
+}
+
+/// The work store's record of one scope's copy: its object (named by its digest, so a record never
+/// names bytes a later run rewrote), its bytes, the parcel codes it holds and the snapshots it was
+/// written from, and the copy before it, kept for a task that read the record just before.
+#[derive(Debug, Deserialize, Serialize)]
+struct CopyRecord {
+    key: String,
+    sha256: String,
+    bytes: u64,
+    parcels: usize,
+    heads: CopyHeads,
+    previous: Option<String>,
+}
+
+/// Where the lane leaves the copy of its scope: `<copy prefix><scope>/` of the work store.
+struct CopyStore {
+    storage: R2ObjectStorage,
+    prefix: String,
+}
+
+impl CopyStore {
+    /// The store of `scope`'s copy, or `None` when the run names no work store (the init, a local run).
+    async fn from_env(scope: &[String]) -> anyhow::Result<Option<Self>> {
+        let Some(bucket) = settings::one(COPY_STORE_ENV)? else {
+            return Ok(None);
+        };
+        let prefix = settings::required(COPY_PREFIX_ENV)?;
+        ensure!(
+            prefix.ends_with('/'),
+            "{COPY_PREFIX_ENV}={prefix:?} does not end in /"
+        );
+        let settings = WorkStoreSettings {
+            bucket,
+            region: settings::required(COPY_REGION_ENV)?,
+        };
+        let scope = if scope.is_empty() {
+            "all".to_owned()
+        } else {
+            scope.join("-")
+        };
+        Ok(Some(Self {
+            storage: R2ObjectStorage::work_store(&settings).await?,
+            prefix: format!("{prefix}{scope}/"),
+        }))
+    }
+
+    fn record_key(&self) -> String {
+        format!("{}{COPY_RECORD}", self.prefix)
+    }
+
+    /// The record of the copy the store holds, or `None`.
+    async fn record(&self) -> anyhow::Result<Option<CopyRecord>> {
+        let key = self.record_key();
+        if !self.storage.object_exists(&key).await? {
+            return Ok(None);
+        }
+        serde_json::from_slice(&self.storage.get_object_bytes(&key).await?)
+            .with_context(|| format!("{key} is not a copy's record"))
+            .map(Some)
+    }
+
+    /// Leaves the copy at `path` and then its record, which replaces `held`; deletes the copy two
+    /// records back, which no task reads any more.
+    async fn publish(
+        &self,
+        path: &Path,
+        parcels: usize,
+        heads: CopyHeads,
+        held: Option<CopyRecord>,
+    ) -> anyhow::Result<String> {
+        let mut digest = Sha256::new();
+        std::io::copy(&mut std::fs::File::open(path)?, &mut digest)?;
+        let sha256: String = digest
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let key = format!("{}parcels-{sha256}.duckdb", self.prefix);
+        let bytes = self.storage.put_file(&key, path).await?;
+        let (previous, stale) = succession(held, &key);
+        let record = CopyRecord {
+            key: key.clone(),
+            sha256,
+            bytes,
+            parcels,
+            heads,
+            previous,
+        };
+        let written = path.with_extension("json");
+        std::fs::write(&written, serde_json::to_vec(&record)?)?;
+        self.storage.put_file(&self.record_key(), &written).await?;
+        if let Some(stale) = stale.filter(|stale| *stale != key) {
+            self.storage.delete_object(&stale).await?;
+        }
+        Ok(key)
+    }
+}
+
+/// What a record naming `key` keeps after `held`: the copy before it, and the one no record names any more.
+fn succession(held: Option<CopyRecord>, key: &str) -> (Option<String>, Option<String>) {
+    match held {
+        Some(held) if held.key != key => (Some(held.key), held.previous),
+        Some(held) => (held.previous, None),
+        None => (None, None),
+    }
+}
+
+/// The snapshot of `table` the copy is written from.
+async fn copy_pin(
+    catalog: &lakehouse_infrastructure::IcebergRestCatalog,
+    table: &str,
+    what: &str,
+) -> anyhow::Result<i64> {
+    catalog
+        .load_input_pin(foundation_publisher_core::lakehouse_catalog::contract_table(table)?)
+        .await?
+        .with_context(|| format!("{table} does not exist"))?
+        .with_context(|| format!("{table} holds no snapshot to copy {what} from"))
 }
 
 /// What the sync index remembers: the table's commit the index holds, over which 시도.
@@ -588,10 +720,10 @@ fn plan(
     head: i64,
     scope: &[String],
     held: Option<&SyncState>,
+    work: &Path,
     parcel_copy: Option<(&Path, CopyHeads)>,
 ) -> anyhow::Result<(i64, Plan, usize, Option<usize>)> {
-    let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
-    let duck = DuckDbParquetStage::open_reading_lakehouse(&work, &LakehouseRead::from_env()?)?;
+    let duck = DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
     let connection = duck.connection();
     let pinned = table_at(
         &contract.table,
@@ -700,8 +832,9 @@ pub async fn run() -> anyhow::Result<()> {
         return Ok(());
     };
     // A record without its index (a new disk) is no record; nor is one under a code change, since the
-    // index records no code version (code_change::whole).
-    let held = if code_change::whole(code_change::rebuild()?.as_deref()) {
+    // index records no code version (code_change::whole), and the copy neither.
+    let whole = code_change::whole(code_change::rebuild()?.as_deref());
+    let held = if whole {
         None
     } else if client.get_index(&contract.index).await.is_ok() {
         state(&client, &contract).await
@@ -709,65 +842,44 @@ pub async fn run() -> anyhow::Result<()> {
         None
     };
     let serving = settings::one(SERVING_DIR_ENV)?.map(PathBuf::from);
-    let parcel_copy = match &serving {
-        Some(dir) => {
-            let registry = &contract.parcels.registry;
-            let registry_head = catalog
-                .load_input_pin(
-                    foundation_publisher_core::lakehouse_catalog::contract_table(registry)?,
-                )
-                .await?
-                .with_context(|| format!("{registry} does not exist"))?
-                .with_context(|| {
-                    format!("{registry} holds no snapshot to copy parcel codes from")
-                })?;
-            let bridge = &contract.places.bridge;
-            let bridge_head = catalog
-                .load_input_pin(
-                    foundation_publisher_core::lakehouse_catalog::contract_table(bridge)?,
-                )
-                .await?
-                .with_context(|| format!("{bridge} does not exist"))?
-                .with_context(|| format!("{bridge} holds no snapshot to copy places from"))?;
-            let codes = &contract.regions.codes;
-            let codes_head = catalog
-                .load_input_pin(
-                    foundation_publisher_core::lakehouse_catalog::contract_table(codes)?,
-                )
-                .await?
-                .with_context(|| format!("{codes} does not exist"))?
-                .with_context(|| format!("{codes} holds no snapshot to copy region moves from"))?;
-            let addresses = &contract.roads.addresses;
-            let addresses_head = catalog
-                .load_input_pin(
-                    foundation_publisher_core::lakehouse_catalog::contract_table(addresses)?,
-                )
-                .await?
-                .with_context(|| format!("{addresses} does not exist"))?
-                .with_context(|| {
-                    format!("{addresses} holds no snapshot to copy road addresses from")
-                })?;
-            Some((
-                dir.join(&contract.serving_files.parcels),
-                CopyHeads {
-                    registry: registry_head,
-                    bridge: bridge_head,
-                    codes: codes_head,
-                    addresses: addresses_head,
-                },
-            ))
-        }
+    let store = CopyStore::from_env(&scope).await?;
+    let heads = if serving.is_some() || store.is_some() {
+        Some(CopyHeads {
+            registry: copy_pin(&catalog, &contract.parcels.registry, "parcel codes").await?,
+            bridge: copy_pin(&catalog, &contract.places.bridge, "places").await?,
+            codes: copy_pin(&catalog, &contract.regions.codes, "region moves").await?,
+            addresses: copy_pin(&catalog, &contract.roads.addresses, "road addresses").await?,
+        })
+    } else {
+        None
+    };
+    let record = match &store {
+        Some(store) => store.record().await?,
         None => None,
+    };
+    let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
+    // The init writes its copy; the lane, when the store's is of other snapshots or a code change.
+    let copy_path = match (&serving, heads) {
+        (Some(dir), _) => Some(dir.join(&contract.serving_files.parcels)),
+        (None, Some(heads)) if whole || record.as_ref().is_none_or(|held| held.heads != heads) => {
+            Some(work.join(&contract.serving_files.parcels))
+        }
+        _ => None,
     };
     let (head_seq, plan, expected, parcels) = plan(
         &contract,
         head,
         &scope,
         held.as_ref(),
-        parcel_copy
-            .as_ref()
-            .map(|(path, heads)| (path.as_path(), *heads)),
+        &work,
+        copy_path.as_deref().zip(heads),
     )?;
+    let copy = match (&store, &serving, &copy_path, parcels, heads) {
+        (Some(store), None, Some(path), Some(parcels), Some(heads)) => {
+            Some(store.publish(path, parcels, heads, record).await?)
+        }
+        _ => None,
+    };
     let index = client.index(&contract.index);
     let (mode, upserted, deleted) = match plan {
         Plan::Unchanged => ("unchanged", 0, 0),
@@ -819,6 +931,7 @@ pub async fn run() -> anyhow::Result<()> {
     let summary = json!({
         "table": contract.table, "snapshot_id": head, "version_seq": head_seq, "scope": scope,
         "mode": mode, "upserted": upserted, "deleted": deleted, "names": holds, "parcels": parcels,
+        "copy": copy,
     });
     println!("search-sync {summary}");
     foundation_publisher_core::pipes::outcome(
@@ -941,6 +1054,33 @@ mod tests {
         assert!(scope_from(None)?.is_empty());
         assert!(scope_from(Some("9a")).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn a_new_copy_keeps_the_one_before_and_retires_the_one_before_that() {
+        let record = |key: &str, previous: Option<&str>| CopyRecord {
+            key: key.to_owned(),
+            sha256: String::new(),
+            bytes: 0,
+            parcels: 0,
+            heads: CopyHeads {
+                registry: 1,
+                bridge: 1,
+                codes: 1,
+                addresses: 1,
+            },
+            previous: previous.map(str::to_owned),
+        };
+        assert_eq!(succession(None, "c"), (None, None));
+        assert_eq!(
+            succession(Some(record("b", Some("a"))), "c"),
+            (Some("b".to_owned()), Some("a".to_owned()))
+        );
+        assert_eq!(
+            succession(Some(record("c", Some("b"))), "c"),
+            (Some("b".to_owned()), None),
+            "the same bytes again retire nothing"
+        );
     }
 
     #[test]

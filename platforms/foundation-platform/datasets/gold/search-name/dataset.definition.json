@@ -26,9 +26,13 @@
       "id": "search_name_index_sync",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The text search index: the publisher's sync-search-names reads the rows gold.search_name appended after the version the index records it applied and moves them into Meilisearch — a moved name is added or replaced, a removal marker deletes it — then records the new version in the index itself; with no record (a new engine) it builds the whole index aside and swaps it in. The data API task's init runs the same subcommand on an empty engine (infra/aws data-api.tf), so the index has one writer path. An attended run narrows to one 시도 with the run tag perfectory-platform/sido.",
+      "description": "The text search index: the publisher's sync-search-names reads the rows gold.search_name appended after the version the index records it applied and moves them into Meilisearch — a moved name is added or replaced, a removal marker deletes it — then records the new version in the index itself; with no record (a new engine) it builds the whole index aside and swaps it in. The data API task's init runs the same subcommand on an empty engine (infra/aws data-api.tf), so the index has one writer path. Its scope is the data API task's; it also writes the task's DuckDB copy of that scope (registry, places by the one PNU-to-place rule, regions, road numbers) into the work store when the snapshots it is written from moved (contract data_api.copy_prefix). An attended run narrows to one 시도 with the run tag perfectory-platform/sido.",
       "pipeline_graph_edges": [
-        "gold-search-name-to-search-name-index"
+        "gold-search-name-to-search-name-index",
+        "gold-place-id-registry-to-search-name-index",
+        "gold-place-id-bridge-to-search-name-index",
+        "silver-legal-dong-code-current-to-search-name-index",
+        "silver-juso-road-address-to-search-name-index"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -145,6 +149,38 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs"
       ],
       "description": "동기화가 마지막으로 적용한 version_seq 뒤에 덧붙은 행만 읽어 바뀐 이름은 덧붙이기·바꾸기, removed 표시는 지우기로 색인에 옮긴다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "search-name-index",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs"],
+      "description": "장소 등록부의 현재 필지 코드와 장소마다 현재 행·쌓인 판을 데이터 API 사본(작업 저장소, 시도 범위마다 하나)에 싣는다 — 지번 검색과 장소 조회가 읽는다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "search-name-index",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs"],
+      "description": "지번→장소 규칙 하나(place_ids_sql)로 필지 코드마다 장소를 사본의 place_of_code 표에 싣는다 — places:lookup 과 옛 동 지번 검색이 읽는다."
+    },
+    {
+      "from": "silver-legal-dong-code-current",
+      "to": "search-name-index",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs"],
+      "description": "옮겨진 법정동 코드와 그 행선을 사본에 싣는다 — 지역 목록에서 옛 코드를 빼고 옛 동 지번을 지금 동으로 잇는다."
+    },
+    {
+      "from": "silver-juso-road-address",
+      "to": "search-name-index",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs"],
+      "description": "도로마다 건물번호와 그 건물이 선 필지를 사본에 싣는다 — 도로명 검색이 읽는다."
     }
   ]
 }
