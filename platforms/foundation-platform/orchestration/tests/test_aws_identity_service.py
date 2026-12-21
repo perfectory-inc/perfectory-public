@@ -354,6 +354,11 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("[302, 303].includes(status)", walk)
         self.assertIn("process.exit(1)", walk)
         self.assertIn("no web app to walk", walk)
+        # A member app's login base off the issuer is held as the edge probe holds it: Zitadel sends the browser there.
+        # The walk refused it and every new copy stopped, so a forced rollout rolled back (aws-apply 50833661457).
+        self.assertIn('if (login && new URL(login).host !== issuer) {', walk)
+        self.assertIn('location.startsWith(login + "/login?")', walk)
+        self.assertLess(walk.index("new URL(login).host !== issuer"), walk.index("let url = onIssuer(location);"))
         breaker = body("aws_ecs_service.identity")["deployment_circuit_breaker"]
         self.assertEqual(breaker, [{"enable": "${local.deployment_circuit_breaker.enable}", "rollback": "${local.deployment_circuit_breaker.rollback}"}])
         policy = (aws_stack.PLATFORM / "infra" / "aws" / "identity.tf").read_text(encoding="utf-8")

@@ -514,8 +514,17 @@ locals {
         const query = new URLSearchParams({ response_type: "code", scope: "openid", client_id: app.client_id || "",
           redirect_uri: app.redirect_uri || "", code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256" });
         let [status, location] = await get(process.env.ZITADEL_PORT, "/oauth/v2/authorize?" + query);
+        if (![302, 303].includes(status) || !location.includes("authRequest=")) throw new Error(name + ": authorize answered " + status + ", not a redirect into the login page");
+        // A member app signs in on the product's own pages (its login base, off the issuer), not in this task: Zitadel
+        // must send the browser there, as the edge probe holds it (edge-probe/handler.py sign_in).
+        const login = app.login || "";
+        if (login && new URL(login).host !== issuer) {
+          if (!location.startsWith(login + "/login?")) throw new Error(name + ": authorize sent the browser to " + location.split("?")[0] + ", not " + login + "/login");
+          console.log("sign-in proof: " + name + " hands the sign-in to its own login page");
+          continue;
+        }
         let url = onIssuer(location);
-        if (![302, 303].includes(status) || !location.includes("authRequest=") || !url) throw new Error(name + ": authorize answered " + status + ", not a redirect into the login page");
+        if (!url) throw new Error(name + ": authorize redirected off the issuer");
         for (let hop = 0; hop < 5; hop++) {
           if (!url || !url.pathname.startsWith(loginPath)) throw new Error(name + ": the login moved off its own path");
           [status, location] = await get(process.env.LOGIN_PORT, url.pathname + url.search);
