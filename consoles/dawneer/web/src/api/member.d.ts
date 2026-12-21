@@ -150,7 +150,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 직원: 마지막 개정을 승인(게시, 시행일부터 지금의 판)하거나 초안을 철회. 승인은 그 개정을 쓰지 않은 다른 직원만, 가져온 초안은 누군가 개정을 쓴 뒤에만. */
+        /** 직원: 마지막 개정을 승인(게시, 시행일부터 지금의 판)하거나 초안을 철회. 그 개정을 쓴 직원도 승인한다(직원이 한 명). */
         post: operations["decideTermsDraft"];
         delete?: never;
         options?: never;
@@ -1864,7 +1864,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 역할이 없거나, 그 개정을 쓴 사람이 승인했다(두 사람 승인). */
+            /** @description 약관을 쓰고 승인하는 역할(x-member.terms_staff)이 없다. */
             403: {
                 headers: {
                     [name: string]: unknown;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ConsentTerms } from "../api/client";
-import { koreaToday, mayApprove, termsStatuses } from "./terms";
+import { koreaToday, termsStatuses } from "./terms";
 
 const version = (
   terms_id: string,
@@ -40,22 +40,5 @@ describe("terms versions", () => {
 
   it("counts the day in Korea", () => {
     expect(koreaToday(new Date("2026-12-20T16:00:00Z"))).toBe("2026-12-21");
-  });
-
-  it("lets only another staff member approve an undecided draft, never the import", () => {
-    const draft = (written_by: string, decision: "approved" | "withdrawn" | null = null) => ({
-      draft_id: "00000000-0000-5000-8000-000000000001",
-      revision: 1,
-      version: version("tos-next", "terms_of_service", "2027-01-10"),
-      written_by,
-      written_at: "2026-12-20T00:00:00Z",
-      decision,
-      decided_by: null,
-      decided_at: null,
-    });
-    expect(mayApprove(draft("writer"), "approver")).toBe(true);
-    expect(mayApprove(draft("approver"), "approver")).toBe(false);
-    expect(mayApprove(draft("import"), "approver")).toBe(false);
-    expect(mayApprove(draft("writer", "withdrawn"), "approver")).toBe(false);
   });
 });

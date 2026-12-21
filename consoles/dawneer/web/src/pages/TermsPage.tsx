@@ -5,7 +5,6 @@ import type { ConsentTerms, DawneerClient, TermsDraft } from "../api/client";
 import { ApiError } from "../api/client";
 import {
   koreaToday,
-  mayApprove,
   TERMS_KIND_LABEL,
   TERMS_STATUS_LABEL,
   type TermsStatus,
@@ -35,9 +34,9 @@ const EMPTY: ConsentTerms = {
 type Editing = { draftId: string | null; version: ConsentTerms };
 
 /**
- * The member service's terms. Staff write a draft here, another staff member approves its latest revision, and the
- * approved version is published on its effective date; published versions never change (the database refuses). The
- * member service checks the staff role and the two-person rule; this screen only shows who may press what.
+ * The member service's terms. Staff write a draft here and approve its latest revision (one staff member may do both,
+ * owner 2026-12-21), and the approved version is published on its effective date; published versions never change (the
+ * database refuses). The member service checks the staff role and that nothing is left to confirm.
  */
 export function TermsPage({ client, me }: { client: DawneerClient; me: string }) {
   const queries = useQueryClient();
@@ -163,8 +162,7 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
                           <button
                             type="button"
                             className="text-green-700 hover:underline disabled:opacity-50"
-                            disabled={busy || !mayApprove(draft, me)}
-                            title={mayApprove(draft, me) ? undefined : "그 개정을 쓴 사람은 승인할 수 없습니다"}
+                            disabled={busy}
                             onClick={() => decide.mutate({ draft, decision: "approved" })}
                           >
                             승인
