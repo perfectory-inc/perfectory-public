@@ -165,7 +165,17 @@
         "identity-edge": {
           "dir": "infra/identity-edge",
           "state_key": "identity-edge/terraform.tfstate",
-          "variables": ["account_id", "state_kms_key_id", "state_kms_region"]
+          "variables": ["account_id", "state_kms_key_id", "state_kms_region"],
+          "branch_plan_excludes": [
+            "data.aws_secretsmanager_secret_version.access_client",
+            "data.cloudflare_zero_trust_tunnel_cloudflared_token.identity",
+            "data.cloudflare_zero_trust_tunnel_cloudflared_token.console",
+            "data.cloudflare_zero_trust_tunnel_cloudflared_token.data_api",
+            "data.cloudflare_zero_trust_tunnel_cloudflared_token.listing_api",
+            "data.cloudflare_zero_trust_tunnel_cloudflared_token.member_api",
+            "data.cloudflare_zero_trust_tunnel_cloudflared_token.gongzzang"
+          ],
+          "branch_plan_excludes_reason": "What a worker branch's plan (aws-plan.yml) leaves out, with all that depends on it (tofu plan -exclude): the reads of a secret value. The plan role's floor refuses every secret's value (ci.read_only data_reads) and the read-only plan token gets no tunnel's token (Cloudflare answers 401 without Cloudflare Tunnel Write); main's plan and apply read them."
         },
         "shape-ledger": {
           "dir": "infra/shape-ledger",
@@ -183,7 +193,7 @@
           "variables": ["state_kms_key_id", "state_kms_region"]
         }
       },
-      "stacks_reason": "the edge stacks .github/workflows/cloudflare-apply.yml plans and applies (scripts/deploy/aws-stack.py), one job each, after main's release build, and plans daily to tell drift. Their state is in the R2 bucket state_bucket under state_key (the bucket was made by the host's former edge apply; its last state, edge/terraform.tfstate, is an orphan object since infra/identity-edge adopted the console edge, W130c, and the host apply was deleted, W142b), encrypted with state_key_alias; the Cloudflare half runs with the edge apply token, the AWS half (the front door's CloudFront, ACM and budget) as this role. Kept apart from ci.stacks: a pull request plans every ci.stacks entry with the plan role, which holds no Cloudflare token and no use of the state key. The lakehouse bucket's stack is the third: it imports the bucket once and writes its whole lifecycle list, and makes CI's compiler cache bucket (ci-compiler-cache.tf).",
+      "stacks_reason": "the edge stacks .github/workflows/cloudflare-apply.yml plans and applies (scripts/deploy/aws-stack.py), one job each, after main's release build, and plans daily to tell drift. Their state is in the R2 bucket state_bucket under state_key (the bucket was made by the host's former edge apply; its last state, edge/terraform.tfstate, is an orphan object since infra/identity-edge adopted the console edge, W130c, and the host apply was deleted, W142b), encrypted with state_key_alias; the Cloudflare half runs with the edge apply token, the AWS half (the front door's CloudFront, ACM and budget) as this role. Kept apart from ci.stacks: a worker branch plans them in their own job of aws-plan.yml with the plan role (which may use the state key, infra/aws-ci cloudflare.tf PlanTheEdgeStacks) and the read-only token infra/cloudflare-tokens makes (edge_plan), without the lock and without a refresh (the token reads only what the data sources read; drift is the daily plan's), leaving out a stack's branch_plan_excludes. The lakehouse bucket's stack is the third: it imports the bucket once and writes its whole lifecycle list, and makes CI's compiler cache bucket (ci-compiler-cache.tf).",
       "reason": "W123's move of the Cloudflare deploys off the data host (coordinator 2026-12-02). The workflows of GitHub environment cloudflare-prod (main only) assume this role with no stored key: it does what the front door's IAM user perfectory-cdn-apply did before it was deleted (infra/cdn/apply-policy.json, the front door's CloudFront, ACM in us-east-1 and its budget, all in this account); use the KMS key state_key_alias, which OpenTofu's aws_kms key provider encrypts the edge stacks' state with (stacks; the console edge is infra/identity-edge's); invoke the credential vendor through its vend_alias for the by-PNU smoke's read-only grant (the Worker deploy's smoke and the Worker deploy's smoke) (the vendor's grant is its alias's; the alias and its prefixes are the platform stack's); and tell the alarm topic when an apply fails. The key's administrators are the account's (its key policy hands the account's IAM the key), so the SSO admin decrypts a state by hand."
     },
     "alarm": {

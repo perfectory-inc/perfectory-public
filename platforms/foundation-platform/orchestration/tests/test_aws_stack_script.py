@@ -532,6 +532,33 @@ class TheCiAppliesItsOwnPermissions(unittest.TestCase):
         self.assertFalse(set(planned) & set(contract["ci"]["cloudflare"]["stacks"]))
         self.assertIn("#### `ci-root`", body)
 
+    def test_the_edge_job_plans_every_edge_stack_leaving_out_its_secret_reads(self) -> None:
+        planned = {}
+
+        def plan(argv: list[str]) -> int:
+            self.assertIn("--no-refresh", argv)
+            planned[argv[1]] = [arg.removeprefix("--exclude=") for arg in argv if arg.startswith("--exclude=")]
+            pathlib.Path(argv[argv.index("--summary") + 1]).write_text(f"#### `{argv[1]}`\n", encoding="utf-8")
+            return 0
+
+        work = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work, True)
+        with mock.patch.object(self.module, "main", side_effect=plan), mock.patch.object(self.module, "work_root", return_value=work):
+            body, ok = self.module.plan_every_stack("1" * 40, edge=True)
+        edge = self.module.contract()["ci"]["cloudflare"]["stacks"]
+        self.assertTrue(ok)
+        self.assertEqual(list(planned), list(edge))
+        self.assertIn("read-only plan token", body)
+        for name, excluded in planned.items():
+            self.assertEqual(excluded, edge[name].get("branch_plan_excludes", []))
+            # Each one a data source the stack declares: a renamed one would fail every branch's plan.
+            sources = "".join(path.read_text(encoding="utf-8") for path in (self.module.PLATFORM / edge[name]["dir"]).glob("*.tf"))
+            for address in excluded:
+                kind, source_type, source_name = address.split(".")
+                self.assertEqual(kind, "data")
+                self.assertIn(f'data "{source_type}" "{source_name}"', sources)
+        self.assertTrue(planned["identity-edge"])
+
     def test_a_change_only_sso_applies_fails_the_branch_s_plan(self) -> None:
         def plan(argv: list[str]) -> int:
             pathlib.Path(argv[argv.index("--summary") + 1]).write_text(f"#### `{argv[1]}`\n", encoding="utf-8")
@@ -852,6 +879,14 @@ class ThePresubmitAndTheAlarm(unittest.TestCase):
             self.assertEqual(module.main(["presubmit"]), 1, "a plan that fails keeps the change out of main")
         plan.assert_called_once_with("a" * 40, sso_empty=True)
         self.assertIn("plans", summary.read_text(encoding="utf-8"))
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/w/t2", "AWS_ACCESS_KEY_ID": "plan",
+                                          "GITHUB_SHA": "c" * 40}), \
+                mock.patch.object(module, "plan_every_stack", return_value=("edge plans", True)) as plan, \
+                mock.patch.object(module, "validate_every_stack", side_effect=AssertionError("the other job validates")), \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(module.main(["presubmit", "--edge"]), 0)
+            self.assertEqual(os.environ["CLOUDFLARE_ACCOUNT_ID"], module.contract()["ci"]["cloudflare"]["account_id"])
+        plan.assert_called_once_with("c" * 40, edge=True)
 
     def test_the_launch_gate_s_merge_queue_group_plans_like_a_worker_branch(self) -> None:
         module = load()

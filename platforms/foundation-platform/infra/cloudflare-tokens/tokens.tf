@@ -42,7 +42,7 @@ data "cloudflare_account_api_token_permission_groups_list" "all" {
 }
 
 locals {
-  groups = { for scope, key in { account = "com.cloudflare.api.account", zone = "com.cloudflare.api.account.zone" } : scope => {
+  groups = { for scope, key in { account = "com.cloudflare.api.account", zone = "com.cloudflare.api.account.zone", bucket = "com.cloudflare.edge.r2.bucket" } : scope => {
     for group in data.cloudflare_account_api_token_permission_groups_list.all.result : group.name => group.id... if contains(group.scopes, key)
   } }
   group_names = { for group in data.cloudflare_account_api_token_permission_groups_list.all.result : group.id => group.name }
@@ -100,6 +100,38 @@ resource "cloudflare_account_token" "edge_apply" {
   lifecycle {
     prevent_destroy = true
   }
+}
+
+# A worker branch's plan of the edge stacks (aws-plan.yml's edge job; the repository secrets
+# PERFECTORY_CI_EDGE_PLAN_TOKEN and _TOKEN_ID, which a fork's pull request never gets). The plan refreshes nothing
+# (-refresh=false: drift is the daily plan's), so it reads only what the stacks' data sources read, the zones and their
+# DNS records, and the edge states' objects, as the R2 key pair of the token's id and its value's SHA-256. No account
+# group: Workers R2 Storage Read would read every bucket's objects.
+resource "cloudflare_account_token" "edge_plan" {
+  account_id = local.edge.account_id
+  name       = "perfectory-ci-edge-plan"
+  policies = [
+    {
+      effect            = "allow"
+      permission_groups = [for name in ["Zone Read", "DNS Read"] : { id = one(local.groups.zone[name]) }]
+      resources         = jsonencode({ for name, zone in local.zone : zone => "*" })
+    },
+    {
+      effect            = "allow"
+      permission_groups = [{ id = one(local.groups.bucket["Workers R2 Storage Bucket Item Read"]) }]
+      resources         = jsonencode({ "com.cloudflare.edge.r2.bucket.${local.edge.account_id}_default_${local.edge.state_bucket}" = "*" })
+    },
+  ]
+}
+
+output "edge_plan_token_id" {
+  value     = cloudflare_account_token.edge_plan.id
+  sensitive = true
+}
+
+output "edge_plan_token" {
+  value     = cloudflare_account_token.edge_plan.value
+  sensitive = true
 }
 
 resource "aws_secretsmanager_secret" "photo_purge" {

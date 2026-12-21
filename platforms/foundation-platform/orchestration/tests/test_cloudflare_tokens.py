@@ -70,6 +70,13 @@ class TheTokenStack(unittest.TestCase):
         # Each policy's groups from its own scope: an account's groups for the account, a zone's for a zone.
         self.assertEqual(["local.groups.zone[name]" in edge[0]["permission_groups"], "local.groups.account[name]" in edge[1]["permission_groups"],
                           "local.groups.zone[name]" in edge[2]["permission_groups"]], [True, True, True])
+        # A branch's plan token (aws-plan.yml's edge job): what the data sources read, and the edge states' bucket alone;
+        # never an account group (Workers R2 Storage Read reads every bucket's objects).
+        zones, state = resources["cloudflare_account_token"]["edge_plan"]["policies"]
+        self.assertEqual((zones["permission_groups"], zones["resources"]),
+                         ('${[for name in ["Zone Read", "DNS Read"] : { id = one(local.groups.zone[name]) }]}', '${jsonencode({ for name, zone in local.zone : zone => "*" })}'))
+        self.assertEqual((state["permission_groups"], state["resources"]), ([{"id": '${one(local.groups.bucket["Workers R2 Storage Bucket Item Read"])}'}],
+                         '${jsonencode({ "com.cloudflare.edge.r2.bucket.${local.edge.account_id}_default_${local.edge.state_bucket}" = "*" })}'))
 
     def test_the_tokens_made_by_hand_are_imported_as_they_were_and_never_replaced(self) -> None:
         stack = PLATFORM / ci()["cloudflare"]["tokens"]["dir"]
