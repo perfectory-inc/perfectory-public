@@ -106,13 +106,12 @@ class ARunStartsTheSparkTaskThroughPipes(unittest.TestCase):
         skipping = dict(CONTRACT, tables={"silver.synthetic": {"skip": ["compaction"], "reason": "synthetic"}})
         self.assertEqual(maintenance.plan(["silver.synthetic"], skipping)["skip"]["silver.synthetic"], ["compaction"])
 
-    def test_the_catalogs_r2_reads_and_task_retries_are_the_engine_contracts(self):
+    def test_the_catalogs_r2_reads_are_the_engine_contracts_and_a_failed_task_runs_again(self):
         read = json.loads(maintenance.ENGINE_CONTRACT.read_text(encoding="utf-8"))["r2_read"]
         catalog = maintenance.plan(TABLES, CONTRACT)["catalog"]
         self.assertEqual(catalog["s3.retry.num-retries"], str(read["num_retries"]))
         self.assertEqual(catalog["http-client.apache.connection-time-to-live-ms"], str(read["connection_ttl_ms"]))
-        failures = read["task_max_failures"]
-        self.assertTrue(CONTRACT["aws"]["spark"]["master"].endswith(f",{failures}]"), "plain local[N] retries no task")
+        self.assertRegex(CONTRACT["aws"]["spark"]["master"], r"^local\[\d+,[2-9]\]$", "plain local[N] retries no task")
 
     def test_the_task_is_the_contracts_family_in_the_runs_network_at_the_contracts_size(self):
         network = {"cluster": "c", "launchType": "FARGATE", "networkConfiguration": {"awsvpcConfiguration": {}}}

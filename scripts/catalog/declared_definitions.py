@@ -655,7 +655,7 @@ def aws_jobs_checked(root, documents, aws):
 CATALOG_LAKEKEEPER = "lakekeeper"
 # The groups whose jobs write tables: a collector feeds a table through Bronze, and the table's own load writes it.
 TABLE_WRITER_GROUPS = ("silver", "gold")
-# What a writer's contract step reads besides its own tables (data-quality-check.py CODE_CHANGE_TABLE and
+# What a writer's contract step reads besides its own tables (contract_judge.py CODE_CHANGE_TABLE and
 # CODE_SNAPSHOT_TABLE): the rows check counts a renumbered 시도 under its new code, the region rule reads the codes.
 # A check's read, not an input: the run may touch them and its lane may select them, but no edge feeds it, so a new
 # code release starts no lane (2026-12-19: the complex lane's rows check said the change table was "not read").

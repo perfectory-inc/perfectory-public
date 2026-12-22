@@ -340,8 +340,6 @@
         "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json",
         "platforms/foundation-platform/orchestration/jobs.v1.json",
         "platforms/foundation-platform/orchestration/redaction/redact.py",
-        "platforms/foundation-platform/scripts/ops/data-quality-check.py",
-        "platforms/foundation-platform/scripts/ops/internal_http.py",
         "scripts/verify/foundation-dagster-aws.sh",
         "platforms/foundation-platform/jobs/**",
         "platforms/foundation-platform/datasets/**",

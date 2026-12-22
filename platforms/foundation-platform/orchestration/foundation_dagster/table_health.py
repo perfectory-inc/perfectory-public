@@ -18,8 +18,7 @@ In its place every table is held, after each load that changed it, to three chec
 
 The previous evaluation is Dagster's own (the check's metadata in its event log; no second store), as
 place_identity_checks.py first read it. Every number is the acceptance gates' list's: `table_key_unique`,
-`table_rows_by_sido`, `parcel_source_resolution`. Plain Python: the quality job runs it on the AWS code location
-(scripts/ops/data-quality-check.py, from aws/collect_lane.contract_checks) and the host's checks import it.
+`table_rows_by_sido`, `parcel_source_resolution`. contract_judge.check_table_health runs them.
 """
 
 import json

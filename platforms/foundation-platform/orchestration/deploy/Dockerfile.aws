@@ -76,9 +76,6 @@ COPY contracts /opt/foundation-platform/current/contracts
 COPY generated /opt/foundation-platform/current/generated
 COPY datasets /opt/foundation-platform/current/datasets
 COPY docs/catalog /opt/foundation-platform/current/docs/catalog
-# A load lane holds its tables to their data contracts with the quality job's own evaluation and its retry
-# (aws/collect_lane.py contract_checks, W109f).
-COPY scripts/ops/data-quality-check.py scripts/ops/internal_http.py /opt/foundation-platform/current/scripts/ops/
 # Every lane's Rust version, baked above (code_versions.BAKED): a release that changes a lane's entry or a declaration
 # it reaches re-runs that lane alone.
 COPY --from=code-versions /code-versions.json /opt/foundation-platform/current/orchestration/foundation_dagster/code-versions.json

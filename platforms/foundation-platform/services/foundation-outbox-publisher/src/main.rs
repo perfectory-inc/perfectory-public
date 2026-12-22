@@ -96,7 +96,6 @@ use foundation_publisher_core::industrial_complex_gold_profile_store;
 mod answers_file;
 mod lakehouse_catalog_reconcile;
 mod lakehouse_catalog_writes_check;
-mod lakehouse_file_shapes;
 mod lakehouse_query;
 mod lakehouse_reader;
 mod lakehouse_rebuild_publish;
@@ -449,8 +448,6 @@ enum Command {
     RegisterServingSourceLineage,
     #[command(name = "run")]
     RunPublisher,
-    #[command(name = "lakehouse-file-shapes")]
-    LakehouseFileShapes(answers_file::AnswersFile),
     #[command(name = "lakehouse-query")]
     LakehouseQuery(answers_file::AnswersFile),
     #[command(name = "lakehouse-rebuild-publish")]
@@ -911,7 +908,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RegisterServingSourceLineage => Box::pin(serving_source_lineage_register::run()),
         Command::RunPublisher => Box::pin(run_publisher()),
         // main() runs it before any runtime starts and exits with its outcome.
-        Command::LakehouseFileShapes(answers) => Box::pin(lakehouse_file_shapes::run(answers)),
         Command::LakehouseQuery(answers) => Box::pin(lakehouse_query::run(answers)),
         Command::LakehouseRebuildPublish => Box::pin(lakehouse_rebuild_publish::run()),
         Command::SeedLakehouseRegistry => Box::pin(lakehouse_registry_control::seed()),
