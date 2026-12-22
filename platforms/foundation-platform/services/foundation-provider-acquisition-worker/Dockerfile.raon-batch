@@ -8,7 +8,7 @@
 # vworld_dataset_sweep, orchestration/deploy/Dockerfile.aws-raon). Its builder passes the RAON Linux agent package's URL (the
 # vendor's; VWorld publishes only the Windows agent) and sha256 from the one place they are pinned,
 # config/provider-agent-packages.contract.json. The arguments have no defaults on purpose.
-FROM python:3.11-bookworm@sha256:44a0a52367a650db49c0a09d2ecf3abf3940061538a3ec6ae456ba251bd3b149
+FROM python:3.11-bookworm@sha256:59ce5371bb6eb927616f5882ac7a38a9230df547ef128c25f2e52327c2639fc6
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 

@@ -28,7 +28,8 @@ RUN NEXT_TELEMETRY_DISABLED=1 \
     INTERNAL_AUTH_SECRET=image-build-internal-auth-secret-32-ok \
     pnpm --filter @gongzzang/web build
 
-FROM node:24.22.3-bookworm@sha256:49f7adaf9f1574bc45c20ea317139b39a59d7e758d0e93745e112fd85cb42623 AS runtime
+# The slim image: the full one carries compilers, git and ImageMagick, which the server never runs.
+FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=builder /app/apps/web/.next/standalone /app

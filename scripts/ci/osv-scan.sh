@@ -14,8 +14,9 @@
 #   osv-scan.sh sarif <path>  the full scan of the checkout as SARIF, for code scanning; findings are
 #                             not a failure, a scan that did not complete is.
 #   osv-scan.sh images <path> how many known vulnerabilities each image AWS runs holds (its operating system's
-#                             packages too, which no lockfile names) and how many have a fix, as Markdown; counted,
-#                             never judged. A scan that did not complete fails.
+#                             packages too, which no lockfile names) and how many have a fix, as Markdown, and
+#                             each critical or high one with a fix in the log; counted, never judged. A scan that
+#                             did not complete fails.
 #
 # Upstream's reusable PR workflow checks out $GITHUB_BASE_REF, which GitHub sets only for pull
 # requests: in a merge group it would compare the head with itself. This runs the same two binaries
@@ -27,6 +28,20 @@ REPORT=target/supply-chain/osv-report.json
 # Every lockfile kind the repository tracks; tools/xtask/src/ci.rs OSV_LOCKFILES is the same list (its test).
 # OSV-Scanner reads any *.txt whose name holds `requirements` as pip's (uv pip compile's requirements-aws.txt and kin).
 LOCKFILES=('*Cargo.lock' '*pnpm-lock.yaml' '*requirements*.txt')
+
+# One row per vulnerability of an installed package, from the scanner's JSON as its own table counts them: neither an
+# advisory the distribution calls unimportant nor a language package the distribution owns and patches
+# (`experimental_pes`) is a row. An Ubuntu advisory names the release `Ubuntu:24.04:LTS`, the package `Ubuntu:24.04`.
+# `fixed` is the version that ends it, if any does.
+# shellcheck disable=SC2016 # jq's variables
+IMAGE_FINDINGS='[.results[] | select(.experimental_pes | not) | .source.path as $path | .packages[] | .package as $p
+  | (.vulnerabilities | INDEX(.id)) as $v | .groups[]
+  | select([.experimental_analysis[]? | select(.unimportant or .called == false)] == [])
+  | {path: $path, package: $p.name, version: $p.version, id: .ids[0], score: (.max_severity | tonumber? // 0),
+     fixed: ([$v[.ids[]].affected[]?
+       | select(.package.name == $p.name and (.package.ecosystem + ":" | startswith($p.ecosystem + ":")))
+       | .ranges[]?.events[]?.fixed // empty] | first)}]
+  | unique_by([.path, .package, .version, .id])'
 
 work="${RUNNER_TEMP:?RUNNER_TEMP is unset; this runs in a GitHub Actions job}/osv"
 rm -rf "$work"
@@ -75,34 +90,35 @@ if [[ "${1:-}" == images ]]; then
   mkdir -p "${2%/*}"
   python3 scripts/deploy/aws-release-images.py --newest >"$work/images"
   bash scripts/ci/docker-pull.sh "$OSV_IMAGE"
-  printf '| image | platform | found | fixable |\n|---|---|---|---|\n' >"$2"
+  printf '| image | platform | found | critical | high | fixable | fixable critical | fixable high |\n|---|---|---|---|---|---|---|---|\n' >"$2"
   while read -r name platform image; do
     DOCKER_DEFAULT_PLATFORM="$platform" bash scripts/ci/docker-pull.sh "$image"
     docker save --output "$work/out/image.tar" "$image"
     status=0
     docker run --pull=never --rm -v "$work/out:/out" --entrypoint /root/osv-scanner "$OSV_IMAGE" \
-      scan image --archive /out/image.tar --format=table --output-file=/out/image.txt </dev/null || status=$?
+      scan image --archive /out/image.tar --format=json --output-file=/out/image.json </dev/null || status=$?
     # 0 none, 1 some, 128 no package it can read (a static binary alone).
     case "$status" in
-      0) found="0" fixable="0" ;;
-      1)
-        found="$(grep -m1 -E '^Total [0-9]+ packages? affected' "$work/out/image.txt")"
-        fixable="$(grep -m1 -oE '^[0-9]+ vulnerabilit(y|ies) can be fixed' "$work/out/image.txt")"
-        # Each package, with whether it has a fix, in the job's log.
-        echo "::group::$name $platform"
-        cat "$work/out/image.txt"
+      0 | 1)
+        counts="$(jq -r "$IMAGE_FINDINGS"' | def severe(low; high): map(select(.score >= low and .score < high));
+          map(select(.fixed)) as $fixable
+          | [length, (severe(9; 11) | length), (severe(7; 9) | length), ($fixable | length),
+             ($fixable | severe(9; 11) | length), ($fixable | severe(7; 9) | length)] | join(" | ")' "$work/out/image.json")"
+        echo "::group::$name $platform: critical and high with a fix"
+        jq -r "$IMAGE_FINDINGS"' | map(select(.fixed and .score >= 7)) | sort_by(-.score)[]
+          | "\(.score) \(.package) \(.version) -> \(.fixed) \(.id)"' "$work/out/image.json"
         echo "::endgroup::"
         ;;
-      128) found="no package to read" fixable="" ;;
+      128) counts="no package to read | | | | |" ;;
       *)
         echo "::error::OSV-Scanner did not complete on $name (exit $status)"
         exit 1
         ;;
     esac
-    echo "| $name | $platform | $found | ${fixable%% *} |" | tee -a "$2"
+    echo "| $name | $platform | $counts |" | tee -a "$2"
     # A runner's disk does not hold them all at once.
     docker image rm --force "$image" >/dev/null
-    rm -f "$work/out/image.tar" "$work/out/image.txt"
+    rm -f "$work/out/image.tar" "$work/out/image.json"
   done <"$work/images"
   exit 0
 fi
