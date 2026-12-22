@@ -203,6 +203,7 @@ resource "aws_ecs_task_definition" "listing_api" {
       environment = concat(
         [
           { name = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value = "127.0.0.1:${local.listing_api_service.api_port}" },
+          { name = "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.listing_api.per_task) },
           { name = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value = "postgres://${local.foundation.listing_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-listing-api" },
           { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },
           # Writes: a member's token is verified against the public issuer, and the member API answers who they are and
@@ -253,11 +254,11 @@ resource "aws_ecs_service" "listing_api" {
   name             = local.listing_api_service.name
   cluster          = aws_ecs_cluster.platform.id
   task_definition  = aws_ecs_task_definition.listing_api.arn
-  desired_count    = local.listing_api_service.desired_count
+  desired_count    = local.listing_api_service.scaling.min_tasks
   launch_type      = "FARGATE"
   platform_version = "LATEST"
   propagate_tags   = "SERVICE"
-  # One task; a new one may start beside the old, since the store and the lakehouse are its only state.
+  # A new task may start beside the old, since the store and the lakehouse are its only state.
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
   deployment_circuit_breaker {
@@ -273,4 +274,8 @@ resource "aws_ecs_service" "listing_api" {
   wait_for_steady_state = true
   # The identity configuration writes the results' <service>_audience its task reads; it runs first.
   depends_on = [aws_iam_role_policy.listing_api_execution, aws_iam_role_policy.listing_api, terraform_data.database_bootstrap, terraform_data.identity_config]
+  # Application Auto Scaling owns the count (autoscaling.tf).
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
 }
