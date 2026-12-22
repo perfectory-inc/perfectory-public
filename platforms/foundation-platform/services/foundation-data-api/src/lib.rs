@@ -19,11 +19,12 @@ use std::{
 };
 
 use anyhow::Context;
-use axum::{routing::get, Router};
+use axum::{http::StatusCode, routing::get, Router};
 use foundation_outbox::object_storage::WorkStoreSettings;
-use foundation_shared_kernel::settings::non_blank;
+use foundation_shared_kernel::{limits, settings::non_blank};
 use meilisearch_sdk::client::Client;
 use serde::Deserialize;
+use tower_http::timeout::TimeoutLayer;
 use utoipa::OpenApi;
 
 pub use places::{Place, PlaceVersion, NO_PLACE_ID, SIDO_NOT_COVERED};
@@ -267,6 +268,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/places:lookup", get(places::lookup))
         .route("/v1/queryables", get(queryables::queryables))
         .route("/v1/regions", get(regions::regions))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::GATEWAY_TIMEOUT,
+            limits::REQUEST,
+        ))
         .with_state(state)
         // The edge keeps each body and asks again with its tag (foundation_http_validators).
         .layer(axum::middleware::from_fn(

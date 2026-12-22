@@ -6,7 +6,7 @@ use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{parse_foundation_endpoint_url, FoundationEndpointUrlError};
+use crate::{parse_foundation_endpoint_url, FoundationEndpointUrlError, SENT_ONCE};
 
 mod business;
 mod consent;
@@ -425,6 +425,7 @@ impl MemberApiClient {
             self.policy
         } else {
             Policy {
+                timeout_ms: u64::try_from(SENT_ONCE.as_millis()).unwrap_or(u64::MAX),
                 max_retries: 0,
                 ..self.policy
             }

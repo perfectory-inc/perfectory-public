@@ -100,6 +100,7 @@ pub async fn connect_postgres(
 ) -> Result<sqlx::PgPool, StartupError> {
     PgPoolOptions::new()
         .max_connections(max_connections)
+        .acquire_timeout(std::time::Duration::from_secs(3))
         .connect(database_url)
         .await
         .map_err(|source| StartupError::PostgresConnect {

@@ -37,10 +37,11 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use foundation_shared_kernel::settings::non_blank;
+use foundation_shared_kernel::{limits, settings::non_blank};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
+use tower_http::timeout::TimeoutLayer;
 use uuid::Uuid;
 
 /// The one definition of a listing's fields.
@@ -533,7 +534,6 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/listings/mine", get(write::mine))
         .route("/v1/listings/activity", get(activity::activity))
         .route("/v1/listings/photos", post(photo::upload))
-        .route("/v1/listings/photos/{upload_id}", post(photo::confirm))
         // POST is a transition, `{listing_id}:{action}` (write::act): one segment, as places:lookup.
         .route(
             "/v1/listings/{listing_id}",
@@ -550,6 +550,16 @@ pub fn router(state: AppState) -> Router {
             "/v1/review/reports/{report_id}",
             get(report::review_one).post(report::decide),
         )
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::GATEWAY_TIMEOUT,
+            limits::REQUEST,
+        ))
+        // Copies the put file in the object store.
+        .route("/v1/listings/photos/{upload_id}", post(photo::confirm))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::GATEWAY_TIMEOUT,
+            limits::LONG_REQUEST,
+        ))
         .with_state(state)
         // The edge keeps each body and asks again with its tag (foundation_http_validators).
         .layer(axum::middleware::from_fn(
@@ -1000,6 +1010,7 @@ async fn photo_purge(settings: &ListingApiSettings) -> Option<Arc<purge::Purge>>
 pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
     let pool = PgPoolOptions::new()
         .max_connections(settings.db_max_connections)
+        .acquire_timeout(limits::DB_CONNECTION)
         .connect(&settings.database_url)
         .await
         .context("the listing store does not connect")?;
