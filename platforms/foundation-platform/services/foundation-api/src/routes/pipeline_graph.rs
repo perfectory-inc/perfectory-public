@@ -1,20 +1,16 @@
 //! Foundation Platform pipeline graph HTTP handler.
 
 use std::{
-    collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
+    sync::OnceLock,
 };
 
-use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Serialize;
-use serde_json::{json, Map as JsonMap, Value as JsonValue};
-
-use crate::state::{AppState, IngestionRunMetric, OutboxQueueMetric};
+use serde_json::Value as JsonValue;
 
 const PIPELINE_GRAPH_REGISTRY_PATH_ENV: &str =
     foundation_shared_kernel::settings::names::PIPELINE_GRAPH_REGISTRY_PATH;
@@ -22,26 +18,8 @@ const DEFAULT_PIPELINE_GRAPH_REGISTRY_PATH: &str = "docs/catalog/pipeline-graph.
 
 static PIPELINE_GRAPH_ARTIFACTS: OnceLock<Result<PipelineGraphArtifacts, String>> = OnceLock::new();
 
-pub async fn get_pipeline_graph(
-    State(state): State<Arc<AppState>>,
-) -> Result<Json<JsonValue>, PipelineGraphError> {
-    let database_ready = state.database_ready().await;
-    let (ingestion_runs, outbox_queues) = if database_ready {
-        tokio::join!(
-            state.latest_ingestion_run_metrics(),
-            state.outbox_queue_metrics()
-        )
-    } else {
-        (Vec::new(), Vec::new())
-    };
-
-    let snapshot = RuntimeSnapshot {
-        database_ready,
-        ingestion_runs,
-        outbox_queues,
-    };
-
-    Ok(Json(pipeline_graph_response(&snapshot)?))
+pub async fn get_pipeline_graph() -> Result<Json<&'static JsonValue>, PipelineGraphError> {
+    Ok(Json(&pipeline_graph_artifacts()?.registry))
 }
 
 fn pipeline_graph_artifacts() -> Result<&'static PipelineGraphArtifacts, PipelineGraphError> {
@@ -53,7 +31,7 @@ fn pipeline_graph_artifacts() -> Result<&'static PipelineGraphArtifacts, Pipelin
     }
 }
 
-/// The pipeline graph as the release ships it, without the runtime overlay.
+/// The pipeline graph as the release ships it.
 ///
 /// What the data catalog's search and entity routes read.
 ///
@@ -64,27 +42,6 @@ pub fn registry() -> Result<&'static JsonValue, String> {
     pipeline_graph_artifacts()
         .map(|artifacts| &artifacts.registry)
         .map_err(|error| error.message)
-}
-
-fn pipeline_graph_response(snapshot: &RuntimeSnapshot) -> Result<JsonValue, PipelineGraphError> {
-    pipeline_graph_response_from_artifacts(snapshot, pipeline_graph_artifacts()?)
-}
-
-fn pipeline_graph_response_from_artifacts(
-    snapshot: &RuntimeSnapshot,
-    artifacts: &PipelineGraphArtifacts,
-) -> Result<JsonValue, PipelineGraphError> {
-    let binding_index = runtime_binding_index(&artifacts.registry)?;
-    let mut graph = artifacts.registry.clone();
-    let graph_object = graph.as_object_mut().ok_or_else(|| PipelineGraphError {
-        message: "pipeline graph registry artifact root is not a JSON object".to_owned(),
-    })?;
-
-    graph_object.insert(
-        "runtime".to_owned(),
-        runtime_overlay(snapshot, &binding_index),
-    );
-    Ok(graph)
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -134,185 +91,6 @@ fn repository_root() -> PathBuf {
         .collect()
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct RuntimeSnapshot {
-    database_ready: bool,
-    ingestion_runs: Vec<IngestionRunMetric>,
-    outbox_queues: Vec<OutboxQueueMetric>,
-}
-
-#[derive(Debug, Default, Eq, PartialEq)]
-struct RuntimeBindingIndex {
-    ingestion_sources: HashMap<String, String>,
-    outbox_scopes: HashMap<String, String>,
-}
-
-fn runtime_binding_index(registry: &JsonValue) -> Result<RuntimeBindingIndex, PipelineGraphError> {
-    let nodes = registry
-        .get("nodes")
-        .and_then(JsonValue::as_array)
-        .ok_or_else(|| PipelineGraphError {
-            message: "pipeline graph registry artifact nodes is not an array".to_owned(),
-        })?;
-    let mut index = RuntimeBindingIndex::default();
-
-    for node in nodes {
-        let node_id =
-            node.get("id")
-                .and_then(JsonValue::as_str)
-                .ok_or_else(|| PipelineGraphError {
-                    message: "pipeline graph node is missing id".to_owned(),
-                })?;
-
-        let Some(bindings) = node.get("runtime_bindings") else {
-            continue;
-        };
-        let bindings = bindings.as_array().ok_or_else(|| PipelineGraphError {
-            message: format!("{node_id}.runtime_bindings is not an array"),
-        })?;
-
-        for binding in bindings {
-            let kind = binding
-                .get("kind")
-                .and_then(JsonValue::as_str)
-                .ok_or_else(|| PipelineGraphError {
-                    message: format!("{node_id}.runtime_bindings[].kind is required"),
-                })?;
-            let value = binding
-                .get("value")
-                .and_then(JsonValue::as_str)
-                .ok_or_else(|| PipelineGraphError {
-                    message: format!("{node_id}.runtime_bindings[].value is required"),
-                })?;
-
-            match kind {
-                "ingestion_source" => {
-                    insert_runtime_binding(&mut index.ingestion_sources, kind, value, node_id)?;
-                }
-                "outbox_scope" => {
-                    insert_runtime_binding(&mut index.outbox_scopes, kind, value, node_id)?;
-                }
-                _ => {
-                    return Err(PipelineGraphError {
-                        message: format!("{node_id}.runtime_bindings[] has unknown kind: {kind}"),
-                    });
-                }
-            }
-        }
-    }
-
-    Ok(index)
-}
-
-fn insert_runtime_binding(
-    bindings: &mut HashMap<String, String>,
-    kind: &str,
-    value: &str,
-    node_id: &str,
-) -> Result<(), PipelineGraphError> {
-    if value.trim().is_empty() {
-        return Err(PipelineGraphError {
-            message: format!("{node_id}.runtime_bindings[] has blank value for kind {kind}"),
-        });
-    }
-
-    if let Some(previous_node_id) = bindings.insert(value.to_owned(), node_id.to_owned()) {
-        if previous_node_id != node_id {
-            return Err(PipelineGraphError {
-                message: format!(
-                    "runtime binding {kind}:{value} is duplicated by {previous_node_id} and {node_id}"
-                ),
-            });
-        }
-    }
-
-    Ok(())
-}
-
-fn runtime_overlay(snapshot: &RuntimeSnapshot, binding_index: &RuntimeBindingIndex) -> JsonValue {
-    let mut nodes = JsonMap::new();
-
-    for metric in &snapshot.ingestion_runs {
-        if let Some(node_id) = binding_index.ingestion_sources.get(&metric.source_slug) {
-            nodes.insert(node_id.to_owned(), ingestion_overlay(metric));
-        }
-    }
-
-    for metric in &snapshot.outbox_queues {
-        if let Some(node_id) = binding_index.outbox_scopes.get(&metric.scope) {
-            nodes.insert(node_id.to_owned(), outbox_overlay(metric));
-        }
-    }
-
-    json!({
-        "database_ready": snapshot.database_ready,
-        "nodes": nodes,
-    })
-}
-
-fn ingestion_overlay(metric: &IngestionRunMetric) -> JsonValue {
-    json!({
-        "status": ingestion_status(metric),
-        "reason": format!(
-            "latest ingestion run status={} records_seen={} objects_written={}",
-            metric.status, metric.logical_records_seen, metric.objects_written
-        ),
-        "observed": {
-            "finished_at_unix_seconds": metric.finished_at_unix_seconds,
-            "duration_seconds": metric.duration_seconds,
-            "logical_records_seen": metric.logical_records_seen,
-            "objects_written": metric.objects_written,
-            "raw_response_size_bytes": metric.raw_response_size_bytes
-        }
-    })
-}
-
-fn ingestion_status(metric: &IngestionRunMetric) -> &'static str {
-    if metric.status.eq_ignore_ascii_case("failed") {
-        return "failed";
-    }
-
-    if metric.status.eq_ignore_ascii_case("running") {
-        return "running";
-    }
-
-    if metric.status.eq_ignore_ascii_case("succeeded") && metric.objects_written > 0 {
-        return "healthy";
-    }
-
-    "stale"
-}
-
-fn outbox_overlay(metric: &OutboxQueueMetric) -> JsonValue {
-    json!({
-        "status": outbox_status(metric),
-        "reason": format!(
-            "outbox scope={} pending={} retry={} oldest_pending_age_seconds={}",
-            metric.scope,
-            metric.pending_event_count,
-            metric.retry_event_count,
-            metric.oldest_pending_age_seconds
-        ),
-        "observed": {
-            "pending_event_count": metric.pending_event_count,
-            "retry_event_count": metric.retry_event_count,
-            "oldest_pending_age_seconds": metric.oldest_pending_age_seconds
-        }
-    })
-}
-
-const fn outbox_status(metric: &OutboxQueueMetric) -> &'static str {
-    if metric.retry_event_count > 0 {
-        return "failed";
-    }
-
-    if metric.pending_event_count > 0 {
-        return "stale";
-    }
-
-    "healthy"
-}
-
 #[derive(Debug)]
 pub struct PipelineGraphError {
     message: String,
@@ -342,21 +120,9 @@ impl IntoResponse for PipelineGraphError {
 mod tests {
     use super::{
         artifact_path_from, load_pipeline_graph_artifacts_from_path, pipeline_graph_artifacts,
-        pipeline_graph_response, pipeline_graph_response_from_artifacts, runtime_binding_index,
-        runtime_overlay, RuntimeSnapshot,
     };
-    use crate::state::{IngestionRunMetric, OutboxQueueMetric};
     use serde_json::json;
     use std::path::PathBuf;
-
-    fn registry_bindings() -> super::RuntimeBindingIndex {
-        runtime_binding_index(
-            &pipeline_graph_artifacts()
-                .expect("pipeline graph artifacts")
-                .registry,
-        )
-        .expect("runtime bindings")
-    }
 
     #[test]
     fn registry_is_the_foundation_platform_pipeline_graph_contract() {
@@ -490,134 +256,12 @@ mod tests {
 
         let artifacts =
             load_pipeline_graph_artifacts_from_path(&registry_path).expect("file-backed artifacts");
-        let graph = pipeline_graph_response_from_artifacts(
-            &RuntimeSnapshot {
-                database_ready: false,
-                ingestion_runs: Vec::new(),
-                outbox_queues: Vec::new(),
-            },
-            &artifacts,
-        )
-        .expect("file-backed graph response");
+        let graph = artifacts.registry;
 
         assert_eq!(graph["schema_version"], 2);
         assert_eq!(graph["nodes"][0]["id"], "custom-cutover-blocker");
 
         let _ = std::fs::remove_dir_all(root);
         Ok(())
-    }
-
-    #[test]
-    fn response_returns_the_registry_contract() {
-        let graph = pipeline_graph_response(&RuntimeSnapshot {
-            database_ready: false,
-            ingestion_runs: Vec::new(),
-            outbox_queues: Vec::new(),
-        })
-        .expect("pipeline graph response");
-
-        assert_eq!(graph["schema_version"], 2);
-        assert_eq!(graph["viewer_policy"]["ui_state_store"], "product-viewer");
-        assert_eq!(graph["runtime"]["database_ready"], false);
-    }
-
-    #[test]
-    fn runtime_overlay_resolves_nodes_from_registry_bindings() {
-        let registry = json!({
-            "nodes": [
-                {
-                    "id": "custom-building-ingest",
-                    "runtime_bindings": [
-                        {
-                            "kind": "ingestion_source",
-                            "value": "custom-building-source"
-                        }
-                    ]
-                },
-                {
-                    "id": "custom-outbox-fanout",
-                    "runtime_bindings": [
-                        {
-                            "kind": "outbox_scope",
-                            "value": "custom-scope"
-                        }
-                    ]
-                }
-            ]
-        });
-        let bindings = runtime_binding_index(&registry).expect("runtime bindings");
-        let snapshot = RuntimeSnapshot {
-            database_ready: true,
-            ingestion_runs: vec![IngestionRunMetric {
-                source_slug: "custom-building-source".to_owned(),
-                status: "succeeded".to_owned(),
-                finished_at_unix_seconds: 1_779_120_060,
-                duration_seconds: 90,
-                logical_records_seen: 500,
-                objects_written: 5,
-                raw_response_size_bytes: 65_536,
-            }],
-            outbox_queues: vec![OutboxQueueMetric {
-                scope: "custom-scope".to_owned(),
-                pending_event_count: 0,
-                retry_event_count: 0,
-                oldest_pending_age_seconds: 0,
-            }],
-        };
-
-        let overlay = runtime_overlay(&snapshot, &bindings);
-
-        assert_eq!(
-            overlay["nodes"]["custom-building-ingest"]["status"],
-            "healthy"
-        );
-        assert_eq!(
-            overlay["nodes"]["custom-outbox-fanout"]["status"],
-            "healthy"
-        );
-    }
-
-    #[test]
-    fn runtime_overlay_marks_observed_pipeline_nodes_without_changing_registry() {
-        let snapshot = RuntimeSnapshot {
-            database_ready: true,
-            ingestion_runs: vec![IngestionRunMetric {
-                source_slug: "data-go-kr-building-register".to_owned(),
-                status: "succeeded".to_owned(),
-                finished_at_unix_seconds: 1_779_120_060,
-                duration_seconds: 90,
-                logical_records_seen: 500,
-                objects_written: 5,
-                raw_response_size_bytes: 65_536,
-            }],
-            outbox_queues: vec![OutboxQueueMetric {
-                scope: "catalog".to_owned(),
-                pending_event_count: 0,
-                retry_event_count: 0,
-                oldest_pending_age_seconds: 0,
-            }],
-        };
-
-        let bindings = registry_bindings();
-        let overlay = runtime_overlay(&snapshot, &bindings);
-
-        assert_eq!(overlay["database_ready"], true);
-        assert_eq!(
-            overlay["nodes"]["building-register-bronze-ingest"]["status"],
-            "healthy"
-        );
-        assert_eq!(
-            overlay["nodes"]["outbox-catalog-event-fanout"]["status"],
-            "healthy"
-        );
-        assert_eq!(
-            pipeline_graph_artifacts().expect("registry").registry["nodes"]
-                .as_array()
-                .expect("nodes")
-                .iter()
-                .find(|node| node["id"] == "silver-industrial-complex")
-                .expect("industrial complex table")["status"],
-            "implemented"
-        );
     }
 }

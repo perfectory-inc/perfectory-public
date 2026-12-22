@@ -3,7 +3,9 @@
 //! Staff read the data catalog through Foundation; the catalog's own store (`DataHub`) is behind
 //! this API and never reached by a browser. The staff console (Dawneer) uses these types by path.
 
-use chrono::{DateTime, Utc};
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -86,6 +88,75 @@ pub struct AwsLane {
 pub struct AwsLanes {
     /// The lanes.
     pub lanes: Vec<AwsLane>,
+}
+
+/// What a source's data is like now, worst first.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DataState {
+    /// Its collection or load failed past its retries, or a check of it did.
+    Failed,
+    /// Nothing new for longer than its release allows, or a daily check or a load of it did not run.
+    Late,
+    /// Stopped on purpose.
+    Paused,
+    /// Not judged yet, by a judge that started over.
+    Unjudged,
+    /// As it should be.
+    Ok,
+    /// Nothing collects it.
+    NotCollected,
+}
+
+/// One source: what Dagster judged of it, and what the Bronze ledger holds.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+pub struct DataStatusSource {
+    /// Its name; two sources may share one.
+    pub name: String,
+    /// How it is.
+    pub state: DataState,
+    /// Why, in one sentence; empty when it is as it should be.
+    pub why: String,
+    /// The lane the state is of; its Dagster job is `<lane>_job`.
+    pub lane: Option<String>,
+    /// How often its provider gives a new one.
+    pub cadence: Option<String>,
+    /// The screens its data reaches.
+    pub screens: Vec<String>,
+    /// When something new of it last came.
+    pub newest_at: Option<DateTime<Utc>>,
+    /// The newest day its provider says the data is of.
+    pub as_of: Option<NaiveDate>,
+}
+
+/// A step past the sources' own collection and load that failed, is late or that a rollback holds.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+pub struct DataStatusStep {
+    /// What it makes.
+    pub name: String,
+    /// How it is.
+    pub state: DataState,
+    /// Why, in one sentence.
+    pub why: String,
+    /// Its lane.
+    pub lane: String,
+}
+
+/// Every source's state as Dagster's incident sensor last judged it.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+pub struct DataStatus {
+    /// When it last judged everything; none before the first time.
+    pub judged_at: Option<DateTime<Utc>>,
+    /// Whether that is recent enough to say how things are now. When false, nothing here is.
+    pub current: bool,
+    /// Since when the automation is stopped on purpose, and until when.
+    pub paused: Option<String>,
+    /// The sources, by slug.
+    pub sources: BTreeMap<String, DataStatusSource>,
+    /// The later steps that failed, are late or that a rollback holds.
+    pub steps: Vec<DataStatusStep>,
+    /// The state of each pipeline-graph dataset a lane makes, by node id.
+    pub datasets: BTreeMap<String, DataState>,
 }
 
 /// A request to run one lane once now.

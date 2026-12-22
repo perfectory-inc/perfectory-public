@@ -15,7 +15,8 @@ use axum::{
 use foundation_contracts::data_catalog::{
     AuditDigestView, AuditEventPage, AuditEventView, AuditImportSource, AuditImportStatusPage,
     AwsLane, AwsLanes, DataCatalogEntity, DataCatalogEntityKind, DataCatalogField,
-    DataCatalogNeighbourhood, DataCatalogSearchPage, RunNowRecorded, RunNowRequest,
+    DataCatalogNeighbourhood, DataCatalogSearchPage, DataState, DataStatus, DataStatusSource,
+    DataStatusStep, RunNowRecorded, RunNowRequest,
 };
 use foundation_contracts::error::{ApiErrorResponse, InternalApiErrorResponse};
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
@@ -25,6 +26,7 @@ use super::api_error::ApiError;
 use crate::state::AppState;
 
 mod audit;
+mod data_status;
 mod entities;
 mod lanes;
 
@@ -33,11 +35,12 @@ mod lanes;
     info(
         title = "Foundation Platform staff data catalog API",
         version = "1.0.0",
-        description = "Find data and read its description, columns and one step of lineage either way; list the AWS lanes and run one once now; read the audit chain."
+        description = "Find data and read its description, columns and one step of lineage either way; read what each source's data is like now; list the AWS lanes and run one once now; read the audit chain."
     ),
     paths(
         entities::search,
         entities::entity,
+        data_status::data_status,
         lanes::lanes,
         lanes::run_now,
         audit::audit_events,
@@ -50,6 +53,10 @@ mod lanes;
         DataCatalogField,
         DataCatalogNeighbourhood,
         DataCatalogSearchPage,
+        DataState,
+        DataStatus,
+        DataStatusSource,
+        DataStatusStep,
         AwsLanes,
         AwsLane,
         RunNowRequest,
@@ -102,6 +109,10 @@ pub(super) fn routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .route(
             "/data-catalog/v1/entity",
             super::protected_route(get(entities::entity), state, read, None),
+        )
+        .route(
+            "/data-catalog/v1/data-status",
+            super::protected_route(get(data_status::data_status), state, read, None),
         )
         .route(
             "/data-catalog/v1/lanes",
