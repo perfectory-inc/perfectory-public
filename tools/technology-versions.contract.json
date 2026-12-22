@@ -59,7 +59,7 @@
     "node:24.24.0-bookworm": "sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f",
     "postgis/postgis:17-3.5": "sha256:01a6a70e41e6c4467c8f55f6063555ed72db2d6662cd0d571040d42eadaeb6f6",
     "postgis/postgis:17-3.5-alpine": "sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f",
-    "postgres:17-alpine": "sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
+    "postgres:17-alpine": "sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
     "public.ecr.aws/aws-cli/aws-cli:2.34.39": "sha256:9718d8901c16f636fe9d135c52fd5e88d7788f25afee1f95049b15a8e458b474",
     "public.ecr.aws/docker/library/python:3.14.11-slim-trixie": "sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76",
     "quay.io/lakekeeper/catalog:v0.15.3": "sha256:44c71546537d905e6b0a4c4e0b754998e0f8c65b6eab0b7b3c40849082dfb628",
