@@ -6,6 +6,7 @@
 pub mod building_register_floor_silver_plan;
 
 pub mod building_register_basis;
+mod building_register_line;
 /// Building-register main title parsing for floor-count and building-link witnesses.
 pub mod building_register_row_identity;
 pub mod building_register_title;
@@ -40,6 +41,8 @@ pub mod publish_industrial_complex_gold_pointer;
 
 mod silver_quality;
 
+mod silver_row_json;
+
 /// Silver normalization helpers for `VWorld` cadastral parcel-boundary rows.
 pub mod vworld_cadastral_silver_plan;
 
@@ -67,7 +70,6 @@ pub use building_register_unit_area_silver_plan::{
     building_register_unit_area_silver_part_row_to_jsonl,
     building_register_unit_area_silver_row_to_jsonl,
     normalize_building_register_unit_area_silver_rows,
-    parse_building_register_unit_area_source_row_from_hub_bulk_text_line,
     parse_building_register_unit_area_source_row_from_hub_bulk_text_line_via, unit_area_key_rank,
     BuildingRegisterUnitAreaSilverRow, BuildingRegisterUnitAreaSilverRowsInput,
     BuildingRegisterUnitAreaSourceRow,
@@ -75,7 +77,6 @@ pub use building_register_unit_area_silver_plan::{
 pub use building_register_unit_silver_plan::{
     building_register_unit_silver_row_to_jsonl, normalize_building_register_unit_silver_rows,
     normalize_building_register_unit_silver_rows_with_parent_keys,
-    parse_building_register_unit_source_row_from_hub_bulk_text_line,
     parse_building_register_unit_source_row_from_hub_bulk_text_line_via, unit_key_rank,
     BuildingRegisterUnitSilverPlanError, BuildingRegisterUnitSilverRow,
     BuildingRegisterUnitSilverRowsInput, BuildingRegisterUnitSourceRow,
