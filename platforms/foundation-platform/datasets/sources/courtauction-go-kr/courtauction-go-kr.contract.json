@@ -3,7 +3,7 @@
   "version": 1,
   "base_url": "https://www.courtauction.go.kr",
   "item_search": {
-    "$comment": "물건 검색 (진행 물건). cortAuctnSrchCondCd 0004601/0004602 and lclDspslGdsLstUsgCd 10000/20000 are the four combinations the site's own search form sends; the codes are stored as given, their meanings are not restated here. A pass is complete only when every combination was read to its last page.",
+    "$comment": "물건 검색 (진행 물건). Each cortAuctnSrchCondCd (0004601/0004602) is asked for every lclDspslGdsLstUsgCd that holds real estate; the codes are stored as given, their meanings are the 공통코드's. The usage is that of one listed object, not of the 물건: a court that files every object of a 물건 under 40000 (기타) has it in neither 10000 (토지) nor 20000 (건물). Until 2026-12-22 only those two were asked and such 물건 never came, factories and knowledge industry centre units among them (29 of the 42,000 of six weeks of 매각공고; 40000 answered 857 rows for 0004601 on 2026-12-22). 40000 also holds fishing and mining rights, which get no PNU. 30000 (차량및운송장비: cars, machinery, ships) is not asked. A pass is complete only when every combination was read to its last page.",
     "dataset_slug": "item",
     "operation": "searchControllerMain",
     "path": "/pgj/pgjsearch/searchControllerMain.on",
@@ -13,8 +13,10 @@
     "conditions": [
       {"cortAuctnSrchCondCd": "0004601", "lclDspslGdsLstUsgCd": "10000"},
       {"cortAuctnSrchCondCd": "0004601", "lclDspslGdsLstUsgCd": "20000"},
+      {"cortAuctnSrchCondCd": "0004601", "lclDspslGdsLstUsgCd": "40000"},
       {"cortAuctnSrchCondCd": "0004602", "lclDspslGdsLstUsgCd": "10000"},
-      {"cortAuctnSrchCondCd": "0004602", "lclDspslGdsLstUsgCd": "20000"}
+      {"cortAuctnSrchCondCd": "0004602", "lclDspslGdsLstUsgCd": "20000"},
+      {"cortAuctnSrchCondCd": "0004602", "lclDspslGdsLstUsgCd": "40000"}
     ],
     "date_window": {
       "$comment": "Every item-search request carries this bid-date range, fixed for the whole run from its KST start date. Without it the server answers a default range that slides a day every day (2026-10-21: the four conditions held 63,005 rows without dates and 108,306 with this range), so items whose sale date lies past the default look as if they left the list. The Silver load counts a pass as complete only when its requests carried both fields.",
@@ -34,7 +36,8 @@
     "headers": {"submissionid": "mf_wfm_mainFrame_sbm_selectDspslRsltSrch", "SC-Pgmid": "PGJ158M01"},
     "conditions": [
       {"lclDspslGdsLstUsgCd": "10000"},
-      {"lclDspslGdsLstUsgCd": "20000"}
+      {"lclDspslGdsLstUsgCd": "20000"},
+      {"lclDspslGdsLstUsgCd": "40000"}
     ]
   },
   "item_detail": {
