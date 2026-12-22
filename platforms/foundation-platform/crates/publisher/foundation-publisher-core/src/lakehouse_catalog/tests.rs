@@ -6,7 +6,7 @@ use iceberg::{
         NestedField, Operation, PrimitiveType, Schema, Snapshot, SnapshotReference,
         SnapshotRetention, Summary, TableMetadata, TableMetadataBuilder, Type,
     },
-    TableCreation,
+    TableCreation, TableIdent,
 };
 use lakehouse_domain::LakehouseError;
 use lakehouse_infrastructure::{
@@ -312,6 +312,66 @@ async fn a_lakekeeper_client_carries_its_token_on_a_tag_commit() -> anyhow::Resu
             7,
         )
         .await?;
+    Ok(())
+}
+
+/// iceberg-rust's own calls: a 503 to a read is asked again, one to a commit is not.
+#[tokio::test]
+async fn a_read_the_catalog_answers_503_is_asked_again_and_a_commit_is_not() -> anyhow::Result<()> {
+    use iceberg::transaction::{ApplyTransactionAction, Transaction};
+    use wiremock::{
+        matchers::{method, path},
+        Mock, MockServer, ResponseTemplate,
+    };
+
+    let server = MockServer::start().await;
+    let config = "/catalog/v1/config";
+    for read in [config, TABLE_PATH] {
+        Mock::given(method("GET"))
+            .and(path(read))
+            .respond_with(ResponseTemplate::new(503))
+            .up_to_n_times(2)
+            .expect(2)
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path(config))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "defaults": {}, "overrides": {"prefix": "fixture-prefix"}
+        })))
+        .mount(&server)
+        .await;
+    let answer = load_table_answer(
+        Some("s3://fixture-bucket/tables/silver/fixture_reads/metadata/00001.json"),
+        &one_load()?,
+    )?;
+    Mock::given(method("GET"))
+        .and(path(TABLE_PATH))
+        .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(TABLE_PATH))
+        .respond_with(ResponseTemplate::new(503))
+        .expect(1)
+        .named("the commit, once")
+        .mount(&server)
+        .await;
+
+    let catalog = crate::lakehouse_rest_catalog::open(HashMap::from([
+        ("uri".to_owned(), format!("{}/catalog", server.uri())),
+        ("warehouse".to_owned(), "fixture".to_owned()),
+    ]))
+    .await?;
+    let ident = TableIdent::from_strs(["silver", "fixture_reads"])?;
+    let table = catalog.load_table(&ident).await?;
+    let transaction = Transaction::new(&table);
+    let commit = transaction
+        .update_table_properties()
+        .set("fixture".to_owned(), "1".to_owned())
+        .apply(transaction)?;
+    assert!(commit.commit(catalog.as_ref()).await.is_err());
     Ok(())
 }
 
