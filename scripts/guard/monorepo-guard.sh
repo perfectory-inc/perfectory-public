@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs every monorepo guard. Each guard documents the incident it prevents.
+# Runs every monorepo guard; with --branch, those the commits since main can break, which is what the branch's CI
+# runs (minutes, not half an hour, on a laptop). Each guard documents the incident it prevents.
 set -euo pipefail
 dir="$(cd "$(dirname "$0")" && pwd)"
 # Git starts a hook with GIT_DIR pointing at the real repository and
@@ -23,16 +24,23 @@ dir="$(cd "$(dirname "$0")" && pwd)"
 export PERFECTORY_GUARD_RUNNER=monorepo-guard
 # On Windows `python3` can be the Microsoft Store's alias: another Python than `python`, and refused ("Permission
 # denied") while the machine is busy, which failed one guard or another at random. Every guard gets PATH's `python`.
-case "$(command -v python3)" in
+python3_path="$(command -v python3 || true)"
+case "$python3_path" in
   */WindowsApps/*)
     shims="$(mktemp -d)"
     trap 'rm -rf "$shims"' EXIT
-    printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v python)" >"$shims/python3"
+    python_path="$(command -v python)"
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$python_path" >"$shims/python3"
     chmod +x "$shims/python3"
     export PATH="$shims:$PATH"
     ;;
 esac
 root="$(cd "$dir/../.." && pwd -P)"
+if [ "${1:-}" = --branch ]; then
+  CHANGE_SCOPE_HEAD="$(git -C "$root" rev-parse HEAD)"
+  CHANGE_SCOPE_BASE="$(git -C "$root" merge-base origin/main HEAD)"
+  export CHANGE_SCOPE_EVENT=pull_request CHANGE_SCOPE_BASE CHANGE_SCOPE_HEAD
+fi
 # The ordered list of guards, and what each one reads, lives in
 # tools/ci/change-scope.json. On a pull request the selector keeps
 # the guards whose inputs changed; every other run is the whole list.
