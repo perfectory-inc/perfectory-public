@@ -74,12 +74,12 @@ pub struct CollectablePage<Req> {
 /// is one impl of this trait + one call to the collector (the same shape the committer's generic gave
 /// the write side).
 pub trait PageCollectorLane {
-    /// The lane's provider request type (e.g. `RealTransactionPageRequest`). It compiles itself into
+    /// The lane's provider request type (e.g. `IlisIndustrialComplexPageRequest`). It compiles itself into
     /// the shared Bronze page plan through [`PublicDataPageRequest`], which is what lets the committer
     /// own the key-compile generically.
     type Request: PublicDataPageRequest;
 
-    /// Human-readable lane label used in commit-error context messages, e.g. `"real-transaction"`.
+    /// Human-readable lane label used in commit-error context messages, for an operator to read.
     fn lane_label(&self) -> &str;
 
     /// The candidate-key re-scoring this lane applies while merging schema observations.
@@ -355,8 +355,8 @@ mod tests {
     use async_trait::async_trait;
     use collection_application::ports::CompleteIngestionRunCommand;
     use collection_application::{
-        plan_real_transaction_bronze_page, RealTransactionBronzePagePlanInput,
-        RealTransactionPageRequest,
+        plan_ilis_industrial_complex_bronze_page, IlisIndustrialComplexBronzePagePlanInput,
+        IlisIndustrialComplexPageRequest,
     };
     use collection_domain::CollectionError;
     use collection_domain::{
@@ -367,12 +367,12 @@ mod tests {
     use foundation_shared_kernel::ids::SourceCatalogId;
     use uuid::Uuid;
 
-    /// The real-transaction lane stands in for "any page lane" here — the collector loop is generic
+    /// The industrial-complex lane stands in for "any page lane" here — the collector loop is generic
     /// over the lane, so proving it commits N pages in order for one lane proves the shared loop.
     struct ProbeLane;
 
     impl PageCollectorLane for ProbeLane {
-        type Request = RealTransactionPageRequest;
+        type Request = IlisIndustrialComplexPageRequest;
 
         fn lane_label(&self) -> &str {
             "probe-lane"
@@ -392,29 +392,28 @@ mod tests {
     fn collectable_page(
         run_id: IngestionRunId,
         page_no: u32,
-    ) -> CollectablePage<RealTransactionPageRequest> {
-        let payload = serde_json::json!({
-            "response": { "body": { "items": { "item": [
-                { "거래금액": format!("12,{page_no:03}"), "건물면적": "84.5" }
-            ] } } }
-        });
+    ) -> CollectablePage<IlisIndustrialComplexPageRequest> {
+        let payload = serde_json::json!({ "list": [{ "irsttNo": format!("999{page_no:03}") }] });
         let raw_payload = serde_json::to_vec(&payload).expect("serialize payload");
-        let request = RealTransactionPageRequest {
-            operation: "getRTMSDataSvcInduTrade".to_owned(),
-            lawd_cd: "11680".to_owned(),
-            deal_ymd: "202605".to_owned(),
+        let request = IlisIndustrialComplexPageRequest {
+            operation: "danjiList".to_owned(),
+            partition_name: "scope".to_owned(),
+            partition_value: "national".to_owned(),
             page_no,
-            num_of_rows: 1000,
+            page_size: 1000,
+            logical_items_pointer: "/list".to_owned(),
+            candidate_key_field_suffixes: vec!["irsttNo".to_owned()],
         };
-        let plan = plan_real_transaction_bronze_page(RealTransactionBronzePagePlanInput {
-            source_slug: "datagokr__real_transaction_industrial_trade",
-            ingest_date: started_at().date_naive(),
-            ingestion_run_id: run_id,
-            request: request.clone(),
-            raw_payload: raw_payload.clone(),
-            payload: payload.clone(),
-        })
-        .expect("plan page");
+        let plan =
+            plan_ilis_industrial_complex_bronze_page(IlisIndustrialComplexBronzePagePlanInput {
+                source_slug: "industryland__industrial_complex",
+                ingest_date: started_at().date_naive(),
+                ingestion_run_id: run_id,
+                request: request.clone(),
+                raw_payload: raw_payload.clone(),
+                payload: payload.clone(),
+            })
+            .expect("plan page");
         CollectablePage {
             plan,
             request,
@@ -426,7 +425,7 @@ mod tests {
     fn source_entry() -> SourceCatalogEntry {
         SourceCatalogEntry {
             id: SourceCatalogId::new(Uuid::nil()),
-            slug: "datagokr__real_transaction_industrial_trade".to_owned(),
+            slug: "industryland__industrial_complex".to_owned(),
             name: "probe".to_owned(),
             provider: "data.go.kr".to_owned(),
             dataset_name: "real-transaction-industrial-trade".to_owned(),
@@ -484,7 +483,7 @@ mod tests {
             &ProbeLane,
             source_entry(),
             running_run(run_id),
-            "datagokr__real_transaction_industrial_trade",
+            "industryland__industrial_complex",
             started_at(),
             pages,
             &uow,
