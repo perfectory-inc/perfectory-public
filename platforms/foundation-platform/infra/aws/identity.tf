@@ -1,5 +1,5 @@
 # Identity on AWS (owner 2026-12-04: its own service, its databases on the platform instance; coordinator D1, D3:
-# https://id.perfectory.io, one task of 0.25 vCPU / 0.5 GB ARM; owner 2026-12-08, D2: a FRESH Zitadel v4, configured
+# https://accounts.perfectory.io since owner 2026-12-23, one task of 0.25 vCPU / 0.5 GB ARM; owner 2026-12-08, D2: a FRESH Zitadel v4, configured
 # by the Terraform zitadel provider, the one staff account re-enrolls, no master key moves). The contract's `identity`
 # block names everything; nothing is named here.
 #
