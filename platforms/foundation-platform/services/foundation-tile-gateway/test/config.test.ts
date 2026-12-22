@@ -19,6 +19,7 @@ describe("generated Wrangler configuration", () => {
       $schema: "node_modules/wrangler/config-schema.json",
       name: gateway.worker_name,
       main: "src/index.ts",
+      upload_source_maps: true,
       compatibility_date: gateway.compatibility_date,
       workers_dev: false,
       vars: { [gateway.allowed_origins_binding]: connectionContract.browser_origins.origins.join(",") },
