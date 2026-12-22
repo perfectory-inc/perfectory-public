@@ -1,7 +1,7 @@
 //! Where the listed listings are: each place's point and filter attributes, read from the lakehouse.
 //!
 //! The list reads its listings from the store ([`crate::page`]); a listing's place is its `place_id`, and this
-//! holds, by place, the centre of its parcel's boundary (its current code in the place registry, the contract's
+//! holds, by place, the marker point of its parcel's boundary (`marker_point`; its current code in the place registry, the contract's
 //! `x-listing.place_registry` at its head, and `place_boundaries` through its current table at its head) and its
 //! row of `x-listing.place_attributes` (the row of its `place_id` in that table's current table at its head, the
 //! columns the place queryables read). The lakehouse is asked for the three heads at most once every
@@ -21,6 +21,7 @@ use foundation_publisher_core::lakehouse_catalog::{catalog_from_env, contract_ta
 use foundation_publisher_silver::{
     duckdb::Connection,
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
+    marker_point::MARKER_POINT_MACRO,
     place_identity_stage::head,
 };
 use lakehouse_domain::{LakehouseTableContract, TableName};
@@ -52,7 +53,7 @@ pub struct Page {
 /// Where one place is.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Located {
-    /// The centre of its parcel's boundary, `[longitude, latitude]`.
+    /// The marker point of its parcel's boundary, `[longitude, latitude]`.
     pub point: Option<[f64; 2]>,
     /// Its row of the place attributes, an object by column; null with none.
     pub place: Value,
@@ -318,7 +319,7 @@ fn place_rows(
         .collect()
 }
 
-/// The point of each wanted place whose current code is a parcel with a boundary: the centre of the
+/// The point of each wanted place whose current code is a parcel with a boundary: the marker point of the
 /// boundary at the `boundaries` head, through the registry at its head.
 fn points(
     connection: &Connection,
@@ -349,16 +350,17 @@ fn points(
         .collect::<Vec<_>>()
         .join(", ");
     let boundaries = table_at(boundaries.as_str(), SnapshotPin::head(boundaries_head))?;
+    connection.execute_batch(MARKER_POINT_MACRO)?;
     let mut statement = connection.prepare(&format!(
-        "SELECT pnu, ST_X(centre), ST_Y(centre) FROM (SELECT pnu, \
-         ST_Centroid(ST_GeomFromWKB(geometry_wkb)) AS centre FROM {boundaries} \
-         WHERE pnu IN ({listed}))"
+        "SELECT pnu, ST_X(marker), ST_Y(marker) FROM (SELECT pnu, \
+         marker_point(ST_GeomFromWKB(geometry_wkb)) AS marker FROM {boundaries} \
+         WHERE pnu IN ({listed})) WHERE marker IS NOT NULL"
     ))?;
-    let centres: BTreeMap<String, [f64; 2]> = statement
+    let markers: BTreeMap<String, [f64; 2]> = statement
         .query_map([], |row| Ok((row.get(0)?, [row.get(1)?, row.get(2)?])))?
         .collect::<Result<_, _>>()?;
     Ok(codes
         .into_iter()
-        .filter_map(|(place, code)| centres.get(&code).map(|centre| (place, *centre)))
+        .filter_map(|(place, code)| markers.get(&code).map(|marker| (place, *marker)))
         .collect())
 }
