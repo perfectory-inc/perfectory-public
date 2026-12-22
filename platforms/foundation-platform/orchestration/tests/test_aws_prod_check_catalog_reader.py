@@ -4,7 +4,7 @@ client, and which security group the catalog admits. Split from test_aws_prod_ch
 import unittest
 
 from aws_stack import body, statements
-from test_aws_prod_check import LAKEKEEPER, STACK
+from test_aws_prod_check_stack import LAKEKEEPER, STACK
 
 
 class TheCatalogKnowsTheReader(unittest.TestCase):
