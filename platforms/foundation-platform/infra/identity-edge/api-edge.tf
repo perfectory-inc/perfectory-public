@@ -82,6 +82,7 @@ resource "cloudflare_workers_script" "api_edge" {
     { type = "plain_text", name = "ALLOWED_ORIGINS", text = local.api_browser_origins },
     { type = "plain_text", name = "VIEWER_ADDRESS_HEADER", text = local.api_edge_viewer.viewer_address_header },
     { type = "plain_text", name = "VIEWER_ADDRESS_ASN", text = tostring(local.api_edge_viewer.viewer_address_asn) },
+    { type = "plain_text", name = "RETRY_AFTER_SECONDS", text = tostring(local.api_edge.rate_limit.period) },
     {
       type         = "ratelimit"
       name         = "VISITOR_RATE_LIMIT"

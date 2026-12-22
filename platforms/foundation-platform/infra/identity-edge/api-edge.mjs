@@ -6,7 +6,7 @@
 // load test's token and the header it comes in (a request carrying it is not counted, as at the by-PNU Workers'
 // edge-visitor); ALLOWED_ORIGINS, the browser apps that may read it (r2-connections browser_origins, comma-joined);
 // VIEWER_ADDRESS_HEADER and VIEWER_ADDRESS_ASN, where the Seoul front door names the visitor (r2-connections
-// visitor_rate_limit).
+// visitor_rate_limit); RETRY_AFTER_SECONDS, the allowance's period, sent with a 429.
 // No path is written here.
 //
 // Each GET's body is kept in this data centre's cache (Cloudflare's Cache API) under the service URL and asked again
@@ -58,10 +58,14 @@ async function served(request, env, send, store, later) {
     });
   }
   const route = matching.find((r) => r.methods.includes(request.method));
-  if (!route) return new Response(null, { status: 405, headers: { allow } });
+  if (!route) return problem(405, "Method Not Allowed", `This path takes ${allow}.`, { allow });
   if (!(await loadTest(request, env))) {
     const { success } = await env.VISITOR_RATE_LIMIT.limit({ key: visitorAddress(request, env) });
-    if (!success) return problem(429, "Too Many Requests", "This address has asked too often; wait a few seconds.");
+    if (!success) {
+      return problem(429, "Too Many Requests", "This address has asked too often; wait a few seconds.", {
+        "retry-after": env.RETRY_AFTER_SECONDS ?? "10",
+      });
+    }
   }
 
   const headers = new Headers({
@@ -137,10 +141,10 @@ function conditional(request, response) {
   return fresh;
 }
 
-function problem(status, title, detail) {
+function problem(status, title, detail, headers = {}) {
   return Response.json({ type: "about:blank", title, status, detail }, {
     status,
-    headers: { "content-type": "application/problem+json", "cache-control": "no-store" },
+    headers: { ...headers, "content-type": "application/problem+json", "cache-control": "no-store" },
   });
 }
 

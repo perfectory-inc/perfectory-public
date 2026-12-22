@@ -101,6 +101,12 @@ locals {
       zone = try(door.zone, local.contract.zone)
     }
   }
+  # The queries a fronted gateway accepts (r2-connections request_path.accepted_queries, e.g. the building lane's
+  # schema=2): in the cache key, so they reach the Worker; every other query stays behind.
+  query_keys = sort(distinct(flatten([for name, door in local.contract.doors : [
+    for query in try(local.r2[door.gateway].request_path.accepted_queries, local.r2[split(".", door.gateway)[0]][split(".", door.gateway)[1]].request_path.accepted_queries, []) :
+    split("=", query)[0]
+  ]])))
   # Only a door switched to CloudFront has its public name pointed at the distribution.
   switched     = { for name, door in local.doors : name => door if door.answered_by == "cloudfront" }
   every_method = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
@@ -181,7 +187,13 @@ resource "aws_cloudfront_cache_policy" "origin" {
       }
     }
     query_strings_config {
-      query_string_behavior = "none"
+      query_string_behavior = length(local.query_keys) > 0 ? "whitelist" : "none"
+      dynamic "query_strings" {
+        for_each = length(local.query_keys) > 0 ? [local.query_keys] : []
+        content {
+          items = query_strings.value
+        }
+      }
     }
   }
 }
