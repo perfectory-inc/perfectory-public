@@ -101,7 +101,7 @@ from foundation_dagster import member_standing  # noqa: E402
 from foundation_dagster import privacy  # noqa: E402
 from foundation_dagster import approved_rebuilds  # noqa: E402
 from foundation_dagster import outbox  # noqa: E402
-from foundation_dagster import rehearsal_lane  # noqa: E402
+from foundation_dagster import refetch, rehearsal_lane  # noqa: E402
 from foundation_dagster import restored_database  # noqa: E402
 from foundation_dagster import sido_partitions  # noqa: E402
 from foundation_dagster import source_read_checks  # noqa: E402
@@ -878,6 +878,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             # line (collect_lane.engine_log_environment).
             extra = {**task_lane.plan_environment(lane, context.run.tags),
                      **collect_lane.attended_environment(lane, context.run.tags),
+                     **refetch.environment(lane, context.run.tags),
                      **first_build_environment(approved, config.sido),
                      **code_change.environment(lane, versions),
                      **collect_lane.engine_log_environment(),

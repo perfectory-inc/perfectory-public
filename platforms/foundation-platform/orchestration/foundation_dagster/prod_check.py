@@ -46,7 +46,8 @@ artifact, where a worker reads them with gh.
   run of a bake launched here, and the industrial-complex profile export to hold that area's served documents to Gold,
   writing nothing (collect_lane.VERIFY_SIDO_TAG, the served_matches_gold check). A verifying lane checks.launch.lanes
   does not name is launched as a whole run for the January launch check (checks.acceptance: its 시도 alone, at its cost)
-  once the acceptance names the owner's approval. An entry's `jobs` (a tile lane's `address` and `manifest`, a versions
+  once the acceptance names the owner's approval. `refetch` true downloads again the files the lane's ledger holds
+  (refetch.py), for a lane whose command reads that switch alone. An entry's `jobs` (a tile lane's `address` and `manifest`, a versions
   build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
   or going is refused. Its one mutation (LAUNCH_MUTATION) is a launch: no national run of a 시도 lane, no other write.
 - launch-training (coordinator 2026-12-19: the national training succeeds in one go on 2027-01-02): one Dagster
@@ -134,7 +135,7 @@ from foundation_dagster import code_change  # noqa: E402
 from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
-from foundation_dagster import alarm_checks, lanes_unproven, log_groups, secret_reads, token_requests  # noqa: E402
+from foundation_dagster import alarm_checks, lanes_unproven, log_groups, refetch, secret_reads, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -722,6 +723,11 @@ def launch_run(args, context):
     verify = args.get("verify_sido")
     if verify is not None and (not isinstance(verify, str) or not VERIFY_AREA.match(verify)):
         raise Refused("verify_sido is one 시도's two digits or one 시군구's five")
+    again = args.get("refetch", False)
+    if not isinstance(again, bool):
+        raise Refused("refetch is true or false")
+    if again and context.contract["collect"]["lanes"][lane]["command"] not in refetch.COMMANDS:
+        raise Refused(f"refetch is for a lane that runs one of {list(refetch.COMMANDS)}")
     if context.contract["collect"]["lanes"][lane]["command"] == collect_lane.BAKE_COMMAND and verify is None:
         raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing: a by-PNU "
                       "lane's first publish is the operator's cutover")
@@ -778,6 +784,8 @@ def launch_run(args, context):
         tags[collect_lane.APPROVED_TAG] = reason.strip()
     if verify is not None:
         tags[collect_lane.VERIFY_SIDO_TAG] = verify
+    if again:
+        tags[refetch.TAG] = "1"
     params = {"selector": {"repositoryLocationName": holding[0]["location"]["name"], "repositoryName": holding[0]["name"],
                            "jobName": job},
               "runConfigData": config,
@@ -1388,7 +1396,7 @@ CHECKS = {
     "cost": (cost, ("days",)),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "code-changed-lanes": (code_changed_lanes, ()),
-    "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido")),
+    "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido", "refetch")),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
     "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators), ()),

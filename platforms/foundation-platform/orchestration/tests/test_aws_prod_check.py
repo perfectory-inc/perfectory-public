@@ -863,6 +863,15 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual(code, prod_check.REFUSED, verify)
             self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
 
+    def test_launch_run_refetches_only_a_lane_that_reads_the_switch(self):
+        platform = json.loads(json.dumps(CONTRACT))
+        platform["collect"]["lanes"]["lineage_stewardship"]["command"] = prod_check.refetch.COMMANDS[0]
+        for given, contract, tagged in ((True, platform, [True]), (False, platform, [False]), (True, None, []), ("1", platform, [])):
+            code, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "refetch": given}, platform=contract)
+            self.assertEqual(code, 0 if tagged else prod_check.REFUSED)
+            self.assertEqual([{"key": prod_check.refetch.TAG, "value": "1"} in payload["variables"]["params"]["executionMetadata"]["tags"]
+                              for payload in sent if payload["query"] == prod_check.LAUNCH_MUTATION], tagged)
+
     def test_a_bake_is_launched_here_only_to_verify(self):
         # A by-PNU lane's first publish is the operator's cutover: a launch of its bake must name the 시도 it verifies.
         platform = json.loads(json.dumps(CONTRACT))

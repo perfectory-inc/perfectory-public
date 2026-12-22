@@ -110,7 +110,8 @@ pub fn resolve_canonical_source_slug(
 }
 
 /// Name of the shared opt-in force-refetch flag, read by [`bronze_force_refetch_enabled`].
-pub const BRONZE_FORCE_REFETCH_ENV: &str = "FOUNDATION_PLATFORM_BRONZE_FORCE_REFETCH";
+pub const BRONZE_FORCE_REFETCH_ENV: &str =
+    foundation_shared_kernel::settings::names::BRONZE_FORCE_REFETCH;
 
 /// Whether the operator has opted in to forcing a re-download of bulk-file Bronze objects whose
 /// `source_partition_key` (request fingerprint, which includes `provider_file_id`) already exists.

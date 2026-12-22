@@ -87,6 +87,7 @@
     "$comment": "SSOT item 16 (W149, 2026-12-16): the environment variable names more than one reader spells — read by two or more Rust files, or by Rust and Python both — declared once. foundation-shared-kernel's build script generates settings::names (one constant per name, the name less FOUNDATION_PLATFORM_) and settings::prefixes from `prefixes`, the shared beginnings a lane's names are made from (<PREFIX>_WORK_ROOT, hub_register_silver_export, silver_refresh env_prefix), which every Rust reader names instead of the string; the Python readers take a name through the declared list (platform_contracts.setting / the Dagster image's env_names) and refuse one it does not hold. A name one file alone reads is that file's clap declaration, its one place already. Measured when it began: 569 FOUNDATION_PLATFORM_ names in Rust, 95 of them in more than one file, 40 more shared with Python.",
     "names": [
       "FOUNDATION_PLATFORM_API_BIND_ADDR",
+      "FOUNDATION_PLATFORM_BRONZE_FORCE_REFETCH",
       "FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER",
       "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_BASE_URI",
       "FOUNDATION_PLATFORM_BUILDING_HUB_BULK_COLLECTION_EVIDENCE_PATH",
