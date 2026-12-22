@@ -81,6 +81,26 @@ class EachLaneOnce(unittest.TestCase):
         self.assertEqual(self.asked(Instance(self.done("a"), self.done("b"), self.done("c", "11")), partitions),
                          [("c_job", "c", "26")])
 
+    def test_a_tile_lane_is_observed_then_baked_prefix_by_prefix_then_merged(self):
+        # Coordinator 2026-12-23: the map tiles are the plan's too, so its stop counts them.
+        jobs = {name: name for name in ("t_inputs", "t_prefixes", "t_job", "t_address")}
+        upstream = dict(UPSTREAM)
+        named = dict(JOBS)
+        for stage, job, waits in self.rebuilds.tile_stages({"t": jobs}, lambda lane: ["d"])["t"]:
+            named[stage], upstream[stage] = job, waits
+        self.plan = self.rebuilds.keys({"a": "v1", "b": "v2"}, upstream, set(named))
+        self.assertEqual(set(self.plan), LOADS | {"t_inputs", "t_prefixes", "t"})
+        asked, succeeded = [], []
+        for _ in range(10):
+            left = self.rebuilds.owed(self.rebuilds.started(Instance(*succeeded), self.plan), self.plan,
+                                      {"t_prefixes": ["11", "26"]})
+            tick = [(request.run_key.split("@")[0], request.job_name, request.partition_key)
+                    for request in self.rebuilds.requests(left, self.plan, upstream, named)]
+            asked += tick
+            succeeded += [self.done(lane, partition) for lane, _, partition in tick]
+        self.assertEqual(asked[-5:], [("d", "d_job", None), ("t_inputs", "t_inputs", None), ("t_prefixes", "t_prefixes", "11"),
+                                      ("t_prefixes", "t_prefixes", "26"), ("t", "t_job", None)])
+
     def test_a_plan_past_its_stop_asks_for_nothing_more_and_says_it_once(self):
         plan, sent = self.plan, []
         hourly = dict.fromkeys(LOADS, 2.0)
@@ -125,6 +145,7 @@ class InTheCodeLocation(unittest.TestCase):
         job_id = "industrial_land_sale_notice_silver"
         graph = module.defs.get_repository_def().asset_graph
         version = graph.get(dagster.AssetKey(["iceberg", "silver", "industrial_land_sale_notice_attachment"])).code_version
+        recipe = graph.get(dagster.AssetKey(["tiles", "parcels", "partitions"])).code_version
         real = collect_lane.contract
 
         def approving():
@@ -133,8 +154,9 @@ class InTheCodeLocation(unittest.TestCase):
                 lane.pop("paused", None)
             platform["collect"]["step_retry"] = collectors.ONE_ATTEMPT
             platform["dagster"]["automation"]["paused"] = False
-            platform["checks"]["code_changed"]["approved"] = {job_id: {"version": version, "approved": "owner 2027-01",
-                                                                         "max_cost_usd": 0.1}}
+            platform["checks"]["code_changed"]["approved"] = {
+                lane: {"version": approved, "approved": "owner 2027-01", "max_cost_usd": 0.1}
+                for lane, approved in ((job_id, version), ("parcel_tile_bake", recipe))}
             return platform
 
         module, collect_lane = collectors.load(contract=approving)
@@ -145,7 +167,21 @@ class InTheCodeLocation(unittest.TestCase):
         self.assertEqual({name for name, status in starting.items() if status == "RUNNING"}, {ask.name})
         result = ask.evaluate_tick(dagster.build_sensor_context(instance=dagster.DagsterInstance.ephemeral(),
                                                                 definitions=module.defs))
-        self.assertEqual([request.job_name for request in result.run_requests], [module.lane_job_name(job_id)])
+        self.assertEqual({request.job_name for request in result.run_requests},
+                         {module.lane_job_name(job_id), "parcel_tile_bake_inputs"})
+        # Once the inputs were observed, each prefix the instance knows is a run of its own.
+        plan_tag = module.approved_rebuilds.PLAN_TAG
+        key = next(request.tags[plan_tag] for request in result.run_requests if "tile" in request.job_name)
+        instance = dagster.DagsterInstance.ephemeral()
+        # The daemon gives a tick its instance's partitions; build_sensor_context does not.
+        with dagster.partition_loading_context(dynamic_partitions_store=instance):
+            instance.add_dynamic_partitions("parcel_tile_bake_prefixes", ["11", "26"])
+            instance.add_run(dagster.DagsterRun(job_name="parcel_tile_bake_inputs", tags={plan_tag: key},
+                                                status=dagster.DagsterRunStatus.SUCCESS))
+            result = ask.evaluate_tick(dagster.build_sensor_context(instance=instance, definitions=module.defs))
+        self.assertEqual({(request.job_name, request.partition_key) for request in result.run_requests},
+                         {(module.lane_job_name(job_id), None), ("parcel_tile_bake_prefixes", "11"),
+                          ("parcel_tile_bake_prefixes", "26")})
 
 
 if __name__ == "__main__":
