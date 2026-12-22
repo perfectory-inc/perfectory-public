@@ -77,6 +77,9 @@ const CATALOG_CALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(1
 /// iceberg-rust asks once, and a load that has computed for an hour then fails on one 503 (Lakekeeper
 /// answers it when its authorizer misses its deadline). A commit is never sent again: whether a
 /// failed one landed is the caller's to find out.
+///
+/// It is asked at once: reqwest's retries have no pause (0.13.5), and iceberg-rust takes no other client.
+/// The wait that grows, with jitter, is the lane step's own retry (contract `collect.step_retry`).
 fn asking_again(uri: &str) -> anyhow::Result<reqwest::Client> {
     let host = reqwest::Url::parse(uri)
         .ok()
