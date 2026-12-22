@@ -15,23 +15,6 @@ exclude = [
 ]
 all-features = true
 
-[advisories]
-yanked = "deny"
-# Fail on unmaintained/unsound advisories anywhere in the dependency graph, not just workspace-local crates, so
-# transitive advisories are caught rather than silently scope-excluded. Accepted findings are listed in `ignore`
-# with a justification (foundation-platform adversarial review PCR2-73 / remediation #10).
-unmaintained = "all"
-unsound = "all"
-# Every ignore carries its osv-scanner.toml effectiveUntil as its expiry. One workspace's ignore is
-# another's unused one, so each run only warns; scripts/ci/cargo-advisories.sh, which checks every workspace,
-# fails an ignore no workspace encounters.
-unused-ignored-advisory = "warn"
-ignore = [
-    { id = "RUSTSEC-2026-0543", expiry = "2027-02-16", reason = "chrono is unmaintained (informational, all versions; no fixed release exists as of 2026-11-18, latest 0.4.45); every workspace takes it directly or through sqlx-core, arrow, parquet, iceberg, openidconnect and others, so it cannot leave a lockfile by our change alone; mirrors osv-scanner.toml; review by 2027-02-16" },
-    { id = "RUSTSEC-2023-0071", expiry = "2027-02-16", reason = "rsa 0.9 Marvin timing attack on private-key operations; fixed in rsa 0.10, but openidconnect 4.1.0 (latest) requires rsa ^0.9.2 (ramosbugs/openidconnect-rs#140, open). Dawneer's console never holds an RSA private key: it only verifies the issuer's RS256 signatures with public keys; only the tests sign, with a key made at test time; mirrors osv-scanner.toml; review by 2027-02-16" },
-    { id = "RUSTSEC-2024-0436", expiry = "2027-02-02", reason = "parquet 59.1.0 still directly depends on paste; no compatible released Parquet 59.x removes it as of 2026-07-23" },
-]
-
 [licenses]
 confidence-threshold = 0.92
 unused-allowed-license = "allow"
