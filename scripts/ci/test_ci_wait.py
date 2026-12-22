@@ -100,6 +100,21 @@ class CiWaitTest(unittest.TestCase):
                 self.assertEqual(main(fake, "--land"), 2)
                 self.assertNotIn("git push origin HEAD:main", fake.ran)
 
+    def test_a_push_waits_while_branch_runs_are_queued_and_an_urgent_one_does_not(self) -> None:
+        def queued(branch: str) -> str:
+            return "[" + ",".join([f'{{"headBranch": "{branch}"}}'] * ci_wait.QUEUED_RUNS_LIMIT) + "]"
+
+        push = f"git push -q --force-with-lease={Fake('').branch}"
+        for argv, lists, asked_before_push in (
+            (["--push"], [queued("renovate/x"), queued("w/t1"), queued("main"), listed("success")], 3),
+            (["--push", "--urgent"], [listed("success")], 0),
+        ):
+            with self.subTest(argv=argv):
+                fake = Fake(lists)
+                self.assertEqual(main(fake, *argv), 0)
+                before = fake.ran[:fake.ran.index(push)]
+                self.assertEqual(sum(r.startswith("gh run list") for r in before), asked_before_push)
+
     def test_only_a_worker_branch(self) -> None:
         self.assertEqual(main(Fake(listed("success"), branch="main"), "--land"), 2)
 

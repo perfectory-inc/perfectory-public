@@ -67,6 +67,8 @@
 ## Git
 
 - `w/<작업>` 브랜치에 커밋하고 `python scripts/ci/ci_wait.py --push --land` 하나로 push·대기·rebase·main 반영을 한다(배경 실행). CI 를 기다리는 손 루프는 짜지 않는다.
+- GitHub Actions 에는 우선순위가 없어 온 순서대로 돈다. 그래서 `--push` 는 가지 실행이 줄에 많으면 기다렸다가 올린다. main 이나 운영이 깨져 급히 고칠 때만 `--urgent` 를 붙인다.
+- 남은 대기 실행을 비워야 하면 `gh run cancel --force <번호>` 로 취소하고, 급한 일이 끝나면 `gh run rerun <번호>` 로 다시 돌린다. `--force` 없이는 `required` 작업(`if: always()`)이 줄에 남는다. 그 조건은 바꾸지 않는다: 건너뛴 작업을 GitHub 가 통과로 세므로, 취소한 커밋이 통과한 것이 된다.
 - 기다리는 동안 그 작업트리에서 커밋·편집하지 않는다. 반영 시점의 HEAD 가 main 으로 간다.
 - `--no-verify`, 손 squash, 공유 stash 의 `git stash pop` 은 쓰지 않는다.
 - 커밋을 합쳐야 하면 바탕 기준으로 한다: `git reset --soft "$(git merge-base HEAD origin/main)"`. `reset --soft origin/main` 은 그 사이 main 커밋을 되돌린다. 의도한 되돌림은 `git revert` 로 한다.

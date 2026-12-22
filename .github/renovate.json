@@ -4,7 +4,7 @@
     "Dependency updates arrive as pull requests from the hosted Renovate app.",
     "Version pins live in tools/technology-versions.contract.json: the custom managers below update the contract in the same branch as every file that copies a pin, so scripts/catalog/sync-technology-versions.py finds every copy already current.",
     "Patch and digest updates and lockfile maintenance open ready pull requests that Renovate merges once their CI is green; minor and major (non-security) updates open as drafts for a person to review.",
-    "A branch is rebased only when it conflicts (rebaseWhen conflicted). main has no merge queue and no required checks before launch: the default rebased every automerge branch each time main moved, a CI run each time (100 runs in an hour on 2026-12-17). An update that breaks main together with another is caught after the push by main's checks and its culprit alert.",
+    "A branch is rebased only when it conflicts (rebaseWhen conflicted). main has no merge queue and no required checks before launch: the default rebased every automerge branch each time main moved, a CI run each time (100 runs in an hour on 2026-12-17). A draft, and everything while it is held from merging, is rebased only inside the schedule (updateNotScheduled false), and commitHourlyLimit spreads what is left: five branches in conflict were pushed again every three hours, 286 runs in seven hours on 2026-12-22, and an urgent fix stood behind them. An update that merges itself keeps the default, because Renovate also merges only inside the schedule then. Security updates pass both limits. An update that breaks main together with another is caught after the push by main's checks and its culprit alert.",
     "Security (vulnerability) updates automerge once CI is green, even a major: the vulnerability risk outweighs the regression risk and CI is the gate; this holds for security updates only.",
     "Renovate fixes the advisories of direct dependencies only; a transitive one is fixed by the weekly lockfile maintenance. It has no PR limit of its own: the open draft minor PRs held the repository's limits every Monday, so it never opened (2026-12-01, seven transitive advisories). The dashboard's lock file maintenance checkbox runs it at once.",
     "The dependency dashboard is one issue listing pending, blocked and rate-limited updates, with the manual-run checkbox.",
@@ -18,6 +18,7 @@
   "semanticCommits": "enabled",
   "prConcurrentLimit": 6,
   "prHourlyLimit": 3,
+  "commitHourlyLimit": 2,
   "rangeStrategy": "auto",
   "rebaseWhen": "conflicted",
   "osvVulnerabilityAlerts": true,
@@ -197,42 +198,49 @@
       "matchDatasources": ["crate"],
       "matchUpdateTypes": ["minor"],
       "groupName": "cargo minor updates",
-      "draftPR": true
+      "draftPR": true,
+      "updateNotScheduled": false
     },
     {
       "matchDatasources": ["npm"],
       "matchUpdateTypes": ["minor"],
       "groupName": "npm minor updates",
-      "draftPR": true
+      "draftPR": true,
+      "updateNotScheduled": false
     },
     {
       "matchDatasources": ["terraform-provider"],
       "matchUpdateTypes": ["minor"],
       "groupName": "opentofu provider minor updates",
-      "draftPR": true
+      "draftPR": true,
+      "updateNotScheduled": false
     },
     {
       "matchDatasources": ["docker"],
       "matchUpdateTypes": ["minor"],
       "groupName": "container image minor updates",
-      "draftPR": true
+      "draftPR": true,
+      "updateNotScheduled": false
     },
     {
       "matchDatasources": ["pypi"],
       "matchUpdateTypes": ["minor"],
       "groupName": "python minor updates",
-      "draftPR": true
+      "draftPR": true,
+      "updateNotScheduled": false
     },
     {
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor"],
       "groupName": "github-actions minor updates",
-      "draftPR": true
+      "draftPR": true,
+      "updateNotScheduled": false
     },
     {
       "description": "A major moves one dependency at a time, in a draft.",
       "matchUpdateTypes": ["major"],
-      "draftPR": true
+      "draftPR": true,
+      "updateNotScheduled": false
     },
     {
       "matchUpdateTypes": ["lockFileMaintenance"],

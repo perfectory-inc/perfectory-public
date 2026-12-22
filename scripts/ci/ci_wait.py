@@ -9,6 +9,9 @@ spent the 5,000-an-hour API limit every thread shares; one read an empty run lis
 "nothing failed" and pushed to main unchecked (thread 5, 2026-12-17). So the rules live here:
 
 - `--push` pushes HEAD to the branch (`--force-with-lease`), then waits a minute for GitHub to start the runs;
+  it first waits until few branch runs are queued: GitHub Actions has no priority and serves its queue first come,
+  first served, so main and an urgent fix pass only a queue that is kept short here (2026-12-23 a revert stood behind
+  140 jobs). `--urgent`, for a fix of a broken main or production, does not wait;
 - the runs of exactly that SHA are watched one at a time, `gh run watch -i 60` (at most one API call a minute);
 - no run found, a GitHub error or the rate limit stops with exit 2: no answer is never a pass;
 - any run that did not succeed stops with exit 1 and names it;
@@ -38,6 +41,8 @@ from redact import redact  # noqa: E402
 
 INTERVAL_SECONDS = 60
 START_WAIT_SECONDS = 60
+# Queued runs of branches other than main at which a push waits: two branches' worth.
+QUEUED_RUNS_LIMIT = 18
 LAND_TRIES = 3
 PASSING = frozenset({"success", "skipped", "neutral"})
 # What land() sets on its own push to main, which --pre-push lets through.
@@ -75,6 +80,14 @@ def runs_of(branch: str, sha: str) -> list[dict]:
     if not found:
         raise NoAnswer(f"no CI run of {sha[:10]} on {branch}; a push starts them, so this is no answer, not a pass")
     return found
+
+
+def wait_for_room() -> None:
+    while True:
+        queued = json.loads(run("gh", "run", "list", "--status", "queued", "--limit", "100", "--json", "headBranch").stdout)
+        if sum(r["headBranch"] != "main" for r in queued) < QUEUED_RUNS_LIMIT:
+            return
+        time.sleep(INTERVAL_SECONDS)
 
 
 def verdict(runs: list[dict]) -> list[str]:
@@ -154,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--branch", default=None, help="default: the checked-out branch")
     parser.add_argument("--sha", default=None, help="default: HEAD")
     parser.add_argument("--push", action="store_true", help="push HEAD to the branch first")
+    parser.add_argument("--urgent", action="store_true", help="push at once, however long the CI queue is")
     parser.add_argument("--land", action="store_true", help="rebase onto origin/main and push to main after a pass")
     parser.add_argument("--pre-push", action="store_true", help="the pre-push hook: refuse a push to main not from --land")
     args = parser.parse_args(argv)
@@ -164,6 +178,8 @@ def main(argv: list[str] | None = None) -> int:
         if not branch.startswith("w/"):
             raise NoAnswer(f"{branch or 'a detached HEAD'} is not a worker branch (w/<topic>)")
         if args.push:
+            if not args.urgent:
+                wait_for_room()
             run("git", "push", "-q", f"--force-with-lease={branch}", "origin", f"HEAD:{branch}")
             time.sleep(START_WAIT_SECONDS)
         head = run("git", "rev-parse", "HEAD").stdout.strip()
