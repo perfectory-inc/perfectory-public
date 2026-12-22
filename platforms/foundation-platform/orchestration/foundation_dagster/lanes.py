@@ -97,6 +97,7 @@ from foundation_dagster import matching  # noqa: E402
 from foundation_dagster import service_redeploy  # noqa: E402
 from foundation_dagster import observed  # noqa: E402
 from foundation_dagster import operator_requests  # noqa: E402
+from foundation_dagster import event_log_cleanup  # noqa: E402
 from foundation_dagster import member_standing  # noqa: E402
 from foundation_dagster import privacy  # noqa: E402
 from foundation_dagster import approved_rebuilds  # noqa: E402
@@ -1461,4 +1462,5 @@ def definitions():
     return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables, materialized_by=materialized_by), relay,
                              audit.definitions(platform), observed.definitions(observed.observed_by(lanes), platform),
                              matching.definitions(platform), privacy.definitions(platform),
-                             member_standing.definitions(platform), tile_manifest.definitions(lanes, platform, job_list))
+                             member_standing.definitions(platform), event_log_cleanup.definitions(platform),
+                             tile_manifest.definitions(lanes, platform, job_list))
