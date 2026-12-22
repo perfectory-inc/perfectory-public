@@ -108,12 +108,21 @@ async fn a_probes_listing_is_seen_by_no_one_and_a_probe_touches_no_other() -> Te
         // A probe's report of the customer's listing, and a customer's of the probe's, are of no listing.
         assert_eq!(ask(&app, Method::POST, &format!("{theirs}/reports"), reporter_t, None, Some(&fake)).await?.0, StatusCode::NOT_FOUND);
         assert_eq!(ask(&app, Method::POST, &format!("{probes}/reports"), customer_t, None, Some(&fake)).await?.0, StatusCode::NOT_FOUND);
+        // A day's reports bind a member, not the probe, which walks after every deploy.
+        sqlx::query(
+            "INSERT INTO listing.listing_report (report_id, listing_id, listing_version, reporter_member_id, reason) \
+             SELECT gen_random_uuid(), split_part($1, '/', 4)::uuid, 3, $2, 'fake_listing' FROM generate_series(1, 10)",
+        )
+        .bind(&theirs)
+        .bind(reporter)
+        .execute(&pool)
+        .await?;
         let (filed, _, report) = ask(&app, Method::POST, &format!("{probes}/reports"), reporter_t, None, Some(&fake)).await?;
         assert_eq!(filed, StatusCode::CREATED);
         let report = report["report_id"].as_str().ok_or("no report id")?.to_owned();
 
         // The report waits for the probe's reviewer, not for staff, whose decision takes the listing down.
-        for (who, waiting) in [(staff_t, 0), (checker_t, 1)] {
+        for (who, waiting) in [(staff_t, 10), (checker_t, 1)] {
             let (_, _, queue) = ask(&app, Method::GET, "/v1/review/reports", who, None, None).await?;
             assert_eq!(queue["reports"].as_array().map(Vec::len), Some(waiting));
         }

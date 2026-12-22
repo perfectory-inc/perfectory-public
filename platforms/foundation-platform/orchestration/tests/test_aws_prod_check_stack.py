@@ -101,6 +101,24 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
                                                                    if any(r.get("security_group_id") == "${aws_security_group.load.id}" for r in rule.values())})
         self.assertIn(load["name"], CONTRACT["network"]["egress"]["exceptions"])
 
+    def test_the_member_flow_is_walked_daily_and_by_an_apply_that_moves_it_and_a_day_without_a_pass_alarms(self):
+        flow = CONTRACT["checks"]["member_flow"]
+        self.assertIn(flow["memory"], {512: {1024, 2048, 3072, 4096}}[flow["cpu"]])
+        schedule, alarm = body("aws_scheduler_schedule.member_flow", STACK), body("aws_cloudwatch_metric_alarm.member_flow", STACK)
+        self.assertEqual(schedule["schedule_expression"], "${local.member_flow.schedule}")
+        self.assertIn("local.member_flow_overrides", str(schedule["target"]))
+        self.assertEqual((alarm["treat_missing_data"], alarm["evaluation_periods"], alarm["period"]), ("breaching", "${local.member_flow.silent_hours}", 3600))
+        # A day and more, so the next day's walk is due before it tells.
+        self.assertGreater(flow["silent_hours"], 24)
+        self.assertIn('$.ended = \\"finished\\"', (STACK / "member-flow.tf").read_text(encoding="utf-8"))
+        proof = body("terraform_data.member_flow_proof", STACK)
+        moved = str(proof["triggers_replace"])
+        for service in ("gongzzang", "listing_api", "member_api", "identity"):
+            self.assertIn(f"aws_ecs_service.{service}", moved)
+        self.assertNotIn("dagster", moved)
+        role = statements("data.aws_iam_policy_document.member_flow_schedule", STACK)
+        self.assertEqual(sorted(action for each in role.values() for action in each["actions"]), ["ecs:RunTask", "iam:PassRole"])
+
     def test_the_launcher_s_role_runs_the_check_task_with_its_own_roles_only(self):
         role = statements("data.aws_iam_policy_document.check_launcher", STACK)
         self.assertEqual(role["RunTheCheckTask"]["resources"],

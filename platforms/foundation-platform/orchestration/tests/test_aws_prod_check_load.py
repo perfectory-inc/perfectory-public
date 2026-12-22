@@ -195,6 +195,34 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
             self.assertEqual((code, ran), (prod_check.FAILED, []), missing)
             self.assertIn(says, lines[-1]["unfinished"])
 
+    def test_the_member_flow_probe_gets_its_members_and_its_reviewer_and_passes_only_when_k6_ends_well(self):
+        slots, probe = CONTRACT["identity"]["secrets"], CONTRACT["identity"]["synthetic_members"]["probe"]
+        name = CONTRACT["gongzzang_app"]["client_result"].removesuffix("_client_id")
+        env = {**ENV, "SIGN_IN_ISSUER": "issuer.invalid", "SIGN_IN_PARAMETER": "/p/identity-sign-in-probe"}
+        ssm = SignInParameter({name: {"client_id": "synthetic-client", "redirect_uri": "https://web.invalid/auth/callback"}})
+        key = {"type": "serviceaccount", "keyId": "k", "key": "synthetic-private-key", "userId": "u"}
+        held = {slots["load_members"]: json.dumps({"password": "synthetic-password"}),
+                CONTRACT["gongzzang_app"]["load_access_secret"]: json.dumps({"client_id": "a", "client_secret": "b"}),
+                slots["load_clients"]: json.dumps({"token_url": "https://issuer.invalid/token", "clients": [{"client_id": "c", "client_secret": "synthetic-client-secret"}],
+                                                   "probe_reviewer": {"key": key, "project_id": "77"}})}
+        clients = {"ssm": ssm, "secretsmanager": Secrets(held)}
+        slept = []
+        fake, ran = self.k6()
+        code, lines = run(["load-test", '{"scenario": "member_flow"}'], k6=fake, clients=clients, env=env, slept=slept)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(ran[0][-1], str(prod_check.LOAD_SCRIPTS / "member-flow.js"))
+        self.assertEqual(json.loads(self.k6_env["GONGZZANG_LOAD"])["members"], probe["members"])
+        self.assertEqual(json.loads(self.k6_env["PROBE_REVIEWER"]), {"token_url": "https://issuer.invalid/token", "key": key, "project_id": "77"})
+        self.assertNotIn("synthetic-client-secret", json.dumps(self.k6_env))
+        # The line the passed metric counts (infra/aws member-flow.tf), and no wait for metrics nobody reads.
+        self.assertEqual([(line["scenario"], line["ended"]) for line in lines if "scenario" in line], [("member_flow", "finished")])
+        self.assertEqual(slept, [])
+        # k6 marks a walk whose step failed with exit 110: no verdict, and the check fails.
+        fake, _ = self.k6(code=110)
+        code, lines = run(["load-test", '{"scenario": "member_flow"}'], k6=fake, clients=clients, env=env)
+        self.assertEqual(code, prod_check.FAILED)
+        self.assertFalse(any("ended" in line for line in lines))
+
     def test_the_first_instance_prints_the_services_and_the_database_s_minutes_and_a_failed_read_keeps_the_run(self):
         # Round 3 watch: after settle_seconds, each watched service's and the database's metrics over the run.
         watch = self.LOAD["watch"]

@@ -3578,6 +3578,17 @@
       "r2-list": { "cpu": 256, "memory": 512 },
       "load-test": { "cpu": 4096, "memory": 8192 }
     },
+    "member_flow": {
+      "scenario": "member_flow",
+      "schedule": "cron(30 5 * * ? *)",
+      "timezone": "Asia/Seoul",
+      "cpu": 512,
+      "memory": 1024,
+      "namespace": "perfectory-platform/member-flow",
+      "metric": "MemberFlowPassed",
+      "silent_hours": 26,
+      "reason": "Coordinator 2026-12-23: the member and listing flow walked on production by the probe's synthetic members and its machine reviewer (config/load-test.contract.json flows.member_flow), once a day and in an apply that moves a service of the flow (infra/aws gongzzang.tf member_flow_proof), never after a deploy of anything else. The load task runs it, at this smaller size. A walk that passed prints one verdict, which a log filter counts as metric; the alarm is no pass in silent_hours, a day and two hours for the schedule's own drift, so it tells of a walk that failed and of one that never ran alike. About 0.01 USD a walk."
+    },
     "load": {
       "name": "load-test",
       "family": "perfectory-platform-load",

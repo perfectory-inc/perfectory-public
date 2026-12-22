@@ -325,12 +325,12 @@ resource "terraform_data" "gongzzang_migrate" {
   depends_on = [terraform_data.database_bootstrap]
 }
 
-# A signed-in member's listing list, read once every service it goes through runs its new definition: a load member signs
-# in at the public site and its list must answer with listings (the load task's gongzzang_smoke, orchestration/load
-# services.js signInMember). On 2026-12-22 the issuer's name moved and every member's list was refused while each service
-# was healthy and the visitor's list answered; nothing before this read it as a member does. A failed read fails the
-# apply and moves nothing back: which of the services is at fault is not known here.
-resource "terraform_data" "gongzzang_sign_in_proof" {
+# The member and listing flow, walked once every service it goes through runs its new definition (contract
+# checks.member_flow: two synthetic members sign in at the public site, whose list must answer with listings, one lists,
+# the other reports, a machine reviewer decides, and both are told). On 2026-12-22 the issuer's name moved and every
+# member's list was refused while each service was healthy and the visitor's list answered; nothing before this read it as
+# a member does. A failed walk fails the apply and moves nothing back: which of the services is at fault is not known here.
+resource "terraform_data" "member_flow_proof" {
   count = length(aws_ecs_service.gongzzang)
   triggers_replace = [
     aws_ecs_service.gongzzang[0].task_definition, aws_ecs_service.listing_api.task_definition,
@@ -342,10 +342,8 @@ resource "terraform_data" "gongzzang_sign_in_proof" {
     environment = merge(local.identity_run_environment, {
       TASK_DEFINITION = "${aws_ecs_task_definition.load.family}:${aws_ecs_task_definition.load.revision}"
       SECURITY_GROUP  = aws_security_group.load.id
-      OVERRIDES = jsonencode({ containerOverrides = [{
-        name = local.contract.checks.container, command = [local.contract.checks.load.name, jsonencode({ scenario = "gongzzang_smoke" })]
-      }] })
+      OVERRIDES       = jsonencode(local.member_flow_overrides)
     })
   }
-  depends_on = [terraform_data.identity_sign_in_proof]
+  depends_on = [terraform_data.identity_sign_in_proof, aws_cloudwatch_log_metric_filter.member_flow_passed]
 }

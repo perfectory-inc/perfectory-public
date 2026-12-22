@@ -19,6 +19,7 @@ import exec from "k6/execution";
 import http from "k6/http";
 import { Counter, Rate, Trend } from "k6/metrics";
 import { group } from "k6";
+import { requiredAnswers, signInMember, siteHeadersOf } from "./sign-in.js";
 import { stageEnds as endsOf, stageNow } from "./stages.js";
 
 const load = JSON.parse(open("../../config/load-test.contract.json"));
@@ -41,10 +42,7 @@ const catalogHeaders = { Accept: "application/json", Authorization: "Bearer " + 
 const identity = JSON.parse(__ENV.IDENTITY_LOAD || "null");
 const signIn = JSON.parse(__ENV.SIGN_IN_APP || "null");
 const gongzzang = JSON.parse(__ENV.GONGZZANG_LOAD || "null");
-// Every site request: the site's Access service token (Cloudflare Access's service token headers) and its load token.
-const siteHeaders = gongzzang === null ? {} : { "CF-Access-Client-Id": gongzzang.access.client_id, "CF-Access-Client-Secret": gongzzang.access.client_secret };
-const siteToken = JSON.parse(__ENV.LOAD_TOKENS || "{}").gongzzang_app;
-if (siteToken) siteHeaders[connections.visitor_rate_limit.load_token_header] = siteToken;
+const siteHeaders = gongzzang === null ? {} : siteHeadersOf(gongzzang, connections.visitor_rate_limit.load_token_header);
 
 const stageEnds = endsOf(scenario);
 const stepOk = new Rate("step_ok");
@@ -167,43 +165,11 @@ export function setup() {
   if (scenario.flow === "login_page" && !(signIn && signIn.issuer && signIn.client_id && signIn.redirect_uri)) throw new Error("SIGN_IN_APP names no app");
   if (scenario.flow === "gongzzang_member") {
     if (!(gongzzang && gongzzang.members.length > 0)) throw new Error("GONGZZANG_LOAD names no load member");
-    const terms = read(api + "/v1/consents/terms", apiHeaders, "setup terms");
-    const answers = terms.map((each) => ({ terms_id: each.terms_id, given: flow.required_terms.indexOf(each.kind) >= 0 }));
-    data.sessions = gongzzang.members.map((member) => signInMember(member, answers));
+    const answers = requiredAnswers(read(api + "/v1/consents/terms", apiHeaders, "setup terms"), flow.required_terms);
+    data.sessions = gongzzang.members.map((member) => signInMember(gongzzang, siteHeaders, member, answers, flow.member_list));
   }
   data.started_ms = Date.now();
   return data;
-}
-
-// One setup request of the sign-in, its body read: a redirect is an answer here.
-function signInStep(method, url, body, headers, jar, what) {
-  const answer = http.request(method, url, body, {
-    headers, jar, redirects: 0, responseType: "text", tags: { kind: "setup", name: what },
-    responseCallback: http.expectedStatuses(200, 201, 204, 302, 303, 307),
-  });
-  if (answer.status >= 400 || answer.status === 0) throw new Error(what + " answered " + answer.status);
-  return answer;
-}
-
-// A load member signed in as a member signs in, through the site's own login form, and their answers to the current
-// terms: the site's Cookie header of the session it set.
-function signInMember(member, answers) {
-  const jar = new http.CookieJar();
-  const start = signInStep("POST", gongzzang.site + "/api/auth/login", null, siteHeaders, jar, "setup sign-in start");
-  const authorize = signInStep("GET", start.headers.Location, null, { Accept: "text/html" }, jar, "setup authorize");
-  const authRequest = (/[?&]authRequest=([^&]+)/.exec(authorize.headers.Location || "") || [])[1];
-  if (authRequest === undefined) throw new Error("the authorize named no auth request");
-  const form = { authRequest: decodeURIComponent(authRequest), loginName: member, password: gongzzang.password };
-  const callback = signInStep("POST", gongzzang.site + "/api/auth/sign-in", form, siteHeaders, jar, "setup sign-in").headers.Location || "";
-  // A refused sign-in goes back to the form with its reason; the site's headers go to the site alone.
-  if (!callback.startsWith(gongzzang.site + "/")) throw new Error("the sign-in was refused: " + ((/[?&]error=([a-z_]+)/.exec(callback) || [])[1] || "no callback"));
-  signInStep("GET", callback, null, siteHeaders, jar, "setup callback");
-  const cookies = Object.entries(jar.cookiesForURL(gongzzang.site)).map(([name, values]) => name + "=" + values[0]).join("; ");
-  const answered = Object.assign({ "Content-Type": "application/json" }, siteHeaders);
-  signInStep("POST", gongzzang.site + "/api/proxy/me/consents", JSON.stringify({ answers }), answered, jar, "setup consents");
-  const list = signInStep("GET", gongzzang.site + flow.member_list, null, Object.assign({ Accept: "application/json" }, siteHeaders), jar, "setup member list");
-  if (!(JSON.parse(list.body).listings.length > 0)) throw new Error("a signed-in member's list holds no listing");
-  return cookies;
 }
 
 export function listing_read() {
