@@ -1,21 +1,17 @@
-//! What both by-PNU exports share when they bake a patch generation.
+//! What a pack bake reads of a patch: the change set the delta job named.
 //!
-//! A full bake writes every Gold row into a new base generation. A patch writes only the change
-//! set the delta job named (`by_pnu_panel_delta.py`) into `{root}/v{base}/p{patch}/`: a document
-//! for every changed or new PNU, a tombstone for every PNU gone from Gold. The scan keeps only the
-//! rows of the change set, so a patch's memory and time follow the number of changes.
+//! A full bake packs every Gold row into a new base generation. A patch packs only the change set: a
+//! document for every changed or new key, a tombstone for every key gone from Gold. The scan keeps only
+//! the rows of the change set, so a patch's memory and time follow the number of changes.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::{ensure, Context};
-use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 
 use foundation_publisher_core::refusal::Refused;
 
 use crate::by_pnu_gateway_contract::ByPnuLane;
-use crate::by_pnu_serving_manifest::tombstone_body;
-use crate::by_pnu_serving_store::ByPnuServingStore;
 use crate::r2_layout::by_pnu;
 
 /// The patch generation a run writes, and the PNUs it must write tombstones for.
@@ -81,46 +77,6 @@ pub fn read_pnu_list(lane: ByPnuLane, path: &Path) -> anyhow::Result<BTreeSet<St
     Ok(pnus)
 }
 
-/// The key one PNU's object goes to: the base generation, or the patch over it.
-///
-/// # Errors
-/// Refuses numbers or a PNU outside the contract grammar.
-pub fn object_key(
-    lane: ByPnuLane,
-    generation: u64,
-    patch: Option<&PatchTarget>,
-    pnu: &str,
-) -> anyhow::Result<String> {
-    match patch {
-        Some(target) => by_pnu::patch_object_key(lane, generation, target.patch, pnu),
-        None => by_pnu::object_key(lane, generation, pnu),
-    }
-}
-
-/// The keys the run's directory (base generation or patch) already holds in the shard.
-///
-/// # Errors
-/// Returns an error when the listing fails.
-pub async fn list_existing(
-    store: &ByPnuServingStore,
-    generation: u64,
-    patch: Option<&PatchTarget>,
-    pnu_prefix: Option<&str>,
-) -> anyhow::Result<HashSet<String>> {
-    match patch {
-        Some(target) => {
-            store
-                .list_patch_keys(generation, target.patch, pnu_prefix)
-                .await
-        }
-        None => {
-            store
-                .list_existing_generation_keys(generation, pnu_prefix)
-                .await
-        }
-    }
-}
-
 /// Whether the scan keeps a row with key `pnu` (a PNU, or for a lane keyed narrower than a PNU its
 /// PNU and key suffix): inside the shard, and — when a change set or an allowlist
 /// scopes the run — named by it. A patch keeps its deleted PNUs too, so a delete the
@@ -158,77 +114,9 @@ pub fn refuse_live_deletes<'a>(
     Ok(())
 }
 
-/// One tombstone the run wrote or found.
-#[derive(Debug, Eq, PartialEq)]
-pub struct TombstoneEntry {
-    pub pnu: String,
-    pub object_key: String,
-    pub object_size_bytes: u64,
-    pub object_checksum_sha256: String,
-    pub write_outcome: &'static str,
-}
-
-/// Writes the tombstones of the shard's deleted PNUs, create-only.
-///
-/// # Errors
-/// Returns an error when a key is not canonical or a write fails or collides.
-#[allow(clippy::too_many_arguments)] // one call site per lane; a struct would only rename them
-pub async fn write_tombstones(
-    store: &ByPnuServingStore,
-    generation: u64,
-    patch: &PatchTarget,
-    pnu_prefix: Option<&str>,
-    gold_table: &str,
-    snapshot: &str,
-    existing_keys: &HashSet<String>,
-    max_concurrency: usize,
-) -> anyhow::Result<Vec<TombstoneEntry>> {
-    let lane = store.lane();
-    let mut writes = Vec::new();
-    for pnu in patch
-        .deleted
-        .iter()
-        .filter(|pnu| pnu_prefix.is_none_or(|prefix| pnu.starts_with(prefix)))
-    {
-        let key = by_pnu::patch_object_key(lane, generation, patch.patch, pnu)?;
-        let (body, checksum) = tombstone_body(pnu, gold_table, snapshot)?;
-        writes.push(async move {
-            let write_outcome = if existing_keys.contains(&key) {
-                ensure!(
-                    store.read_bytes(&key).await? == body,
-                    "listed tombstone {key} differs from the one this change set writes"
-                );
-                "listed"
-            } else if store
-                .write_object_create_only(&key, &body, &checksum)
-                .await?
-            {
-                "created"
-            } else {
-                "reused"
-            };
-            Ok::<_, anyhow::Error>(TombstoneEntry {
-                pnu: pnu.clone(),
-                object_key: key,
-                object_size_bytes: u64::try_from(body.len())?,
-                object_checksum_sha256: checksum,
-                write_outcome,
-            })
-        });
-    }
-    let mut entries = stream::iter(writes)
-        .buffer_unordered(max_concurrency.max(1))
-        .try_collect::<Vec<_>>()
-        .await?;
-    entries.sort_by(|a, b| a.pnu.cmp(&b.pnu));
-    Ok(entries)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::by_pnu_serving_manifest::read_tombstone;
-    use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
 
     const PNU_A: &str = "9999900000100000000";
     const PNU_B: &str = "9999900000200000000";
@@ -272,57 +160,5 @@ mod tests {
         });
         assert!(only_patch.is_err());
         assert_eq!(from_env(lane, |_| Ok(None)).ok(), Some(None));
-    }
-
-    #[tokio::test]
-    async fn tombstones_are_written_create_only_inside_the_patch() -> anyhow::Result<()> {
-        let lane = ByPnuLane::Building;
-        let root = std::env::temp_dir().join(format!(
-            "foundation-platform-by-pnu-tombstones-{}",
-            uuid::Uuid::now_v7()
-        ));
-        let store =
-            ByPnuServingStore::open(lane, &ProfileStoreConfig::Local { root: root.clone() })?;
-        let patch = target(&[PNU_A, PNU_B]);
-        let first = write_tombstones(
-            &store,
-            3,
-            &patch,
-            Some("99999000002"),
-            "gold.building_panel",
-            "999990000000000002",
-            &HashSet::new(),
-            4,
-        )
-        .await?;
-        let again = write_tombstones(
-            &store,
-            3,
-            &patch,
-            None,
-            "gold.building_panel",
-            "999990000000000002",
-            &HashSet::new(),
-            4,
-        )
-        .await?;
-        let stored = store
-            .read_bytes(&by_pnu::patch_object_key(lane, 3, 2, PNU_B)?)
-            .await?;
-        std::fs::remove_dir_all(&root)?;
-        assert_eq!(
-            first.len(),
-            1,
-            "the shard wrote a tombstone outside its prefix"
-        );
-        assert_eq!(
-            again
-                .iter()
-                .map(|entry| entry.write_outcome)
-                .collect::<Vec<_>>(),
-            vec!["created", "reused"]
-        );
-        assert!(read_tombstone(&stored).is_some_and(|t| t.pnu == PNU_B));
-        Ok(())
     }
 }

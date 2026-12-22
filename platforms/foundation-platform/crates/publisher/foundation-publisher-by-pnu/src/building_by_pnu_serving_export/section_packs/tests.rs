@@ -36,7 +36,7 @@ use crate::by_pnu_serving_store::ByPnuServingStore;
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
 use crate::r2_layout::{by_pnu, by_pnu_packs};
 
-const LANE: ByPnuLane = ByPnuLane::Building;
+pub(super) const LANE: ByPnuLane = ByPnuLane::Building;
 /// The Spark fixture row's PNU: one building with a floor and a priced unit, one unlinked unit.
 const PNU_A: &str = "9999900000100000000";
 /// A PNU with no building rows at all.
@@ -204,10 +204,10 @@ impl Lane {
         for row in rows {
             let pnu = row["pnu"].as_str().context("pnu")?;
             let body = object(row, SNAPSHOT)?;
-            let sha = format!("{:x}", Sha256::digest(&body));
-            store
-                .write_object_create_only(&by_pnu::object_key(LANE, 1, pnu)?, &body, &sha)
-                .await?;
+            // As the per-PNU bake before the packs left it.
+            let path = root.join(by_pnu::object_key(LANE, 1, pnu)?);
+            std::fs::create_dir_all(path.parent().context("an object's directory")?)?;
+            std::fs::write(path, body)?;
         }
         let manifest = ServingManifest {
             schema_version: 2,

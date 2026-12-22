@@ -387,20 +387,21 @@ mod tests {
         store
             .write_manifest(by_pnu::manifest_key(lane)?, &manifest, &checksum, None)
             .await?;
-        store
-            .write_object_create_only(
-                &by_pnu::object_key(lane, 3, PNU)?,
-                b"{\"schema_version\":\"older.v0\"}\n",
-                &checksum,
-            )
-            .await?;
-        store
-            .write_object_create_only(
-                &by_pnu::patch_object_key(lane, 3, 2, PNU)?,
-                b"{}\n",
-                &checksum,
-            )
-            .await?;
+        // What the per-PNU bakes before the packs left: a base object and one of patch 2.
+        for (key, body) in [
+            (
+                by_pnu::object_key(lane, 3, PNU)?,
+                "{\"schema_version\":\"older.v0\"}\n",
+            ),
+            (
+                format!("{}p2/{PNU}.json", by_pnu::generation_prefix(lane, 3)?),
+                "{}\n",
+            ),
+        ] {
+            let path = root.join(key);
+            std::fs::create_dir_all(path.parent().context("an object's directory")?)?;
+            std::fs::write(path, body)?;
+        }
 
         let state = read_state(&store, Some("999990000000000002".to_owned())).await?;
         std::fs::remove_dir_all(&root)?;

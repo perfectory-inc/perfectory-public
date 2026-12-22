@@ -929,20 +929,6 @@ fn export_industrial_complex_gold_profiles_command_is_explicit() -> anyhow::Resu
     Ok(())
 }
 
-/// The producer of `serving/parcels/by-pnu/v{generation}/{pnu}.json`. Without an
-/// explicit spelling the manifest publisher could point at a generation nobody had baked.
-#[test]
-fn export_parcel_by_pnu_serving_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "export-parcel-by-pnu-serving"
-        ])?,
-        Command::ExportParcelByPnuServing
-    );
-    Ok(())
-}
-
 /// The probe's takeover step asks the publisher to compare a takeover's documents (2026-12-10
 /// addendum (a)).
 #[test]
@@ -970,33 +956,6 @@ fn show_by_pnu_serving_state_commands_are_explicit() -> anyhow::Result<()> {
             "show-building-by-pnu-serving-state",
         ])?,
         Command::ShowBuildingByPnuServingState
-    );
-    Ok(())
-}
-
-/// The operator's verified re-base of the parcel lane.
-#[test]
-fn verify_parcel_by_pnu_serving_rebase_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "verify-parcel-by-pnu-serving-rebase",
-        ])?,
-        Command::VerifyParcelByPnuServingRebase
-    );
-    Ok(())
-}
-
-/// The pointer that pins the served generation; publishing it is a separate
-/// command so a half-run export cannot leave the gateway aimed at a partial bake.
-#[test]
-fn publish_parcel_by_pnu_serving_manifest_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "publish-parcel-by-pnu-serving-manifest",
-        ])?,
-        Command::PublishParcelByPnuServingManifest
     );
     Ok(())
 }
@@ -1155,34 +1114,6 @@ fn courtauction_go_kr_collect_command_is_explicit() -> anyhow::Result<()> {
             "check-courtauction-go-kr-reach"
         ])?,
         Command::CheckCourtauctionGoKrReach
-    );
-    Ok(())
-}
-
-/// The producer of `serving/buildings/by-pnu/v{generation}/{pnu}.json`. Without an
-/// explicit spelling the manifest publisher could point at a generation nobody had baked.
-#[test]
-fn export_building_by_pnu_serving_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "export-building-by-pnu-serving"
-        ])?,
-        Command::ExportBuildingByPnuServing
-    );
-    Ok(())
-}
-
-/// The pointer that pins the served generation; publishing it is a separate
-/// command so a half-run export cannot leave the gateway aimed at a partial bake.
-#[test]
-fn publish_building_by_pnu_serving_manifest_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "publish-building-by-pnu-serving-manifest",
-        ])?,
-        Command::PublishBuildingByPnuServingManifest
     );
     Ok(())
 }

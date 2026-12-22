@@ -1,4 +1,4 @@
-//! The by-PNU serving manifest and the tombstone document.
+//! The by-PNU serving manifest.
 //!
 //! The serving state of a lane is one base generation plus a list of patch generations, newest
 //! first. The manifest is the lane's one mutable object; the gateway Workers read the same
@@ -59,7 +59,8 @@ pub struct ServingManifest {
     pub section_packs: Option<SectionPacksState>,
 }
 
-/// What a verified re-base compared and found (`verify-parcel-by-pnu-serving-rebase`).
+/// What a verified re-base compared and found: a stored manifest may name one; no command
+/// makes one any more.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct VerifiedRebase {
     pub run_id: String,
@@ -266,87 +267,6 @@ impl ServingManifest {
     }
 }
 
-/// The distinct, sorted contract-length prefixes of `pnus`.
-///
-/// # Errors
-/// Returns an error when the contract cannot be read.
-pub fn pnu_prefixes<'a>(pnus: impl Iterator<Item = &'a str>) -> anyhow::Result<Vec<String>> {
-    let length = by_pnu_serving_patch_policy()?.pnu_prefix_length;
-    let mut prefixes = pnus
-        .filter_map(|pnu| pnu.get(..length))
-        .map(ToOwned::to_owned)
-        .collect::<Vec<_>>();
-    prefixes.sort_unstable();
-    prefixes.dedup();
-    Ok(prefixes)
-}
-
-/// The tombstone written for a PNU gone from Gold: the Worker answers 404 on it without looking
-/// further down.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Tombstone {
-    pub schema_version: String,
-    pub pnu: String,
-    pub deleted: bool,
-    pub source: TombstoneSource,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct TombstoneSource {
-    pub table: String,
-    pub iceberg_snapshot_id: String,
-}
-
-/// The exact bytes and checksum of `pnu`'s tombstone in a patch of `gold_table` snapshot
-/// `snapshot`.
-///
-/// # Errors
-/// Refuses a body larger than the contract's `tombstone_max_bytes`: the Worker reads only objects
-/// at most that large as possible tombstones.
-pub fn tombstone_body(
-    pnu: &str,
-    gold_table: &str,
-    snapshot: &str,
-) -> anyhow::Result<(Vec<u8>, String)> {
-    use sha2::{Digest, Sha256};
-
-    let policy = by_pnu_serving_patch_policy()?;
-    let mut body = serde_json::to_vec(&Tombstone {
-        schema_version: policy.tombstone_schema_version.clone(),
-        pnu: pnu.to_owned(),
-        deleted: true,
-        source: TombstoneSource {
-            table: gold_table.to_owned(),
-            iceberg_snapshot_id: snapshot.to_owned(),
-        },
-    })
-    .context("failed to serialize a tombstone")?;
-    body.push(b'\n');
-    ensure!(
-        body.len() <= policy.tombstone_max_bytes,
-        "the tombstone of {pnu} is {} bytes, over the contract's tombstone_max_bytes {}",
-        body.len(),
-        policy.tombstone_max_bytes
-    );
-    let checksum = format!("{:x}", Sha256::digest(&body));
-    Ok((body, checksum))
-}
-
-/// Whether a stored object is a tombstone, and of which PNU and snapshot.
-pub fn read_tombstone(bytes: &[u8]) -> Option<Tombstone> {
-    let policy = by_pnu_serving_patch_policy().ok()?;
-    if bytes.len() > policy.tombstone_max_bytes {
-        return None;
-    }
-    serde_json::from_slice::<Tombstone>(bytes)
-        .ok()
-        .filter(|tombstone| {
-            tombstone.deleted && tombstone.schema_version == policy.tombstone_schema_version
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -532,30 +452,6 @@ mod tests {
             ServedManifest::parse(ByPnuLane::Building, &serde_json::to_vec(&broken)?).is_err(),
             "an unreadable section_packs block was ignored"
         );
-        Ok(())
-    }
-
-    #[test]
-    fn a_tombstone_is_small_and_reads_back() -> anyhow::Result<()> {
-        let (body, _) = tombstone_body("9999900000100000000", "gold.parcel_panel", SNAPSHOT)?;
-        let read = read_tombstone(&body).context("a tombstone did not read back")?;
-        assert_eq!(read.pnu, "9999900000100000000");
-        assert_eq!(read.source.iceberg_snapshot_id, SNAPSHOT);
-        assert!(read_tombstone(b"{\"pnu\":\"9999900000100000000\"}").is_none());
-        Ok(())
-    }
-
-    #[test]
-    fn prefixes_are_sorted_and_distinct() -> anyhow::Result<()> {
-        let prefixes = pnu_prefixes(
-            [
-                "9999900000100000000",
-                "9999900000200000000",
-                "9999900000100000003",
-            ]
-            .into_iter(),
-        )?;
-        assert_eq!(prefixes, vec!["99999".to_owned()]);
         Ok(())
     }
 }

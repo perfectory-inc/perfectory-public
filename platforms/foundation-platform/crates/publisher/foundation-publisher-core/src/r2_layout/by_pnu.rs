@@ -4,7 +4,7 @@
 //!
 //! - base object   `{root}/v{generation}/{pnu}{suffix}`
 //! - patch object  `{root}/v{generation}/p{patch}/{pnu}{suffix}` — a changed document or a
-//!   tombstone of one patch generation over base `generation`
+//!   tombstone of one patch generation over base `generation`; only its directory is still named
 //! - manifest      `{manifest_object}` — the lane's one mutable object
 //! - history       `{manifest_history_dir}/{published}-{sha256}.json` — every manifest a publish
 //!   replaced, create-only, so a rollback names a stored record instead of a local file
@@ -134,26 +134,11 @@ pub fn generation_prefix(lane: ByPnuLane, generation: u64) -> anyhow::Result<Str
     Ok(format!("{}/{dir}/", layout(lane)?.root))
 }
 
-/// `{root}/v{generation}/p{patch}/{pnu}{suffix}`.
-///
-/// # Errors
-/// Returns an error when the generation, the patch or the PNU violates the contract grammar.
-pub fn patch_object_key(
-    lane: ByPnuLane,
-    generation: u64,
-    patch: u64,
-    pnu: &str,
-) -> anyhow::Result<String> {
-    let prefix = patch_prefix(lane, generation, patch)?;
-    check_pnu(lane, pnu)?;
-    Ok(format!("{prefix}{pnu}{}", layout(lane)?.suffix))
-}
-
 /// `{root}/v{generation}/p{patch}/`, trailing slash included.
 ///
 /// # Errors
 /// Returns an error when the generation or the patch violates the contract grammar.
-pub fn patch_prefix(lane: ByPnuLane, generation: u64, patch: u64) -> anyhow::Result<String> {
+fn patch_prefix(lane: ByPnuLane, generation: u64, patch: u64) -> anyhow::Result<String> {
     let base = generation_prefix(lane, generation)?;
     Ok(format!("{base}{}/", patch_dir(lane, patch)?))
 }
@@ -178,44 +163,6 @@ pub fn patch_of_prefix(lane: ByPnuLane, generation: u64, prefix: &str) -> Option
         .parse::<u64>()
         .ok()
         .filter(|patch| patch_prefix(lane, generation, *patch).is_ok_and(|built| built == prefix))
-}
-
-/// Whether `key` is a canonical base object key.
-pub fn is_object_key(lane: ByPnuLane, key: &str) -> bool {
-    let Some([generation_dir, pnu]) = relative_segments::<2>(lane, key) else {
-        return false;
-    };
-    generation_dir
-        .strip_prefix('v')
-        .and_then(|digits| digits.parse::<u64>().ok())
-        .is_some_and(|generation| {
-            object_key(lane, generation, pnu).is_ok_and(|canonical| canonical == key)
-        })
-}
-
-/// The `(generation, patch, pnu)` a canonical patch object key names.
-pub fn parse_patch_object_key(lane: ByPnuLane, key: &str) -> Option<(u64, u64, String)> {
-    let [generation_dir, patch_dir, pnu] = relative_segments::<3>(lane, key)?;
-    let generation = generation_dir.strip_prefix('v')?.parse::<u64>().ok()?;
-    let patch = patch_dir.strip_prefix('p')?.parse::<u64>().ok()?;
-    patch_object_key(lane, generation, patch, pnu)
-        .is_ok_and(|canonical| canonical == key)
-        .then(|| (generation, patch, pnu.to_owned()))
-}
-
-/// Whether `key` is a canonical patch object key.
-pub fn is_patch_object_key(lane: ByPnuLane, key: &str) -> bool {
-    parse_patch_object_key(lane, key).is_some()
-}
-
-fn relative_segments<const N: usize>(lane: ByPnuLane, key: &str) -> Option<[&str; N]> {
-    let layout = layout(lane).ok()?;
-    let relative = key
-        .strip_prefix(layout.root.as_str())?
-        .strip_prefix('/')?
-        .strip_suffix(layout.suffix.as_str())?;
-    let segments = relative.split('/').collect::<Vec<_>>();
-    segments.try_into().ok()
 }
 
 /// The lane's manifest key; it must live directly under the serving root so the gateway reads
@@ -350,69 +297,11 @@ mod tests {
     }
 
     #[test]
-    fn only_a_canonical_base_key_is_recognised_as_one() -> anyhow::Result<()> {
+    fn only_a_canonical_patch_directory_names_a_patch() -> anyhow::Result<()> {
         let lane = ByPnuLane::Parcel;
-        let key = object_key(lane, 7, PNU)?;
-        assert!(is_object_key(lane, &key));
-        assert!(!is_object_key(ByPnuLane::Building, &key));
-        for other in [
-            "serving/parcels/by-pnu/manifest.json",
-            "serving/parcels/by-pnu/v01/9999900000100000000.json",
-            "serving/parcels/by-pnu/v0/9999900000100000000.json",
-            "serving/parcels/by-pnu/v1/999990000010000000.json",
-            "serving/parcels/by-pnu/v1/nested/9999900000100000000.json",
-            "serving/parcels/by-pnu/v1/9999900000100000000.json.bak",
-            "serving/parcels/by-pnu/9999900000100000000.json",
-            "serving/other/v1/9999900000100000000.json",
-            "gold/industrial-complex/profiles/018f0000-0000-7000-8000-000000000001.json",
-        ] {
-            assert!(!is_object_key(lane, other), "{other}");
-        }
-        assert!(is_manifest_key(
-            lane,
-            "serving/parcels/by-pnu/manifest.json"
-        ));
-        assert!(!is_manifest_key(lane, &key));
-        Ok(())
-    }
-
-    #[test]
-    fn a_patch_key_sits_inside_its_base_and_is_not_a_base_key() -> anyhow::Result<()> {
-        for lane in [ByPnuLane::Parcel, ByPnuLane::Building] {
-            let key = patch_object_key(lane, 3, 2, PNU)?;
-            assert!(key.starts_with(&generation_prefix(lane, 3)?));
-            assert!(key.starts_with(&patch_prefix(lane, 3, 2)?));
-            assert!(key.starts_with(&patch_directories_prefix(lane, 3)?));
-            assert!(is_patch_object_key(lane, &key));
-            assert!(
-                !is_object_key(lane, &key),
-                "a patch key passed as a base key"
-            );
-            assert!(!is_patch_object_key(lane, &object_key(lane, 3, PNU)?));
-            assert_eq!(
-                parse_patch_object_key(lane, &key),
-                Some((3, 2, PNU.to_owned()))
-            );
-            // Base object file names start with a digit, so the patch-directory prefix holds
-            // no base object.
-            assert!(!object_key(lane, 3, PNU)?.starts_with(&patch_directories_prefix(lane, 3)?));
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn non_canonical_patch_keys_are_refused() -> anyhow::Result<()> {
-        let lane = ByPnuLane::Parcel;
-        assert!(patch_object_key(lane, 3, 0, PNU).is_err());
-        for other in [
-            "serving/parcels/by-pnu/v3/p02/9999900000100000000.json",
-            "serving/parcels/by-pnu/v3/p0/9999900000100000000.json",
-            "serving/parcels/by-pnu/v3/q2/9999900000100000000.json",
-            "serving/parcels/by-pnu/v3/p2/x/9999900000100000000.json",
-            "serving/buildings/by-pnu/v3/p2/9999900000100000000.json",
-        ] {
-            assert!(!is_patch_object_key(lane, other), "{other}");
-        }
+        // Base object file names start with a digit, so the patch-directory prefix holds no base
+        // object.
+        assert!(!object_key(lane, 3, PNU)?.starts_with(&patch_directories_prefix(lane, 3)?));
         assert_eq!(
             patch_of_prefix(lane, 3, "serving/parcels/by-pnu/v3/p12/"),
             Some(12)
@@ -438,7 +327,6 @@ mod tests {
         );
         assert!(is_manifest_history_key(lane, &key));
         assert!(!is_manifest_history_key(ByPnuLane::Parcel, &key));
-        assert!(!is_object_key(lane, &key) && !is_patch_object_key(lane, &key));
         assert!(manifest_history_key(lane, "2026-10-03T10:15:00Z", SHA).is_err());
         assert!(manifest_history_key(lane, "20261003T101500Z", &SHA.to_uppercase()).is_err());
         Ok(())

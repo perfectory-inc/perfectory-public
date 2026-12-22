@@ -28,16 +28,19 @@ fn the_command_line_is_well_formed() {
 
 #[test]
 fn contract_named_commands_parse_to_their_tables() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "export-unit-price-by-pnu-section-packs"
-        ])?,
-        Command::SectionPacks(Table(
-            PackCommand::parse("export-unit-price-by-pnu-section-packs")
-                .ok_or_else(|| anyhow::anyhow!("no pack command"))?
-        ))
-    );
+    for name in [
+        "export-unit-price-by-pnu-section-packs",
+        "rollback-parcel-by-pnu-section-packs",
+        "rollback-building-by-pnu-section-packs",
+    ] {
+        assert_eq!(
+            parse_command(["foundation-outbox-publisher", name])?,
+            Command::SectionPacks(Table(
+                PackCommand::parse(name)
+                    .ok_or_else(|| anyhow::anyhow!("no pack command {name}"))?
+            ))
+        );
+    }
     // `main` names the parcel and building lanes' state commands itself.
     assert_eq!(
         parse_command([
