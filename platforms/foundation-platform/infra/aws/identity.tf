@@ -89,6 +89,9 @@ locals {
     { name = "ZITADEL_OIDC_DEFAULTLOGOUTURLV2", value = "${local.identity_service.login_path}/logout?post_logout_redirect=" },
     { name = "ZITADEL_SAML_DEFAULTLOGINURLV2", value = "${local.identity_service.login_path}/login?samlRequest=" },
   ]
+  # A migration may build an index for longer than the login's statement_timeout (identity-bootstrap.sql). The value is
+  # libpq's options, taken as is into Zitadel's connection string: no space in it.
+  zitadel_migrates = [{ name = "ZITADEL_DATABASE_POSTGRES_OPTIONS", value = "-cstatement_timeout=0" }]
   zitadel_secrets = [
     { name = "ZITADEL_MASTERKEY", valueFrom = "${aws_secretsmanager_secret.identity_masterkey.arn}:masterkey::" },
     { name = "ZITADEL_DATABASE_POSTGRES_USER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:zitadel::" },
@@ -315,7 +318,7 @@ resource "aws_ecs_task_definition" "identity_setup" {
       image            = local.identity_images.zitadel
       essential        = false
       command          = ["init"]
-      environment      = local.zitadel_environment
+      environment      = concat(local.zitadel_environment, local.zitadel_migrates)
       secrets          = local.zitadel_secrets
       logConfiguration = local.identity_logs
     },
@@ -327,7 +330,7 @@ resource "aws_ecs_task_definition" "identity_setup" {
       user      = "0"
       command   = ["setup", "--masterkeyFromEnv", "--tlsMode", "external", "--init-projections=true"]
       dependsOn = [{ containerName = "init", condition = "SUCCESS" }]
-      environment = concat(local.zitadel_environment, [
+      environment = concat(local.zitadel_environment, local.zitadel_migrates, [
         { name = "ZITADEL_FIRSTINSTANCE_ORG_NAME", value = local.zitadel.org },
         { name = "ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME", value = local.zitadel.owner_username },
         { name = "ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED", value = "true" },
@@ -610,7 +613,7 @@ resource "aws_ecs_task_definition" "identity" {
       essential = true
       command   = ["tunnel", "--no-autoupdate", "run"]
       # Its metrics listener: the loopback, named (its default is 0.0.0.0:20241 on the task's interface).
-      environment = [{ name = "TUNNEL_METRICS", value = local.tunnel_metrics }]
+      environment = local.tunnel_environment
       secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.identity_tunnel.arn }]
       dependsOn   = [{ containerName = "sign-in-proof", condition = "SUCCESS" }]
       # Healthy only while the tunnel holds a connection to Cloudflare's edge: `cloudflared tunnel ready` asks the metrics

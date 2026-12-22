@@ -156,6 +156,8 @@ resource "aws_db_instance" "platform" {
   multi_az                   = local.database.multi_az
   availability_zone          = local.database.multi_az ? null : local.contract.network.egress.nat.zone # Single-AZ: the NAT's zone (contract network.egress.runs_zone_reason)
   backup_retention_period    = local.contract.backup.daily.retention_days
+  backup_window              = local.contract.backup.daily.window_utc
+  maintenance_window         = local.database.maintenance_window_utc # why both: contract database.windows_reason
   copy_tags_to_snapshot      = true
   auto_minor_version_upgrade = true
   # What the database itself shows (contract database.observability_reason): the operating system every

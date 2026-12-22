@@ -212,7 +212,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
       image       = local.identity_images.cloudflared
       essential   = true
       command     = ["tunnel", "--no-autoupdate", "run"]
-      environment = [{ name = "TUNNEL_METRICS", value = local.tunnel_metrics }]
+      environment = local.tunnel_environment
       secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.gongzzang_tunnel.arn }]
       dependsOn   = [{ containerName = "web", condition = "HEALTHY" }]
       # Healthy only while the tunnel holds a connection to the edge, as the member task's (member-api.tf).

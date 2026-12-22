@@ -231,7 +231,7 @@ resource "aws_ecs_task_definition" "data_api" {
       image       = local.identity_images.cloudflared
       essential   = true
       command     = ["tunnel", "--no-autoupdate", "run"]
-      environment = [{ name = "TUNNEL_METRICS", value = local.tunnel_metrics }]
+      environment = local.tunnel_environment
       secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.data_api_tunnel.arn }]
       dependsOn   = [{ containerName = "api", condition = "HEALTHY" }]
       # Healthy only while the tunnel holds a connection to the edge, as the identity task's (identity.tf).

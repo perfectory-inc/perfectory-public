@@ -15,9 +15,13 @@
 \getenv provisioner_password IDENTITY_PROVISIONER_PASSWORD
 \getenv config_password ZITADEL_CONFIG_PASSWORD
 
+-- Zitadel's checklist asks for timeouts and names none: Lakekeeper's numbers, over the longest work Zitadel bounds itself
+-- (a projection's transaction, 1 minute; cmd/defaults.yaml). Its init and setup, which migrate, lift the first (identity.tf).
 SELECT 'CREATE ROLE zitadel'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'zitadel') \gexec
 ALTER ROLE zitadel WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'zitadel_password';
+ALTER ROLE zitadel SET statement_timeout = '5min';
+ALTER ROLE zitadel SET idle_in_transaction_session_timeout = '10min';
 
 SELECT 'CREATE ROLE identity_migrator'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'identity_migrator') \gexec
@@ -26,6 +30,8 @@ ALTER ROLE identity_migrator WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWO
 SELECT 'CREATE ROLE identity_api'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'identity_api') \gexec
 ALTER ROLE identity_api WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'api_password';
+ALTER ROLE identity_api SET statement_timeout = '5s';
+ALTER ROLE identity_api SET idle_in_transaction_session_timeout = '60s';
 
 SELECT 'CREATE ROLE identity_policy_worker'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'identity_policy_worker') \gexec

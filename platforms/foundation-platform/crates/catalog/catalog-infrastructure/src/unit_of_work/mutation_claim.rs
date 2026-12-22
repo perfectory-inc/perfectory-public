@@ -361,7 +361,7 @@ pub(super) async fn record_mutation_outbox_event_tx(
 
 /// Maps a bounded lock wait to a retryable conflict instead of an opaque infrastructure failure.
 ///
-/// `55P03` is `lock_timeout`; `57014` is the pool's `statement_timeout` winning the race to fire
+/// `55P03` is `lock_timeout`; `57014` is the login's `statement_timeout` winning the race to fire
 /// first. Only statements that wait on the idempotency key use this mapping, so a genuinely slow
 /// unrelated query is still reported as what it is.
 pub(super) fn map_contention_error(idempotency_key: &str, error: sqlx::Error) -> CatalogError {

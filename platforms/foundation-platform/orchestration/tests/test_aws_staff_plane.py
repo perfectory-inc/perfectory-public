@@ -69,6 +69,11 @@ class StaffPlaneOnAws(unittest.TestCase):
         applications = json.loads((PLATFORM.parent / "identity-platform" / "config" / "staff-console-applications.v1.json").read_text(encoding="utf-8"))
         self.assertIn(STAFF["console_name"], [app["name"] for app in applications["applications"] if not app.get("dev_mode")])
 
+    def test_the_tunnel_stops_before_the_console_it_serves(self) -> None:
+        # ECS stops a task's containers in reverse of dependsOn: the tunnel drains while the console still answers.
+        definitions = body("aws_ecs_task_definition.staff")["container_definitions"]
+        self.assertIn('{ containerName = "console", condition = "START" }', definitions[definitions.index('"cloudflared"'):])
+
     def test_the_bootstrap_makes_the_session_login_and_its_table(self) -> None:
         bootstrap = (aws_stack.STACK / "foundation-bootstrap.sql").read_text(encoding="utf-8")
         self.assertIn(f"CREATE ROLE {STAFF['session_username']}", bootstrap)

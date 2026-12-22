@@ -17,11 +17,15 @@ ALTER ROLE gongzzang_migrator WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSW
 SELECT 'CREATE ROLE gongzzang_api'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'gongzzang_api') \gexec
 ALTER ROLE gongzzang_api WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'api_password';
+ALTER ROLE gongzzang_api SET statement_timeout = '5s';
+ALTER ROLE gongzzang_api SET idle_in_transaction_session_timeout = '60s';
 
 -- The web: the session tables alone (gongzzang-grants-aws.sql).
 SELECT 'CREATE ROLE gongzzang_web'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'gongzzang_web') \gexec
 ALTER ROLE gongzzang_web WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'web_password';
+ALTER ROLE gongzzang_web SET statement_timeout = '5s';
+ALTER ROLE gongzzang_web SET idle_in_transaction_session_timeout = '60s';
 
 SELECT format('CREATE ROLE %I NOLOGIN', name)
 FROM unnest(ARRAY['gongzzang_app_writer', 'gongzzang_app_reader', 'gongzzang_audit_archiver']) AS name
