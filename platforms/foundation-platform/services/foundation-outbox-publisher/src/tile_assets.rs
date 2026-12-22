@@ -32,12 +32,12 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use anyhow::{ensure, Context as _};
-use foundation_publisher_core::{code_change, pipes};
+use foundation_publisher_core::pipes;
 use foundation_publisher_tiles::lakehouse_tile_bake::assets::{self, Head, Partition};
 use foundation_publisher_tiles::static_release_readdress;
 use uuid::Uuid;
 
-use crate::gold_versions_commit::{base, code_version, fingerprint_text, PartitionStates};
+use crate::gold_versions_commit::{base, fingerprint_text, PartitionStates};
 use crate::kind_versions_build::BOUNDARY_SERVED_BUILD;
 use crate::parcel_boundary_handoff_export::{self, Request};
 use crate::polygon_handoff_export::{self, polygon_unit};
@@ -203,9 +203,7 @@ async fn bake_partition() -> anyhow::Result<()> {
         })
         .await?;
     }
-    // Dagster gives a rebuild only while the lane's code moved, and then the lane's version is it.
-    let code = code_change::rebuild()?.map_or_else(code_version, Ok)?;
-    let baked = assets::bake_partition((&prefix, version), (output, summary), &run_id, &code).await;
+    let baked = assets::bake_partition((&prefix, version), (output, summary), &run_id).await;
     remove(&work);
     let partition = baked?;
     pipes::outcome(

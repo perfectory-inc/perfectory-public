@@ -813,7 +813,7 @@ fn tippecanoe_keeps_the_measured_flags_and_adds_only_temp_and_parallel_read() {
             "--no-feature-limit",
             "--no-tile-size-limit",
             "--no-tiny-polygon-reduction",
-            "--detect-shared-borders",
+            "--no-simplification-of-shared-nodes",
             "--force",
             "--quiet",
             "-y",

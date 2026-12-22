@@ -98,17 +98,30 @@ class TheFourAssets(unittest.TestCase):
         self.assertEqual(set(self.graph.get(self.key("release")).parent_keys), {self.key("merged")})
 
     def test_a_change_of_the_prefix_shape_re_materializes_every_prefix(self):
-        """the prefixes' code version is the digest of what a prefix keeps beside its archive
-        and of the handoff its step writes, so a release that renames the summary (#2370) runs every prefix again by
-        itself; the code location's image holds both files, or the digest would not move."""
+        """the prefixes' code version is the digest of what a prefix keeps beside its archive, of the recipe it is baked
+        under and of the handoff its step writes, so a release that renames the summary (#2370) or changes a tippecanoe
+        argument runs every prefix again by itself; the code location's image holds every file, or its digest would
+        never move (served_handoff.rs was only in the code-versions stage until 2026-12-22)."""
         partitions = self.graph.get(self.key("partitions"))
         self.assertEqual(partitions.code_version, self.collect_lane.files_version(self.tile_lane.PARTITION_SHAPE))
         self.assertIsNotNone(partitions.code_version)
         dockerfile = (PLATFORM / "orchestration" / "deploy" / "Dockerfile.aws").read_text(encoding="utf-8")
-        copied = [line.split()[1] for line in dockerfile.splitlines() if line.startswith("COPY ") and "--from=" not in line]
+        image = dockerfile[dockerfile.rindex("\nFROM "):]
+        copied = [source for line in image.splitlines() if line.startswith("COPY ") and "--from=" not in line
+                  for source in line.split()[1:-1]]
         for relative in self.tile_lane.PARTITION_SHAPE:
             self.assertTrue((PLATFORM / relative).is_file(), relative)
-            self.assertTrue(any(relative.startswith(source.rstrip("/") + "/") for source in copied), relative)
+            self.assertTrue(any(relative == source or relative.startswith(source.rstrip("/") + "/") for source in copied),
+                            relative)
+        # Every argument is written in the recipe or its zoom rules: one written elsewhere would leave prefixes of two
+        # recipes, and the merge refuses those.
+        source = PLATFORM / "crates/publisher/foundation-publisher-tiles/src"
+        for argument in ('"--no-tile-size-limit"', '"-makevalid"', '"--coalesce"'):
+            named = {path.name for path in source.glob("*.rs")
+                     if not path.stem.endswith("_tests") and argument in path.read_text(encoding="utf-8")}
+            with self.subTest(argument=argument):
+                self.assertEqual(len(named), 1)
+                self.assertTrue(any(shape.endswith("/" + min(named)) for shape in self.tile_lane.PARTITION_SHAPE), named)
         # What a prefix keeps is named in the shape file alone: a name kept elsewhere would change no code version.
         tiles = PLATFORM / "crates/publisher/foundation-publisher-tiles/src"
         shape = (tiles / "lakehouse_tile_bake_cache.rs").read_text(encoding="utf-8")
