@@ -8,8 +8,7 @@ when it changed a file, so a copy edited by hand cannot land: change the contrac
 
 It exits 1, writing nothing it cannot decide, on what no rewrite fixes: a database or cache image off the runtime
 matrix, an area-local rust-toolchain file, a member crate stating its own rust-version, a requirement that is not
-`==`, an OpenTofu provider with an exact version the contract does not list, and a verification image whose apt
-packages differ from xtask's `apt_deps` or that restates the sccache pin.
+`==`, and an OpenTofu provider with an exact version the contract does not list.
 """
 
 from __future__ import annotations
@@ -24,10 +23,6 @@ from collections.abc import Callable
 
 CONTRACT = "tools/technology-versions.contract.json"
 DUCKDB_CONTRACT = "platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json"
-IMAGE_PINS = "tools/container-images.env"
-VERIFY_DOCKERFILE = "tools/verify-image/Dockerfile"
-XTASK_MAIN = "tools/xtask/src/main.rs"
-SCCACHE_PINS = "tools/sccache.env"
 # Local, CI, staging and production may differ in endpoints and capacity, not in the database or cache version.
 CANONICAL_IMAGES = ("postgres:17-alpine@sha256:", "postgis/postgis:17-3.5", "valkey/valkey:8-alpine@sha256:")
 DATABASE_IMAGE = re.compile(r"^\s*image: (postgres:|postgis/postgis:|redis:|valkey/valkey:).*$", re.M)
@@ -169,48 +164,6 @@ class Sync:
 
         self.rewrite(self.matching(lambda p: p.suffix == ".tf"), stack)
 
-    def verification_image(self) -> None:
-        """The verification image layers onto the harness's toolchain: its `FROM`s are tools/container-images.env's
-        RUST_TOOLCHAIN_IMAGE and NODE_VERIFY_IMAGE (a build argument is a reference the runtime policy cannot read)."""
-        if not (self.root / VERIFY_DOCKERFILE).is_file() or not (self.root / IMAGE_PINS).is_file():
-            return
-        env = dict(line.split("=", 1) for line in (self.root / IMAGE_PINS).read_text(encoding="utf-8").splitlines()
-                   if "=" in line and not line.lstrip().startswith("#"))
-        rust_image, node_image = env.get("RUST_TOOLCHAIN_IMAGE", ""), env.get("NODE_VERIFY_IMAGE", "")
-        if not rust_image.startswith(f"rust:{self.pin('rust_toolchain')}-"):
-            self.problem(f"{IMAGE_PINS}: RUST_TOOLCHAIN_IMAGE must be a rust:{self.pin('rust_toolchain')}- image")
-
-        def dockerfile(_: str, text: str) -> str:
-            text = re.sub(r"^FROM\s+rust:\S+", f"FROM {rust_image}", text, count=1, flags=re.M) if rust_image else text
-            return re.sub(r"^FROM\s+node:\S+", f"FROM {node_image}", text, count=1, flags=re.M) if node_image else text
-
-        self.rewrite([VERIFY_DOCKERFILE], dockerfile)
-        # The image is also the data host's test image, so it installs exactly the packages CI does.
-        if not (self.root / XTASK_MAIN).is_file():
-            return
-        text = (self.root / VERIFY_DOCKERFILE).read_text(encoding="utf-8")
-        xtask = (self.root / XTASK_MAIN).read_text(encoding="utf-8")
-        wanted = {word for block in re.findall(r"apt_deps:\s*&\[(.*?)\]", xtask, re.S) for word in re.findall(r'"([^"]+)"', block)}
-        installed: set[str] = set()
-        installs = 0
-        for line in re.sub(r"\\\r?\n", " ", text).splitlines():
-            for command in re.split(r"&&|;", line):
-                words = command.split()
-                if "apt-get" in words and "install" in words:
-                    installs += 1
-                    installed.update(w for w in words[words.index("install") + 1:] if not w.startswith("-"))
-        if installs != 1:
-            self.problem(f"{VERIFY_DOCKERFILE}: expected one apt-get install, found {installs}")
-        if installed != wanted:
-            self.problem(f"{VERIFY_DOCKERFILE}: apt packages differ from xtask apt_deps: missing "
-                         f"{sorted(wanted - installed)}, not in xtask {sorted(installed - wanted)}")
-        sccache = self.root / SCCACHE_PINS
-        for line in sccache.read_text(encoding="utf-8").splitlines() if sccache.is_file() else []:
-            value = line.split("=", 1)[1].strip() if "=" in line and not line.lstrip().startswith("#") else ""
-            if value and value in text:
-                self.problem(f"{VERIFY_DOCKERFILE}: restates {line.split('=', 1)[0]} from {SCCACHE_PINS} "
-                             "instead of fetching it through fetch_pinned.py")
-
     def database_images(self) -> None:
         def compose(name: pathlib.PurePosixPath) -> bool:
             return ("compose" in name.name and name.suffix in {".yml", ".yaml"}) or name.name.startswith("Dockerfile") or (
@@ -227,7 +180,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parents[2])
     sync = Sync(parser.parse_args().root.resolve())
-    for step in (sync.javascript, sync.rust, sync.python, sync.opentofu, sync.verification_image, sync.database_images):
+    for step in (sync.javascript, sync.rust, sync.python, sync.opentofu, sync.database_images):
         step()
     for name in sync.changed:
         print(f"sync-technology-versions: wrote {name}")

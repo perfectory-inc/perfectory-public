@@ -63,10 +63,10 @@ compose 파일은 `docker-compose.yml`(로컬 개발 스택)과 `compose.*.yml` 
 
 ## 검증
 
-CI 와 같은 형식·clippy·시험 (Docker 필요, 모노레포 루트에서):
+CI 와 같은 형식·clippy·시험 (모노레포 루트에서):
 
 ```bash
-bash scripts/verify/cargo-verify.sh platforms/foundation-platform
+cargo xtask verify foundation
 ```
 
 ## 문서 라우팅

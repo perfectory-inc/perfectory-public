@@ -4,7 +4,7 @@
 
 ## 검증
 
-- `bash scripts/verify/cargo-verify.sh platforms/intelligence-platform` (루트에서, Docker 필요). CI 는 `cargo xtask verify intelligence`.
+- `cargo xtask verify intelligence` (루트에서, CI 가 돌린다).
 
 ## 규칙
 

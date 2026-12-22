@@ -45,7 +45,7 @@ perfectory/
 - [GLOSSARY.md](./GLOSSARY.md) — 용어
 - [공공데이터 카탈로그](./docs/public-data-catalog.md)
 - [기여 안내](./CONTRIBUTING.md) · [보안 신고](./SECURITY.md)
-- Rust 검증: `bash scripts/verify/cargo-verify.sh <area-dir>` (Docker 필요)
+- Rust 검증: `cargo xtask verify <영역>`
 
 ## License
 
