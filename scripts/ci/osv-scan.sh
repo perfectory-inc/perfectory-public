@@ -87,7 +87,11 @@ if [[ "${1:-}" == images ]]; then
       0) found="0" fixable="0" ;;
       1)
         found="$(grep -m1 -E '^Total [0-9]+ packages? affected' "$work/out/image.txt")"
-        fixable="$(grep -m1 -oE '^[0-9]+ vulnerabilit(y|ies) (has|have) (a )?fix(es)? available' "$work/out/image.txt" || echo 0)"
+        fixable="$(grep -m1 -oE '^[0-9]+ vulnerabilit(y|ies) can be fixed' "$work/out/image.txt")"
+        # Each package, with whether it has a fix, in the job's log.
+        echo "::group::$name $platform"
+        cat "$work/out/image.txt"
+        echo "::endgroup::"
         ;;
       128) found="no package to read" fixable="" ;;
       *)
