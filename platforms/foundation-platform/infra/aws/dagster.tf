@@ -646,7 +646,6 @@ resource "aws_cloudwatch_metric_alarm" "dagster_not_running" {
   threshold           = 1
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "breaching"
-  alarm_actions       = [aws_sns_topic.alarms.arn]
 }
 
 # Every always-on service near its task size (contract alarms.near_limit): memory above its share
@@ -663,7 +662,7 @@ locals {
   }
 }
 
-# No alarm action: the alarm enters ALARM once, with its first service, and a second service would say nothing. Each
+# The alarm enters ALARM once, with its first service, and a second service would say nothing. Each
 # service that crosses sends its own contributor event, and the rule below names it in the channel.
 resource "aws_cloudwatch_metric_alarm" "near_limit" {
   for_each            = local.near_limit
@@ -701,7 +700,7 @@ resource "aws_cloudwatch_event_target" "near_limit_contributor" {
       alarm   = "$.detail.alarmName", time = "$.detail.state.timestamp",
       cluster = "$.detail.alarmContributor.attributes.ClusterName", service = "$.detail.alarmContributor.attributes.ServiceName"
     }
-    # A literal template, as alarm_ok_after_alarm's (names and time only: the topic carries metadata only).
+    # A literal template, as alarm_state's (names and time only: the topic carries metadata only).
     input_template = <<-EOT
       {"version": "1.0", "source": "custom", "content": {"textType": "client-markdown", "title": "Near limit: <service>", "description": "The service <service> (cluster <cluster>) crossed <alarm> at <time>: measure it and raise its size in the contract."}}
     EOT
@@ -737,7 +736,6 @@ resource "aws_cloudwatch_metric_alarm" "sensor_ticks_failing" {
   threshold           = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alarms.arn]
 }
 
 # What only a person raises (contract alarms.database.load, the catalog's database alarms on the same list): the disk
@@ -757,7 +755,6 @@ resource "aws_cloudwatch_metric_alarm" "database_load" {
   threshold           = each.value.threshold
   comparison_operator = each.value.operator
   treat_missing_data  = each.value.missing
-  alarm_actions       = [aws_sns_topic.alarms.arn]
 }
 
 moved {
@@ -794,29 +791,25 @@ resource "aws_cloudwatch_metric_alarm" "database" {
   threshold           = each.value.threshold
   comparison_operator = each.value.operator
   treat_missing_data  = "missing"
-  alarm_actions       = [aws_sns_topic.alarms.arn]
 }
 
-# OK only after ALARM (contract alarms.ok_reason): no alarm has OK actions, because they fire on every move into OK,
-# also out of INSUFFICIENT_DATA, where every new or changed alarm starts. CloudWatch sends every state change of
-# these alarms to EventBridge; this rule keeps ALARM -> OK and publishes a Chatbot custom notification (name and
-# time only: the topic carries metadata only) through its own role, so the topic's policy stays AWS's default.
-# It matches the stack's alarm-name prefix, which every alarm of this stack carries and no other stack's does: an event
-# pattern holds 2048 characters, the ARNs of every alarm passed it, and on 2026-12-19 the list of names did too.
-locals {
-  alarm_name_prefix = "${local.project}-"
-}
-
-resource "aws_cloudwatch_event_rule" "alarm_ok_after_alarm" {
-  name        = "${local.contract.alarms.topic}-ok-after-alarm"
-  description = "An alarm of this stack went from ALARM to OK."
+# Every alarm's ALARM, and its OK after an ALARM, take this one way to Slack (contract alarms.route_reason): no alarm has
+# an action of its own. CloudWatch sends every state change of every alarm of the account to EventBridge and guarantees
+# it; this rule publishes a Chatbot custom notification (names, states and time only: the topic carries metadata only)
+# through its own role. It names no alarm and no stack: a new alarm is told from the day it is made. Left out are the
+# alarms Application Auto Scaling makes for itself (they scale, nobody acts on them) and, going into ALARM, the
+# near-limit alarms, whose contributor rule above names each service.
+resource "aws_cloudwatch_event_rule" "alarm_state" {
+  name        = "${local.contract.alarms.topic}-state"
+  description = "An alarm of the account went into ALARM, or from ALARM to OK."
   event_pattern = jsonencode({
     source        = ["aws.cloudwatch"]
     "detail-type" = ["CloudWatch Alarm State Change"]
     detail = {
-      alarmName     = [{ prefix = local.alarm_name_prefix }]
-      previousState = { value = ["ALARM"] }
-      state         = { value = ["OK"] }
+      "$or" = [
+        { alarmName = [{ "anything-but" = { wildcard = ["TargetTracking-*", "*-near-limit"] } }], state = { value = ["ALARM"] } },
+        { alarmName = [{ "anything-but" = { wildcard = "TargetTracking-*" } }], previousState = { value = ["ALARM"] }, state = { value = ["OK"] } },
+      ]
     }
   })
 }
@@ -855,16 +848,20 @@ resource "aws_iam_role_policy" "alarm_ok" {
   policy = data.aws_iam_policy_document.alarm_ok.json
 }
 
-resource "aws_cloudwatch_event_target" "alarm_ok_after_alarm" {
-  rule     = aws_cloudwatch_event_rule.alarm_ok_after_alarm.name
+resource "aws_cloudwatch_event_target" "alarm_state" {
+  rule     = aws_cloudwatch_event_rule.alarm_state.name
   arn      = aws_sns_topic.alarms.arn
   role_arn = aws_iam_role.alarm_ok.arn
   input_transformer {
-    input_paths = { alarm = "$.detail.alarmName", time = "$.detail.state.timestamp" }
+    input_paths = {
+      alarm = "$.detail.alarmName", was = "$.detail.previousState.value", state = "$.detail.state.value"
+      time  = "$.detail.state.timestamp"
+    }
     # A literal template: jsonencode escapes the angle brackets of a placeholder (as backslash u003c), and EventBridge would
-    # not substitute it.
+    # not substitute it. It does not escape the values, so an alarm's reason or description, which may hold a quote,
+    # stays out.
     input_template = <<-EOT
-      {"version": "1.0", "source": "custom", "content": {"textType": "client-markdown", "title": "OK again: <alarm>", "description": "The alarm <alarm> went from ALARM to OK at <time>."}}
+      {"version": "1.0", "source": "custom", "content": {"textType": "client-markdown", "title": "<state>: <alarm>", "description": "The alarm <alarm> went from <was> to <state> at <time>."}}
     EOT
   }
 }

@@ -8,8 +8,7 @@
 # - A refused authorization: Lakekeeper's internal_authorization_error, the 503 every call gets while OpenFGA fails.
 # - The database's freeable memory near its floor (the shared micro fell to 84 MB in the tests).
 #
-# The alarms publish to the platform's alarm topic
-# (infra/aws), whose messages carry names only.
+# The platform's one rule tells the Slack channel of them (infra/aws dagster.tf alarm_state), names only.
 
 locals {
   alarms        = local.env.alarms
@@ -43,10 +42,6 @@ resource "aws_cloudwatch_log_metric_filter" "signal" {
   }
 }
 
-data "aws_sns_topic" "alarms" {
-  name = local.platform.alarms.topic
-}
-
 resource "aws_cloudwatch_metric_alarm" "log_signal" {
   for_each = {
     pool-timeouts        = { statistic = "Sum", extended = null, threshold = 1, why = "a Lakekeeper pool waited out its timeout for a database connection" }
@@ -66,7 +61,6 @@ resource "aws_cloudwatch_metric_alarm" "log_signal" {
   comparison_operator = "GreaterThanOrEqualToThreshold"
   # No matching line is no datapoint: nothing is wrong.
   treat_missing_data = "notBreaching"
-  alarm_actions      = [data.aws_sns_topic.alarms.arn]
 }
 
 resource "aws_cloudwatch_metric_alarm" "database" {
@@ -93,7 +87,6 @@ resource "aws_cloudwatch_metric_alarm" "database" {
   datapoints_to_alarm = local.alarms.window_minutes
   threshold           = each.value.threshold
   comparison_operator = each.value.operator
-  alarm_actions       = [data.aws_sns_topic.alarms.arn]
 }
 
 # The platform's list of what only a person raises (platform contract alarms.database.load), on the catalog's database.
@@ -112,5 +105,4 @@ resource "aws_cloudwatch_metric_alarm" "database_load" {
   threshold           = each.value.threshold
   comparison_operator = each.value.operator
   treat_missing_data  = each.value.missing
-  alarm_actions       = [data.aws_sns_topic.alarms.arn]
 }

@@ -18,6 +18,7 @@ read-only check of production runs as the check task, which only the launcher st
   decrypt, and admits from the checks' security group.
 """
 
+import datetime
 import importlib.util
 import io
 import json
@@ -34,7 +35,7 @@ import aws_stack
 from aws_stack import body, statements
 
 PLATFORM = aws_stack.PLATFORM
-from foundation_dagster import prod_check  # noqa: E402
+from foundation_dagster import alarm_checks, prod_check  # noqa: E402
 
 CONTRACT = prod_check.contract()
 _spec = importlib.util.spec_from_file_location("declared_definitions_for_prod_check",
@@ -186,7 +187,7 @@ class Secrets:
 def run(argv, clients=None, urlopen=None, now=lambda: 1_000_000.0, k6=None, slept=None, env=None, r2=None, platform=None):
     out = io.StringIO()
     clients = {"secretsmanager": Secrets(), **(clients or {})}
-    code = prod_check.main(argv, env=env or ENV, platform=platform, out=out, client=lambda name: clients[name], urlopen=urlopen, now=now,
+    code = prod_check.main(argv, env=env or ENV, platform=platform, out=out, client=lambda name, at=None: clients[name if at is None else (name, at)], urlopen=urlopen, now=now,
                            sleep=(slept.append if slept is not None else lambda _: None), run=k6, r2=r2)
     return code, [json.loads(line) for line in out.getvalue().splitlines()]
 
@@ -390,6 +391,69 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             {"groups": 2, "mb_a_day": 2.0, "days": 7}])
         self.assertEqual(asked[0]["MetricDataQueries"][1]["MetricStat"]["Period"], 7 * 86400)
         self.assertNotEqual(run(["log-groups", '{"days": 15}'], clients={"logs": Logs(), "cloudwatch": Metrics()})[0], 0)
+
+    def test_alarm_history_counts_what_fired_and_what_the_slack_service_did(self):
+        at = datetime.datetime(2026, 12, 22, 3, 38, tzinfo=datetime.timezone.utc)
+
+        def update(name, value):
+            return {"AlarmName": name, "Timestamp": at, "HistoryItemType": "StateUpdate", "HistorySummary": "synthetic",
+                    "HistoryData": json.dumps({"oldState": {"stateValue": "OK"}, "newState": {"stateValue": value}})}
+
+        def action(name, summary):
+            return {"AlarmName": name, "Timestamp": at, "HistoryItemType": "Action", "HistorySummary": summary, "HistoryData": "{}"}
+
+        class Cloudwatch:
+            def __init__(self, pages):
+                self.pages, self.asked = pages, []
+
+            def get_paginator(self, name):
+                return types.SimpleNamespace(paginate=lambda **asked: (self.asked.append((name, asked)), self.pages[name])[1])
+
+        here = Cloudwatch({
+            "describe_alarm_history": [{"AlarmHistoryItems": [
+                update("synthetic-a", "ALARM"), update("synthetic-a", "OK"), update("synthetic-a", "ALARM"), update("synthetic-b", "ALARM"),
+                update("TargetTracking-synthetic", "ALARM"), action("synthetic-a", "Successfully executed action synthetic"),
+                action("synthetic-b", "Failed to execute action synthetic")]}],
+            "describe_alarms": [{"MetricAlarms": [{"AlarmName": "synthetic-a", "StateValue": "OK"}], "CompositeAlarms": []}]})
+        chat = Cloudwatch({"get_metric_data": [{"MetricDataResults": [
+            {"Label": "EventsProcessed", "Timestamps": [at], "Values": [3.0]},
+            {"Label": "MessageDeliverySuccess", "Timestamps": [at], "Values": [2.0]}]}]})
+        code, lines = run(["alarm-history", '{"days": 2}'], clients={"cloudwatch": here, ("cloudwatch", "us-east-1"): chat})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:-1], [
+            {"alarm": "synthetic-a", "entered_alarm": 2, "now": "OK", "at": ["2026-12-22T03:38Z"] * 2},
+            {"alarm": "synthetic-b", "entered_alarm": 1, "now": None, "at": ["2026-12-22T03:38Z"]},
+            {"alarm": "synthetic-b", "action_failed": "Failed to execute action synthetic", "at": "2026-12-22T03:38Z"},
+            {"slack_service_day_from": "2026-12-22T03:38Z", "EventsProcessed": 3.0, "MessageDeliverySuccess": 2.0},
+            {"alarms": 2, "days": 2}])
+        [(_, asked)] = chat.asked
+        self.assertEqual({query["MetricStat"]["Metric"]["Dimensions"][0]["Value"] for query in asked["MetricDataQueries"]},
+                         {CONTRACT["alarms"]["chatbot"]["configuration_name"]})
+        self.assertNotEqual(run(["alarm-history", '{"days": 15}'], clients={"cloudwatch": here})[0], 0)
+
+    def test_the_alarm_drill_sets_its_one_alarm_only_when_it_is_ok_and_waits_for_its_ok(self):
+        class Cloudwatch:
+            def __init__(self, *states):
+                self.states, self.set = list(states), []
+
+            def describe_alarms(self, AlarmNames):  # noqa: N803
+                assert AlarmNames == [alarm_checks.DRILL_ALARM]
+                return {"MetricAlarms": [{"StateValue": self.states.pop(0) if len(self.states) > 1 else self.states[0]}]}
+
+            def set_alarm_state(self, **asked):
+                self.set.append(asked)
+
+        slept = []
+        steady = Cloudwatch("OK", "ALARM", "ALARM", "OK")
+        code, lines = run(["alarm-drill", "{}"], clients={"cloudwatch": steady}, slept=slept)
+        self.assertEqual((code, lines[1]["state"], len(slept)), (0, "OK", 2))
+        [asked] = steady.set
+        self.assertEqual((asked["AlarmName"], asked["StateValue"]), (alarm_checks.DRILL_ALARM, "ALARM"))
+        self.assertIn("drill", asked["StateReason"])
+        firing = Cloudwatch("ALARM")
+        code, lines = run(["alarm-drill", "{}"], clients={"cloudwatch": firing})
+        self.assertEqual((code, firing.set, lines[0]["state"]), (0, [], "ALARM"))
+        self.assertNotEqual(run(["alarm-drill", '{"alarm": "synthetic"}'], clients={"cloudwatch": firing})[0], 0, "it takes no argument")
 
     def test_ecs_events_with_a_task_says_when_it_started_and_why_it_stopped(self):
         task = {"createdAt": "c", "startedAt": "s", "stoppedAt": "e", "lastStatus": "STOPPED", "availabilityZone": "ap-northeast-2c",
@@ -1406,8 +1470,15 @@ class TheReadsAreOneSet(unittest.TestCase):
         self.assertEqual(holders, ["check_reader"])
         made = aws_stack.stack(STACK)["resource"]
         own = sorted(name for name, policy in made.get("aws_iam_role_policy", {}).items() if policy["role"] in ("${aws_iam_role.check.id}", "${aws_iam_role.check.name}"))
-        self.assertEqual(own, ["check_catalog", "check_r2_list"],
-                         "the check task's role holds the reader policy and, of its own, its catalog client and the vendor's checks alias alone")
+        self.assertEqual(own, ["check_alarm_drill", "check_catalog", "check_r2_list"],
+                         "the check task's role holds the reader policy and, of its own, its catalog client, the vendor's checks alias "
+                         "and the drill's one alarm alone")
+        # The drill sets one alarm, named whole in the code and in the policy, and nothing in the shared reader policy writes.
+        [allowed] = statements("data.aws_iam_policy_document.check_alarm_drill", STACK).values()
+        self.assertEqual((allowed["actions"], allowed["resources"]),
+                         (["cloudwatch:SetAlarmState"], ["${aws_cloudwatch_metric_alarm.edge_probe_silent.arn}"]))
+        name = body("aws_cloudwatch_metric_alarm.edge_probe_silent", STACK)["alarm_name"]
+        self.assertEqual(name.replace("${local.edge_probe_name}", "perfectory-platform-edge-probe"), alarm_checks.DRILL_ALARM)
 
     def test_the_private_repository_s_role_holds_what_its_guard_leaves_it(self):
         allowed = {action for statement in statements("data.aws_iam_policy_document.check", CI_STACK).values() for action in statement["actions"]}

@@ -70,7 +70,6 @@ class TheNatInstance(unittest.TestCase):
                          ("AWS/EC2", "NetworkOut", "Sum", 300))
         # By the group: the module's group is named by the module (ha_mode), so a replaced instance keeps the alarm.
         self.assertEqual(alarm["dimensions"], {"AutoScalingGroupName": "${module.nat.name}"})
-        self.assertEqual(alarm["alarm_actions"], ["${aws_sns_topic.alarms.arn}"])
         self.assertEqual(alarm["threshold"], "${local.nat_baseline_bytes_per_period * local.nat_saturated.percent / 100}")
         self.assertEqual(body("data.aws_ec2_instance_type.nat", STACK)["instance_type"], "${local.egress.nat.instance_type}")
         saturated = aws_stack.contract()["alarms"]["nat_saturated"]

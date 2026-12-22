@@ -1,7 +1,7 @@
 # Urgent alarms reach Slack (owner, 2026-11-20) through AWS Chatbot, now Amazon Q Developer in chat
 # applications (owner, 2026-11-26): the alarm topic of dagster.tf is bound to one Slack channel. No token or
 # webhook is stored anywhere. The owner authorizes the Slack workspace once in the console;
-# which alarms reach Slack is which alarms publish to the topic, in code.
+# every alarm of the account reaches it through the rule alarm_state of dagster.tf.
 # The service has no control plane in this account's Region, so the configuration is managed through the
 # contract's control Region; the topic stays here (config/aws-platform.contract.json, alarms.chatbot).
 
@@ -67,8 +67,8 @@ resource "aws_iam_role_policy_attachment" "chatbot" {
 }
 
 # The rule for what goes through it (coordinator, 2026-11-26): the service may store and process a
-# notification in any of its four Regions, outside ap-northeast-2. So only alarms whose message carries no
-# personal or business data publish to the topic: metadata such as "Dagster not running" (an alarm's name,
+# notification in any of its four Regions, outside ap-northeast-2. So a message carries no
+# personal or business data: metadata such as "Dagster not running" (an alarm's name,
 # state, metric and the platform's own resource names). An alarm that would carry data does not use this topic.
 resource "aws_chatbot_slack_channel_configuration" "alarms" {
   region                = local.chatbot.control_region

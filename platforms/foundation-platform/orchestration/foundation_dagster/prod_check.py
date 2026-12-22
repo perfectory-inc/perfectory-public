@@ -15,14 +15,12 @@ artifact, where a worker reads them with gh.
   definition), and for a service short of its desired count or with a failed rollout its newest events and why its
   newest stopped tasks stopped (each container's exit code and reason), the CloudWatch alarms in ALARM and Cost Anomaly Detection's monitors and subscriptions (a subscriber
   by its kind alone). No arguments.
-- ecs-events (coordinator 2026-12-20, Fargate's "Capacity is unavailable at this time"): the account's RunTask calls over
-  the last `hours` (1-24, CloudTrail's event history), newest first, at most `limit` (1-200): when, who started it,
-  its task definition, its capacity provider or launch type, its subnets, the zone ECS placed it in, and ECS's refusal
-  (the call's error, or each failure's reason). With `task` (a task id): that task's times from creation to its stop,
-  its zone and capacity, and why it stopped (ECS keeps a stopped task about an hour).
-- token-requests (coordinator 2026-12-21, Cognito's M2M tokens billed daily): Token_POST calls (CloudTrail) over `hours`
-  (1-168) by caller (client id when sent, user agent, source address, status), most first; then each hour's count.
-  With `client`: that client's calls alone, each one's time.
+- ecs-events: the account's RunTask calls over the last `hours` (1-24, CloudTrail), newest first, at most `limit`
+  (1-200): when, who, its task definition, capacity, subnets and zone, and ECS's refusal. With `task` (a task id): that
+  task's times, its zone and capacity, and why it stopped (ECS keeps a stopped task about an hour).
+- token-requests: the catalog's Token_POST calls over `hours` (1-168) by caller, then by hour; with `client`, its alone (token_requests.py).
+- alarm-history: each alarm that entered ALARM over `days` (1-14) and its times, then the Slack service's counts (alarm_checks.py).
+- alarm-drill: sets one alarm that watches no service to ALARM and waits for its OK, no arguments (alarm_checks.py).
 - secret-reads: each secret's last read, then GetSecretValue calls over `hours` (1-6) by role and secret (secret_reads.py).
 - log-groups: each log group's retention, size and a day's intake over `days` (1-14), most first (log_groups.py).
 - cost: Cost Explorer's unblended cost of the account in USD (W136, the owner asks for it often): the last 30 days by
@@ -136,7 +134,7 @@ from foundation_dagster import code_change  # noqa: E402
 from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
-from foundation_dagster import lanes_unproven, log_groups, secret_reads, token_requests  # noqa: E402
+from foundation_dagster import alarm_checks, lanes_unproven, log_groups, secret_reads, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -1387,6 +1385,8 @@ CHECKS = {
                                                                  named(args, "client")), ("hours", "client")),
     "rightsizing": (rightsizing, ()),
     "secret-reads": (lambda args, context: secret_reads.rows(bounded(args, "hours", 1, 6, 1), context), ("hours",)),
+    "alarm-history": (lambda args, context: alarm_checks.history(bounded(args, "days", 1, 14, 14), context), ("days",)),
+    "alarm-drill": (lambda args, context: alarm_checks.drill(context), ()),
     "log-groups": (lambda args, context: log_groups.rows(bounded(args, "days", 1, 14, 7), context), ("days",)),
     "cost": (cost, ("days",)),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
@@ -1422,12 +1422,12 @@ class Context:
                             aws_access_key_id=reader["access_key_id"], aws_secret_access_key=reader["secret_access_key"],
                             aws_session_token=reader["session_token"])
 
-    def client(self, service):
+    def client(self, service, region=None):
         if self._client is None:
             import boto3
 
-            self._client = lambda name: boto3.client(name, region_name=self.env["AWS_REGION"])
-        return self._client(service)
+            self._client = lambda name, at=None: boto3.client(name, region_name=at or self.env["AWS_REGION"])
+        return self._client(service, region) if region else self._client(service)
 
 
 def arguments(argv, platform):
