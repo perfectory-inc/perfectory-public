@@ -6,8 +6,6 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{
     commit, document_schema_version, gold_table, read_existing, roll_back, RollbackConfig,
@@ -174,21 +172,23 @@ fn plant_pin(root: &Path, lane: ByPnuLane, published: &str, snapshot: &str) -> a
     Ok(())
 }
 
-/// The Worker reads one pack format: a publish in another keeps the last state of the replaced one
-/// under its format, and a later publish of the new format leaves it.
+/// The Worker reads one pack format and one document major: a publish in another keeps the state
+/// before it, and a later publish of the same leaves it. 2026-12-19: the 실거래 documents' new major
+/// reached the Worker before the lane, and nothing kept was asked for a document major.
 #[tokio::test]
-async fn a_publish_in_another_pack_format_keeps_the_last_state_of_the_replaced_one(
+async fn a_publish_in_another_format_or_document_schema_keeps_the_state_before_it(
 ) -> anyhow::Result<()> {
     let fx = Fixture::two_patches(ByPnuLane::Parcel, "format").await?;
     let policy = section_pack_policy()?;
     let format = policy.format_version;
-    let state = |format_version: u16, reflected: &str| -> anyhow::Result<Vec<u8>> {
+    let schema = document_schema_version(fx.lane);
+    let state = |format_version: u16, schema: &str, reflected: &str| -> anyhow::Result<Vec<u8>> {
         let mut manifest = fx.manifest(2, reflected)?;
         manifest.section_packs = Some(serde_json::from_value(serde_json::json!({
             "schema_version": policy.manifest_section_packs_schema_version,
             "format_version": format_version,
             "unit_prefix_length": policy.unit_prefix_length,
-            "document_schema_version": document_schema_version(fx.lane),
+            "document_schema_version": schema,
             "gold_table": gold_table(fx.lane).to_string(),
             "reflected_gold_iceberg_snapshot_id": reflected,
             "document_count": 100,
@@ -205,24 +205,33 @@ async fn a_publish_in_another_pack_format_keeps_the_last_state_of_the_replaced_o
         // Not `to_bytes`: it writes the contract's own format and sections only.
         Ok(serde_json::to_vec(&manifest)?)
     };
-    let kept = by_pnu::manifest_format_state_key(fx.lane, format + 1)?;
-    let replaced = state(format + 1, NEXT_SNAPSHOT)?;
-    for body in [
-        replaced.clone(),
-        state(format, LATER_SNAPSHOT)?,
-        state(format, NEXT_SNAPSHOT)?,
+    let kept = by_pnu::manifest_before_change_key(fx.lane)?;
+    let (other_format, other_schema) = (
+        state(format + 1, schema, NEXT_SNAPSHOT)?,
+        state(
+            format,
+            "foundation-platform.example_by_pnu.v9",
+            NEXT_SNAPSHOT,
+        )?,
+    );
+    // Each published body, and the state kept once it is live.
+    for (body, expected) in [
+        (other_format.clone(), None),
+        (state(format, schema, LATER_SNAPSHOT)?, Some(&other_format)),
+        (state(format, schema, NEXT_SNAPSHOT)?, Some(&other_format)),
+        (
+            other_schema.clone(),
+            Some(&state(format, schema, NEXT_SNAPSHOT)?),
+        ),
+        (state(format, schema, LATER_SNAPSHOT)?, Some(&other_schema)),
     ] {
-        assert!(!fx.store.exists(&kept).await? || fx.store.read_bytes(&kept).await? == replaced);
         let live = read_existing(&fx.store).await?;
         commit(&fx.store, Some(&live), &body).await?;
+        match expected {
+            None => assert!(!fx.store.exists(&kept).await?),
+            Some(before) => assert_eq!(&fx.store.read_bytes(&kept).await?, before),
+        }
     }
-    assert_eq!(fx.store.read_bytes(&kept).await?, replaced);
-    assert!(
-        !fx.store
-            .exists(&by_pnu::manifest_format_state_key(fx.lane, format)?)
-            .await?,
-        "a publish of the same format keeps nothing"
-    );
     Ok(())
 }
 
@@ -343,47 +352,5 @@ async fn a_release_keeps_the_pin_of_a_publish_still_running() -> anyhow::Result<
         roll_back(&fx.config(fx.history(1).await?), &store).await?;
         assert_eq!(fx.pinned()?, vec![NEXT_SNAPSHOT, LATER_SNAPSHOT]);
     }
-    Ok(())
-}
-
-/// Can-i-deploy. 2026-10-29: an old web preview build refused the public auction's
-/// v2 because no one asked the deployed reader first. A registered subject's major that the served
-/// state has none of goes out only after the lane's gateway says it reads that major.
-#[tokio::test]
-async fn a_new_document_major_goes_out_only_to_a_gateway_that_reads_it() -> anyhow::Result<()> {
-    let lane = ByPnuLane::named("parcel-public-auction")?
-        .context("the contract names the public auction lane")?;
-    let subject = "foundation-platform.parcel_public_auction_by_pnu";
-    let gateway = MockServer::start().await;
-    let answer = |reads: serde_json::Value| {
-        Mock::given(method("GET"))
-            .and(path(
-                lane.policy()
-                    .map(|p| p.request_path.capabilities.clone())
-                    .unwrap_or_default(),
-            ))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "unit": lane.unit(),
-                "manifest_schema_versions": [1, 2, 3, 4],
-                "document_schemas": reads,
-            })))
-    };
-    // A major the state already serves (the legacy v2 is major 1) asks no one: nothing answers.
-    let served = format!("{subject}.v2");
-    super::require_gateway_reads_documents(lane, &gateway.uri(), [served.as_str()]).await?;
-    // A first publish asks; a gateway built before the registry names no majors and is refused.
-    answer(serde_json::json!({})).mount(&gateway).await;
-    let refused = super::require_gateway_reads_documents(lane, &gateway.uri(), [])
-        .await
-        .expect_err("a gateway that names no majors reads none");
-    assert!(refused.to_string().contains("can-i-deploy"), "{refused}");
-    gateway.reset().await;
-    answer(serde_json::json!({ (subject): [1] }))
-        .mount(&gateway)
-        .await;
-    super::require_gateway_reads_documents(lane, &gateway.uri(), []).await?;
-    // A lane the registry does not list asks nothing (the parcel documents are a subject now; the
-    // building documents move next).
-    super::require_gateway_reads_documents(ByPnuLane::Building, "http://127.0.0.1:9", []).await?;
     Ok(())
 }

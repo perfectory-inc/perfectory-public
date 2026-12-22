@@ -301,9 +301,10 @@
       },
       "revision": {
         "major": 2,
-        "revision": 2,
+        "revision": 3,
         "schema_version": "foundation-platform.parcel_real_transaction_by_pnu.v2",
-        "reason": "place_accuracy_state, optional on a deal and a comparable: measured, or unmeasured when the band's two independent truths neither agree nor both reach precision_bar, so the screen shows 정확도 미측정 instead of a number and such a band is never linked (one rule for every dataset). Revision 1 was major 2: the 본번 group fields went, pre-launch, with no old field beside the new one."
+        "aliases": ["foundation-platform.parcel_real_transaction_by_pnu.v1"],
+        "reason": "Revision 3 reads major 1 too: a major 1 document is a major 2 one with the 본번 group fields no reader names, and the lane still serves major 1 until its next whole generation (2026-12-19: every request answered 503 because the readers moved first); the alias goes once that generation is published. Revision 2: place_accuracy_state, optional on a deal and a comparable: measured, or unmeasured when the band's two independent truths neither agree nor both reach precision_bar, so the screen shows 정확도 미측정 instead of a number and such a band is never linked (one rule for every dataset). Revision 1 was major 2: the 본번 group fields went, pre-launch, with no old field beside the new one."
       },
       "consumers": [
         {

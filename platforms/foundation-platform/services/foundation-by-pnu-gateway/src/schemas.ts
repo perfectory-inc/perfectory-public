@@ -4,8 +4,9 @@ import registry from "../../../contracts/schema-registry/registry.json";
 /// lists serves documents of the subject's major only: the manifest's record of the document
 /// schema (`section_packs.document_schema_version`, and a patch's own) must be one of its strings,
 /// `<subject>.v<major>`, the one its revision writes, or an alias documents were served under. The Worker reads no
-/// field of a document; it is the deployed reader the publisher asks before a new major goes out,
-/// at the capabilities path (can-i-deploy).
+/// field of a document. A lane published in documents this build does not read serves its last readable state
+/// (index.ts `resolvePlan`), and a build that reads none of a served lane's states is rolled back by its deploy
+/// (by-pnu-edge-probe.py asks every lane).
 interface Revision {
   major: number;
   schema_version: string;
@@ -14,7 +15,6 @@ interface Revision {
 
 export interface LaneSubject {
   subject: string;
-  majors: readonly number[];
   /// Every `schema_version` a document of the major carries.
   strings: ReadonlySet<string>;
 }
@@ -32,7 +32,7 @@ export function subjectOfLane(lane: string): LaneSubject | null {
     revision.schema_version,
     ...(revision.aliases ?? []),
   ]);
-  return { subject: entry.subject, majors: [revision.major], strings };
+  return { subject: entry.subject, strings };
 }
 
 /// Whether a `section_packs` block records only documents of the lane's subject's major; a lane
@@ -46,11 +46,4 @@ export function recordsReadableDocuments(lane: string, block: Record<string, unk
     if (own !== undefined) recorded.push(own);
   }
   return recorded.every((version) => typeof version === "string" && subject.strings.has(version));
-}
-
-/// The capabilities answer's `document_schemas`: each registered subject a lane serves, with the
-/// majors this build reads.
-export function documentSchemas(lane: string): Record<string, readonly number[]> {
-  const subject = subjectOfLane(lane);
-  return subject === null ? {} : { [subject.subject]: subject.majors };
 }

@@ -305,9 +305,10 @@ async fn read_existing(store: &ByPnuServingStore) -> anyhow::Result<StoredManife
 }
 
 /// Stores the replaced manifest in the history, then writes the new one over exactly the version
-/// read at the start (or, on a first publication, only where none exists). A manifest of another
-/// pack format is kept under its format too, so the Worker that reads it serves on until the one
-/// that reads the new format is deployed.
+/// read at the start (or, on a first publication, only where none exists). The last state before a
+/// change of pack format or document schema is kept under one more key, so a Worker that does not
+/// read the change serves it until the one that does is deployed: the publish goes first, and the
+/// Worker's deploy is refused until every lane it serves is readable (by-pnu-edge-probe.py).
 pub async fn commit(
     store: &ByPnuServingStore,
     existing: Option<&StoredManifest>,
@@ -332,22 +333,20 @@ pub async fn commit(
             .write_manifest_history(&key, &existing.bytes, &checksum)
             .await?;
         tracing::info!(history_key = %key, "replaced manifest stored in the history");
-        let format = |manifest: &ServedManifest| {
-            manifest
-                .section_packs
-                .as_ref()
-                .map(|packs| packs.format_version)
+        let written_as = |manifest: &ServedManifest| {
+            manifest.section_packs.as_ref().map(|packs| {
+                (
+                    packs.format_version,
+                    packs.newest_document_schema_version().to_owned(),
+                )
+            })
         };
-        if let Some(replaced) = format(&existing.manifest) {
-            if format(&ServedManifest::parse(lane, body)?) != Some(replaced) {
-                store
-                    .write_manifest_format_state(replaced, &existing.bytes, &checksum)
-                    .await?;
-                tracing::info!(
-                    format = replaced,
-                    "last state of the replaced pack format kept"
-                );
-            }
+        let replaced = written_as(&existing.manifest);
+        if replaced.is_some() && written_as(&ServedManifest::parse(lane, body)?) != replaced {
+            store
+                .write_manifest_before_change(&existing.bytes, &checksum)
+                .await?;
+            tracing::info!(?replaced, "last state before the change kept");
         }
     }
     let checksum = format!("{:x}", Sha256::digest(body));
@@ -476,10 +475,6 @@ pub async fn rollback(
 struct GatewayCapabilities {
     unit: String,
     manifest_schema_versions: Vec<u32>,
-    /// The majors of each registered subject the gateway reads; a gateway built
-    /// before the registry names none.
-    #[serde(default)]
-    document_schemas: std::collections::BTreeMap<String, Vec<u32>>,
 }
 
 /// Refuses unless the lane's public gateway says it reads manifest `schema_version`.
@@ -506,54 +501,6 @@ pub async fn require_gateway_reads(
                 format!(
                     "reads {} manifests {:?}",
                     capabilities.unit, capabilities.manifest_schema_versions
-                )
-            })
-        },
-    )
-    .await
-    .map(drop)
-}
-
-/// Can-i-deploy for a registered subject's documents (Pact's can-i-deploy over the
-/// deployed consumer): before a publish records a major that none of `recorded` (what the served
-/// state records) is of, the lane's public gateway must say it reads that major. A major the lane
-/// already serves was asked about when it first went out. A lane whose subject the registry does
-/// not list asks nothing.
-///
-/// # Errors
-/// Refuses when the gateway cannot be asked or does not read the major.
-pub async fn require_gateway_reads_documents<'a>(
-    lane: ByPnuLane,
-    gateway_base_url: &str,
-    recorded: impl IntoIterator<Item = &'a str>,
-) -> anyhow::Result<()> {
-    let Some(subject) = crate::schema_registry::subject_of_lane(lane.name())? else {
-        return Ok(());
-    };
-    let major = subject.major;
-    if recorded.into_iter().any(|version| subject.reads(version)) {
-        return Ok(());
-    }
-    gateway_capabilities(
-        lane,
-        gateway_base_url,
-        |why| {
-            format!(
-                "{why}; a {} major {major} document is one it cannot read — deploy the gateway \
-                 first (can-i-deploy)",
-                subject.subject
-            )
-        },
-        |capabilities| {
-            let reads = capabilities.document_schemas.get(&subject.subject);
-            (capabilities.unit != lane.unit()
-                || !reads.is_some_and(|majors| majors.contains(&major)))
-            .then(|| {
-                format!(
-                    "reads {} {} majors {:?}",
-                    capabilities.unit,
-                    subject.subject,
-                    reads.cloned().unwrap_or_default()
                 )
             })
         },

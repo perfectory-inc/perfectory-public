@@ -194,21 +194,6 @@ fn lane_validators() -> anyhow::Result<&'static BTreeMap<&'static str, jsonschem
         .map_err(|error| anyhow::anyhow!("{error}"))
 }
 
-/// What a gateway that reads the major the registry lists for `lane` answers in its
-/// capabilities' `document_schemas` (the Worker's `documentSchemas`): the subject's name to its
-/// major, empty for a lane the registry does not list.
-///
-/// # Errors
-/// Returns an error when the registry cannot be read.
-pub fn document_schemas(
-    lane: &str,
-) -> anyhow::Result<std::collections::BTreeMap<String, Vec<u32>>> {
-    Ok(subject_of_lane(lane)?
-        .map(|subject| (subject.subject.clone(), vec![subject.major]))
-        .into_iter()
-        .collect())
-}
-
 /// The subject a serving surface (a top-level block of the connection contract) owns.
 ///
 /// # Errors

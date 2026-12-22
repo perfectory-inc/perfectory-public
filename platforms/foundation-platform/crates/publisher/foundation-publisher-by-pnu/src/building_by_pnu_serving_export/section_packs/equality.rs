@@ -240,6 +240,20 @@ pub fn write_evidence(path: &Path, evidence: &impl serde::Serialize) -> anyhow::
 /// The evidence of one generation's bake summaries; does not write it.
 ///
 /// # Errors
+/// The first `size` of `candidates` in rank order, each once: the gate's sample of a generation.
+///
+/// # Errors
+/// Refuses a key that is not a PNU's.
+pub(super) fn ranked_sample(candidates: Vec<String>, size: usize) -> anyhow::Result<Vec<String>> {
+    let mut ranked = candidates
+        .into_iter()
+        .map(|pnu| Ok((gate::sample_rank(&pnu)?, pnu)))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    ranked.sort_unstable();
+    ranked.dedup();
+    Ok(ranked.into_iter().take(size).map(|(_, pnu)| pnu).collect())
+}
+
 /// Refuses summaries of another kind, generation, snapshot or section list, and a patch.
 pub fn verify(config: &EqualityConfig) -> anyhow::Result<EqualityEvidence> {
     let paths = summary_paths(&config.summary_dir)?;
@@ -303,17 +317,7 @@ pub fn verify(config: &EqualityConfig) -> anyhow::Result<EqualityEvidence> {
         )
     })?;
     let gate_policy = &section_pack_policy()?.cutover_gate;
-    let mut ranked = candidates
-        .into_iter()
-        .map(|pnu| Ok((gate::sample_rank(&pnu)?, pnu)))
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    ranked.sort_unstable();
-    ranked.dedup();
-    let sample = ranked
-        .into_iter()
-        .take(gate_policy.latency_sample_size)
-        .map(|(_, pnu)| pnu)
-        .collect::<Vec<_>>();
+    let sample = ranked_sample(candidates, gate_policy.latency_sample_size)?;
     let mut evidence = EqualityEvidence {
         schema_version: gate_policy.evidence_schema_version.clone(),
         kind: gate::EQUALITY_KIND.to_owned(),

@@ -270,7 +270,12 @@ class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
         self.assertIn("local.contract.ci.cloudflare.vend_alias", aws_stack.references(aws_stack.body("local.by_pnu_smoke")))
         self.assertIn("local.by_pnu_smoke", aws_stack.references(aws_stack.body("aws_lambda_alias.by_pnu_smoke")))
         lanes = " ".join(aws_stack.body("local.vendor_lanes").split())
-        self.assertIn('(local.by_pnu_smoke) = { write_prefixes = [] read_prefixes = ["control/by-pnu-gate-sample/"] }', lanes)
+        self.assertIn('(local.by_pnu_smoke) = { write_prefixes = [] read_prefixes = [local.gate_samples] }', lanes)
+        self.assertEqual(aws_stack.body("local.gate_samples"), "control/by-pnu-gate-sample/")
+        # Each bake writes its own lane's sample and no other's; the publisher names the key.
+        self.assertIn('lane.command == "run-by-pnu-bake" ? ["${local.gate_samples}${lane.environment.LANE}/"] : []', lanes)
+        layout = (PLATFORM / "crates/publisher/foundation-publisher-core/src/r2_layout/by_pnu.rs").read_text(encoding="utf-8")
+        self.assertIn('"control/by-pnu-gate-sample/{}/{published_compact}-{}.json"', layout)
 
 
 if __name__ == "__main__":
