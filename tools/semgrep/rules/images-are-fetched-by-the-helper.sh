@@ -35,6 +35,14 @@ docker buildx build --build-context base=https://example.com/a.tar.gz .
 docker build \
   --tag local \
   git@example.com:a/b.git
+# ruleid: images-are-built-from-this-repository
+docker build -t local https://example.com/repository.git; ls .
+# ruleid: images-are-built-from-this-repository
+docker --debug build -t local "$CONTEXT"
+# ruleid: images-are-built-from-this-repository
+docker build -t local ./../outside
+# ok: images-are-built-from-this-repository
+docker build -t local . && true
 # ok: images-are-built-from-this-repository
 docker build --quiet --tag local --file "$work/Dockerfile" ./platforms/example
 # ok: images-are-built-from-this-repository

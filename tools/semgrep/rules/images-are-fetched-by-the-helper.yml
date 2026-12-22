@@ -21,10 +21,11 @@ rules:
         # Fixture of another rule.
         - /tools/semgrep/rules/aws-credentials-stay-in-the-cli.sh
     # Only a line that starts with `#` is a comment: `$#` and `${x#y}` are code.
-    pattern-regex: (?m)^(?!\s*#).*\bdocker(?:[ \t]|\\\r?\n)+(?:(?:image(?:[ \t]|\\\r?\n)+)?pull|(?:container(?:[ \t]|\\\r?\n)+)?run(?!(?:[ \t]|\\\r?\n)+--pull=never))\b
+    pattern-regex: (?m)^(?!\s*#).*\bdocker(?:[ \t]|\\\r?\n)+(?:-\S+(?:[ \t]|\\\r?\n)+)*(?:(?:image(?:[ \t]|\\\r?\n)+)?pull|(?:container(?:[ \t]|\\\r?\n)+)?run(?!(?:[ \t]|\\\r?\n)+--pull=never))\b
 
   # A build reads this repository's files and nothing else: a URL, a git reference, stdin, a variable or a further context
-  # would bring in content that no review saw and no digest holds.
+  # would bring in content that no review saw and no digest holds. It catches a slip, not an attacker: whoever edits these
+  # scripts can also run `curl`, so aliases and `buildx bake` are left to review.
   - id: images-are-built-from-this-repository
     languages: [generic]
     severity: ERROR
@@ -41,4 +42,4 @@ rules:
         - /products/gongzzang/infra/zitadel/init-zitadel.sh
         # Fixture of another rule.
         - /tools/semgrep/rules/aws-credentials-stay-in-the-cli.sh
-    pattern-regex: (?m)^(?!\s*#).*\bdocker(?:[ \t]|\\\r?\n)+(?:(?:buildx|image|builder)(?:[ \t]|\\\r?\n)+)?build\b(?:(?=(?:[^\n\\]|\\\r?\n|\\.)*--build-context)|(?!(?:[^\n\\]|\\\r?\n|\\.)*[ \t]\.(?:/[\w./-]*)?[ \t]*\r?$))
+    pattern-regex: (?m)^(?!\s*#).*\bdocker(?:[ \t]|\\\r?\n)+(?:-\S+(?:[ \t]|\\\r?\n)+)*(?:(?:buildx|image|builder)(?:[ \t]|\\\r?\n)+)?build\b(?:(?=(?:[^\n\\]|\\\r?\n|\\.)*--build-context)|(?!(?:[^\n\\;&|#]|\\\r?\n|\\.)*[ \t]\.(?:/(?!\S*\.\.)[\w./-]*)?[ \t]*(?:[;&|)#]|\r?$)))
