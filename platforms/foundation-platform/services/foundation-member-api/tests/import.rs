@@ -6,6 +6,8 @@
 //! once, and nothing of a member who left is written again. Their offices follow without verifying again: a broker
 //! where the roster finds them, a business's 대표 when the tax office holds it open, once.
 
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use tokio::sync::Mutex;
@@ -14,8 +16,8 @@ use async_trait::async_trait;
 use catalog_application::verify_real_estate_broker::{BrokerRegister, BrokerRegisterError};
 use catalog_domain::real_estate_broker::{BrokerMatch, BrokerVerifyQuery};
 use chrono::{TimeZone, Utc};
+use common::TestVault;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
-use foundation_member_api::SEALED_COLUMNS;
 use foundation_member_api::{
     business::{BusinessStatus, Registered},
     canary,
@@ -23,7 +25,7 @@ use foundation_member_api::{
     erasure::ErasureLedger,
     import::{self, Directory, OldBroker, OldBusiness, OldMember, OldOffices, Report},
     import_documents::{self, DocumentFolders, OldDocument, OldFiles},
-    vault::{phone_digits, Columns, MemberKeys, Vault},
+    vault::MemberKeys,
 };
 use serde_json::json;
 use sqlx::{postgres::PgPoolOptions, Executor, PgPool};
@@ -63,60 +65,6 @@ async fn as_import_role(pool: &PgPool) -> anyhow::Result<PgPool> {
         })
         .connect_with((*pool.connect_options()).clone())
         .await?)
-}
-
-fn sealed(member_id: Uuid, column: &str, contact_id: Uuid, value: &str) -> Vec<u8> {
-    let mut sealed = format!("{column}:{contact_id}:{member_id}:").into_bytes();
-    sealed.extend(value.bytes().map(|byte| !byte));
-    sealed
-}
-
-/// Seals by flipping bytes behind the column, contact and member; a CI's HMAC is its bytes folded into 32.
-struct TestVault;
-
-#[async_trait]
-impl Vault for TestVault {
-    async fn seal(
-        &self,
-        member_id: Uuid,
-        contact_id: Uuid,
-        values: Columns<&str>,
-    ) -> anyhow::Result<Columns<Vec<u8>>> {
-        let mut all = Columns::default();
-        for ((column, value), out) in SEALED_COLUMNS.into_iter().zip(values).zip(&mut all) {
-            *out = value.map(|value| sealed(member_id, column, contact_id, value));
-        }
-        Ok(all)
-    }
-
-    async fn open(
-        &self,
-        member_id: Uuid,
-        contact_id: Uuid,
-        sealed: Columns<&[u8]>,
-    ) -> anyhow::Result<Columns<String>> {
-        let mut all = Columns::default();
-        for ((column, sealed), out) in SEALED_COLUMNS.into_iter().zip(sealed).zip(&mut all) {
-            let Some(sealed) = sealed else { continue };
-            let value = sealed
-                .strip_prefix(format!("{column}:{contact_id}:{member_id}:").as_bytes())
-                .ok_or_else(|| anyhow::anyhow!("sealed to another member, column or contact"))?;
-            *out = Some(String::from_utf8(value.iter().map(|byte| !byte).collect())?);
-        }
-        Ok(all)
-    }
-
-    async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>> {
-        Ok(format!("lookup:{}", phone_digits(phone)).into_bytes())
-    }
-
-    async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>> {
-        let mut hmac = [0_u8; 32];
-        for (at, byte) in ci.bytes().enumerate() {
-            hmac[at % 32] ^= byte;
-        }
-        Ok(hmac.to_vec())
-    }
 }
 
 /// Zitadel: takes every user once, refuses the e-mail `taken@example.com`.
