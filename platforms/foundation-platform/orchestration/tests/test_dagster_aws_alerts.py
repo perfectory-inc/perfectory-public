@@ -551,6 +551,32 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         tick(cursor)
         self.assertEqual(len(self.topic.messages), 2, "a check that keeps passing sends nothing")
 
+    def test_a_failing_check_that_names_another_thing_is_sent_again(self):
+        from dagster import (AssetCheckResult, AssetCheckSpec, Definitions, MaterializeResult, asset,
+                             build_sensor_context, materialize)
+
+        named = []
+
+        @asset(check_specs=[AssetCheckSpec("delivered", asset="relay")])
+        def relay():
+            yield MaterializeResult()
+            yield AssetCheckResult(check_name="delivered", passed=not named,
+                                   metadata={self.alerts.NAMES: ", ".join(named) or "none"})
+
+        repository = Definitions(assets=[relay], sensors=[self.alerts.alarm_on_check_failure]).get_repository_def()
+        cursor, sent = None, []
+        for names in (["a"], ["a"], ["a", "b"], ["b"], [], ["a"]):
+            named[:] = names
+            materialize([relay], instance=self.instance)
+            context = build_sensor_context(instance=self.instance, cursor=cursor, repository_def=repository)
+            self.alerts.alarm_on_check_failure(context)
+            cursor = context.cursor
+            sent.append([message["content"]["description"] for _, message in self.topic.messages])
+            self.topic.messages.clear()
+        self.assertEqual([len(each) for each in sent], [1, 0, 1, 0, 1, 1])
+        self.assertIn("`b`", sent[2][0])
+        self.assertNotIn("`a`", sent[2][0])
+
     def test_the_checks_are_read_in_one_read_a_tick_and_a_running_one_alone(self):
         # W136 2026-12-11: read one by one, each sensor's 160 checks held the code server's 0.25 vCPU at its limit and
         # the incident sensor's tick past its 60 s.
@@ -570,7 +596,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
                                side_effect=AssertionError("a completed check is not read alone")):
             together = self.alerts.newest_evaluations(self.instance, keys)
         self.assertEqual([together[key] for key in keys], alone)
-        self.assertEqual([(passed, metadata) for _, passed, metadata, _ in alone], [(False, set()), (True, {"rows"})])
+        self.assertEqual([(passed, set(metadata)) for _, passed, metadata, _ in alone], [(False, set()), (True, {"rows"})])
 
     def test_a_tick_that_failed_does_not_make_the_next_minutes_judge_behind_again(self):
         # W136 2026-12-11: a failed tick saves no cursor; the hour's judgement is due only in its first minutes.

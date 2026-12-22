@@ -130,7 +130,12 @@ class TheRunSaysWhatItLeft(unittest.TestCase):
                         mock.patch.object(outbox, "database_url", lambda platform: "postgres://synthetic"):
                     result = dagster.materialize(defs.assets, selection=[key], instance=instance)
                 self.assertTrue(result.success)
-                [evaluation] = result.get_asset_check_evaluations()
+                [evaluation] = [each for each in result.get_asset_check_evaluations() if each.check_name == outbox.CHECK]
+                [delivered] = [each for each in result.get_asset_check_evaluations()
+                               if each.check_name == outbox.DELIVERED]
+                # The command reported no ledger: every collected source is named, none passes unread.
+                self.assertFalse(delivered.passed)
+                self.assertEqual(delivered.severity, dagster.AssetCheckSeverity.WARN)
                 return evaluation
 
             first = tick(delivered=5, retried=0, quarantined=0, pending=3)
@@ -143,6 +148,24 @@ class TheRunSaysWhatItLeft(unittest.TestCase):
             self.assertTrue(drained.passed)
         latest = instance.get_latest_materialization_event(key)
         self.assertEqual(outbox.reported_summary(latest.asset_materialization.metadata)["delivered"], 6)
+
+
+class ASourceThatStoppedDeliveringIsNamed(unittest.TestCase):
+    def endpoint(self, slug, release):
+        return {"bronze": {"source_slug": slug}, "expected_cadence": release and {"release": release}}
+
+    def test_one_never_delivered_or_past_its_release_is_named_and_one_not_collected_is_not(self):
+        endpoints = [self.endpoint(*each) for each in (
+            ("fresh", "daily"), ("late", "daily"), ("this_month", "monthly"), ("last_month", "monthly"),
+            ("old_but_irregular", "irregular"), ("never", "irregular"), ("not_collected", None))]
+        since = {"fresh": 0, "late": 11, "this_month": 45, "last_month": 46, "old_but_irregular": 300}
+        self.assertEqual(outbox.silent_sources(since, endpoints), ["last_month", "late", "never"])
+
+    def test_every_release_of_the_catalog_has_its_bound(self):
+        endpoints = json.loads(outbox.ENDPOINTS.read_text(encoding="utf-8"))["endpoints"]
+        collected = {each["bronze"]["source_slug"] for each in endpoints if each.get("expected_cadence")}
+        self.assertEqual(outbox.silent_sources({}), sorted(collected))
+        self.assertEqual(outbox.silent_sources(dict.fromkeys(collected, 0)), [])
 
 
 if __name__ == "__main__":
