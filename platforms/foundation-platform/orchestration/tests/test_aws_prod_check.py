@@ -1236,6 +1236,9 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         code, _ = run(["metric-stats", json.dumps({**args, "minutes": 31 * 1440, "period": 86400})],
                       clients={"cloudwatch": CloudWatch([{"MetricDataResults": []}])})
         self.assertEqual(code, 0)
+        code, _ = run(["metric-stats", json.dumps({**args, "metric": "EBSIOBalance%"})],
+                      clients={"cloudwatch": CloudWatch([{"MetricDataResults": []}])})
+        self.assertEqual(code, 0)
         for bad in ({"namespace": "AWS/ECS"}, {**args, "stats": ["p95", "Median"]}, {**args, "period": 90},
                     {**args, "dimensions": {"ServiceName": 'a"b'}}, {**args, "stats": []},
                     {**args, "minutes": 31 * 1440 + 1}, {**args, "minutes": 1441, "period": 60}):
