@@ -43,8 +43,10 @@ pub async fn open_with_session(
         "a catalog credential needs its oauth2-server-uri"
     );
     let uri = properties.get("uri").cloned().unwrap_or_default();
+    let client = asking_again(&uri)?;
     let kept = Arc::new(OnceLock::new());
     let catalog = RestCatalogBuilder::default()
+        .with_client(client)
         .with_storage_factory(Arc::new(OpenDalStorageFactory::S3 {
             customized_credential_load: None,
         }))
@@ -61,6 +63,28 @@ pub async fn open_with_session(
         uri,
     };
     Ok((catalog, session))
+}
+
+/// The catalog's HTTP client: a read the catalog answers 503 is asked again, up to twice.
+///
+/// iceberg-rust asks once, and a load that has computed for an hour then fails on one 503 (Lakekeeper
+/// answers it when its authorizer misses its deadline). A commit is never sent again: whether a
+/// failed one landed is the caller's to find out.
+fn asking_again(uri: &str) -> anyhow::Result<reqwest::Client> {
+    let host = reqwest::Url::parse(uri)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .context("the catalog's uri names no host")?;
+    let policy = reqwest::retry::for_host(host).classify_fn(|answer| {
+        if answer.method() == reqwest::Method::GET
+            && answer.status() == Some(reqwest::StatusCode::SERVICE_UNAVAILABLE)
+        {
+            answer.retryable()
+        } else {
+            answer.success()
+        }
+    });
+    Ok(reqwest::Client::builder().retry(policy).build()?)
 }
 
 /// The catalog's own authentication session.
