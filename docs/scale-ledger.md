@@ -51,7 +51,7 @@ last_reviewed: 2026-12-22
 | S03 | Lakekeeper 카탈로그 작업 한 개, OpenFGA 작업 한 개(1 vCPU·2 GB) | 둘 다 2개(OpenFGA 0.5 vCPU·1 GB 씩, 1 vCPU 는 되돌림 값) | 업그레이드 카나리와 50 동시 시험(T13) 통과 뒤 | 두 번째 사본은 크기를 줄여 거의 0 | `platforms/foundation-platform/config/lakekeeper-prod.contract.json` (`at_launch`) |
 | S04 | Dagster 데몬과 코드 서버 한 개씩 | 데몬은 배포에 하나가 Dagster 규칙이라 그대로. 코드 서버는 사본이 안전한지 확인한 뒤 2개 | 코드 서버가 죽어 run 이 멈춘 사고 | +8 안팎 | `platforms/foundation-platform/infra/aws/code-servers.tf`, `platforms/foundation-platform/infra/aws/dagster.tf` |
 | S05 | 직원 작업 하나에 foundation-api·identity-api·더니어를 묶고 한 개 고정 | 서비스별로 나누고 각자 확장 | 직원 수가 늘거나 CPU 가 계속 높을 때 | 서비스마다 +8 | `platforms/foundation-platform/infra/aws/staff.tf` |
-| S06 | 자동확장은 CPU 목표 60%(임시)와 자리값 상한 | 부하 시험에서 처음 SLO 가 깨지는 지점에서 여유를 뺀 서비스별 목표·상한, 메모리 기준, 로드밸런서 뒤 요청 수 기준 | 2차 부하 시험(데이터 API 를 켠 뒤) | 시험 한 번 10 이하 | `platforms/foundation-platform/config/load-test.contract.json`, `platforms/foundation-platform/infra/aws/autoscaling.tf` |
+| S06 | 자동확장은 CPU 목표 60%(임시)와 자리값 상한. 메모리 기준은 두지 않는다: 2026-12-15~22 네 서비스 모두 CPU 가 86~100% 를 찍은 시간에도 메모리는 50% 아래라 CPU 가 먼저 닿고, 메모리가 한도에 가까우면 경보가 운다 | 부하 시험에서 처음 SLO 가 깨지는 지점에서 여유를 뺀 서비스별 목표·상한, 로드밸런서 뒤 요청 수 기준 | 2차 부하 시험(데이터 API 를 켠 뒤) | 시험 한 번 10 이하 | `platforms/foundation-platform/config/load-test.contract.json`, `platforms/foundation-platform/infra/aws/autoscaling.tf` |
 | S07 | 예측 확장(정기 부하 예측) 쓰지 않음 | 일·주 단위 반복 부하에 예측 확장 | 매일 같은 시각 부하가 몰리는 것이 보일 때 | 0 | 없음 |
 | S08 | Dagster 웹서버·코드 서버·run 을 Fargate Spot 으로 | 온디맨드나 예약 기준 용량 | Spot 회수로 멈춘 사고, 직원 화면 공백이 문제가 될 때 | 서비스마다 +5 | `platforms/foundation-platform/config/aws-platform.contract.json` (`ecs.service_capacity_reason`, `ecs.run_capacity_provider_strategy`) |
 | S09 | API 서비스(매물·회원·데이터·공짱)는 가장 작은 크기(0.25 vCPU·0.5 GB) 한 개. 공짱과 공짱이 부르는 회원은 사장 확인용 한 대씩(공짱 2026-12-20, 회원 2026-12-21, 출시 때 그대로 운영), 데이터 API 는 12월에 0개 | 최소 2개, 측정한 크기, 자동확장 | 출시(회원·공짱 2개 이상), 2027-01(데이터 API 상시), 이후 S01 신호 | 회원 8.3, 공짱 16.6, 데이터 25.5 | `platforms/foundation-platform/infra/aws/member-api.tf`, `platforms/foundation-platform/infra/aws/gongzzang.tf`, `platforms/foundation-platform/infra/aws/data-api.tf`, `platforms/foundation-platform/infra/aws/listing-api.tf` |
@@ -165,7 +165,7 @@ last_reviewed: 2026-12-22
 | S66 | AWS 계정 하나에 CI·운영·상태 버킷, 공짱도 같은 계정 | 운영·스테이징·보안 계정 분리, 공짱 계정 분리(VPC 공유) | 둘째 팀이나 규정 경계가 생길 때 | 3~5일 작업 | `platforms/foundation-platform/config/aws-platform.contract.json` (`account`) |
 | S67 | 스테이징 없음. 부하 시험이 운영에 합성 매물과 시험 조직을 쓴다 | 격리된 시험 환경 | 실제 운영을 시작할 때 | 미정 | `platforms/foundation-platform/config/load-test.contract.json` |
 | S68 | Savings Plan·RDS 예약을 사지 않았다 | 1년 무선결제 Compute SP(약 −21%)와 RDS 예약(약 −22%) | 출시 2~4주 뒤 바닥 사용량을 잰 다음 | −38~−54 | 없음 |
-| S69 | 월 상한 500 USD 하나가 모든 크기 결정을 이끈다 | 서비스·환경별 예산과 비용 도구 | 매출이 생길 때 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`budget`) |
+| S69 | 월 상한 500 USD 하나가 모든 크기 결정을 이끈다. AWS 서비스마다의 급등은 비용 이상 탐지가 알린다. 우리 서비스별 비용 꼬리표는 조직의 관리 계정에서만 켤 수 있어 두지 않는다 | 서비스·환경별 예산과 비용 도구 | 매출이 생길 때 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`budget`) |
 | S70 | 운영 점검을 AWS CodeBuild 자가 러너로(GitHub Free 동시 작업 20개를 공개 CI 와 나눔) | 유료 플랜이나 전용 러너 | 큐 막힘이 다시 날 때 | 빌드 분당 0.00385 | `platforms/foundation-platform/config/aws-platform.contract.json` (`ci.check.runner`) |
 | S71 | GitHub Actions·캐시 예산 0 USD 고정 | 유료 분·큰 러너 | CI 대기가 일을 막을 때 | 사용량 비례 | `scripts/github/check-billing-budgets.sh` |
 | S74 | 노트북 사전 검사는 바뀐 크레이트 하나만 clippy(빈 메모리 4 GB) | 전체 검사 | 개발 장비를 늘릴 때 | 0 | `scripts/ci/verify_change.py` |
