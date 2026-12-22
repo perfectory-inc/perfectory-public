@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+import shutil
+import subprocess
 import time
 import unittest
 
@@ -53,12 +55,20 @@ class TheTunnelOpensOnlyThePublicPaths(unittest.TestCase):
         self.assertEqual(self.identity["rate_limit"]["uncounted"],
                          ["/.well-known/", "/assets/v1/", self.identity["service"]["login_path"] + "/_next/"])
         self.assertEqual(body("local.limited_paths", EDGE), "(${local.path_in.counted}) and not (${local.path_in.uncounted})")
-        self.assertIn("counted = local.identity.public_paths, uncounted = local.identity.rate_limit.uncounted",
+        self.assertIn("counted = concat(local.identity.public_paths, [local.identity.mail_links.path]), uncounted = local.identity.rate_limit.uncounted",
                       body("local.path_in", EDGE))
         self.assertEqual(body("cloudflare_ruleset.identity_rate_limit", EDGE)["rules"][0]["expression"], "${local.limited_paths}")
 
     def test_the_old_login_pages_are_closed(self) -> None:
         self.assertFalse([path for path in self.identity["public_paths"] if "/ui/login/".startswith(path)])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_a_link_zitadel_mails_to_an_old_page_opens_the_new_one(self) -> None:
+        route = body("cloudflare_workers_route.login_links", EDGE)
+        self.assertEqual(route["pattern"], "${local.hostname}${local.identity.mail_links.path}*")
+        self.assertIn(f'const NEW = "{self.identity["service"]["login_path"]}";', (EDGE / "login-links.mjs").read_text(encoding="utf-8"))
+        run = subprocess.run(["node", "--test", str(EDGE / "login-links.test.mjs")], capture_output=True, encoding="utf-8", check=False)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
     def test_the_regular_expression_admits_the_prefixes_and_no_way_past_them(self) -> None:
         # The expression the stack renders (main.tf local.public_path), built the same way: the prefixes with their dots
