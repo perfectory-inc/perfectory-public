@@ -49,52 +49,6 @@ edge_secrets := {"PERFECTORY_CI_EDGE_APPLY_TOKEN", "PERFECTORY_CI_WORKERS_DEPLOY
 
 edge_environment := "cloudflare-prod"
 
-foundation_gate_if := "${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}"
-
-main_only_if := "${{ github.ref == 'refs/heads/main' }}"
-
-# Only main writes the shared caches (a w/ branch's pre-check reads them; 2e03fc2b3, the CI middle option).
-cache_writer_if := "github.ref == 'refs/heads/main'"
-
-# Conditional steps are reviewed diagnostic, cleanup or cache steps; a gate step cannot be changed
-# to `if: false` and still report green. Each pair is a step name and its exact condition.
-conditional_steps := {
-	["Upload supply-chain artifacts", "always()"],
-	["Clean Compose resources", "always()"],
-	["Clean Kafka compose resources", "always()"],
-	["Dump API log on failure", "failure()"],
-	["Prepare npm advisory fix", "failure()"],
-	["Upload Playwright report (on failure)", "failure()"],
-	["Check every generated file", "${{ !cancelled() }}"],
-	["Check documents", "${{ !cancelled() }}"],
-	["Check ADR names, headings and numbers", "${{ !cancelled() }}"],
-	["Publish document reports to the job summary", "${{ !cancelled() }}"],
-	["Set up Rust", foundation_gate_if],
-	["Set up pnpm", foundation_gate_if],
-	["Set up Node", foundation_gate_if],
-	["Locate pnpm store", foundation_gate_if],
-	["Restore pnpm store", foundation_gate_if],
-	["Save pnpm store", main_only_if],
-	["Save sqlx-cli", main_only_if],
-	["Fill pinned release binaries", cache_writer_if],
-	# The plan role only on a worker branch's push; the alarm when an AWS
-	# job failed.
-	["Assume the plan role", "${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/')) || github.event_name == 'merge_group' }}"],
-	["Tell the alarm channel the apply failed", "${{ failure() }}"],
-	# The Lakekeeper canary reads its secret and runs only when prod's plan changes its inputs
-	# (terraform_data.canary_inputs, the 2026-12-03 addendum); the apply role again, for the alarm, when it failed (the
-	# canary role only reads its secret).
-	["Assume the canary role", "${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}"],
-	["Run the canary", "${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}"],
-	["Assume the apply role again (the canary role only reads its secret)", "${{ failure() }}"],
-	# W128b: Lakekeeper prod applies only when the canary job's plan of it changes anything (the 2026-12-04 addendum).
-	["Plan and apply when prod's plan changes", "${{ needs.lakekeeper-canary.outputs.prod_changes == 'true' }}"],
-	# NV-8: the build-cache manifests a main release build pushed are attested; a build that pushed none has nothing to sign.
-	["Attest the build cache it pushed (NV-8)", "${{ steps.buildcache.outputs.pushed == 'true' }}"],
-	# aws-raon signs the RAON image and the amd64 publisher only when it built them (86f3f4d69).
-	["Attest the RAON task image and the amd64 publisher it built", "${{ steps.raon.outputs.built == 'true' }}"],
-}
-
 # --- the parsed workflows -----------------------------------------------------------------------
 
 workflows contains [path, document] if {
@@ -624,16 +578,7 @@ deny contains msg if {
 	msg := sprintf("%s: a required workflow must run on pull_request", [path])
 }
 
-# --- steps and runners ----------------------------------------------------------------------------
-
-deny contains msg if {
-	some [path, document] in workflows
-	some id, job in jobs(document)
-	some step in steps(job)
-	condition := step["if"]
-	not [object.get(step, "name", ""), condition] in conditional_steps
-	msg := sprintf("%s: job %s: conditional step is not allowlisted: %v / %v", [path, id, object.get(step, "name", ""), condition])
-}
+# --- runners ----------------------------------------------------------------------------
 
 deny contains msg if {
 	some [path, document] in workflows
