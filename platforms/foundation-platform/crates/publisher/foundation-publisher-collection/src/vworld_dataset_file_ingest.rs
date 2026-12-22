@@ -2,19 +2,16 @@ use std::{fs, path::PathBuf, sync::Arc};
 
 use anyhow::{bail, Context};
 use chrono::{NaiveDate, Utc};
-use collection_application::ports::{
-    BronzeIngestRepository, BronzeIngestUnitOfWork, CompleteIngestionRunCommand,
-};
+use collection_application::ports::{BronzeIngestRepository, BronzeIngestUnitOfWork};
 use collection_application::{
     plan_public_data_bulk_file_storage_location, public_data_bulk_file_request_params,
-    public_data_bulk_file_source_partition_key, BronzeCommitter, PlannedStreamingBronzeObject,
-    PublicDataBulkFileIdentity, PublicDataBulkFileSourcePartitionKeyInput,
-    PublicDataBulkFileStorageLocationInput, PublicDataBulkFileStorageLocationPlan,
-    StreamingBronzeRecord,
+    public_data_bulk_file_source_partition_key, PublicDataBulkFileIdentity,
+    PublicDataBulkFileSourcePartitionKeyInput, PublicDataBulkFileStorageLocationInput,
+    PublicDataBulkFileStorageLocationPlan,
 };
 use collection_domain::{
-    build_bronze_content_object_key, BronzeObject, CollectionError, IngestionRun,
-    IngestionRunStatus, IngestionTrigger, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat,
+    BronzeObject, CollectionError, IngestionTrigger, SourceAuthKind, SourceCatalogEntry,
+    SourcePayloadFormat,
 };
 use collection_infrastructure::{
     PgBronzeIngestRepository, PgBronzeIngestUnitOfWork, VWorldDatasetFileClient,
@@ -30,6 +27,9 @@ use futures_util::{stream, StreamExt};
 use serde_json::{json, Value as JsonValue};
 use uuid::Uuid;
 
+use crate::bronze_file_landing::{
+    content_named_payload, failure_message, land_stream, ProviderFile, StreamLanding, StreamPayload,
+};
 use crate::bronze_object_storage::live_write_bronze_streaming_object_storage_from_env;
 use crate::bulk_streaming_bronze::BronzeStreamingObjectStorageWriter;
 use crate::content_spool::{spool_payload, SpoolDir};
@@ -725,7 +725,7 @@ fn failed_file_report(
     } else {
         "failed"
     };
-    let error_message = truncate_failure_message(&format!("{error:#}"));
+    let error_message = failure_message(&error);
     VWorldDatasetFileIngestItemEvidence {
         endpoint_slug: job.endpoint_slug.clone(),
         source_slug: job.source_slug.clone(),
@@ -923,29 +923,19 @@ struct VWorldDatasetFilePersistReport {
     size_bytes: u64,
 }
 
-/// The provider bytes and the key they land under, decided before the ingestion run is opened.
-struct PlannedPayload<'a, Storage: ?Sized> {
-    object_key: foundation_shared_kernel::ObjectKey,
-    expected_size_bytes: u64,
-    writer: BronzeStreamingObjectStorageWriter<'a, Storage>,
-}
-
 /// Chooses the key and the write port for one provider file.
 ///
 /// `ProviderFileId` streams the body to the provider-file key, as before. `ContentAddressed` writes
 /// the body to the spool while hashing it (no in-memory size cap), names the key after
-/// its SHA-256, and reads that key back: absent, the spooled bytes are uploaded (multipart above the
-/// single-put size); present with the same checksum and size, nothing is written and the committer
-/// reconciles the ledger row (a rerun of the same upload); present with other bytes, the file is
-/// refused, since a key that names one checksum cannot hold another. The spooled file belongs to the
-/// write port's body and is removed when that body is dropped, read or not.
+/// its SHA-256 ([`content_named_payload`]). The spooled file belongs to the write port's body and is
+/// removed when that body is dropped, read or not.
 async fn plan_payload<'a, Storage>(
     location: &PublicDataBulkFileStorageLocationPlan,
     provider_file_id: &str,
     file: VWorldDatasetFileStream,
     payload_key: PayloadKey<'_>,
     storage: &'a Storage,
-) -> anyhow::Result<PlannedPayload<'a, Storage>>
+) -> anyhow::Result<StreamPayload<'a, Storage>>
 where
     Storage: ObjectStorageStreamingService + ?Sized,
 {
@@ -957,9 +947,11 @@ where
     })?;
     let spool = match payload_key {
         PayloadKey::ProviderFileId => {
-            return Ok(PlannedPayload {
+            return Ok(StreamPayload {
                 object_key: location.object_key.clone(),
-                expected_size_bytes,
+                content_type: content_type.clone(),
+                size_bytes: expected_size_bytes,
+                checksum_sha256: None,
                 writer: BronzeStreamingObjectStorageWriter::new(
                     storage,
                     content_type,
@@ -979,37 +971,7 @@ where
         )
         .await?,
     );
-    let object_key =
-        build_bronze_content_object_key(&location.object_key, &spooled.checksum_sha256)
-            .context("failed to name the content-addressed Bronze key")?;
-    let held = storage
-        .read_object_sha256_and_size_by_rehash(object_key.as_str())
-        .await
-        .with_context(|| format!("failed to read back {}", object_key.as_str()))?;
-    let writer = match held {
-        None => BronzeStreamingObjectStorageWriter::hashed_file(
-            storage,
-            content_type,
-            spooled.hashed_file(),
-        ),
-        Some(held)
-            if held.checksum_sha256 == spooled.checksum_sha256
-                && held.size_bytes == spooled.size_bytes =>
-        {
-            BronzeStreamingObjectStorageWriter::already_present(storage, content_type)
-        }
-        Some(held) => bail!(
-            "{} holds sha256 {} ({} bytes), not the {expected_size_bytes} bytes it names",
-            object_key.as_str(),
-            held.checksum_sha256,
-            held.size_bytes
-        ),
-    };
-    Ok(PlannedPayload {
-        object_key,
-        expected_size_bytes,
-        writer,
-    })
+    content_named_payload(storage, location, &content_type, spooled.hashed_file()).await
 }
 
 /// How one run keys what it lands: by provider file id, or by content through a spool.
@@ -1058,10 +1020,6 @@ where
     Uow: BronzeIngestUnitOfWork + ?Sized,
     Storage: ObjectStorageStreamingService + ?Sized,
 {
-    let source = uow
-        .upsert_source_catalog_entry(&source_catalog_entry(job, started_at))
-        .await
-        .context("failed to upsert VWorld dataset source catalog entry")?;
     let provider_file_name = file.provider_file_name.clone();
     let location = plan_streamed_file_location(
         job,
@@ -1071,13 +1029,8 @@ where
         provider_file_name.clone(),
     )
     .context("failed to plan VWorld dataset Bronze object location")?;
-    let identity = streamed_file_identity(job, inventory_file, provider_file_name.clone());
-    let content_type = file.content_type.clone();
-    let PlannedPayload {
-        object_key,
-        expected_size_bytes,
-        writer,
-    } = plan_payload(
+    let identity = streamed_file_identity(job, inventory_file, provider_file_name);
+    let payload = plan_payload(
         &location,
         &identity.provider_file_id,
         file,
@@ -1085,115 +1038,35 @@ where
         storage,
     )
     .await?;
-    let run = uow
-        .create_ingestion_run(&ingestion_run(
-            source.id,
+    let run_params = initial_batch_request_params(
+        job,
+        inventory_file,
+        &identity.provider_file_name,
+        payload.object_key.as_str(),
+    );
+    let outcome = land_stream(
+        uow,
+        StreamLanding {
+            source: &source_catalog_entry(job, started_at),
+            trigger: IngestionTrigger::Manual,
             run_id,
-            started_at,
-            initial_batch_request_params(
-                job,
-                inventory_file,
-                &provider_file_name,
-                object_key.as_str(),
-            ),
-        ))
-        .await
-        .context("failed to create VWorld dataset file ingestion run")?;
-
-    // Route the streaming write + record through the SINGLE Bronze committer: it streams
-    // the body write-once (`CreateOnly` / `If-None-Match: *`, computing sha256 in-flight), then
-    // records the `bronze_object` row from that streamed checksum + size — and on a 412 collision
-    // runs the streaming recovery (idempotent skip if the row exists, else GET-rehash + recover).
-    // Behaviour for the normal (key-absent) path is byte-identical to the previous inline
-    // stream-then-record: same object key, same partition key, same `request_params`, same dedupe
-    // key (`<slug>:<source_partition_key>:sha256=<checksum>`), same streamed bytes, same size — only
-    // the write mode changes from `OverwriteAllowed` to `CreateOnly` and a 412 now self-heals.
-    let planned = PlannedStreamingBronzeObject {
-        cache_control: BRONZE_CACHE_CONTROL.to_owned(),
-        expected_size_bytes,
-        record: StreamingBronzeRecord {
-            object_key,
-            content_type,
-            source_catalog_id: source.id,
-            ingestion_run_id: run.id,
-            source_partition_key: location.source_partition_key.clone(),
-            source_identity_key: location.source_identity_key.clone(),
-            dedupe_key_prefix: format!("{}:{}", job.source_slug, location.source_identity_key),
+            run_params,
+            location,
+            payload,
             request_params: public_data_bulk_file_request_params(&identity),
-            collected_at: started_at,
-            snapshot_period: location.snapshot_period,
-            snapshot_date: location.snapshot_date,
-            snapshot_granularity: location.snapshot_granularity,
-            snapshot_basis: location.snapshot_basis,
-            provider_file_id: Some(identity.provider_file_id),
-            provider_file_name: Some(identity.provider_file_name),
+            provider_file: ProviderFile {
+                id: identity.provider_file_id,
+                name: identity.provider_file_name,
+            },
             provider_updated_at: identity.provider_updated_at,
+            at: started_at,
         },
-    };
-
-    let mut objects_written = 0;
-    let outcome = match BRONZE_COMMITTER
-        .commit_streaming_bulk(&writer, uow, planned)
-        .await
-        .context("failed to commit VWorld dataset Bronze object")
-    {
-        Ok(outcome) => {
-            objects_written += 1;
-            outcome
-        }
-        Err(error) => {
-            return Err(mark_run_failed_after_error(uow, run.id, objects_written, error).await);
-        }
-    };
-
-    uow.complete_ingestion_run(CompleteIngestionRunCommand {
-        id: run.id,
-        status: IngestionRunStatus::Succeeded,
-        finished_at: Utc::now(),
-        logical_records_seen: 0,
-        objects_written,
-        error_message: None,
-    })
-    .await
-    .context("failed to complete VWorld dataset file ingestion run")?;
+    )
+    .await?;
     Ok(VWorldDatasetFilePersistReport {
         object_key: outcome.object_key,
         size_bytes: outcome.size_bytes,
     })
-}
-
-/// The single Bronze committer instance. Stateless, so a const is enough.
-const BRONZE_COMMITTER: BronzeCommitter = BronzeCommitter::new();
-
-/// Cache-Control header attached to every streamed Bronze bulk object.
-const BRONZE_CACHE_CONTROL: &str = "no-store, max-age=0";
-
-async fn mark_run_failed_after_error<Uow>(
-    uow: &Uow,
-    run_id: IngestionRunId,
-    objects_written: u64,
-    error: anyhow::Error,
-) -> anyhow::Error
-where
-    Uow: BronzeIngestUnitOfWork + ?Sized,
-{
-    let failure_message = truncate_failure_message(&format!("{error:#}"));
-    let failure_result = uow
-        .complete_ingestion_run(CompleteIngestionRunCommand {
-            id: run_id,
-            status: IngestionRunStatus::Failed,
-            finished_at: Utc::now(),
-            logical_records_seen: 0,
-            objects_written,
-            error_message: Some(failure_message),
-        })
-        .await;
-    match failure_result {
-        Ok(_) => error,
-        Err(failure_error) => error.context(format!(
-            "also failed to mark VWorld dataset file ingestion run {run_id} as failed: {failure_error}"
-        )),
-    }
 }
 
 fn source_catalog_entry(
@@ -1214,29 +1087,6 @@ fn source_catalog_entry(
         terms_url: job.terms_url.clone(),
         collection_frequency: None,
         is_active: true,
-        created_at: now,
-        updated_at: now,
-        version: 1,
-    }
-}
-
-const fn ingestion_run(
-    source_catalog_id: SourceCatalogId,
-    run_id: IngestionRunId,
-    now: chrono::DateTime<Utc>,
-    request_params: JsonValue,
-) -> IngestionRun {
-    IngestionRun {
-        id: run_id,
-        source_catalog_id,
-        trigger: IngestionTrigger::Manual,
-        status: IngestionRunStatus::Running,
-        request_params,
-        started_at: now,
-        finished_at: None,
-        logical_records_seen: 0,
-        objects_written: 0,
-        error_message: None,
         created_at: now,
         updated_at: now,
         version: 1,
@@ -1399,18 +1249,6 @@ fn live_write_enabled(value: Option<&str>) -> bool {
 
 fn elapsed_millis(started_at: chrono::DateTime<Utc>) -> u64 {
     u64::try_from((Utc::now() - started_at).num_milliseconds().max(0)).unwrap_or(u64::MAX)
-}
-
-fn truncate_failure_message(message: &str) -> String {
-    const MAX_FAILURE_MESSAGE_BYTES: usize = 1_000;
-    if message.len() <= MAX_FAILURE_MESSAGE_BYTES {
-        return message.to_owned();
-    }
-    let mut end = MAX_FAILURE_MESSAGE_BYTES;
-    while !message.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}...", &message[..end])
 }
 
 mod body_retry;
