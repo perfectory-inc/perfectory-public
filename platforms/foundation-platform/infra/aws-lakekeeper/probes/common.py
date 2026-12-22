@@ -128,11 +128,6 @@ def warehouse():
     return json.loads(os.environ["WAREHOUSE"])
 
 
-def object_key(rest):
-    """The object key of <key prefix>/<rest> in the warehouse's bucket."""
-    return f"{root()}/{rest}".split(f"s3://{warehouse()['bucket']}/", 1)[1]
-
-
 def root():
     """s3://<bucket>/<key prefix>: where the warehouse's namespaces and tables live (decision 2, 2026-11-27: a
     tables-only key prefix, so no location outside it can hold a table)."""

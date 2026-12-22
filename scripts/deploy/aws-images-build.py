@@ -119,7 +119,6 @@ RAON_DOCKERFILE = "orchestration/deploy/Dockerfile.aws-raon"
 # the host (foundation-release-admission.py), with the release build contract's make_jobs.
 TILES_DOCKERFILE = "orchestration/deploy/Dockerfile.aws-tiles"
 TIPPECANOE_DOCKERFILE, TIPPECANOE_CONTEXT = "infra/tiles/tippecanoe/Dockerfile", "infra/tiles/tippecanoe"
-TILE_BAKE_CONTRACT = PLATFORM_TREE / "config" / "tile-bake-containers.contract.json"
 RELEASE_BUILD_CONTRACT = ROOT / "tools" / "release-build.contract.json"
 # The one AWS image off Graviton (config/aws-platform.contract.json collect.lanes.vworld_dataset_sweep.files.task).
 RAON_TARGET = "linux/amd64"

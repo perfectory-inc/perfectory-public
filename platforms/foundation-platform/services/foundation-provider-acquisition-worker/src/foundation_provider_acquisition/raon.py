@@ -23,13 +23,6 @@ DEFAULT_BROWSER_USER_AGENT = (
 
 
 @dataclass(frozen=True)
-class RaonAcquisitionJob:
-    download_ds_id: str
-    file_no: str
-    page_url: str
-
-
-@dataclass(frozen=True)
 class CapturedNetworkResponse:
     url: str
     status: int | None
