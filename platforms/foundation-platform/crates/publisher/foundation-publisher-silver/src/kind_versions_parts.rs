@@ -97,7 +97,7 @@ pub(crate) fn build_cut(
     let built = parts.iter().enumerate().try_for_each(|(index, part)| {
         connection.execute_batch(&format!(
             "CREATE OR REPLACE TABLE {BUILD_PART} AS SELECT {} AS part;",
-            part.part.as_deref().map_or_else(|| "NULL::VARCHAR".to_owned(), text)
+            part.sigungu.as_deref().map_or_else(|| "NULL::VARCHAR".to_owned(), text)
         ))?;
         for table in &tables {
             connection.execute_batch(&format!(
@@ -180,7 +180,7 @@ fn tables(stage: &dyn KindVersionsStage, connection: &Connection) -> anyhow::Res
 
 /// One part of a 시도: its 시군구 (`None`: the rows with no code) and the codes it holds.
 struct Part {
-    part: Option<String>,
+    sigungu: Option<String>,
     first: String,
     last: String,
 }
@@ -231,7 +231,7 @@ fn parts(
         ))?
         .query_map([], |row| {
             Ok(Part {
-                part: row.get(0)?,
+                sigungu: row.get(0)?,
                 first: row.get(1)?,
                 last: row.get(2)?,
             })

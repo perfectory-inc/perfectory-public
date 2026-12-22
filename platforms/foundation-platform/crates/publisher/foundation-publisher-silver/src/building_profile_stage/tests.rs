@@ -8,7 +8,8 @@ const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 /// The title's parcel, a second parcel a linked unit lies on, and a parcel of an unlinked unit.
 const P1: &str = "9999910100100010000";
 const P2: &str = "9999910100100020000";
-const P3: &str = "9999910100100030000";
+// Of another 법정동 than P1 and P2, so a 시군구 can be cut between them.
+const P3: &str = "9999910200100030000";
 
 /// The read tables as `spool` leaves them, then the queries it spools, as the loaded 시도.
 fn staged() -> anyhow::Result<Connection> {
