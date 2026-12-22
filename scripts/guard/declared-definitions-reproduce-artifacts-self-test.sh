@@ -74,8 +74,8 @@ PY
 
 fail() { echo "FAIL declared-definitions-reproduce-artifacts-self-test: $1" >&2; exit 1; }
 
-if ! py "$checker" check --root "$root" >/dev/null 2>&1; then
-  fail "the real definitions are refused"
+if ! refusal="$(py "$checker" check --root "$root" 2>&1)"; then
+  fail "the real definitions are refused: $refusal"
 fi
 # Each edit, and what its refusal has to say: a refusal for another reason proves nothing.
 while IFS='|' read -r edit says; do
