@@ -74,7 +74,13 @@ jobs:
         id: newest
         run: |
           commit="$(python3 scripts/deploy/aws-stack.py target --ref HEAD --workflow .github/workflows/aws-apply.yml)"
-          if [ -n "$commit" ]; then echo "commit=$commit" >>"$GITHUB_OUTPUT"; fi
+          if [ -n "$commit" ]; then
+            echo "commit=$commit" >>"$GITHUB_OUTPUT"
+            # The run's list shows main's head, which is often newer than the release this run applies.
+            applying="$(git log -1 --format='%h %s' "$commit")"
+            echo "**Applies release** $applying" >>"$GITHUB_STEP_SUMMARY"
+            echo "::notice title=Applies release::$applying"
+          fi
 
   platform:
     # After the CI's own job, whatever its result, and beside the catalog's, not after it (config/aws-platform.contract.json
