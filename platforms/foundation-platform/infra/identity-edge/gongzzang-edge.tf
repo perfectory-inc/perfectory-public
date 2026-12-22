@@ -28,7 +28,13 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "gongzzang" {
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.gongzzang.id
   config = {
     ingress = [
-      { hostname = local.gongzzang_hostname, service = "http://127.0.0.1:${local.gongzzang.service.web_port}" },
+      {
+        hostname = local.gongzzang_hostname
+        service  = "http://127.0.0.1:${local.gongzzang.service.web_port}"
+        origin_request = {
+          access = { required = true, team_name = local.access_team, aud_tag = [cloudflare_zero_trust_access_application.gongzzang.aud] }
+        }
+      },
       { service = "http_status:404" },
     ]
   }

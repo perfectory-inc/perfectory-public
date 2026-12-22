@@ -22,6 +22,9 @@ data "aws_secretsmanager_secret_version" "access_client" {
 locals {
   access_client = jsondecode(data.aws_secretsmanager_secret_version.access_client.secret_string)
   zitadel       = "https://${local.issuer.host}"
+  # The team's name, as the login redirect names it. Every tunnel behind Access checks the request's Access token itself
+  # (cloudflared, "Protect with Access"): an Access policy opened by mistake does not open the service.
+  access_team = regex("^https://([^.]+)\\.cloudflareaccess\\.com/", local.platform.staff.access.callback)[0]
 }
 
 # Created through the API on 2026-11-07. The team domain Cloudflare generated is kept:
@@ -109,7 +112,13 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "console" {
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.console.id
   config = {
     ingress = [
-      { hostname = local.console_host, service = local.console_origin },
+      {
+        hostname = local.console_host
+        service  = local.console_origin
+        origin_request = {
+          access = { required = true, team_name = local.access_team, aud_tag = [cloudflare_zero_trust_access_application.console.aud] }
+        }
+      },
       { service = "http_status:404" },
     ]
   }

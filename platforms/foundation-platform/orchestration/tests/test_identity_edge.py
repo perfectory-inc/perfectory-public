@@ -214,6 +214,19 @@ class TheLoadTestSkipsTheLoginLimitForItsRunAlone(unittest.TestCase):
         self.assertIn("output \"nat_public_ip\"", (PLATFORM / "infra" / "aws" / "nat.tf").read_text(encoding="utf-8"))
 
 
+class ATunnelBehindAccessChecksItsToken(unittest.TestCase):
+    def test_every_access_hostname_s_route_requires_that_application_s_token(self) -> None:
+        guarded = [name for name in aws_stack.stack(EDGE)["resource"]["cloudflare_zero_trust_access_application"]]
+        self.assertGreaterEqual(len(guarded), 5)
+        for name in guarded:
+            with self.subTest(name):
+                ingress = body(f"cloudflare_zero_trust_tunnel_cloudflared_config.{name}", EDGE)["config"]["ingress"]
+                for rule in ingress[:-1]:
+                    access = rule["origin_request"]["access"]
+                    self.assertIs(access["required"], True)
+                    self.assertEqual(access["aud_tag"], [f"${{cloudflare_zero_trust_access_application.{name}.aud}}"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
