@@ -12,19 +12,11 @@ use foundation_contracts::catalog::UnitResponse;
 use foundation_shared_kernel::pnu::Pnu;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue};
-use sha2::{Digest, Sha256};
 
 pub use foundation_contracts::building_panel::{
     BUILDING_DOCUMENT_SCHEMA_EXPANDS, BUILDING_DOCUMENT_SCHEMA_VERSION,
     BUILDING_PAGE_SCHEMA_VERSION,
 };
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct BuildingServingArtifact {
-    pub(super) pnu: String,
-    pub(super) body: Vec<u8>,
-    pub(super) checksum_sha256: String,
-}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub(super) struct GoldSnapshotProvenance {
@@ -340,28 +332,6 @@ pub fn join_pages(pages: &[BuildingByPnuPage]) -> anyhow::Result<BuildingByPnuDo
         source: first.source.clone(),
         buildings,
         unlinked_units,
-    })
-}
-
-#[cfg(test)]
-pub(super) fn build(
-    provenance: &GoldSnapshotProvenance,
-    row: &JsonMap<String, JsonValue>,
-) -> anyhow::Result<BuildingServingArtifact> {
-    build_with_approvals(provenance, row, &ApprovedBuildingLinks::default())
-}
-
-pub(super) fn build_with_approvals(
-    provenance: &GoldSnapshotProvenance,
-    row: &JsonMap<String, JsonValue>,
-    approvals: &ApprovedBuildingLinks,
-) -> anyhow::Result<BuildingServingArtifact> {
-    let document = document_with_approvals(provenance, row, approvals)?;
-    let body = document.to_bytes()?;
-    Ok(BuildingServingArtifact {
-        pnu: document.pnu,
-        checksum_sha256: format!("{:x}", Sha256::digest(&body)),
-        body,
     })
 }
 

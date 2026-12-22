@@ -122,8 +122,6 @@ mod media_store;
 mod onbid_media;
 mod prometheus_text;
 use foundation_publisher_by_pnu::building_by_pnu_serving_export;
-use foundation_publisher_by_pnu::by_pnu_serving_manifest_publish;
-use foundation_publisher_by_pnu::by_pnu_serving_rebase;
 use foundation_publisher_by_pnu::by_pnu_serving_state;
 use foundation_publisher_core::by_pnu_gateway_contract;
 mod handoff_object_support;
@@ -152,7 +150,6 @@ use foundation_publisher_collection::page_collector;
 mod parcel_boundary_postgis_publish;
 mod parcel_boundary_runtime_promote;
 mod parcel_boundary_static_release_publish;
-use foundation_publisher_by_pnu::parcel_by_pnu_serving_export;
 mod parcel_projection_digest;
 mod parcel_publication_contract;
 mod place_id_versions_build;
@@ -344,10 +341,6 @@ enum Command {
     ExportIndustrialComplexBronzeRawJsonl,
     #[command(name = "export-industrial-complex-gold-profiles")]
     ExportIndustrialComplexGoldProfiles,
-    #[command(name = "export-parcel-by-pnu-serving")]
-    ExportParcelByPnuServing,
-    #[command(name = "export-building-by-pnu-serving")]
-    ExportBuildingByPnuServing,
     #[command(flatten)]
     SectionPacks(Table<building_by_pnu_serving_export::section_packs::PackCommand>),
     /// `export-<lane>-silver-handoff` of a HUB family lane, by its lane id.
@@ -510,10 +503,6 @@ enum Command {
     PublishIndustrialComplexGoldPointers,
     #[command(name = "publish-lakehouse-lineage-event")]
     PublishLakehouseLineageEvent,
-    #[command(name = "publish-parcel-by-pnu-serving-manifest")]
-    PublishParcelByPnuServingManifest,
-    #[command(name = "publish-building-by-pnu-serving-manifest")]
-    PublishBuildingByPnuServingManifest,
     #[command(name = "show-parcel-by-pnu-serving-state")]
     ShowParcelByPnuServingState,
     /// A takeover's document pairs, read from standard input a JSON line each, compared field by
@@ -524,8 +513,6 @@ enum Command {
     CompareTakeoverDocuments,
     #[command(name = "show-building-by-pnu-serving-state")]
     ShowBuildingByPnuServingState,
-    #[command(name = "verify-parcel-by-pnu-serving-rebase")]
-    VerifyParcelByPnuServingRebase,
     #[command(name = "publish-outbox-once")]
     PublishOutboxOnce,
     #[command(name = "r2-billing-usage-metrics")]
@@ -862,11 +849,9 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportIndustrialComplexGoldProfiles => {
             Box::pin(industrial_complex_gold_profile_export::run())
         }
-        Command::ExportBuildingByPnuServing => Box::pin(building_by_pnu_serving_export::run()),
         Command::SectionPacks(Table(command)) => {
             Box::pin(command.run(std::sync::Arc::new(served_basin_rows::ServedBasinRows)))
         }
-        Command::ExportParcelByPnuServing => Box::pin(parcel_by_pnu_serving_export::run()),
         Command::ShowParcelByPnuServingState => Box::pin(by_pnu_serving_state::run_parcel()),
         Command::CompareTakeoverDocuments => Box::pin(async {
             let compared = building_by_pnu_serving_export::section_packs::compare_documents(
@@ -876,7 +861,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Ok(())
         }),
         Command::ShowBuildingByPnuServingState => Box::pin(by_pnu_serving_state::run_building()),
-        Command::VerifyParcelByPnuServingRebase => Box::pin(by_pnu_serving_rebase::run_parcel()),
         Command::ExportVWorldCadastralShapefileSilverHandoff => {
             Box::pin(foundation_publisher_silver::vworld_cadastral_shapefile_silver_export::run())
         }
@@ -1088,12 +1072,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::PublishIndustrialComplexGoldPointer => {
             Box::pin(industrial_complex_gold_pointer_publish::run())
         }
-        Command::PublishBuildingByPnuServingManifest => Box::pin(
-            by_pnu_serving_manifest_publish::run(by_pnu_gateway_contract::ByPnuLane::Building),
-        ),
-        Command::PublishParcelByPnuServingManifest => Box::pin(
-            by_pnu_serving_manifest_publish::run(by_pnu_gateway_contract::ByPnuLane::Parcel),
-        ),
         Command::PublishIndustrialComplexGoldPointers => {
             Box::pin(industrial_complex_gold_pointer_publish::run_from_export_summary())
         }

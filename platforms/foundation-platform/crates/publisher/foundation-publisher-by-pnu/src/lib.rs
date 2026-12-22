@@ -23,8 +23,8 @@
 
 //! The outbox-publisher by-PNU serving lane.
 //!
-//! Building and parcel by-PNU exports, section packs, manifest publication, serving state, rebase,
-//! pins and patches. The publisher executable parses the commands and calls `run` here; this crate
+//! The by-PNU documents, section packs, manifest publication and rollback, serving state, pins and
+//! patches. The publisher executable parses the commands and calls `run` here; this crate
 //! depends on `foundation-publisher-core` and on no other lane.
 
 // The shared modules keep their `crate::` paths in this lane.
@@ -45,7 +45,6 @@ pub mod by_pnu_serving_manifest;
 pub mod by_pnu_serving_manifest_publish;
 pub mod by_pnu_serving_patch_export;
 pub mod by_pnu_serving_pins;
-pub mod by_pnu_serving_rebase;
 pub mod by_pnu_serving_state;
 pub mod by_pnu_serving_store;
 pub mod pack_lane_document;

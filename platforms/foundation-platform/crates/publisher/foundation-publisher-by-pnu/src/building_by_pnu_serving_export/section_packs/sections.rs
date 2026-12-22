@@ -417,4 +417,4 @@ pub fn join_any(
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

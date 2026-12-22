@@ -35,7 +35,7 @@ fn the_contract_names_exactly_the_sections_the_bake_cuts() -> anyhow::Result<()>
 }
 
 /// A synthetic `gold.parcel_panel` row (repository-reserved 99999 namespace).
-fn parcel_row() -> JsonMap<String, JsonValue> {
+pub fn parcel_row() -> JsonMap<String, JsonValue> {
     let serde_json::Value::Object(row) = serde_json::json!({
         "pnu": "9999900000100000000",
         "area_m2": 512,

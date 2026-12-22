@@ -2,16 +2,26 @@
 //! generation, or the live generation without its newest pack patch.
 
 use anyhow::Context as _;
+use serde_json::json;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{
-    changed_row, empty_row, joined, key_of, live_answering, object, spark_row, write_change_set,
-    Lane, NEXT_SNAPSHOT, PNU_A, PNU_B, SNAPSHOT,
+    changed_row, empty_row, joined, key_of, live_answering, object, pack_provenance, spark_row,
+    write_change_set, Lane, NEXT_SNAPSHOT, PNU_A, PNU_B, SNAPSHOT,
 };
-use crate::building_by_pnu_serving_export::section_packs::{monitor, sections};
+use crate::building_by_pnu_serving_export::section_packs::bake::{self, BakeConfig};
+use crate::building_by_pnu_serving_export::section_packs::equality::{self, EqualityConfig};
+use crate::building_by_pnu_serving_export::section_packs::pack_lane_tests::{latency, Work};
+use crate::building_by_pnu_serving_export::section_packs::publish::{self, PublishConfig};
+use crate::building_by_pnu_serving_export::section_packs::sections::{PackProvenance, Renderer};
+use crate::building_by_pnu_serving_export::section_packs::{inspect, monitor, sections};
+use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_serving_manifest_publish::previous_generation::PREVIOUS_PACK_STATE;
 use crate::by_pnu_serving_manifest_publish::{
-    check_rollback, publish, PublishConfig, PublishInput,
+    check_rollback, document_schema_version, roll_back, RollbackConfig,
 };
+use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
 
 fn generations(
     lane_state: Option<&crate::by_pnu_section_pack_manifest::SectionPacksState>,
@@ -74,10 +84,9 @@ async fn a_rollback_serves_the_previous_pack_generation_while_it_is_kept() -> an
     .await?;
     assert_eq!(against_live.drifted_from_served, vec![key_of(PNU_A)]);
 
-    let config = |dry_run| PublishConfig {
+    let config = |dry_run| RollbackConfig {
         output: lane.output(),
-        input: PublishInput::Rollback(PREVIOUS_PACK_STATE.to_owned()),
-        first_publication: false,
+        target: PREVIOUS_PACK_STATE.to_owned(),
         dry_run,
     };
     // The dry run names generation 1 and writes nothing.
@@ -112,7 +121,7 @@ async fn a_rollback_serves_the_previous_pack_generation_while_it_is_kept() -> an
     }
 
     // The rollback: generation 1 is served again.
-    publish(&config(false), &lane.store, &lane.gateway.uri()).await?;
+    roll_back(&config(false), &lane.store).await?;
     assert_eq!(
         generations(lane.live().await?.section_packs.as_ref()),
         vec![1]
@@ -175,10 +184,9 @@ async fn a_lane_of_one_generation_rolls_back_its_newest_pack_patch() -> anyhow::
     .await?;
     assert!(held.passed, "{held:?}");
 
-    let config = |dry_run| PublishConfig {
+    let config = |dry_run| RollbackConfig {
         output: lane.output(),
-        input: PublishInput::Rollback(PREVIOUS_PACK_STATE.to_owned()),
-        first_publication: false,
+        target: PREVIOUS_PACK_STATE.to_owned(),
         dry_run,
     };
     let (_, manifest) = check_rollback(&config(true), &lane.store).await?;
@@ -194,7 +202,7 @@ async fn a_lane_of_one_generation_rolls_back_its_newest_pack_patch() -> anyhow::
         1
     );
 
-    publish(&config(false), &lane.store, &lane.gateway.uri()).await?;
+    roll_back(&config(false), &lane.store).await?;
     let served = lane.live().await?.section_packs.context("packs")?;
     assert_eq!(
         (generations(Some(&served)), served.patches.len()),
@@ -252,10 +260,9 @@ async fn the_preview_read_is_held_to_the_recorded_state_with_its_pack_patch() ->
     )
     .await?;
 
-    let config = |dry_run| PublishConfig {
+    let config = |dry_run| RollbackConfig {
         output: lane.output(),
-        input: PublishInput::Rollback(PREVIOUS_PACK_STATE.to_owned()),
-        first_publication: false,
+        target: PREVIOUS_PACK_STATE.to_owned(),
         dry_run,
     };
     let (key, manifest) = check_rollback(&config(true), &lane.store).await?;
@@ -292,7 +299,7 @@ async fn the_preview_read_is_held_to_the_recorded_state_with_its_pack_patch() ->
     let drifted = monitor::check_at(&lane.store, &base_only.uri(), &pnus, 3_000.0, &target).await?;
     assert_eq!(drifted.drifted_from_served, vec![key_of(PNU_A)]);
 
-    publish(&config(false), &lane.store, &lane.gateway.uri()).await?;
+    roll_back(&config(false), &lane.store).await?;
     let served = lane.live().await?.section_packs.context("packs")?;
     assert_eq!(
         (generations(Some(&served)), served.patches.len()),
@@ -302,6 +309,169 @@ async fn the_preview_read_is_held_to_the_recorded_state_with_its_pack_patch() ->
         joined(lane.answer(PNU_A).await?)?,
         object(&changed, NEXT_SNAPSHOT)?
     );
+    Ok(())
+}
+
+/// The parcel lane's whole bake is two passes, its documents and the `places` index, of one generation.
+/// Generation 2 of a newer snapshot goes over generation 1, and the rollback serves both sections of 1.
+#[tokio::test]
+async fn the_parcel_lane_rolls_back_to_the_generation_its_publish_replaced() -> anyhow::Result<()> {
+    use crate::by_pnu_serving_manifest::{ServedManifest, ServingManifest};
+    use crate::by_pnu_serving_store::ByPnuServingStore;
+    use crate::r2_layout::by_pnu;
+
+    let lane = ByPnuLane::Parcel;
+    let id = uuid::Uuid::now_v7();
+    let dirs = Work {
+        root: std::env::temp_dir().join(format!("foundation-platform-parcel-packs-{id}")),
+        work: std::env::temp_dir().join(format!("foundation-platform-parcel-packs-work-{id}")),
+    };
+    std::fs::create_dir_all(&dirs.root)?;
+    std::fs::create_dir_all(&dirs.work)?;
+    let output = ProfileStoreConfig::Local {
+        root: dirs.root.clone(),
+    };
+    let store = ByPnuServingStore::open(lane, &output)?;
+    let row = |pnu: &str, area: u64| {
+        let mut row = super::sections::tests::parcel_row();
+        row.insert("pnu".to_owned(), json!(pnu));
+        row.insert("area_m2".to_owned(), json!(area));
+        super::placed(row)
+    };
+    let table = sections::gold_table(lane).table_name.to_string();
+
+    // The manifest the packs took over from: objects alone.
+    let objects = ServingManifest {
+        schema_version: 2,
+        unit: lane.unit().to_owned(),
+        base_generation: 1,
+        base_object_count: 2,
+        document_schema_version: document_schema_version(lane).to_owned(),
+        gold_table: table.clone(),
+        gold_iceberg_snapshot_id: SNAPSHOT.to_owned(),
+        reflected_gold_iceberg_snapshot_id: SNAPSHOT.to_owned(),
+        pnu_prefix_length: crate::by_pnu_gateway_contract::by_pnu_serving_patch_policy()?
+            .pnu_prefix_length,
+        patches: Vec::new(),
+        object_count: 2,
+        published_at_utc: "2026-01-01T00:00:00Z".to_owned(),
+        verified_rebase: None,
+        reflected_gold_snapshot_tag: None,
+        section_packs: None,
+    }
+    .to_bytes()?;
+    store
+        .write_manifest(by_pnu::manifest_key(lane)?, &objects, &"a".repeat(64), None)
+        .await?;
+    let gateway = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(lane.policy()?.request_path.capabilities.clone()))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "unit": lane.unit(),
+            "manifest_schema_versions": [1, 2, 3, 4],
+            "document_schemas": crate::schema_registry::document_schemas(lane.name())?,
+        })))
+        .mount(&gateway)
+        .await;
+    let release = dirs.work.join("release");
+    super::write_installed_release(&release, lane, false)?;
+
+    for (generation, snapshot, area) in [(1, SNAPSHOT, 512), (2, NEXT_SNAPSHOT, 640)] {
+        let rows = vec![row(PNU_A, area), row(PNU_B, 300)];
+        let mut passes = Vec::new();
+        for section in &lane.section_packs()?.sections {
+            let config = BakeConfig {
+                lane,
+                output: output.clone(),
+                generation: Some(generation),
+                sections: vec![section.clone()],
+                patch: None,
+                upserts: None,
+                pnu_prefix: None,
+                expected_gold_snapshot: None,
+                max_concurrency: 4,
+                summary_path: dirs.work.join("unused.json"),
+                sample_candidates_per_million: None,
+                progress: None,
+            };
+            let provenance = PackProvenance {
+                table: table.clone(),
+                ..pack_provenance(snapshot)
+            };
+            passes.push(
+                bake::bake(
+                    &config,
+                    &store,
+                    &provenance,
+                    &rows,
+                    &std::collections::BTreeMap::new(),
+                    &Renderer::Parcel,
+                    None,
+                )
+                .await?,
+            );
+        }
+        let index = passes.pop().context("the index pass")?;
+        let mut summary = passes.pop().context("the document pass")?;
+        summary.add_index(index);
+        let summaries = dirs.work.join(format!("g{generation}"));
+        std::fs::create_dir_all(&summaries)?;
+        std::fs::write(summaries.join("0.json"), serde_json::to_vec(&summary)?)?;
+        // Only the first publish is the cut-over, so only it shows the gates' evidence.
+        let evidence = if generation == 1 {
+            let equality = dirs.work.join("equality.json");
+            equality::write_evidence(
+                &equality,
+                &equality::verify(&EqualityConfig {
+                    lane,
+                    summary_dir: summaries.clone(),
+                    generation,
+                    expected_documents: 2,
+                    evidence_path: equality.clone(),
+                })?,
+            )?;
+            let latency = latency(lane, &equality, None, &dirs.work.join("latency.json"))?;
+            Some((equality, latency))
+        } else {
+            None
+        };
+        publish::publish(
+            &PublishConfig {
+                lane,
+                output: output.clone(),
+                summary_dir: Some(summaries),
+                expected_gold_snapshot: snapshot.to_owned(),
+                gold_record_count: Some(2),
+                installed_release: release.clone(),
+                equality_evidence: evidence.as_ref().map(|(equality, _)| equality.clone()),
+                latency_evidence: evidence.map(|(_, latency)| latency),
+                change_set: None,
+            },
+            &store,
+            &gateway.uri(),
+        )
+        .await?;
+    }
+    let area = || async {
+        let answer = inspect::inspect(&store, &key_of(PNU_A), None).await?;
+        anyhow::Ok(answer["document"]["area_m2"].clone())
+    };
+    let served = || async {
+        let live = ServedManifest::parse(lane, &store.read_manifest().await?.0)?;
+        anyhow::Ok(generations(live.section_packs.as_ref()))
+    };
+    assert_eq!((served().await?, area().await?), (vec![2, 2], json!(640)));
+
+    let config = |dry_run| RollbackConfig {
+        output: output.clone(),
+        target: PREVIOUS_PACK_STATE.to_owned(),
+        dry_run,
+    };
+    let (_, named) = check_rollback(&config(true), &store).await?;
+    assert_eq!(generations(named.section_packs.as_ref()), vec![1, 1]);
+    assert_eq!(served().await?, vec![2, 2], "a dry run moved the manifest");
+    roll_back(&config(false), &store).await?;
+    assert_eq!((served().await?, area().await?), (vec![1, 1], json!(512)));
     Ok(())
 }
 
@@ -331,18 +501,15 @@ async fn a_pack_only_lane_never_rolls_back_to_its_objects() -> anyhow::Result<()
     }
     let key = objects_only.context("the history keeps the manifest from before the cut-over")?;
     for dry_run in [true, false] {
-        let config = PublishConfig {
+        let config = RollbackConfig {
             output: lane.output(),
-            input: PublishInput::Rollback(key.clone()),
-            first_publication: false,
+            target: key.clone(),
             dry_run,
         };
         let refused = if dry_run {
             check_rollback(&config, &lane.store).await.err()
         } else {
-            publish(&config, &lane.store, &lane.gateway.uri())
-                .await
-                .err()
+            roll_back(&config, &lane.store).await.err()
         }
         .context("a rollback to the objects was accepted")?;
         assert!(format!("{refused:#}").contains("pack_only"), "{refused:#}");
@@ -359,8 +526,7 @@ async fn recorded_preview(
     name: &str,
     answers: &[(&str, Vec<u8>)],
 ) -> anyhow::Result<wiremock::MockServer> {
-    use wiremock::matchers::{method, path, query_param};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
+    use wiremock::matchers::query_param;
 
     let prefix = &super::LANE.policy()?.request_path.prefix;
     let server = MockServer::start().await;

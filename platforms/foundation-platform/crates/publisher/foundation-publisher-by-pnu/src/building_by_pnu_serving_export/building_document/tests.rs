@@ -23,6 +23,21 @@ fn provenance() -> GoldSnapshotProvenance {
     }
 }
 
+fn build(
+    provenance: &GoldSnapshotProvenance,
+    row: &JsonMap<String, JsonValue>,
+) -> anyhow::Result<Vec<u8>> {
+    build_with_approvals(provenance, row, &ApprovedBuildingLinks::default())
+}
+
+fn build_with_approvals(
+    provenance: &GoldSnapshotProvenance,
+    row: &JsonMap<String, JsonValue>,
+    approvals: &ApprovedBuildingLinks,
+) -> anyhow::Result<Vec<u8>> {
+    document_with_approvals(provenance, row, approvals)?.to_bytes()
+}
+
 fn row() -> JsonMap<String, JsonValue> {
     JsonMap::from_iter([
         ("pnu".to_owned(), json!(PNU)),
@@ -55,7 +70,7 @@ fn nested_unit_keeps_its_source_parcel_even_when_the_parent_pnu_differs() -> any
     raw["unit_pnu"] = json!(other_pnu);
     raw["parcel_id"] = json!(own_parcel);
     let artifact = build(&provenance(), &row_with_building(raw.clone())?)?;
-    let document: JsonValue = serde_json::from_slice(&artifact.body)?;
+    let document: JsonValue = serde_json::from_slice(&artifact)?;
     assert_eq!(document["pnu"], PNU);
     assert_eq!(
         document["buildings"][0]["units"][0]["parcel_id"],
@@ -107,7 +122,7 @@ fn proven_parent_without_a_visible_title_remains_an_unlinked_unit() -> anyhow::R
         json!(serde_json::to_string(&vec![raw.clone()])?),
     );
     let artifact = build(&provenance(), &gold)?;
-    let document: JsonValue = serde_json::from_slice(&artifact.body)?;
+    let document: JsonValue = serde_json::from_slice(&artifact)?;
     assert_eq!(
         document["unlinked_units"][0]["building_id"],
         JsonValue::Null
@@ -196,7 +211,7 @@ fn spark_fixture_matches_catalog_identity_and_public_dtos() -> anyhow::Result<()
         .join("../../../scripts/lakehouse/tests/fixtures/building_panel_gold_row.json");
     let row: JsonMap<String, JsonValue> = serde_json::from_slice(&std::fs::read(path)?)?;
     let artifact = build(&provenance(), &row)?;
-    let document: JsonValue = serde_json::from_slice(&artifact.body)?;
+    let document: JsonValue = serde_json::from_slice(&artifact)?;
     let mut building = document["buildings"][0].clone();
     let object = building
         .as_object_mut()
@@ -251,7 +266,7 @@ fn a_building_shows_the_registers_names_beside_its_codes() -> anyhow::Result<()>
         json!(serde_json::to_string(&buildings)?),
     );
 
-    let document: JsonValue = serde_json::from_slice(&build(&provenance(), &named)?.body)?;
+    let document: JsonValue = serde_json::from_slice(&build(&provenance(), &named)?)?;
     let building = &document["buildings"][0];
     assert_eq!(
         (&building["purpose_code"], &building["purpose_name"]),
@@ -263,7 +278,7 @@ fn a_building_shows_the_registers_names_beside_its_codes() -> anyhow::Result<()>
     );
 
     // A Gold row without names (every one baked before them) keeps its document bytes.
-    let document: JsonValue = serde_json::from_slice(&build(&provenance(), &plain)?.body)?;
+    let document: JsonValue = serde_json::from_slice(&build(&provenance(), &plain)?)?;
     assert!(document["buildings"][0].get("purpose_name").is_none());
     assert!(document["buildings"][0].get("structure_name").is_none());
     Ok(())
@@ -463,7 +478,7 @@ fn same_snapshot_and_content_have_identical_bytes_without_runtime_fields() -> an
     let mut source = provenance();
     source.metadata_location = "s3://fixture/moved-metadata.json".to_owned();
     assert_eq!(first, build(&source, &other)?);
-    let body: JsonValue = serde_json::from_slice(&first.body)?;
+    let body: JsonValue = serde_json::from_slice(&first)?;
     assert_eq!(body["buildings"], json!([]));
     assert!(body["source"].get("metadata_location").is_none());
     Ok(())

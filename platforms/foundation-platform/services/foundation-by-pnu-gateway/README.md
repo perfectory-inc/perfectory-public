@@ -30,8 +30,7 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
   자리는 대장 구분 `[1289]`)
 - 묶음 전용(계약 `pack_only`): 모든 레인은 manifest 의 `section_packs` 로만 답한다. 묶음 굽기는
   PNU 마다의 객체를 더 쓰지 않으므로 객체는 굽기 뒤 옛 문서이고, Worker 는 객체를 읽지 않는다 — 묶음 없는
-  manifest 는 503 이다. 되돌리기는 이전 묶음 상태를 manifest 로 발행하는 것이다(발행 명령의
-  `..._ROLLBACK_TO_PREVIOUS_PACK_STATE=true`). 객체는 R2 에 그대로 남는다: 지우는 것은 이 전환 배포 30일 뒤 이후의 소유자
+  manifest 는 503 이다. 되돌리기는 이전 묶음 상태를 manifest 로 다시 발행하는 것이다([되돌리기](#되돌리기)). 객체는 R2 에 그대로 남는다: 지우는 것은 이 전환 배포 30일 뒤 이후의 소유자
   결정이다(append-only). 계약이 `pack_only: true` 가 아닌 레인으로는 Worker 가 시작하지 않는다.
 - manifest(`serving/buildings/by-pnu/manifest.json`) 해석 결과는 엣지에 `manifest_edge_cache_seconds` 동안
   캐시된다. 패치 수는 계약의 고정 상한 `manifest_patch_ceiling` 까지 읽는다 — 조정값 `max_patches`·
@@ -127,14 +126,38 @@ corepack pnpm@12.21.0 run verify:local
    Custom Domain 으로 붙인다. Worker가 origin이 되는 Custom Domain이며 R2 bucket custom domain과 다르다.
    Cache API가 `workers.dev`에서 보장되지 않으므로 생성 구성은 `workers_dev: false`로 그
    경로를 닫는다.
-7. 배포 전에 `export-building-by-pnu-serving`과 `publish-building-by-pnu-serving-manifest`로
-   서빙 세대가 실제로 구워져 있고 manifest 가 그 세대를 가리키는지 확인한다 — manifest 가
-   없으면 Worker는 설계대로 503만 낸다.
+7. 배포 전에 `show-building-by-pnu-serving-state`로 묶음 세대가 실제로 구워져 있고 manifest 가 그
+   세대를 가리키는지 확인한다 — manifest 가 없으면 Worker는 설계대로 503만 낸다.
 
 배포와 Dashboard 변경은 이 코드 작업의 범위 밖이다. 연결이 끝난 뒤의 코드 배포는 데이터 호스트가 main 을 배포한
 뒤 레인마다 미리보기 → 운영 순서로 스스로 한다. 묶음
 경로를 버전 비율로 켜고 끄는 카나리아는 여전히 운영자의 `by-pnu-gateway-canary.sh` 이고, 트래픽이 나뉘어 있는 동안
 자동 배포는 그 Worker 를 건드리지 않는다.
+
+## 되돌리기
+
+`rollback-<레인>-by-pnu-section-packs`(발행자 `foundation-outbox-publisher` 의 명령)는 잘못 발행된 묶음을
+되돌릴 때 **사람이** 쓰는 사고 대응 명령이다. 일정·레인·스크립트는 이것을 부르지 않는다. manifest 만 바꾸고 묶음은
+건드리지 않으며, 바꾸기 전 manifest 는 이력에 남는다. 모든 레인에 있다(`rollback-parcel-by-pnu-section-packs` 등).
+
+환경 변수의 앞자리 `P` 는 레인마다 다르다: 필지는 `FOUNDATION_PLATFORM_PARCEL_BY_PNU_SERVING`, 건물은
+`FOUNDATION_PLATFORM_BUILDING_BY_PNU_SERVING`.
+
+| 변수 | 값 |
+| --- | --- |
+| `P_CONFIRM_PUBLISH` | `true`. 없으면 거절한다 |
+| `P_OUTPUT_STORAGE_DRIVER` | `r2`. 비우면 `local` 이고, 그때는 `P_OUTPUT_ROOT` 폴더가 저장소다 |
+| `P_ROLLBACK_TO_PREVIOUS_PACK_STATE` | `true`: 이력에서 바로 앞 묶음 상태를 찾는다 |
+| `P_ROLLBACK_TO_MANIFEST_KEY` | 위 대신, 돌아갈 이력 키를 직접 적는다. 둘 중 하나만 준다 |
+| `P_ROLLBACK_DRY_RUN` | `true`: 검사하고 쓸 manifest 를 출력만 한다 |
+
+1. `P_ROLLBACK_DRY_RUN=true` 로 먼저 돌려 `rollback_to` 와 세대를 읽는다.
+2. 그 변수를 빼고 다시 돌린다. 그 사이 다른 발행이 manifest 를 바꿨으면 쓰지 않고 거절한다.
+3. `show-<레인>-by-pnu-serving-state` 로 서빙 중인 세대를 확인한다.
+
+갈아 끼운 세대가 정리 기간을 넘겨 지워졌으면 거절한다: 그때는 Gold 에서 다시 굽는다. R2 에 쓸 자격과 카탈로그
+접속(스냅숏 고정)이 있는 곳에서 돌려야 한다. AWS 에서는 그 자격을 굽기 레인의 실행만 발급받으므로, 사람이 이 명령을
+부르는 문은 아직 없다.
 
 ## Gold와 웹 계약 검증
 

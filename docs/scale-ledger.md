@@ -113,7 +113,7 @@ last_reviewed: 2026-12-22
 |---|---|---|---|---|---|
 | S84 | juso 도로명주소 Silver 는 base 한 달(202610)만 싣고 일변동분(update.juso.go.kr)은 다시 틀지 않는다 | base 뒤 일변동분을 날짜순으로 덧붙여 매일 현재 상태 | 새로 생긴 건물의 도로명이 검색에 안 나온다는 신호, 또는 출시 뒤 첫 달 | 0 | `platforms/foundation-platform/datasets/silver/juso-road-address/juso-road-address-source-objects.json` |
 | S45 | 점수 쌍 내보내기가 전국 거래를 모두 읽는다 | 주소 코드로 좁혀 읽기 | 읽기가 작업 메모리를 넘을 때 | 0 | `platforms/foundation-platform/services/foundation-outbox-publisher/src/scoring_pairs_export.rs` |
-| S46 | by-PNU 내보내기는 run 마다 행 상한 | PNU 앞자리로 run 을 나눔(큰 힙 아님) | 상한에 걸릴 때 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export.rs`, `platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/parcel_by_pnu_serving_export.rs` |
+| S46 | by-PNU 내보내기는 run 마다 행 상한 | PNU 앞자리로 run 을 나눔(큰 힙 아님) | 상한에 걸릴 때 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export.rs` |
 | S47 | 건물 묶음이 법정동마다 하나(최대 14.2 MiB) | PNU 범위로 쪼갠 묶음 | 큰 동의 응답 p95·p99 가 목표를 넘을 때 | 소액 | `platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu` |
 | S48 | DuckDB 단계의 저장소 자격이 비밀의 글자(1시간 한도), Iceberg 세션은 갱신하지 않는다 | `credential_chain` 자동 갱신, 서명 세션·토큰 갱신 | 한 단계가 1시간을 넘을 때 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs`, `platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/lakehouse_rest_catalog.rs` |
 | S49 | 레인 검사가 파티션별이 아니다 | 파티션별 검사 | 한 릴리스에서 둘째 시도가 멈출 때 | 0 | `platforms/foundation-platform/orchestration/foundation_dagster/sido_partitions.py` |

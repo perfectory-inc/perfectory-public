@@ -585,7 +585,7 @@ fn pinned_held() -> super::health::Pinned {
 
 fn canary() -> anyhow::Result<&'static crate::by_pnu_gateway_contract::CanaryPolicy> {
     use anyhow::Context as _;
-    super::super::LANE
+    super::tests::LANE
         .section_packs()?
         .canary
         .as_ref()
@@ -823,12 +823,12 @@ async fn a_sampled_late_analytics_answer_does_not_fail_a_step_that_reached() -> 
 async fn a_canary_step_pins_its_reads_to_each_version() -> anyhow::Result<()> {
     const NEW: &str = NEW_VERSION;
     const OLD: &str = OLD_VERSION;
-    let version_header = super::super::LANE
+    let version_header = super::tests::LANE
         .policy()?
         .version_header
         .clone()
         .unwrap_or_default();
-    let worker = &super::super::LANE.policy()?.worker_name;
+    let worker = &super::tests::LANE.policy()?.worker_name;
     let server = MockServer::start().await;
     let pin = |version: &str| format!("{worker}=\"{version}\"");
     Mock::given(method("GET"))

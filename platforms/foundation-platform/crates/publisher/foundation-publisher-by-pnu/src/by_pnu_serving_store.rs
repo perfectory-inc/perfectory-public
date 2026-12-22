@@ -1,22 +1,21 @@
 //! Where by-PNU serving objects live, for every command of both lanes that touches them.
 //!
-//! One definition shared by the bake (`export-{parcel,building}-by-pnu-serving`), the publish
-//! (`publish-...-manifest`) and the state report, so the store a manifest is checked against and
-//! the store the export wrote to are the same store by construction.
+//! One definition shared by the pack bake, the publish, the rollback and the state report, so the
+//! store a manifest is checked against and the store the bake wrote to are the same store by
+//! construction.
 //!
 //! The `r2` driver is the lakehouse connection: serving objects live under `serving/` in the
 //! bucket the gateway Workers bind. That bucket also holds the Bronze originals and the Iceberg
 //! tables, so a key this lane would not itself have produced is refused before any write.
 //!
-//! Every object is create-only: base objects, patch objects and tombstones, and the history copy
-//! of each replaced manifest. There is no overwrite path. The manifest is the one
-//! mutable object, and it is replaced only over the version the publish read (compare-and-swap).
+//! Every pack, parts index and history copy of a replaced manifest is create-only. The manifest is
+//! the one mutable object, and it is replaced only over the version the publish read
+//! (compare-and-swap).
 
-use foundation_shared_kernel::settings;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{ensure, Context};
 use foundation_outbox::{
     object_storage::R2ObjectStorageConfig,
     object_storage::{
@@ -129,64 +128,12 @@ impl ByPnuServingStore {
         self.lane
     }
 
-    /// Name of the driver this store was opened with.
-    pub const fn storage_driver(&self) -> &'static str {
-        match self.backend {
-            Backend::Local(..) => "local",
-            Backend::R2(..) => "r2",
-        }
-    }
-
     /// The bucket this store reaches, when it is a bucket at all.
     pub fn bucket(&self) -> Option<&str> {
         match &self.backend {
             Backend::Local(..) => None,
             Backend::R2(_, bucket_name) => Some(bucket_name.as_str()),
         }
-    }
-
-    /// Every canonical base object key already present in one generation, optionally limited to
-    /// the PNUs starting with `pnu_prefix` (a shard). Patch keys under the generation are not
-    /// base keys and are left out.
-    ///
-    /// The bucket is the record: a resumed bake asks the store what exists
-    /// instead of keeping a ledger beside it.
-    ///
-    /// # Errors
-    /// Returns an error when the generation violates the grammar or the provider rejects a list
-    /// request. A network failure is not an empty generation.
-    pub async fn list_existing_generation_keys(
-        &self,
-        generation: u64,
-        pnu_prefix: Option<&str>,
-    ) -> anyhow::Result<HashSet<String>> {
-        let directory = by_pnu::generation_prefix(self.lane, generation)?;
-        let keys = self.list_directory(&directory, pnu_prefix).await?;
-        Ok(keys
-            .into_iter()
-            .filter(|key| by_pnu::is_object_key(self.lane, key))
-            .collect())
-    }
-
-    /// Every canonical object key (documents and tombstones) of one patch generation.
-    ///
-    /// # Errors
-    /// Returns an error when the numbers violate the grammar or the listing fails.
-    pub async fn list_patch_keys(
-        &self,
-        generation: u64,
-        patch: u64,
-        pnu_prefix: Option<&str>,
-    ) -> anyhow::Result<HashSet<String>> {
-        let directory = by_pnu::patch_prefix(self.lane, generation, patch)?;
-        let keys = self.list_directory(&directory, pnu_prefix).await?;
-        Ok(keys
-            .into_iter()
-            .filter(|key| {
-                by_pnu::parse_patch_object_key(self.lane, key)
-                    .is_some_and(|(g, p, _)| g == generation && p == patch)
-            })
-            .collect())
     }
 
     /// Every patch generation of base `generation` that holds at least one object, published or
@@ -250,27 +197,21 @@ impl ByPnuServingStore {
         }
     }
 
-    async fn list_directory(
-        &self,
-        directory: &str,
-        pnu_prefix: Option<&str>,
-    ) -> anyhow::Result<Vec<String>> {
-        let prefix = format!("{directory}{}", pnu_prefix.unwrap_or_default());
+    async fn list_directory(&self, directory: &str) -> anyhow::Result<Vec<String>> {
         match &self.backend {
             Backend::Local(_, root) => Ok(read_directory(&root.join(directory))?
                 .into_iter()
                 .filter(|(_, is_dir)| !is_dir)
                 .map(|(name, _)| format!("{directory}{name}"))
-                .filter(|key| key.starts_with(prefix.as_str()))
                 .collect()),
             Backend::R2(storage, _) => {
                 let request =
-                    R2InventoryRequest::new(Some(&prefix), Some(MAX_R2_INVENTORY_MAX_KEYS))
+                    R2InventoryRequest::new(Some(directory), Some(MAX_R2_INVENTORY_MAX_KEYS))
                         .context("failed to build the serving list request")?;
                 let report = storage
                     .inventory_audit(request)
                     .await
-                    .with_context(|| format!("failed to list serving objects under {prefix}"))?;
+                    .with_context(|| format!("failed to list serving objects under {directory}"))?;
                 Ok(report
                     .objects()
                     .iter()
@@ -278,34 +219,6 @@ impl ByPnuServingStore {
                     .collect())
             }
         }
-    }
-
-    /// Writes one base object, patch object or tombstone create-only, reusing an existing object
-    /// only when the bytes match. Returns whether the object was newly created.
-    ///
-    /// # Errors
-    /// Returns an error when the key is not canonical, the provider rejects the write, or the
-    /// key already holds different bytes.
-    pub async fn write_object_create_only(
-        &self,
-        key: &str,
-        body: &[u8],
-        sha256: &str,
-    ) -> anyhow::Result<bool> {
-        ensure!(
-            by_pnu::is_object_key(self.lane, key) || by_pnu::is_patch_object_key(self.lane, key),
-            "refusing to write {key} : it is not a canonical {} by-PNU serving key",
-            self.lane.noun()
-        );
-        let policy = self.lane.policy()?;
-        self.create_only(
-            key,
-            body,
-            sha256,
-            &policy.content_type,
-            &policy.cache_control,
-        )
-        .await
     }
 
     /// Writes one section pack create-only, reusing an existing pack only when
@@ -374,7 +287,7 @@ impl ByPnuServingStore {
         patch: Option<u64>,
     ) -> anyhow::Result<BTreeSet<String>> {
         let directory = by_pnu_packs::directory(self.lane, section, generation, patch)?;
-        let keys = self.list_directory(&directory, None).await?;
+        let keys = self.list_directory(&directory).await?;
         Ok(keys
             .into_iter()
             .filter(|key| {
@@ -402,7 +315,7 @@ impl ByPnuServingStore {
     ) -> anyhow::Result<Option<String>> {
         let directory = by_pnu_packs::directory(self.lane, section, generation, patch)?;
         let keys = match &self.backend {
-            Backend::Local(..) => self.list_directory(&directory, None).await?,
+            Backend::Local(..) => self.list_directory(&directory).await?,
             Backend::R2(storage, _) => {
                 let request = R2InventoryRequest::new(Some(&directory), Some(1))
                     .context("failed to build the first-pack listing request")?;
@@ -773,39 +686,6 @@ pub fn local_root(raw: Option<String>) -> Option<PathBuf> {
     raw.map(PathBuf::from)
 }
 
-/// Refuses a removed switch the environment still sets, whatever its value: the
-/// overwrite and repoint paths are gone, and a caller still setting them
-/// expects a behaviour that no longer exists.
-///
-/// # Errors
-/// Returns an error naming the first removed switch that is set.
-pub fn refuse_removed_switches(lane: ByPnuLane, names: &[&str]) -> anyhow::Result<()> {
-    refuse_removed_switches_in(lane, names, |variable| {
-        !matches!(settings::one(variable), Ok(None))
-    })
-}
-
-/// [`refuse_removed_switches`] over a caller-supplied environment.
-///
-/// # Errors
-/// Returns an error naming the first removed switch `is_set` reports.
-pub fn refuse_removed_switches_in(
-    lane: ByPnuLane,
-    names: &[&str],
-    is_set: impl Fn(&str) -> bool,
-) -> anyhow::Result<()> {
-    for name in names {
-        let variable = lane.env(name);
-        if is_set(&variable) {
-            bail!(
-                "{variable} is set, but the in-place overwrite and repoint paths were removed: \
-                changed documents go into a new patch generation"
-            );
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::ByPnuServingStore;
@@ -814,7 +694,7 @@ mod tests {
     use crate::r2_layout::{by_pnu, by_pnu_packs};
     use std::path::PathBuf;
 
-    const PNU: &str = "9999900000100000000";
+    const UNIT: &str = "9999900000";
     const CHECKSUM: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const LANES: [ByPnuLane; 2] = [ByPnuLane::Parcel, ByPnuLane::Building];
 
@@ -832,18 +712,16 @@ mod tests {
             let root = temporary_root("create-only");
             let store =
                 ByPnuServingStore::open(lane, &ProfileStoreConfig::Local { root: root.clone() })?;
-            for key in [
-                by_pnu::object_key(lane, 1, PNU)?,
-                by_pnu::patch_object_key(lane, 1, 1, PNU)?,
-            ] {
+            for patch in [None, Some(1)] {
+                let key = by_pnu_packs::pack_key(lane, "documents", 1, patch, UNIT)?;
                 let created = store
-                    .write_object_create_only(&key, b"{}\n", CHECKSUM)
+                    .write_pack_create_only(&key, b"{}\n", CHECKSUM)
                     .await?;
                 let reused = store
-                    .write_object_create_only(&key, b"{}\n", CHECKSUM)
+                    .write_pack_create_only(&key, b"{}\n", CHECKSUM)
                     .await?;
                 let collided = store
-                    .write_object_create_only(&key, b"{\"other\":1}\n", CHECKSUM)
+                    .write_pack_create_only(&key, b"{\"other\":1}\n", CHECKSUM)
                     .await;
                 assert!(created, "first write did not create {key}");
                 assert!(
@@ -867,7 +745,7 @@ mod tests {
             let store =
                 ByPnuServingStore::open(lane, &ProfileStoreConfig::Local { root: root.clone() })?;
             let manifest = by_pnu::manifest_key(lane)?;
-            let object = by_pnu::object_key(lane, 1, PNU)?;
+            let pack = by_pnu_packs::pack_key(lane, "documents", 1, None, UNIT)?;
             let other_lane = if lane == ByPnuLane::Parcel {
                 ByPnuLane::Building
             } else {
@@ -875,27 +753,27 @@ mod tests {
             };
 
             assert!(store
-                .write_object_create_only(manifest, b"{}\n", CHECKSUM)
+                .write_pack_create_only(manifest, b"{}\n", CHECKSUM)
                 .await
                 .is_err());
             assert!(store
-                .write_manifest(&object, b"{}\n", CHECKSUM, None)
+                .write_manifest(&pack, b"{}\n", CHECKSUM, None)
                 .await
                 .is_err());
             assert!(store
-                .write_object_create_only(
-                    &by_pnu::object_key(other_lane, 1, PNU)?,
+                .write_pack_create_only(
+                    &by_pnu_packs::pack_key(other_lane, "documents", 1, None, UNIT)?,
                     b"{}\n",
                     CHECKSUM
                 )
                 .await
                 .is_err());
             assert!(store
-                .write_object_create_only("bronze/vworld/2026/raw.jsonl", b"{}\n", CHECKSUM)
+                .write_pack_create_only("bronze/vworld/2026/raw.jsonl", b"{}\n", CHECKSUM)
                 .await
                 .is_err());
             assert!(store
-                .write_manifest_history(&object, b"{}\n", CHECKSUM)
+                .write_manifest_history(&pack, b"{}\n", CHECKSUM)
                 .await
                 .is_err());
             store
@@ -949,34 +827,24 @@ mod tests {
         Ok(())
     }
 
+    /// The per-PNU objects an earlier bake left are written by nothing now; the state still names
+    /// their patches.
     #[tokio::test]
-    async fn listings_separate_base_objects_from_patches() -> anyhow::Result<()> {
+    async fn an_empty_patch_directory_is_not_a_patch() -> anyhow::Result<()> {
         let lane = ByPnuLane::Parcel;
         let root = temporary_root("listing");
         let store =
             ByPnuServingStore::open(lane, &ProfileStoreConfig::Local { root: root.clone() })?;
-        store
-            .write_object_create_only(&by_pnu::object_key(lane, 3, PNU)?, b"{}\n", CHECKSUM)
-            .await?;
-        for patch in [1, 4] {
-            store
-                .write_object_create_only(
-                    &by_pnu::patch_object_key(lane, 3, patch, PNU)?,
-                    b"{}\n",
-                    CHECKSUM,
-                )
-                .await?;
+        let base = root.join(by_pnu::generation_prefix(lane, 3)?);
+        for patch in ["p1", "p4", "p6"] {
+            std::fs::create_dir_all(base.join(patch))?;
         }
-        std::fs::create_dir_all(root.join(by_pnu::patch_prefix(lane, 3, 6)?))?;
-
-        let base = store.list_existing_generation_keys(3, None).await?;
-        let patch_four = store.list_patch_keys(3, 4, None).await?;
+        for object in ["x.json", "p1/x.json", "p4/x.json"] {
+            std::fs::write(base.join(object), b"{}\n")?;
+        }
         let patches = store.list_patches_with_objects(3).await?;
         std::fs::remove_dir_all(&root)?;
-
-        assert_eq!(base.len(), 1, "patch objects were listed as base objects");
-        assert_eq!(patch_four.len(), 1);
-        // An empty patch directory is not a patch, exactly as R2 has no empty directories.
+        // R2 has no empty directories.
         assert_eq!(patches.into_iter().collect::<Vec<_>>(), vec![1, 4]);
         Ok(())
     }

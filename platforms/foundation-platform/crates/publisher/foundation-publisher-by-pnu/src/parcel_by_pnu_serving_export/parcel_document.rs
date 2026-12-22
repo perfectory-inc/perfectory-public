@@ -2,7 +2,7 @@
 //!
 //! The document is a pure function of the Gold snapshot it was read from and the row it carries.
 //! No wall clock, no run id, no address: a re-export of the same snapshot produces byte-identical
-//! objects at the same key, so a create-only collision is an idempotent re-run rather than a
+//! packs at the same key, so a create-only collision is an idempotent re-run rather than a
 //! conflict.
 //!
 //! The section payloads reuse the `foundation-contracts` response DTOs the Catalog API serves
@@ -20,7 +20,6 @@ use foundation_contracts::catalog::{
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue};
-use sha2::{Digest, Sha256};
 
 /// The published document's schema: its subject in the schema registry, compiled in. The
 /// other strings of its major stay served beside it until the next whole generation, so a
@@ -29,15 +28,13 @@ pub use foundation_publisher_core::host_document_schemas::{
     PARCEL_DOCUMENT_SCHEMA_EXPANDS, PARCEL_DOCUMENT_SCHEMA_VERSION,
 };
 
-/// One serving artifact, ready to be written under a generation directory.
+/// One parcel's document, ready to be packed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ParcelServingArtifact {
-    /// Parcel the document describes; the export derives the object key from it.
+    /// Parcel the document describes.
     pub pnu: String,
-    /// Exact bytes written to object storage.
+    /// Exact bytes served.
     pub body: Vec<u8>,
-    /// SHA-256 of `body`.
-    pub checksum_sha256: String,
 }
 
 /// Which Gold snapshot a serving artifact was derived from.
@@ -167,7 +164,6 @@ pub fn build(
 
     Ok(ParcelServingArtifact {
         pnu: pnu.to_owned(),
-        checksum_sha256: format!("{:x}", Sha256::digest(&body)),
         body,
     })
 }

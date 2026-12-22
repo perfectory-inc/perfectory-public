@@ -65,9 +65,9 @@ fn key_of(pnu: &str, building: &str) -> String {
     )
 }
 
-struct Work {
-    root: PathBuf,
-    work: PathBuf,
+pub(super) struct Work {
+    pub(super) root: PathBuf,
+    pub(super) work: PathBuf,
 }
 
 impl Drop for Work {
@@ -78,7 +78,7 @@ impl Drop for Work {
 }
 
 /// Passing latency evidence of the equality evidence's sample, measured against `baseline`.
-fn latency(
+pub(super) fn latency(
     lane: ByPnuLane,
     equality: &Path,
     baseline: Option<&str>,
@@ -226,6 +226,7 @@ fn a_contract_lane_has_every_command_and_its_names_by_rule() -> anyhow::Result<(
         "verify-unit-price-by-pnu-section-pack-equality",
         "probe-unit-price-by-pnu-section-pack-latency",
         "publish-unit-price-by-pnu-section-packs",
+        "rollback-unit-price-by-pnu-section-packs",
         "inspect-unit-price-by-pnu-section-packs",
         "check-unit-price-gateway-version-health",
         "monitor-unit-price-by-pnu-serving",

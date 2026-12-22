@@ -33,10 +33,7 @@ rules:
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/lib.rs
         # Its callers on 2026-11-25: the list only shrinks.
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/lib.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/bake.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/by_pnu_serving_rebase.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/parcel_by_pnu_serving_export.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/main.rs
