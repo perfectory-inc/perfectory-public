@@ -16,15 +16,20 @@ export const ACCESS_TOKEN_SKEW_SEC = 30;
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
+/** 받는 쪽이 받아 줄 access token 인가: 아직 끝나지 않았고 지금 발급자가 냈다(발급자 주소가 바뀌면 옛 토큰은 만료 전에도 401). */
+function isUsable(session: SessionData): boolean {
+  return session.exp > nowSec() + ACCESS_TOKEN_SKEW_SEC && session.issuer === env.ZITADEL_ISSUER;
+}
+
 /**
- * 쓸 수 있는 세션을 돌려준다: access token 이 아직 살아 있으면 그대로, 끝났거나 곧 끝나면
+ * 쓸 수 있는 세션을 돌려준다: access token 을 쓸 수 있으면(`isUsable`) 그대로, 아니면
  * 서버에서 refresh 해서. refresh 가 실패하면(refresh token 만료·폐기) 세션을 지우고 `null`.
  *
  * 브라우저는 refresh 를 부르지 않는다. 토큰을 쓰는 곳(API 중계)이 쓰기 직전에 부른다 —
  * BFF 가 토큰을 쥐고 있으니 갱신도 BFF 의 몫이다(W-4: 전에는 아무도 부르지 않아 만료된 토큰이 그대로 나갔다).
  */
 export async function freshSession(sid: string, session: SessionData): Promise<SessionData | null> {
-  if (session.exp > nowSec() + ACCESS_TOKEN_SKEW_SEC) return session;
+  if (isUsable(session)) return session;
   return refreshSessionTokens(sid);
 }
 
@@ -44,7 +49,7 @@ export async function refreshSessionTokens(sid: string): Promise<SessionData | n
       const current = await getSession(sid);
       if (!current) return null;
       // 잠금을 기다리는 동안 다른 요청이 이미 갱신했으면 그 결과를 쓴다.
-      if (current.exp > nowSec() + ACCESS_TOKEN_SKEW_SEC) return current;
+      if (isUsable(current)) return current;
 
       let next: TokenResult;
       try {
@@ -71,6 +76,7 @@ export async function refreshSessionTokens(sid: string): Promise<SessionData | n
         refresh_token: next.refresh_token,
         id_token: next.id_token,
         exp: nowSec() + next.expires_in,
+        issuer: env.ZITADEL_ISSUER,
       };
       if (!(await replaceSessionIfCurrent(sid, current.jti, refreshed, REFRESH_TTL_SEC))) {
         await discardMinted(next);

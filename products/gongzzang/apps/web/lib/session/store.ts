@@ -13,6 +13,7 @@ export interface SessionData {
   refresh_token: string;
   id_token: string; // back-channel logout 용
   exp: number; // access_token exp (epoch sec)
+  issuer?: string; // access_token 을 낸 발급자 (적기 전에 만든 세션에는 없다)
 }
 
 export async function createSession(data: SessionData, ttlSec: number): Promise<string> {
@@ -56,7 +57,8 @@ function parseSession(data: unknown): SessionData | null {
     typeof (data as SessionData).access_token !== "string" ||
     typeof (data as SessionData).refresh_token !== "string" ||
     typeof (data as SessionData).id_token !== "string" ||
-    typeof (data as SessionData).exp !== "number"
+    typeof (data as SessionData).exp !== "number" ||
+    !["string", "undefined"].includes(typeof (data as SessionData).issuer)
   ) {
     return null;
   }

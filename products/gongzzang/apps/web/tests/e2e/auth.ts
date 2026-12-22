@@ -23,6 +23,8 @@ export async function plantAuthenticatedSession(
     refresh_token: "playwright-refresh-token",
     id_token: "playwright-id-token",
     exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SEC,
+    // The app's issuer, as playwright.config.ts gives it: a session of another issuer is refreshed.
+    issuer: process.env.ZITADEL_ISSUER ?? "http://localhost:8443",
   };
 
   // The session row the app reads (lib/session/store.ts), in the database the app is given.

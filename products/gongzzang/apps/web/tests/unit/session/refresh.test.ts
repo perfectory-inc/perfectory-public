@@ -2,6 +2,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const ISSUER = vi.hoisted(() => "https://issuer.example.com");
 const store = vi.hoisted(() => ({
   getSession: vi.fn(),
   deleteSession: vi.fn(),
@@ -20,13 +21,13 @@ vi.mock("@/lib/session/single-flight", () => ({
   withLock: async (_key: string, _ttl: number, run: () => Promise<unknown>) => run(),
 }));
 vi.mock("@/lib/env", () => ({
-  env: { ZITADEL_ISSUER: "https://issuer.example.com", ZITADEL_CLIENT_ID: "client" },
+  env: { ZITADEL_ISSUER: ISSUER, ZITADEL_CLIENT_ID: "client" },
 }));
 
 const { freshSession } = await import("@/lib/session/refresh");
 
 const now = () => Math.floor(Date.now() / 1000);
-const session = (exp: number) => ({
+const session = (exp: number, issuer?: string) => ({
   sub: "user_1",
   jti: "jti_old",
   roles: ["Operator"],
@@ -34,6 +35,7 @@ const session = (exp: number) => ({
   refresh_token: "rt_old",
   id_token: "it_old",
   exp,
+  issuer,
 });
 
 describe("fresh session", () => {
@@ -50,7 +52,7 @@ describe("fresh session", () => {
   });
 
   it("uses a live access token as it is, without asking the issuer", async () => {
-    const live = session(now() + 300);
+    const live = session(now() + 300, ISSUER);
     expect(await freshSession("sid_1", live)).toBe(live);
     expect(refreshTokens).not.toHaveBeenCalled();
   });
@@ -82,6 +84,29 @@ describe("fresh session", () => {
     expect(store.denyToken).toHaveBeenCalledWith("jti_old", 1);
     expect(revokeRefreshToken).not.toHaveBeenCalled();
   });
+
+  // 2026-12-22: 로그인 주소가 바뀐 뒤 옛 주소가 낸 토큰이 만료까지 401 이라 매물 목록이 비었다.
+  it.each([undefined, "https://old-issuer.example.com"])(
+    "refreshes a live token issued by %s, which the API no longer accepts",
+    async (issuer) => {
+      const old = session(now() + 40_000, issuer);
+      store.getSession.mockResolvedValue(old);
+      refreshTokens.mockResolvedValue({
+        sub: "user_1",
+        jti: "jti_new",
+        roles: [],
+        access_token: "at_new",
+        refresh_token: "rt_new",
+        id_token: "it_new",
+        expires_in: 300,
+      });
+
+      expect(await freshSession("sid_1", old)).toMatchObject({
+        access_token: "at_new",
+        issuer: ISSUER,
+      });
+    },
+  );
 
   // 보안 감사 run-1 NV-19 (W125): 발급자를 기다리는 동안 로그아웃이 세션을 가져갔다.
   it("ends what it minted when logout took the session meanwhile", async () => {
@@ -123,7 +148,7 @@ describe("fresh session", () => {
   });
 
   it("does not refresh twice when another request already refreshed while this one waited", async () => {
-    const refreshed = session(now() + 300);
+    const refreshed = session(now() + 300, ISSUER);
     store.getSession.mockResolvedValue(refreshed);
 
     expect(await freshSession("sid_1", session(now() - 5))).toBe(refreshed);

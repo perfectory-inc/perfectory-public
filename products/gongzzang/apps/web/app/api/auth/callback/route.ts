@@ -90,6 +90,7 @@ export async function GET(req: NextRequest) {
       refresh_token: tokens.refresh_token,
       id_token: tokens.id_token,
       exp,
+      issuer: env.ZITADEL_ISSUER,
     },
     REFRESH_TTL_SEC,
   );
