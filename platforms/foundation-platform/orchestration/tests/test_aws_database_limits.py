@@ -107,6 +107,10 @@ class ZitadelsRequestLinesAreMetrics(unittest.TestCase):
         source = (aws_stack.STACK / "identity.tf").read_text(encoding="utf-8")
         self.assertIn('{ name = "ZITADEL_INSTRUMENTATION_LOG_FORMAT", value = "json" }', source)
         self.assertIn('{ name = "ZITADEL_INSTRUMENTATION_LOG_MASK_KEYS", value = "loginName,username" }', source)
+        # The mail's reset code and the login page's login names stay out of the logs.
+        self.assertIn('{ name = "ZITADEL_LOG_LEVEL", value = "error" }', source)
+        self.assertIn('{ name = "LOG_LEVEL", value = "warn" }', source)
+        self.assertIn("console.log=()=>{}", source)
 
 
 if __name__ == "__main__":

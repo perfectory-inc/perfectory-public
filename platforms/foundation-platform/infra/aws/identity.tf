@@ -94,6 +94,9 @@ locals {
     { name = "ZITADEL_INSTRUMENTATION_LOG_FORMAT", value = "json" },
     { name = "ZITADEL_INSTRUMENTATION_LOG_ADDSOURCE", value = "false" },
     { name = "ZITADEL_INSTRUMENTATION_LOG_MASK_KEYS", value = "loginName,username" },
+    # Its older logger, which the mask does not reach: for each mail it warns that the text has no footer, and writes the
+    # mail's arguments with it, the address and the reset code included (v4.23.2 internal/i18n/translator.go).
+    { name = "ZITADEL_LOG_LEVEL", value = "error" },
     { name = "ZITADEL_SAML_DEFAULTLOGINURLV2", value = "${local.identity_service.login_path}/login?samlRequest=" },
   ]
   # A migration may build an index for longer than the login's statement_timeout (identity-bootstrap.sql). The value is
@@ -638,6 +641,10 @@ resource "aws_ecs_task_definition" "identity" {
         # PENDING (first apply, 2026-12-08).
         { name = "HOSTNAME", value = "::" },
         { name = "CUSTOM_REQUEST_HEADERS", value = "Host:${local.identity_issuer.host},X-Forwarded-Proto:https" },
+        # Each sign-in writes the person's login name twice: an info line, and console.log, which has no switch of its own
+        # (v4.23.2 apps/login/src/lib/actions). Warnings and errors stay.
+        { name = "LOG_LEVEL", value = "warn" },
+        { name = "NODE_OPTIONS", value = "--import=data:text/javascript,console.log=()=>{}" },
       ]
       secrets          = [{ name = "ZITADEL_SERVICE_USER_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:login::" }]
       dependsOn        = [{ containerName = "zitadel", condition = "HEALTHY" }]
