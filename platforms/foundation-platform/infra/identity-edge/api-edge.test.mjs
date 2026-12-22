@@ -242,3 +242,55 @@ test("behind the front door the allowance is the visitor's, named by CloudFront 
   await ask(64500, "192.0.2.7:51234");
   assert.deepEqual(keys, ["192.0.2.7", "2001:db8::5", "198.51.100.9", "198.51.100.9"]);
 });
+
+// The key ledger (config/api-keys.contract.json): synthetic keys only.
+const sha256 = async (text) => Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).toString("hex");
+const keyed = async (seen = []) => ({
+  ...env(),
+  ROUTES: [
+    { origin: "member.example.test", pattern: "^/v1/customers$", methods: ["GET"], scopes: { GET: ["customers:read"] } },
+    { origin: "data.example.test", pattern: "^/v1/places$", methods: ["GET"], scopes: {} },
+  ],
+  KEYS: {
+    [await sha256("sk-crm")]: { id: "synthetic-crm", gateway_key: "gw-crm", scopes: ["public:read", "customers:read"], recipient: "synthetic-office" },
+    [await sha256("sk-partner")]: { id: "synthetic-partner", gateway_key: "gw-partner", scopes: ["public:read"], recipient: null },
+  },
+  VISITOR_RATE_LIMIT: { limit: async ({ key }) => (seen.push(key), { success: true }) },
+});
+const get = (path, headers = {}) => new Request(`https://api.example.test${path}`, { headers: { "cf-connecting-ip": "192.0.2.1", ...headers } });
+const crm = { "x-api-key": "sk-crm", "x-api-key-id": "gw-crm" };
+const partner = { "x-api-key": "sk-partner", "x-api-key-id": "gw-partner" };
+
+test("a scoped operation needs a key that holds its scope, and the service learns only the key's own recipient", async () => {
+  asked.length = 0;
+  const environment = await keyed();
+  assert.equal((await answer(get("/v1/customers"), environment, send)).status, 401);
+  assert.equal((await answer(get("/v1/customers", partner), environment, send)).status, 403);
+  assert.equal(asked.length, 0);
+  const store = { match: async () => assert.fail("a recipient's answer is never shared"), put: async () => assert.fail() };
+  const response = await answer(get("/v1/customers", { ...crm, "x-customer-recipient": "forged" }), environment, send, store);
+  assert.equal(response.status, 200);
+  assert.equal(asked[0].headers.get("x-customer-recipient"), "synthetic-office");
+  assert.equal(asked[0].headers.get("x-api-key"), null);
+  await answer(get("/v1/places", { ...partner, "x-customer-recipient": "forged" }), environment, send);
+  assert.equal(asked[1].headers.get("x-customer-recipient"), null);
+});
+
+test("an unknown key, or a real one sent past the gateway that counts it, never passes and counts on its address", async () => {
+  asked.length = 0;
+  const seen = [];
+  const environment = await keyed(seen);
+  for (const headers of [{ "x-api-key": "nope" }, { "x-api-key": "" }, { "x-api-key": "sk-partner" }, { ...partner, "x-api-key-id": "gw-crm" }]) {
+    assert.equal((await answer(get("/v1/places", headers), environment, send)).status, 401);
+  }
+  assert.equal(asked.length, 0);
+  assert.deepEqual([...new Set(seen)], ["192.0.2.1"]);
+});
+
+test("a key's allowance is its own, and an open operation stays open without one", async () => {
+  const seen = [];
+  const environment = await keyed(seen);
+  assert.equal((await answer(get("/v1/places", partner), environment, send)).status, 200);
+  assert.equal((await answer(get("/v1/places"), environment, send)).status, 200);
+  assert.deepEqual(seen, ["synthetic-partner", "192.0.2.1"]);
+});
