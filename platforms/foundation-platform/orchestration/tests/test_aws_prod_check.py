@@ -1164,6 +1164,18 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(price([run(17.0), run(3.0, "41")], 1), (17.0, None))
         self.assertEqual(price([], 17), (None, None))
 
+    def test_a_lane_whose_work_runs_in_a_task_of_its_own_is_priced_at_that_task_s_size(self):
+        # Until 2026-12-23 the map tile bakes were priced at the small task that waits for theirs, a sixteenth of it.
+        context, lane = types.SimpleNamespace(contract=CONTRACT), "parcel_tile_bake"
+        run = {"startTime": 0.0, "endTime": 36000.0, "tags": []}
+        with mock.patch.object(prod_check, "runs_of", return_value=[run]), \
+                mock.patch.object(prod_check, "usage", return_value=[(36000.0, 700, 3600.0)]):
+            row = prod_check.lane_price(context, lane, [], "u")
+        task = CONTRACT["collect"]["lanes"][lane]["task"]
+        self.assertEqual((row["cpu"], row["memory"], row["fits"]), (task["cpu"], task["memory"], None))
+        self.assertEqual(row["usd_estimate"], round(10 * prod_check.collect_lane.hourly_usd(CONTRACT, lane), 2))
+        self.assertGreater(row["usd_estimate"], 2)
+
     def test_code_changed_lanes_lists_each_lane_stale_for_its_own_code_with_a_national_run_s_price(self):
         # Owner 2026-12-17: the January list, each lane a code change holds, priced from its newest successful run.
         lanes = CONTRACT["collect"]["lanes"]
@@ -1221,7 +1233,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         price = CHECKS["code_changed"]
         usd = round(2 * (size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
         fits = prod_check.january_preview.fitting_size(CONTRACT["collect"]["size_classes"], 700)
-        at_fits = prod_check.january_preview.run_usd(CONTRACT["collect"]["size_classes"][fits], 2.0, price)
+        at_fits = round(2 * prod_check.run_usage.hourly_usd(CONTRACT["collect"]["size_classes"][fits], price), 2)
         self.assertEqual(lines[0], {"lane": lane, "assets": ["iceberg/n", "iceberg/p", "iceberg/t"], "version": "v9",
                                     "longest_run_hours": 2.0, "cpu": size["cpu"],
                                     "memory": size["memory"], "usd_estimate": usd, "size": lanes[lane]["size"],
