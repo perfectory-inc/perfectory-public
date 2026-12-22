@@ -503,11 +503,11 @@ fn exit_if_provider_side(error: anyhow::Error) -> anyhow::Error {
     error
 }
 
-/// A refusal of the inputs exits `REFUSED_EXIT_CODE`, so the bakes do not retry it; any other
+/// A refusal of the inputs exits `REFUSED_EXIT_CODE`, so neither the bakes nor a lane retries it; any other
 /// error returns to exit 1, which they retry (`foundation_publisher_core::refusal`).
 fn exit_if_refused(error: anyhow::Error) -> anyhow::Error {
     use foundation_publisher_core::refusal::{is_refused, REFUSED_EXIT_CODE};
-    if is_refused(&error) {
+    if is_refused(&error) || foundation_publisher_silver::engine_refusal::is_one(&error) {
         eprintln!("Error: {error:?}");
         std::process::exit(REFUSED_EXIT_CODE);
     }
