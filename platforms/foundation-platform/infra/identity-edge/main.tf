@@ -98,7 +98,8 @@ locals {
   labels    = split(".", local.hostname)
   zone_name = join(".", slice(local.labels, length(local.labels) - 2, length(local.labels)))
   # Cloudflare rate-limiting expressions on the Free plan take the path field only (contract identity.rate_limit).
-  limited_paths = join(" or ", [for path in local.identity.rate_limit.paths : "starts_with(http.request.uri.path, \"${path}\")"])
+  path_in       = { for name, paths in { counted = local.identity.public_paths, uncounted = local.identity.rate_limit.uncounted } : name => join(" or ", [for path in paths : "starts_with(http.request.uri.path, \"${path}\")"]) }
+  limited_paths = "(${local.path_in.counted}) and not (${local.path_in.uncounted})"
   # cloudflared matches an ingress rule's path as a regular expression (Go RE2) on the request path (contract
   # identity.public_paths). After a prefix no `..`, `%` or backslash may follow (RE2 has no lookahead: a dot is
   # followed by a non-dot), so no dot segment or encoded slash reaches past the prefix (W130 security review).
@@ -174,7 +175,7 @@ resource "cloudflare_ruleset" "identity_rate_limit" {
   phase       = "http_ratelimit"
   rules = [{
     ref         = "identity_login"
-    description = "The login and token paths, per address."
+    description = "Every public path but scripts, styles and discovery, per address."
     expression  = local.limited_paths
     action      = "block"
     enabled     = true
