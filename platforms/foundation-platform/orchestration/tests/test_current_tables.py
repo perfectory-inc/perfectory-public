@@ -50,6 +50,17 @@ class WhoIsHeld(unittest.TestCase):
         self.assertEqual(self.held(behind, upstream=()), ["build"])
         self.assertEqual(self.held({**behind, "at_head": True}, planned=("build",)), [])
 
+    def test_a_writer_two_lanes_before_it_fills_it_too(self):
+        # by_pnu_unit_price_bake reads gold.building_profile, whose build runs before the build it bakes (2026-12-22).
+        never = {"empty": False, "built": False, "rows": 10, "at_head": False}
+        self.assertEqual(current_tables.held_reads({"bake": ["gold.t"]}, {"gold.t": never}, {"gold.t": {"first"}},
+                                                   {"first", "build", "bake"}, {"bake": {"build"}, "build": {"first"}}, set(), 100), [])
+
+    def test_a_read_pinned_at_a_snapshot_asks_for_no_current_table(self):
+        # map_edit_ledger reads the served boundaries at the snapshot an edit was made over.
+        found = current_tables.check(lambda table: None if table.endswith("__current") else history(), {"map_edit_ledger"}, {}, set())
+        self.assertNotIn("gold.administrative_boundary", {each["table"] for each in found["held"]})
+
     def test_the_declared_inputs_of_a_lane_are_read_from_the_catalog(self):
         # The building profile's rehearsal of 2026-12-22 was held: none of its inputs' current tables was built.
         lane = "gold_building_profile_versions_build"

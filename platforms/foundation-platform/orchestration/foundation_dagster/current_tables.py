@@ -22,6 +22,16 @@ def current_state(history, current):
             "at_head": bool(at) and str(at["snapshot-id"]) == stands_at}
 
 
+def above(lane, upstream):
+    """The lanes that end before `lane` starts: those it reads, and those they read."""
+    found, todo = set(), [lane]
+    while todo:
+        new = upstream.get(todo.pop(), set()) - found
+        found |= new
+        todo.extend(new)
+    return found
+
+
 def held_reads(reads, states, writers, planned, upstream, approved, most):
     """[{lane, table, why}] of the lanes of the plan (`planned`) that would be held for an input whose current table is
     not there when they run. `reads` {lane: tables}, `states` {table: current_state}, `writers` {table: its lanes},
@@ -29,7 +39,7 @@ def held_reads(reads, states, writers, planned, upstream, approved, most):
     held = []
     for lane in sorted(planned):
         for table in sorted(set(reads.get(lane, ())) & set(states)):
-            state, before = states[table], writers.get(table, set()) & planned & upstream.get(lane, set())
+            state, before = states[table], writers.get(table, set()) & planned & above(lane, upstream)
             if state["empty"] or lane in writers.get(table, set()):
                 continue
             if before:
@@ -51,7 +61,10 @@ def check(load, planned, upstream, approved):
     contracts, first_fill = (json.loads((collect_lane.LAKEHOUSE_CONTRACTS / name).read_text(encoding="utf-8")) for name in (
         "industrial_complex_lakehouse_contracts.json", "lakehouse-maintenance.contract.json"))
     declared = collect_lane.lakekeeper_declaration()["lanes"]
-    reads = {lane: declared.get(lane, {}).get("select", []) for lane in planned}
+    lanes = collect_lane.contract()["collect"]["lanes"]
+    # A pinned read takes the table's history at a snapshot it holds, never its current table.
+    reads = {lane: set(declared.get(lane, {}).get("select", [])) - set(lanes.get(lane, {}).get("pinned_reads", ()))
+             for lane in planned}
     writers = {}
     for lane, grants in declared.items():
         for table in grants.get("write", []):
