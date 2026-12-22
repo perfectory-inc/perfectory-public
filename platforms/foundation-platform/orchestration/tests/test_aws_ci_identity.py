@@ -1338,8 +1338,8 @@ class TheEdgeRoles(unittest.TestCase):
         self.assertEqual(needed - granted, set(), "the apply role cannot make these calls")
         invalidation = aws_stack.stack(PLATFORM / "infra" / "cdn")["resource"]["terraform_data"]["photo_invalidation"]
         [run] = invalidation["provisioner"]["local-exec"]
-        self.assertEqual((invalidation["triggers_replace"]["path"], run["environment"]["PATTERN"]),
-                         ("${local.photo_path_pattern}",) * 2, "it invalidates the photo behaviour's own path")
+        self.assertEqual((invalidation["triggers_replace"]["paths"], run["environment"]["PATTERNS"]),
+                         ('${join(" ", local.kept_photo_paths)}',) * 2, "it invalidates every path a photo is kept under")
 
     def test_the_alarm_role_only_tells_the_topic_runs_the_edge_probe_and_reads_its_own(self) -> None:
         [tell, run, state, read] = body("data.aws_iam_policy_document.alarm", CI_STACK)["statement"]

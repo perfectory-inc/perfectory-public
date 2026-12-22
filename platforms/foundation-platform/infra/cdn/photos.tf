@@ -21,6 +21,8 @@ locals {
   photo_accept = join(",", [for each in local.display.formats : "image/${each.format}"])
   # The front door's behaviour that sends a photo request to that origin (main.tf), and what invalidates it.
   photo_path_pattern = "/cdn-cgi/image/*"
+  # Every path CloudFront keeps a photo of the shared store under: its display sizes and its original.
+  kept_photo_paths = [local.photo_path_pattern, "/media/display/*"]
   # A customer's listing photo's paths, each with the origin its request goes to (main.tf): never cached by CloudFront.
   marked_photo_paths = {
     "/cdn-cgi/image/*/media/${local.r2.parcel_media.marked.folder}/*" = "cloudflare-photos"
@@ -119,19 +121,19 @@ resource "terraform_data" "photo_invalidation" {
   input    = aws_cloudfront_distribution.front[each.key].id
   triggers_replace = {
     distribution = aws_cloudfront_distribution.front[each.key].id
-    path         = local.photo_path_pattern
+    paths        = join(" ", local.kept_photo_paths)
     accept       = local.photo_accept
     cache_policy = aws_cloudfront_cache_policy.origin.etag
   }
 
   provisioner "local-exec" {
     interpreter = ["bash", "-c"]
-    environment = { DISTRIBUTION = self.output, PATTERN = local.photo_path_pattern }
+    environment = { DISTRIBUTION = self.output, PATTERNS = join(" ", local.kept_photo_paths) }
     command     = <<-EOT
-      set -eu
-      id=$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION" --paths "$PATTERN" --query Invalidation.Id --output text)
+      set -euf
+      id=$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION" --paths $PATTERNS --query Invalidation.Id --output text)
       aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION" --id "$id"
-      echo "invalidated $PATTERN on $DISTRIBUTION ($id)"
+      echo "invalidated $PATTERNS on $DISTRIBUTION ($id)"
     EOT
   }
 }
