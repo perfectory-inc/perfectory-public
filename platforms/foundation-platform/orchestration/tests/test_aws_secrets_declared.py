@@ -19,7 +19,7 @@ OUTSIDE = ("person:", "cloudflare:")
 IN_STATE = re.compile(r"^# The state keeps .+ \(contract secrets\.in_state\)\.$")
 # What a provider keeps in the state with no write-only field to move it to (contract secrets.in_state).
 HELD = {"resource": ("cloudflare_account_token", "cloudflare_zero_trust_access_service_token", "random_password",
-                     "cloudflare_zero_trust_access_identity_provider"),
+                     "cloudflare_zero_trust_access_identity_provider", "cloudflare_notification_policy_webhooks"),
         "data": ("cloudflare_zero_trust_tunnel_cloudflared_token",)}
 
 

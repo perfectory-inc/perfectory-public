@@ -259,6 +259,15 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class CloudflareTellsTheAlarmChannelWhatOnlyItSees(unittest.TestCase):
+    def test_every_alert_goes_to_the_channel_s_webhook_and_every_tunnel_is_watched(self) -> None:
+        self.assertEqual(body("cloudflare_notification_policy_webhooks.slack", EDGE)["url"], "${var.slack_webhook_url}")
+        policy = body("cloudflare_notification_policy.slack", EDGE)
+        self.assertEqual(policy["mechanisms"], {"webhooks": [{"id": "${cloudflare_notification_policy_webhooks.slack.id}"}]})
+        alerts = body("local.cloudflare_alerts", EDGE)
+        self.assertIsNone(alerts["tunnel_health_event"]["filters"], "a filter would leave a new tunnel unwatched")
+
+
 class TheConsoleTunnelsTokenIsKeptForTheStaffTask(unittest.TestCase):
     def test_the_token_is_this_stack_s_own_console_tunnel_s_and_goes_only_to_the_staff_secret(self) -> None:
         # W130c adopted the console tunnel into this stack (console-edge.tf); W142b deleted the host's edge stack, so the
