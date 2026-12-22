@@ -4,7 +4,7 @@
 //! 중개보조원.
 
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
-use foundation_member_api::tell_decided_reports;
+use foundation_member_api::{synthetic, tell_decided_reports};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -190,6 +190,49 @@ async fn a_decision_on_a_listing_with_no_owner_tells_its_offices_representative_
                 (representative, "listing_warned".to_owned(), "l-warn".to_owned()),
             ]
         );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn the_flow_probes_members_hear_their_news_and_share_one_business_no_one_is_asked_about(
+) -> TestResult {
+    run_in_disposable_database("member_flow_probe", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)")
+            .execute(&pool)
+            .await?;
+        let lister = member(&pool, "synthetic-sub-lister", false).await?;
+        let reporter = member(&pool, "synthetic-sub-reporter", false).await?;
+        let load = member(&pool, "synthetic-sub-load", false).await?;
+        for (member_id, kind) in [(lister, "probe"), (reporter, "probe"), (load, "load")] {
+            sqlx::query("INSERT INTO member.synthetic_member (member_id, kind) VALUES ($1, $2)")
+                .bind(member_id)
+                .bind(kind)
+                .execute(&pool)
+                .await?;
+        }
+        assert!(synthetic::is_probe(&pool, lister).await?);
+        assert!(!synthetic::is_probe(&pool, load).await?);
+
+        // A load member hears nothing; the probe's two do.
+        report_decided(&pool, "take_down", reporter, Some(lister), None).await?;
+        report_decided(&pool, "warn", load, Some(load), None).await?;
+        assert_eq!(tell_decided_reports(&pool).await?, 2);
+
+        // Both hold the one business, each once however often they sign in, and the daily standing leaves it out.
+        for member_id in [lister, reporter, lister, reporter] {
+            synthetic::join_probe_business(&pool, member_id).await?;
+        }
+        let held: Vec<(i32, bool)> = sqlx::query_as(
+            "SELECT version, active FROM member.business_membership_version v JOIN member.business b USING (business_id) \
+             WHERE b.business_no = '0000000000'",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(held, [(1, true), (1, true)]);
         Ok(())
     })
     .await

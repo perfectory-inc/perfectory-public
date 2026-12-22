@@ -321,6 +321,13 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         business_member(&pool, "9999900001", broker, "nts").await?;
         joined_claim(&pool, broker, "9999900001", "합성 공인중개사 사무소").await?;
         joined_claim(&pool, m[7], "9999900001", "합성 상회").await?;
+        // The flow probe's business is not asked about.
+        let probe = member(&pool).await?;
+        sqlx::query("INSERT INTO member.synthetic_member (member_id, kind) VALUES ($1, 'probe')")
+            .bind(probe)
+            .execute(&pool)
+            .await?;
+        business_member(&pool, "0000000000", probe, "nts").await?;
         let queries = Queries::from_contract(&schema()?)?;
 
         let report = check(&runner, &TestTaxOffice, &queries).await?;
@@ -348,7 +355,8 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         .fetch_all(&pool)
         .await?;
         // The representative the roster dropped (m[1]) stays too: the roster is only counted for them.
-        let mut expected = vec![m[0], m[1], m[2], m[5], m[6], m[7], m[8], m[11], stays];
+        // The probe's stays because no office is asked about it.
+        let mut expected = vec![m[0], m[1], m[2], m[5], m[6], m[7], m[8], m[11], stays, probe];
         expected.sort();
         assert_eq!(held, expected);
         assert_eq!(

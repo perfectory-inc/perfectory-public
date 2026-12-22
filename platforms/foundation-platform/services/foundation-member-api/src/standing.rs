@@ -306,7 +306,8 @@ async fn check_businesses(
 ) -> anyhow::Result<()> {
     let businesses: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT DISTINCT b.business_id, b.business_no FROM member.business b \
-         JOIN member.business_membership_current s USING (business_id) WHERE s.active ORDER BY b.business_no",
+         JOIN member.business_membership_current s USING (business_id) WHERE s.active \
+         AND NOT EXISTS (SELECT FROM member.synthetic_member y WHERE y.member_id = s.member_id) ORDER BY b.business_no",
     )
     .fetch_all(pool)
     .await?;

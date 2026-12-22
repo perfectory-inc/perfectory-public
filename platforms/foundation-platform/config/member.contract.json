@@ -349,7 +349,8 @@
       "required": ["member_id", "identity_verified"],
       "properties": {
         "member_id": { "description": "회원 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
-        "identity_verified": { "description": "본인인증을 가졌나. false 면 옛 공짱에서 CI 없이 가져온 회원이고, 웹이 다음 로그인 때 본인인증(POST /v1/members/me/identity)을 한 번 받는다.", "type": "boolean", "x-member": { "pii": "none" } }
+        "identity_verified": { "description": "본인인증을 가졌나. false 면 옛 공짱에서 CI 없이 가져온 회원이고, 웹이 다음 로그인 때 본인인증(POST /v1/members/me/identity)을 한 번 받는다.", "type": "boolean", "x-member": { "pii": "none" } },
+        "probe": { "description": "회원·매물 흐름을 매일 걸어 보는 확인용 회원인가(GET /v1/members/me/id 만 답한다). 매물 서비스는 이 회원의 매물을 아무에게도 보이지 않는다.", "type": "boolean", "x-member": { "pii": "none" } }
       }
     },
     "NewMember": {
