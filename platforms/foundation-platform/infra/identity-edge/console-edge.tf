@@ -21,8 +21,7 @@ data "aws_secretsmanager_secret_version" "access_client" {
 
 locals {
   access_client = jsondecode(data.aws_secretsmanager_secret_version.access_client.secret_string)
-  # shortcut: the old name while the issuer moves (contract public_issuer.also_served_reason); back to host when that list goes.
-  zitadel = "https://${one(local.issuer.also_served)}"
+  zitadel       = "https://${local.issuer.host}"
 }
 
 # Created through the API on 2026-11-07. The team domain Cloudflare generated is kept:

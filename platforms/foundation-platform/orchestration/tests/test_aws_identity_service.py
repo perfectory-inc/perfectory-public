@@ -481,14 +481,21 @@ class TheConsoleSignIn(unittest.TestCase):
         self.assertIn("for try in", console)
         self.assertNotIn("grep", console)
         # Read before writing: Zitadel answers an update that changes nothing with 400 (aws-apply 50824355119).
-        self.assertLess(console.index("v2 && {"), console.index("AppService/UpdateApplication"))
+        self.assertLess(console.index("settled && {"), console.index("AppService/UpdateApplication"))
+        # Zitadel adds a new name's Console URIs and keeps the old name's: only the issuer's stay, never none.
+        self.assertIn(r'select(startswith(\$own))', console)
+        self.assertIn('[ "$redirect" != "[]" ] || {', console)
+        self.assertIn('redirectUris: $redirect, postLogoutRedirectUris: $post', console)
         image = (aws_stack.PLATFORM / "infra" / "identity-zitadel" / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("apk add --no-cache curl=8.14.1-r2 jq=1.7.1-r0", image)
-        # The passkey count at the issuer's move only reads, and a failed count never fails the apply.
+        # The passkey count at the issuer's move only reads and never fails the apply; its line reaches the log through
+        # a report that holds no sensitive value, as OpenTofu hides a provisioner's output when its config holds one.
         count = main.split('resource "terraform_data" "passkeys_at_the_move"', 1)[1].split("\n}\n", 1)[0]
-        self.assertIn("triggers_replace = [var.issuer_host]", count)
-        self.assertIn('count || echo "identity config: passkeys not counted"', count)
+        self.assertIn("count > /tmp/passkeys 2>&1 || echo", count)
         self.assertNotIn("Update", count)
+        report = main.split('resource "terraform_data" "passkeys_report"', 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('command     = "cat /tmp/passkeys"', report)
+        self.assertNotIn("var.", report)
 
     def test_the_walk_runs_after_the_service_update_never_before_it(self) -> None:
         """2026-12-21: a pool of 5 hung every login; the walk ran inside the configuration, before the service took
