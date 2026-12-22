@@ -1,6 +1,7 @@
 //! Conditional GET for the public APIs (RFC 9110 §8.8.3 `ETag`, §13.1.2 `If-None-Match`).
 //!
-//! Every `200` to a `GET` carries a strong `ETag` of its body and `Cache-Control: no-cache`; a `GET`
+//! Every `200` to a `GET` carries a strong `ETag`, of its body unless the handler named one ([`unchanged`]), and
+//! `Cache-Control: no-cache`; a `GET`
 //! whose `If-None-Match` names that tag is answered `304 Not Modified` with no body. The API edge
 //! (`infra/identity-edge/api-edge.mjs`) keeps each body in Cloudflare's cache and asks again with its
 //! tag, so the service sends only headers while the answer is unchanged, and a changed answer (a new
@@ -39,19 +40,37 @@ pub async fn validate(request: Request, next: Next) -> Response {
     let Ok(bytes) = to_bytes(body, MOST).await else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    let tag = tag(&bytes);
+    let tag = parts
+        .headers
+        .get(header::ETAG)
+        .and_then(|named| named.to_str().ok())
+        .map_or_else(|| tag(&bytes), str::to_owned);
     set(&mut parts.headers, &tag);
-    if asked.as_ref().is_some_and(|asked| names(asked, &tag)) {
-        let mut not_modified = Response::new(Body::empty());
-        *not_modified.status_mut() = StatusCode::NOT_MODIFIED;
-        set(not_modified.headers_mut(), &tag);
-        return not_modified;
-    }
-    Response::from_parts(parts, Body::from(bytes))
+    asked
+        .as_ref()
+        .and_then(|asked| not_modified(asked, &tag))
+        .unwrap_or_else(|| Response::from_parts(parts, Body::from(bytes)))
+}
+
+/// The `304` to a `GET` that holds the answer tagged `tag` already: a handler that knows its answer's tag before the
+/// answer asks this first, and else answers with the tag as its `ETag`.
+#[must_use]
+pub fn unchanged(headers: &HeaderMap, tag: &str) -> Option<Response> {
+    not_modified(headers.get(header::IF_NONE_MATCH)?, tag)
+}
+
+fn not_modified(asked: &HeaderValue, tag: &str) -> Option<Response> {
+    names(asked, tag).then(|| {
+        let mut response = Response::new(Body::empty());
+        *response.status_mut() = StatusCode::NOT_MODIFIED;
+        set(response.headers_mut(), tag);
+        response
+    })
 }
 
 /// The strong tag of `body`: the first half of its SHA-256, quoted.
-fn tag(body: &[u8]) -> String {
+#[must_use]
+pub fn tag(body: &[u8]) -> String {
     let digest = Sha256::digest(body);
     let mut quoted = String::from("\"");
     for byte in &digest[..16] {

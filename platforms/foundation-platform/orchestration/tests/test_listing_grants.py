@@ -17,7 +17,7 @@ LISTING_ROLE = "foundation_listing"
 HELD = {
     "SCHEMA listing": "USAGE",
     "TABLE listing.listing_version, listing.listing_current": "SELECT",
-    "TABLE listing.shown_listing, listing.listing_place": "SELECT",
+    "TABLE listing.shown_listing, listing.listing_place, listing.shown_change": "SELECT",
     "TABLE listing.rejection_reason": "SELECT",
     "TABLE listing.listing_version, listing.outbox_event": "INSERT",
     "TABLE listing.listing_report, listing.listing_report_decision": "SELECT, INSERT",

@@ -235,6 +235,7 @@ fn app(pool: PgPool, issuer: &MockServer, members: &MockServer) -> TestResult<Ro
             lookup: Some(Lookup::new(&members.uri())?),
         })),
         photos: None,
+        release: Some("one".into()),
     }))
 }
 
@@ -451,6 +452,7 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
 }
 
 // One story, read top to bottom.
+#[allow(clippy::too_many_lines)]
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_listing_is_seen_by_its_visibility_and_by_its_parties_whatever_it_is() -> TestResult<()> {
@@ -524,6 +526,24 @@ async fn a_listing_is_seen_by_its_visibility_and_by_its_parties_whatever_it_is()
                     assert_eq!(body.is_empty(), seen == 0);
                 }
             }
+        }
+        // What nothing changed is a 304 by the tag alone; a parcel's new point is a new tag.
+        let held = |uri: &'static str, tag: String| {
+            let app = app.clone();
+            async move {
+                let request = Request::builder().uri(uri).header(header::IF_NONE_MATCH, tag).body(Body::empty())?;
+                let response = app.oneshot(request).await?;
+                TestResult::Ok((response.status(), response.headers()[header::ETAG].to_str()?.to_owned()))
+            }
+        };
+        for uri in ["/v1/listings", "/v1/listings/tiles/0/0/0"] {
+            let (status, tag) = held(uri, "\"none\"".to_owned()).await?;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(held(uri, tag.clone()).await?, (StatusCode::NOT_MODIFIED, tag.clone()));
+            sqlx::query("UPDATE listing.listing_place SET updated_at = now()").execute(&pool).await?;
+            let (status, moved) = held(uri, tag.clone()).await?;
+            assert_eq!(status, StatusCode::OK);
+            assert_ne!(moved, tag);
         }
         for uri in ["/v1/listings/tiles/1/2/0", "/v1/listings/tiles/23/0/0", "/v1/listings/tiles/0/0/0?filter=x"] {
             assert_eq!(ask(&app, Method::GET, uri, None, None, None).await?.0, StatusCode::BAD_REQUEST);
@@ -996,6 +1016,7 @@ fn app_without_writes(pool: PgPool) -> TestResult<Router> {
         queryables: Arc::new(Queryables::from_contract(&schema()?)?),
         writes: None,
         photos: None,
+        release: None,
     }))
 }
 
