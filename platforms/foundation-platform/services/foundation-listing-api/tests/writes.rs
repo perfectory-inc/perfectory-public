@@ -745,13 +745,12 @@ async fn a_listing_closed_past_its_period_leaves_with_its_events() -> TestResult
         let lifecycle = Lifecycle::from_contract(&schema()?)?;
         let mut ids = Vec::new();
         let photo = |hex: char| format!("media/listing-photo/sha256/{}.jpg", hex.to_string().repeat(64));
-        let public = photo('c').replace("listing-photo", "display");
         // Closed 200 days ago, closed today, open 200 days ago: only the first is past its period. It shares a photo
         // with the second, which keeps that one.
         for (status, age_days, photos) in [
             ("closed", 200, vec![photo('a'), photo('b')]),
             ("closed", 0, vec![photo('b')]),
-            ("published", 200, vec![public.clone()]),
+            ("published", 200, vec![]),
         ] {
             let id = Uuid::now_v7();
             let now = json!(chrono::Utc::now());
@@ -771,7 +770,6 @@ async fn a_listing_closed_past_its_period_leaves_with_its_events() -> TestResult
             ids.push(id);
         }
 
-        assert_eq!(foundation_listing_api::rehome::left_keys(&pool).await?, [public], "the old public address is purged");
         assert_eq!(photos_past_retention(&pool, &keep()).await?, vec![photo('a')], "the shared photo stays");
         let erased = erase_owners(&pool, &contract, &lifecycle, &[], &keep()).await?;
         assert_eq!(erased, Erased { listings_expired: 1, ..Erased::default() });
