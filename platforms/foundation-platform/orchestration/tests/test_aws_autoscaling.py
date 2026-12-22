@@ -15,6 +15,7 @@ step never grows a task to absorb traffic the count should take.
 - the account's Compute Optimizer enrollment is the contract's.
 """
 
+import re
 import unittest
 
 import aws_stack
@@ -131,6 +132,21 @@ class EveryDeployRollsBack(unittest.TestCase):
         for address in services:
             [breaker] = body(address)["deployment_circuit_breaker"]
             self.assertEqual(references(breaker), ["local.deployment_circuit_breaker.enable", "local.deployment_circuit_breaker.rollback"], address)
+
+    def test_every_service_container_that_ends_starts_again_in_its_task(self):
+        """Seconds instead of a new task's minutes. The period stays at five minutes: ECS restarts only a container that
+        ran that long, so a new version that keeps ending still fails its task and the breaker above goes back."""
+        policy = {"enabled": True, "restartAttemptPeriod": 300}
+        self.assertEqual(body("local.restart_policy"), policy)
+        lakekeeper = (aws_stack.STACK.parent / "aws-lakekeeper" / "main.tf").read_text(encoding="utf-8")
+        self.assertIn("restart_policy = { enabled = true, restartAttemptPeriod = 300 }", lakekeeper)
+        for address in [address for address, _ in aws_stack.blocks() if address.startswith("aws_ecs_service.")]:
+            [task] = [ref for ref in references(body(address)["task_definition"]) if ref.startswith("aws_ecs_task_definition.")]
+            containers = str(body(re.split(r"\[|\.(?=arn$)", task)[0])["container_definitions"])
+            # Two run once by design; the search engine's index is filled once a task, so its end must end the task.
+            kept = len(re.findall(r"name\W+(?:sign-in-proof|init|meilisearch)\b", containers.replace("containerName", "")))
+            # The Dagster services' log is in their shared settings.
+            self.assertEqual(containers.count("local.restart_policy"), (containers.count("logConfiguration") or 1) - kept, address)
 
 
 class SizeFollowsWhatOneCopyNeeds(unittest.TestCase):

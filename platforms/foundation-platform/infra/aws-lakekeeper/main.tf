@@ -51,6 +51,8 @@ locals {
   account  = local.platform.account.id
   # Every role this stack makes carries the CI identity's boundary (infra/aws-ci).
   workload_boundary = "arn:aws:iam::${local.platform.account.id}:policy${local.platform.ci.path}${local.platform.ci.boundary}"
+  # A service container that ends is started again in its task, as the platform stack's (infra/aws restart_policy).
+  restart_policy = { enabled = true, restartAttemptPeriod = 300 }
 }
 
 terraform {

@@ -309,6 +309,7 @@ resource "aws_ecs_task_definition" "catalog" {
       retries     = 3
       startPeriod = 30
     }
+    restartPolicy    = local.restart_policy
     logConfiguration = local.logs["catalog"]
   }, local.collector])
   depends_on = [aws_secretsmanager_secret_version.database, aws_secretsmanager_secret_version.catalog_encryption_key]

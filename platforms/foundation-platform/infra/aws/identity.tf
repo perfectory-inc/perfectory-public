@@ -621,6 +621,7 @@ resource "aws_ecs_task_definition" "identity" {
       secrets          = local.zitadel_secrets
       linuxParameters  = { initProcessEnabled = true }
       healthCheck      = merge(local.health_check, { command = ["CMD", "/app/zitadel", "ready"], startPeriod = 60 })
+      restartPolicy    = local.restart_policy
       logConfiguration = local.identity_logs
     },
     {
@@ -641,6 +642,7 @@ resource "aws_ecs_task_definition" "identity" {
       dependsOn        = [{ containerName = "zitadel", condition = "HEALTHY" }]
       linuxParameters  = { initProcessEnabled = true }
       healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/node", "/app/healthcheck.mjs", "${local.identity_service.login_path}/ready"], startPeriod = 30 })
+      restartPolicy    = local.restart_policy
       logConfiguration = local.identity_logs
     },
     {
@@ -676,6 +678,7 @@ resource "aws_ecs_task_definition" "identity" {
       # (2026-12-08: the task ran for hours while cloudflared could not reach the edge), so the apply's steady state now
       # means the tunnel is up. The image is distroless: the binary by its path (the image's Dockerfile).
       healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
+      restartPolicy    = local.restart_policy
       logConfiguration = local.identity_logs
     },
   ])

@@ -178,6 +178,7 @@ resource "aws_ecs_task_definition" "code_server" {
       retries     = 3
       startPeriod = 120
     }
+    restartPolicy = local.restart_policy
     logConfiguration = {
       logDriver = "awslogs"
       options = {
