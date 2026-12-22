@@ -1,4 +1,4 @@
-//! Sentry / OTLP / Prometheus 관측성 init helpers (SP-Obs T5+T6).
+//! Sentry / Prometheus 관측성 init helpers (SP-Obs T5+T6).
 //!
 //! 모두 *env-driven*. 미설정 시 silent disabled (개발 환경 호환). Production
 //! 은 SP8 `IaC` 가 환경변수 주입.
