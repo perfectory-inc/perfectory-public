@@ -2,7 +2,7 @@
 status: current
 owner: repository-maintainers
 doc_type: reference
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-22
 ---
 
 # 규모 장부: 지금 작게 한 것과 나중에 바꿀 대기업식
@@ -52,7 +52,7 @@ last_reviewed: 2026-12-20
 | S07 | 예측 확장(정기 부하 예측) 쓰지 않음 | 일·주 단위 반복 부하에 예측 확장 | 매일 같은 시각 부하가 몰리는 것이 보일 때 | 0 | 없음 |
 | S08 | Dagster 웹서버·코드 서버·run 을 Fargate Spot 으로 | 온디맨드나 예약 기준 용량 | Spot 회수로 멈춘 사고, 직원 화면 공백이 문제가 될 때 | 서비스마다 +5 | `platforms/foundation-platform/config/aws-platform.contract.json` (`ecs.service_capacity_reason`, `ecs.run_capacity_provider_strategy`) |
 | S09 | API 서비스(매물·회원·데이터·공짱)는 가장 작은 크기(0.25 vCPU·0.5 GB) 한 개. 공짱과 공짱이 부르는 회원은 사장 확인용 한 대씩(공짱 2026-12-20, 회원 2026-12-21, 출시 때 그대로 운영), 데이터 API 는 12월에 0개 | 최소 2개, 측정한 크기, 자동확장 | 출시(회원·공짱 2개 이상), 2027-01(데이터 API 상시), 이후 S01 신호 | 회원 8.3, 공짱 16.6, 데이터 25.5 | `platforms/foundation-platform/infra/aws/member-api.tf`, `platforms/foundation-platform/infra/aws/gongzzang.tf`, `platforms/foundation-platform/infra/aws/data-api.tf`, `platforms/foundation-platform/infra/aws/listing-api.tf` |
-| S10 | 동시 run 상한 12(DB 연결 150 을 모든 접속자에게 나눈 값) | 연결 풀러(RDS Proxy·PgBouncer) 뒤에서 더 많이 | run 대기가 길어질 때 | RDS Proxy 는 vCPU 당 과금 | `platforms/foundation-platform/config/aws-platform.contract.json` (`dagster.run_queue`, `database.connection_budget`) |
+| S10 | 동시 run 상한 7(DB 연결 150 을 모든 접속자에게 나눈 값. 12-22 공짱·데이터 API 를 최대 3대로 늘리며 그 풀을 최대 대수로 세어 12 → 7) | 연결 풀러(RDS Proxy·PgBouncer) 뒤에서 더 많이 | run 대기가 길어질 때 | RDS Proxy 는 vCPU 당 과금 | `platforms/foundation-platform/config/aws-platform.contract.json` (`dagster.run_queue`, `database.connection_budget`), `platforms/foundation-platform/orchestration/deploy/dagster.yaml` (`max_concurrent_runs`) |
 | S11 | 자동화 센서 300초 간격, 12월 말까지 일정·센서 모두 멈춤 | 데몬 크기에 맞춘 짧은 간격 | 신선도 요구가 하루보다 짧아질 때 | 데몬 크기에 따름 | `platforms/foundation-platform/config/aws-platform.contract.json` (`dagster.automation`) |
 | S12 | AI 노드는 물리 호스트 한 대(GPU 하나) | 여러 노드나 관리형 추론 | 모델이 그 호스트의 메모리·디스크에 안 맞을 때, 호스트 장애 | 미정 | `platforms/intelligence-platform/config/ai-node.contract.json` |
 
@@ -65,7 +65,7 @@ last_reviewed: 2026-12-20
 | S15 | 읽기 복제본 없음. 부하는 클래스를 한 단계씩 올려 받는다 | 읽기 복제본, t4g.medium → m7g.large | CPU 평균 70% 15분, CPU 크레딧 과금 3일 연속, 메모리 200 MB 미만, 연결 80% 넘음 | 클래스마다 약 2배 | `platforms/foundation-platform/infra/aws/dagster.tf` (RDS 경보) |
 | S16 | 한 RDS 에 Dagster·Bronze 원장·매물·회원·신원(Zitadel)·공짱이 같이 산다 | 업무별 인스턴스(공짱·회원 경로 분리) | 연결 압박, CPU 크레딧, 한 업무 때문에 다른 업무가 멈춘 사고. S82 로 서비스마다 자기 스키마만 써서, 나누기는 DB 를 옮기고 매물 중계의 받은편지함 싱크를 큐·웹훅 배달로 바꾸는 일만 남는다 | 공짱 단독 t4g.micro 약 21 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database.reason`, `database.connection_budget`) |
 | S82 | 매물·회원은 자기 스키마에만 쓴다: 매물 사건은 `listing.outbox_event`, 감사 사건은 `listing.audit_event`·`member.audit_event`(감사 가져오기가 `audit.chain_service_events` 로 사슬에 넣음), 중개사 명부는 명부 레인이 채우는 `member` 사본, 회원 알림함은 중계기가 매물 사건을 넣어 주는 자기 받은편지함 `member.listing_event`·`member.listing_report_event` 에서 판·신고 결정 사건을 읽는다. 남은 것: 받은편지함 배달은 foundation-api(직원 태스크) 의 배경 작업이 매물 아웃박스를 5초마다 읽어 같은 DB 의 받은편지함에 넣는 것이고, 서비스 감사 사건이 사슬에 묶이는 건 가져오기 주기(하루)만큼 늦다 | 받은편지함 배달은 큐·웹훅, 감사는 사건 버스로 거의 실시간 | DB 를 나눌 때(S16): 중계 배경 작업의 받은편지함 싱크만 큐·웹훅 배달로 바꾸면 된다. 감사 지연이 요구에 걸릴 때 가져오기를 자주 돌린다 | 0 | `platforms/foundation-platform/services/foundation-api/src/listing_relay.rs`, `platforms/foundation-platform/services/foundation-outbox-publisher/src/audit_import.rs` |
-| S17 | 연결 풀이 회원이 없다는 전제로 작다 | 회원 사용량으로 다시 잰 풀 | 출시 뒤 회원이 쓰기 시작할 때 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database.connection_budget`) |
+| S17 | 연결 풀이 회원이 없다는 전제로 작다: 공짱은 대당 5(api 3·web 2), 최대 3대, 그 몫을 빼고 동시 run 이 7(S10) | 회원 사용량으로 다시 잰 풀 | 출시 뒤 회원이 쓰기 시작할 때 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database.connection_budget`) |
 | S18 | Performance Insights 7일(무료), 모니터링 60초 | 긴 보존과 세밀한 모니터링 | 사고 분석에 7일이 모자랄 때 | 소액 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database.performance_insights_retention_days`) |
 
 ### 네트워크와 앞문
@@ -95,8 +95,8 @@ last_reviewed: 2026-12-20
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
 | S34 | 세션·거부 토큰·갱신 잠금·속도 창이 플랫폼 DB 의 표다(더니어도 Postgres 세션) | Redis·Valkey 묶음(코드는 이미 Redis 프로토콜 클라이언트) | 세션·제한 부하나 DB 연결 압박 | Valkey Serverless 약 7.5 | `platforms/foundation-platform/config/aws-platform.contract.json` (`gongzzang_app.reason`), `consoles/dawneer/server/src/session.rs` |
-| S35 | 검색 엔진(Meilisearch)이 데이터 API 작업 안의 컨테이너, 시작할 때마다 색인을 다시 만든다 | 별도 검색 묶음(색인 빌드와 서빙 분리, 복제) | 검색 부하나 색인 크기가 작업 하나를 넘을 때 | 데이터 API 25.5 안 | `platforms/foundation-platform/config/search-index.contract.json`, `platforms/foundation-platform/infra/aws/data-api.tf` |
-| S36 | 데이터 API 가 시작할 때 DuckDB 사본을 만들어 새 판은 새 배포다 | 무중단 교체(핫 리로드)나 별도 서빙 층 | 판 갱신이 하루보다 잦아질 때 | 미정 | `platforms/foundation-platform/infra/aws/data-api.tf` |
+| S35 | 검색 엔진(Meilisearch)이 데이터 API 작업 안의 컨테이너(대마다 하나), 12-22부터 전국 색인을 들고 시작할 때마다 다시 만든다 | 별도 검색 묶음(색인 빌드와 서빙 분리, 복제) | 검색 부하나 색인 크기가 작업 하나를 넘을 때 | 데이터 API 25.5 안 | `platforms/foundation-platform/config/search-index.contract.json`, `platforms/foundation-platform/infra/aws/data-api.tf` |
+| S36 | 데이터 API 가 시작할 때 DuckDB 사본(12-22부터 전국)을 만들어 새 판은 새 배포다 | 무중단 교체(핫 리로드)나 별도 서빙 층 | 판 갱신이 하루보다 잦아질 때 | 미정 | `platforms/foundation-platform/infra/aws/data-api.tf` |
 | S37 | 매물 필터를 메모리에서 하고(수백 행) 웹이 지도 상자의 모든 쪽을 가져온다 | 같은 필터를 SQL 과 타일로 | 매물이 많아질 때 | 0 | `platforms/foundation-platform/services/foundation-listing-api/src/lib.rs`, `products/gongzzang/apps/web/lib/listings/platform.ts` |
 | S38 | 카탈로그 검색이 `ILIKE '%…%'` 전체 스캔(약 1,448 행) | `pg_trgm` GIN 인덱스 | 10만 행을 넘거나 키 입력마다 많은 세션이 부를 때 | 0 | `platforms/foundation-platform/crates/catalog/catalog-infrastructure/src/sqlx_repository.rs` |
 | S39 | 공짱 API 가 인증 요청마다 회원 서비스를 한 번 부른다 | 토큰 만료까지 sub→member_id 캐시 | 지연이 보일 때 | 0 | `products/gongzzang/crates/product-identity-infrastructure/src/middleware.rs` |
@@ -121,6 +121,7 @@ last_reviewed: 2026-12-20
 | S51 | 공고 수집은 글자·OCR 추출을 하지 않는다 | 인텔리전스 노드의 문서 추출 | 문서 추출을 켤 때 | AI 노드 안 | `platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_notice_collect.rs` |
 | S52 | 이벤트 버스가 없다. 카탈로그 아웃박스는 Dagster 자산 하나가, 매물 아웃박스는 foundation-api 배경 작업이 5초 폴링으로 중계한다(아웃박스마다 길 하나) | 관리형 이벤트 버스(EventBridge·MSK)나 CDC | 이벤트 소비자가 늘거나 DB 를 나눌 때(S16) | 미정 | `platforms/foundation-platform/orchestration/foundation_dagster/outbox.py`, `platforms/foundation-platform/services/foundation-api/src/listing_relay.rs` |
 | S53 | Iceberg 스냅샷 30일, 지운 표 7일 복구, 고아 파일 정리는 손으로 | 정기 고아 정리, 긴 창 | R2 에서 고아 정리를 한 번 검증한 뒤 | R2 바이트 | `platforms/foundation-platform/contracts/lakehouse/lakehouse-maintenance.contract.json`, `platforms/foundation-platform/config/lakekeeper-prod.contract.json` |
+| S93 | 주변 시설(주변 kind)은 시설 파일 하나가 바뀌면 전 시도를 다시 계산한다(시설 파일은 표 통째 입력) | 바뀐 시설 둘레(H3 링 안)의 영향받는 필지만 다시 계산 | 1월(결정됨): 바뀐 것만 반영을 필지 단위로 넓힐 때 | 전 시도 재계산 run 비용 | `platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs` (`whole_table_inputs`) |
 
 ### 백업과 복구
 
