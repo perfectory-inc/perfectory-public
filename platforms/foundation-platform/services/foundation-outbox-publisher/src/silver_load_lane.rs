@@ -186,6 +186,11 @@ impl TablePass {
         self.derivation.is_some()
     }
 
+    /// The table's rows at the head the pass commits on, a pinned relation; `None` for a table with no snapshot.
+    pub(crate) fn head_rows(&self) -> Option<&str> {
+        self.head_rows.as_deref()
+    }
+
     /// The snapshot the pass commits on; `None` for a table with none.
     pub(crate) const fn head(&self) -> Option<i64> {
         self.head

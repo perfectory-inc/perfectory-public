@@ -422,7 +422,7 @@ pub(crate) fn removal_changes_of(
     removal_changes_in(stage, contract, table, tables, complete, "TRUE", load)
 }
 
-/// [`removal_changes_of`] of a load whose object is the whole of one part of the table, at `head`.
+/// [`removal_changes_of`] of a load whose object is the whole of one part of the table.
 ///
 /// `within` is a predicate over the table's columns: the staged rows are compared with that part's
 /// current rows alone, and a marker goes to each of its keys the object no longer holds. The 실거래
@@ -433,22 +433,12 @@ pub(crate) fn removal_changes_of(
 pub fn removal_changes_within(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
-    head: Option<i64>,
-    staged: &str,
-    out: &str,
+    table: &str,
+    tables: (&str, &str),
     within: &str,
     load: (&str, &str, i64),
 ) -> anyhow::Result<(u64, u64)> {
-    let pinned = head.map(|head| at_head(contract, head)).transpose()?;
-    removal_changes_in(
-        stage,
-        contract,
-        pinned.as_deref(),
-        (staged, out),
-        true,
-        within,
-        load,
-    )
+    removal_changes_in(stage, contract, Some(table), tables, true, within, load)
 }
 
 // `{name}` is a placeholder of the SQL text, not a format argument.

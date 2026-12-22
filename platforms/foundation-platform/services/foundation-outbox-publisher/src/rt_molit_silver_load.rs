@@ -37,8 +37,8 @@ use foundation_publisher_silver::{
     process_memory,
     rt_molit_silver_stage::{
         link_bound_breached, load_reference, month_changes, place_export, planned_objects,
-        read_parcels, rejected_share, stage_export, Pins, PlannedObject, RtMolitSource, Staged,
-        REJECTED_TABLE, TABLE,
+        read_months, read_parcels, rejected_share, stage_export, Pins, PlannedObject,
+        RtMolitSource, Staged, REJECTED_TABLE, TABLE,
     },
     silver_changes::{result_checks, ResultChecks},
 };
@@ -122,13 +122,8 @@ impl Run {
         let (linked, changes, removed, result) = {
             let stage = &*locked(stage)?;
             let linked = place_export(stage, table, object, index, self.ingested_at_epoch_seconds)?;
-            let (changes, removed) = month_changes(
-                stage,
-                table,
-                pass.head(),
-                object,
-                self.ingested_at_epoch_seconds,
-            )?;
+            let (changes, removed) =
+                month_changes(stage, table, object, self.ingested_at_epoch_seconds)?;
             let result = result_checks(stage, table, "rt_changes")?;
             (linked, changes, removed, result)
         };
@@ -283,6 +278,12 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         false,
     )
     .await?;
+    read_months(
+        &*locked(&stage)?,
+        contract(TABLE.as_str())?,
+        pass.head_rows(),
+        &objects,
+    )?;
     let mut loaded = Vec::with_capacity(objects.len());
     let mut checks = BTreeMap::new();
     let mut below_bound = Vec::new();
