@@ -2,7 +2,7 @@
 status: current
 owner: identity-platform
 doc_type: README
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-23
 ---
 
 # Identity Platform
@@ -54,6 +54,16 @@ bash scripts/compose-smoke.sh -- start-all
 
 사장 계정은 Zitadel 설치가 `owner@<조직 도메인>` 으로 만듭니다. 사장의 회사 메일 주소는 개인정보라 저장소에 두지 않고, 비공개 자리 `perfectory-platform/identity-staff-owner`(`{"email": ...}`)에 둡니다. 신원 설정 작업이 이 주소를 읽어 사장 아이디와 인증된 메일로 한 번 바꿉니다. 자리가 비어 있으면 아무것도 바꾸지 않습니다(계약 `identity.staff_owner_reason`).
 
+## Zitadel 판을 올리고 되돌리기
+
+Zitadel 과 로그인 화면은 늘 같은 판으로 함께 올립니다. 버전과 digest 는 `infra/aws/identity.tf` 의 `zitadel_pins`, `tools/technology-versions.contract.json`, 계약 `images.mirrors` 세 곳에서 같이 바꿉니다.
+
+- 올리기 전에 릴리스 노트의 "Upgrade notes" 와 `cmd/setup` 의 차이를 봅니다. 표가 바뀌면 되돌리는 길이 달라집니다.
+- 표가 그대로면 되돌리기는 앞 커밋을 되돌려 다시 배포하는 것뿐입니다. v4.21.0 → v4.23.2 가 그렇습니다. 올린 뒤의 데이터로 v4.21.0 을 다시 띄워 비밀번호와 인증 앱 로그인이 되는 것을 확인했습니다(2026-12-23, 로컬).
+- 데이터까지 되돌려야 하면 RDS 의 시점 복원(35일)을 씁니다. 그래서 올리기 직전 시각을 착지 기록에 적습니다.
+
+메일 링크(초대, 비밀번호 재설정)는 요청한 브라우저에서 한 시간 안에 열어야 원래 앱으로 돌아갑니다. 그 밖에는 비밀번호를 정한 뒤 기본 주소로 갑니다. 직원은 더니어, 회원은 공짱 첫 화면입니다(`infra/identity-zitadel` 의 `default_redirect_uri`).
+
 ## 직원 비상 계정
 
 직원의 2단계 인증은 선택입니다(`config/staff-login-policy.v1.json`, 사장 결정 12-21). 등록한 사람은 로그인마다 그 수단을 써야 하므로, 사장이 2단계 수단을 잃으면 사장 계정이 잠깁니다. 이를 막는 것이 비상 계정입니다(규모 장부 S29, 계약 `identity.break_glass`).
@@ -73,7 +83,7 @@ bash scripts/compose-smoke.sh -- start-all
 4. 사용자 → 잠긴 계정 → 인증 수단에서 잃어버린 OTP·패스키를 지웁니다. 그 사람은 다음 로그인 때 새 2단계를 등록합니다.
 5. 끝나면 `identity.break_glass.generation` 을 1 올려 커밋합니다(읽힌 비밀번호와 TOTP 를 버림).
 
-2단계 수단을 둘 이상 두라는 안내는 지금 로그인 화면에도 정책에도 없습니다. Zitadel v4.21 로그인 정책은 수단의 개수를 요구하거나 권하는 설정이 없고, Login V2 는 수단이 하나도 없을 때만 등록 화면을 띄웁니다(`apps/login` 의 `choose-second-factor-to-setup`). 복구 코드는 API(`GenerateRecoveryCodes`)에만 있고 Login V2 로그인 화면에서는 쓸 수 없습니다.
+2단계 수단을 둘 이상 두라는 안내는 지금 로그인 화면에도 정책에도 없습니다. Zitadel v4.23 로그인 정책은 수단의 개수를 요구하거나 권하는 설정이 없고, Login V2 는 수단이 하나도 없을 때만 등록 화면을 띄웁니다(`apps/login` 의 `choose-second-factor-to-setup`). 복구 코드는 API(`GenerateRecoveryCodes`)에만 있고 Login V2 로그인 화면에서는 쓸 수 없습니다.
 
 ## 규칙
 

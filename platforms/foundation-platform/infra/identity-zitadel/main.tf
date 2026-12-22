@@ -606,8 +606,8 @@ output "access" {
   }
 }
 
-# The five decisions are the policy file's; every other field is the v4.21.0 instance default as its admin API
-# answered it (2026-12-09, a fresh instance): the resource takes no partial policy.
+# The five decisions are the policy file's; every other field but the default address is the instance default as the
+# admin API answered it (2026-12-09, a fresh v4.21.0; unchanged in v4.23.2): the resource takes no partial policy.
 resource "zitadel_login_policy" "staff" {
   org_id                        = local.org_id
   user_login                    = local.login.allow_username_password
@@ -618,7 +618,9 @@ resource "zitadel_login_policy" "staff" {
   force_mfa_local_only          = false
   passwordless_type             = "PASSWORDLESS_TYPE_ALLOWED"
   hide_password_reset           = false
-  default_redirect_uri          = ""
+  # Where someone who opened a mail link ends (an invitation, a reset an administrator sent, or a link opened in another
+  # browser or after an hour): without one, a page that only says they are signed in.
+  default_redirect_uri          = local.consoles["dawneer"].post_logout_redirect_uris[0]
   allow_domain_discovery        = true
   # Staff sign in with their mail address as well as their user name (contract identity.staff_owner_reason).
   disable_login_with_email = false
@@ -629,6 +631,18 @@ resource "zitadel_login_policy" "staff" {
   multi_factor_check_lifetime   = "12h0m0s"
   second_factors                = ["SECOND_FACTOR_TYPE_OTP", "SECOND_FACTOR_TYPE_U2F"]
   multi_factors                 = ["MULTI_FACTOR_TYPE_U2F_WITH_VERIFICATION"]
+}
+
+# What a new instance has since v4.23.0 and an older one is told to set: an organization proves a domain it adds, and
+# nobody makes an organization from the sign-up page (closed at the edge as well).
+resource "zitadel_default_domain_policy" "instance" {
+  user_login_must_be_domain                   = false
+  validate_org_domains                        = true
+  smtp_sender_address_matches_instance_domain = false
+}
+
+resource "zitadel_instance_restrictions" "instance" {
+  disallow_public_org_registration = true
 }
 
 # The members' organization (contract identity.member_login): its own login policy and social providers, so the staff
@@ -691,7 +705,7 @@ resource "zitadel_org_idp_oidc" "member" {
   auto_linking        = each.value.auto_linking
 }
 
-# The five decisions are the policy file's; every other field is the staff policy's (the v4.21.0 instance default).
+# The five decisions are the policy file's; every other field but the default address is the staff policy's.
 resource "zitadel_login_policy" "members" {
   org_id                        = zitadel_org.members.id
   user_login                    = local.member_login.allow_username_password
@@ -702,7 +716,7 @@ resource "zitadel_login_policy" "members" {
   force_mfa_local_only          = false
   passwordless_type             = "PASSWORDLESS_TYPE_ALLOWED"
   hide_password_reset           = false
-  default_redirect_uri          = ""
+  default_redirect_uri          = "${local.members["gongzzang"].login_base_uri}/"
   allow_domain_discovery        = true
   password_check_lifetime       = "240h0m0s" # gitleaks:allow (a duration, not a password)
   external_login_check_lifetime = "240h0m0s"
@@ -812,7 +826,7 @@ data "zitadel_human_user" "owner" {
 
 # One test mail to the owner each time the mail settings change, or the call that sends it: Zitadel's admin API
 # TestSMTPConfigById (POST /admin/v1/smtp/{id}/_test), which runs the same command as the console's "test" button. Its
-# successor TestEmailProviderSMTPById answers 501 UNIMPLEMENTED in v4.21.0 (identity config :9, 2026-12-10): the
+# successor TestEmailProviderSMTPById answers 501 UNIMPLEMENTED (identity config :9, 2026-12-10; still in v4.23.2): the
 # server implements it under another name (internal/api/grpc/admin/email.go TestEmailProviderById, still so on main),
 # so the gRPC default answers. A failed test fails the configuration, and so the apply: the mail settings are not
 # proven until a mail went out, and the next apply tries again.
