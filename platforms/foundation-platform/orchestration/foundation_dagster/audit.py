@@ -208,6 +208,48 @@ def read_github(session, audit, since):
     return events
 
 
+# ---------------------------------------------------------------- the staff's access record, reviewed
+
+STAFF_ACCESS = "staff_access_in_order"
+# Every event of a staff member's own carries `address` (foundation-shared-kernel staff_address.rs), and no other does.
+STAFF_EVENTS = ("SELECT actor_subject, action, object_id, after FROM audit.event WHERE occurred_at >= %s "
+                "AND source IN ('member', 'listing') AND jsonb_exists(after, 'address')")
+
+
+def reviewed(rows, most_seen):
+    """(what is out of order, the counts) of the staff events `rows` (STAFF_EVENTS). The counts and findings name no
+    person and no address: they go to Slack and Dagster's pages, the record itself stays in the database."""
+    seen, places, unknown, sign_ins = {}, set(), 0, 0
+    for subject, action, object_id, after in rows:
+        person = seen.setdefault(subject.removeprefix("staff:"), set())
+        unknown += after["address"] is None
+        # Asked without the console's word, the edge names one address and there is no `through`.
+        places.add(after.get("through"))
+        sign_ins += action == "staff.sign_in"
+        if not action.startswith("staff.sign_"):
+            many = after.get("member_ids") or after.get("seen")
+            person.update(many if isinstance(many, list) else [object_id])
+    most = max(map(len, seen.values()), default=0)
+    findings = [text for wrong, text in (
+        (unknown, f"{unknown} staff event(s) have no address"),
+        (len(places) > 1, f"staff requests came through {len(places)} places, not the console's alone"),
+        (most > most_seen, f"one staff member saw {most} members, listings and reports, over {most_seen}"),
+    ) if wrong]
+    return findings, {"staff": len(seen), "sign_ins": sign_ins, "events": len(rows), "most_seen_by_one": most}
+
+
+def staff_events(url, since):
+    import psycopg2
+
+    connection = psycopg2.connect(url, connect_timeout=10)
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(STAFF_EVENTS, (since,))
+            return cursor.fetchall()
+    finally:
+        connection.close()
+
+
 # ---------------------------------------------------------------- the runs
 
 
@@ -292,7 +334,8 @@ def weekly(now):
 
 def definitions(platform=None):
     """The two audit assets and their automation sensor, or nothing while `audit.enabled` is false."""
-    from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, Definitions, MaterializeResult, asset)
+    from dagster import (AssetCheckResult, AssetCheckSpec, AssetKey, AutomationCondition,
+                         AutomationConditionSensorDefinition, Definitions, MaterializeResult, asset)
 
     from foundation_dagster import instigators
 
@@ -305,6 +348,8 @@ def definitions(platform=None):
 
     @asset(key=import_key, group_name=KIND, kinds={"postgres"},
            automation_condition=AutomationCondition.on_cron(*collect_lane.cron_of(audit["import"]["beat"])),
+           check_specs=[AssetCheckSpec(STAFF_ACCESS, asset=import_key, description=(
+               "What staff saw since the last run is in order (contract audit.staff_access)."))],
            description="CloudTrail's changes and GitHub's merged pull requests and deploys, into the audit chain "
                        ".")
     def audit_import(context):
@@ -325,8 +370,12 @@ def definitions(platform=None):
                             encoding="utf-8")
             url = database_url(session.client("secretsmanager"), platform)
             publisher("import-audit-events", environment(url, FOUNDATION_AUDIT_EVENTS_FILE=str(path)), context.log.info)
+        findings, looked = reviewed(staff_events(url, since), audit["staff_access"]["most_seen"])
         counts = {source: sum(1 for each in events if each["source"] == source) for source in ("aws", "github", "deploy")}
-        return MaterializeResult(metadata={"read_until": mark, "read_since": since.isoformat(), **counts})
+        return MaterializeResult(
+            metadata={"read_until": mark, "read_since": since.isoformat(), **counts},
+            check_results=[AssetCheckResult(check_name=STAFF_ACCESS, passed=not findings,
+                                            metadata={**looked, "findings": "; ".join(findings)})])
 
     @asset(key=digest_key, group_name=KIND, kinds={"postgres"},
            automation_condition=AutomationCondition.on_cron(*collect_lane.cron_of(audit["digest"]["beat"])),
