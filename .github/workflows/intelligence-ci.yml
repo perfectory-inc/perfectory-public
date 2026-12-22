@@ -85,14 +85,6 @@ jobs:
         uses: ./.github/actions/pinned-cache
         with:
           mode: restore
-      # scripts/ci/apt-install.sh keeps the .deb files it had to download here; a hit installs this
-      # job's packages with no network (the 2026-11-11 Ubuntu mirror outage).
-      - name: Restore apt package cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/apt
-          key: apt-packages-v1-${{ runner.os }}-${{ github.job }}
-          restore-keys: apt-packages-v1-${{ runner.os }}-${{ github.job }}-
       - name: Set up Rust
         uses: ./.github/actions/rust-setup
         with:
@@ -130,14 +122,6 @@ jobs:
       - name: cargo-deny (supply-chain policy)
         working-directory: ${{ github.workspace }}
         run: cargo xtask ci cargo-deny platforms/intelligence-platform --locked
-      # Saved from main's runs only, and only when apt-install.sh downloaded a set the
-      # restored cache did not hold.
-      - name: Save apt package cache
-        if: ${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/apt
-          key: apt-packages-v1-${{ runner.os }}-${{ github.job }}-${{ env.PERFECTORY_APT_CACHE_SAVE }}
 
   # The one context the launch gate requires of this workflow (tools/github/main-launch-gate.json): every job passed or
   # was not needed. A job the change scope skipped is skipped, not failed, so an untouched area is green.

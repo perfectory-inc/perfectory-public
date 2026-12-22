@@ -46,13 +46,10 @@ MAIN_REF = "refs/heads/main"
 REQUIRED_JOB = "required"
 # The verification tool every area CI runs lives outside every area.
 XTASK_RUN = re.compile(r"cargo\s+.*xtask\s+(verify|integration)")
-# xtask installs an area's Debian packages through scripts/ci/apt-install.sh (tools/xtask/src/process.rs).
-XTASK_INPUTS = ("tools/xtask/**", ".cargo/config.toml", "rust-toolchain.toml", "scripts/ci/apt-install.sh")
+XTASK_INPUTS = ("tools/xtask/**", ".cargo/config.toml", "rust-toolchain.toml")
 # Repository files a workflow names in its steps are its inputs without being listed.
 NAMED_FILE = re.compile(r"(?<![\w./-])((?:[\w.-]+/)+[\w.-]+\.(?:sh|py|json|toml|yml|yaml))\b")
-# A name written from the checkout root counts like a bare one. 2026-11-19, #1510 changed
-# scripts/ci/apt-install.sh; three workflows run it as "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh"
-# and none of them took it as an input (the name was read as GITHUB_WORKSPACE/scripts/...).
+# A name written from the checkout root counts like a bare one (#1510).
 CHECKOUT_ROOT = re.compile(r"\$GITHUB_WORKSPACE/|\$\{GITHUB_WORKSPACE\}/|\$\{\{ ?github\.workspace ?\}\}/")
 # A local action a step uses (`uses: ./.github/actions/rust-setup`) is read through its action.yml.
 LOCAL_ACTION = re.compile(r"^\s*(?:-\s+)?uses:\s*\./([\w./-]+?)/?\s*(?:#.*)?$", re.MULTILINE)

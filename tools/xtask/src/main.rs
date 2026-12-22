@@ -32,9 +32,6 @@ struct Area {
     slug: &'static str,
     /// Path from the repository root.
     dir: &'static str,
-    /// Debian packages needed to build native dependencies before verification
-    /// (e.g. aws-lc-sys needs cmake). Empty for pure-Rust areas.
-    apt_deps: &'static [&'static str],
     /// Non-Rust tests owned by this area and required by the same authoritative
     /// verification entrypoint. Empty means the area has no such suite.
     python_tests: &'static [PythonTests],
@@ -293,7 +290,6 @@ const AREAS: &[Area] = &[
     Area {
         slug: "gongzzang",
         dir: "products/gongzzang",
-        apt_deps: &[],
         python_tests: &[],
         node_tests: &[],
 
@@ -309,14 +305,6 @@ const AREAS: &[Area] = &[
     Area {
         slug: "foundation",
         dir: "platforms/foundation-platform",
-        // The complete workspace/all-features build includes aws-lc-sys (cmake).
-        // Keep the native headers here (rather than relying on a developer image)
-        // so CI and the Docker verification harness share the same reproducible
-        // prerequisite contract. The vendored librdkafka and its transports
-        // (libssl, libsasl2, libcurl, zlib) left with the Kafka broadcaster.
-        // libclang-dev: the court auction browser sessions (wreq)
-        // generate BoringSSL bindings with bindgen.
-        apt_deps: &["cmake", "libclang-dev", "python3", "python3-pytest"],
         python_tests: &[
             PythonTests {
                 dir: "services/foundation-provider-acquisition-worker",
@@ -484,7 +472,6 @@ const AREAS: &[Area] = &[
     Area {
         slug: "identity",
         dir: "platforms/identity-platform",
-        apt_deps: &[],
         python_tests: &[],
         node_tests: &[],
 
@@ -512,7 +499,6 @@ const AREAS: &[Area] = &[
         dir: "platforms/intelligence-platform",
         // No native -dev headers since the event backbone left: rdkafka-sys was the
         // only crate that built C from source. python3 runs the jobs' tests below.
-        apt_deps: &["python3"],
         python_tests: &[
             // The document text job: its own logic, stdlib only; the tools it
             // drives are measured in its image.
@@ -578,7 +564,6 @@ const AREAS: &[Area] = &[
     Area {
         slug: "dawneer",
         dir: "consoles/dawneer",
-        apt_deps: &[],
         python_tests: &[],
         node_tests: &[NodeTests {
             dir: "web",
@@ -590,7 +575,6 @@ const AREAS: &[Area] = &[
     Area {
         slug: "tooling",
         dir: "tools/xtask",
-        apt_deps: &[],
         python_tests: &[],
         node_tests: &[],
         live_lanes: &[],
@@ -737,17 +721,11 @@ fn selection_for(area: &Area, affected: bool, log: &mut FailureLog) -> Option<Se
 fn verify(area: &Area, part: VerifyPart, affected: bool, log: &mut FailureLog) {
     let dir = repo_root().join(area.dir);
     if part == VerifyPart::Suites {
-        ensure_apt(area.apt_deps);
         return verify_suites(area, &dir, affected, log);
     }
     let Some(selection) = selection_for(area, affected, log) else {
         return;
     };
-    // The native headers are for the crates; a selection of none needs none (an
-    // `apt-get` before the selection took 4m07s on a documentation-only pull request, #870).
-    if part == VerifyPart::Whole || !selection.is_empty() {
-        ensure_apt(area.apt_deps);
-    }
     match part {
         VerifyPart::Cargo => return verify_cargo(area, &dir, &selection, log),
         VerifyPart::Suites => return verify_suites(area, &dir, affected, log),
@@ -856,12 +834,6 @@ fn integration_lane(area: &Area, lane_name: &str, affected: bool, log: &mut Fail
         return;
     }
     let dir = root.join(area.dir);
-    if targets
-        .iter()
-        .any(|target| selection.verifies(&target.package))
-    {
-        ensure_apt(area.apt_deps);
-    }
     let mut lane_total = 0;
     let mut lane_targets = 0;
     for (target, command) in targets.iter().zip(lane_commands(lane, &targets)) {

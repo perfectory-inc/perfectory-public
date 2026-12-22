@@ -42,40 +42,6 @@ pub(crate) fn cargo_capturing_stdout(area_dir: &Path, args: &[&str]) -> Result<S
     Ok(stdout)
 }
 
-/// Install Debian packages needed by an area's complete verification suite. No-op when empty.
-///
-/// The one implementation is `scripts/ci/apt-install.sh`, which every workflow step that needs a
-/// package also runs: it returns at once when everything is installed (the verification image bakes
-/// these in, so the harness needs no network), installs from the runner's package cache when it can,
-/// and otherwise downloads only from mirrors that answered a probe, with retries. A second copy of
-/// that logic here is how the 2026-11-11 mirror outage failed xtask's lanes while a workflow step
-/// alone would have been fixed.
-pub(crate) fn ensure_apt(deps: &[&str]) {
-    if deps.is_empty() {
-        return;
-    }
-    if !tool_exists("apt-get") {
-        eprintln!(
-            "xtask: apt-get not found; make sure these are installed before verifying: {}",
-            deps.join(" ")
-        );
-        return;
-    }
-    run(Command::new("bash")
-        .arg(repo_root().join("scripts/ci/apt-install.sh"))
-        .args(deps));
-}
-
-pub(crate) fn tool_exists(name: &str) -> bool {
-    Command::new(name)
-        .arg("--version")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-}
-
 /// Run a command; on failure print it and exit with its code. This is a gate, not
 /// a library — failing fast with the exact command is the right behaviour.
 pub(crate) fn run(command: &mut Command) {

@@ -54,7 +54,6 @@ class Fixture:
                         "tools/xtask/**",
                         ".cargo/config.toml",
                         "rust-toolchain.toml",
-                        "scripts/ci/apt-install.sh",
                     ],
                 }
             },
@@ -66,7 +65,6 @@ class Fixture:
             "tools/xtask/src/main.rs": "",
             ".cargo/config.toml": "",
             "rust-toolchain.toml": "",
-            "scripts/ci/apt-install.sh": "",
             "scripts/ci/example-setup.sh": "",
             "docs/guide.md": "",
             "tools/areas.contract.json": json.dumps({"areas": [{"dir": "platforms/example"}]}),
@@ -183,7 +181,7 @@ class DecideTest(unittest.TestCase):
         self.assertTrue(fixture.decide("pull_request", {"platforms/example/scripts/e2e.sh"}))
 
     def test_named_file_written_from_the_checkout_root(self) -> None:
-        """2026-11-19, #1510: three workflows run `"$GITHUB_WORKSPACE/scripts/ci/apt-install.sh"` and a
+        """2026-11-19, #1510: three workflows run `"$GITHUB_WORKSPACE/scripts/ci/<name>.sh"` and a
         change to that script started none of their jobs; the name after the slash was not read."""
         for spelling in ('"$GITHUB_WORKSPACE/scripts/ci/tool.sh"', '"${GITHUB_WORKSPACE}/scripts/ci/tool.sh"',
                          "${{ github.workspace }}/scripts/ci/tool.sh"):

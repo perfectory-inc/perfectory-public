@@ -6,7 +6,6 @@
         "consoles/dawneer/**",
         "platforms/foundation-platform/generated/openapi/lineage-review.v1.json",
         "tools/xtask/**",
-        "scripts/ci/apt-install.sh",
         ".cargo/config.toml",
         "rust-toolchain.toml",
         "platforms/foundation-platform/generated/openapi/catalog.v1.json",
@@ -21,7 +20,6 @@
       "paths": [
         "platforms/intelligence-platform/**",
         "tools/xtask/**",
-        "scripts/ci/apt-install.sh",
         ".cargo/config.toml",
         "rust-toolchain.toml",
         "platforms/identity-platform/generated/openapi/identity.v1.json",
@@ -34,7 +32,6 @@
         "platforms/identity-platform/**",
         "platforms/foundation-platform/config/identity-route-policies.contract.json",
         "tools/xtask/**",
-        "scripts/ci/apt-install.sh",
         "scripts/ci/docker-pull.sh",
         ".cargo/config.toml",
         "rust-toolchain.toml"
@@ -44,7 +41,6 @@
       "paths": [
         "products/gongzzang/**",
         "tools/xtask/**",
-        "scripts/ci/apt-install.sh",
         ".cargo/config.toml",
         "rust-toolchain.toml",
         "platforms/foundation-platform/config/r2-connections.contract.json",
@@ -147,7 +143,6 @@
         "docs/technology-stack.md",
         "deny.toml",
         "tools/xtask/**",
-        "scripts/ci/apt-install.sh",
         ".cargo/config.toml",
         "tools/technology-versions.contract.json",
         "tools/biome/**",
@@ -384,7 +379,6 @@
       "scripts/ci/aqua.py",
       "tools/pinned-artifacts.json",
       "scripts/ci/rust-setup.sh",
-      "scripts/ci/apt-install.sh",
       "scripts/ci/generate-declared.sh"
     ],
     "run_all_in_workspace": [

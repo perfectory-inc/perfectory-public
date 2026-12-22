@@ -90,6 +90,19 @@ loopback(port) if {
 	port.host_ip == "127.0.0.1"
 }
 
+# A file named otherwise is not judged (lefthook.yml picks `*compose*`), so none is pulled in from here.
+deny contains msg if {
+	some name, service in input.services
+	file := object.get(service, ["extends", "file"], "compose.yml")
+	not regex.match(`^[^$]*compose[^/$]*\.ya?ml$`, file)
+	msg := sprintf("service %s: extends %s, which the Compose policy does not judge; name it *compose*.yml", [name, file])
+}
+
+deny contains msg if {
+	input.include
+	msg := "include is unsupported; the Compose policy judges one file at a time"
+}
+
 deny contains msg if {
 	some name, service in input.services
 	image := service.image
