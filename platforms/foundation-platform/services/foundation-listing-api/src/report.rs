@@ -240,7 +240,8 @@ pub async fn file(
         if open {
             return Ok::<_, anyhow::Error>(Err(StatusCode::CONFLICT));
         }
-        if today >= report.per_member_per_day {
+        // The flow probe reports its own listing alone, once for each deploy of the flow's services.
+        if !caller.probe && today >= report.per_member_per_day {
             return Ok(Err(StatusCode::TOO_MANY_REQUESTS));
         }
         sqlx::query(

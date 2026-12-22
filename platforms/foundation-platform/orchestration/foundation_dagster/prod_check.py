@@ -1256,8 +1256,8 @@ def load_tokens(platform, context):
 
 
 def identity_clients(platform, context):
-    """The login flow's machine users' clients and the token endpoint, as the identity config task wrote them
-    (contract identity.load_test, secret identity.secrets.load_clients), for k6's environment alone."""
+    """The login flow's machine users' clients, the token endpoint and the member flow probe's reviewer, as the identity
+    config task wrote them (secret identity.secrets.load_clients), for k6's environment alone."""
     try:
         value = context.client("secretsmanager").get_secret_value(SecretId=platform["identity"]["secrets"]["load_clients"])["SecretString"]
     except Exception as error:  # noqa: BLE001 - no clients yet: the identity config task has not run since they were declared
@@ -1265,7 +1265,7 @@ def identity_clients(platform, context):
     clients = json.loads(value)
     if not clients.get("clients"):
         raise Unfinished("the load clients' secret holds no client")
-    return json.dumps({"token_url": clients["token_url"], "clients": clients["clients"]})
+    return clients
 
 
 def sign_in_app(flow, platform, context):
@@ -1281,8 +1281,8 @@ def sign_in_app(flow, platform, context):
 
 
 def gongzzang_members(flow, platform, context):
-    """The signed-in Gongzzang flow's: the site (the member app's redirect's origin), the load members' login names
-    (identity.synthetic_members.load), their password (identity.secrets.load_members) and the site's Access service
+    """A signed-in Gongzzang flow's: the site (the member app's redirect's origin), its members' login names (the flow's
+    kind of identity.synthetic_members), their password (identity.secrets.load_members) and the site's Access service
     token (gongzzang_app.load_access_secret), for k6's environment alone."""
     secrets = context.client("secretsmanager")
 
@@ -1295,8 +1295,8 @@ def gongzzang_members(flow, platform, context):
     password = held(platform["identity"]["secrets"]["load_members"], "the load members' password")["password"]
     access = held(platform["gongzzang_app"]["load_access_secret"], "the site's Access service token")
     site = urllib.parse.urlsplit(json.loads(sign_in_app(flow, platform, context))["redirect_uri"])
-    load = platform["identity"]["synthetic_members"]["load"]
-    names = [f"{load['username_prefix']}{number + 1}" for number in range(load["count"])]
+    kind = platform["identity"]["synthetic_members"][flow["members"]]
+    names = kind.get("members") or [f"{kind['username_prefix']}{number + 1}" for number in range(kind["count"])]
     return json.dumps({"site": f"{site.scheme}://{site.netloc}", "members": names, "password": password,
                        "access": {"client_id": access["client_id"], "client_secret": access["client_secret"]}})
 
@@ -1353,11 +1353,15 @@ def load_test(args, context):
         uri, warehouse, token = catalog_token(context)
         environment |= {"CATALOG_URI": uri, "CATALOG_WAREHOUSE": warehouse, "CATALOG_TOKEN": token}
     if load["scenarios"][name]["flow"] == "identity_login":
-        environment["IDENTITY_LOAD"] = identity_clients(platform, context)
+        clients = identity_clients(platform, context)
+        environment["IDENTITY_LOAD"] = json.dumps({key: clients[key] for key in ("token_url", "clients")})
     if load["scenarios"][name]["flow"] == "login_page":
         environment["SIGN_IN_APP"] = sign_in_app(flow, platform, context)
-    if load["scenarios"][name]["flow"] == "gongzzang_member":
+    if "members" in flow:
         environment["GONGZZANG_LOAD"] = gongzzang_members(flow, platform, context)
+    if name == "member_flow":
+        clients = identity_clients(platform, context)
+        environment["PROBE_REVIEWER"] = json.dumps({"token_url": clients["token_url"], **clients["probe_reviewer"]})
     with tempfile.TemporaryDirectory() as directory:
         summary = pathlib.Path(directory) / "summary.json"
         # Every sample as k6 takes it (its csv output, gzipped by the file's name), so an instance stopped part way
@@ -1380,7 +1384,8 @@ def load_test(args, context):
     for metric, value in sorted(result["metrics"].items()):
         yield {"instance": instance, "metric": metric, **value}
     # The first instance alone reads the services' and the database's minutes, once for the run.
-    watched, watch_error = ([], None) if instance else watch(load["watch"], platform, start_at, context)
+    unwatched = instance or load["scenarios"][name].get("recurring")
+    watched, watch_error = ([], None) if unwatched else watch(load["watch"], platform, start_at, context)
     yield from watched
     yield {"instance": instance, "scenario": name, "segment": own, "k6_exit": code, "ended": K6_ENDED[code],
            "slo_held": result["slo_held"], "duration_ms": result["state"].get("testRunDurationMs"), "cpu_busiest": busiest,

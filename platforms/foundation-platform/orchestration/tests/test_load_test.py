@@ -21,7 +21,9 @@ LOAD = json.loads((PLATFORM / "config" / "load-test.contract.json").read_text(en
 CONNECTIONS = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
 PLATFORM_CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
 SCRIPT = (PLATFORM / "orchestration" / "load" / "read-paths.js").read_text(encoding="utf-8")
-SCRIPTS = {name: (PLATFORM / "orchestration" / "load" / name).read_text(encoding="utf-8") for name in ("read-paths.js", "services.js", "stages.js")}
+SCRIPTS = {name: (PLATFORM / "orchestration" / "load" / name).read_text(encoding="utf-8") for name in ("read-paths.js", "services.js", "stages.js", "sign-in.js", "member-flow.js")}
+# The scenarios of a round: the recurring ones are checks on a clock, in no round and no budget.
+ROUNDS = {name: scenario for name, scenario in LOAD["scenarios"].items() if not scenario.get("recurring")}
 UNITS = {"s": 1, "m": 60, "h": 3600}
 
 
@@ -59,15 +61,15 @@ def cost_of(round_number):
 
 class ThePlanFitsTheCap(unittest.TestCase):
     def test_every_scenario_fits_its_budget_and_all_fit_the_request_budget(self):
-        for name, scenario in LOAD["scenarios"].items():
+        for name, scenario in ROUNDS.items():
             self.assertLessEqual(planned_requests(scenario), scenario["budget_requests"], name)
             self.assertIn(scenario["flow"], LOAD["flows"], name)
             self.assertGreaterEqual(scenario["instances"], 1, name)
         # Each round's scenarios within that round's request budget (round 1 the cost block, the others cost_round_N).
-        rounds = {scenario.get("round", 1) for scenario in LOAD["scenarios"].values()}
+        rounds = {scenario.get("round", 1) for scenario in ROUNDS.values()}
         self.assertEqual(rounds, {1, 2, 3})
         for round_number in rounds:
-            budgets = sum(scenario["budget_requests"] for scenario in LOAD["scenarios"].values() if scenario.get("round", 1) == round_number)
+            budgets = sum(scenario["budget_requests"] for scenario in ROUNDS.values() if scenario.get("round", 1) == round_number)
             self.assertLessEqual(budgets, cost_of(round_number)["request_budget"], round_number)
 
     def test_the_worst_case_with_no_free_tier_fits_the_cap(self):
@@ -78,7 +80,7 @@ class ThePlanFitsTheCap(unittest.TestCase):
 
     def test_each_instance_s_share_leaves_it_iterations(self):
         # The script's per-instance ceiling: (budget / instances - setup) / mean looks, which must cover its plan.
-        for name, scenario in LOAD["scenarios"].items():
+        for name, scenario in ROUNDS.items():
             bound = LOAD["flows"][scenario["flow"]]["mean_requests_per_iteration"]
             ceiling = (scenario["budget_requests"] / scenario["instances"] - setup_requests(scenario["flow"])) // bound
             self.assertGreaterEqual(ceiling * scenario["instances"], planned_iterations(scenario) - scenario["instances"], name)
@@ -167,8 +169,25 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
         member = json.loads((PLATFORM / "generated" / "openapi" / "member.v1.json").read_text(encoding="utf-8"))
         kinds = member["components"]["schemas"]["ConsentTerms"]["properties"]["kind"]["enum"]
         self.assertTrue(set(gongzzang["required_terms"]) < set(kinds))
+        self.assertEqual(gongzzang["members"], "load")
         self.assertIn("GONGZZANG_LOAD", SCRIPTS["services.js"])
         self.assertIn(gongzzang["service"], LOAD["watch"]["services"])
+
+    def test_the_member_flow_probe_walks_once_as_the_probe_s_members_with_what_the_services_take(self):
+        flow, scenario = LOAD["flows"]["member_flow"], LOAD["scenarios"]["member_flow"]
+        self.assertEqual((scenario["vus"], scenario["iterations"], scenario["instances"], scenario["recurring"]), (1, 1, 1, True))
+        self.assertEqual((flow["script"], PLATFORM_CONTRACT["checks"]["member_flow"]["scenario"]), ("member-flow.js", "member_flow"))
+        self.assertEqual(len(PLATFORM_CONTRACT["identity"]["synthetic_members"][flow["members"]]["members"]), 2)
+        self.assertEqual(flow["required_terms"], LOAD["flows"]["gongzzang_member"]["required_terms"])
+        # A parcel no land register holds: 99 is no 시도.
+        self.assertRegex(flow["listing"]["primary_pnu"], r"^99\d{17}$")
+        self.assertEqual({asset["pnu"] for asset in flow["listing"]["assets"]}, {flow["listing"]["primary_pnu"]})
+        report = json.loads((PLATFORM / "config" / "listing.contract.json").read_text(encoding="utf-8"))["x-listing"]["report"]
+        self.assertIn(flow["report_reason"], [each["code"] for each in report["reasons"]])
+        self.assertEqual({each["decision"]: each["effect"] for each in report["decisions"]}[flow["decision"]], "close")
+        # The walk ends within its time: both waits, and the leftovers' age is past a whole walk.
+        self.assertLess(2 * flow["notice_seconds"], seconds(scenario["maxDuration"]))
+        self.assertGreaterEqual(flow["leftover_minutes"] * 60, seconds(scenario["maxDuration"]))
 
     def test_the_slo_names_each_kind_the_flows_ask(self):
         self.assertEqual({kind for kind, slo in LOAD["slo"]["kinds"].items() if "script" not in slo}, {"tile", "panel"})
@@ -188,7 +207,7 @@ class TheScriptHoldsNoNumbers(unittest.TestCase):
             self.assertNotRegex(text, r"\b(rate|duration|stages|preAllocatedVUs|maxVUs|target)\s*:\s*[\d\"\[]", script)
             self.assertNotRegex(text, r"\b\d{19}\b", "a PNU is drawn at run time, never written")
             for flow in LOAD["flows"].values():
-                for name in flow["steps"].values():
+                for name in flow.get("steps", {}).values():
                     self.assertNotIn(json.dumps(name), text, "a step's group name is the contract's")
             for host in ("perfectory.io", "https://tiles", "https://catalog", "https://api"):
                 self.assertNotIn(host, text, (script, host))

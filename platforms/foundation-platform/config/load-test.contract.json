@@ -204,11 +204,37 @@
       },
       "reason": "Round 3: the member API's reads anyone may make before signing up, the current terms and every published version (generated/openapi/member.v1.json; each a query on the member store), together as the consent page asks them, through the API edge with the load test's token. The edge revalidates each with its ETag, so every request still reaches the service and its pool. A member's own reads need a member's token, which no synthetic member has yet (orca-coord load-test-launch-plan.md section 7). A bound of 2; the mean is the bound."
     },
+    "member_flow": {
+      "script": "member-flow.js",
+      "app_from": "gongzzang_app.client_result",
+      "members": "probe",
+      "member_list": "/api/proxy/listings?limit=1",
+      "required_terms": ["terms_of_service", "privacy_policy"],
+      "listing": {
+        "primary_pnu": "9999910100100010000",
+        "asset_type": "land",
+        "transaction_method": "direct",
+        "deal_type": "sale",
+        "visibility": "public",
+        "sale_price_krw": 1000000000,
+        "assets": [{ "asset_type": "land", "is_primary": true, "order_number": 1, "pnu": "9999910100100010000" }]
+      },
+      "report_reason": "fake_listing",
+      "decision": "take_down",
+      "note": "member flow probe",
+      "reviewer_scope": "openid urn:zitadel:iam:org:project:id:{project_id}:aud urn:zitadel:iam:org:project:roles",
+      "assertion_seconds": 300,
+      "notice_seconds": 240,
+      "notice_every_seconds": 5,
+      "leftover_minutes": 15,
+      "reason": "The member flow probe (coordinator 2026-12-23), a check and no load: one walk of what members and staff do, on production, as they do it. The first of identity.synthetic_members.probe signs in on the site, lists a parcel no land register holds (listing) for the synthetic business the member service gave it, and submits it; the probe's reviewer, a machine user whose role ListingProbe reaches a probe's listings alone, publishes it; the second member reports it; the reviewer takes it down; and each of the two finds its notification on the site within notice_seconds (the outbox relay's and the inbox's looks are each half a minute). The walk also asks for the listing as a visitor and as a member and must be told there is none. It starts by closing what an earlier walk that stopped part way left, older than leftover_minutes so that two walks at once keep their own. It runs once a day and after a deploy that moves a service of the flow (infra/aws member-flow.tf, contract checks.member_flow)."
+    },
     "gongzzang_member": {
       "script": "services.js",
       "service": "gongzzang_app",
       "kind": "gongzzang",
       "app_from": "gongzzang_app.client_result",
+      "members": "load",
       "member_page": "/profile",
       "member_read": "/api/proxy/me/notifications",
       "member_list": "/api/proxy/listings?limit=1",
@@ -908,6 +934,15 @@
         }
       ]
     },
+    "member_flow": {
+      "recurring": true,
+      "instances": 1,
+      "flow": "member_flow",
+      "executor": "per-vu-iterations",
+      "vus": 1,
+      "iterations": 1,
+      "maxDuration": "15m"
+    },
     "gongzzang_smoke": {
       "round": 3,
       "instances": 1,
@@ -982,7 +1017,7 @@
       ]
     }
   },
-  "scenarios_reason": "Each scenario is one k6 scenario (executor and its shape as k6 names them, rates in looks per timeUnit across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned looks times the flow's mean_requests_per_iteration, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 64 looks a second and stops at the abort error rate or its budget; spike goes from 1 to 10 looks a second (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort). The rates were halved or lowered when the journey's mix added its exploration (2026-12-11), so the budgets stay. spread_cold is the packs' cold read on keys over every 시도 and lane: one instance, three looks a second for five minutes. Round 2 (round 2; config/aws-platform scaling cpu_target_reason): one step ramp a service, the listing API, the data API and the Lakekeeper catalog, each looks a second doubling from 5 to 160 every 70 s (10 s up, a minute held). Each step is shorter than target tracking's scale-out (three one-minute points over target, then a task's start), so a step's service CPU is the running tasks' own; the stage where the kind's SLO first fails is the break, the stage before it is C, and the next doubling's CPU rise is the headroom. The runner prints each stage's window; the service's CPU and running task count over those windows come from metric-stats after the run, and a stage where the count grew is not read. identity_steps is the login's step ramp (slice B), as the other services'; its egress nat sends it out through the NAT instance's fixed address (aws-platform network.egress.address) instead of a public address of its own, so the issuer's login rate limit can exempt that address for the run (aws-platform identity.rate_limit_reason): a token grant's answer is about 1 KB, some 30 MB over the ramp, nothing beside the NAT's baseline.",
+  "scenarios_reason": "A recurring scenario (member_flow) is a check on a clock, in no round and no round's budget. Each other scenario is one k6 scenario (executor and its shape as k6 names them, rates in looks per timeUnit across every instance), its flow, its instances (the launcher's fan-out, each instance one execution segment, so the rates divide among them) and budget_requests, the most requests it may send (its planned looks times the flow's mean_requests_per_iteration, plus every instance's setup). smoke and journey are the baseline; ramp doubles the rate each minute to 64 looks a second and stops at the abort error rate or its budget; spike goes from 1 to 10 looks a second (10x) in 30 s; cold is the cache-cold path; soak holds the baseline 30 minutes. A running instance also stops itself once it has run its share of budget_requests (exec.test.abort). The rates were halved or lowered when the journey's mix added its exploration (2026-12-11), so the budgets stay. spread_cold is the packs' cold read on keys over every 시도 and lane: one instance, three looks a second for five minutes. Round 2 (round 2; config/aws-platform scaling cpu_target_reason): one step ramp a service, the listing API, the data API and the Lakekeeper catalog, each looks a second doubling from 5 to 160 every 70 s (10 s up, a minute held). Each step is shorter than target tracking's scale-out (three one-minute points over target, then a task's start), so a step's service CPU is the running tasks' own; the stage where the kind's SLO first fails is the break, the stage before it is C, and the next doubling's CPU rise is the headroom. The runner prints each stage's window; the service's CPU and running task count over those windows come from metric-stats after the run, and a stage where the count grew is not read. identity_steps is the login's step ramp (slice B), as the other services'; its egress nat sends it out through the NAT instance's fixed address (aws-platform network.egress.address) instead of a public address of its own, so the issuer's login rate limit can exempt that address for the run (aws-platform identity.rate_limit_reason): a token grant's answer is about 1 KB, some 30 MB over the ramp, nothing beside the NAT's baseline.",
   "cost": {
     "cap_usd": 10,
     "request_budget": 1900000,
