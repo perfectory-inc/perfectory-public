@@ -75,7 +75,7 @@
     "keep": ["foundation-unit-failed@.service", "foundation-unit-failed@.service.d"]
   },
   "retired_host_paths": {
-    "$comment": "What the retired data host left on this node that the playbook deletes (coordinator 2026-12-19, decision item 11): its Postgres data directory, whose database moved to RDS on 2026-11-20 (its own marker file says so), and one old release's environment file, readable by every user. Then (coordinator 2026-12-22, / at 96%) its work copies, release artifacts, caches and build leftovers (its current release stays: the model runtime's OnFailure runs a script of it): Silver and Gold copies whose canon is Lakekeeper, and run directories whose Bronze objects R2 holds (every collected object matched an R2 Bronze key by its manifest's sha256 or key, read with prod-check r2-list). Kept until the coordinator decides: legal-dong-code (42 change probes the collector never wrote, live_write false) and map-edit-fold (17 boundary zips of 2026-07-02 no R2 key names by sha256). Exact paths only, never a pattern; nothing under foreign_data.",
+    "$comment": "What the retired data host left on this node that the playbook deletes (coordinator 2026-12-19, decision item 11): its Postgres data directory, whose database moved to RDS on 2026-11-20 (its own marker file says so), and one old release's environment file, readable by every user. Then (coordinator 2026-12-22, / at 96%) its work copies, release artifacts, caches and build leftovers (its current release stays: the model runtime's OnFailure runs a script of it): Silver and Gold copies whose canon is Lakekeeper, and run directories whose Bronze objects R2 holds (every collected object matched an R2 Bronze key by its manifest's sha256 or key, read with prod-check r2-list). legal-dong-code goes too: its 42 files R2 lacks are the collector's changed-since probes, which it never stores (the code refuses a live write of one: a narrowing of the table only to decide whether the table is needed, and the table is Bronze whenever its rows change). Kept until those are in Bronze: map-edit-fold (17 boundary zips of 2026-07-02 no R2 key names by sha256). The idle Sail server of 2026-08-28 (no unit, stopped by hand 2026-12-22: no connection, no log line or I/O since then) and its venv go. Exact paths only, never a pattern; nothing under foreign_data.",
     "paths": [
       "/var/lib/foundation-postgres",
       "/opt/foundation-platform/releases/a70e832dca9e5dd9fb749cd8e1750619611745b7/.foundation-floor.env",
@@ -134,7 +134,10 @@
       "/home/perfectory/lakehouse-state",
       "/home/perfectory/foundation-platform-compute",
       "/home/perfectory/tile-toolchain",
-      "/home/perfectory/claude-scratch"
+      "/home/perfectory/claude-scratch",
+      "/var/lib/foundation-platform/legal-dong-code",
+      "/home/perfectory/sail-venv",
+      "/home/perfectory/sail-server.log"
     ]
   },
   "log_limits": {
