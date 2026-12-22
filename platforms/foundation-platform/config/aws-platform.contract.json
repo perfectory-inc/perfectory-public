@@ -499,8 +499,8 @@
     "event_log_cleanup": {
       "beat": {"every": "day"},
       "size": "small",
-      "delete": false,
-      "delete_reason": "Coordinator 2026-12-22: the first run counts alone (rows of each kind, rows that would go, table sizes); the coordinator turns this on once the count was read.",
+      "delete": true,
+      "delete_reason": "Coordinator 2026-12-22, after the count of 2026-12-22: 174,836 rows, none of them past its days yet, so the first rows go in January. The switch stays to stop it.",
       "ids_per_statement": 20000,
       "event_days": 30,
       "event_types": ["ENGINE_EVENT", "HANDLED_OUTPUT", "LOADED_INPUT", "PIPELINE_CANCELING", "PIPELINE_ENQUEUED", "PIPELINE_STARTING", "RESOURCE_INIT_FAILURE", "RESOURCE_INIT_STARTED", "RESOURCE_INIT_SUCCESS", "STEP_INPUT", "STEP_OUTPUT", "STEP_WORKER_STARTED", "STEP_WORKER_STARTING"],
