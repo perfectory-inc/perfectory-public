@@ -64,7 +64,7 @@ gongzzang/
 ├── apps/web/                   TS / Next.js 사용자 사이트 (UI만, 비즈니스 로직 0)
 ├── services/gongzzang-api/     Rust HTTP API 서버 (Axum)
 ├── crates/                     Rust 라이브러리: <기능>-<층> (예: admin-action-domain), shared-kernel,
-│                               gongzzang-persistence, gongzzang-outbox, repo-guard 등
+│                               gongzzang-persistence, gongzzang-outbox 등
 ├── packages/                   TS 라이브러리
 │   └── ui/                     디자인 토큰·기본 부품
 ├── contracts/                  코드가 읽는 경계·연동 계약(JSON)
@@ -81,8 +81,6 @@ apps/*          → packages/*
 services/*      → crates/*
 crates/*-domain → crates/shared-kernel 만 (다른 기능 import 금지)
 ```
-
-`crates/repo-guard` 가 `crates/<기능>-<층>` 이름과 묶음 폴더(`crates/domain`) 금지를 검사한다.
 
 ---
 
