@@ -444,9 +444,9 @@ impl std::ops::AddAssign for Loaded {
 /// source's current rows are chosen over the nation first, then filtered, since a key's rows may
 /// lie in two 시도.
 ///
-/// A part is a 시도 and no smaller: `scope` is a key column of `gold.place_link` and of every panel, and
-/// a place's document gathers its rows of the whole 시도, so the 시도 is the row's own unit here, not
-/// a memory chunk (`kind_versions_parts` cuts those).
+/// Parts bound memory: the land characteristics and the real transactions ran out of it read over the
+/// nation. A part is a 시도 and no smaller (`kind_versions_parts` cuts by 시군구), since a panel's document
+/// gathers a place's rows of the whole 시도 and a place's rows may lie in several 시군구.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Part<'a> {
     /// Every row.
