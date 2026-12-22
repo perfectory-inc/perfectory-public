@@ -57,10 +57,8 @@ pub struct Session {
 pub enum Checked {
     /// The person is who they said.
     Session(Session),
-    /// The name or the password is wrong (one answer for both: no name is confirmed).
+    /// The name or the password is wrong, or the account is locked (one answer: no name is confirmed).
     Wrong,
-    /// Too many wrong passwords: the lockout policy locked the user.
-    Locked,
 }
 
 /// A finished external login.
@@ -112,10 +110,8 @@ pub enum Outcome {
     Gone,
     /// Not a member's request, or not a member: refused.
     Refused,
-    /// The name or the password is wrong.
+    /// The name or the password is wrong, or the account is locked.
     Wrong,
-    /// The user is locked.
-    Locked,
     /// The provider gave no e-mail, which a new member needs.
     NeedsEmail,
 }
@@ -198,7 +194,6 @@ impl SignIn {
                 Outcome::Callback(self.directory.callback(request, &session).await?)
             }
             Checked::Wrong => Outcome::Wrong,
-            Checked::Locked => Outcome::Locked,
         })
     }
 
@@ -388,11 +383,13 @@ impl ZitadelDirectory {
             Err(body) => {
                 let id = error_id(&body);
                 match id.as_str() {
-                    // The lock itself, and a user it (or an administrator) made inactive.
-                    "COMMAND-JLK35" | "COMMAND-SFA3t" | "SESSION-Gj4ko" => Ok(Checked::Locked),
-                    // The password; the user gone; an external login unfinished, expired or another user's.
-                    "COMMAND-3M0fs" | "COMMAND-Df4b3" | "COMMAND-Df4bw" | "COMMAND-SAf42"
-                    | "COMMAND-O8xk3w" => Ok(Checked::Wrong),
+                    // The lock itself and a user it (or an administrator) made inactive, told as a wrong password: a
+                    // name nobody has gets the same answer. Then the password; the user gone; an external login
+                    // unfinished, expired or another user's.
+                    "COMMAND-JLK35" | "COMMAND-SFA3t" | "SESSION-Gj4ko" | "COMMAND-3M0fs"
+                    | "COMMAND-Df4b3" | "COMMAND-Df4bw" | "COMMAND-SAf42" | "COMMAND-O8xk3w" => {
+                        Ok(Checked::Wrong)
+                    }
                     _ => bail!("Zitadel refused CreateSession: {id}"),
                 }
             }
@@ -634,7 +631,6 @@ fn refused(outcome: &Outcome) -> Response {
         Outcome::Gone => (StatusCode::NOT_FOUND, "gone"),
         Outcome::Refused => (StatusCode::FORBIDDEN, "refused"),
         Outcome::Wrong => (StatusCode::UNAUTHORIZED, "wrong"),
-        Outcome::Locked => (StatusCode::LOCKED, "locked"),
         Outcome::NeedsEmail => (StatusCode::UNPROCESSABLE_ENTITY, "needs_email"),
     };
     (status, Json(json!({ "result": result }))).into_response()
@@ -776,13 +772,10 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
     } } } });
     let mut password = outcomes(&common);
     password.insert("200".to_owned(), callback.clone());
-    password.extend(outcomes(&[
-        (
-            "401",
-            "result wrong: 아이디나 비밀번호가 틀렸다(어느 쪽인지 말하지 않는다).",
-        ),
-        ("423", "result locked: 비밀번호를 여러 번 틀려 잠겼다."),
-    ]));
+    password.extend(outcomes(&[(
+        "401",
+        "result wrong: 아이디나 비밀번호가 틀렸거나 잠긴 계정이다(어느 쪽인지 말하지 않는다).",
+    )]));
     let mut finish = outcomes(&common);
     finish.insert("200".to_owned(), callback);
     finish.extend(outcomes(&[
@@ -844,7 +837,7 @@ mod tests {
 
     /// What a real Zitadel 4.23.2 (and 4.21.0) answered: the sentence is English, the id is the same in any language.
     #[tokio::test]
-    async fn a_wrong_password_and_a_locked_member_are_told_apart_from_a_failure(
+    async fn a_wrong_password_and_a_locked_member_get_one_answer_and_a_failure_another(
     ) -> anyhow::Result<()> {
         let refuse = |Json(body): Json<Value>| async move {
             let (id, message) = match body["checks"]["password"]["password"].as_str() {
@@ -864,7 +857,7 @@ mod tests {
         let wrong = zitadel.password_session("member", "wrong").await?;
         assert!(matches!(wrong, Checked::Wrong));
         let locked = zitadel.password_session("member", "locked").await?;
-        assert!(matches!(locked, Checked::Locked));
+        assert!(matches!(locked, Checked::Wrong));
         assert!(zitadel.password_session("member", "other").await.is_err());
         Ok(())
     }

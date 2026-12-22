@@ -3933,7 +3933,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description result wrong: 아이디나 비밀번호가 틀렸다(어느 쪽인지 말하지 않는다). */
+            /** @description result wrong: 아이디나 비밀번호가 틀렸거나 잠긴 계정이다(어느 쪽인지 말하지 않는다). */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -3949,13 +3949,6 @@ export interface operations {
             };
             /** @description result gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다. */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description result locked: 비밀번호를 여러 번 틀려 잠겼다. */
-            423: {
                 headers: {
                     [name: string]: unknown;
                 };

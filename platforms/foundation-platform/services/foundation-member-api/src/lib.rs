@@ -39,6 +39,7 @@ pub mod import_documents;
 mod inbox;
 pub mod inquiry;
 pub mod link;
+pub mod locks;
 pub mod nice;
 mod office;
 mod openapi;
@@ -1306,13 +1307,28 @@ fn logins(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<dyn link::L
     ))))
 }
 
+/// Zitadel as the login client reaches it: none without its token.
+///
+/// # Errors
+/// The issuer has no host, or the HTTP client cannot be built.
+fn login_client(settings: &MemberApiSettings) -> anyhow::Result<Option<zitadel::Api>> {
+    let (Some(token), Some(url)) = (&settings.sign_in_token, &settings.zitadel_url) else {
+        return Ok(None);
+    };
+    let issuer_host = reqwest::Url::parse(&settings.oidc_issuer)
+        .ok()
+        .and_then(|issuer| issuer.host_str().map(str::to_owned))
+        .context("the issuer names no host")?;
+    zitadel::Api::new(url.clone(), issuer_host, token.clone()).map(Some)
+}
+
 /// The members' sign-in the settings name: none without the login client's token.
 ///
 /// # Errors
 /// The token comes without the Zitadel URL's organization or the member apps, the issuer has no host, or the HTTP
 /// client cannot be built.
 fn members_sign_in(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<sign_in::SignIn>>> {
-    let (Some(token), Some(url)) = (&settings.sign_in_token, &settings.zitadel_url) else {
+    let Some(api) = login_client(settings)? else {
         return Ok(None);
     };
     let organization = settings
@@ -1323,15 +1339,10 @@ fn members_sign_in(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<si
     if clients.is_empty() {
         bail!("the sign-in needs the member apps' client ids");
     }
-    let issuer_host = reqwest::Url::parse(&settings.oidc_issuer)
-        .ok()
-        .and_then(|issuer| issuer.host_str().map(str::to_owned))
-        .context("the issuer names no host")?;
     let caller = settings
         .sign_in_caller
         .clone()
         .context("the sign-in needs the product API's caller secret")?;
-    let api = zitadel::Api::new(url.clone(), issuer_host, token.clone())?;
     Ok(Some(Arc::new(sign_in::SignIn::new(
         Arc::new(sign_in::ZitadelDirectory::new(api)),
         organization,
@@ -1422,6 +1433,9 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     let agency = identity(settings)?;
     tokio::spawn(inbox::tell_listing_news(pool.clone()));
     tokio::spawn(business::decide_claims(pool.clone(), queries.clone()));
+    if let Some(api) = login_client(settings)? {
+        tokio::spawn(locks::keep_looking(locks::ZitadelAccounts::new(api)));
+    }
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the member API listens");
     axum::serve(

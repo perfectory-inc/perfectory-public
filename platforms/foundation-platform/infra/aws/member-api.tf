@@ -126,6 +126,34 @@ resource "aws_cloudwatch_log_group" "member_api" {
   retention_in_days = local.contract.logs.retention_days
 }
 
+# A locked account, or five minutes in which no one looked after them (contract identity.lockout): one count and one
+# alarm, and the log line says which and for whom, by id.
+resource "aws_cloudwatch_log_metric_filter" "account_locks" {
+  count          = local.contract.identity.lockout.enabled ? 1 : 0
+  name           = "${local.project}-account-locks"
+  log_group_name = aws_cloudwatch_log_group.member_api.name
+  pattern        = join(" ", [for line in values(local.contract.identity.lockout.log) : "?\"${line}\""])
+  metric_transformation {
+    namespace = "${local.project}/identity"
+    name      = "AccountLocks"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "account_locks" {
+  count               = local.contract.identity.lockout.enabled ? 1 : 0
+  alarm_name          = "${local.project}-account-locks"
+  alarm_description   = "An account was locked by wrong passwords, or locked accounts were not looked after for 5 minutes: ${aws_cloudwatch_log_group.member_api.name} says which. The person opens it with Reset Password on the login page; for someone who keeps locking one, or a stopped unlock, see contract identity.lockout."
+  namespace           = "${local.project}/identity"
+  metric_name         = aws_cloudwatch_log_metric_filter.account_locks[0].metric_transformation[0].name
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+}
+
 # Execution: pull, write its log, inject its database password, the tunnel token, the members' project id (the
 # audience, member_api_audience of the identity results: a member's token alone) and the member link's token. The api container's own calls to AWS are KMS's
 # alone, as the task role (member_api below).

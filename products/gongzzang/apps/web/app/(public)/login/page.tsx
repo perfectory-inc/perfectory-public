@@ -3,15 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { signInStep } from "@/lib/auth/sign-in";
 import { API, ROUTES } from "@/lib/routes";
 
-const FAILURES = [
-  "wrong",
-  "locked",
-  "gone",
-  "refused",
-  "idp",
-  "needs_email",
-  "unavailable",
-] as const;
+const FAILURES = ["wrong", "gone", "refused", "idp", "needs_email", "unavailable"] as const;
 type Failure = (typeof FAILURES)[number];
 
 function failure(value: string | undefined): Failure | null {

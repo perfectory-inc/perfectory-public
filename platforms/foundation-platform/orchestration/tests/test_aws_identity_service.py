@@ -45,6 +45,23 @@ class IdentityOnAws(unittest.TestCase):
         self.assertNotIn("AssumedRole", pattern)
         self.assertEqual(body("aws_cloudwatch_event_target.identity_tokens_read")["arn"], "${aws_sns_topic.alarms.arn}")
 
+    def test_wrong_passwords_lock_an_account_and_the_log_lines_the_alarm_counts_are_the_member_api_s(self) -> None:
+        # Zitadel never unlocks (4.21.0): the member API does, for a password set with a mailed code. A line reworded
+        # there would silence the alarm.
+        lockout = aws_stack.contract()["identity"]["lockout"]
+        self.assertEqual(lockout["attempts"], 10)
+        self.assertIn("lockout.enabled", text("aws_ecs_task_definition.identity_config") + text("local.identity_config_inputs"))
+        code = (aws_stack.PLATFORM / "services/foundation-member-api/src/locks.rs").read_text(encoding="utf-8")
+        for line in lockout["log"].values():
+            self.assertIn(f'"{line}"', code)
+        counted = body("aws_cloudwatch_log_metric_filter.account_locks")
+        self.assertIn("lockout.log", counted["pattern"])
+        self.assertEqual(counted["log_group_name"], "${aws_cloudwatch_log_group.member_api.name}")
+        zitadel = aws_stack.STACK.parent / "identity-zitadel"
+        policy = body("zitadel_lockout_policy.accounts", zitadel)
+        self.assertIn("local.lockout.enabled", policy["for_each"])
+        self.assertEqual((policy["max_password_attempts"], policy["max_otp_attempts"]), ("${local.lockout.attempts}",) * 2)
+
     def test_the_owner_signs_in_with_an_address_from_a_private_slot_and_staff_sign_in_in_their_organization(self) -> None:
         # The address is a person's: a slot this stack first writes empty and never the repository; only the config task
         # reads it, and a put is a new configuration.
@@ -60,9 +77,10 @@ class IdentityOnAws(unittest.TestCase):
         # sensitive value.
         zitadel = aws_stack.STACK.parent / "identity-zitadel"
         rename = json.dumps(body("terraform_data.owner_login", zitadel))
-        for needle in ("zitadel.user.v2.UserService/UpdateHumanUser", "isVerified", "local.owner_rename"):
+        for needle in ("zitadel.user.v2.UserService/UpdateHumanUser", "isVerified", "local.owner_rename", "UserService/UnlockUser"):
             self.assertIn(needle, rename)
-        self.assertIs(body("zitadel_login_policy.staff", zitadel)["disable_login_with_email"], False)
+        # By address too, except while the owner's name is hidden from someone who keeps locking the account.
+        self.assertEqual(body("zitadel_login_policy.staff", zitadel)["disable_login_with_email"], "${local.owner_hidden}")
         # Dawneer and Access ask for the staff organization, by the results' and the Access client's org id.
         self.assertIn("staff_org_id::", text("aws_ecs_task_definition.staff"))
         self.assertIn("terraform_data.identity_config", json.dumps(body("aws_ecs_service.staff")["depends_on"]))
@@ -249,7 +267,7 @@ class IdentityOnAws(unittest.TestCase):
         # reads; its user lives in the administrators' organization, where no one's sign-in by name can find it.
         zitadel = aws_stack.STACK.parent / "identity-zitadel"
         self.assertEqual(body("zitadel_machine_user.member_sign_in", zitadel)["org_id"], "${zitadel_org.administrators.id}")
-        self.assertEqual(body("zitadel_instance_member.member_sign_in", zitadel)["roles"], ["IAM_LOGIN_CLIENT"])
+        self.assertRegex(body("zitadel_instance_member.member_sign_in", zitadel)["roles"], r"lockout\.enabled \? \[.*IAM_OWNER_VIEWER.*\] : \[\"IAM_LOGIN_CLIENT\"\]")
         output = json.dumps(aws_stack.stack(zitadel)["output"]["member_link"])
         self.assertIn("zitadel_personal_access_token.member_sign_in[local.token_current].token", output)
         self.assertIn("zitadel_application_oidc.member", output)

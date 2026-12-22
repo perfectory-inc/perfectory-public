@@ -21,7 +21,6 @@ struct Fake {
     requests: HashMap<&'static str, AuthRequest>,
     /// name → (user id, organization, password)
     users: Vec<(&'static str, &'static str, &'static str, &'static str)>,
-    locked: Vec<&'static str>,
     intents: HashMap<&'static str, Intent>,
     created: Mutex<Vec<Value>>,
 }
@@ -46,9 +45,6 @@ impl Directory for Fake {
             .map(|(_, id, _, _)| (*id).to_owned()))
     }
     async fn password_session(&self, user: &str, password: &str) -> anyhow::Result<Checked> {
-        if self.locked.contains(&user) {
-            return Ok(Checked::Locked);
-        }
         let right = self
             .users
             .iter()
@@ -130,10 +126,8 @@ fn fake() -> Fake {
         ]),
         users: vec![
             ("trial", "user-trial", MEMBERS, "right-password"),
-            ("locked", "user-locked", MEMBERS, "right-password"),
             ("owner", "user-staff", STAFF, "staff-password"),
         ],
-        locked: vec!["user-locked"],
         intents: HashMap::from([
             (
                 "linked",
@@ -217,10 +211,6 @@ async fn a_password_signs_a_member_in_and_only_a_member() -> anyhow::Result<()> 
     assert_eq!(
         sign_in.password("ours", "nobody", "right-password").await?,
         Outcome::Wrong
-    );
-    assert_eq!(
-        sign_in.password("ours", "locked", "right-password").await?,
-        Outcome::Locked
     );
     // A staff user is never found here, even with their own password.
     assert_eq!(

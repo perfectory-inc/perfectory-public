@@ -53,6 +53,7 @@ locals {
     { name = "TF_VAR_audiences", value = jsonencode(local.identity.audiences) },
     { name = "TF_VAR_member_login_policy", value = file("${local.identity_platform}/config/member-login-policy.v1.json") },
     { name = "TF_VAR_recoveries", value = jsonencode(local.contract.identity.recoveries) },
+    { name = "TF_VAR_lockout", value = jsonencode({ enabled = local.contract.identity.lockout.enabled, attempts = local.contract.identity.lockout.attempts }) },
     { name = "TF_VAR_synthetic_members", value = jsonencode(local.contract.identity.synthetic_members) },
   ]
   # The SMTP credentials the fixed layer keeps (infra/aws-ci-root smtp.tf), by name: this stack never makes or reads it.

@@ -10,7 +10,7 @@ mock_provider "zitadel" {
     defaults = { primary_domain = "perfectory.id.example.test" }
   }
   mock_data "zitadel_human_user" {
-    defaults = { email = "owner@example.test" }
+    defaults = { email = "owner@example.test", is_email_verified = true }
   }
 }
 
@@ -44,6 +44,7 @@ variables {
   member_login_policy   = file("../../../identity-platform/config/member-login-policy.v1.json")
   # Google's client put, Kakao's half put, Naver's not: only Google is made.
   member_idps = jsonencode({ google_client_id = "synthetic", google_client_secret = "synthetic", kakao_client_id = "synthetic" }) # gitleaks:allow (synthetic)
+  lockout     = jsonencode({ enabled = true, attempts = 10 })
   # The owner's address slot as this stack first writes it: empty.
   staff_owner       = "{}"
   synthetic_members = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.synthetic_members)
@@ -195,6 +196,10 @@ run "a_put_address_renames_the_owner_once" {
     target = data.zitadel_human_users.owner_login
     values = { user_ids = [] }
   }
+  override_data {
+    target = data.zitadel_human_users.owner_address
+    values = { user_ids = [] }
+  }
   assert {
     condition     = terraform_data.owner_login != null && local.owner_ids == tolist(["999999999999999999"]) && nonsensitive(local.owner_login == "owner@example.test")
     error_message = "the owner found by the setup name is renamed to the trimmed, lower-cased address"
@@ -213,6 +218,10 @@ run "a_renamed_owner_is_found_by_the_address" {
   }
   override_data {
     target = data.zitadel_human_users.owner_login
+    values = { user_ids = ["999999999999999999"] }
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_address
     values = { user_ids = ["999999999999999999"] }
   }
   assert {
@@ -237,6 +246,10 @@ run "a_slot_that_is_not_an_address_renames_nobody" {
   }
   override_data {
     target = data.zitadel_human_users.owner_login
+    values = { user_ids = [] }
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_address
     values = { user_ids = [] }
   }
   expect_failures = [terraform_data.owner_login]
@@ -330,5 +343,66 @@ run "a_year_ends_inside_a_tokens_life" {
   assert {
     condition     = zitadel_personal_access_token.member_link["12167"].expiration_date == "2028-05-01T00:00:00Z"
     error_message = "a token made in November 2027 expires on the wrong day"
+  }
+}
+
+# Someone keeps locking the owner by the address: a user name of its own renames them once, and the address signs no
+# one in.
+run "a_hidden_name_renames_the_owner_and_closes_the_address" {
+  command = plan
+  variables {
+    staff_owner = jsonencode({ email = "owner@example.test", username = "Quiet-Harbour-7" })
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_setup
+    values = { user_ids = [] }
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_address
+    values = { user_ids = ["999999999999999999"] }
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_login
+    values = { user_ids = [] }
+  }
+  assert {
+    condition     = terraform_data.owner_login != null && nonsensitive(local.owner_login == "quiet-harbour-7") && zitadel_login_policy.staff.disable_login_with_email
+    error_message = "the owner is renamed, and their address no longer signs in"
+  }
+  assert {
+    condition     = nonsensitive(zitadel_human_user.owner_trial[0].email == "owner@example.test")
+    error_message = "the hidden name is written nowhere but on the owner"
+  }
+  assert {
+    condition     = keys(zitadel_lockout_policy.accounts) == ["members", "staff"] && alltrue([for policy in zitadel_lockout_policy.accounts : policy.max_password_attempts == 10 && policy.max_otp_attempts == 10])
+    error_message = "ten wrong passwords or codes lock an account in either organization"
+  }
+}
+
+# A colleague writes the owner's address on their own account: unverified, so they are not the owner.
+run "an_address_nobody_verified_is_not_the_owner" {
+  command = plan
+  variables {
+    staff_owner = jsonencode({ email = "owner@example.test" })
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_setup
+    values = { user_ids = ["999999999999999999"] }
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_address
+    values = { user_ids = ["999999999999999998"] }
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_login
+    values = { user_ids = [] }
+  }
+  override_data {
+    target = data.zitadel_human_user.owner_address
+    values = { is_email_verified = false }
+  }
+  assert {
+    condition     = local.owner_ids == tolist(["999999999999999999"]) && zitadel_user_grant.platform_owner.user_id == "999999999999999999"
+    error_message = "only a verified address names the owner"
   }
 }

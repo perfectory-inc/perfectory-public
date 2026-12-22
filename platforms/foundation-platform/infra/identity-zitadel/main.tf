@@ -87,9 +87,14 @@ variable "owner_username" {
 }
 
 variable "staff_owner" {
-  description = "The owner's staff sign-in address (the contract's identity.secrets.staff_owner), as JSON {\"email\": ...}; {} while unset."
+  description = "The owner's staff sign-in address (the contract's identity.secrets.staff_owner), as JSON {\"email\": ..., \"username\": ...}, the user name only while the address is not it; {} while unset."
   type        = string
   sensitive   = true
+}
+
+variable "lockout" {
+  description = "The contract's identity.lockout, as JSON: whether too many wrong passwords or codes lock an account, and how many."
+  type        = string
 }
 
 variable "console_applications" {
@@ -259,14 +264,37 @@ data "zitadel_org" "staff" {
 locals {
   # An empty or unreadable slot is no address: the owner keeps the setup name and nothing is renamed. The address stays
   # sensitive, so no plan or log shows it; only whether it is set is not.
-  owner_login     = lower(trimspace(try(jsondecode(var.staff_owner).email, "")))
-  owner_login_set = nonsensitive(local.owner_login != "")
+  owner_address   = lower(trimspace(try(jsondecode(var.staff_owner).email, "")))
+  owner_login_set = nonsensitive(local.owner_address != "")
+  # A user name of its own, while someone keeps locking the account by its address (contract identity.lockout): the
+  # address then signs no one in, and the name is known to the owner alone.
+  owner_username = lower(trimspace(try(jsondecode(var.staff_owner).username, "")))
+  owner_hidden   = nonsensitive(local.owner_username != "")
+  owner_login    = local.owner_hidden ? local.owner_username : local.owner_address
 }
 
 data "zitadel_human_users" "owner_setup" {
   org_id           = local.org_id
   user_name        = "${var.owner_username}@${data.zitadel_org.staff.primary_domain}"
   user_name_method = "TEXT_QUERY_METHOD_EQUALS"
+}
+
+data "zitadel_human_users" "owner_address" {
+  org_id       = local.org_id
+  email        = local.owner_address
+  email_method = "TEXT_QUERY_METHOD_EQUALS_IGNORE_CASE"
+
+  lifecycle {
+    enabled = local.owner_login_set
+  }
+}
+
+# A person changes their own e-mail freely, so carrying the owner's address proves nothing until it is verified, which
+# takes the owner's mailbox.
+data "zitadel_human_user" "owner_address" {
+  for_each = toset(local.owner_login_set ? data.zitadel_human_users.owner_address.user_ids : [])
+  org_id   = local.org_id
+  user_id  = each.value
 }
 
 data "zitadel_human_users" "owner_login" {
@@ -280,31 +308,33 @@ data "zitadel_human_users" "owner_login" {
 }
 
 locals {
-  owner_login_ids = local.owner_login_set ? data.zitadel_human_users.owner_login.user_ids : []
-  owner_ids       = distinct(concat(data.zitadel_human_users.owner_setup.user_ids, local.owner_login_ids))
+  owner_address_ids = [for id, user in data.zitadel_human_user.owner_address : id if user.is_email_verified]
+  owner_ids         = distinct(concat(data.zitadel_human_users.owner_setup.user_ids, local.owner_address_ids))
   # One template: HCL's + is numeric (aws-apply 48532733225 failed on "string" + "string", which validate passed
   # because the operands are unknown there; tests/owner.tftest.hcl evaluates it with mocked lookups).
-  owner_found = "the owner matches ${length(data.zitadel_human_users.owner_setup.user_ids)} users by the setup name and ${length(local.owner_login_ids)} by the slot's address, not exactly one"
-  # The rename runs while the owner is still found by the setup name alone; afterwards they are found by the address.
-  owner_rename = local.owner_login_set && length(data.zitadel_human_users.owner_setup.user_ids) == 1 && length(local.owner_login_ids) == 0
+  owner_found = "the owner matches ${length(data.zitadel_human_users.owner_setup.user_ids)} users by the setup name and ${length(local.owner_address_ids)} by the slot's address, verified, not exactly one"
+  # The rename runs while no one carries the name the slot gives.
+  owner_rename = local.owner_login_set && length(local.owner_ids) == 1 && length(try(data.zitadel_human_users.owner_login.user_ids, [])) == 0
 }
 
-# The owner signs in with the slot's address: one UpdateHumanUser makes it their user name and their verified e-mail.
-# It runs once, while they still carry the setup name; the next runs find them by the address and call nothing. Zitadel
+# The owner signs in with the slot's address, or with its user name: one UpdateHumanUser makes that their user name and
+# the address their verified e-mail, and an UnlockUser opens the account if it is locked (Zitadel refuses it otherwise).
+# It runs once for a name; the next runs find someone who carries it and call nothing. Zitadel
 # serves its v2 services over Connect, a JSON POST the image's wget can send (zitadel internal/api/grpc/user/v2
 # server.go RegisterConnectServer); the REST form is a PUT, which it cannot. An empty slot makes no call.
-# shortcut: a later change of the address finds no owner (neither name matches) and fails the configuration with
+# shortcut: a later change of the address finds no owner (neither lookup matches) and fails the configuration with
 # owner_found; put the new address only after renaming the owner to it in the console, until a change is needed often.
 resource "terraform_data" "owner_login" {
   triggers_replace = [local.owner_login, local.owner_ids]
   provisioner "local-exec" {
     interpreter = ["/bin/sh", "-c"]
-    command     = "wget -q -O /dev/null --header \"Authorization: Bearer $TOKEN\" --header \"x-zitadel-instance-host: $INSTANCE\" --header 'Content-Type: application/json' --post-data \"$(printf '{\"userId\":\"%s\",\"username\":\"%s\",\"email\":{\"email\":\"%s\",\"isVerified\":true}}' \"$OWNER\" \"$LOGIN\" \"$LOGIN\")\" \"http://$HOST:$PORT/zitadel.user.v2.UserService/UpdateHumanUser\""
+    command     = "wget -q -O /dev/null --header \"Authorization: Bearer $TOKEN\" --header \"x-zitadel-instance-host: $INSTANCE\" --header 'Content-Type: application/json' --post-data \"$(printf '{\"userId\":\"%s\",\"username\":\"%s\",\"email\":{\"email\":\"%s\",\"isVerified\":true}}' \"$OWNER\" \"$LOGIN\" \"$ADDRESS\")\" \"http://$HOST:$PORT/zitadel.user.v2.UserService/UpdateHumanUser\" && { wget -q -O /dev/null --header \"Authorization: Bearer $TOKEN\" --header \"x-zitadel-instance-host: $INSTANCE\" --header 'Content-Type: application/json' --post-data \"{\\\"userId\\\":\\\"$OWNER\\\"}\" \"http://$HOST:$PORT/zitadel.user.v2.UserService/UnlockUser\" || echo 'the owner was not locked'; }"
     environment = {
       TOKEN    = var.admin_token
       INSTANCE = var.issuer_host
       OWNER    = one(local.owner_ids)
       LOGIN    = local.owner_login
+      ADDRESS  = local.owner_address
       HOST     = var.zitadel_host
       PORT     = tostring(var.zitadel_port)
     }
@@ -313,8 +343,8 @@ resource "terraform_data" "owner_login" {
   lifecycle {
     enabled = local.owner_rename
     precondition {
-      condition     = nonsensitive(can(regex("^[a-z0-9._%+-]+@[a-z0-9-]+(\\.[a-z0-9-]+)+$", local.owner_login)))
-      error_message = "the staff owner slot's email is not a mail address; nothing was renamed"
+      condition     = nonsensitive(can(regex("^[a-z0-9._%+-]+@[a-z0-9-]+(\\.[a-z0-9-]+)+$", local.owner_address)) && (!local.owner_hidden || can(regex("^[a-z0-9._-]{8,60}$", local.owner_username))))
+      error_message = "the staff owner slot's email is not a mail address, or its username is not 8 to 60 of a-z 0-9 . _ -; nothing was renamed"
     }
   }
 }
@@ -707,8 +737,9 @@ resource "zitadel_login_policy" "staff" {
   # browser or after an hour): without one, a page that only says they are signed in.
   default_redirect_uri   = local.consoles["dawneer"].post_logout_redirect_uris[0]
   allow_domain_discovery = true
-  # Staff sign in with their mail address as well as their user name (contract identity.staff_owner_reason).
-  disable_login_with_email      = false
+  # Staff sign in with their mail address as well as their user name (contract identity.staff_owner_reason), but not
+  # while the owner's name is hidden from someone who locks the account by its address.
+  disable_login_with_email      = local.owner_hidden
   password_check_lifetime       = "240h0m0s" # gitleaks:allow (a duration, not a password)
   external_login_check_lifetime = "240h0m0s"
   mfa_init_skip_lifetime        = "720h0m0s"
@@ -750,6 +781,30 @@ resource "zitadel_default_domain_policy" "instance" {
 
 resource "zitadel_instance_restrictions" "instance" {
   disallow_public_org_registration = true
+}
+
+locals {
+  lockout = jsondecode(var.lockout)
+}
+
+# Too many wrong passwords or codes lock an account (contract identity.lockout), a member's too. Zitadel never unlocks it:
+# the member API does once the person sets a new password with a mailed code (its locks.rs).
+resource "zitadel_lockout_policy" "accounts" {
+  for_each              = { for name, id in { staff = local.org_id, members = zitadel_org.members.id } : name => id if local.lockout.enabled }
+  org_id                = each.value
+  max_password_attempts = local.lockout.attempts
+  max_otp_attempts      = local.lockout.attempts
+}
+
+# What the login page answers every wrong password, a name nobody has among them: so it may say how a locked account
+# opens and still not say that there is one. The page has no Korean of its own (4.21.0), so its English carries it.
+resource "zitadel_hosted_login_translation" "staff" {
+  count    = local.lockout.enabled ? 1 : 0
+  org_id   = local.org_id
+  language = "en"
+  translations = jsonencode({ password = { errors = {
+    failedToAuthenticateNoLimit = "로그인하지 못했어요. ${local.lockout.attempts}번 틀리면 계정이 잠겨요. Reset Password 를 눌러 메일로 비밀번호를 다시 정하면 바로 풀려요."
+  } } })
 }
 
 # The members' organization (contract identity.member_login): its own login policy and social providers, so the staff
@@ -1035,7 +1090,9 @@ resource "zitadel_machine_user" "member_sign_in" {
 
 resource "zitadel_instance_member" "member_sign_in" {
   user_id = zitadel_machine_user.member_sign_in.id
-  roles   = ["IAM_LOGIN_CLIENT"]
+  # The viewer reads events, which tell a password set with a mailed code from an administrator's (member API locks.rs).
+  # It adds reading alone: the login client already sets anyone's password.
+  roles = local.lockout.enabled ? ["IAM_LOGIN_CLIENT", "IAM_OWNER_VIEWER"] : ["IAM_LOGIN_CLIENT"]
 }
 
 resource "zitadel_personal_access_token" "member_sign_in" {
@@ -1071,7 +1128,7 @@ resource "zitadel_human_user" "owner_trial" {
   user_name                    = "owner-trial"
   first_name                   = "Owner"
   last_name                    = "Trial"
-  email                        = local.owner_login
+  email                        = local.owner_address
   is_email_verified            = true
   initial_password             = jsondecode(var.owner_trial_credentials).password
   initial_skip_password_change = true
