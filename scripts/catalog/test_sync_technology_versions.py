@@ -81,7 +81,7 @@ class SyncTechnologyVersionsTest(unittest.TestCase):
 
     def sync(self):  # noqa: ANN201 - the script's Sync
         sync = SYNC.Sync(self.root)
-        for step in (sync.javascript, sync.rust, sync.python, sync.opentofu, sync.verification_image, sync.database_images):
+        for step in (sync.javascript, sync.rust, sync.python, sync.opentofu, sync.database_images):
             step()
         return sync
 

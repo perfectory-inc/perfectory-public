@@ -72,12 +72,12 @@ jobs:
       # Every repository-wide tool and its rules (lefthook.yml `checks`), the same list a laptop runs.
       - name: Repository checks
         run: python3 scripts/ci/aqua.py exec -- lefthook run checks
-      # squawk publishes no Windows binary, so it runs here alone: a migration written since the expand/contract
-      # rule (.squawk.toml) breaks nothing the running release reads.
+      # squawk publishes no Windows binary, so it runs here alone: a migration this branch adds breaks nothing the
+      # running release reads (.squawk.toml). A merged migration is never edited, so it is not judged again.
       - name: Migrations only add
         run: |
-          git ls-files 'platforms/foundation-platform/migrations/*.sql' | awk -F/ '$NF > "20261119054702"' \
-            | xargs python3 scripts/ci/aqua.py exec -- squawk --config .squawk.toml
+          git diff --name-only --diff-filter=d origin/main... -- 'platforms/foundation-platform/migrations/*.sql' \
+            | xargs -r python3 scripts/ci/aqua.py exec -- squawk --config .squawk.toml
       # `tooling` is tools/xtask, the fifth Cargo workspace; an area's CI never enters it.
       - name: xtask's own checks
         run: cargo xtask verify tooling
@@ -135,9 +135,10 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      # A Worker's own migrations (services/) are SQLite's, for its D1 database.
       - name: Apply each area's migrations to an empty database
         run: |
-          for folder in $(git ls-files '*/migrations/*.sql' | xargs -n1 dirname | sort -u); do
+          for folder in $(git ls-files '*/migrations/*.sql' ':!*/services/*' | xargs -n1 dirname | sort -u); do
             database="$(basename "$(dirname "$folder")" | tr - _)"
             createdb "$database"
             for file in "$folder"/*.sql; do
