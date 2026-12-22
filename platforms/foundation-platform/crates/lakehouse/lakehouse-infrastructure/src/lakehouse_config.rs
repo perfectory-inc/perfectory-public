@@ -126,9 +126,6 @@ pub struct LakehouseCatalogReaderSettings {
 }
 
 impl LakehouseCatalogConfig {
-    /// The writer token's name.
-    pub const WRITER_TOKEN_ENV: &'static str = TOKEN_ENV;
-
     /// The read-only token's name: what a `DuckDB` read attaches the catalog with (`LakehouseRead`).
     pub const READER_TOKEN_ENV: &'static str = READER_TOKEN_ENV;
 
@@ -295,9 +292,6 @@ impl CatalogClientSettings {
 }
 
 impl LakehouseCatalogClient {
-    /// The client secret's variable, for a task definition that injects it from its secret store.
-    pub const SECRET_ENV: &'static str = CLIENT_SECRET_ENV;
-
     /// The lane's catalog client from the environment ([`CatalogClientSettings`]); `None` when the run
     /// holds none (a run on the current catalog).
     ///

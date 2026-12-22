@@ -178,58 +178,6 @@ pub fn utc_now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true)
 }
 
-/// GitHub Actions secrets that must be configured before a dispatch in the given mode is allowed to
-/// run, keyed by dispatch mode. This is the single source of truth shared by the cutover dispatcher
-/// and the secret configurator. `SupplyChainReleaseGates` intentionally requires none.
-pub const REQUIRED_SECRETS: &[(&str, &[&str])] = &[
-    (
-        "FOUNDATION_PLATFORM_DATABASE_URL",
-        &["ProductionOrchestrator"],
-    ),
-    (
-        foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_URI,
-        &["ProductionOrchestrator"],
-    ),
-    (
-        foundation_shared_kernel::settings::names::LAKEHOUSE_WAREHOUSE,
-        &["ProductionOrchestrator"],
-    ),
-    (
-        foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_WRITER_TOKEN,
-        &["ProductionOrchestrator"],
-    ),
-    (
-        foundation_shared_kernel::settings::names::R2_LAKEHOUSE_BUCKET,
-        &["ProductionOrchestrator"],
-    ),
-    (
-        foundation_shared_kernel::settings::names::R2_LAKEHOUSE_ENDPOINT,
-        &["ProductionOrchestrator"],
-    ),
-    (
-        foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_ACCESS_KEY_ID,
-        &["ProductionOrchestrator"],
-    ),
-    (
-        foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_SECRET_ACCESS_KEY,
-        &["ProductionOrchestrator"],
-    ),
-    (
-        foundation_shared_kernel::settings::names::OUTBOX_WEBHOOK_SECRET,
-        &["ConsumerReceiverE2E"],
-    ),
-];
-
-/// Resolve the secrets required for a dispatch `mode` from [`REQUIRED_SECRETS`]. `mode == "All"`
-/// returns every managed secret name.
-pub fn required_secrets_for_mode(mode: &str) -> Vec<&'static str> {
-    REQUIRED_SECRETS
-        .iter()
-        .filter(|(_, modes)| mode == "All" || modes.contains(&mode))
-        .map(|(name, _)| *name)
-        .collect()
-}
-
 pub fn git_head(root: &Path) -> String {
     Command::new("git")
         .args(["-C", &root.to_string_lossy(), "rev-parse", "HEAD"])

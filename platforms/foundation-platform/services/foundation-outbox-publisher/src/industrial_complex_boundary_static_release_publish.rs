@@ -19,8 +19,3 @@ const SPEC: UnitStaticReleaseSpec = UnitStaticReleaseSpec {
 pub async fn run() -> anyhow::Result<()> {
     boundary_static_release_publish::run(&SPEC).await
 }
-
-/// Runs the destructive local-store experiments used by the disposable boundary proof.
-pub async fn run_local_mutation_guard_proof() -> anyhow::Result<()> {
-    boundary_static_release_publish::run_local_mutation_guard_proof(&SPEC).await
-}

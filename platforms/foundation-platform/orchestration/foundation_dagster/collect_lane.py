@@ -43,10 +43,6 @@ A load lane's tables are held to their data contracts after each materialization
 job's own evaluation (scripts/ops/data-quality-check.py, its rules read by contract_rules.py), through the lane's
 catalog client and the publisher's `lakehouse-query` (contract_checks). lanes.py declares one blocking check per
 rule, so a failure fails the run and reaches the alarm channel (alerts.py).
-
-`import-ledger` is the one-off of the rollout (infra/aws/ledger-import.tf, before the service moves): the host's
-exports of the ledger rows of the sources whose lanes moved (control/evidence/ledger_move/) go
-into the AWS ledger, each through the publisher's `import-bronze-ledger-rows`, which keeps what is there.
 """
 
 import base64
@@ -106,7 +102,6 @@ LAKEHOUSE_CONTRACTS = PLATFORM_ROOT / "contracts" / "lakehouse"
 # production contract (its name names the principal slots).
 LAKEKEEPER = PLATFORM_ROOT / "config" / "lakekeeper-declaration.v1.json"
 LANE_PREFIXES = PLATFORM_ROOT / "config" / "collect-lane-prefixes.v1.json"  # each lane's R2 prefixes (generated)
-TABLE_MOVES = PLATFORM_ROOT / "config" / "table-moves.contract.json"
 LAKEKEEPER_CONTRACT = PLATFORM_ROOT / "config" / "lakekeeper-prod.contract.json"
 # The quality job's evaluation of the data contracts' rules, which a load lane runs after it materializes (W109f).
 QUALITY = PLATFORM_ROOT / "scripts" / "ops" / "data-quality-check.py"
@@ -150,9 +145,6 @@ INPUTS, HAND = "inputs", "hand"
 TABLE_STATE, LEDGER_STATE = "table", "ledger"
 NO_STATE_OBJECT = (TABLE_STATE, LEDGER_STATE)
 # A command that asked nothing because what it needs is not there yet (`foundation-job-not-ready <what>`).
-# The rollout's one-off that moves the host's ledger exports into the AWS ledger; its vendor alias reads them.
-LEDGER_IMPORT = "bronze_ledger_import"
-LEDGER_EXPORTS = "control/evidence/ledger_move/"
 
 
 def contract(job_list=None):
@@ -1404,96 +1396,13 @@ def region_rule_here(declaration=None):
     return {module.CODE_SNAPSHOT_TABLE, module.CODE_CHANGE_TABLE} <= tables
 
 
-def ledger_exports(store, bucket):
-    """The keys of the host's ledger exports (`<LEDGER_EXPORTS><date>-<source>.jsonl.gz`), in name order."""
-    keys = []
-    for page in store.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=LEDGER_EXPORTS):
-        keys.extend(item["Key"] for item in page.get("Contents", []) if item["Key"].endswith(".jsonl.gz"))
-    return sorted(keys)
-
-
-def table_moves():
-    """The names of the table groups that move once (config/table-moves.contract.json, which table_move.rs compiles in)."""
-    return [move["name"] for move in json.loads(TABLE_MOVES.read_text(encoding="utf-8"))["moves"]]
-
-
-def superseded_moves():
-    """The exports a later group replaces (config/table-moves.contract.json `superseded`): the import passes them by,
-    and they stay where they are (W135: the tile ledger's first export, refused on a PostGIS-era release)."""
-    return set(json.loads(TABLE_MOVES.read_text(encoding="utf-8")).get("superseded", {}))
-
-
-def import_ledger(run_id, secrets_client, lambda_client, log, program=None, store_factory=object_store, declaration=None,
-                  moves=None, superseded=None):
-    """The rollout's one-off: every host ledger export into the AWS ledger, through the
-    publisher's `import-bronze-ledger-rows`, which keeps every row already there (so a second run imports
-    nothing). Returns the export keys; RunFailed on the first that does not import, and before any import while a
-    source the declaration moves (ledger_sources) or a table group that moves (config/table-moves.contract.json) has
-    no export yet (infra/aws/ledger-import.tf runs it only when ledger_sources or the importer changes, W126h). The
-    host job bronze_ledger_export that wrote the exports retired with the host (W136, 2026-12-16) after writing every
-    one; the step goes in its own pull request."""
-    platform = contract()
-    credentials = vended(lambda_client, vendor_function(platform), LEDGER_IMPORT, run_id)
-    reader = credentials.get("reader")
-    if not reader:
-        raise RunFailed(f"the vendor gave {LEDGER_IMPORT} no read credential on {LEDGER_EXPORTS}")
-    store = store_factory({**credentials, "writer": reader})
-    passed_by = superseded_moves() if superseded is None else set(superseded)
-    exports = [key for key in ledger_exports(store, credentials["bucket"])
-               if key[len(LEDGER_EXPORTS) + 11:-len(".jsonl.gz")] not in passed_by]
-    declared = {source for sources in (declaration or lakekeeper_declaration())["ledger_sources"].values() for source in sources}
-    # The table groups that move once (config/table-moves.contract.json, W130): their exports are due as a source's.
-    declared |= set(table_moves() if moves is None else moves)
-    # `<date YYYY-MM-DD>-<source>.jsonl.gz`, as the publisher's bronze_ledger_move::exported_source reads it.
-    missing = sorted(declared - {key[len(LEDGER_EXPORTS) + 11:-len(".jsonl.gz")] for key in exports})
-    if missing:
-        raise RunFailed(f"no export yet under {LEDGER_EXPORTS} of {', '.join(missing)}: the host job "
-                        "bronze_ledger_export that wrote them retired (W136): a source the host never held needs no import")
-    program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
-    command = "import-bronze-ledger-rows"
-    argv = [*program, command] if isinstance(program, (list, tuple)) else [program, command]
-    base = {
-        env_name("RUNTIME_ENV"): "production",
-        env_name("EXECUTION_CONTEXT"): "service",
-        env_name("R2_LAKEHOUSE_ENDPOINT"): endpoint(credentials),
-        env_name("R2_LAKEHOUSE_BUCKET"): credentials["bucket"],
-        env_name("R2_LAKEHOUSE_REGION"): "auto",
-        **reader_environment(reader, credential_process(LEDGER_IMPORT, run_id, "reader")),
-        # The publisher: the tile publication ledger's move writes publication revisions (W135).
-        "DATABASE_URL": database_url(secrets_client, platform, "publisher"),
-    }
-    # The sources' exports first, then the table groups in the contract's order (config/table-moves.contract.json): a
-    # group whose rows another's reference comes before it (orchestration/tests/test_table_move.py; W135: a reference
-    # refused the tile ledger's first import on 2026-12-09, a group a later one could need).
-    groups = table_moves() if moves is None else moves
-    exports.sort(key=lambda key: (groups.index(group) + 1 if (group := key[len(LEDGER_EXPORTS) + 11:-len(".jsonl.gz")])
-                                  in groups else 0, key))
-    for key in exports:
-        log(f"{LEDGER_IMPORT}: {key}")
-        done = subprocess.run(argv, env={**os.environ, **base, env_name("LEDGER_IMPORT_OBJECT"): key},
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                              errors="replace", check=False)
-        for line in done.stdout.splitlines():
-            log(redact(line))
-        if done.returncode != 0:
-            raise RunFailed(f"{command} exited {done.returncode} on {key}")
-    return exports
-
-
 if __name__ == "__main__":
     import boto3
 
     _platform = contract()
-    if len(sys.argv) == 2 and sys.argv[1] == "import-ledger":
-        # The rollout's one-off task (infra/aws/ledger-import.tf): its role invokes only its own alias.
-        _run = datetime.datetime.now(datetime.timezone.utc).strftime("rollout-%Y%m%dT%H%M%SZ")
-        _imported = import_ledger(_run, boto3.client("secretsmanager", region_name=_platform["region"]),
-                                  boto3.client("lambda", region_name=_platform["region"]), print)
-        print(f"{LEDGER_IMPORT}: {len(_imported)} export(s) imported or already there")
-        sys.exit(0)
     # credential-process <job id> <run id> [writer|reader]: the lane's role asks the vendor through its own alias.
     if len(sys.argv) not in (4, 5) or sys.argv[1] != CREDENTIAL_PROCESS or sys.argv[4:5] not in ([], *([r] for r in CREDENTIAL_ROLES)):
-        sys.exit(f"usage: {sys.argv[0]} {CREDENTIAL_PROCESS} <job id> <run id> [{'|'.join(CREDENTIAL_ROLES)}] | import-ledger")
+        sys.exit(f"usage: {sys.argv[0]} {CREDENTIAL_PROCESS} <job id> <run id> [{'|'.join(CREDENTIAL_ROLES)}]")
     _answer = vended(boto3.client("lambda", region_name=_platform["region"]), vendor_function(_platform), sys.argv[2],
                      sys.argv[3])
     print(json.dumps(credential_process_answer(_answer, sys.argv[4] if len(sys.argv) == 5 else "writer")))

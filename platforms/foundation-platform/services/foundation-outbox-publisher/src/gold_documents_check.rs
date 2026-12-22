@@ -8,11 +8,9 @@
 //! the one place). A row the renderer refuses, or a document the
 //! schema refuses, is counted and named.
 //!
-//! Two callers. The versions build, on every commit: the rows a 시도 is about to append
+//! The versions build calls it on every commit with the rows a 시도 is about to append
 //! ([`DocumentRules::changed_documents_hold_their_schema`]); a refused document stops that 시도's
-//! commit. The takeover verdict (`gold_takeover_sides`), once per lane: every candidate row of its
-//! one 시도, beside the comparison of the two tables as values, which says the tables agree and not
-//! that the documents are what the registry promises.
+//! commit.
 //!
 //! What it does not see: what the lane schemas leave open (they declare `type`, `required`, `enum`
 //! and `pattern`, never `additionalProperties`, so an extra field passes); the `source` block,

@@ -20,10 +20,6 @@
   answering "no file" or the same old file ends well every day (2026-12-22: five juso areas never came, four data.go.kr
   files stood still), so neither its run nor its freshness says it. Its age is counted in days on which some
   source delivered, so a paused platform ages nothing.
-
-The host's job outbox_publish relayed the host's database, a different one, until its last producer moved: the host's
-foundation-api (W130e) and the host's Bronze collectors; bronze_epoch, the host's last job, writes no outbox row
-(removed W136 2026-12-16).
 """
 
 import json

@@ -39,7 +39,7 @@ fn described(command: &str) -> Option<clap::Command> {
 fn declared() -> clap::Command {
     type Augment = fn(clap::Command) -> clap::Command;
     use foundation_publisher_collection as collection;
-    let libraries: [Augment; 29] = [
+    let libraries: [Augment; 25] = [
         crate::parcel_registry_load::settings,
         lakehouse_infrastructure::CatalogClientSettings::augment_args,
         lakehouse_infrastructure::AllowedTablesSetting::augment_args,
@@ -54,15 +54,11 @@ fn declared() -> clap::Command {
         collection::building_hub_bulk_collection_plan::BuildingHubBulkCollectionPlanSettings::augment_args,
         collection::building_hub_bulk_ingest::BuildingHubBulkCollectionIngestSettings::augment_args,
         collection::building_hub_bulk_ingest::BuildingHubBulkIngestSettings::augment_args,
-        collection::ingestion_run_recovery::AbandonSettings::augment_args,
-        collection::national_data_collection_rollout_approval_check::CheckSettings::augment_args,
-        collection::national_data_collection_rollout_approval_check::WriteSettings::augment_args,
         collection::provider_acquisition_import::ImportSettings::augment_args,
         collection::provider_acquisition_import::BronzeCommitSettings::augment_args,
         collection::provider_acquisition_import::ReplaySettings::augment_args,
         collection::provider_acquisition_import::StagingDirSetting::augment_args,
         collection::provider_acquisition_plan::ProviderAcquisitionPlanSettings::augment_args,
-        collection::public_data_bronze_lane_orchestrator::OrchestratorSettings::augment_args,
         collection::rt_molit_real_transaction_collect::RtMolitCollectSettings::augment_args,
         collection::rt_molit_real_transaction_export_ingest::RtMolitExportIngestSettings::augment_args,
         collection::vworld_cadastral_silver_shard_export::ShardExportSettings::augment_args,

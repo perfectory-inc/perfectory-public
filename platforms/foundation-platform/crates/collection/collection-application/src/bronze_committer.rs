@@ -83,16 +83,7 @@ pub enum BronzePayload {
     // post-upload). Do NOT add it in Task 1.
 }
 
-impl BronzePayload {
-    /// Returns the in-memory bytes when this payload is buffered, or `None` for a future streaming
-    /// variant.
-    #[must_use]
-    pub fn as_in_memory_bytes(&self) -> Option<&[u8]> {
-        match self {
-            Self::InMemory(bytes) => Some(bytes),
-        }
-    }
-}
+impl BronzePayload {}
 
 /// A fully-planned, in-memory Bronze object ready to be committed.
 ///

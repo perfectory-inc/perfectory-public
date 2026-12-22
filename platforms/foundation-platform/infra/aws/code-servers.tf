@@ -227,9 +227,8 @@ resource "aws_ecs_service" "code_server" {
   triggers = {
     database_password = aws_secretsmanager_secret_version.dagster_database.secret_string_wo_version
   }
-  # A location's code reads the schema the release migrated (foundation-database.tf) and the ledger rows the
-  # moved lanes brought (ledger-import.tf).
-  depends_on = [terraform_data.database_migrate, terraform_data.ledger_import, aws_ecs_cluster_capacity_providers.platform]
+  # A location's code reads the schema the release migrated (foundation-database.tf).
+  depends_on = [terraform_data.database_migrate, aws_ecs_cluster_capacity_providers.platform]
   # A new capacity provider replaces the service (see aws_ecs_service.dagster).
   lifecycle {
     replace_triggered_by = [terraform_data.code_server_capacity[each.key]]

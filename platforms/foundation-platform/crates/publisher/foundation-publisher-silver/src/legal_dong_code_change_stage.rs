@@ -66,9 +66,6 @@ pub(crate) fn fixture_code_current(
     Ok(())
 }
 
-/// The name the current-rows Component's contract gives this compute (`compute: legal_dong_code_current`).
-pub const CODE_CURRENT_COMPUTE: &str = "legal_dong_code_current";
-
 /// The table [`code_current_compute`] leaves: the contract's `result`.
 pub const CODE_CURRENT_RESULT: &str = "code_current";
 

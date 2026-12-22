@@ -506,19 +506,6 @@ pub struct UnitResponse {
     pub official_price_history: Vec<UnitOfficialPriceResponse>,
 }
 
-/// One keyset page of a building's units.
-///
-/// Born paginated: a single building holds up to 5,372 measured units, and a list that grows
-/// with the resource must never be an unbounded array. `next_cursor` is opaque — a caller
-/// passes it back verbatim and never parses it.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-pub struct UnitPageResponse {
-    /// The page of units, ordered `(dong_name, ho_name, id)`.
-    pub items: Vec<UnitResponse>,
-    /// Cursor for the next page; `null` when this page is the last.
-    pub next_cursor: Option<String>,
-}
-
 /// Manufacturer read response that deliberately omits sensitive business identifiers.
 ///
 /// No route returns this today: the complex-scoped manufacturer list was deleted rather than
