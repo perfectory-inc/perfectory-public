@@ -21,6 +21,13 @@ locals {
   # cloudflared: the port its tunnels dial Cloudflare's edge on, and the loopback metrics listener its health check asks.
   tunnel_edge_port = 7844
   tunnel_metrics   = "127.0.0.1:20241"
+  # On SIGTERM cloudflared takes no new request and waits this long for those in flight: its default, 30 s, is ECS's
+  # stopTimeout, whose SIGKILL would cut the last of them. ECS stops a task's containers in reverse of dependsOn, so
+  # the tunnel drains while what it serves still runs.
+  tunnel_environment = [
+    { name = "TUNNEL_METRICS", value = local.tunnel_metrics },
+    { name = "TUNNEL_GRACE_PERIOD", value = "25s" },
+  ]
 }
 
 terraform {

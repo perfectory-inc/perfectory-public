@@ -22,7 +22,10 @@ use anyhow::Context as _;
 use foundation_shared_kernel::settings::non_blank;
 use serde::Serialize;
 use serde_json::{json, Value};
-use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
+use sqlx::{
+    postgres::{PgConnectOptions, PgPoolOptions},
+    PgConnection, PgPool,
+};
 use uuid::Uuid;
 
 use crate::business::{BusinessStatus, NtsRegistry, Registered, NTS_STATUS_URL, STATUS_BATCH};
@@ -142,9 +145,15 @@ pub struct StandingReport {
 /// # Errors
 /// The store or the tax office failed, or the roster holds no office at all.
 pub async fn run(settings: &StandingSettings) -> anyhow::Result<StandingReport> {
+    // The member service's login ends a statement in a screen's 5 s (infra/aws/foundation-bootstrap.sql); this daily job
+    // reads the whole roster at once.
+    let options = settings
+        .database_url
+        .parse::<PgConnectOptions>()?
+        .options([("statement_timeout", "5min")]);
     let pool = PgPoolOptions::new()
         .max_connections(1)
-        .connect(&settings.database_url)
+        .connect_with(options)
         .await
         .context("the member store does not connect")?;
     let registry = NtsRegistry::new(NTS_STATUS_URL, settings.data_go_kr_service_key.clone())?;

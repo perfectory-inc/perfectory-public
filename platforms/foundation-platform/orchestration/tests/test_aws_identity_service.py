@@ -320,7 +320,7 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("local.zitadel_environment", container("zitadel", "login"))
         self.assertIn("ZITADEL_PORT", json.dumps(body("local.zitadel_environment")))
         self.assertRegex(container("login", "cloudflared"), r'\{ name = "HOSTNAME", value = "::" \}')
-        self.assertIn('{ name = "TUNNEL_METRICS", value = local.tunnel_metrics }', container("cloudflared", None))
+        self.assertRegex(container("cloudflared", None), r"environment\s*= local\.tunnel_environment")
         self.assertRegex(body("local.tunnel_metrics"), r"^127\.0\.0\.1:\d+$")
 
     def test_every_container_of_the_service_has_a_health_check_and_the_tunnel_s_asks_the_edge_connection(self) -> None:

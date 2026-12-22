@@ -179,7 +179,6 @@ pub struct DatabaseBudgetConfig {
     /// How long the process waits for its first connection before it gives up.
     /// `acquire_timeout_ms` is a request's budget; a start is not a request.
     pub startup_timeout_ms: u64,
-    pub statement_timeout_ms: u64,
     pub idle_timeout_seconds: u64,
 }
 
@@ -196,7 +195,6 @@ impl Default for DatabaseBudgetConfig {
             // container's health check allows 100 s (interval 10 s x 10 retries) before compose
             // calls it unhealthy: 90 s waits out the measured 36 s with room and ends inside it.
             startup_timeout_ms: 90_000,
-            statement_timeout_ms: 2500,
             idle_timeout_seconds: 300,
         }
     }
@@ -272,11 +270,6 @@ impl DatabaseBudgetConfig {
                 lookup,
                 foundation_shared_kernel::settings::names::DB_STARTUP_TIMEOUT_MS,
                 Self::default().startup_timeout_ms,
-            )?,
-            statement_timeout_ms: optional_positive_u64_var(
-                lookup,
-                foundation_shared_kernel::settings::names::DB_STATEMENT_TIMEOUT_MS,
-                Self::default().statement_timeout_ms,
             )?,
             idle_timeout_seconds: optional_positive_u64_var(
                 lookup,
@@ -667,22 +660,11 @@ impl AppState {
     }
 
     async fn bootstrap_with_config(config: AppConfig) -> anyhow::Result<Self> {
-        let statement_timeout = format!("{}ms", config.database.statement_timeout_ms);
         let pool = PgPoolOptions::new()
             .max_connections(config.database.max_connections)
             .min_connections(config.database.min_connections)
             .acquire_timeout(Duration::from_millis(config.database.acquire_timeout_ms))
             .idle_timeout(Duration::from_secs(config.database.idle_timeout_seconds))
-            .after_connect(move |connection, _meta| {
-                let statement_timeout = statement_timeout.clone();
-                Box::pin(async move {
-                    sqlx::query("SELECT set_config('statement_timeout', $1, false)")
-                        .bind(&statement_timeout)
-                        .execute(connection)
-                        .await?;
-                    Ok(())
-                })
-            })
             .connect_lazy(&config.database_url)?;
         wait_for_first_connection(
             &pool,
@@ -1283,7 +1265,6 @@ mod tests {
         assert_eq!(config.database.min_connections, 1);
         assert_eq!(config.database.acquire_timeout_ms, 500);
         assert_eq!(config.database.startup_timeout_ms, 90_000);
-        assert_eq!(config.database.statement_timeout_ms, 2500);
         assert_eq!(config.database.idle_timeout_seconds, 300);
         Ok(())
     }
@@ -1358,10 +1339,6 @@ mod tests {
                 "30000",
             ),
             (
-                foundation_shared_kernel::settings::names::DB_STATEMENT_TIMEOUT_MS,
-                "3000",
-            ),
-            (
                 foundation_shared_kernel::settings::names::DB_IDLE_TIMEOUT_SECONDS,
                 "120",
             ),
@@ -1373,7 +1350,6 @@ mod tests {
         assert_eq!(config.database.min_connections, 2);
         assert_eq!(config.database.acquire_timeout_ms, 750);
         assert_eq!(config.database.startup_timeout_ms, 30_000);
-        assert_eq!(config.database.statement_timeout_ms, 3000);
         assert_eq!(config.database.idle_timeout_seconds, 120);
         Ok(())
     }

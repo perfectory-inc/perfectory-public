@@ -103,6 +103,22 @@ class BothDatabasesKeepTheirDailyBackupsAlike(unittest.TestCase):
         self.assertEqual(platform["backup_retention_period"], "${local.contract.backup.daily.retention_days}")
         self.assertEqual(catalog["backup_retention_period"], "${local.platform.backup.daily.retention_days}")
         self.assertEqual(CONTRACT["backup"]["daily"]["retention_days"], 35)
+        self.assertEqual(platform["backup_window"], "${local.contract.backup.daily.window_utc}")
+        self.assertEqual(catalog["backup_window"], "${local.platform.backup.daily.window_utc}")
+        self.assertEqual(platform["maintenance_window"], "${local.database.maintenance_window_utc}")
+        self.assertEqual(catalog["maintenance_window"], "${local.platform.database.maintenance_window_utc}")
+
+    def test_the_monthly_snapshot_starts_clear_of_both_windows(self) -> None:
+        # AWS Backup cannot start an RDS backup from an hour before the instance's backup or maintenance window until it
+        # ends (developer guide, Troubleshooting): at 04:00 KST the window would have refused the 03:00 monthly one.
+        self.assertEqual(CONTRACT["backup"]["timezone"], "Asia/Seoul")
+        minute, hour = CONTRACT["backup"]["monthly"]["schedule"].removeprefix("cron(").split()[:2]
+        monthly = (int(hour) * 60 + int(minute) - 9 * 60) % 1440
+        for window in (CONTRACT["backup"]["daily"]["window_utc"],
+                       CONTRACT["database"]["maintenance_window_utc"].replace("sat:", "")):
+            start, end = (int(at[:2]) * 60 + int(at[3:]) for at in window.split("-"))
+            self.assertLess(start, end, window)
+            self.assertFalse(start - 60 <= monthly < end, window)
 
 
 class EveryDatabaseIsBackedUpAndDrilledMonthly(unittest.TestCase):

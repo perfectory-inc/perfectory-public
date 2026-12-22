@@ -17,7 +17,6 @@ pub const NAMES: &[&str] = &[
     foundation_shared_kernel::settings::names::DB_MAX_CONNECTIONS,
     foundation_shared_kernel::settings::names::DB_MIN_CONNECTIONS,
     foundation_shared_kernel::settings::names::DB_STARTUP_TIMEOUT_MS,
-    foundation_shared_kernel::settings::names::DB_STATEMENT_TIMEOUT_MS,
     foundation_shared_kernel::settings::names::HTTP_BODY_LIMIT_BYTES,
     foundation_shared_kernel::settings::names::HTTP_MAX_CONCURRENCY,
     foundation_shared_kernel::settings::names::HTTP_REQUEST_TIMEOUT_MS,

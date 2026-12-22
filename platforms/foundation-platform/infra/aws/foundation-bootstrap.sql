@@ -7,6 +7,11 @@
 -- (infra/aws/foundation-database.tf). CREATE for the migrator is granted before each migration by the
 -- migrate task's first step (foundation-migrate-open.sql). Idempotent. psql variable: db_name; the
 -- passwords are the environment's (their secrets, injected by ECS), read with \getenv.
+-- A service's login carries its own limits (Lakekeeper's production advice, the shape for any service on Postgres): a
+-- statement whose caller gave up ends instead of holding one of the service's few connections, and an idle open
+-- transaction ends instead of holding its locks and vacuum back. 5s for a member's screen (its callers give up at 5 to
+-- 10 s), 2.5s for the staff API (its lock waits answer inside it, static_release.rs). A migration, a load and a daily
+-- job carry none: orchestration/tests/test_aws_database_limits.py names each and why.
 \set ON_ERROR_STOP on
 \getenv migrator_password MIGRATOR_PASSWORD
 \getenv runtime_password RUNTIME_PASSWORD
@@ -55,6 +60,8 @@ ALTER ROLE foundation_audit_importer WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROL
 SELECT 'CREATE ROLE foundation_staff'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_staff') \gexec
 ALTER ROLE foundation_staff WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'staff_password';
+ALTER ROLE foundation_staff SET statement_timeout = '2500ms';
+ALTER ROLE foundation_staff SET idle_in_transaction_session_timeout = '60s';
 GRANT foundation_api TO foundation_staff WITH INHERIT TRUE, SET FALSE;
 
 -- The code location's reader of the console's run-now requests (contract database.foundation.operator_requests_username):
@@ -68,12 +75,16 @@ ALTER ROLE foundation_operator_requests WITH LOGIN NOINHERIT NOCREATEDB NOCREATE
 SELECT 'CREATE ROLE foundation_listing'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_listing') \gexec
 ALTER ROLE foundation_listing WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'listing_password';
+ALTER ROLE foundation_listing SET statement_timeout = '5s';
+ALTER ROLE foundation_listing SET idle_in_transaction_session_timeout = '60s';
 
 -- The member service's own login (contract database.foundation.member_username): the member schema
 -- and the broker roster alone (foundation-runtime-grants-aws.sql), no membership of the runtime role.
 SELECT 'CREATE ROLE foundation_member'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_member') \gexec
 ALTER ROLE foundation_member WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'member_password';
+ALTER ROLE foundation_member SET statement_timeout = '5s';
+ALTER ROLE foundation_member SET idle_in_transaction_session_timeout = '60s';
 
 -- The erasure run's login (contract database.foundation.member_erase_username): deletes a left member's erasable rows
 -- (foundation-runtime-grants-aws.sql), no membership of any other role.
@@ -104,6 +115,8 @@ ALTER ROLE foundation_listing_holder WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROL
 SELECT 'CREATE ROLE dawneer_session'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dawneer_session') \gexec
 ALTER ROLE dawneer_session WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'dawneer_session_password';
+ALTER ROLE dawneer_session SET statement_timeout = '5s';
+ALTER ROLE dawneer_session SET idle_in_transaction_session_timeout = '60s';
 
 -- Making a schema the migrator or the session login owns needs the master to be able to act as it (PostgreSQL 16+).
 GRANT foundation_migrator TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;

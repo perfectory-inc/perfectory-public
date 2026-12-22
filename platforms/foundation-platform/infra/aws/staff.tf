@@ -242,9 +242,10 @@ resource "aws_ecs_task_definition" "staff" {
       image            = local.identity_images.cloudflared
       essential        = true
       command          = ["tunnel", "--no-autoupdate", "run"]
-      environment      = [{ name = "TUNNEL_METRICS", value = local.tunnel_metrics }]
+      environment      = local.tunnel_environment
       secrets          = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.staff_tunnel.arn }]
-      dependsOn        = [{ containerName = "api", condition = "HEALTHY" }]
+      # After the console it serves, which starts once the API is healthy: so ECS stops the tunnel first, then the console.
+      dependsOn        = [{ containerName = "console", condition = "START" }]
       healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
       logConfiguration = local.staff_logs
     },

@@ -97,6 +97,8 @@ resource "aws_db_instance" "catalog" {
   availability_zone = local.own.multi_az ? null : local.platform.network.egress.nat.zone
   # Automated backups are what point-in-time restore replays (to any second of the retention window).
   backup_retention_period    = local.platform.backup.daily.retention_days
+  backup_window              = local.platform.backup.daily.window_utc
+  maintenance_window         = local.platform.database.maintenance_window_utc # platform contract database.windows_reason
   copy_tags_to_snapshot      = true
   auto_minor_version_upgrade = true
   deletion_protection        = true
