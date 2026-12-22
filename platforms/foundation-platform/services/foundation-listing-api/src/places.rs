@@ -4,15 +4,16 @@
 //! holds, by place, the marker point of its parcel's boundary (`marker_point`; its current code in the place registry, the contract's
 //! `x-listing.place_registry` at its head, and `place_boundaries` through its current table at its head) and its
 //! row of `x-listing.place_attributes` (the row of its `place_id` in that table's current table at its head, the
-//! columns the place queryables read). The lakehouse is asked for the three heads at most once every
-//! [`CHECKED_FOR`]: when one moved the held places are dropped, and a place not held is read when a list names
-//! it. A place found nowhere is held as such until a head moves. A read that fails keeps what is held,
-//! so a late or missing lakehouse leaves listings without a point, never the list empty.
+//! columns the place queryables read). No list waits for the lakehouse: a list takes the places held in memory,
+//! and the background brings them along ([`ListingPlaces::keep`]). Every [`EVERY`] it asks the three heads and reads
+//! the places a public listing names that are not held, or every one of them again when a head moved. A place found
+//! nowhere is held as such until a head moves. A read that fails keeps what is held and is tried again the next
+//! round, so a late or missing lakehouse leaves a new listing without a point, never the list slow or empty.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, PoisonError, RwLock},
     time::{Duration, Instant},
 };
 
@@ -27,9 +28,13 @@ use foundation_publisher_silver::{
 use lakehouse_domain::{LakehouseTableContract, TableName};
 use lakehouse_infrastructure::{IcebergRestCatalog, SnapshotPin};
 use serde_json::Value;
+use sqlx::PgPool;
 
-/// How long the heads the catalog answered are trusted: a list sees a place table's commit within this.
-const CHECKED_FOR: Duration = Duration::from_secs(30);
+/// How often the background brings the places along: a new listing's point and a place table's commit are seen within
+/// this.
+const EVERY: Duration = Duration::from_secs(30);
+/// How long a starting service waits for its first places before it answers without them.
+const AT_START: Duration = Duration::from_secs(10);
 
 /// A public listing and where it is.
 pub struct Listed {
@@ -82,19 +87,43 @@ struct Heads {
     attributes: Option<i64>,
 }
 
+impl Heads {
+    /// These heads, each one not had now (a current table a commit behind its parent) as it was in `before`: its
+    /// snapshot still answers, and its places keep their point.
+    fn or(self, before: Self) -> Self {
+        Self {
+            registry: self.registry.or(before.registry),
+            boundaries: self.boundaries.or(before.boundaries),
+            attributes: self.attributes.or(before.attributes),
+        }
+    }
+}
+
+/// The places to read of those `named`: every one when a head moved, else those not in `held`.
+fn to_read(
+    named: &BTreeSet<String>,
+    held: &BTreeMap<String, Located>,
+    moved: bool,
+) -> BTreeSet<String> {
+    named
+        .iter()
+        .filter(|place| moved || !held.contains_key(*place))
+        .cloned()
+        .collect()
+}
+
 /// The places, and what they were read from.
 pub struct ListingPlaces {
     catalog: IcebergRestCatalog,
     read: Arc<LakehouseRead>,
     work: PathBuf,
     tables: Tables,
-    held: tokio::sync::Mutex<Held>,
+    held: RwLock<Held>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Held {
-    heads: Option<Heads>,
-    checked: Option<Instant>,
+    heads: Heads,
     places: BTreeMap<String, Located>,
 }
 
@@ -147,65 +176,96 @@ impl ListingPlaces {
             catalog: catalog_from_env().await?,
             read: Arc::new(LakehouseRead::from_env()?),
             work,
-            held: tokio::sync::Mutex::default(),
+            held: RwLock::default(),
         })
     }
 
-    /// Where each of `wanted` is, as held or read now; a place the lakehouse cannot answer for is left out.
-    pub async fn of(&self, wanted: &BTreeSet<String>) -> BTreeMap<String, Located> {
-        let mut held = self.held.lock().await;
-        if held.checked.is_none_or(|at| at.elapsed() >= CHECKED_FOR) {
-            match self.heads().await {
-                Ok(heads) => {
-                    if held.heads != Some(heads) {
-                        held.heads = Some(heads);
-                        held.places.clear();
-                    }
-                    held.checked = Some(Instant::now());
-                }
-                Err(error) => tracing::warn!(
-                    error = format!("{error:#}"),
-                    "the place heads were not read: the places held answer"
-                ),
-            }
-        }
-        let missing: BTreeSet<String> = wanted
+    /// Where each of `wanted` is, as held: a place not read yet is left out.
+    pub fn of(&self, wanted: &BTreeSet<String>) -> BTreeMap<String, Located> {
+        let held = self.held.read().unwrap_or_else(PoisonError::into_inner);
+        wanted
             .iter()
-            .filter(|place| !held.places.contains_key(*place))
-            .cloned()
-            .collect();
-        if let (Some(heads), false) = (held.heads, missing.is_empty()) {
-            let (read, work, tables) = (
+            .filter_map(|place| Some((place.clone(), held.places.get(place)?.clone())))
+            .collect()
+    }
+
+    /// Reads the places the listings of `pool` name, waiting at most [`AT_START`], then keeps them in the background.
+    pub async fn keep(self: Arc<Self>, pool: PgPool) {
+        let first = tokio::spawn({
+            let (places, pool) = (Arc::clone(&self), pool.clone());
+            async move { places.bring_along(&pool).await }
+        });
+        if tokio::time::timeout(AT_START, first).await.is_err() {
+            tracing::warn!(
+                "the first places are still being read: until then no listing has a point"
+            );
+        }
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(EVERY).await;
+                self.bring_along(&pool).await;
+            }
+        });
+    }
+
+    /// One round ([`Self::read_what_moved`]); a failure keeps what is held.
+    async fn bring_along(&self, pool: &PgPool) {
+        if let Err(error) = self.read_what_moved(pool).await {
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "the places were not read: the ones held answer"
+            );
+        }
+    }
+
+    /// Reads the places a public listing names that are not held, or all of them when a head moved.
+    async fn read_what_moved(&self, pool: &PgPool) -> anyhow::Result<()> {
+        let named: BTreeSet<String> = sqlx::query_scalar::<_, String>(&format!(
+            "SELECT DISTINCT place_id::text FROM ({}) AS shown WHERE place_id IS NOT NULL",
+            crate::shown("listing.listing_version", "")
+        ))
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .collect();
+        let held = self
+            .held
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let heads = self.heads().await?.or(held.heads);
+        let moved = heads != held.heads;
+        let wanted = to_read(&named, &held.places, moved);
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        let started = Instant::now();
+        let mut found = tokio::task::spawn_blocking({
+            let (read, work, tables, wanted) = (
                 Arc::clone(&self.read),
                 self.work.clone(),
                 self.tables.clone(),
+                wanted.clone(),
             );
-            let reading = missing.clone();
-            match tokio::task::spawn_blocking(move || {
-                located(&read, &work, heads, &tables, &reading)
-            })
-            .await
-            .map_err(anyhow::Error::from)
-            .and_then(|found| found)
-            {
-                Ok(mut found) => {
-                    for place in missing {
-                        let at = found.remove(&place).unwrap_or_default();
-                        held.places.insert(place, at);
-                    }
-                }
-                Err(error) => tracing::warn!(
-                    error = format!("{error:#}"),
-                    "the places were not read: those listings have no point"
-                ),
-            }
+            move || located(&read, &work, heads, &tables, &wanted)
+        })
+        .await??;
+        let mut places = if moved { BTreeMap::new() } else { held.places };
+        let read = wanted.len();
+        for place in wanted {
+            let at = found.remove(&place).unwrap_or_default();
+            places.insert(place, at);
         }
-        let answer = wanted
-            .iter()
-            .filter_map(|place| Some((place.clone(), held.places.get(place)?.clone())))
-            .collect();
-        drop(held);
-        answer
+        tracing::info!(
+            read,
+            moved,
+            with_point = places.values().filter(|at| at.point.is_some()).count(),
+            held = places.len(),
+            millis = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            "the listings' places were read"
+        );
+        *self.held.write().unwrap_or_else(PoisonError::into_inner) = Held { heads, places };
+        Ok(())
     }
 
     /// The three heads now.
@@ -363,4 +423,42 @@ fn points(
         .into_iter()
         .filter_map(|(place, code)| markers.get(&code).map(|marker| (place, *marker)))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_place_not_held_is_read_until_a_head_moves() {
+        let named = BTreeSet::from(["a".to_owned(), "b".to_owned()]);
+        let held = BTreeMap::from([("a".to_owned(), Located::default())]);
+        assert_eq!(
+            to_read(&named, &held, false),
+            BTreeSet::from(["b".to_owned()])
+        );
+        assert_eq!(to_read(&named, &held, true), named);
+    }
+
+    #[test]
+    fn a_head_not_had_now_stays_the_one_before() {
+        let before = Heads {
+            registry: Some(1),
+            boundaries: Some(2),
+            attributes: None,
+        };
+        let now = Heads {
+            registry: Some(3),
+            boundaries: None,
+            attributes: None,
+        };
+        assert_eq!(
+            now.or(before),
+            Heads {
+                registry: Some(3),
+                boundaries: Some(2),
+                attributes: None,
+            }
+        );
+    }
 }
