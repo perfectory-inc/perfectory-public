@@ -1,10 +1,10 @@
 # The domain-1 data API (contract data_api): one always-on task of four
 # containers, after the identity service's shape (identity.tf):
-#   init         the release's code-location image, `foundation-outbox-publisher sync-search-names` once: builds the
+#   init         the release's code-location image, `foundation-outbox-publisher init-search-serving` once: builds the
 #                index on the empty engine, takes the DuckDB copy (registry, places, regions, roads) the index lane left
 #                in the work store (contract data_api.copy_prefix) and leaves it and the search-only key on the shared
-#                volume (config/search-index.contract.json serving_files). The same subcommand the Dagster lane runs,
-#                so the index has one writer path and the copy one writer. Reads the catalog as the data API's own principal (select on
+#                volume (config/search-index.contract.json serving_files). It fills the index by the
+#                lane's own code (search_name_index_sync fill), so the index has one writer path and the copy one writer. Reads the catalog as the data API's own principal (select on
 #                the tables its contracts name; infra/aws-lakekeeper identity.tf services).
 #   meilisearch  the engine (engine_image, mirrored by digest); its data is rebuilt by the init at every start.
 #   api          foundation-data-api on the loopback (api_port), once the init succeeded.
@@ -183,7 +183,7 @@ resource "aws_ecs_task_definition" "data_api" {
       name      = "init"
       image     = var.dagster_image
       essential = false
-      command   = ["foundation-outbox-publisher", "sync-search-names"]
+      command   = ["foundation-outbox-publisher", "init-search-serving"]
       # A blank setting is refused (settings::non_blank): index_sido empty, every 시도, leaves the name unset.
       environment = [for variable in [
         { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },
@@ -207,12 +207,18 @@ resource "aws_ecs_task_definition" "data_api" {
       image     = var.dagster_image
       essential = true
       command   = ["foundation-data-api"]
-      environment = [
+      # A blank setting is refused, as the init's: no SIDO is every 시도.
+      environment = [for variable in [
         { name = "FOUNDATION_PLATFORM_DATA_API_LISTEN", value = "127.0.0.1:${local.data_api_service.api_port}" },
         { name = "FOUNDATION_PLATFORM_DATA_API_SEARCH_URL", value = local.data_api_engine_url },
         { name = "FOUNDATION_PLATFORM_DATA_API_SERVING_DIR", value = local.data_api_serving },
-      ]
-      mountPoints = [{ sourceVolume = "serving", containerPath = local.data_api_serving, readOnly = true }]
+        { name = "FOUNDATION_PLATFORM_DATA_API_SIDO", value = local.data_api_service.index_sido },
+        { name = "FOUNDATION_PLATFORM_DATA_API_COPY_STORE", value = local.contract.collect.work_store.bucket },
+        { name = "FOUNDATION_PLATFORM_DATA_API_COPY_REGION", value = local.contract.region },
+        { name = "FOUNDATION_PLATFORM_DATA_API_COPY_PREFIX", value = local.data_api.copy_prefix },
+      ] : variable if trimspace(variable.value) != ""]
+      # It takes the index lane's newer copies beside the first while it runs (copy.rs).
+      mountPoints = [{ sourceVolume = "serving", containerPath = local.data_api_serving }]
       dependsOn   = [{ containerName = "init", condition = "SUCCESS" }]
       # The image has Python and no curl. The path the edge probe asks too (contract data_api.health): it reads the
       # registry copy, so a deployment whose task cannot answer places and regions never turns healthy and rolls back
@@ -236,8 +242,8 @@ resource "aws_ecs_task_definition" "data_api" {
 }
 
 # The task's copy (contract data_api.copy_prefix): the index lane's run role writes it, under the copy prefix of the work
-# store (work.tf) alone, and deletes the one its record no longer names; a run that left a new one starts this service's
-# new deployment (contract collect lane redeploys), and nothing else of ECS.
+# store (work.tf) alone, and deletes the one its record no longer names; a run that changed the names starts this
+# service's new deployment (contract collect lane redeploys), and nothing else of ECS.
 resource "aws_iam_role_policy" "data_api_copy_writer" {
   name   = "data-api-copy"
   role   = aws_iam_role.lane[local.data_api.index_lane].id
@@ -267,7 +273,8 @@ data "aws_iam_policy_document" "data_api_copy_writer" {
   }
 }
 
-# The task's own role: the init reads the copies (contract data_api.copy_prefix) in the work store, nothing else.
+# The task's own role: the init and the service read the copies (contract data_api.copy_prefix) in the work store,
+# nothing else.
 resource "aws_iam_role" "data_api" {
   name                 = local.contract.data_api.task.role
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -306,7 +313,7 @@ resource "aws_ecs_service" "data_api" {
   launch_type      = "FARGATE"
   platform_version = "LATEST"
   propagate_tags   = "SERVICE"
-  # The old task answers until the new one is healthy (coordinator 2026-12-21): the index lane's new copy starts a new
+  # The old task answers until the new one is healthy (coordinator 2026-12-21): changed names start a new
   # deployment, and the init takes a copy and rebuilds its own engine, so the two tasks never share a write.
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200

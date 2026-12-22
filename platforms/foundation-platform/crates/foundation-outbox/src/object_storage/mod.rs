@@ -15,6 +15,7 @@ mod inventory;
 mod logging;
 mod r2;
 mod requests;
+mod serving_file;
 
 pub use copy::create_only_copy_and_rehash;
 pub use file::FileObjectStorage;
@@ -38,6 +39,10 @@ pub use r2::{
 pub use requests::{
     ByteStream, CreateOnlyCopyObjectRequest, ObjectStorageSmokeReport, ObjectWriteMode,
     PutObjectRequest, StreamingObjectRehash, StreamingPutObjectRequest, SINGLE_COPY_MAX_BYTES,
+};
+
+pub use serving_file::{
+    names_snapshot, write_record, ServingFile, ServingFileKind, ServingFileStore, PARCEL_COPY,
 };
 
 // Pure helpers exercised by the unit tests via `super::`. Brought into the

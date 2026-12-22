@@ -5,6 +5,7 @@
 //! only: the tunnel is its one way in. What it reads the task's init container leaves on the shared
 //! volume (`config/search-index.contract.json`'s `serving_files`).
 
+mod copy;
 pub mod lot;
 pub mod places;
 mod queryables;
@@ -13,12 +14,13 @@ mod search;
 
 use std::{
     net::SocketAddr,
-    path::PathBuf,
-    sync::{Arc, Mutex},
+    path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use anyhow::Context;
 use axum::{routing::get, Router};
+use foundation_outbox::object_storage::WorkStoreSettings;
 use foundation_shared_kernel::settings::non_blank;
 use meilisearch_sdk::client::Client;
 use serde::Deserialize;
@@ -44,6 +46,21 @@ struct IndexContract {
     regions: RegionCopy,
     roads: RoadCopy,
     settings: IndexSettings,
+}
+
+impl IndexContract {
+    /// Every table of the copy the service reads: a copy without one is not served.
+    fn copy_tables(&self) -> [&str; 7] {
+        [
+            &self.parcels.table,
+            &self.places.current_table,
+            &self.places.versions_table,
+            &self.places.codes_table,
+            &self.regions.table,
+            &self.regions.moves_table,
+            &self.roads.table,
+        ]
+    }
 }
 
 /// The engine's settings this service reads: the words said for a region's (`경북` for `경상북도`).
@@ -123,6 +140,18 @@ pub struct DataApiSettings {
     /// The shared volume the init container wrote.
     #[arg(long = "serving-dir", env = "FOUNDATION_PLATFORM_DATA_API_SERVING_DIR", value_parser = non_blank)]
     pub serving_dir: String,
+    /// The work store the index lane leaves newer copies in; none (a local run) keeps the first copy.
+    #[arg(long = "copy-store", env = "FOUNDATION_PLATFORM_DATA_API_COPY_STORE", value_parser = non_blank, requires_all = ["copy_region", "copy_prefix"])]
+    pub copy_store: Option<String>,
+    /// The work store's Region.
+    #[arg(long = "copy-region", env = "FOUNDATION_PLATFORM_DATA_API_COPY_REGION", value_parser = non_blank)]
+    pub copy_region: Option<String>,
+    /// The prefix every scope's copy is under.
+    #[arg(long = "copy-prefix", env = "FOUNDATION_PLATFORM_DATA_API_COPY_PREFIX", value_parser = non_blank)]
+    pub copy_prefix: Option<String>,
+    /// The 시도 the copy holds (two digits, comma-separated); every one when unset.
+    #[arg(long = "sido", env = "FOUNDATION_PLATFORM_DATA_API_SIDO", value_parser = non_blank, value_delimiter = ',')]
+    pub sido: Vec<String>,
 }
 
 /// What every request reads.
@@ -131,7 +160,9 @@ pub struct AppState {
     search: Client,
     index: Arc<str>,
     kinds: Arc<[String]>,
-    parcels: Option<Arc<Mutex<duckdb::Connection>>>,
+    copy: copy::Copy,
+    copy_tables: Arc<[String]>,
+    first_copy: Arc<Path>,
     parcel_table: Arc<str>,
     road_kind: Arc<str>,
     road_table: Arc<str>,
@@ -164,23 +195,13 @@ impl AppState {
         let search = Client::new(&settings.search_url, Some(key.trim()))
             .context("the search engine's address is not usable")?;
         let parcels_path = dir.join(&contract.serving_files.parcels);
-        let parcels = if parcels_path.exists() {
-            // Read-only through DuckDB's ATTACH: the engine keeps its own memory and thread defaults,
-            // which only duckdb_parquet_stage::open_engine may change (tools/semgrep/rules/duckdb-settings.yml).
-            let connection = duckdb::Connection::open_in_memory()?;
-            connection
-                .execute_batch(&format!(
-                    "ATTACH '{}' AS registry (READ_ONLY); USE registry;",
-                    parcels_path.display().to_string().replace('\'', "''")
-                ))
-                .with_context(|| {
-                    format!("failed to open the parcel copy {}", parcels_path.display())
-                })?;
-            Some(Arc::new(Mutex::new(connection)))
+        let copy_tables: Arc<[String]> = contract.copy_tables().map(str::to_owned).into();
+        let copy = copy::Copy::default();
+        if parcels_path.exists() {
+            copy.serve(&parcels_path, &contract.copy_tables())?;
         } else {
             tracing::warn!(path = %parcels_path.display(), "no registry copy: lot numbers, road addresses, places and regions are not answered");
-            None
-        };
+        }
         let connections: ConnectionsContract = serde_json::from_str(CONNECTIONS_CONTRACT)
             .context("config/r2-connections.contract.json has no parcel gateway")?;
         let gateway = connections.parcel_by_pnu_gateway;
@@ -188,7 +209,9 @@ impl AppState {
             search,
             index: contract.index.into(),
             kinds: contract.kinds.into(),
-            parcels,
+            copy,
+            copy_tables,
+            first_copy: parcels_path.into(),
             parcel_table: contract.parcels.table.into(),
             road_kind: contract.roads.kind.into(),
             road_table: contract.roads.table.into(),
@@ -203,6 +226,34 @@ impl AppState {
             .into(),
             queryables: queryables::document()?,
             synonyms: Arc::new(contract.settings.synonyms),
+        })
+    }
+}
+
+impl AppState {
+    /// Serves the copy at `path` from the next request on, as a newer one the lane left is; a request already reading
+    /// ends on the copy it began with.
+    ///
+    /// # Errors
+    /// The copy does not open or lacks a table the service reads: the one in service stays.
+    pub fn serve_copy(&self, path: &Path) -> anyhow::Result<()> {
+        let tables: Vec<&str> = self.copy_tables.iter().map(String::as_str).collect();
+        self.copy.serve(path, &tables)
+    }
+
+    /// Where newer copies come from, or `None` when the settings name no work store.
+    fn copy_source(&self, settings: &DataApiSettings) -> Option<copy::Source> {
+        let mut scope = settings.sido.clone();
+        scope.sort();
+        scope.dedup();
+        Some(copy::Source {
+            store: WorkStoreSettings {
+                bucket: settings.copy_store.clone()?,
+                region: settings.copy_region.clone()?,
+            },
+            prefix: settings.copy_prefix.clone()?,
+            scope,
+            first: self.first_copy.to_path_buf(),
         })
     }
 }
@@ -280,6 +331,13 @@ pub async fn serve(settings: &DataApiSettings) -> anyhow::Result<()> {
         .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the data API listens");
+    if let Some(source) = state.copy_source(settings) {
+        tokio::spawn(copy::follow(
+            state.copy.clone(),
+            source,
+            state.copy_tables.to_vec(),
+        ));
+    }
     axum::serve(listener, router(state))
         .with_graceful_shutdown(stopped())
         .await?;

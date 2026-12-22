@@ -290,7 +290,7 @@ async fn lots(
     roads: Vec<Road>,
     limit: usize,
 ) -> Result<Vec<LotHit>, Refusal> {
-    Ok(match (typed_lot, state.parcels.clone()) {
+    Ok(match (typed_lot, state.copy.now()) {
         (Some(typed), Some(parcels)) => {
             let state = state.clone();
             tokio::task::spawn_blocking(move || {

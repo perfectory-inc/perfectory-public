@@ -1319,15 +1319,15 @@ class ARunsMemoryIsRecordedBesideItsTasks(unittest.TestCase):
             self.assertIsInstance(size["memory"], int, name)
 
 
-class ARunThatLeftANewCopyRedeploysItsService(unittest.TestCase):
+class ARunThatChangedNamesRedeploysItsService(unittest.TestCase):
     def setUp(self):
         self.platform = collect_lane.contract()
         self.lane = self.platform["collect"]["lanes"]["search_name_index_sync"]
         self.calls = []
         self.ecs = types.SimpleNamespace(update_service=lambda **call: self.calls.append(call))
 
-    def test_a_new_copy_starts_the_data_apis_new_deployment(self):
-        report = collect_lane.Report(outcome="changed", summary={"copy": "serving/data-api/28/parcels-ab.duckdb"})
+    def test_changed_names_start_the_data_apis_new_deployment(self):
+        report = collect_lane.Report(outcome="changed", summary={"copy": "serving/data-api/28/parcels-ab.duckdb", "upserted": 1})
         service = service_redeploy.after(self.platform, self.lane, report, self.ecs)
         self.assertEqual(service, self.platform["data_api"]["service"]["name"])
         self.assertEqual(self.calls, [{"cluster": self.platform["ecs"]["cluster"], "service": service,
@@ -1343,9 +1343,19 @@ class ARunThatLeftANewCopyRedeploysItsService(unittest.TestCase):
                              self.platform["data_api"]["service"]["name"], summary)
             self.assertEqual(len(self.calls), 1, summary)
 
-    def test_no_new_copy_or_no_redeploy_asks_nothing(self):
-        unchanged = collect_lane.Report(outcome="unchanged", summary={"copy": None, "upserted": 0, "deleted": 0})
-        self.assertIsNone(service_redeploy.after(self.platform, self.lane, unchanged, self.ecs))
+    def test_a_new_copy_alone_or_no_redeploy_asks_nothing(self):
+        # A running task takes a newer copy itself (foundation-data-api copy.rs, coordinator 2026-12-22).
+        for left in (None, "serving/data-api/28/parcels-ab.duckdb"):
+            report = collect_lane.Report(outcome="changed", summary={"copy": left, "upserted": 0, "deleted": 0})
+            self.assertIsNone(service_redeploy.after(self.platform, self.lane, report, self.ecs))
+
+    def test_the_run_s_engine_is_the_release_the_task_serves_with(self):
+        image = self.platform["data_api"]["engine_image"]
+        environment = collect_lane.contract_value(self.lane["environment"]["ENGINE_IMAGE"])
+        dockerfile = (collect_lane.PLATFORM_ROOT / "orchestration/deploy/Dockerfile.aws").read_text(encoding="utf-8")
+        self.assertEqual(environment, image)
+        self.assertEqual(dockerfile.count(f"COPY --from={image}@sha256:"), 2, "the engine and its loader, of that image")
+        self.assertEqual(dockerfile.count("COPY --from=getmeili/meilisearch:"), 2)
         other = self.platform["collect"]["lanes"]["legal_dong_code_current"]
         copied = collect_lane.Report(outcome="changed", summary={"copy": "x"})
         self.assertIsNone(service_redeploy.after(self.platform, other, copied, self.ecs))
