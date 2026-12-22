@@ -1,6 +1,8 @@
 use super::*;
 use crate::hub_provider_release::{ProviderMonth, ProviderRelease};
-use foundation_publisher_silver::sigungu_crosswalk::hub_sido_tally;
+use foundation_publisher_silver::{
+    building_register_zip_lines::single_file_entry_index, sigungu_crosswalk::hub_sido_tally,
+};
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
 use lakehouse_application::building_register_row_identity::natural_key_occurrences;
 use lakehouse_application::{
@@ -9,6 +11,11 @@ use lakehouse_application::{
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File},
+    io::BufReader,
+};
+use zip::ZipArchive;
 
 #[derive(Serialize)]
 pub(super) struct SourceEvidence {

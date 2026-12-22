@@ -1,9 +1,8 @@
 //! Building-register floor Bronze-to-Silver handoff export command.
 
 use std::{
-    fs,
-    fs::File,
-    io::{BufWriter, Write as _},
+    fs::{self, File},
+    io::Write as _,
     path::{Path, PathBuf},
 };
 
@@ -22,7 +21,10 @@ mod source_inputs;
 #[cfg(test)]
 mod title_counts_loader;
 
-use crate::{json_lines_parquet::JsonLinesParquet, silver_handoff_io::utc_setting};
+use crate::{
+    register_handoff::{bronze_object_key, HandoffWriter, JsonlWriter, OutputFormat},
+    silver_handoff_io::utc_setting,
+};
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
 use floor_scratch::FloorScratch;
@@ -89,12 +91,6 @@ struct ExportReport {
     normalization_proposal_count: u64,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum OutputFormat {
-    Jsonl,
-    Parquet,
-}
-
 impl ExportConfig {
     fn from_env() -> anyhow::Result<Self> {
         let given = settings::load_args(
@@ -143,7 +139,9 @@ impl ExportConfig {
                 &given,
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_CHUNK_ROWS",
             )?,
-            output_format: OutputFormat::from_env()?,
+            output_format: OutputFormat::from_env(
+                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_OUTPUT_FORMAT",
+            )?,
             title_source_slug: source_inputs::title_source_slug_from_env()?,
         })
     }
@@ -262,11 +260,11 @@ fn write_handoff_objects(
         scratch.load_titles(title_paths)?;
     }
     let mut output_writer =
-        SilverRowWriter::new(&config.output_path, config.chunk_rows, config.output_format)?;
+        handoff_writer(&config.output_path, config.chunk_rows, config.output_format)?;
     let mut proposal_writer = config
         .proposal_input_path
         .as_ref()
-        .map(|path| JsonlRowWriter::new(path, proposal_chunk_rows(path, config.chunk_rows)))
+        .map(|path| JsonlWriter::new(path, proposal_chunk_rows(path, config.chunk_rows)))
         .transpose()?;
     let mut row_count = 0usize;
     let mut proposal_required_count = 0u64;
@@ -329,146 +327,28 @@ fn proposal_chunk_rows(path: &Path, handoff_chunk_rows: Option<usize>) -> Option
     }
 }
 
-enum SilverRowWriter {
-    Jsonl(JsonlRowWriter),
-    Parquet(Box<JsonLinesParquet>),
+/// The floor handoff's files at `path`.
+fn handoff_writer(
+    path: &Path,
+    chunk_rows: Option<usize>,
+    output_format: OutputFormat,
+) -> anyhow::Result<HandoffWriter> {
+    HandoffWriter::new(
+        &SILVER_BUILDING_REGISTER_FLOORS,
+        path,
+        chunk_rows,
+        output_format,
+    )
 }
 
-impl SilverRowWriter {
-    fn new(
-        path: &Path,
-        chunk_rows: Option<usize>,
-        output_format: OutputFormat,
-    ) -> anyhow::Result<Self> {
-        match output_format {
-            OutputFormat::Jsonl => Ok(Self::Jsonl(JsonlRowWriter::new(path, chunk_rows)?)),
-            OutputFormat::Parquet => Ok(Self::Parquet(Box::new(JsonLinesParquet::new(
-                &SILVER_BUILDING_REGISTER_FLOORS,
-                path.to_path_buf(),
-                chunk_rows,
-            )?))),
-        }
-    }
-
-    fn write_rows(&mut self, rows: &[BuildingRegisterFloorSilverRow]) -> anyhow::Result<()> {
-        let handoff = build_building_register_floor_silver_handoff(rows)?;
-        match self {
-            Self::Jsonl(writer) => writer.write_jsonl(handoff.jsonl.as_str()),
-            Self::Parquet(writer) => handoff
-                .jsonl
-                .lines()
-                .filter(|line| !line.trim().is_empty())
-                .try_for_each(|line| writer.write_line(line)),
-        }
-    }
-
-    fn flush(&mut self) -> anyhow::Result<()> {
-        match self {
-            Self::Jsonl(writer) => writer.flush(),
-            Self::Parquet(writer) => writer.flush(),
-        }
-    }
-}
-
-enum JsonlRowWriter {
-    Single(BufWriter<File>),
-    Chunked(ChunkedJsonlRowWriter),
-}
-
-impl JsonlRowWriter {
-    fn new(path: &Path, chunk_rows: Option<usize>) -> anyhow::Result<Self> {
-        match chunk_rows {
-            Some(chunk_rows) => Ok(Self::Chunked(ChunkedJsonlRowWriter::new(
-                path.to_path_buf(),
-                chunk_rows,
-            )?)),
-            None => Ok(Self::Single(create_file_writer(path)?)),
-        }
-    }
-
-    fn write_jsonl(&mut self, jsonl: &str) -> anyhow::Result<()> {
-        for line in jsonl.lines() {
-            if line.trim().is_empty() {
-                continue;
-            }
-            self.write_line(line)?;
-        }
-        Ok(())
-    }
-
-    fn write_line(&mut self, line: &str) -> anyhow::Result<()> {
-        match self {
-            Self::Single(writer) => {
-                writer.write_all(line.as_bytes())?;
-                writer.write_all(b"\n")?;
-            }
-            Self::Chunked(writer) => writer.write_line(line)?,
-        }
-        Ok(())
-    }
-
-    fn flush(&mut self) -> anyhow::Result<()> {
-        match self {
-            Self::Single(writer) => writer.flush()?,
-            Self::Chunked(writer) => writer.flush()?,
-        }
-        Ok(())
-    }
-}
-
-struct ChunkedJsonlRowWriter {
-    root: PathBuf,
-    chunk_rows: usize,
-    current_row_count: usize,
-    chunk_count: usize,
-    current_writer: Option<BufWriter<File>>,
-}
-
-impl ChunkedJsonlRowWriter {
-    fn new(root: PathBuf, chunk_rows: usize) -> anyhow::Result<Self> {
-        prepare_clean_output_dir(&root, "chunked JSONL")?;
-        Ok(Self {
-            root,
-            chunk_rows,
-            current_row_count: 0,
-            chunk_count: 0,
-            current_writer: None,
-        })
-    }
-
-    fn write_line(&mut self, line: &str) -> anyhow::Result<()> {
-        if self.current_writer.is_none() || self.current_row_count >= self.chunk_rows {
-            self.open_next_chunk()?;
-        }
-        let writer = self
-            .current_writer
-            .as_mut()
-            .context("chunked JSONL writer missing current file")?;
-        writer.write_all(line.as_bytes())?;
-        writer.write_all(b"\n")?;
-        self.current_row_count += 1;
-        Ok(())
-    }
-
-    fn open_next_chunk(&mut self) -> anyhow::Result<()> {
-        if let Some(writer) = self.current_writer.as_mut() {
-            writer.flush()?;
-        }
-        self.chunk_count += 1;
-        self.current_row_count = 0;
-        let path = self
-            .root
-            .join(format!("part-{:06}.jsonl", self.chunk_count));
-        self.current_writer = Some(create_file_writer(&path)?);
-        Ok(())
-    }
-
-    fn flush(&mut self) -> anyhow::Result<()> {
-        if let Some(writer) = self.current_writer.as_mut() {
-            writer.flush()?;
-        }
-        Ok(())
-    }
+fn write_rows(
+    writer: &mut HandoffWriter,
+    rows: &[BuildingRegisterFloorSilverRow],
+) -> anyhow::Result<()> {
+    build_building_register_floor_silver_handoff(rows)?
+        .jsonl
+        .lines()
+        .try_for_each(|line| writer.write_line(line))
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -483,8 +363,8 @@ fn export_object(
     config: &ExportConfig,
     object_path: &Path,
     bronze_object_key: &str,
-    output_writer: &mut SilverRowWriter,
-    proposal_writer: Option<&mut JsonlRowWriter>,
+    output_writer: &mut HandoffWriter,
+    proposal_writer: Option<&mut JsonlWriter>,
     remaining_rows: Option<usize>,
     scratch: Option<&mut FloorScratch>,
 ) -> anyhow::Result<ObjectExportReport> {
@@ -524,8 +404,8 @@ fn export_public_data_json_object(
     config: &ExportConfig,
     object_path: &Path,
     bronze_object_key: &str,
-    output_writer: &mut SilverRowWriter,
-    proposal_writer: Option<&mut JsonlRowWriter>,
+    output_writer: &mut HandoffWriter,
+    proposal_writer: Option<&mut JsonlWriter>,
     remaining_rows: Option<usize>,
 ) -> anyhow::Result<ObjectExportReport> {
     let raw_payload = fs::read(object_path)
@@ -545,7 +425,7 @@ fn export_public_data_json_object(
             object_path.display()
         )
     })?;
-    output_writer.write_rows(&rows).with_context(|| {
+    write_rows(output_writer, &rows).with_context(|| {
         format!(
             "failed to write Silver handoff for {}",
             object_path.display()
@@ -684,44 +564,6 @@ fn collect_json_files(dir: &Path, paths: &mut Vec<PathBuf>) -> anyhow::Result<()
         }
     }
     Ok(())
-}
-
-fn create_file_writer(path: &Path) -> anyhow::Result<BufWriter<File>> {
-    let parent = path
-        .parent()
-        .context("output path must have a parent directory")?;
-    fs::create_dir_all(parent)
-        .with_context(|| format!("failed to create output directory {}", parent.display()))?;
-    let file =
-        File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
-    Ok(BufWriter::new(file))
-}
-
-fn prepare_clean_output_dir(path: &Path, label: &str) -> anyhow::Result<()> {
-    if path.exists() {
-        if !path.is_dir() {
-            bail!(
-                "{} output path is not a directory: {}",
-                label,
-                path.display()
-            );
-        }
-        fs::remove_dir_all(path)
-            .with_context(|| format!("failed to clear {} directory {}", label, path.display()))?;
-    }
-    fs::create_dir_all(path)
-        .with_context(|| format!("failed to create {} directory {}", label, path.display()))
-}
-
-fn bronze_object_key(root: &Path, object_path: &Path) -> anyhow::Result<String> {
-    let relative = object_path.strip_prefix(root).with_context(|| {
-        format!(
-            "Bronze object {} must be under local Bronze root {}",
-            object_path.display(),
-            root.display()
-        )
-    })?;
-    Ok(relative.to_string_lossy().replace('\\', "/"))
 }
 
 fn write_file_create_new(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
