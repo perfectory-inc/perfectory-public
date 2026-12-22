@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""The schema registry's checker and its can-i-deploy.
+"""The schema registry's checker.
 
 `contracts/schema-registry/registry.json` lists each published subject, its one current revision (a JSON
 Schema 2020-12 file under `<subject>/<major>/<revision>.schema.json`) and its consumers' pacts.
-`check` holds the registry to its rules; `can_i_deploy` answers whether a deployed consumer reads a
-subject's major.
+`check` holds the registry to its rules.
 
 One revision (2026-12-15 addendum: the best version is the first, nothing keeps an
 older one beside it). A subject keeps only the schema its producer writes; a change replaces it
 under the next revision number, as standard schema evolution does. A change within the major
 must be FULL compatible with the one it replaces (`check --base`): an optional field added leaves
 stored documents as they are, and readers take a missing field as empty. A rename or a removal is
-not compatible, so it is a new major, which the bake writes as a whole generation. The strings
-documents were served under before the registry stay readable as the revision's `aliases`.
+not compatible, so it is a new major, which the bake writes as a whole generation. Other strings
+stored documents carry stay readable as the revision's `aliases`: those they were served under before the
+registry, and the previous major's while a lane still serves it and its documents fit the new schema.
 
 Compatibility. A subject's mode is FULL_TRANSITIVE: a revision is readable by a reader of the
 revision it replaced, and reads every document it wrote. "Readable" is the reader of a
@@ -223,7 +223,10 @@ def readable(reader: dict[str, Any], writer: dict[str, Any], at: str = "") -> li
 
 
 def full(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
-    """FULL: the new revision reads the old documents and the old reader reads the new ones."""
+    """FULL: the new revision reads the old documents and the old reader reads the new ones. The strings of
+    `schema_version` are held by `identities`: an alias added widens what is read, never what is written."""
+    old, new = ({**schema, "properties": {name: node for name, node in (schema.get("properties") or {}).items()
+                                          if name != "schema_version"}} for schema in (old, new))
     return ([f"new reads old: {why}" for why in readable(new, old)]
             + [f"old reads new: {why}" for why in readable(old, new)])
 
@@ -501,21 +504,6 @@ def host_schemas(registry: dict[str, Any]) -> str:
         lines += [f"    ({json.dumps(lane)}, include_str!({json.dumps(path)})),"]
     lines += ["];"]
     return "\n".join(lines) + "\n"
-
-
-def can_i_deploy(registry: dict[str, Any], subject: str, major: int, deployed: dict[str, Any]) -> list[str]:
-    """Pact's can-i-deploy over the consumers that say what they read (`deployed`: consumer name to
-    its capabilities answer): why a document of `subject` major `major` cannot be served to one of
-    them; empty when every one reads it. A consumer whose answer names no majors of the subject
-    reads none of them."""
-    if all(entry["subject"] != subject for entry in registry["subjects"]):
-        return [f"{subject} is not a registered subject"]
-    out = []
-    for name, answer in deployed.items():
-        majors = ((answer or {}).get("document_schemas") or {}).get(subject) or []
-        if major not in majors:
-            out.append(f"{name} reads {subject} majors {majors}, not {major}")
-    return out
 
 
 def main(argv: list[str] | None = None) -> int:

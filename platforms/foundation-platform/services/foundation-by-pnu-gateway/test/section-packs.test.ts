@@ -295,10 +295,10 @@ describe("foundation building gateway section packs", () => {
     expect(response.status).toBe(503);
   });
 
-  it("a lane published in another pack format is served from the last state of this Worker's own", async () => {
+  it("a lane published in another pack format is served from the state before it", async () => {
     if (runtime === undefined) throw new Error("Miniflare did not start");
     const another = sectionPacks([], { format_version: PACK_POLICY.format_version + 1 });
-    const kept = `${GATEWAY.object_key.manifest_history_dir}/format-${PACK_POLICY.format_version}.json`;
+    const kept = `${GATEWAY.object_key.manifest_history_dir}/before-change.json`;
     await (await runtime.getR2Bucket(R2_BINDING)).put(kept, manifest(sectionPacks([])));
     await serve(another);
     const response = await get(PNU_A);

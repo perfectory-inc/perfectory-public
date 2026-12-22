@@ -7,15 +7,14 @@
   whose inputs changed since the commit production's serving version was uploaded from (Markdown is
   prose, not the Worker); a Worker whose Wrangler config names a Worker other than its gateway
   block's is refused before anything runs;
-- per by-PNU Worker, before anything is uploaded: can-i-deploy — the new version
-  must read every major of a registered subject that the serving version says it reads (Deploy.can_i_deploy);
 - per Worker: dependencies from the lockfile and `config:check`, D1 migrations when the entry has
   them, then for the preview Worker (when the gateway has one) and then production: upload a
   version, refuse it unless it carries every secret the version serving now has (its variables are
   the config's alone: keep_vars is refused, and a hand-set variable is dropped by name), move 100% to
   it, apply the config's routes, and hold it to the smoke (for a by-PNU Worker: capabilities, then
   the edge probe's GET-twice reads of every lane it serves and its media, against
-  each lane's newest gate sample); a smoke that fails moves 100% back to the version that served before.
+  each lane's newest gate sample, so a version that cannot read what one lane has published never
+  stays); a smoke that fails moves 100% back to the version that served before.
   A listed Worker the account lacks is first created by `wrangler deploy` in its turn;
 - mints the secrets a Worker checks (config/aws-platform.contract.json collect.minted_source_secrets)
   when production does not carry their slots' current versions (Deploy.minted_behind).
@@ -88,15 +87,10 @@ class Worker:
     smoke: dict[str, Any]
     d1_database: str | None
     targets: list[Target]  # preview first when there is one
-    # A by-PNU smoke runs the edge probe; off only for a pack-only lane not cut over yet.
-    probe: bool = True
     # A lane of `by_pnu_lanes` born pack-only: its first publish is its cut-over, so
     # it may deploy before it has a gate sample. The parcel and building lanes are pack-only too
     # but were cut over long ago: a missing gate sample there fails the Worker.
     born_pack_only: bool = False
-    # The registered subjects the lanes this Worker serves own, with the majors this
-    # tree's registry lists: what the new version reads (it bundles the same file).
-    document_schemas: dict[str, list[int]] = dataclasses.field(default_factory=dict)
     # The secrets the deploy mints for this Worker, by binding (Deploy.mint).
     minted: dict[str, Minted] = dataclasses.field(default_factory=dict)
 
@@ -130,12 +124,6 @@ def minted_secrets(platform: pathlib.Path, gateway_id: str, block: dict[str, Any
     return minted
 
 
-def schema_registry_module():
-    """scripts/schema_registry.py of the tree this deployer runs from."""
-
-    return script_module("schema_registry", "schema_registry.py")
-
-
 def tile_edge_module():
     """orchestration/foundation_dagster/tile_edge.py of the tree this deployer runs from."""
 
@@ -151,17 +139,6 @@ def script_module(name: str, relative: str):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def served_document_schemas(platform: pathlib.Path, gateways: dict[str, Any], gateway: str) -> dict[str, list[int]]:
-    """The registered subjects of the lanes a gateway block serves: its own (`parcel_by_pnu_gateway`
-    is the parcel lane, `by_pnu_lanes.<lane>` that lane) and every kind line naming it as its host."""
-
-    own = gateway.removeprefix("by_pnu_lanes.").removesuffix("_by_pnu_gateway")
-    lanes = [own, *(lane for lane, entry in gateways.get("by_pnu_lanes", {}).items() if entry.get("host") == gateway)]
-    registry = json.loads((platform / "contracts/schema-registry/registry.json").read_text(encoding="utf-8"))
-    return {entry["subject"]: [entry["revision"]["major"]]
-            for entry in registry["subjects"] if entry["owner"].get("lane") in lanes}
 
 
 def _pointer(block: dict[str, Any], dotted: str) -> Any:
@@ -240,8 +217,6 @@ def load_workers(tree: pathlib.Path) -> list[Worker]:
                               smoke=entry["smoke"], d1_database=d1, targets=targets,
                               born_pack_only=entry["gateway"].startswith("by_pnu_lanes.")
                               and block.get("pack_only") is True,
-                              document_schemas=served_document_schemas(platform, gateways, entry["gateway"])
-                              if entry["smoke"]["kind"] == "by-pnu" else {},
                               minted=minted_secrets(platform, entry["gateway"], block)))
     return workers
 
@@ -497,11 +472,6 @@ class Deploy:
                 headers[key.strip().lower()] = value.strip()
         return status, headers
 
-    def capabilities(self, hostname: str) -> dict[str, Any] | None:
-        """The capabilities answer of the version serving `hostname`, `None` when it gives none."""
-
-        return self.document(f"https://{hostname}{self.worker.gateway['request_path']['capabilities']}")
-
     def document(self, url: str) -> dict[str, Any] | None:
         """The JSON object `url` answers, `None` when it answers none."""
 
@@ -513,37 +483,15 @@ class Deploy:
         return answer if isinstance(answer, dict) else None
 
     def can_i_deploy(self) -> None:
-        """Pact's can-i-deploy for the documents the Worker serves, before anything
-        is uploaded. The publisher publishes a registered subject's major only after the serving
-        version says it reads it, so the served documents are of majors that version reads: the new
-        one must read each of them too, or every request of the lane becomes a 503 until the smoke
-        rolls it back. The serving version's answer is the deployed record; one built before the
-        registry names no majors and is not compared."""
+        """Before an upload that drops an address the serving manifest still names. What a by-PNU Worker's lanes have
+        published is asked of the uploaded version itself (the smoke's edge probe)."""
 
         production = self.worker.targets[-1]
         if self.worker.smoke.get("manifest_units"):
-            # The serving manifest, before an upload that drops an address it still names.
             url = f"https://{production.hostname}{self.worker.gateway['runtime_manifest']['path']}"
             why = tile_edge_module().refusal(self.worker.gateway, self.answer(url)[0], self.document(url))
             if why:
                 raise Failed(f"can-i-deploy: {why}")
-        if not self.worker.document_schemas:
-            return
-        answer = self.capabilities(production.hostname)
-        deployed = (answer or {}).get("document_schemas")
-        if not isinstance(deployed, dict):
-            log(f"{self.worker.id}: {production.hostname} names no document schemas it reads; nothing to compare")
-            return
-        registry = schema_registry_module()
-        mine = {"document_schemas": self.worker.document_schemas}
-        refusals = [why for subject, majors in deployed.items() if subject in self.worker.document_schemas
-                    for major in majors
-                    for why in registry.can_i_deploy(registry.load(self.platform), subject, major,
-                                                     {"the new version": mine})]
-        if refusals:
-            raise Failed(f"can-i-deploy: {production.hostname} serves documents the new version cannot read: "
-                         + "; ".join(refusals))
-        log(f"{self.worker.id}: can-i-deploy: the new version reads every major {production.hostname} reads")
 
     def wait_for(self, url: str, accept, what: str) -> None:
         seen = None
@@ -565,8 +513,7 @@ class Deploy:
             url = f"https://{target.hostname}{self.worker.gateway['request_path']['capabilities']}"
             self.wait_for(url, lambda status, headers: status == 200 and headers.get(header) == version,
                           f"200 from {version}")
-            if self.worker.probe:
-                self.probed(smoke["lane"], target)
+            self.probed(smoke["lane"], target)
         else:
             url = f"https://{target.hostname}{smoke['path']}"
             self.wait_for(url, lambda status, _: status == smoke["status"], str(smoke["status"]))
@@ -657,6 +604,16 @@ def changed(tree: pathlib.Path, deployed: str | None, inputs: list[str]) -> bool
     if subprocess.run([*git, "merge-base", "--is-ancestor", "HEAD", deployed], capture_output=True, check=False).returncode == 0:
         return False
     paths = [f"{PLATFORM}/{item}" for item in inputs]
+    # An input git does not track is generated from the definitions: compared as each commit generates it. 2026-12-18 a
+    # document major moved in the registry and no Worker was deployed for it; the next deploy, for another input,
+    # carried it 13 hours later.
+    generator = tree / "scripts/catalog/declared_definitions.py"
+    for path in paths:
+        if not subprocess.run([*git, "ls-files", "--", path], capture_output=True, check=False).stdout:
+            before = subprocess.run([sys.executable, str(generator), "show", "--root", str(tree), "--rev", deployed,
+                                     "--path", path], capture_output=True, check=False)
+            if before.returncode or before.stdout != (tree / path).read_bytes():
+                return True
     return subprocess.run([*git, "diff", "--quiet", deployed, "HEAD", "--", *paths, ":(exclude)*.md"],
                           capture_output=True, check=False).returncode != 0
 
@@ -728,14 +685,8 @@ def run_ci(tree: pathlib.Path) -> int:
                         probe = script_module("by_pnu_edge_probe", "ops/by-pnu-edge-probe.py")
                         os.environ.update({probe.sample_variable(name): path for name, path in samples.items()})
                     lane = worker.smoke["lane"]
-                    if lane not in samples:
-                        # A pack-only lane is cut over by its first publish: until then its smoke is
-                        # the capabilities read; any other lane without a sample has lost it.
-                        if not worker.born_pack_only:
-                            raise Failed(f"no gate sample of the {lane} lane under {GATE_SAMPLE_PREFIX}{lane}/")
-                        worker.probe = False
-                        log(f"{worker.id}: the {lane} lane has no gate sample, so it is not cut over; "
-                            f"its smoke reads capabilities only")
+                    if lane not in samples and not worker.born_pack_only:
+                        raise Failed(f"no gate sample of the {lane} lane under {GATE_SAMPLE_PREFIX}{lane}/")
                 record = deploy.run()
             except Failed as failure:
                 failures += 1

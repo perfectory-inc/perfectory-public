@@ -20,7 +20,7 @@ import {
   withRetry,
 } from "./packs";
 import { cacheOrigin, LANE, laneOfPath, LANES, lanePacks, OWN, packPolicy, policy, type ServedLane } from "./lane";
-import { documentSchemas } from "./schemas";
+import { recordsReadableDocuments } from "./schemas";
 
 const patchPolicy = connectionContract.by_pnu_serving_patches;
 const pagesPolicy = packPolicy.read_path.request_cpu_budget.pages;
@@ -204,9 +204,11 @@ function parsedJson(text: string | undefined): unknown {
   }
 }
 
-function namesAnotherFormat(raw: unknown): boolean {
-  const format = (raw as { section_packs?: { format_version?: unknown } } | null)?.section_packs?.format_version;
-  return typeof format === "number" && format !== packPolicy.format_version;
+/// Whether the manifest names packs or documents another build reads, as against one that makes no sense.
+function writtenForAnotherBuild(raw: unknown, lane: ServedLane): boolean {
+  const block = (raw as { section_packs?: Record<string, unknown> } | null)?.section_packs;
+  if (typeof block?.format_version !== "number" || typeof block.document_schema_version !== "string") return false;
+  return block.format_version !== packPolicy.format_version || !recordsReadableDocuments(lane.name, block);
 }
 
 async function resolvePlan(reads: PackReads, lane: ServedLane): Promise<ServingPlan> {
@@ -235,12 +237,13 @@ async function resolvePlan(reads: PackReads, lane: ServedLane): Promise<ServingP
       throw new LaneOutage(error instanceof PackReadUnavailable ? "manifest-unavailable" : "unexpected");
     });
   let object = await read(lane.manifestObject);
-  let raw = parsedJson(object?.text);
-  if (namesAnotherFormat(raw)) {
-    // The lane was published in a pack format this Worker does not read: it serves the last state of its own
-    // format, which the publish kept (`manifest_format_state_key`), until the Worker that reads the new one is
+  if (object === null) throw new LaneOutage("manifest-absent");
+  let raw = parsedJson(object.text);
+  if (writtenForAnotherBuild(raw, lane)) {
+    // The lane was published in a pack format or documents this Worker does not read: it serves the state before
+    // that change, which the publish kept (`manifest_before_change_key`), until the Worker that reads the new one is
     // deployed. The packs that state names are kept `superseded_generation_keep_days`.
-    object = await read(`${lane.manifestHistoryDir}/format-${packPolicy.format_version}.json`);
+    object = await read(`${lane.manifestHistoryDir}/before-change.json`);
     raw = parsedJson(object?.text);
   }
   if (object === null) throw new LaneOutage("manifest-invalid");
@@ -397,16 +400,14 @@ async function packResponse(
   return timed(new Response(body, { status: 200, headers, encodeBody: "manual" }), "document");
 }
 
-/// What the lane reads: its manifest schemas, its one pack format (a rollback asks before it steps
-/// back over a format change), and the majors of the registered subject it
-/// serves, which the publisher asks before it publishes a major (can-i-deploy).
+/// What the lane reads: its manifest schemas and its one pack format, which a rollback asks before it
+/// steps back over a format change.
 function capabilities(lane: ServedLane): Response {
   return new Response(
     `${JSON.stringify({
       unit: lane.unit,
       manifest_schema_versions: MANIFEST_SCHEMA_VERSIONS,
       pack_format_version: packPolicy.format_version,
-      document_schemas: documentSchemas(lane.name),
     })}\n`,
     {
       headers: {

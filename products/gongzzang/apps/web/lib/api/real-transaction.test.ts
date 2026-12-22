@@ -106,6 +106,16 @@ const document = () => ({
 afterEach(() => vi.unstubAllGlobals());
 
 describe("real transaction edge", () => {
+  it("reads a document of the major the lane still serves until its next whole generation", async () => {
+    // 2026-12-19: the readers moved to major 2 first and every request of the lane answered 503.
+    const served = {
+      ...document(),
+      schema_version: "foundation-platform.parcel_real_transaction_by_pnu.v1",
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(served)));
+    expect((await fetchRealTransaction(pnu))?.transactionTotal).toBe(2);
+  });
+
   it("requests the lane directly and returns the parcel's deals with their total", async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json(document()));
     vi.stubGlobal("fetch", fetcher);
