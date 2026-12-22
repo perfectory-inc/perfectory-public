@@ -52,11 +52,6 @@ export function isInferred(grade: string | null | undefined): boolean {
   return grade?.startsWith("inferred_") ?? false;
 }
 
-/** A deal of a share of the land (the provider's 지분구분 `지분`): its area is the share's. */
-export function isShareDeal(deal: Deal): boolean {
-  return deal.share_dealing_type === "지분";
-}
-
 /** 만원 as the provider writes it, in 억·만원: 52300 → "5억 2,300만원", 8000 → "8,000만원". */
 export function formatManwon(value: number): string {
   const eok = Math.floor(value / 10_000);
