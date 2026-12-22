@@ -2,15 +2,10 @@
 //! member's own sign-in token, and the platform's answer comes back as it is (the listing contract is the schema).
 //! A call is sent once and never retried: a create is not idempotent, so a retry could make two drafts.
 
-use std::time::Duration;
-
 use reqwest::{header, StatusCode};
 use thiserror::Error;
 
-use crate::{parse_foundation_endpoint_url, FoundationEndpointUrlError};
-
-/// How long one write may take before the member is told the platform did not answer.
-const TIMEOUT: Duration = Duration::from_secs(10);
+use crate::{parse_foundation_endpoint_url, FoundationEndpointUrlError, SENT_ONCE};
 
 /// The platform's answer to a write, passed back to the member as it is.
 #[derive(Debug)]
@@ -61,7 +56,7 @@ impl ListingApiClient {
     pub fn new(base_url: &str) -> Result<Self, ListingApiConfigError> {
         let base_url = parse_foundation_endpoint_url(base_url)?;
         #[allow(clippy::disallowed_types)]
-        let client = reqwest::Client::builder().timeout(TIMEOUT).build()?;
+        let client = reqwest::Client::builder().timeout(SENT_ONCE).build()?;
         Ok(Self { base_url, client })
     }
 

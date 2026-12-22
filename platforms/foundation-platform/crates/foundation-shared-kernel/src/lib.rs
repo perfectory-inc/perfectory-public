@@ -15,6 +15,9 @@ pub mod events;
 /// Strongly typed identifiers shared across contexts.
 pub mod ids;
 
+/// How long a public service lets a request wait.
+pub mod limits;
+
 /// Image and document media: magic-byte format detection and content-addressed object keys.
 pub mod media;
 
