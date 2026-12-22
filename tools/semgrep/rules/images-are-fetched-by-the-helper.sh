@@ -12,3 +12,32 @@ docker container run --rm "$IMAGE" true
 docker run --pull=never --rm "$IMAGE" true
 # ok: images-are-fetched-by-the-helper
 bash scripts/ci/docker-pull.sh "$IMAGE"
+# ruleid: images-are-fetched-by-the-helper
+[ $# -gt 0 ] && docker pull "$1"
+# ruleid: images-are-fetched-by-the-helper
+name=${ref#*/}; docker run --rm "$name"
+# ruleid: images-are-fetched-by-the-helper
+docker \
+  run --rm "$IMAGE" true
+# ok: images-are-fetched-by-the-helper
+docker run \
+  --pull=never --rm "$IMAGE" true
+
+# ruleid: images-are-built-from-this-repository
+docker build -t local https://example.com/repository.git
+# ruleid: images-are-built-from-this-repository
+docker build -t local - < Dockerfile
+# ruleid: images-are-built-from-this-repository
+docker buildx build -t local "$CONTEXT"
+# ruleid: images-are-built-from-this-repository
+docker buildx build --build-context base=https://example.com/a.tar.gz .
+# ruleid: images-are-built-from-this-repository
+docker build \
+  --tag local \
+  git@example.com:a/b.git
+# ok: images-are-built-from-this-repository
+docker build --quiet --tag local --file "$work/Dockerfile" ./platforms/example
+# ok: images-are-built-from-this-repository
+docker build \
+  --tag local \
+  .
