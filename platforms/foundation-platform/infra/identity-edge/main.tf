@@ -98,7 +98,7 @@ locals {
   labels    = split(".", local.hostname)
   zone_name = join(".", slice(local.labels, length(local.labels) - 2, length(local.labels)))
   # Cloudflare rate-limiting expressions on the Free plan take the path field only (contract identity.rate_limit).
-  path_in       = { for name, paths in { counted = local.identity.public_paths, uncounted = local.identity.rate_limit.uncounted } : name => join(" or ", [for path in paths : "starts_with(http.request.uri.path, \"${path}\")"]) }
+  path_in       = { for name, paths in { counted = concat(local.identity.public_paths, [local.identity.mail_links.path]), uncounted = local.identity.rate_limit.uncounted } : name => join(" or ", [for path in paths : "starts_with(http.request.uri.path, \"${path}\")"]) }
   limited_paths = "(${local.path_in.counted}) and not (${local.path_in.uncounted})"
   # cloudflared matches an ingress rule's path as a regular expression (Go RE2) on the request path (contract
   # identity.public_paths). After a prefix no `..`, `%` or backslash may follow (RE2 has no lookahead: a dot is
@@ -186,6 +186,23 @@ resource "cloudflare_ruleset" "identity_rate_limit" {
       mitigation_timeout  = local.identity.rate_limit.mitigation_timeout_seconds
     }
   }]
+}
+
+# The links Zitadel mails to its closed old login page, sent on to the page people use (contract identity.mail_links).
+resource "cloudflare_workers_script" "login_links" {
+  account_id         = var.account_id
+  script_name        = local.identity.mail_links.worker
+  content            = file("${path.module}/login-links.mjs")
+  main_module        = "login-links.mjs"
+  compatibility_date = local.identity.mail_links.compatibility_date
+  # No request log: a link's address holds a one-time code.
+  observability = { enabled = false }
+}
+
+resource "cloudflare_workers_route" "login_links" {
+  zone_id = data.cloudflare_zone.issuer.zone_id
+  pattern = "${local.hostname}${local.identity.mail_links.path}*"
+  script  = cloudflare_workers_script.login_links.script_name
 }
 
 # The state keeps its token: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
