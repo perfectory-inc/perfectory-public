@@ -8,9 +8,9 @@ use std::{
 
 mod r2_parts;
 
-use anyhow::{bail, Context};
+use anyhow::{anyhow, bail, Context};
 use chrono::{DateTime, Utc};
-use foundation_publisher_silver::building_register_zip_lines::decode_zip_lines;
+use foundation_publisher_silver::building_register_zip_lines::map_zip_lines;
 use foundation_publisher_silver::hub_provider_release::ProviderMonth;
 use foundation_publisher_silver::register_handoff::{
     bronze_object_key, locate_zip_object, utc_from_env, write_file,
@@ -20,6 +20,7 @@ use foundation_publisher_silver::silver_handoff_io::{open_sink, HandoffSink, Out
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
 use lakehouse_application::building_register_row_identity::natural_key_occurrences;
 use lakehouse_application::{
+    building_register_unit_area_silver_part_row_to_jsonl,
     normalize_building_register_unit_area_silver_rows,
     parse_building_register_unit_area_source_row_from_hub_bulk_text_line_via, unit_area_key_rank,
     BuildingRegisterUnitAreaSilverRowsInput,
@@ -102,86 +103,94 @@ fn export_handoff_via(
     let bronze_object_key = bronze_object_key(&config.bronze_local_object_root, &object_path)?;
     let mut sido_tally = hub_sido_tally(sigungu_crosswalk)?;
 
-    let mut parts = r2_parts::PartWriter::new(
-        r2_parts::Layout {
-            prefix: config.output_object_prefix.clone(),
-            input_object_key: bronze_object_key.clone(),
-            source_snapshot_id: config.source_snapshot_id.clone(),
-            vintage: ProviderMonth::from_valid_from(config.valid_from_utc)?.vintage(),
-            rows_per_part: config.part_rows,
-            attempt: format!("run={}", uuid::Uuid::new_v4()),
-        },
-        open,
-    )?;
+    let layout = r2_parts::Layout {
+        prefix: config.output_object_prefix.clone(),
+        input_object_key: bronze_object_key.clone(),
+        source_snapshot_id: config.source_snapshot_id.clone(),
+        vintage: ProviderMonth::from_valid_from(config.valid_from_utc)?.vintage(),
+        rows_per_part: config.part_rows,
+        attempt: format!("run={}", uuid::Uuid::new_v4()),
+    };
+    let mut parts = r2_parts::PartWriter::new(&layout, open)?;
     let ingested_at_utc = Utc::now();
     let mut row_count = 0usize;
     let mut accepted_count = 0u64;
     let mut reason_counts = BTreeMap::<String, u64>::new();
     let mut area_kind_counts = BTreeMap::<String, u64>::new();
 
+    let parse = |line: &str, line_number: u64| {
+        parse_building_register_unit_area_source_row_from_hub_bulk_text_line_via(
+            sigungu_crosswalk,
+            line,
+            &bronze_object_key,
+            line_number,
+        )
+        .with_context(|| format!("failed to parse 전유공용면적 line {line_number}"))
+    };
+
     // Pass 1 ranks every row's natural key over the whole release: a unit's rows
     // are not always adjacent (718,460 of 19,855,147 registers in the 2026-10 file), so a row's
     // occurrence among the rows sharing its identity needs the whole file. 20 bytes a row.
     let mut ranks = Vec::new();
-    decode_zip_lines(&object_path, config.max_rows, |line, line_number| {
-        let record = parse_building_register_unit_area_source_row_from_hub_bulk_text_line_via(
-            sigungu_crosswalk,
-            line,
-            &bronze_object_key,
-            line_number,
-        )
-        .with_context(|| format!("failed to parse 전유공용면적 line {line_number}"))?;
-        let index = u32::try_from(ranks.len()).context("전유공용면적 release exceeds u32 rows")?;
-        ranks.push(unit_area_key_rank(&record, index));
-        Ok(())
-    })?;
+    map_zip_lines(
+        &object_path,
+        config.max_rows,
+        |line, line_number, row| {
+            let index = u32::try_from(row).context("전유공용면적 release exceeds u32 rows")?;
+            Ok(unit_area_key_rank(&parse(line, line_number)?, index))
+        },
+        |rank| {
+            ranks.push(rank);
+            Ok(())
+        },
+    )?;
     let occurrences = natural_key_occurrences(ranks);
-    let mut next_row = 0usize;
 
-    decode_zip_lines(&object_path, config.max_rows, |line, line_number| {
-        let mut record = parse_building_register_unit_area_source_row_from_hub_bulk_text_line_via(
-            sigungu_crosswalk,
-            line,
-            &bronze_object_key,
-            line_number,
-        )
-        .with_context(|| format!("failed to parse 전유공용면적 line {line_number}"))?;
-        record.key_occurrence = Some(
-            *occurrences
-                .get(next_row)
-                .context("전유공용면적 Bronze object changed between its two reads")?,
-        );
-        next_row += 1;
-        sido_tally.observe(&record.register_parcel_key);
-        let rows = normalize_building_register_unit_area_silver_rows(
-            &BuildingRegisterUnitAreaSilverRowsInput {
-                records: std::slice::from_ref(&record),
-                source_snapshot_id: config.source_snapshot_id.as_str(),
-                bronze_object_key: &bronze_object_key,
-                valid_from_utc: config.valid_from_utc,
-                ingested_at_utc,
-            },
-        )
-        .with_context(|| {
-            format!("failed to build 전유공용면적 Silver row at line {line_number}")
-        })?;
-        parts.write_rows(&rows)?;
-        for row in &rows {
+    let rows_read = map_zip_lines(
+        &object_path,
+        config.max_rows,
+        |line, line_number, row_index| {
+            let mut record = parse(line, line_number)?;
+            record.key_occurrence = Some(
+                *occurrences
+                    .get(row_index)
+                    .context("전유공용면적 Bronze object changed between its two reads")?,
+            );
+            let rows = normalize_building_register_unit_area_silver_rows(
+                &BuildingRegisterUnitAreaSilverRowsInput {
+                    records: std::slice::from_ref(&record),
+                    source_snapshot_id: config.source_snapshot_id.as_str(),
+                    bronze_object_key: &bronze_object_key,
+                    valid_from_utc: config.valid_from_utc,
+                    ingested_at_utc,
+                },
+            )
+            .with_context(|| {
+                format!("failed to build 전유공용면적 Silver row at line {line_number}")
+            })?;
+            let [row] = <[_; 1]>::try_from(rows)
+                .map_err(|rows| anyhow!("line {line_number} made {} rows, not one", rows.len()))?;
+            let part_key = layout.part_key_of(u64::try_from(row_index)?)?;
+            let part_line = building_register_unit_area_silver_part_row_to_jsonl(&row, &part_key)
+                .context("failed to serialize a unit-area part row")?;
+            Ok((record.register_parcel_key, row, part_line))
+        },
+        |(register_parcel_key, row, part_line)| {
+            sido_tally.observe(&register_parcel_key);
+            parts.write_row(&part_line, row.pnu.is_some())?;
             row_count += 1;
             if row.normalization_status == "accepted" {
                 accepted_count += 1;
             }
-            *reason_counts
-                .entry(row.normalization_reason.clone())
-                .or_insert(0) += 1;
-            *area_kind_counts.entry(row.area_kind.clone()).or_insert(0) += 1;
-        }
-        Ok(())
-    })?;
-    if next_row != occurrences.len() {
+            *reason_counts.entry(row.normalization_reason).or_insert(0) += 1;
+            *area_kind_counts.entry(row.area_kind).or_insert(0) += 1;
+            Ok(())
+        },
+    )?;
+    if rows_read != occurrences.len() {
         bail!("전유공용면적 Bronze object changed between its two reads");
     }
-    let parts = parts.finish(u64::try_from(next_row)?)?;
+    let parts = parts.finish(u64::try_from(rows_read)?)?;
     tracing::info!(parts = parts.len(), "전유공용면적 handoff parts published");
     let sido = sido_tally.finish()?;
 

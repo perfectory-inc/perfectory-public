@@ -14,9 +14,6 @@ use foundation_publisher_silver::{
     json_lines_parquet::JsonLinesParquet,
     silver_handoff_io::{HandoffSink, OutputSink},
 };
-use lakehouse_application::{
-    building_register_unit_area_silver_part_row_to_jsonl, BuildingRegisterUnitAreaSilverRow,
-};
 use lakehouse_domain::SILVER_BUILDING_REGISTER_UNIT_AREAS;
 use serde::Serialize;
 
@@ -70,7 +67,9 @@ impl Layout {
         Ok(format!("{}/{}/manifest.json", self.prefix, self.stem()?))
     }
 
-    fn part_key(&self, number: usize) -> anyhow::Result<String> {
+    /// The key of the part that holds a row, counted from 0.
+    pub fn part_key_of(&self, row: u64) -> anyhow::Result<String> {
+        let number = row / self.rows_per_part + 1;
         Ok(format!(
             "{}/{}/{}/part-{number:04}.parquet",
             self.prefix,
@@ -89,8 +88,8 @@ struct OpenPart {
 }
 
 /// Writes rows into parts of `rows_per_part` and, on `finish`, the manifest after the last part.
-pub(super) struct PartWriter<O> {
-    layout: Layout,
+pub(super) struct PartWriter<'a, O> {
+    layout: &'a Layout,
     open: O,
     /// Where a part is written before it is copied to its object.
     directory: tempfile::TempDir,
@@ -100,8 +99,8 @@ pub(super) struct PartWriter<O> {
     rows: u64,
 }
 
-impl<O: FnMut(&OutputSink) -> anyhow::Result<HandoffSink>> PartWriter<O> {
-    pub fn new(layout: Layout, open: O) -> anyhow::Result<Self> {
+impl<'a, O: FnMut(&OutputSink) -> anyhow::Result<HandoffSink>> PartWriter<'a, O> {
+    pub fn new(layout: &'a Layout, open: O) -> anyhow::Result<Self> {
         ensure!(layout.rows_per_part > 0, "a part holds at least one row");
         ensure!(
             layout.prefix.starts_with("work/") && !layout.prefix.ends_with('/'),
@@ -122,48 +121,35 @@ impl<O: FnMut(&OutputSink) -> anyhow::Result<HandoffSink>> PartWriter<O> {
         })
     }
 
-    pub fn write_rows(
-        &mut self,
-        mut rows: &[BuildingRegisterUnitAreaSilverRow],
-    ) -> anyhow::Result<()> {
-        while !rows.is_empty() {
-            if self
-                .current
-                .as_ref()
-                .is_none_or(|part| part.rows >= self.layout.rows_per_part)
-            {
-                self.finish_part()?;
-                let number = self.parts.len() + 1;
-                let key = self.layout.part_key(number)?;
-                let path = self
-                    .directory
-                    .path()
-                    .join(format!("part-{number:04}.parquet"));
-                self.current = Some(OpenPart {
-                    writer: JsonLinesParquet::new(
-                        &SILVER_BUILDING_REGISTER_UNIT_AREAS,
-                        path.clone(),
-                        None,
-                    )?,
-                    path,
-                    key,
-                    rows: 0,
-                });
-            }
-            let part = self.current.as_mut().context("no open part")?;
-            let room = usize::try_from(self.layout.rows_per_part - part.rows)?;
-            let (now, rest) = rows.split_at(room.min(rows.len()));
-            for row in now {
-                let line = building_register_unit_area_silver_part_row_to_jsonl(row, &part.key)
-                    .context("failed to serialize a unit-area part row")?;
-                part.writer.write_line(&line)?;
-            }
-            let written = u64::try_from(now.len())?;
-            part.rows += written;
-            self.rows += written;
-            self.pnu_ok += u64::try_from(now.iter().filter(|row| row.pnu.is_some()).count())?;
-            rows = rest;
+    /// Writes the next row, which names the part [`Layout::part_key_of`] gives it.
+    pub fn write_row(&mut self, line: &str, has_pnu: bool) -> anyhow::Result<()> {
+        if self
+            .current
+            .as_ref()
+            .is_none_or(|part| part.rows >= self.layout.rows_per_part)
+        {
+            self.finish_part()?;
+            let key = self.layout.part_key_of(self.rows)?;
+            let path = self
+                .directory
+                .path()
+                .join(format!("part-{:04}.parquet", self.parts.len() + 1));
+            self.current = Some(OpenPart {
+                writer: JsonLinesParquet::new(
+                    &SILVER_BUILDING_REGISTER_UNIT_AREAS,
+                    path.clone(),
+                    None,
+                )?,
+                path,
+                key,
+                rows: 0,
+            });
         }
+        let part = self.current.as_mut().context("no open part")?;
+        part.writer.write_line(line)?;
+        part.rows += 1;
+        self.rows += 1;
+        self.pnu_ok += u64::from(has_pnu);
         Ok(())
     }
 

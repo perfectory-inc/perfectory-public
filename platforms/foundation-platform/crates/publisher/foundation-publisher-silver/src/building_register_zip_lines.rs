@@ -3,6 +3,7 @@ use std::{
     fs::File,
     io::{BufRead, BufReader, Read},
     path::Path,
+    thread,
 };
 
 use anyhow::{bail, Context};
@@ -108,6 +109,83 @@ fn decode_zip_lines_with_limit(
         decoded = decoded
             .checked_add(1)
             .context("ZIP decoded row count overflow")?;
+    }
+    Ok(())
+}
+
+/// Lines handed to the cores at a time: a few tens of MB with their results.
+const MAPPED_LINES: usize = 16_384;
+
+/// [`decode_zip_lines`] with `work` run on every core; returns the rows read.
+///
+/// `work` gets the line, its physical number and its row (from 0, blank lines not counted). Its results
+/// reach `on_result` in line order, so what is written is what one core writes.
+/// # Errors
+/// Fails as `decode_zip_lines` does, or with the first line's error `work` or `on_result` returns.
+pub fn map_zip_lines<T: Send>(
+    object_path: &Path,
+    max_rows: Option<usize>,
+    work: impl Fn(&str, u64, usize) -> anyhow::Result<T> + Sync,
+    on_result: impl FnMut(T) -> anyhow::Result<()>,
+) -> anyhow::Result<usize> {
+    map_zip_lines_by(object_path, max_rows, MAPPED_LINES, &work, on_result)
+}
+
+fn map_zip_lines_by<T: Send>(
+    object_path: &Path,
+    max_rows: Option<usize>,
+    lines_at_a_time: usize,
+    work: &(impl Fn(&str, u64, usize) -> anyhow::Result<T> + Sync),
+    mut on_result: impl FnMut(T) -> anyhow::Result<()>,
+) -> anyhow::Result<usize> {
+    let mut rows = 0_usize;
+    let mut lines = Vec::with_capacity(lines_at_a_time);
+    decode_zip_lines(object_path, max_rows, |line, number| {
+        lines.push((line.to_owned(), number));
+        if lines.len() == lines_at_a_time {
+            map_lines(&lines, rows, work, &mut on_result)?;
+            rows += lines.len();
+            lines.clear();
+        }
+        Ok(())
+    })?;
+    map_lines(&lines, rows, work, &mut on_result)?;
+    Ok(rows + lines.len())
+}
+
+/// One round of [`map_zip_lines`]: `lines` in equal shares, one a core.
+fn map_lines<T: Send>(
+    lines: &[(String, u64)],
+    first_row: usize,
+    work: &(impl Fn(&str, u64, usize) -> anyhow::Result<T> + Sync),
+    on_result: &mut impl FnMut(T) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let cores = thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let share = lines.len().div_ceil(cores).max(1);
+    let shares = thread::scope(|scope| {
+        let mut workers = Vec::with_capacity(cores);
+        for (nth, lines) in lines.chunks(share).enumerate() {
+            workers.push(scope.spawn(move || {
+                lines
+                    .iter()
+                    .zip(first_row + nth * share..)
+                    .map(|((line, number), row)| work(line, *number, row))
+                    .collect::<anyhow::Result<Vec<T>>>()
+            }));
+        }
+        workers
+            .into_iter()
+            .map(|worker| {
+                worker
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect::<Vec<_>>()
+    });
+    for results in shares {
+        for result in results? {
+            on_result(result)?;
+        }
     }
     Ok(())
 }
@@ -316,6 +394,48 @@ mod tests {
         .context("line larger than four bytes must fail")?;
         assert!(error.to_string().contains("exceeds byte bound"));
         assert_eq!(seen, [("abc".to_owned(), 2)]);
+        Ok(())
+    }
+
+    #[test]
+    fn mapped_lines_keep_their_order_and_stop_at_the_first_failing_line() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("mapped.zip");
+        let content = (0..100)
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        zip_with(&path, content.as_bytes())?;
+        // Rounds of 7 lines: the last one is short, and no round splits evenly.
+        let mut seen = Vec::new();
+        let rows = map_zip_lines_by(
+            &path,
+            None,
+            7,
+            &|line, number, row| Ok((line.to_owned(), number, row)),
+            |each| {
+                seen.push(each);
+                Ok(())
+            },
+        )?;
+        assert_eq!(rows, 100);
+        let expected = (0..100_usize)
+            .map(|row| Ok((row.to_string(), u64::try_from(2 * row + 1)?, row)))
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        assert_eq!(seen, expected);
+        let error = map_zip_lines_by(
+            &path,
+            Some(50),
+            20,
+            &|_, _, row| {
+                anyhow::ensure!(row < 31, "row {row}");
+                Ok(row)
+            },
+            |_| Ok(()),
+        )
+        .err()
+        .context("a failing line must fail the read")?;
+        assert_eq!(error.to_string(), "row 31");
         Ok(())
     }
 
