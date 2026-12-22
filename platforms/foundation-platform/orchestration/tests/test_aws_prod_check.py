@@ -966,10 +966,12 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             if "max_cost_usd" in entry or entry["scope"] == "whole":
                 self.assertLessEqual({"scope", "max_cost_usd", "approved"}, set(entry), lane)
                 self.assertLessEqual(set(entry), {"scope", "max_cost_usd", "approved", "job"}, lane)
-                # Another job of the lane: a tile lane's address alone (tile_lane.py).
+                # Another job of the lane: a tile lane's address (tile_lane.py), a versions build's rehearsal (lanes.py).
                 if "job" in entry:
-                    self.assertEqual(entry["job"], "address", lane)
-                    self.assertIn("tiles", CONTRACT["collect"]["lanes"][lane], lane)
+                    self.assertIn(entry["job"], ("address", "rehearsal"), lane)
+                    held = CONTRACT["collect"]["lanes"][lane]
+                    self.assertTrue("tiles" in held if entry["job"] == "address"
+                                    else held["command"] == "run-gold-versions", lane)
                 self.assertGreater(entry["max_cost_usd"], 0, lane)
                 self.assertTrue(entry["approved"].strip(), lane)
                 self.assertGreater(prod_check.whole_run_seconds(lane, entry, CONTRACT), 60, lane)

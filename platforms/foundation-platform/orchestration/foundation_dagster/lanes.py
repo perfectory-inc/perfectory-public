@@ -71,9 +71,9 @@ from dagster import (AssetCheckKey, AssetCheckResult, AssetSelection, AssetCheck
                      AutomationConditionSensorDefinition,
                      Backoff, BackfillPolicy, DagsterExecutionInterruptedError, DagsterRunStatus, DataVersion,
                      Definitions, DynamicPartitionsDefinition, Failure, FreshnessPolicy, Jitter,
-                     MaterializeResult, PipesTempFileContextInjector, PipesTempFileMessageReader, RetryPolicy, RunRequest,
+                     MaterializeResult, Output, PipesTempFileContextInjector, PipesTempFileMessageReader, RetryPolicy, RunRequest,
                      RunsFilter, SkipReason, TableColumn, TableColumnConstraints, TableSchema,
-                     define_asset_job, multi_asset, multi_asset_check, open_pipes_session, sensor)
+                     define_asset_job, job as dagster_job, multi_asset, multi_asset_check, op, open_pipes_session, sensor)
 # The tag a materialization carries its data version in; every materialization has one (dagster 1.13.27 exports the
 # name from no public module).
 from dagster._core.definitions.data_version import (DATA_VERSION_TAG, extract_data_provenance_from_entry,
@@ -1232,6 +1232,60 @@ def files_definitions(job_id, lane, platform, job_list):
     return files, sensor, job
 
 
+# The job of a lane that builds its table's every row and commits nothing (contract checks.launch.lanes `job`).
+REHEARSAL = "rehearsal"
+# What a rehearsal records of its build's summary (kind_versions_build run_by_sido): counts and versions, no row.
+REHEARSAL_FACTS = ("table", "served_edition", "code_version", "moved_inputs", "moved_code_or_edition", "rows", "diff",
+                   "seconds", "phase_millis", "memory_peak_bytes", "duckdb_memory_limit_bytes", "pins")
+
+
+def rehearsal_job(job_id, lane, platform, job_list):
+    """`<lane>_rehearsal`: the lane's versions build with its keys, size and pool, every row built, checked and compared
+    with the table's head, nothing committed. It is an op's job and no run of the lane's assets: a materialization would
+    take the moved inputs and the new code version as handled, and the lane would not build them."""
+    @op(name=f"{job_id}_rehearse", pool=collect_lane.pool(job_id, lane, platform))
+    def rehearse(context):
+        import boto3
+
+        launch = pipes_launcher(context, platform, None, None, checks=False)
+        extra = {f"{lane['env_prefix']}_REHEARSAL": "1", **collect_lane.engine_log_environment()}
+
+        def rehearsed(argv, env):
+            report = launch(argv, {**env, **extra})
+            if report.failed:
+                return report
+            # The run's folder goes with the run, and an op's session carries no summary (pipes::outcome).
+            summary = pathlib.Path(env[f"{lane['env_prefix']}_OUTPUT_DIR"]) / "summary.json"
+            return report._replace(summary=json.loads(summary.read_text(encoding="utf-8")))
+
+        def failure(why, report):
+            return collect_lane.deterministic_failure(
+                context, f"{job_id} rehearsal: {why}",
+                collect_lane.memory_facts(platform, lane, report, context.log.warning, job_id))
+
+        try:
+            report = collect_lane.collect(
+                job_id, context.run.run_id, boto3.client("secretsmanager", region_name=platform["region"]),
+                boto3.client("ssm", region_name=platform["region"]),
+                boto3.client("lambda", region_name=platform["region"]), context.log.info, rehearsed)["report"]
+        except (collect_lane.NotReady, collect_lane.RunFailed) as error:
+            raise failure(error, error.report) from None
+        if report.summary["outcome"] != "rehearsed":
+            raise failure(f"the build says {report.summary['outcome']}, not rehearsed", report)
+        facts = {**{name: report.summary.get(name) for name in REHEARSAL_FACTS},
+                 **collect_lane.memory_facts(platform, lane, report, context.log.warning, job_id)}
+        # The line a person reads through prod-check logs-query.
+        context.log.info(f"{job_id} rehearsal: {json.dumps(facts, ensure_ascii=False, sort_keys=True)}")
+        return Output(None, metadata={"rehearsal": MetadataValue.json(facts)})
+
+    @dagster_job(name=f"{job_id}_{REHEARSAL}", run_tags=collect_lane.run_tags(platform, job_id, lane, job_list),
+                 description=f"Builds every row of {job_id} by hand, compares it with the head and commits nothing.")
+    def rehearsal():
+        rehearse()
+
+    return rehearsal
+
+
 def latest_evaluations(instance):
     """The quality job's `latest` (data-quality-check.py): {(table, check): (passed, {label: value})} of each check's
     newest completed evaluation."""
@@ -1476,8 +1530,12 @@ def definitions():
         sensors.append(restored_database.sweep_sensor(platform))
     # The console's run-now requests start the lane jobs here (operator_requests.py).
     sensors.extend(operator_requests.sensors(jobs, platform))
+    # Started by launch-run alone (contract checks.launch.lanes), never by the console.
+    rehearsals = [rehearsal_job(job_id, lanes[job_id], platform, job_list)
+                  for job_id, entry in sorted(platform["checks"]["launch"]["lanes"].items())
+                  if entry.get("job") == REHEARSAL and job_id in lanes]
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
-                             jobs=jobs)
+                             jobs=[*jobs, *rehearsals])
     # Each Lakekeeper table a lane here writes (its write grants: one writer each) is maintained the day
     # it changed, after the assets that materialize it. Read from the lanes' asset keys alone, the three tables of the
     # place-link lane, cut into slices, had no maintenance (W134 2026-12-10, retiring the host's lakehouse_maintenance).

@@ -272,11 +272,9 @@ pub(crate) const BOUNDARY_SERVED_BUILD: KindBuild = KindBuild {
     },
 };
 
-/// The candidate edition a rehearsal builds.
-pub(crate) const REHEARSAL_EDITION_ENV: &str =
-    "FOUNDATION_PLATFORM_GOLD_VERSIONS_REHEARSAL_EDITION";
-/// Where a rehearsal writes what it built (create-only: a rehearsal's files are evidence).
-pub(crate) const REHEARSAL_DIR_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_REHEARSAL_DIR";
+/// Whether the run is a rehearsal: every row built, checked and compared with the head, and nothing
+/// committed (no table created, no tag moved). The lane's `rehearsal` job sets it (lanes.py).
+pub(crate) const REHEARSAL_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_REHEARSAL";
 
 /// The unit price Gold's versions table, the unit official price: built on AWS from its inputs' heads since B5 of the Basin move, the
 /// registers pinned to the building profile's build (`host_pins`). Its readers read it

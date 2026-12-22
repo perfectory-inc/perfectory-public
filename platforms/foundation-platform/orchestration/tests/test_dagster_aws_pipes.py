@@ -102,6 +102,19 @@ sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 """
 
 
+# A versions build's command told to rehearse: its summary in the run's output folder, a word, and no Pipes message.
+REHEARSED = """
+import json, os, pathlib
+
+prefix = "FOUNDATION_PLATFORM_GOLD_VERSIONS"
+assert os.environ[prefix + "_REHEARSAL"] == "1"
+(pathlib.Path(os.environ[prefix + "_OUTPUT_DIR"]) / "summary.json").write_text(json.dumps({
+    "outcome": os.environ["FAKE_OUTCOME"], "diff": {"added": 0, "changed": 0, "removed": 0}, "moved_inputs": [],
+    "checks": [{"samples": ["a row"]}]}))
+print("foundation-job-outcome unchanged")
+"""
+
+
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class UnderPipes(unittest.TestCase):
     """W119c: the real collect_lane.collect, launched by definitions.pipes_launcher's PipesSubprocessClient."""
@@ -201,6 +214,43 @@ class UnderPipes(unittest.TestCase):
         self.assertFalse(self.checks(result)["ready"].passed)
         self.assertTrue(self.versions(result), "every table of the load is materialized")
         self.assertEqual(set(self.versions(result).values()), {collect_lane.WAITING})
+
+    def rehearse(self, outcome):
+        """The building profile's rehearsal job, its command a fake that writes the build's summary."""
+        import test_aws_collect_lane as plain
+
+        module, collect_lane = collectors().load()
+        job_id = "gold_building_profile_versions_build"
+        name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
+        client = {**{f"/{name}/principal/{job_id}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
+                  **{f"/{name}/catalog/{field}": plain.CLIENT[field]
+                     for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
+        real = collect_lane.collect
+        with tempfile.TemporaryDirectory() as scratch:
+            fake = pathlib.Path(scratch) / "publisher.py"
+            fake.write_text(REHEARSED, encoding="utf-8")
+
+            def collect(job, run_id, secrets, parameters, vendor, log, launch):
+                return real(job, run_id, plain.secrets_for(), plain.Parameters(client), plain.Vendor(), log, launch,
+                            program=[sys.executable, str(fake)], store_factory=lambda credentials: plain.Store({}))
+
+            with mock.patch.object(collect_lane, "collect", collect), fake_boto3(), \
+                    mock.patch.dict(os.environ, {"FAKE_OUTCOME": outcome}):
+                return module.defs.resolve_job_def(f"{job_id}_rehearsal").execute_in_process(raise_on_error=False)
+
+    def test_a_rehearsal_records_its_diff_and_materializes_nothing(self):
+        result = self.rehearse("rehearsed")
+        self.assertTrue(result.success)
+        self.assertEqual(self.materializations(result), {}, "the lane's inputs and code version stay as they were")
+        self.assertEqual(self.checks(result), {})
+        (output,) = [event for event in result.all_events if event.event_type_value == "STEP_OUTPUT"]
+        facts = output.event_specific_data.metadata["rehearsal"].value
+        self.assertEqual((facts["diff"], facts["moved_inputs"]), ({"added": 0, "changed": 0, "removed": 0}, []))
+        self.assertNotIn("checks", facts, "a check's samples stay out of the log")
+        self.assertIn("peak_rss_mib", facts)
+
+    def test_a_rehearsal_whose_build_was_held_fails(self):
+        self.assertFalse(self.rehearse("held").success)
 
     def test_a_command_that_exits_non_zero_fails_after_saving_its_state(self):
         result, store = self.run_lane("changed", exit_code=3)

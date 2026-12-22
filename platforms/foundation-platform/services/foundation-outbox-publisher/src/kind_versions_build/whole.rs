@@ -55,7 +55,7 @@ pub(super) async fn run(
         ..
     } = plan(table, kind.lane, &stage.inputs(), String::new()).await?;
     ensure!(
-        rehearsal.is_none(),
+        !rehearsal,
         "{table} is built whole and serves no tiles: there is no rehearsal of it"
     );
     let committer = committer.context("a run that is no rehearsal commits")?;

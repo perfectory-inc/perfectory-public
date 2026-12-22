@@ -1,4 +1,3 @@
-use super::rehearsal::Rehearsal;
 use super::replaced::is_instant;
 use super::*;
 
@@ -220,39 +219,6 @@ fn every_lakekeeper_input_a_build_reads_is_one_its_lane_may_select() -> anyhow::
         "inputs with no definition edge into the build's job (its pipeline_graph_edges and the \
          definition's dependencies): {missing:?}"
     );
-    Ok(())
-}
-
-/// A rehearsal writes every built row of a 시도, in PNU order, and records the file's rows and
-/// digest: what the bake's gates read from the file alone.
-#[test]
-fn a_rehearsal_writes_every_built_row_of_a_sido_with_its_digest() -> anyhow::Result<()> {
-    let dir = tempfile::tempdir()?;
-    let rehearsal = Rehearsal {
-        edition: "synthetic__parcel-209906".to_owned(),
-        dir: dir.path().join("rehearsal"),
-    };
-    std::fs::create_dir_all(&rehearsal.dir)?;
-    let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
-    connection.execute_batch(
-        "CREATE TABLE built AS SELECT * FROM (VALUES \
-           ('9999910100100020000', 'b', 'x'), ('9999910100100010000', 'a', 'y')) t(pnu, doc, other);",
-    )?;
-    let file = rehearsal.write(&connection, "99", &["pnu", "doc"])?;
-    assert_eq!(file["rows"], 2);
-    assert_eq!(file["path"], "sido=99.parquet");
-    let written = rehearsal.dir.join("sido=99.parquet");
-    let bytes = std::fs::read(&written)?;
-    assert_eq!(
-        file["sha256"],
-        format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&bytes))
-    );
-    let text = written.to_str().context("UTF-8")?.replace('\\', "/");
-    let pnus: Vec<String> = connection
-        .prepare(&format!("SELECT * FROM read_parquet('{text}')"))?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<_, _>>()?;
-    assert_eq!(pnus, ["9999910100100010000", "9999910100100020000"]);
     Ok(())
 }
 
