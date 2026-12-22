@@ -204,6 +204,14 @@ data "aws_iam_policy_document" "ai_node_guard" {
     actions   = ["cloudtrail:Delete*", "cloudtrail:Put*", "cloudtrail:Remove*", "cloudtrail:Stop*", "cloudtrail:Update*", "s3:Delete*", "s3:Put*", "s3:Replicate*", "s3:Restore*"]
     resources = [local.trail_arn, local.trail_bucket, "${local.trail_bucket}/*"]
   }
+  # The database backups (infra/aws backup.tf): no CI role deletes one, shortens its life or lifts the vault's governance
+  # lock, whatever a merged change of a CI stack grants it. A person's administrator SSO session may.
+  statement {
+    sid       = "NeverTheBackups"
+    effect    = "Deny"
+    actions   = ["backup:DeleteBackupVaultLockConfiguration", "backup:DeleteRecoveryPoint", "backup:DisassociateRecoveryPoint*", "backup:UpdateRecoveryPointLifecycle"]
+    resources = ["*"]
+  }
   # The production checks' runner (check-runner.tf): no CI role makes, changes, starts or deletes a build project, a
   # webhook or a connection, or takes the connection's token (none of the stacks CI applies uses CodeBuild; reads stay,
   # for the fixed layer's plan), and none writes the runner's log group.

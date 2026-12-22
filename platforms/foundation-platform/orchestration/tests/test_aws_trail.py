@@ -61,6 +61,10 @@ class TheTrail(unittest.TestCase):
         self.assertEqual(set(made["aws_cloudtrail"]), {"management"})
 
     def test_no_ci_role_may_stop_change_or_delete_the_trail_or_write_its_bucket(self) -> None:
+        backups = statements("data.aws_iam_policy_document.ai_node_guard", ROOT_STACK)["NeverTheBackups"]
+        self.assertEqual((backups["effect"], backups["resources"], "condition" in backups), ("Deny", ["*"], False))
+        for call in ("DeleteBackupVaultLockConfiguration", "DeleteRecoveryPoint", "UpdateRecoveryPointLifecycle"):
+            self.assertIn(f"backup:{call}", backups["actions"])
         guard = statements("data.aws_iam_policy_document.ai_node_guard", ROOT_STACK)["NeverTheTrail"]
         self.assertEqual(guard["effect"], "Deny")
         self.assertEqual(guard["resources"], ["${local.trail_arn}", "${local.trail_bucket}", "${local.trail_bucket}/*"])
