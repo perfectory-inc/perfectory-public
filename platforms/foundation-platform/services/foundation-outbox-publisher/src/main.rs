@@ -89,7 +89,9 @@ mod industrial_complex_gold_profile_export;
 mod industrial_complex_notice_collect;
 mod industrial_land_sale_notice_collect;
 mod onbid_silver_load;
+mod search_engine;
 mod search_name_index_sync;
+mod search_serving_init;
 mod served_basin_rows;
 mod silver_load_lane;
 mod silver_load_objects;
@@ -459,6 +461,8 @@ enum Command {
     BuildPlaceLinkVersions,
     #[command(name = "sync-search-names")]
     SyncSearchNames,
+    #[command(name = "init-search-serving")]
+    InitSearchServing,
     #[command(name = "build-unit-official-price-versions")]
     BuildUnitOfficialPriceVersions,
     #[command(name = "export-gold-versions-change-set")]
@@ -1037,6 +1041,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::BuildPlaceIdVersions => Box::pin(place_id_versions_build::run()),
         Command::BuildPlaceLinkVersions => Box::pin(place_link_versions_build::run()),
         Command::SyncSearchNames => Box::pin(search_name_index_sync::run()),
+        Command::InitSearchServing => Box::pin(search_serving_init::run()),
         Command::BuildUnitOfficialPriceVersions => {
             Box::pin(unit_official_price_versions_build::run())
         }

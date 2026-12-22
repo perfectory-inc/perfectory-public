@@ -1,7 +1,13 @@
 //! The place, lookup, region and queryables routes over a registry copy as the init leaves it
 //! (synthetic codes only).
 
-use std::error::Error;
+use std::{
+    error::Error,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
 
 use axum::{
     body::{to_bytes, Body},
@@ -22,9 +28,28 @@ fn service() -> Result<(Router, tempfile::TempDir), Box<dyn Error>> {
 
 /// [`service`], the copy changed by `more` before it is opened.
 fn service_with(more: &str) -> Result<(Router, tempfile::TempDir), Box<dyn Error>> {
+    let (state, dir) = state_with(more)?;
+    Ok((router(state), dir))
+}
+
+fn state_with(more: &str) -> Result<(AppState, tempfile::TempDir), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     std::fs::write(dir.path().join("search.key"), "synthetic")?;
-    let copy = duckdb::Connection::open(dir.path().join("parcels.duckdb"))?;
+    write_copy(&dir.path().join("parcels.duckdb"), more)?;
+    let settings = DataApiSettings {
+        listen: "127.0.0.1:0".to_owned(),
+        search_url: "http://127.0.0.1:9".to_owned(),
+        serving_dir: dir.path().to_string_lossy().into_owned(),
+        copy_store: None,
+        copy_region: None,
+        copy_prefix: None,
+        sido: Vec::new(),
+    };
+    Ok((AppState::open(&settings)?, dir))
+}
+
+fn write_copy(path: &std::path::Path, more: &str) -> Outcome {
+    let copy = duckdb::Connection::open(path)?;
     copy.execute_batch(
         "CREATE TABLE parcel_codes AS SELECT * FROM (VALUES \
            ('9999910101100010000', 'p1'), ('9999910101100020000', 'p2')) AS t(pnu, place_id); \
@@ -57,14 +82,13 @@ fn service_with(more: &str) -> Result<(Router, tempfile::TempDir), Box<dyn Error
            ('9999910001', '가리', '가상도 가상시 가동 가리', NULL, NULL)) \
            AS t(code, name, full_name, lat, lon);",
     )?;
+    copy.execute_batch(
+        "CREATE TABLE road_addresses AS SELECT * FROM (VALUES \
+           ('99999', '가상로', 1, 0, false, '9999910101100010000', 'p1')) \
+           AS t(sigungu, road_name, main_no, sub_no, underground, pnu, place_id);",
+    )?;
     copy.execute_batch(more)?;
-    drop(copy);
-    let settings = DataApiSettings {
-        listen: "127.0.0.1:0".to_owned(),
-        search_url: "http://127.0.0.1:9".to_owned(),
-        serving_dir: dir.path().to_string_lossy().into_owned(),
-    };
-    Ok((router(AppState::open(&settings)?), dir))
+    Ok(())
 }
 
 async fn get(
@@ -161,6 +185,57 @@ async fn a_sido_the_copy_does_not_hold_is_not_known_rather_than_absent() -> Outc
     let absent = get(&whole, asked).await?;
     assert_eq!(absent.0, StatusCode::NOT_FOUND);
     assert_eq!(absent.2["error"], foundation_data_api::NO_PLACE_ID);
+    Ok(())
+}
+
+/// 2026-12-22 (coordinator): no request fails or sees half a copy while a newer one takes the old one's place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_newer_copy_takes_over_while_requests_run() -> Outcome {
+    let (state, dir) = state_with("")?;
+    let app = router(state.clone());
+    let running = Arc::new(AtomicBool::new(true));
+    let mut asking = Vec::new();
+    for _ in 0..8 {
+        let (app, running) = (app.clone(), running.clone());
+        asking.push(tokio::spawn(async move {
+            let mut asked = 0_u32;
+            let mut wrong = Vec::new();
+            while running.load(Ordering::Relaxed) {
+                for uri in [
+                    "/v1/regions?parent=99",
+                    "/v1/places:lookup?pnu=9999910101100010000",
+                    "/v1/places/p2",
+                ] {
+                    match get(&app, uri).await.map(|answer| answer.0) {
+                        Ok(StatusCode::OK | StatusCode::SEE_OTHER) => asked += 1,
+                        other => wrong.push(format!("{uri}: {other:?}")),
+                    }
+                }
+            }
+            (asked, wrong)
+        }));
+    }
+    for turn in 0..20 {
+        let next = dir.path().join(format!("next-{turn}.duckdb"));
+        write_copy(
+            &next,
+            &format!("UPDATE regions SET name = '판{turn}' WHERE code = '9999900000';"),
+        )?;
+        state.serve_copy(&next)?;
+        let (_, _, sigungu) = get(&app, "/v1/regions?parent=99").await?;
+        assert_eq!(sigungu["regions"][0]["name"], format!("판{turn}"));
+    }
+    running.store(false, Ordering::Relaxed);
+    for asker in asking {
+        let (asked, wrong) = asker.await?;
+        assert!(asked > 0);
+        assert_eq!(wrong, Vec::<String>::new());
+    }
+    // A copy that lacks a table is refused and the one in service answers on.
+    let broken = dir.path().join("broken.duckdb");
+    write_copy(&broken, "DROP TABLE place_of_code;")?;
+    assert!(state.serve_copy(&broken).is_err());
+    assert_eq!(get(&app, "/v1/regions").await?.0, StatusCode::OK);
     Ok(())
 }
 
