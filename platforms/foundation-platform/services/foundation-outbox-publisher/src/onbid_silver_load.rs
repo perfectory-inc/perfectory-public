@@ -7,7 +7,7 @@
 //! it (the head its table's pass opened on and the rows the objects before it added), and adds them
 //! to its table's pass: an item list's changed conditions, placed on the served parcels
 //! (`place_identity_stage`, the code first, then the address), and the removal markers of a complete
-//! list; a compared table's changed keys; every bid result and media row. Then each table commits
+//! list; every other table's changed keys. Then each table commits
 //! once (`silver_load_lane::TablePass`), recording every object of the pass even when it holds no
 //! row. It was the Spark job `data_go_kr_onbid.py`. The last stdout line
 //! is `data-go-kr-onbid-summary-json {json}`, the one the Spark job printed.
@@ -104,8 +104,7 @@ struct Run {
 }
 
 impl Run {
-    /// Adds one object's rows to its table's pass, opened by the role's first object (a bid result
-    /// table keeps every row, so its pass compares nothing and reads no head); the summary
+    /// Adds one object's rows to its table's pass, opened by the role's first object; the summary
     /// line of it.
     async fn load(
         &self,
@@ -117,19 +116,16 @@ impl Run {
         let table_contract = contract(object.role.table())?;
         let pass = match passes.entry(object.role) {
             std::collections::btree_map::Entry::Occupied(open) => open.into_mut(),
-            std::collections::btree_map::Entry::Vacant(absent) => {
-                let compared = object.role == Role::ItemList || object.role.compared();
-                absent.insert(
-                    TablePass::open(
-                        &self.catalog,
-                        Some(&self.committer),
-                        stage,
-                        table_contract,
-                        compared,
-                    )
-                    .await?,
+            std::collections::btree_map::Entry::Vacant(absent) => absent.insert(
+                TablePass::open(
+                    &self.catalog,
+                    Some(&self.committer),
+                    stage,
+                    table_contract,
+                    true,
                 )
-            }
+                .await?,
+            ),
         };
         let (mut line, staged) = {
             let stage = &*locked(stage)?;
@@ -175,7 +171,7 @@ impl Run {
                     line["removed"] = json!(changes.removed);
                     "onbid_changes"
                 }
-                role if role.compared() => {
+                _ => {
                     line["changes"] = json!(compared_changes(
                         stage,
                         table_contract,
@@ -184,7 +180,6 @@ impl Run {
                     )?);
                     "onbid_changed"
                 }
-                _ => "onbid_rows",
             };
             (line, staged)
         };
