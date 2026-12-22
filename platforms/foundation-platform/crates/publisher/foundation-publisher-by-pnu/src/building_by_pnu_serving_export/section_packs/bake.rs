@@ -836,9 +836,17 @@ async fn plan(
     store: &ByPnuServingStore,
     provenance: &PackProvenance,
 ) -> anyhow::Result<Plan> {
-    let contract = &config.lane.section_packs()?.sections;
+    let contract = config.lane.section_packs()?;
+    let index = matches!(Pass::of(config)?, Pass::Index);
     if let (None, Some(generation)) = (&config.patch, config.generation) {
-        if config.sections == *contract {
+        // [`run`] bakes the documents and the index as two passes: a whole bake's pass holds every
+        // section of its kind, never every section of the contract.
+        if contract
+            .sections
+            .iter()
+            .filter(|section| contract.is_index(section) == index)
+            .eq(&config.sections)
+        {
             return Ok(Plan {
                 generations: config
                     .sections
