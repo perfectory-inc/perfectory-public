@@ -1,7 +1,9 @@
 # The one cargo-deny policy of every Cargo workspace (root SSOT program item 13, 2026-12-16). cargo-deny reads the
 # first deny.toml it finds walking up from the workspace's manifest, so no area keeps its own: five copies had
 # drifted (gongzzang without the unmaintained/unsound check or the openssl ban, an openssl wrapper chain the graph
-# had left, a header naming another area). An area's real exception is a line here with its reason.
+# had left, a header naming another area). An area's real exception is a line here with its reason. Advisories are
+# OSV-Scanner's (scripts/ci/osv-scan.sh). A yanked release without an advisory is an accepted gap: the lock still
+# builds the same bytes, and Renovate's weekly lockfile maintenance moves off it.
 
 [graph]
 # hakari writes each workspace-hack crate; its plain version lines are the point, not a second

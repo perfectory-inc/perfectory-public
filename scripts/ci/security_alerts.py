@@ -12,6 +12,8 @@ green when nothing is open; otherwise it fails with a `security-alert-count` ann
   `vulnerability-alerts: read`);
 - code-scanning: the open code scanning alerts on main, counted by their rule's security severity, else its
   severity: CodeQL's (codeql.yml) and the OSV scan's (dependency-advisories.yml), `security-events: read`;
+- osv-scan: the daily OSV scan of main, when it has not run for SCAN_DAYS.
+
 A run's annotations are public, so a count says that an alert is open, not which: the rule and file stay
 on the security tab, which only maintainers read (as codeql.yml's verdict did).
 
@@ -25,6 +27,7 @@ import os
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # The CI alarm's GitHub reader (a server error is asked again), beside this file. A plain import, so
@@ -36,6 +39,9 @@ COUNT_TITLE = "security-alert-count"
 ITEM_TITLE = "security-alert"
 # Dependabot's and a security rule's levels, then a quality rule's (GitHub's code scanning `severity`).
 SEVERITIES = ("critical", "high", "medium", "low", "error", "warning", "note")
+
+# The OSV scan is daily; a scan that stopped files no alert, so its silence is a finding.
+SCAN_DAYS = 3
 
 Api = Callable[..., object]
 
@@ -72,7 +78,16 @@ def code_scanning(repo: str, api: Api = gh) -> str | None:
                   for alert in alerts)
 
 
-SOURCES: dict[str, Callable[[str, Api], str | None]] = {"dependabot": dependabot, "code-scanning": code_scanning}
+def osv_scan(repo: str, api: Api = gh) -> str | None:
+    newest = api(f"repos/{repo}/code-scanning/analyses?ref=refs/heads/main&tool_name=osv-scanner&per_page=1")
+    since = datetime.now(timezone.utc) - timedelta(days=SCAN_DAYS)
+    if newest and datetime.fromisoformat(newest[0]["created_at"]) >= since:
+        return None
+    return f"no scan of main in {SCAN_DAYS} days (dependency-advisories.yml)"
+
+
+SOURCES: dict[str, Callable[[str, Api], str | None]] = {
+    "dependabot": dependabot, "code-scanning": code_scanning, "osv-scan": osv_scan}
 
 
 def findings(repo: str, api: Api = gh) -> list[str]:

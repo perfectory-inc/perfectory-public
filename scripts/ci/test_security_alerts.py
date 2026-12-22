@@ -9,6 +9,7 @@ import io
 import os
 import pathlib
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 spec = importlib.util.spec_from_file_location("security_alerts", pathlib.Path(__file__).with_name("security_alerts.py"))
@@ -29,10 +30,12 @@ def scanning_alert(security: str | None, severity: str = "error") -> dict:
 class FakeGitHub:
     """Answers by path; a path it does not know is GitHub unreadable."""
 
-    def __init__(self, dependabot=(), scanning=()) -> None:
+    def __init__(self, dependabot=(), scanning=(), scanned_days_ago=1) -> None:
         self.answers = {
             f"repos/{REPO}/dependabot/alerts?state=open&per_page=100": list(dependabot),
             f"repos/{REPO}/code-scanning/alerts?state=open&ref=refs/heads/main&per_page=100": list(scanning),
+            f"repos/{REPO}/code-scanning/analyses?ref=refs/heads/main&tool_name=osv-scanner&per_page=1": [
+                {"created_at": f"{datetime.now(timezone.utc) - timedelta(days=scanned_days_ago):%Y-%m-%dT%H:%M:%SZ}"}],
         }
 
     def __call__(self, path: str, paginate: bool = False) -> object:
@@ -61,6 +64,12 @@ class SecurityAlertsTest(unittest.TestCase):
             "::error title=security-alert-count::2",
             "::error title=security-alert::dependabot: high 2, medium 1",
             "::error title=security-alert::code-scanning: critical 1, high 1, warning 1",
+        ]))
+
+    def test_an_osv_scan_that_stopped_is_a_finding(self) -> None:
+        self.assertEqual(verdict(FakeGitHub(scanned_days_ago=4)), (1, [
+            "::error title=security-alert-count::1",
+            "::error title=security-alert::osv-scan: no scan of main in 3 days (dependency-advisories.yml)",
         ]))
 
     def test_github_unreadable_fails_without_a_count_so_the_verdict_before_stands(self) -> None:
