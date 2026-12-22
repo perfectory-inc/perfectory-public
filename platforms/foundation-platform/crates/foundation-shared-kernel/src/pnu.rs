@@ -51,10 +51,11 @@ pub fn is_pnu(value: &str) -> bool {
         .is_some_and(|matcher| matcher.is_match(value))
 }
 
-/// The key range of the 시도 `sido` (two digits) on the text `column`, as SQL: a scan skips the files
-/// and row groups outside it by their bounds. `substr(column, 1, 2) IN (…)` is not pushed into the
-/// scan and reads the whole table (measured 2026-11-13: 10 min and more against 7 to 30 s); none when
-/// `sido` is not two digits. `column` is the caller's own column name, never a value.
+/// The key range of the 시도 `sido` on the text `column`, as SQL, or none when it is not two digits.
+///
+/// A scan skips the files and row groups outside it by their bounds; `substr(column, 1, 2) IN (…)` is
+/// not pushed into the scan and reads the whole table (measured 2026-11-13: 10 min and more against 7
+/// to 30 s). `column` is the caller's own column name, never a value.
 #[must_use]
 pub fn sido_range(column: &str, sido: &str) -> Option<String> {
     let number: u8 = sido

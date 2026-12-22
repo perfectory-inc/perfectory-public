@@ -275,6 +275,7 @@ fn rows_carry_the_batch_and_a_scope_keeps_one_sido() -> anyhow::Result<()> {
             format!("unit-official-price/base-date-v2/99/{batch}")
         )
     );
+    let gyeonggi = foundation_shared_kernel::pnu::sido_range("pnu", "41").unwrap_or_default();
     let Err(none) = compose(&connection, &pins(), Some(gyeonggi.as_str())) else {
         anyhow::bail!("an empty batch was taken");
     };
