@@ -95,8 +95,8 @@ last_reviewed: 2026-12-22
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
 | S34 | 세션·거부 토큰·갱신 잠금·속도 창이 플랫폼 DB 의 표다(더니어도 Postgres 세션) | Redis·Valkey 묶음(코드는 이미 Redis 프로토콜 클라이언트) | 세션·제한 부하나 DB 연결 압박 | Valkey Serverless 약 7.5 | `platforms/foundation-platform/config/aws-platform.contract.json` (`gongzzang_app.reason`), `consoles/dawneer/server/src/session.rs` |
-| S35 | 검색 엔진(Meilisearch)이 데이터 API 작업 안의 컨테이너(대마다 하나), 12-22부터 전국 색인을 들고 시작할 때마다 다시 만든다 | 별도 검색 묶음(색인 빌드와 서빙 분리, 복제) | 검색 부하나 색인 크기가 작업 하나를 넘을 때 | 데이터 API 25.5 안 | `platforms/foundation-platform/config/search-index.contract.json`, `platforms/foundation-platform/infra/aws/data-api.tf` |
-| S36 | 데이터 API 가 시작할 때 DuckDB 사본(12-22부터 전국)을 만들어 새 판은 새 배포다 | 무중단 교체(핫 리로드)나 별도 서빙 층 | 판 갱신이 하루보다 잦아질 때 | 미정 | `platforms/foundation-platform/infra/aws/data-api.tf` |
+| S35 | 검색 엔진(Meilisearch)이 데이터 API 작업 안의 컨테이너(대마다 하나), 12-22부터 전국 색인을 들고 시작할 때마다 다시 만든다 | 색인 레인이 Meilisearch 스냅숏을 올리고 작업은 그것으로 시작(`--import-snapshot`, 같은 엔진 판), 더 크면 별도 검색 묶음(색인 빌드와 서빙 분리, 복제) | 검색 부하나 색인 크기가 작업 하나를 넘을 때 | 데이터 API 25.5 안 | `platforms/foundation-platform/config/search-index.contract.json`, `platforms/foundation-platform/infra/aws/data-api.tf` |
+| S36 | 데이터 API 가 시작할 때 DuckDB 사본(12-22부터 전국)을 만들어 새 판은 새 배포다 | 무중단 교체: DuckDB `ATTACH OR REPLACE` 로 새 사본을 재배포 없이(돌던 질의 처리 시험 필요), 또는 별도 서빙 층 | 판 갱신이 하루보다 잦아질 때 | 미정 | `platforms/foundation-platform/infra/aws/data-api.tf` |
 | S37 | 매물 필터를 메모리에서 하고(수백 행) 웹이 지도 상자의 모든 쪽을 가져온다 | 같은 필터를 SQL 과 타일로 | 매물이 많아질 때 | 0 | `platforms/foundation-platform/services/foundation-listing-api/src/lib.rs`, `products/gongzzang/apps/web/lib/listings/platform.ts` |
 | S38 | 카탈로그 검색이 `ILIKE '%…%'` 전체 스캔(약 1,448 행) | `pg_trgm` GIN 인덱스 | 10만 행을 넘거나 키 입력마다 많은 세션이 부를 때 | 0 | `platforms/foundation-platform/crates/catalog/catalog-infrastructure/src/sqlx_repository.rs` |
 | S39 | 공짱 API 가 인증 요청마다 회원 서비스를 한 번 부른다 | 토큰 만료까지 sub→member_id 캐시 | 지연이 보일 때 | 0 | `products/gongzzang/crates/product-identity-infrastructure/src/middleware.rs` |
@@ -123,6 +123,7 @@ last_reviewed: 2026-12-22
 | S53 | Iceberg 스냅샷 30일, 지운 표 7일 복구, 고아 파일 정리는 손으로 | 정기 고아 정리, 긴 창 | R2 에서 고아 정리를 한 번 검증한 뒤 | R2 바이트 | `platforms/foundation-platform/contracts/lakehouse/lakehouse-maintenance.contract.json`, `platforms/foundation-platform/config/lakekeeper-prod.contract.json` |
 | S93 | 주변 시설(주변 kind)은 시설 파일 하나가 바뀌면 전 시도를 다시 계산한다(시설 파일은 표 통째 입력) | 바뀐 시설 둘레(H3 링 안)의 영향받는 필지만 다시 계산 | 1월(결정됨): 바뀐 것만 반영을 필지 단위로 넓힐 때 | 전 시도 재계산 run 비용 | `platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs` (`whole_table_inputs`) |
 | S94 | 메모리 묶음 단위가 시도다: 시도 크기가 28배 달라(필지 전남 593만·세종 21만) 레인 크기를 가장 큰 시도에 맞추고(136 레인 중 xlarge 73), 메모리가 넘친 단계마다 자기 시도·시군구 루프를 덧댔다(6곳). 시도는 파티션(검사·바뀐 것만 반영)으로 그대로 둔다 | 공용 묶음 부품 하나: 행 수 목표 이하가 될 때까지 PNU 앞자리를 늘려 자른다(`build_in_parts` 확장), 모든 단계가 씀, 레인 크기는 묶음 목표로 | 1월(결정됨): 전국 실행에서 시도별 실측 메모리(run 마다 `peak_rss_mib`)를 재고 그 값으로 묶음 목표를 정함 | 큰 레인 비용, 메모리 넘침 재실행 | `platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/kind_versions_parts.rs` (`build_in_parts`) |
+| S95 | 건물 프로필(정렬된 list 집계)과 검색 사본(전국 창 문장)은 DuckDB 가 디스크로 넘기지 못하는 모양이라 시군구·시도 루프로 돈다 | 넘기는 모양으로 고침(행으로 쓰고 작은 키로 묶기, 한 문장에 막는 연산 하나)하고 루프 삭제 | 1월(결정됨): S94 묶음 부품과 같이 | 넘침 재실행, 루프 코드 | `platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_profile_stage.rs` |
 
 ### 백업과 복구
 
