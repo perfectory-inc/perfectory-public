@@ -48,7 +48,8 @@ artifact, where a worker reads them with gh.
   does not name is launched as a whole run for the January launch check (checks.acceptance: its 시도 alone, at its cost)
   once the acceptance names the owner's approval. `refetch` true downloads again the files the lane's ledger holds
   (refetch.py), for a lane whose command reads that switch alone. An entry's `jobs` (a tile lane's `address` and `manifest`, a versions
-  build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
+  build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. `job` rollback, of any by-PNU
+  bake, moves its manifest back (by_pnu_rollback.py: `to`, and `dry_run`, true by default). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
   or going is refused. Its one mutation (LAUNCH_MUTATION) is a launch: no national run of a 시도 lane, no other write.
 - launch-training (coordinator 2026-12-19: the national training succeeds in one go on 2027-01-02): one Dagster
   backfill of the masked-lot training's three assets, every 시도 (matching.py: each 시도's fit, then each 시도's bands
@@ -137,7 +138,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import current_tables  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
-from foundation_dagster import alarm_checks, lanes_unproven, log_groups, refetch, secret_reads, token_requests  # noqa: E402
+from foundation_dagster import alarm_checks, by_pnu_rollback, lanes_unproven, log_groups, refetch, secret_reads, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -692,7 +693,8 @@ def launch_run(args, context):
     launch = context.contract["checks"]["launch"]
     lanes = {**launch["lanes"], **launch["jobs"]}
     lane = args.get("lane")
-    entry = (lanes.get(lane) or acceptance_entry(lane, args, context)) if isinstance(lane, str) else None
+    back = by_pnu_rollback.launch_entry(lane, args, context.contract) if isinstance(lane, str) else None
+    entry = back or (lanes.get(lane) or acceptance_entry(lane, args, context) if isinstance(lane, str) else None)
     if entry is None:
         raise Refused(f"lane is one of {sorted(lanes)} (contract checks.launch.lanes), or a verifying lane for the "
                       "approved launch check's 시도 (checks.acceptance)")
@@ -715,9 +717,13 @@ def launch_run(args, context):
     command = context.contract["collect"]["lanes"].get(lane, {}).get("command")
     if again and command not in refetch.COMMANDS:
         raise Refused(f"refetch is for a lane that runs one of {list(refetch.COMMANDS)}")
-    if command == collect_lane.BAKE_COMMAND and verify is None:
+    if command == collect_lane.BAKE_COMMAND and verify is None and back is None:
         raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing: a by-PNU "
                       "lane's first publish is the operator's cutover")
+    try:
+        back_config = by_pnu_rollback.run_config(lane, args, back is not None)
+    except ValueError as error:
+        raise Refused(str(error)) from None
     jobs = {name: f"{lane}_{name}" for name in entry.get("jobs", ["job"])}
     job = jobs.get(args.get("job", next(iter(jobs))) if isinstance(args.get("job", ""), str) else None)
     if job is None:
@@ -739,7 +745,7 @@ def launch_run(args, context):
         raise Unfinished(f"Dagster lists no run tags of {job}: its run would take the default role")
     version = ",".join(sorted({node["opVersion"] for node in holding[0].get("assetNodes") or []
                                if job in node["jobNames"] and node.get("opVersion")}))
-    if entry["scope"] == "whole":
+    if entry["scope"] == "whole" and back is None:  # a rollback follows its dry run the same day
         # Contract checks.launch.whole_per_day: the runs that succeeded under the job's code version spend its day (a
         # job with none: every run that succeeded); those that failed, under any version, are retried, a few.
         limit = launch["whole_per_day"]
@@ -757,7 +763,7 @@ def launch_run(args, context):
     tags |= {OPERATOR_REASON_TAG: reason.strip(), LAUNCHED_BY["key"]: LAUNCHED_BY["value"]}
     if version:
         tags[CODE_VERSION_TAG] = version
-    config = {}
+    config = back_config
     if entry["scope"] == "sido":
         config = {"ops": {lane: {"config": {"sido": args["sido"]}}}}
     elif entry["scope"] == "partition":
@@ -1397,7 +1403,7 @@ CHECKS = {
     "cost": (cost, ("days",)),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "code-changed-lanes": (code_changed_lanes, ()),
-    "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido", "refetch")),
+    "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido", "refetch", "to", "dry_run")),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
     "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators), ()),

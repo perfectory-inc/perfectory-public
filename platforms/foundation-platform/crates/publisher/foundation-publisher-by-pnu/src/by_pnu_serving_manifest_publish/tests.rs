@@ -250,6 +250,33 @@ async fn a_rollback_drops_the_newest_patches_and_nothing_else() -> anyhow::Resul
     Ok(())
 }
 
+/// The line a person reads before a rollback: what is served, in one short line however many units
+/// the patches list.
+#[test]
+fn a_served_state_names_the_generations_and_the_newest_patch() -> anyhow::Result<()> {
+    let manifest = serde_json::json!({
+        "published_at_utc": "2026-01-02T00:00:00Z",
+        "section_packs": {
+            "sections": [{"name": "documents", "generation": 2}, {"name": "places", "generation": 1}],
+            "patches": [{"patch": 7, "units": ["1", "2"]}, {"patch": 5, "units": ["1"]}],
+            "document_count": 100,
+            "reflected_gold_iceberg_snapshot_id": NEXT_SNAPSHOT,
+        },
+    });
+    assert_eq!(
+        super::served_state(&serde_json::to_vec(&manifest)?)?,
+        serde_json::json!({
+            "published_at_utc": "2026-01-02T00:00:00Z",
+            "generations": {"documents": 2, "places": 1},
+            "patches": 2,
+            "newest_patch": 7,
+            "documents": 100,
+            "gold_snapshot": NEXT_SNAPSHOT,
+        })
+    );
+    Ok(())
+}
+
 /// The manifest is written over the version that was read: a rollback that loses the race to another
 /// publish is refused, the other publish's manifest stays, and the new pin goes when the live
 /// manifest does not reflect it.

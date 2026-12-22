@@ -115,6 +115,15 @@ print("foundation-job-outcome unchanged")
 """
 
 
+# The publisher told to roll a lane back: it says the command and the settings it was given.
+ROLLED_BACK = """
+import json, os, pathlib, sys
+
+given = {name: value for name, value in os.environ.items() if "_BY_PNU_SERVING_" in name}
+pathlib.Path(os.environ["FAKE_SAID"]).write_text(json.dumps([sys.argv[1:], given]))
+"""
+
+
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class UnderPipes(unittest.TestCase):
     """W119c: the real collect_lane.collect, launched by definitions.pipes_launcher's PipesSubprocessClient."""
@@ -252,6 +261,55 @@ class UnderPipes(unittest.TestCase):
 
     def test_a_rehearsal_whose_build_was_held_fails(self):
         self.assertFalse(self.rehearse("held").success)
+
+    def roll_back(self, config):
+        """(the parcel price lane's rollback run, what its command was given or None)."""
+        import test_aws_collect_lane as plain
+
+        module, collect_lane = collectors().load()
+        job_id = "by_pnu_parcel_price_bake"
+        name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
+        client = {**{f"/{name}/principal/{job_id}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
+                  **{f"/{name}/catalog/{field}": plain.CLIENT[field]
+                     for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
+        real = collect_lane.collect
+        with tempfile.TemporaryDirectory() as scratch:
+            fake, said = pathlib.Path(scratch) / "publisher.py", pathlib.Path(scratch) / "said.json"
+            fake.write_text(ROLLED_BACK, encoding="utf-8")
+
+            def collect(job, run_id, secrets, parameters, vendor, log, launch):
+                return real(job, run_id, plain.secrets_for(), plain.Parameters(client), plain.Vendor(), log, launch,
+                            program=[sys.executable, str(fake)], store_factory=lambda credentials: plain.Store({}))
+
+            with mock.patch.object(collect_lane, "collect", collect), fake_boto3(), \
+                    mock.patch.dict(os.environ, {"FAKE_SAID": str(said)}):
+                result = module.defs.resolve_job_def(f"{job_id}_rollback").execute_in_process(
+                    run_config={"ops": {f"{job_id}_roll_back": {"config": config}}}, raise_on_error=False)
+            return result, json.loads(said.read_text(encoding="utf-8")) if said.exists() else None
+
+    def test_a_rollback_runs_the_lane_s_command_and_records_nothing_as_built(self):
+        prefix = "FOUNDATION_PLATFORM_PARCEL_PRICE_BY_PNU_SERVING"
+        given = {f"{prefix}_CONFIRM_PUBLISH": "true", f"{prefix}_OUTPUT_STORAGE_DRIVER": "r2"}
+        for config, expected in (
+                ({"to": "previous"}, {f"{prefix}_ROLLBACK_DRY_RUN": "true", f"{prefix}_ROLLBACK_TO_PREVIOUS_PACK_STATE": "true"}),
+                ({"to": "a/key.json", "dry_run": False}, {f"{prefix}_ROLLBACK_DRY_RUN": "false", f"{prefix}_ROLLBACK_TO_MANIFEST_KEY": "a/key.json"})):
+            result, said = self.roll_back(config)
+            self.assertTrue(result.success, config)
+            self.assertEqual(said, [["rollback-parcel-price-by-pnu-section-packs"], {**given, **expected}])
+            self.assertEqual((self.materializations(result), self.checks(result)), ({}, {}))
+        result, said = self.roll_back({"to": "previous", "dry_run": False})
+        self.assertEqual((result.success, said), (False, None), "a rollback that writes names its key")
+
+    def test_every_by_pnu_bake_has_a_rollback_that_only_a_person_starts(self):
+        module, collect_lane = collectors().load()
+        repository = module.defs.get_repository_def()
+        lanes = collect_lane.contract()["collect"]["lanes"]
+        expected = {f"{job_id}_rollback" for job_id, lane in lanes.items() if lane["command"] == collect_lane.BAKE_COMMAND}
+        self.assertEqual({name for name in repository.job_names if name.endswith("_rollback")}, expected)
+        self.assertTrue(expected)
+        started = {name for sensor in repository.sensor_defs for name in ([target.job_name for target in sensor.targets])}
+        started |= {schedule.job_name for schedule in repository.schedule_defs}
+        self.assertEqual(started & expected, set())
 
     def test_a_command_that_exits_non_zero_fails_after_saving_its_state(self):
         result, store = self.run_lane("changed", exit_code=3)
