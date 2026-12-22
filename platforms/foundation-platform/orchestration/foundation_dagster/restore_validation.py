@@ -9,7 +9,8 @@ restore job (PutRestoreValidationResult): SUCCESSFUL only when every expected da
 that stops the check is a FAILED verdict with the reason, never silence. It prints one JSON line per database and the
 verdict. On the platform instance's copy (RESTORE_CANARY) it also runs `foundation-member-api check-canary`, which opens
 the canary member's contact with the live keys: a copy whose contacts no longer open is no backup to come back from.
-The same for Zitadel's master key (RESTORE_MASTERKEY): the live key must open the copy's sign-in key.
+The same for Zitadel's master key (RESTORE_MASTERKEY): the live key must open the copy's sign-in key, and Zitadel itself
+must have signed a token on the copy just before (restore_sign_in.py; the state machine adds its end as `signIn`).
 
 A restore from a snapshot keeps the password the snapshot holds (RDS restores a managed master secret for Oracle
 alone), and RDS rotates the source's managed secret, so the secret's previous version is tried after its current one.
@@ -38,6 +39,8 @@ SELECT k.key, w.private_key->>'Crypted'
 FROM projections.web_keys1 w JOIN system.encryption_keys k ON k.id = w.private_key->>'KeyID'
 ORDER BY w.creation_date DESC LIMIT 1
 """
+# How restore_sign_in.py prove ends when the copy's Zitadel signed a token.
+SIGNED_IN = "exit 0"
 TABLES = """
 SELECT count(*), coalesce(sum(greatest(c.reltuples, 0)), 0)::bigint
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -146,7 +149,10 @@ def check(detail, expected, rds, secrets, connect, canary=None, run=None, env=No
         if not masterkey_opens(run, connect, copy["Endpoint"], logins, masterkey, master):
             return "FAILED", f"{source}: the master key does not open {masterkey['database']} ({counts})", rows
         rows.append({"database": masterkey["database"], "masterkey": "opens"})
-        counts += ", master key opens"
+        if detail.get("signIn") != SIGNED_IN:
+            return "FAILED", f"{source}: Zitadel did not sign in on the copy: {detail.get('signIn')} ({counts}, master key opens)", rows
+        rows.append({"database": masterkey["database"], "sign_in": "token signed"})
+        counts += ", master key opens, Zitadel signed a token"
     return "SUCCESSFUL", f"{source}: {counts}", rows
 
 

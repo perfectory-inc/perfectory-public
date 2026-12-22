@@ -143,7 +143,9 @@ class EveryDatabaseIsBackedUpAndDrilledMonthly(unittest.TestCase):
                  if address.startswith(("aws_vpc_security_group_ingress_rule.", "aws_vpc_security_group_egress_rule."))}
         self.assertEqual(
             sorted(address for address, value in rules.items() if "restore_drill" in json.dumps(value)),
-            ["aws_vpc_security_group_egress_rule.restore_validation_copy",
+            ["aws_vpc_security_group_egress_rule.restore_sign_in_copy",
+             "aws_vpc_security_group_egress_rule.restore_validation_copy",
+             "aws_vpc_security_group_ingress_rule.restore_drill_from_sign_in",
              "aws_vpc_security_group_ingress_rule.restore_drill_from_validation"])
         way_in = rules["aws_vpc_security_group_ingress_rule.restore_drill_from_validation"]
         self.assertEqual((way_in["from_port"], way_in["to_port"], way_in["referenced_security_group_id"]),

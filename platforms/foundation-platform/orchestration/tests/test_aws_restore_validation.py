@@ -93,14 +93,14 @@ class FakeBoto:
         return self.clients[name]
 
 
-def run(stages, password, rows, expected=EXPECTED, canary=None, opens=None, masterkey=None):
+def run(stages, password, rows, expected=EXPECTED, canary=None, opens=None, masterkey=None, sign_in="exit 0"):
     backup = FakeBackup()
     env = {"RESTORE_EXPECTED_DATABASES": json.dumps(expected)}
     if canary:
         env["RESTORE_CANARY"] = json.dumps(canary)
     if masterkey:
         env["RESTORE_MASTERKEY"] = json.dumps(masterkey)
-    code = restore_validation.main(["restore_validation.py", json.dumps(DETAIL)], env=env,
+    code = restore_validation.main(["restore_validation.py", json.dumps({**DETAIL, "signIn": sign_in})], env=env,
                                    boto3=FakeBoto(FakeSecrets(stages), backup), connect=connector(password, rows),
                                    run=opens or CheckCanary(password))
     [result] = backup.results
@@ -184,13 +184,13 @@ def sealed(key, plain):
 class TheMasterKeyOpensThePlatformsCopy(unittest.TestCase):
     HELD = {"instance": "synthetic-db", "database": "beta", "owner": "beta_owner", "secret": "master"}
 
-    def drill(self, master, held=HELD, opens=subprocess.run):
+    def drill(self, master, held=HELD, opens=subprocess.run, sign_in="exit 0"):
         own_key = bytes(range(200, 232))
         signing = (base64.urlsafe_b64encode(sealed(master.encode(), own_key)).decode(),
                    base64.b64encode(sealed(own_key, b'{"kty": "RSA"}')).decode())
         rows = {"alpha": (3, 10), "postgres": None,
                 "beta": {restore_validation.TABLES: (1, 2), restore_validation.SIGNING_KEY: signing}}
-        return run({"AWSCURRENT": "now"}, "now", rows, masterkey=held, opens=opens)
+        return run({"AWSCURRENT": "now"}, "now", rows, masterkey=held, opens=opens, sign_in=sign_in)
 
     def test_the_key_that_opens_the_copy_is_part_of_a_pass(self):
         code, result = self.drill(MASTER)
@@ -201,6 +201,12 @@ class TheMasterKeyOpensThePlatformsCopy(unittest.TestCase):
         code, result = self.drill("a-master-key-made-a-second-time!")
         self.assertEqual((code, result["ValidationStatus"]), (1, "FAILED"))
         self.assertIn("the master key does not open beta", result["ValidationStatusMessage"])
+
+    def test_a_zitadel_that_did_not_sign_in_fails_though_the_key_opens(self):
+        for ended in ("exit 6", "States.TaskFailed", "not run", None):
+            code, result = self.drill(MASTER, sign_in=ended)
+            self.assertEqual((code, result["ValidationStatus"]), (1, "FAILED"))
+            self.assertIn(f"did not sign in on the copy: {ended}", result["ValidationStatusMessage"])
 
     def test_a_failing_openssl_never_puts_the_key_in_the_verdict(self):
         code, result = self.drill(MASTER, opens=lambda command, **_: subprocess.CompletedProcess(command, 1, b""))

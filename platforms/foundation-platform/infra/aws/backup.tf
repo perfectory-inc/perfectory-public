@@ -79,7 +79,7 @@ resource "aws_backup_selection" "catalog" {
 
 # A drill's restored copy holds a whole database: a group of its own, so no task reaches it (neither the platform's
 # tasks, which the database's own group lets in, nor the catalog's) but the drill's content check
-# (restore-validation.tf), until it is deleted after the validation window.
+# (restore-validation.tf) and sign-in (restore-sign-in.tf), until it is deleted after the validation window.
 resource "aws_security_group" "restore_drill" {
   name        = "${local.project}-restore-drill"
   description = "A restore drill copy of a database"

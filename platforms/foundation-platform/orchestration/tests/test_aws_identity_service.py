@@ -164,13 +164,13 @@ class IdentityOnAws(unittest.TestCase):
         load = aws_stack.contract()["identity"]["load_test"]
         self.assertNotEqual(load["org"], aws_stack.contract()["identity"]["zitadel"]["org"])
         self.assertIn({"name": "TF_VAR_load_test", "value": "${jsonencode(local.contract.identity.load_test)}"}, body("local.identity_config_inputs"))
-        # The slot: the config task writes it, the load task's role alone reads it, and that role reads no other
+        # The slot: the config task writes it, the load task's role and the restore drill's sign-in read it, and the load role reads no other
         # identity secret.
         self.assertEqual(body("aws_secretsmanager_secret.identity_load_clients")["name"], "${local.identity.secrets.load_clients}")
-        only = statements("data.aws_iam_policy_document.identity_load_clients")["OnlyTheLoadRoleReads"]
+        only = statements("data.aws_iam_policy_document.identity_load_clients")["OnlyTheLoadRoleAndTheRestoreDrillRead"]
         self.assertEqual((only["effect"], only["actions"], only["resources"]), ("Deny", ["secretsmanager:GetSecretValue"], ["*"]))
         self.assertEqual(only["condition"], [{"test": "ArnNotEquals", "variable": "aws:PrincipalArn", "values": [
-            "arn:aws:iam::${local.contract.account.id}:role/${local.contract.checks.load.task_role}"]}])
+            "arn:aws:iam::${local.contract.account.id}:role/${local.contract.checks.load.task_role}", "${aws_iam_role.restore_sign_in_execution.arn}"]}])
         self.assertTrue(body("aws_secretsmanager_secret_policy.identity_load_clients")["block_public_policy"])
         self.assertEqual(body("aws_iam_role.load")["name"], "${local.contract.checks.load.task_role}")
         self.assertNotIn("path", body("aws_iam_role.load"))

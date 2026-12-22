@@ -26,6 +26,8 @@ locals {
     owner    = local.identity.zitadel.username
     secret   = aws_secretsmanager_secret.identity_masterkey.arn
   }
+  # A sign-in that could not run still leaves the check to run, which fails the restore for it.
+  restore_sign_in_not_run = [{ ErrorEquals = ["States.ALL"], Assign = { signIn = "{% $states.errorOutput.Error %}" }, Next = "CheckTheCopy" }]
 }
 
 # Out: AWS's APIs over TLS (through the NAT) and a drill's copy. Nothing comes in.
@@ -215,8 +217,61 @@ resource "aws_sfn_state_machine" "restore_validation" {
   definition = jsonencode({
     Comment       = "Checks a restore drill's copy and puts the verdict on its restore job."
     QueryLanguage = "JSONata"
-    StartAt       = "CheckTheCopy"
+    StartAt       = "Begin"
     States = {
+      Begin = {
+        Type   = "Pass"
+        Assign = { detail = "{% $states.input.detail %}", signIn = "not run" }
+        Next   = "HoldsTheCopyZitadel"
+      }
+      HoldsTheCopyZitadel = {
+        Type    = "Choice"
+        Choices = [{ Condition = "{% $detail.sourceResourceArn = '${aws_db_instance.platform.arn}' %}", Next = "FindTheCopy" }]
+        Default = "CheckTheCopy"
+      }
+      # Before the check: AWS Backup deletes the copy once its verdict is in (developer guide, "Restore testing").
+      FindTheCopy = {
+        Type      = "Task"
+        Resource  = "arn:aws:states:::aws-sdk:rds:describeDBInstances"
+        Arguments = { DbInstanceIdentifier = "{% $split($detail.createdResourceArn, ':db:')[1] %}" }
+        Assign    = { copyHost = "{% $states.result.DbInstances[0].Endpoint.Address %}" }
+        Catch     = local.restore_sign_in_not_run
+        Next      = "OpenTheWayOut"
+      }
+      OpenTheWayOut = {
+        Type      = "Task"
+        Resource  = "arn:aws:states:::aws-sdk:ec2:authorizeSecurityGroupEgress"
+        Arguments = { GroupId = aws_security_group.restore_sign_in.id, IpPermissions = local.restore_sign_in_way_out }
+        # Already open, when a task before it never came to shut it: the next one shuts it. Anything else shows there.
+        Catch = [{ ErrorEquals = ["States.ALL"], Next = "SignIn" }]
+        Next  = "SignIn"
+      }
+      SignIn = {
+        Type     = "Task"
+        Resource = "arn:aws:states:::ecs:runTask.sync"
+        Arguments = {
+          Cluster                  = aws_ecs_cluster.platform.arn
+          TaskDefinition           = aws_ecs_task_definition.restore_sign_in.arn
+          CapacityProviderStrategy = [{ CapacityProvider = "FARGATE", Weight = 1 }]
+          NetworkConfiguration = {
+            AwsvpcConfiguration = {
+              Subnets        = local.egress_subnets
+              SecurityGroups = [aws_security_group.restore_sign_in.id]
+              AssignPublicIp = "DISABLED"
+            }
+          }
+          Overrides = {
+            ContainerOverrides = [
+              { Name = "close", Environment = [{ Name = "COPY_HOST", Value = "{% $copyHost %}" }] },
+              { Name = "zitadel", Environment = [{ Name = "ZITADEL_DATABASE_POSTGRES_HOST", Value = "{% $copyHost %}" }] },
+            ]
+          }
+        }
+        TimeoutSeconds = 1500
+        Assign         = { signIn = "{% 'exit ' & $string($states.result.Containers[Name='prove'].ExitCode) %}" }
+        Catch          = local.restore_sign_in_not_run
+        Next           = "CheckTheCopy"
+      }
       CheckTheCopy = {
         Type     = "Task"
         Resource = "arn:aws:states:::ecs:runTask.sync"
@@ -234,7 +289,7 @@ resource "aws_sfn_state_machine" "restore_validation" {
           Overrides = {
             ContainerOverrides = [{
               Name    = "restore-validation"
-              Command = "{% [$string($states.input.detail)] %}"
+              Command = "{% [$string($merge([$detail, {'signIn': $signIn}]))] %}"
             }]
           }
         }
@@ -244,7 +299,7 @@ resource "aws_sfn_state_machine" "restore_validation" {
       }
     }
   })
-  depends_on = [aws_iam_role_policy.restore_validation_launcher]
+  depends_on = [aws_iam_role_policy.restore_validation_launcher, aws_iam_role_policy.restore_sign_in_launcher]
 }
 
 resource "aws_cloudwatch_event_rule" "restore_completed" {
