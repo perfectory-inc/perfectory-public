@@ -5,16 +5,12 @@ const sha = "a".repeat(64);
 const jpg = { sha256: sha, media_format: "jpg" };
 
 describe("a media store names a file and its display sizes one way", () => {
-  it("joins the base and the prefix whatever their slashes", () => {
-    for (const store of [
-      { base: "https://edge.example", prefix: "media" },
-      { base: "https://edge.example/", prefix: "/media/" },
-    ]) {
-      expect(mediaFileSrc(store, jpg)).toBe(`https://edge.example/media/display/sha256/${sha}.jpg`);
-      expect(photoSrc(store, jpg)).toBe(
-        `https://edge.example/cdn-cgi/image/width=400,fit=scale-down,format=webp/media/display/sha256/${sha}.jpg`,
-      );
-    }
+  it("puts the prefix on the base", () => {
+    const store = { base: "https://edge.example", prefix: "media" };
+    expect(mediaFileSrc(store, jpg)).toBe(`https://edge.example/media/display/sha256/${sha}.jpg`);
+    expect(photoSrc(store, jpg)).toBe(
+      `https://edge.example/cdn-cgi/image/width=400,fit=scale-down,format=webp/media/display/sha256/${sha}.jpg`,
+    );
   });
 
   it("lists each format's widths, smallest first, AVIF only within its limit", () => {

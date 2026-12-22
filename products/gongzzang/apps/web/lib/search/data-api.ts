@@ -14,7 +14,7 @@ export type Place = components["schemas"]["Place"];
 /** Whether the data API runs (the platform contract's task count): until it does, nothing asks it. */
 export const DATA_API_SERVING: boolean = platformHosts.serving.data_api;
 
-const base = () => env.NEXT_PUBLIC_PLATFORM_API_BASE_URL.replace(/\/$/, "");
+const base = () => env.NEXT_PUBLIC_PLATFORM_API_BASE_URL;
 
 /** The names and lot-number parcels `q` finds. */
 export async function fetchSearch(q: string, signal?: AbortSignal): Promise<SearchResponse> {

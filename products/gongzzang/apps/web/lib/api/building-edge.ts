@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { env } from "@/lib/env";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
+import { edgeDocument } from "./edge-document";
 
 // Published foundation-contracts building_panel / UnitResponse wire shapes.
 export const PnuSchema = z.string().regex(PNU_PATTERN);
@@ -116,15 +117,11 @@ export class BuildingWithheldError extends Error {
 }
 
 async function fetchEdge(pnu: string, page: number, signal?: AbortSignal): Promise<unknown> {
-  const base = env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL.replace(/\/$/, "");
   const path = page === 1 ? pnu : `${pnu}/${page}`;
-  const response = await fetch(`${base}/v1/buildings/by-pnu/${path}?schema=2`, {
-    signal,
-    headers: { accept: "application/json" },
-  });
-  if (response.status === 404) throw new BuildingNotServedError(pnu);
-  if (!response.ok) throw new Error(`building edge fetch failed: ${response.status}`);
-  return response.json();
+  const url = `${env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL}/v1/buildings/by-pnu/${path}?schema=2`;
+  const body = await edgeDocument("building", url, signal);
+  if (body === undefined) throw new BuildingNotServedError(pnu);
+  return body;
 }
 
 /**

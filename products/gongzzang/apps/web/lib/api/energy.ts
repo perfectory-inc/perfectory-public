@@ -1,6 +1,6 @@
 import type { z } from "zod";
-import { env } from "@/lib/env";
 import { PnuSchema } from "./building-edge";
+import { parcelLaneDocument } from "./edge-document";
 import { ParcelEnergyByPnuSchema as Generated } from "./energy.generated";
 
 // A parcel's building energy is its own by-PNU document on the parcel edge (`parcel-energy`
@@ -15,16 +15,8 @@ export type EnergyMonth = Energy["months"][number];
 
 /** A parcel the lane has no document for (not published yet, or no usage row): null, not a failure. */
 export async function fetchEnergy(pnu: string, signal?: AbortSignal): Promise<Energy | null> {
-  PnuSchema.parse(pnu);
-  const base = env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/v1/parcels/energy/by-pnu/${pnu}`, {
-    signal,
-    headers: { accept: "application/json" },
-  });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`energy edge fetch failed: ${response.status}`);
-  const document = EnergyDocumentSchema.parse(await response.json());
-  if (document.pnu !== pnu) throw new Error("energy edge response PNU disagrees with request");
+  const document = await parcelLaneDocument("energy", EnergyDocumentSchema, pnu, signal);
+  if (document === null) return null;
   return document.energy;
 }
 

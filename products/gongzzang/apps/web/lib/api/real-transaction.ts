@@ -1,6 +1,6 @@
 import type { z } from "zod";
-import { env } from "@/lib/env";
 import { PnuSchema } from "./building-edge";
+import { parcelLaneDocument } from "./edge-document";
 import { ParcelRealTransactionByPnuSchema as Generated } from "./real-transaction.generated";
 
 // A parcel's 국토교통부 실거래 are their own by-PNU document on the parcel edge (`parcel-real-transaction`
@@ -21,17 +21,13 @@ export async function fetchRealTransaction(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<RealTransaction | null> {
-  PnuSchema.parse(pnu);
-  const base = env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/v1/parcels/real-transaction/by-pnu/${pnu}`, {
+  const document = await parcelLaneDocument(
+    "real-transaction",
+    RealTransactionDocumentSchema,
+    pnu,
     signal,
-    headers: { accept: "application/json" },
-  });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`real transaction edge fetch failed: ${response.status}`);
-  const document = RealTransactionDocumentSchema.parse(await response.json());
-  if (document.pnu !== pnu)
-    throw new Error("real transaction edge response PNU disagrees with request");
+  );
+  if (document === null) return null;
   return {
     ...document.real_transaction,
     transactionTotal: document.transaction_total ?? document.real_transaction.transactions.length,

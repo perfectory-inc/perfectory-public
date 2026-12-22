@@ -239,7 +239,7 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
   });
 
   it("reads the v2 endpoint and preserves ETag on 304", async () => {
-    const env = { NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: "https://foundation.example/" };
+    const env = { NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: "https://foundation.example" };
     expect(resolveVectorTileRuntimeManifestUrl(env)).toBe(
       "https://foundation.example/catalog/v1/vector-tiles/runtime-manifest",
     );

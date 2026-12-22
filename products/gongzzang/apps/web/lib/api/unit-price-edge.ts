@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { env } from "@/lib/env";
 import { type OfficialPriceHistory, OfficialPriceHistorySchema, PnuSchema } from "./building-edge";
+import { edgeDocument } from "./edge-document";
 import { UnitPriceByPnuSchema as Generated } from "./unit-price.generated";
 
 // A unit's official price history is its own by-PNU document, apart from the building
@@ -27,14 +28,10 @@ export async function fetchUnitPrices(
 ): Promise<UnitPrices> {
   PnuSchema.parse(pnu);
   z.string().uuid().parse(buildingId);
-  const base = env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/v1/unit-prices/by-pnu/${pnu}/${buildingId}`, {
-    signal,
-    headers: { accept: "application/json" },
-  });
-  if (response.status === 404) return new Map();
-  if (!response.ok) throw new Error(`unit price edge fetch failed: ${response.status}`);
-  const document = UnitPriceDocumentSchema.parse(await response.json());
+  const url = `${env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL}/v1/unit-prices/by-pnu/${pnu}/${buildingId}`;
+  const body = await edgeDocument("unit price", url, signal);
+  if (body === undefined) return new Map();
+  const document = UnitPriceDocumentSchema.parse(body);
   if (document.pnu !== pnu || document.building_id !== buildingId) {
     throw new Error("unit price edge response PNU or building disagrees with request");
   }

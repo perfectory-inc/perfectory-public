@@ -7,8 +7,7 @@
 // a code translated here.
 import { z } from "zod";
 import { env } from "@/lib/env";
-
-const parcelEdgeBaseUrl = (): string => env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
+import { edgeDocument } from "./edge-document";
 
 const text = z.string().nullish();
 const number = z.number().nullish();
@@ -84,9 +83,8 @@ export class ParcelNotServedError extends Error {
 }
 
 export async function fetchParcel(pnu: string, signal?: AbortSignal): Promise<ParcelDocument> {
-  const url = `${parcelEdgeBaseUrl()}/v1/parcels/by-pnu/${encodeURIComponent(pnu)}`;
-  const response = await fetch(url, { signal, headers: { accept: "application/json" } });
-  if (response.status === 404) throw new ParcelNotServedError(pnu);
-  if (!response.ok) throw new Error(`parcel edge fetch failed: ${response.status}`);
-  return parseParcelDocument(await response.json());
+  const url = `${env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL}/v1/parcels/by-pnu/${encodeURIComponent(pnu)}`;
+  const body = await edgeDocument("parcel", url, signal);
+  if (body === undefined) throw new ParcelNotServedError(pnu);
+  return parseParcelDocument(body);
 }

@@ -102,7 +102,7 @@ describe("fetching the overlay", () => {
     const fetcher = vi.fn(async () => new Response(null, { status: 304 }));
     const result = await fetchMapEditOverlay(
       fetcher as unknown as typeof fetch,
-      "https://edits.example.test/",
+      "https://edits.example.test",
       "complex",
       {
         previous,

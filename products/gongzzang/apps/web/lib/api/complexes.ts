@@ -21,7 +21,7 @@ export function complexDocumentUrl(key: string): string {
   if (!key.startsWith(COMPLEX_KEY_ROOT))
     throw new Error(`complex document key outside ${COMPLEX_KEY_ROOT}`);
   const path = `${COMPLEX_REQUEST_PREFIX}${key.slice(COMPLEX_KEY_ROOT.length)}`;
-  return `${env.NEXT_PUBLIC_PROFILE_EDGE_BASE_URL.replace(/\/$/, "")}${path}`;
+  return `${env.NEXT_PUBLIC_PROFILE_EDGE_BASE_URL}${path}`;
 }
 
 async function edgeJson(path: string, signal?: AbortSignal): Promise<unknown> {

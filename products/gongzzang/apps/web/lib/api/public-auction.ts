@@ -2,6 +2,7 @@ import { z } from "zod";
 import { env } from "@/lib/env";
 import { type MediaStore, mediaFileSrc, type StoredFile } from "@/lib/media/photo-src";
 import { PnuSchema } from "./building-edge";
+import { parcelLaneDocument } from "./edge-document";
 import { ParcelPublicAuctionByPnuSchema as Generated } from "./public-auction.generated";
 
 // A parcel's on-bid public auctions are their own by-PNU document on the parcel edge
@@ -77,16 +78,12 @@ export async function fetchPublicAuction(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<PublicAuctionRound[]> {
-  PnuSchema.parse(pnu);
-  const base = env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/v1/parcels/public-auction/by-pnu/${pnu}`, {
+  const document = await parcelLaneDocument(
+    "public-auction",
+    PublicAuctionDocumentSchema,
+    pnu,
     signal,
-    headers: { accept: "application/json" },
-  });
-  if (response.status === 404) return [];
-  if (!response.ok) throw new Error(`public auction edge fetch failed: ${response.status}`);
-  const document = PublicAuctionDocumentSchema.parse(await response.json());
-  if (document.pnu !== pnu)
-    throw new Error("public auction edge response PNU disagrees with request");
+  );
+  if (document === null) return [];
   return joinBlocks(document.public_auction);
 }

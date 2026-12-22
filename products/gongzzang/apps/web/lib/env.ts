@@ -51,6 +51,9 @@ const productionDatabaseUrlMessage =
 
 const requiredUrl = z.string().url();
 
+// A base address a reader puts its path on: held without its closing slash, so no reader cuts one.
+const asBase = (url: string) => url.replace(/\/+$/, "");
+
 const poolSize = z.coerce.number().int().positive();
 
 const requiredProductionPublicUrl = requiredUrl.refine(isProductionPublicUrl, {
@@ -125,7 +128,9 @@ const requiredZitadelIdentifier = z
 const gongzzangApiUrl = isProduction ? requiredUrl : requiredUrl.default("http://localhost:8080");
 // A local platform serves the runtime manifest at its own origin; without one, the map reads the tile gateway's
 // (lib/map/vector-tile-manifest.ts).
-const foundationPlatformBaseUrl = isProduction ? optionalProductionPublicUrl : optionalUrl;
+const foundationPlatformBaseUrl = (
+  isProduction ? optionalProductionPublicUrl : optionalUrl
+).transform((url) => url && asBase(url));
 const tilesManifestUrl = isProduction ? optionalProductionPublicUrl : optionalUrl;
 // The R2 edge that serves pre-baked parcel-by-PNU JSON. Parcel detail reads
 // this directly, no server hop: the browser fetches the baked object through the thin
@@ -136,7 +141,7 @@ const tilesManifestUrl = isProduction ? optionalProductionPublicUrl : optionalUr
 // ./platform-hosts.json (scripts/catalog/declared_definitions.py, SSOT item 7): no host is written here. Every
 // gateway answers on the one front door host, each under its own path, so a reader adds its path.
 const platformServingUrl = (gateway: keyof typeof platformHosts.public) =>
-  requiredProductionPublicUrl.default(`https://${platformHosts.public[gateway]}`);
+  requiredProductionPublicUrl.default(`https://${platformHosts.public[gateway]}`).transform(asBase);
 const parcelEdgeBaseUrl = platformServingUrl("parcel_by_pnu_gateway");
 
 const PublicEnvSchema = z.object({

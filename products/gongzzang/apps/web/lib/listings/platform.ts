@@ -45,7 +45,7 @@ async function listPage<T>(
       signal,
     });
   }
-  const url = `${env.NEXT_PUBLIC_PLATFORM_API_BASE_URL.replace(/\/$/, "")}/v1/listings?${query}`;
+  const url = `${env.NEXT_PUBLIC_PLATFORM_API_BASE_URL}/v1/listings?${query}`;
   const response = await fetch(url, { signal, headers });
   if (!response.ok) throw new Error(`listing list failed: ${response.status}`);
   return (await response.json()) as T;
@@ -96,7 +96,7 @@ export async function fetchListing(id: string, signal?: AbortSignal): Promise<Li
       throw error;
     }
   }
-  const base = env.NEXT_PUBLIC_PLATFORM_API_BASE_URL.replace(/\/$/, "");
+  const base = env.NEXT_PUBLIC_PLATFORM_API_BASE_URL;
   const response = await fetch(`${base}/v1/listings/${encodeURIComponent(id)}`, {
     signal,
     headers: { accept: "application/json" },

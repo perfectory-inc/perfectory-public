@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchUnitPrices, UnitPriceDocumentSchema } from "./unit-price-edge";
 
 vi.mock("@/lib/env", () => ({
-  env: { NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: "https://unit-prices.example.test/" },
+  env: { NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: "https://unit-prices.example.test" },
 }));
 
 const { prefix } = JSON.parse(

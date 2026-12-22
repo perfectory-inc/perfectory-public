@@ -47,6 +47,16 @@ describe("env schema (SP6-i extension)", () => {
     await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
   });
 
+  it("holds a base address without its closing slash", async () => {
+    setValidProductionEnv();
+    process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL = "https://foundation.example.com/";
+    vi.stubEnv("NEXT_PUBLIC_PARCEL_EDGE_BASE_URL", "https://parcels.example.com/");
+    const { env } = await import("@/lib/env");
+    vi.unstubAllEnvs();
+    expect(env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL).toBe("https://foundation.example.com");
+    expect(env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL).toBe("https://parcels.example.com");
+  });
+
   it("refuses production without the members' organization", async () => {
     setValidProductionEnv();
     delete process.env.ZITADEL_ORGANIZATION_ID;

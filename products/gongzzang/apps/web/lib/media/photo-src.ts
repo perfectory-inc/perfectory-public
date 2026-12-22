@@ -41,7 +41,7 @@ export type DisplayFormat = (typeof PHOTO_DISPLAY.formats)[number]["format"];
 type PublicStore = { readonly base: string; readonly prefix: string };
 
 function root(store: PublicStore): string {
-  return `${store.base.replace(/\/$/, "")}/${store.prefix.replace(/^\/|\/$/g, "")}`;
+  return `${store.base}/${store.prefix}`;
 }
 
 /**
@@ -91,9 +91,7 @@ function sizedSrc(
   format: DisplayFormat,
 ): string {
   const options = `width=${width},fit=${PHOTO_DISPLAY.fit},format=${format}`;
-  const base = store.base.replace(/\/$/, "");
-  const prefix = store.prefix.replace(/^\/|\/$/g, "");
-  return `${base}/cdn-cgi/image/${options}/${prefix}/${storedPath(file)}`;
+  return `${store.base}/cdn-cgi/image/${options}/${store.prefix}/${storedPath(file)}`;
 }
 
 /**

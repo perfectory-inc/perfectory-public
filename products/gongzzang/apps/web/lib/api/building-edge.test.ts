@@ -12,7 +12,7 @@ import { toBuildingsResponse } from "./buildings";
 import { toFloorsResponse } from "./floors";
 
 vi.mock("@/lib/env", () => ({
-  env: { NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: "https://buildings.example.test/" },
+  env: { NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: "https://buildings.example.test" },
 }));
 
 const pnu = "9999900000100000000";

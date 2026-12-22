@@ -1,7 +1,7 @@
 import type { z } from "zod";
-import { env } from "@/lib/env";
 import { PnuSchema } from "./building-edge";
 import { ParcelBuildingPermitsByPnuSchema as Generated } from "./building-permits.generated";
+import { parcelLaneDocument } from "./edge-document";
 
 // A parcel's 건축인허가 기본개요 (one per permit) is its own by-PNU document on the parcel edge
 // (`parcel-building-permits` lane): each permit in the provider's words (건축구분명,
@@ -19,18 +19,13 @@ export async function fetchBuildingPermits(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<BuildingPermits | null> {
-  PnuSchema.parse(pnu);
-  const base = env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/v1/parcels/building-permits/by-pnu/${pnu}`, {
+  const document = await parcelLaneDocument(
+    "building-permits",
+    BuildingPermitsDocumentSchema,
+    pnu,
     signal,
-    headers: { accept: "application/json" },
-  });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`building permits edge fetch failed: ${response.status}`);
-  const document = BuildingPermitsDocumentSchema.parse(await response.json());
-  if (document.pnu !== pnu) {
-    throw new Error("building permits edge response PNU disagrees with request");
-  }
+  );
+  if (document === null) return null;
   return {
     ...document.building_permits,
     total: document.building_permit_total ?? document.building_permits.records.length,

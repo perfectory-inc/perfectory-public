@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchComplex, wholeSquareMetres } from "./complexes";
 
 vi.mock("@/lib/env", () => ({
-  env: { NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: "https://profiles.example.test/" },
+  env: { NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: "https://profiles.example.test" },
 }));
 
 // The panel reads the index on the profile edge, then the profile it names. Synthetic ids.

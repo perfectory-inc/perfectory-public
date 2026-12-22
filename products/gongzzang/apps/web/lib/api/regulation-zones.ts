@@ -1,6 +1,6 @@
 import type { z } from "zod";
-import { env } from "@/lib/env";
 import { PnuSchema } from "./building-edge";
+import { parcelLaneDocument } from "./edge-document";
 import { ParcelRegulationZonesByPnuSchema as Generated } from "./regulation-zones.generated";
 
 // A parcel's regulation zones are their own by-PNU document on the parcel edge
@@ -21,18 +21,13 @@ export async function fetchRegulationZones(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<RegulationZones | null> {
-  PnuSchema.parse(pnu);
-  const base = env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/v1/parcels/regulation-zones/by-pnu/${pnu}`, {
+  const document = await parcelLaneDocument(
+    "regulation-zones",
+    RegulationZonesDocumentSchema,
+    pnu,
     signal,
-    headers: { accept: "application/json" },
-  });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`regulation zones edge fetch failed: ${response.status}`);
-  const document = RegulationZonesDocumentSchema.parse(await response.json());
-  if (document.pnu !== pnu) {
-    throw new Error("regulation zones edge response PNU disagrees with request");
-  }
+  );
+  if (document === null) return null;
   const { zones } = document.regulation_zones;
   return { zones, zoneTotal: document.zone_total ?? zones.length };
 }

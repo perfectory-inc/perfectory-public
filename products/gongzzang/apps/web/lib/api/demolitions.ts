@@ -1,7 +1,7 @@
 import type { z } from "zod";
-import { env } from "@/lib/env";
 import { PnuSchema } from "./building-edge";
 import { ParcelDemolitionsByPnuSchema as Generated } from "./demolitions.generated";
+import { parcelLaneDocument } from "./edge-document";
 
 // A parcel's demolished and lost buildings are their own by-PNU document on the parcel edge
 // (`parcel-demolitions` lane), from the 건축인허가 철거멸실관리대장: each report in the
@@ -18,16 +18,8 @@ export async function fetchDemolitions(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<Demolitions | null> {
-  PnuSchema.parse(pnu);
-  const base = env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/v1/parcels/demolitions/by-pnu/${pnu}`, {
-    signal,
-    headers: { accept: "application/json" },
-  });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`demolitions edge fetch failed: ${response.status}`);
-  const document = DemolitionsDocumentSchema.parse(await response.json());
-  if (document.pnu !== pnu) throw new Error("demolitions edge response PNU disagrees with request");
+  const document = await parcelLaneDocument("demolitions", DemolitionsDocumentSchema, pnu, signal);
+  if (document === null) return null;
   return {
     ...document.demolitions,
     total: document.demolition_total ?? document.demolitions.records.length,

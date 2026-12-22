@@ -36,7 +36,7 @@ export function recordPanelDataReady(lane: string, ms: number): void {
 
 /** Sends what the page has collected; called when the page is hidden. */
 export function flushRum(): void {
-  const url = `${env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL.replace(/\/$/, "")}${RUM_PATH}`;
+  const url = `${env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL}${RUM_PATH}`;
   while (queue.length > 0) {
     // A string body is text/plain: a CORS-safelisted beacon, no preflight, answer never read.
     navigator.sendBeacon(url, JSON.stringify({ v: 1, m: queue.splice(0, RUM_MAX_METRICS) }));

@@ -307,10 +307,7 @@ export function resolveVectorTileRuntimeManifestUrl(
 ): string {
   const foundationPlatformBase = nonempty(env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL);
   if (!foundationPlatformBase) return TILE_GATEWAY_RUNTIME_MANIFEST;
-  const base = foundationPlatformBase.endsWith("/")
-    ? foundationPlatformBase.slice(0, -1)
-    : foundationPlatformBase;
-  return `${base}/catalog/v1/vector-tiles/runtime-manifest`;
+  return `${foundationPlatformBase}/catalog/v1/vector-tiles/runtime-manifest`;
 }
 
 /** Fetches v2 with a standards-compliant conditional ETag request. */

@@ -1,6 +1,6 @@
 import type { z } from "zod";
-import { env } from "@/lib/env";
 import { PnuSchema } from "./building-edge";
+import { parcelLaneDocument } from "./edge-document";
 import { ParcelOwnershipByPnuSchema as Generated } from "./ownership.generated";
 
 // A parcel's owners are their own by-PNU document on the parcel edge (`parcel-ownership` lane),
@@ -16,16 +16,8 @@ export type Ownership = z.infer<typeof OwnershipDocumentSchema>["ownership"] & {
 
 /** A parcel the lane has no document for (not published yet, or no owner row): null, not a failure. */
 export async function fetchOwnership(pnu: string, signal?: AbortSignal): Promise<Ownership | null> {
-  PnuSchema.parse(pnu);
-  const base = env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/v1/parcels/ownership/by-pnu/${pnu}`, {
-    signal,
-    headers: { accept: "application/json" },
-  });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`ownership edge fetch failed: ${response.status}`);
-  const document = OwnershipDocumentSchema.parse(await response.json());
-  if (document.pnu !== pnu) throw new Error("ownership edge response PNU disagrees with request");
+  const document = await parcelLaneDocument("ownership", OwnershipDocumentSchema, pnu, signal);
+  if (document === null) return null;
   return {
     ...document.ownership,
     ownerTotal: document.owner_total ?? document.ownership.owners.length,

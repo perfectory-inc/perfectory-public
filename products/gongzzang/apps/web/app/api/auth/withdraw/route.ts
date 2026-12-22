@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
     }).toResponse();
   }
 
-  const base = env.NEXT_PUBLIC_PLATFORM_API_BASE_URL.replace(/\/$/, "");
+  const base = env.NEXT_PUBLIC_PLATFORM_API_BASE_URL;
   const answer = await fetch(`${base}/v1/members/me`, {
     method: "DELETE",
     headers: { authorization: `Bearer ${session.access_token}` },

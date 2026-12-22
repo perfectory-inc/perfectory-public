@@ -1,7 +1,7 @@
 import type { z } from "zod";
-import { env } from "@/lib/env";
 import { PnuSchema } from "./building-edge";
 import { ParcelCourtAuctionByPnuSchema as Generated } from "./court-auction.generated";
+import { parcelLaneDocument } from "./edge-document";
 
 // A parcel's 법원경매 (court auctions) are their own by-PNU document on the parcel edge (`parcel-court-auction` lane), apart from
 // the parcel document, mirroring the 공매 lane, with the parcel's 매각결과 beside its items in progress. The panel shows the
@@ -37,16 +37,12 @@ export async function fetchCourtAuction(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<CourtAuction | null> {
-  PnuSchema.parse(pnu);
-  const base = env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/v1/parcels/court-auction/by-pnu/${pnu}`, {
+  const document = await parcelLaneDocument(
+    "court-auction",
+    CourtAuctionDocumentSchema,
+    pnu,
     signal,
-    headers: { accept: "application/json" },
-  });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`court auction edge fetch failed: ${response.status}`);
-  const document = CourtAuctionDocumentSchema.parse(await response.json());
-  if (document.pnu !== pnu)
-    throw new Error("court auction edge response PNU disagrees with request");
+  );
+  if (document === null) return null;
   return upcoming(document.court_auction);
 }
