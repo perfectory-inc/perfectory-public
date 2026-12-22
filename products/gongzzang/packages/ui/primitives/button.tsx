@@ -7,7 +7,7 @@ import { cn } from "../lib/utils";
  * Button variants for Gongzzang work surfaces.
  *
  * 기본: rounded-md (8px), height 40px, type-button (14px / 500 / tracking 0).
- * coral 은 primary 에만. press 시 primary-active 로 어두워짐.
+ * coral 은 primary 에만. 글자가 얹히거나 글자인 곳은 진한 coral(primary-active): 밝은 쪽은 흰 글자와 대비가 3.3 이라 WCAG AA(4.5)에 못 미친다.
  * Secondary and ghost variants keep the interface quiet for repeated operational use.
  */
 const buttonVariants = cva(
@@ -16,13 +16,13 @@ const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          "bg-[var(--color-primary)] text-[var(--color-on-primary)] active:bg-[var(--color-primary-active)]",
+          "bg-[var(--color-primary-active)] text-[var(--color-on-primary)] active:opacity-90",
         secondary:
           "border border-[var(--color-hairline)] bg-[var(--color-canvas)] text-[var(--color-ink)] hover:bg-[var(--color-surface-soft)]",
         "secondary-on-dark":
           "bg-[var(--color-surface-dark-elevated)] text-[var(--color-on-dark)] hover:bg-[var(--color-surface-dark-soft)]",
         ghost: "text-[var(--color-ink)] hover:bg-[var(--color-surface-soft)]",
-        link: "text-[var(--color-primary)] underline-offset-4 hover:underline",
+        link: "text-[var(--color-primary-active)] underline-offset-4 hover:underline",
         destructive: "bg-[var(--color-error)] text-white active:opacity-90",
       },
       size: {
