@@ -265,18 +265,6 @@ fn waits(document: &Value, asked: Option<Instant>) -> bool {
             .is_some_and(|assets| assets.iter().any(|asset| unplaced(asset, "pnu")))
 }
 
-/// When a listing last changed other than by being placed: a `place` version keeps this date (the site shows it as the
-/// listing's edit; `recorded_at` holds when the version was written).
-async fn changed_at(pool: &PgPool, listing_id: Uuid) -> anyhow::Result<Value> {
-    Ok(sqlx::query_scalar(
-        "SELECT to_jsonb(updated_at) FROM listing.listing_version WHERE listing_id = $1 \
-         AND action IS DISTINCT FROM 'place' ORDER BY version DESC LIMIT 1",
-    )
-    .bind(listing_id)
-    .fetch_one(pool)
-    .await?)
-}
-
 /// What one round of [`reask`] did.
 #[derive(Debug, Default, Eq, PartialEq)]
 pub struct Placing {
@@ -298,7 +286,7 @@ pub async fn reask(
     lookup: &Lookup,
     asked: &mut BTreeMap<Uuid, Instant>,
 ) -> anyhow::Result<Placing> {
-    let candidates: Vec<Uuid> = sqlx::query_scalar(
+    let mut candidates: Vec<Uuid> = sqlx::query_scalar(
         "SELECT listing_id FROM listing.listing_current WHERE status <> 'closed' AND \
          ((primary_pnu IS NOT NULL AND place_id IS NULL) \
           OR attributes->'assets' @? '$[*] ? (exists(@.pnu) && @.pnu != null && (!exists(@.place_id) || @.place_id == null))') \
@@ -306,25 +294,8 @@ pub async fn reask(
     )
     .fetch_all(pool)
     .await?;
-    // One-off (2026-12-22): the first rounds dated their versions as changes; each is dated back once, then this goes.
-    let misdated: BTreeSet<Uuid> = sqlx::query_scalar(
-        "SELECT c.listing_id FROM listing.listing_current AS c WHERE c.status <> 'closed' AND c.updated_at <> \
-         (SELECT v.updated_at FROM listing.listing_version AS v WHERE v.listing_id = c.listing_id \
-          AND v.action IS DISTINCT FROM 'place' ORDER BY v.version DESC LIMIT 1)",
-    )
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .collect();
     let mut done = Placing::default();
     // The longest unasked first, so a round's cap never starves the rest.
-    let mut candidates: Vec<Uuid> = misdated
-        .iter()
-        .copied()
-        .chain(candidates)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
     candidates.sort_by_key(|listing_id| asked.get(listing_id).copied());
     for listing_id in candidates {
         if done.asked >= MAX_PER_ROUND {
@@ -340,7 +311,7 @@ pub async fn reask(
         else {
             continue;
         };
-        if !misdated.contains(&listing_id) && !waits(&document, asked.get(&listing_id).copied()) {
+        if !waits(&document, asked.get(&listing_id).copied()) {
             continue;
         }
         asked.insert(listing_id, Instant::now());
@@ -348,10 +319,10 @@ pub async fn reask(
         let Value::Object(mut next) = document.clone() else {
             continue;
         };
-        // Nothing is kept: every unplaced PNU is asked again, a placed one keeps its place.
+        // Nothing is kept: every unplaced PNU is asked again, a placed one keeps its place. The listing keeps its
+        // `updated_at`: the site shows it as the listing's edit, and `recorded_at` says when a version was written.
         place(Some(lookup), IN_BACKGROUND, &mut next, Some(&document)).await;
-        next.insert("updated_at".to_owned(), changed_at(pool, listing_id).await?);
-        let unchanged = ["place_id", "place_unresolved_reason", "updated_at"]
+        let unchanged = ["place_id", "place_unresolved_reason"]
             .iter()
             .all(|field| next.get(*field) == document.get(*field))
             && next.get("assets") == document.get("assets");
