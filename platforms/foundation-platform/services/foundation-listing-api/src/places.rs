@@ -24,6 +24,7 @@ use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     place_identity_stage::head,
 };
+use foundation_shared_kernel::panics::in_background;
 use lakehouse_domain::{LakehouseTableContract, TableName};
 use lakehouse_infrastructure::{IcebergRestCatalog, SnapshotPin};
 use serde_json::Value;
@@ -198,7 +199,7 @@ impl ListingPlaces {
                 "the first places are still being read: until then no listing has a point"
             );
         }
-        tokio::spawn(async move {
+        in_background(async move {
             loop {
                 tokio::time::sleep(EVERY).await;
                 self.bring_along(&pool).await;

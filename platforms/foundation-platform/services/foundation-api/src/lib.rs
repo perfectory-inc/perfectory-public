@@ -70,7 +70,10 @@ pub async fn run() -> anyhow::Result<()> {
     info!(?addr, "foundation-platform API listening");
 
     let (stop_relay, relay_stopped) = tokio::sync::watch::channel(false);
-    let relay = tokio::spawn(listing_relay::run(state.database_pool(), relay_stopped));
+    let relay = foundation_shared_kernel::panics::in_background(listing_relay::run(
+        state.database_pool(),
+        relay_stopped,
+    ));
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;

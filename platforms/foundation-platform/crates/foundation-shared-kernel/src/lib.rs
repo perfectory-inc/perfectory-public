@@ -27,6 +27,9 @@ pub mod object_key;
 /// Address template that turns an object key into a fetchable URL.
 pub mod object_url_template;
 
+/// Where a panic stops.
+pub mod panics;
+
 /// Parcel Number Unit value object.
 pub mod pnu;
 
