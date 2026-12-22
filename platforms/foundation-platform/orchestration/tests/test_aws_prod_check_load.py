@@ -139,8 +139,10 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
         # Round 2, slice B: the identity config task's slot (identity.secrets.load_clients) goes to k6's environment.
         slot = CONTRACT["identity"]["secrets"]["load_clients"]
         clients = json.dumps({"token_url": "https://issuer.invalid/oauth/v2/token", "clients": [{"client_id": "c1", "client_secret": "synthetic-secret-1"}]})
+        # The slot holds the member flow probe's reviewer's key too, which this flow is not handed.
+        held = json.dumps({**json.loads(clients), "probe_reviewer": {"key": {"key": "synthetic-key"}, "project_id": "1"}})
         fake, ran = self.k6()
-        code, lines = run(["load-test", '{"scenario": "identity_steps"}'], k6=fake, clients={"secretsmanager": Secrets({slot: clients})})
+        code, lines = run(["load-test", '{"scenario": "identity_steps"}'], k6=fake, clients={"secretsmanager": Secrets({slot: held})})
         self.assertEqual(code, 0, lines)
         self.assertEqual(self.k6_env["IDENTITY_LOAD"], clients)
         self.assertNotIn("synthetic-secret-1", json.dumps(lines))

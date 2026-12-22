@@ -154,7 +154,8 @@ resource "aws_secretsmanager_secret_policy" "access_client" {
   block_public_policy = true
 }
 
-# The load test's machine users' clients and the token endpoint (contract identity.load_test): the config task writes
+# The load test's machine users' clients and the token endpoint (contract identity.load_test), with the key of the member
+# flow probe's reviewer (identity.synthetic_members.probe): the config task writes
 # them, the load task's role alone reads them (check.tf ReadTheLoadClients); the slot refuses every other reader.
 resource "aws_secretsmanager_secret" "identity_load_clients" {
   name        = local.identity.secrets.load_clients

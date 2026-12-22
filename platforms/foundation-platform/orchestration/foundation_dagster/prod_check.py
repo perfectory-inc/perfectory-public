@@ -1265,7 +1265,7 @@ def identity_clients(platform, context):
     clients = json.loads(value)
     if not clients.get("clients"):
         raise Unfinished("the load clients' secret holds no client")
-    return value
+    return json.dumps({"token_url": clients["token_url"], "clients": clients["clients"]})
 
 
 def sign_in_app(flow, platform, context):
