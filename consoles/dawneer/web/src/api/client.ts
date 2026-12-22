@@ -78,6 +78,10 @@ export type StaffBusinessPlacement =
 	MemberComponents["schemas"]["StaffBusinessPlacement"];
 /** A business claim left to staff (another member represents it, or its address could not be checked). */
 export type BusinessRequest = MemberComponents["schemas"]["BusinessRequest"];
+/** A page of customers' mails, newest first; `next_before` asks for the next. */
+export type StaffInquiryPage = MemberComponents["schemas"]["StaffInquiryPage"];
+/** One customer's mail as text, with its attachments' names and sizes. */
+export type StaffInquiry = MemberComponents["schemas"]["StaffInquiry"];
 export type StaffBusinessCertificate =
 	MemberComponents["schemas"]["StaffBusinessCertificate"];
 export type StaffBusinessDocument =
@@ -550,6 +554,21 @@ export class DawneerClient {
 			: "";
 		return this.call(
 			`staff/listings/${encodeURIComponent(listingId)}/ownership${query}`,
+			{},
+			"member",
+		);
+	}
+
+	/** Customers' mails to the inquiry address, newest first, after the mail `before`. */
+	staffInquiries(before?: string): Promise<StaffInquiryPage> {
+		const query = before ? `?${new URLSearchParams({ before }).toString()}` : "";
+		return this.call(`staff/inquiries${query}`, {}, "member");
+	}
+
+	/** One customer's mail. */
+	staffInquiry(inquiryId: string): Promise<StaffInquiry> {
+		return this.call(
+			`staff/inquiries/${encodeURIComponent(inquiryId)}`,
 			{},
 			"member",
 		);

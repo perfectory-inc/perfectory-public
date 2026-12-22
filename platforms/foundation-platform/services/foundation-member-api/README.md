@@ -2,7 +2,7 @@
 status: current
 owner: foundation-platform
 doc_type: README
-last_reviewed: 2026-12-20
+last_reviewed: 2026-12-22
 ---
 
 # foundation-member-api
@@ -36,3 +36,13 @@ API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는
 - 권한: 직원 프로젝트의 토큰(`FOUNDATION_PLATFORM_MEMBER_API_STAFF_AUDIENCE`, 회원 토큰과 따로 검증)이 계약 `x-member.terms_staff` 역할을 가질 때만. 더니어가 직원 세션의 토큰을 API 엣지로 옮깁니다.
 - 판의 모양 검사는 서비스와 DB(`member.consent_terms_draft` 의 CHECK) 둘 다 합니다. 게시는 승인된 개정과 같은 판만 들어갑니다(트리거).
 - 첫 초안 넷(법률 검토 전, 옛 공짱 약관 2026-05-07 바탕, 보관 기간은 `config/privacy-retention.contract.json` 과 같음)은 마이그레이션 `20261223090000_…` 이 한 번 넣었습니다. 그 뒤로는 더니어에서만 고칩니다.
+
+## 문의함
+
+고객이 문의 주소로 보낸 메일을 직원이 더니어 「문의함」 화면에서 읽습니다(`GET /v1/staff/inquiries`, `GET /v1/staff/inquiries/{inquiry_id}`).
+
+- 원문은 비공개 버킷에 한 벌만 있습니다. Amazon SES 가 받아 스팸·바이러스를 검사하고 그대로 넣으며, 이 서비스는 직원이 볼 때 읽을 뿐 DB 에 옮기지 않습니다(`FOUNDATION_PLATFORM_MEMBER_API_INQUIRIES`, 없으면 503).
+- 보관: 받은 날부터 3년(`config/privacy-retention.contract.json` 의 `dispute_record`). 버킷의 수명 규칙이 지웁니다.
+- 권한: 계약 `x-member.inquiry_staff` 역할만. 목록과 읽기마다 감사 기록(`inquiry.list`·`inquiry.read`)에 메일 id 만 남습니다.
+- 본문은 글자로만, 첨부는 이름과 크기만 보입니다. 바이러스 검사를 통과하지 못했거나 10MB 를 넘는 메일은 내용을 열지 않습니다.
+- 받을 주소는 아직 정하지 않았습니다. `config/aws-platform.contract.json` 의 `member_api.inquiry.address` 를 적기 전에는 아무것도 받지 않아 빈 목록입니다. 그 도메인의 메일은 모두 SES 로 오므로 다른 메일함을 쓰는 도메인은 고르면 안 됩니다. 답장은 아직 없습니다.

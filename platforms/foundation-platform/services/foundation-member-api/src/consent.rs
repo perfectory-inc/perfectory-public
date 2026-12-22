@@ -23,9 +23,10 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
-    answer, audit, bearer, body,
+    answer, audit, body,
     inbox::{list, me, no_member, unavailable, unsigned},
-    refused, uuid_parameter, AppState, Queries,
+    staff::staff_holding,
+    uuid_parameter, AppState, Queries,
 };
 
 /// A terms version, in the shape of the member contract's `ConsentTerms`.
@@ -178,20 +179,13 @@ pub struct Staff {
     pub roles: BTreeSet<String>,
     /// The roles that may put a member in an office or take them out (`x-member.office_staff`).
     pub office_roles: BTreeSet<String>,
+    /// The roles that may read customers' mail (`x-member.inquiry_staff`).
+    pub inquiry_roles: BTreeSet<String>,
 }
 
 /// The staff member of the request, or the answer that refuses it: `503` when the service takes no staff tokens.
 async fn staff(state: &AppState, headers: &HeaderMap) -> Result<String, StatusCode> {
-    let staff = state
-        .staff
-        .as_deref()
-        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-    let token = bearer(headers).ok_or(StatusCode::UNAUTHORIZED)?;
-    let verified = staff.verifier.verify_member(token).await.map_err(refused)?;
-    if verified.roles.is_disjoint(&staff.roles) {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    Ok(verified.subject)
+    staff_holding(state, headers, |staff| &staff.roles).await
 }
 
 /// A decision on a draft's revision (`TermsDecision` of the contract).

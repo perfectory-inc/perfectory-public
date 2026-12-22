@@ -71,8 +71,8 @@
       "kind": "dispute_record",
       "on_leave": "keep",
       "days": 1095,
-      "basis": "전자상거래법 시행령 제6조: consumer complaints and disputes, 3 years.",
-      "stores": ["listing.listing_report", "listing.listing_report_decision"]
+      "basis": "전자상거래법 시행령 제6조: consumer complaints and disputes, 3 years. A mail to the inquiry address (s3.inquiry_mail) is anyone's, member or not, so its days run from the day it came and a leaving does not end it.",
+      "stores": ["listing.listing_report", "listing.listing_report_decision", "s3.inquiry_mail"]
     },
     {
       "kind": "access_record",

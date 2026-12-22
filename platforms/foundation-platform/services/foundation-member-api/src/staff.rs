@@ -6,6 +6,8 @@
 //! staff token reaches these routes alone (the staff verifier, the staff project's audience), holding an
 //! `x-member.office_staff` role.
 
+use std::collections::BTreeSet;
+
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
@@ -19,7 +21,7 @@ use uuid::Uuid;
 
 use crate::inbox::list;
 use crate::vault::{phone_digits, Vault};
-use crate::{answer, audit, bearer, body, refused, uuid_parameter, AppState, Queries};
+use crate::{answer, audit, bearer, body, refused, uuid_parameter, AppState, Queries, Staff};
 
 /// The body of a lookup (`StaffMemberLookup`). No `Debug`: it holds a phone number.
 #[derive(Deserialize)]
@@ -290,11 +292,20 @@ impl Queries {
     }
 }
 
-/// The staff member's subject, when the request's token is a staff token holding the role; otherwise the refusal:
-/// `503` with no staff verifier configured, `401` for no token or one that does not verify, `403` without the role.
+/// The staff member's subject, when their token holds an office role.
 pub(crate) async fn staff_subject(
     state: &AppState,
     headers: &HeaderMap,
+) -> Result<String, StatusCode> {
+    staff_holding(state, headers, |staff| &staff.office_roles).await
+}
+
+/// The staff member's subject, when the request's token is a staff token holding one of `roles`; otherwise the refusal:
+/// `503` with no staff verifier configured, `401` for no token or one that does not verify, `403` without the role.
+pub(crate) async fn staff_holding(
+    state: &AppState,
+    headers: &HeaderMap,
+    roles: fn(&Staff) -> &BTreeSet<String>,
 ) -> Result<String, StatusCode> {
     let access = state
         .staff
@@ -306,7 +317,7 @@ pub(crate) async fn staff_subject(
         .verify_member(token)
         .await
         .map_err(refused)?;
-    if verified.roles.is_disjoint(&access.office_roles) {
+    if verified.roles.is_disjoint(roles(access)) {
         Err(StatusCode::FORBIDDEN)
     } else {
         Ok(verified.subject)

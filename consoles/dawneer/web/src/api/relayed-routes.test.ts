@@ -62,6 +62,8 @@ const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
 	staffBusinessRequests: (c) => c.staffBusinessRequests(),
 	staffDecideBusinessRequest: (c) =>
 		c.staffDecideBusinessRequest(ID, {} as never),
+	staffInquiries: (c) => c.staffInquiries(),
+	staffInquiry: (c) => c.staffInquiry(ID),
 };
 
 describe("relayed routes", () => {

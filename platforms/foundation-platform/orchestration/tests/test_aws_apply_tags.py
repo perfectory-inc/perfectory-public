@@ -23,6 +23,7 @@ UNTAGGED = {
     "compute-optimizer": "an account enrollment, no resource",
     "iam": "held by the ceiling and the boundary, tested in test_aws_ci_identity",
     "kms": "a key is tagged as it is made (MakeKeysOnlyWithTheProjectsTag)",
+    "ses": "receipt rules and their sets carry no tags; the mail domains are infra/aws-ci cloudflare.tf's",
     "sts": "sessions",
 }
 TAG_ACTION = re.compile(r"^[a-z0-9-]+:(\*|Tag\*?|TagResource|AddTagsToResource|ChangeTagsForResource|CreateOrUpdateTags|CreateTags|PutBucketTagging|TagLogGroup|TagQueue|TagRole)$")

@@ -22,6 +22,8 @@ aws-sdk-textract = { version = "1", default-features = false, features = ["rt-to
 axum = { workspace = true }
 base64 = { workspace = true }
 chrono = { workspace = true }
+futures-util = { workspace = true }
+mail-parser = { version = "1.0.6", features = ["full_encoding"] }
 regex = { workspace = true }
 reqwest = { workspace = true }
 clap = { workspace = true }

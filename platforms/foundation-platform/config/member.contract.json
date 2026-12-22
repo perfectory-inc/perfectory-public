@@ -48,7 +48,9 @@
     "terms_staff": ["Admin", "Operator"],
     "terms_staff_reason": "The staff roles (the staff project's, in a staff token the console relays) that write a terms draft and approve one in the console (owner 2026-12-20: managed in the admin, versions going up as a large company's do). Approval is two people's: never the writer of the revision approved, and an imported draft only after someone writes a revision.",
     "office_staff": ["BrokerVerifier"],
-    "office_staff_reason": "Staff put a member in an office or take them out by documents they checked, when the identity verification cannot be had or the roster lists the office late (coordinator 2026-12-20): the same membership versions, verified_by staff, with the staff member's subject and the memo. A staff token reaches these routes alone (its own verifier, the staff project's audience), and only with this one platform project role (identity-platform member-applications.v1.json roles); every decision writes one audit event naming the office and the role, never the memo. The same staff put a member in a business as its 대표, or take them out, when the tax office cannot be asked (direct listings, owner 2026-12-20): business membership versions, verified_by staff, the same memo rule."
+    "office_staff_reason": "Staff put a member in an office or take them out by documents they checked, when the identity verification cannot be had or the roster lists the office late (coordinator 2026-12-20): the same membership versions, verified_by staff, with the staff member's subject and the memo. A staff token reaches these routes alone (its own verifier, the staff project's audience), and only with this one platform project role (identity-platform member-applications.v1.json roles); every decision writes one audit event naming the office and the role, never the memo. The same staff put a member in a business as its 대표, or take them out, when the tax office cannot be asked (direct listings, owner 2026-12-20): business membership versions, verified_by staff, the same memo rule.",
+    "inquiry_staff": ["Admin", "Operator"],
+    "inquiry_staff_reason": "The staff roles that read customers' mail to the inquiry address in the console (owner's before-launch list, coordinator 2026-12-22): the roles that answer for the service, as the terms'. A mail is anyone's words with their address, so no other role reads one, and every list and read writes one audit event naming the mails by id."
   },
   "title": "Members and customers",
   "$defs": {
@@ -529,6 +531,50 @@
       "x-member": { "request": true },
       "properties": {
         "evidence": { "description": "근거: 빼는 까닭과 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다.", "type": "string", "minLength": 1, "maxLength": 2000, "x-member": { "pii": "sensitive" } }
+      }
+    },
+    "StaffInquiryHead": {
+      "description": "문의함 목록의 메일 하나.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inquiry_id", "received_at", "size_bytes", "spam", "blocked", "from_name", "from_address", "subject"],
+      "properties": {
+        "inquiry_id": { "description": "메일 id (SES 가 붙인 것).", "type": "string", "x-member": { "pii": "none" } },
+        "received_at": { "description": "받은 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
+        "size_bytes": { "description": "메일 크기(바이트).", "type": "integer", "x-member": { "pii": "none" } },
+        "spam": { "description": "SES 의 스팸 판정이 FAIL 이면 true.", "type": "boolean", "x-member": { "pii": "none" } },
+        "blocked": { "description": "내용을 싣지 않는 까닭: virus 바이러스 검사를 통과하지 못함, too_large 너무 큼. 없으면 null.", "enum": ["virus", "too_large", null], "x-member": { "pii": "none" } },
+        "from_name": { "description": "보낸 사람이 적은 이름. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "contact" } },
+        "from_address": { "description": "보낸 주소. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "contact" } },
+        "subject": { "description": "제목. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "sensitive" } }
+      }
+    },
+    "StaffInquiryPage": {
+      "description": "문의함 목록 한 쪽, 새것부터.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inquiries", "next_before"],
+      "properties": {
+        "inquiries": { "description": "메일들.", "type": "array", "items": { "$ref": "#/$defs/StaffInquiryHead" }, "x-member": { "pii": "none" } },
+        "next_before": { "description": "다음 쪽의 before. 마지막 쪽이면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } }
+      }
+    },
+    "StaffInquiry": {
+      "description": "직원이 연 메일 하나. 원문은 버킷에만 있고 보관 기간이 지나면 지워진다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inquiry_id", "received_at", "size_bytes", "spam", "blocked", "from_name", "from_address", "subject", "text", "attachments"],
+      "properties": {
+        "inquiry_id": { "description": "메일 id (SES 가 붙인 것).", "type": "string", "x-member": { "pii": "none" } },
+        "received_at": { "description": "받은 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
+        "size_bytes": { "description": "메일 크기(바이트).", "type": "integer", "x-member": { "pii": "none" } },
+        "spam": { "description": "SES 의 스팸 판정이 FAIL 이면 true.", "type": "boolean", "x-member": { "pii": "none" } },
+        "blocked": { "description": "내용을 싣지 않는 까닭: virus 바이러스 검사를 통과하지 못함, too_large 너무 큼. 없으면 null.", "enum": ["virus", "too_large", null], "x-member": { "pii": "none" } },
+        "from_name": { "description": "보낸 사람이 적은 이름. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "contact" } },
+        "from_address": { "description": "보낸 주소. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "contact" } },
+        "subject": { "description": "제목. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "sensitive" } },
+        "text": { "description": "본문의 글자(HTML 뿐이면 글자로 바꾼 것). blocked 이거나 글자가 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "sensitive" } },
+        "attachments": { "description": "첨부들, 이름과 크기만. blocked 이면 비어 있다.", "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["name", "size_bytes"], "properties": { "name": { "description": "첨부 이름. 없으면 null.", "type": ["string", "null"] }, "size_bytes": { "description": "첨부 크기(바이트).", "type": "integer" } } }, "x-member": { "pii": "sensitive" } }
       }
     },
     "StaffBusinessPlacement": {
