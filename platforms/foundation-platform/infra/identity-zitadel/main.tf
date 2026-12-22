@@ -694,6 +694,28 @@ resource "zitadel_default_oidc_settings" "instance" {
   refresh_token_expiration      = "2160h0m0s"
 }
 
+# What an organization without a policy of its own follows (the load test's): Zitadel starts with
+# registration open. Staff and members have their own.
+resource "zitadel_default_login_policy" "closed" {
+  user_login                    = true
+  allow_register                = false
+  allow_external_idp            = false
+  ignore_unknown_usernames      = true
+  force_mfa                     = false
+  force_mfa_local_only          = false
+  passwordless_type             = "PASSWORDLESS_TYPE_ALLOWED"
+  hide_password_reset           = false
+  default_redirect_uri          = ""
+  allow_domain_discovery        = true
+  password_check_lifetime       = "240h0m0s" # gitleaks:allow (a duration, not a password)
+  external_login_check_lifetime = "240h0m0s"
+  mfa_init_skip_lifetime        = "720h0m0s"
+  second_factor_check_lifetime  = "18h0m0s"
+  multi_factor_check_lifetime   = "12h0m0s"
+  second_factors                = ["SECOND_FACTOR_TYPE_OTP", "SECOND_FACTOR_TYPE_U2F"]
+  multi_factors                 = ["MULTI_FACTOR_TYPE_U2F_WITH_VERIFICATION"]
+}
+
 # What a new instance has since v4.23.0 and an older one is told to set: an organization proves a domain it adds, and
 # nobody makes an organization from the sign-up page (closed at the edge as well).
 resource "zitadel_default_domain_policy" "instance" {
