@@ -75,7 +75,7 @@ export function parseMapEditOverlay(value: unknown, unit: string): MapEditOverla
 }
 
 export function mapEditOverlayUrl(baseUrl: string, unit: string): string {
-  return `${baseUrl.replace(/\/+$/, "")}/overlay/${encodeURIComponent(unit)}`;
+  return `${baseUrl.replace(/\/+$/, "")}/v1/map-edits/overlay/${encodeURIComponent(unit)}`;
 }
 
 /**

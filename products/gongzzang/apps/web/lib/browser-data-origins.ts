@@ -19,15 +19,26 @@ export function browserDataOrigins() {
     parcels: new URL(env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL).origin,
     buildings: new URL(env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL).origin,
     unitPrices: new URL(env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL).origin,
+    profiles: new URL(env.NEXT_PUBLIC_PROFILE_EDGE_BASE_URL).origin,
     // The listing list, from the API platform's edge.
     platformApi: new URL(env.NEXT_PUBLIC_PLATFORM_API_BASE_URL).origin,
   };
 }
 
-/** Every data origin, for `connect-src`. */
+/** Every data origin, for `connect-src`, each once: the gateways share one front door. */
 export function connectSrcDataOrigins(): string[] {
   const o = browserDataOrigins();
-  return [...o.tiles, o.mapEdits, o.parcels, o.buildings, o.unitPrices, o.platformApi];
+  return [
+    ...new Set([
+      ...o.tiles,
+      o.mapEdits,
+      o.parcels,
+      o.buildings,
+      o.unitPrices,
+      o.profiles,
+      o.platformApi,
+    ]),
+  ];
 }
 
 /**

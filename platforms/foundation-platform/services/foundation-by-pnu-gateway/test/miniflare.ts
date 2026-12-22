@@ -77,7 +77,7 @@ export function wranglerConfig(lane: string): Section {
 
 /// Every binding the section `env` of `config` (production when `undefined`) declares.
 ///
-/// 2026-10-29: every cached onbid photo answered 500 on catalog.perfectory.io. The Worker set its
+/// 2026-10-29: every cached onbid photo answered 500 on the parcel Worker. The Worker set its
 /// version header on a cache hit's immutable headers; production binds version metadata, the tests
 /// started Miniflare without it, so no test ever took that path.
 export function productionBindings(config: Section, env?: string): ProductionBindings {

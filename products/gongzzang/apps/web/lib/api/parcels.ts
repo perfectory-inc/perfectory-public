@@ -84,7 +84,7 @@ export class ParcelNotServedError extends Error {
 }
 
 export async function fetchParcel(pnu: string, signal?: AbortSignal): Promise<ParcelDocument> {
-  const url = `${parcelEdgeBaseUrl()}/parcels/by-pnu/${encodeURIComponent(pnu)}`;
+  const url = `${parcelEdgeBaseUrl()}/v1/parcels/by-pnu/${encodeURIComponent(pnu)}`;
   const response = await fetch(url, { signal, headers: { accept: "application/json" } });
   if (response.status === 404) throw new ParcelNotServedError(pnu);
   if (!response.ok) throw new Error(`parcel edge fetch failed: ${response.status}`);

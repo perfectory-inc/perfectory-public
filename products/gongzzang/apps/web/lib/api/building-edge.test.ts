@@ -130,7 +130,7 @@ describe("building edge transport", () => {
       EdgeBuildingProfileSchema.parse(document()),
     );
     expect(fetcher).toHaveBeenCalledWith(
-      `https://buildings.example.test/buildings/by-pnu/${pnu}?schema=2`,
+      `https://buildings.example.test/v1/buildings/by-pnu/${pnu}?schema=2`,
       {
         signal,
         headers: { accept: "application/json" },
@@ -186,8 +186,8 @@ describe("building edge transport", () => {
     vi.stubGlobal("fetch", fetcher);
     expect(await fetchBuildingProfile(pnu)).toEqual(EdgeBuildingProfileSchema.parse(joined));
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
-      `https://buildings.example.test/buildings/by-pnu/${pnu}?schema=2`,
-      `https://buildings.example.test/buildings/by-pnu/${pnu}/2?schema=2`,
+      `https://buildings.example.test/v1/buildings/by-pnu/${pnu}?schema=2`,
+      `https://buildings.example.test/v1/buildings/by-pnu/${pnu}/2?schema=2`,
     ]);
   });
 

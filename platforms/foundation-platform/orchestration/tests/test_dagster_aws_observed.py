@@ -58,8 +58,8 @@ class TheStoreIsObservedByItsHead(unittest.TestCase):
     def test_the_head_is_each_unit_s_newest_change_read_with_the_observation_token(self):
         version, asked, slots = self.heads({"admin": 7, "complex": 3})
         self.assertEqual(version, "admin:7,complex:3")
-        self.assertEqual([url for url, _ in asked], ["https://map-edits.perfectory.io/head/admin",
-                                                     "https://map-edits.perfectory.io/head/complex"])
+        self.assertEqual([url for url, _ in asked], ["https://api.perfectory.io/v1/map-edits/head/admin",
+                                                     "https://api.perfectory.io/v1/map-edits/head/complex"])
         self.assertEqual({bearer for _, bearer in asked}, {"synthetic-observer-token"})
         self.assertEqual(slots, [f"perfectory-platform/source/{CONTRACT['collect']['source_secrets'][ENTRY['token_secret']]}"] * 1)
 
@@ -67,7 +67,7 @@ class TheStoreIsObservedByItsHead(unittest.TestCase):
         urlopen = mock.MagicMock()
         urlopen.return_value.__enter__.return_value.read.return_value = b'{"unit": "admin", "change_seq": 7}'
         with mock.patch.object(self.observed.urllib.request, "urlopen", urlopen):
-            answer = self.observed.read("https://map-edits.perfectory.io/head/admin", "synthetic-observer-token")
+            answer = self.observed.read("https://api.perfectory.io/v1/map-edits/head/admin", "synthetic-observer-token")
         request = urlopen.call_args.args[0]
         self.assertEqual(answer, {"unit": "admin", "change_seq": 7})
         self.assertEqual(request.get_header("Authorization"), "Bearer synthetic-observer-token")

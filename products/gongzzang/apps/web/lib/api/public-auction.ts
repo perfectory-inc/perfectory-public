@@ -79,7 +79,7 @@ export async function fetchPublicAuction(
 ): Promise<PublicAuctionRound[]> {
   PnuSchema.parse(pnu);
   const base = env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/parcels/public-auction/by-pnu/${pnu}`, {
+  const response = await fetch(`${base}/v1/parcels/public-auction/by-pnu/${pnu}`, {
     signal,
     headers: { accept: "application/json" },
   });

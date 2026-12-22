@@ -133,7 +133,8 @@ const tilesManifestUrl = isProduction ? optionalProductionPublicUrl : optionalUr
 // Symmetric with NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: a real serving default that is still a
 // public https URL in production, overridable per environment.
 // The serving hosts are the gateways' `public_hostname`s of the foundation connection contract, generated into
-// ./platform-hosts.json (scripts/catalog/declared_definitions.py, SSOT item 7): no host is written here.
+// ./platform-hosts.json (scripts/catalog/declared_definitions.py, SSOT item 7): no host is written here. Every
+// gateway answers on the one front door host, each under its own path, so a reader adds its path.
 const platformServingUrl = (gateway: keyof typeof platformHosts.public) =>
   requiredProductionPublicUrl.default(`https://${platformHosts.public[gateway]}`);
 const parcelEdgeBaseUrl = platformServingUrl("parcel_by_pnu_gateway");
@@ -143,6 +144,8 @@ const PublicEnvSchema = z.object({
   NEXT_PUBLIC_TILES_MANIFEST_URL: tilesManifestUrl,
   NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: parcelEdgeBaseUrl,
   NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: platformServingUrl("building_by_pnu_gateway"),
+  // The industrial-complex index and profiles.
+  NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: platformServingUrl("profile_gateway"),
   // The unit price lane's gateway.
   NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: platformServingUrl("by_pnu_lanes.unit-price"),
   // The edit store's public overlay of admin polygon edits not yet baked into the tiles.
@@ -195,6 +198,7 @@ const parsed = Schema.safeParse({
   NEXT_PUBLIC_TILES_MANIFEST_URL: process.env.NEXT_PUBLIC_TILES_MANIFEST_URL,
   NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: process.env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL,
   NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: process.env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL,
+  NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: process.env.NEXT_PUBLIC_PROFILE_EDGE_BASE_URL,
   NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: process.env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL,
   NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: process.env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL,
   NEXT_PUBLIC_PLATFORM_API_BASE_URL: process.env.NEXT_PUBLIC_PLATFORM_API_BASE_URL,

@@ -38,7 +38,7 @@ describe("fetchEnergy", () => {
     vi.stubGlobal("fetch", fetchMock);
     const energy = await fetchEnergy(pnu);
     expect(fetchMock).toHaveBeenCalledWith(
-      `https://catalog.example.test/parcels/energy/by-pnu/${pnu}`,
+      `https://catalog.example.test/v1/parcels/energy/by-pnu/${pnu}`,
       expect.objectContaining({ headers: { accept: "application/json" } }),
     );
     expect(energy?.electricity_unit).toBe("kWh");

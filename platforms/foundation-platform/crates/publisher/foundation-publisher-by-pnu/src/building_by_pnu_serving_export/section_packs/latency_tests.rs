@@ -952,13 +952,13 @@ async fn both_sides_of_a_pack_only_gate_read_pack_routes_in_this_runs_scope() ->
     object_lane.run = "6a1b".to_owned();
     // A lane with an object path: the object side has no generation, the pack side is scoped.
     assert_eq!(
-        latency::live_url(&object_lane, "/buildings/by-pnu/", parameter, PNUS[0]),
-        format!("{}/buildings/by-pnu/{}", live.uri(), PNUS[0])
+        latency::live_url(&object_lane, "/v1/buildings/by-pnu/", parameter, PNUS[0]),
+        format!("{}/v1/buildings/by-pnu/{}", live.uri(), PNUS[0])
     );
     assert_eq!(
-        latency::preview_url(&object_lane, "/buildings/by-pnu/", parameter, PNUS[0]),
+        latency::preview_url(&object_lane, "/v1/buildings/by-pnu/", parameter, PNUS[0]),
         format!(
-            "{}/buildings/by-pnu/{}?{parameter}=g1-r6a1b",
+            "{}/v1/buildings/by-pnu/{}?{parameter}=g1-r6a1b",
             pack.uri(),
             PNUS[0]
         )
@@ -968,14 +968,14 @@ async fn both_sides_of_a_pack_only_gate_read_pack_routes_in_this_runs_scope() ->
     let mut pack_only = object_lane.clone();
     pack_only.baseline = Some(latency::Baseline {
         lane: ByPnuLane::Building,
-        prefix: "/buildings/by-pnu/".to_owned(),
+        prefix: "/v1/buildings/by-pnu/".to_owned(),
         generation: Some(7),
         expected: std::collections::HashMap::new(),
     });
     assert_eq!(
-        latency::live_url(&pack_only, "/buildings/by-pnu/", parameter, PNUS[0]),
+        latency::live_url(&pack_only, "/v1/buildings/by-pnu/", parameter, PNUS[0]),
         format!(
-            "{}/buildings/by-pnu/{}?{parameter}=g7-r6a1b",
+            "{}/v1/buildings/by-pnu/{}?{parameter}=g7-r6a1b",
             live.uri(),
             PNUS[0]
         )

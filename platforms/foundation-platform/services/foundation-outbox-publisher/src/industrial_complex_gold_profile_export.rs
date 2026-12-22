@@ -99,11 +99,10 @@ pub async fn run() -> anyhow::Result<()> {
             complex_catalog_current::versions_contract()?,
             lakehouse_infrastructure::SnapshotPin::head(snapshot.snapshot_id),
         )?;
-        // The parcel edge, where the web app reads the index and the profiles.
+        // The profile gateway's public host, where the web app reads the index and the profiles.
         let base_url = format!(
             "https://{}",
-            foundation_publisher_core::by_pnu_gateway_contract::ByPnuLane::Parcel
-                .policy()?
+            foundation_publisher_core::profile_gateway_contract::profile_gateway_policy()?
                 .public_hostname
         );
         let verified = verify::served_against_gold(

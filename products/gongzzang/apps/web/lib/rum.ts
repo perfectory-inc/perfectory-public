@@ -4,7 +4,7 @@ import { env } from "@/lib/env";
 // Real-user timings, sent as one beacon per page view to the map-edit gateway,
 // which writes them to Workers Analytics Engine. The gateway's contract block
 // `map_edit_gateway.real_user_metrics` is the source of these values; rum.test.ts holds them to it.
-export const RUM_PATH = "/rum";
+export const RUM_PATH = "/v1/map-edits/rum";
 export const RUM_MAX_METRICS = 32;
 export const RUM_WEB_VITALS = ["LCP", "INP", "CLS", "TTFB"] as const;
 type WebVital = (typeof RUM_WEB_VITALS)[number];

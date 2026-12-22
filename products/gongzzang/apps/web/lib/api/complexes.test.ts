@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { COMPLEX_INDEX_PATH, fetchComplex, wholeSquareMetres } from "./complexes";
+import { fetchComplex, wholeSquareMetres } from "./complexes";
 
-// The panel reads the index on the parcel edge, then the profile it names. Synthetic ids.
+vi.mock("@/lib/env", () => ({
+  env: { NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: "https://profiles.example.test/" },
+}));
+
+// The panel reads the index on the profile edge, then the profile it names. Synthetic ids.
 const ID = "0196e7e0-3c20-5000-8000-000000000001";
 const PROFILE = "serving/industrial_complex/profile/0196e7e0-3c20-5000-9000-000000000001.json";
 
@@ -45,12 +49,12 @@ describe("fetchComplex", () => {
     const fetched: string[] = [];
     vi.stubGlobal("fetch", async (url: string) => {
       fetched.push(url);
-      return Response.json(url.endsWith(COMPLEX_INDEX_PATH) ? index : profile);
+      return Response.json(url.endsWith("/index/current.json") ? index : profile);
     });
     const info = await fetchComplex(ID);
-    expect(fetched.map((url) => new URL(url).pathname)).toEqual([
-      `/${COMPLEX_INDEX_PATH}`,
-      `/${PROFILE}`,
+    expect(fetched).toEqual([
+      "https://profiles.example.test/v1/industrial-complexes/index/current.json",
+      "https://profiles.example.test/v1/industrial-complexes/profile/0196e7e0-3c20-5000-9000-000000000001.json",
     ]);
     expect(info.lakehouse_complex_id).toBe(ID);
     expect(info.area_m2).toBe(297_986);

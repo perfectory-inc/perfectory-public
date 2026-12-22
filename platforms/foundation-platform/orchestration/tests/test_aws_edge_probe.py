@@ -167,8 +167,9 @@ class TheTileLane(unittest.TestCase):
     def setUp(self):
         load = TileProbe.load(PLATFORM / "config/load-test.contract.json")
         gateway = TileProbe.load(TileProbe.CONTRACT)["vector_tile_gateway"]
-        self.tiles = f"https://{gateway['public_hostname']}"
-        self.manifest = self.tiles + gateway["runtime_manifest"]["path"]
+        host = f"https://{gateway['public_hostname']}"
+        self.tiles = host + gateway["request_path"]["prefix"]
+        self.manifest = host + gateway["runtime_manifest"]["path"]
         self.content_type = gateway["content_type"]
         west, south, east, north = load["sampling"]["bbox"]
         self.middle = ((west + east) / 2, (south + north) / 2)
@@ -194,6 +195,10 @@ class TheTileLane(unittest.TestCase):
                            self.tile("admin", 5): (204, {}, b""),
                            self.tile("parcels", 14): (200, {"content-type": self.content_type}, b"")})
         self.assertEqual(len(handler.probe_tiles(probe)), 2)
+
+    def test_a_unit_whose_tiles_are_not_under_the_tile_prefix_fails_the_lane(self):
+        outside = self.manifest_of(admin=5).replace(self.tiles.encode(), self.tiles.rsplit("/", 1)[0].encode())
+        self.assertEqual(len(handler.probe_tiles(TileProbe({self.manifest: (200, {}, outside)}))), 1)
 
     def test_a_manifest_without_units_fails_the_lane(self):
         self.assertEqual(len(handler.probe_tiles(TileProbe({self.manifest: (200, {}, b"<html>")}))), 1)

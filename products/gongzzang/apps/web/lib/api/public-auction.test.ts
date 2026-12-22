@@ -55,7 +55,7 @@ describe("public auction edge", () => {
     const rounds = await fetchPublicAuction(pnu, signal);
     expect(rounds).toEqual(document().public_auction.rounds);
     expect(fetcher).toHaveBeenCalledWith(
-      `https://catalog.example.test/parcels/public-auction/by-pnu/${pnu}`,
+      `https://catalog.example.test/v1/parcels/public-auction/by-pnu/${pnu}`,
       { signal, headers: { accept: "application/json" } },
     );
   });

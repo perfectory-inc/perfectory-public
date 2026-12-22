@@ -21,7 +21,7 @@ export async function fetchRegisterMasters(
 ): Promise<RegisterMasters | null> {
   PnuSchema.parse(pnu);
   const base = env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/parcels/register-masters/by-pnu/${pnu}`, {
+  const response = await fetch(`${base}/v1/parcels/register-masters/by-pnu/${pnu}`, {
     signal,
     headers: { accept: "application/json" },
   });

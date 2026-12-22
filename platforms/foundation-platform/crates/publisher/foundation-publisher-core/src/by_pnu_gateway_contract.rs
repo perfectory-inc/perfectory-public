@@ -140,18 +140,20 @@ impl ByPnuLane {
         })
     }
 
-    /// The hostname that reaches the lane's Worker itself: a door's origin hostname when the
-    /// Seoul front door stands before its public one, else the public one. A read
-    /// that judges a version (a pinned canary read, a publish's capabilities check) goes here,
-    /// because CloudFront answers the public name from its cache and passes no version pin.
+    /// The hostname that reaches the lane's Worker itself: the origin hostname of the front
+    /// door whose gateway is that Worker, keyed by Worker because every door shares one public
+    /// hostname (a kind lane is its host's Worker). A read that judges a version (a pinned
+    /// canary read, a publish's capabilities check) goes here, because CloudFront answers the
+    /// public name from its cache and passes no version pin.
     ///
     /// # Errors
-    /// Returns an error when a contract cannot be read.
+    /// Returns an error when a contract cannot be read or no door fronts the lane's Worker.
     pub fn worker_hostname(self) -> anyhow::Result<&'static str> {
-        let public = self.policy()?.public_hostname.as_str();
-        Ok(front_door_origins()?
-            .get(public)
-            .map_or(public, String::as_str))
+        let worker = self.policy()?.worker_name.as_str();
+        front_door_origins()?
+            .get(worker)
+            .map(String::as_str)
+            .ok_or_else(|| anyhow::anyhow!("no front door fronts the {worker} Worker"))
     }
 
     /// The lane's section packs block.
@@ -1096,8 +1098,8 @@ fn contract() -> anyhow::Result<&'static R2ConnectionContract> {
         .map_err(|message| anyhow::anyhow!(message.clone()))
 }
 
-/// Each front door's origin hostname by the public hostname it stands before
-/// (`config/cdn-front-door.contract.json`; the public one is the gateway block's).
+/// Each front door's origin hostname by the Worker its gateway block names
+/// (`config/cdn-front-door.contract.json` `doors.<name>.gateway`).
 fn front_door_origins() -> anyhow::Result<&'static BTreeMap<String, String>> {
     static ORIGINS: OnceLock<Result<BTreeMap<String, String>, String>> = OnceLock::new();
     ORIGINS
@@ -1113,14 +1115,14 @@ fn front_door_origins() -> anyhow::Result<&'static BTreeMap<String, String>> {
                 };
                 // A top-level gateway block, or a dotted path into one (`by_pnu_lanes.<lane>`).
                 let block = gateway.split('.').fold(&written, |block, part| &block[part]);
-                let public = block["public_hostname"].as_str();
+                let worker = block["worker_name"].as_str();
                 let origin = door["origin_hostname"].as_str();
-                let (Some(public), Some(origin)) = (public, origin) else {
+                let (Some(worker), Some(origin)) = (worker, origin) else {
                     return Err(format!(
-                        "front door {name}: {gateway} names no public_hostname, or the door no origin_hostname"
+                        "front door {name}: {gateway} names no worker_name, or the door no origin_hostname"
                     ));
                 };
-                origins.insert(public.to_owned(), origin.to_owned());
+                origins.insert(worker.to_owned(), origin.to_owned());
             }
             Ok(origins)
         })

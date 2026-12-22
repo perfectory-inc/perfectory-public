@@ -37,7 +37,7 @@
       "purpose": "Non-secret R2 connection metadata and environment-key contract for Foundation Platform.",
       "profile_gateway": {
         "worker_name": "foundation-profile-gateway",
-        "public_hostname": "profiles.perfectory.io",
+        "public_hostname": "api.perfectory.io",
         "public_hostname_aliases": [],
         "connection": "lakehouse",
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
@@ -67,7 +67,7 @@
       },
       "parcel_by_pnu_gateway": {
         "worker_name": "foundation-parcel-gateway",
-        "public_hostname": "catalog.perfectory.io",
+        "public_hostname": "api.perfectory.io",
         "public_hostname_aliases": [],
         "connection": "lakehouse",
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
@@ -94,8 +94,8 @@
           "manifest_history_dir": "serving/parcels/by-pnu/manifest-history"
         },
         "request_path": {
-          "prefix": "/parcels/by-pnu/",
-          "capabilities": "/parcels/by-pnu/_capabilities",
+          "prefix": "/v1/parcels/by-pnu/",
+          "capabilities": "/v1/parcels/by-pnu/_capabilities",
           "accepted_queries": []
         },
         "cors": {
@@ -162,7 +162,7 @@
         }
       },
       "parcel_media": {
-        "purpose": "content-addressed 미디어(경매·공매 공용, 내용해시 write-once)를 공개 서빙한다. 파일명이 곧 내용해시라 immutable·1년 캐시·egress 0 이고, 필지 엣지(parcel lane = catalog.perfectory.io)에서 해시 규칙 하나로 서빙한다(새 호스트·새 버킷 없음 — parcel_by_pnu_gateway 가 이미 바인딩한 lakehouse 버킷의 media/ 를 읽기만 한다 — 미디어 저장소 하나: display/sha256(서빙하는 원본), document/sha256(법원 매각물건명세서, §6-3); received/ 는 서빙하지 않는다). 사진의 표시 크기는 볼 때 엣지에서 원본으로부터 만든다(display). SSOT: 미디어 키·형식 판정 = foundation-shared-kernel media.rs, 쓰기 접두어 = data-go-kr-onbid.contract.json media.object_prefix(media).",
+        "purpose": "content-addressed 미디어(경매·공매 공용, 내용해시 write-once)를 공개 서빙한다. 파일명이 곧 내용해시라 immutable·1년 캐시·egress 0 이고, 필지 엣지(api.perfectory.io/media, 판 없이)에서 해시 규칙 하나로 서빙한다(새 호스트·새 버킷 없음 — parcel_by_pnu_gateway 가 이미 바인딩한 lakehouse 버킷의 media/ 를 읽기만 한다 — 미디어 저장소 하나: display/sha256(서빙하는 원본), document/sha256(법원 매각물건명세서, §6-3); received/ 는 서빙하지 않는다). 사진의 표시 크기는 볼 때 엣지에서 원본으로부터 만든다(display). SSOT: 미디어 키·형식 판정 = foundation-shared-kernel media.rs, 쓰기 접두어 = data-go-kr-onbid.contract.json media.object_prefix(media).",
         "lane": "parcel",
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
         "path_pattern": "media/(?:display/sha256/[0-9a-f]{64}\\.(?:jpg|png|gif|webp|avif|pdf)|document/sha256/[0-9a-f]{64}\\.pdf)",
@@ -204,13 +204,16 @@
         }
       },
       "industrial_complex_documents": {
-        "purpose": "산업단지 문서를 필지 엣지(parcel lane = catalog.perfectory.io)에서 서빙한다. 제품 API 의 Postgres 사본을 거치지 않는다 — 레이크하우스가 중심이다. 목록 = index_object 한 장(모든 단지의 목록 칸과 그 단지 프로필의 키), 상세 = 단지마다의 Gold 프로필(profile_gateway.object_key 가 키·형식의 정본, create-only·immutable). 내보내기는 부분이다: 내용이 같은 단지는 지난 프로필을 그대로 가리키고, 바뀐 단지만 새 프로필을 쓴다. index_object 는 유일하게 덮어쓰는 객체이고, 쓰기 전에 같은 바이트를 index_history_dir/<generation>.json 에 create-only 로 남긴다(append-only 이력, by-PNU manifest·manifest-history 와 같은 모양). 읽기만 한다 — Worker 는 이 키들만 get 한다. 자리는 serving/industrial_complex/ 다(2026-11-28 까지 gold/industrial-complex/).",
-        "lane": "parcel",
+        "purpose": "산업단지 문서를 프로필 Worker(profile_gateway, api.perfectory.io/v1/industrial-complexes/)에서 서빙한다. 제품 API 의 Postgres 사본을 거치지 않는다 — 레이크하우스가 중심이다. 목록 = index_object 한 장(모든 단지의 목록 칸과 그 단지 프로필의 키), 상세 = 단지마다의 Gold 프로필(profile_gateway.object_key 가 키·형식의 정본, create-only·immutable). 내보내기는 부분이다: 내용이 같은 단지는 지난 프로필을 그대로 가리키고, 바뀐 단지만 새 프로필을 쓴다. index_object 는 유일하게 덮어쓰는 객체이고, 쓰기 전에 같은 바이트를 index_history_dir/<generation>.json 에 create-only 로 남긴다(append-only 이력, by-PNU manifest·manifest-history 와 같은 모양). 읽기만 한다 — Worker 는 이 키들만 get 한다. 자리는 serving/industrial_complex/ 다(2026-11-28 까지 gold/industrial-complex/).",
+        "gateway": "profile_gateway",
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
         "index_object": "serving/industrial_complex/index/current.json",
+        "request_prefix": "/v1/industrial-complexes/",
+        "key_root": "serving/industrial_complex/",
+        "request_prefix_reason": "A document's public path is its key with key_root swapped for request_prefix (/v1/industrial-complexes/index/current.json, /v1/industrial-complexes/profile/<id>.json): the index names its profiles by key, and the reader swaps the same root.",
         "index_history_dir": "serving/industrial_complex/index",
         "profile_path_pattern": "serving/industrial_complex/profile/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.json",
-        "profile_path_pattern_reason": "Worker 가 키를 짓지 않고 경로 규칙 하나로 읽는다(parcel_media.path_pattern 과 같은 꼴). profile_gateway.object_key(root·artifact_id_pattern·suffix)가 정본이고, 둘이 같은지는 게이트웨이 시험 complex-documents.test.ts 가 잡는다.",
+        "profile_path_pattern_reason": "Worker 가 키를 짓지 않고 경로 규칙 하나로 읽는다(parcel_media.path_pattern 과 같은 꼴). profile_gateway.object_key(root·artifact_id_pattern·suffix)가 정본이고, 둘이 같은지는 프로필 게이트웨이 시험 profile-gateway.test.ts 가 잡는다.",
         "index_cache_control": "no-cache, max-age=0",
         "index_cache_control_reason": "덮어쓰는 객체라 브라우저가 매번 ETag 로 다시 묻는다(바뀌지 않았으면 304). 프로필은 키가 내용마다 달라 profile_gateway.cache_control(immutable)이다."
       },
@@ -457,7 +460,7 @@
       },
       "building_by_pnu_gateway": {
         "worker_name": "foundation-building-gateway",
-        "public_hostname": "buildings.perfectory.io",
+        "public_hostname": "api.perfectory.io",
         "public_hostname_aliases": [],
         "connection": "lakehouse",
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
@@ -484,8 +487,8 @@
           "manifest_history_dir": "serving/buildings/by-pnu/manifest-history"
         },
         "request_path": {
-          "prefix": "/buildings/by-pnu/",
-          "capabilities": "/buildings/by-pnu/_capabilities",
+          "prefix": "/v1/buildings/by-pnu/",
+          "capabilities": "/v1/buildings/by-pnu/_capabilities",
           "accepted_queries": [
             "schema=2"
           ],
@@ -586,8 +589,11 @@
       },
       "vector_tile_gateway": {
         "worker_name": "foundation-tile-gateway",
-        "public_hostname": "tiles.perfectory.io",
+        "public_hostname": "api.perfectory.io",
         "public_hostname_aliases": [],
+        "request_path": {
+          "prefix": "/v1/tiles"
+        },
         "connection": "tile_derivatives",
         "r2_binding": "FOUNDATION_PLATFORM_TILE_DERIVATIVES",
         "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
@@ -607,7 +613,7 @@
         "cache_key_revision_reason": "Part of every caches.default key, so entries stored under the old Content-Type (decoded on each hit) are never served again. Raise it only when the stored response headers change; a raise costs one R2 read per tile per colo.",
         "cache_control": "public, max-age=31536000, immutable",
         "runtime_manifest": {
-          "path": "/runtime-manifest",
+          "path": "/v1/tiles/runtime-manifest",
           "object_key": "gold/vector-tiles/runtime-manifest.json",
           "copies_prefix": "gold/vector-tiles/manifests/",
           "content_type": "application/json",
@@ -641,8 +647,11 @@
       },
       "map_edit_gateway": {
         "worker_name": "foundation-map-edit-gateway",
-        "public_hostname": "map-edits.perfectory.io",
+        "public_hostname": "api.perfectory.io",
         "public_hostname_aliases": [],
+        "request_path": {
+          "prefix": "/v1/map-edits"
+        },
         "d1_binding": "FOUNDATION_PLATFORM_MAP_EDITS",
         "d1_database_name": "foundation-map-edits",
         "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
@@ -697,7 +706,7 @@
         },
         "max_pending_edits_per_unit": 5000,
         "real_user_metrics": {
-          "path": "/rum",
+          "path": "/v1/map-edits/rum",
           "analytics_engine_binding": "GONGZZANG_WEB_RUM",
           "analytics_engine_dataset": "gongzzang_web_rum",
           "metrics": [
@@ -738,8 +747,8 @@
             "lane": "parcel-example",
             "host": "parcel_by_pnu_gateway",
             "kind": "example",
-            "request_prefix": "/parcels/example/by-pnu/",
-            "capabilities": "/parcels/example/by-pnu/_capabilities",
+            "request_prefix": "/v1/parcels/example/by-pnu/",
+            "capabilities": "/v1/parcels/example/by-pnu/_capabilities",
             "manifest_object": "serving/parcels/example/by-pnu/manifest.json",
             "pack_root": "serving/parcels/example/packs"
           },
@@ -747,8 +756,8 @@
             "lane": "building-example-two",
             "host": "building_by_pnu_gateway",
             "kind": "example-two",
-            "request_prefix": "/buildings/example-two/by-pnu/",
-            "capabilities": "/buildings/example-two/by-pnu/_capabilities",
+            "request_prefix": "/v1/buildings/example-two/by-pnu/",
+            "capabilities": "/v1/buildings/example-two/by-pnu/_capabilities",
             "manifest_object": "serving/buildings/example-two/by-pnu/manifest.json",
             "pack_root": "serving/buildings/example-two/packs"
           }

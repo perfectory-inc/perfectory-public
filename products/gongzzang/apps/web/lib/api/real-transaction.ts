@@ -23,7 +23,7 @@ export async function fetchRealTransaction(
 ): Promise<RealTransaction | null> {
   PnuSchema.parse(pnu);
   const base = env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/parcels/real-transaction/by-pnu/${pnu}`, {
+  const response = await fetch(`${base}/v1/parcels/real-transaction/by-pnu/${pnu}`, {
     signal,
     headers: { accept: "application/json" },
   });

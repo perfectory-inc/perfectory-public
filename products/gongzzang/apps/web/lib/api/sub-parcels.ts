@@ -19,7 +19,7 @@ export async function fetchSubParcels(
 ): Promise<SubParcels | null> {
   PnuSchema.parse(pnu);
   const base = env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/parcels/sub-parcels/by-pnu/${pnu}`, {
+  const response = await fetch(`${base}/v1/parcels/sub-parcels/by-pnu/${pnu}`, {
     signal,
     headers: { accept: "application/json" },
   });

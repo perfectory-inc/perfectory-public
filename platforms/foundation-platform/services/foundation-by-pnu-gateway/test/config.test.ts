@@ -45,17 +45,12 @@ describe("generated Wrangler configuration", () => {
     const config = JSON.parse(text) as { routes?: { pattern: string; custom_domain: boolean }[] };
     const gateway = connectionContract.building_by_pnu_gateway;
 
-    // 주소의 정본은 계약이다: 배포가 붙이는 도메인은 계약이 이름한 것과 정확히 같아야 하고,
-    // 그래서 주소 이전은 계약 한 줄 변경이 된다. 서울 앞문의 원점도 붙고, 앞문을 CloudFront 로 돌리면 공개 주소는
-    // 빠진다.
+    // 앞문의 원점 이름만 붙는다: 공개 주소(api.perfectory.io)는 CloudFront 의 CNAME 이고 경로를 그대로 넘긴다.
     const door = frontDoor.doors.buildings;
     expect(config.routes).toEqual(
-      [
-        ...(door.answered_by === "cloudfront" ? [] : [gateway.public_hostname]),
-        ...gateway.public_hostname_aliases,
-        door.origin_hostname,
-      ].map((pattern) => ({ pattern, custom_domain: true })),
+      [...gateway.public_hostname_aliases, door.origin_hostname].map((pattern) => ({ pattern, custom_domain: true })),
     );
+    expect(text).not.toContain(frontDoor.fronts.api.public_hostname);
     for (const route of config.routes ?? []) {
       expect(route.pattern).toMatch(/^[a-z0-9.-]+$/);
     }

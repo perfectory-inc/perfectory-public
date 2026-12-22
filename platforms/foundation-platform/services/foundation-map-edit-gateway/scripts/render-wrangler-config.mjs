@@ -2,14 +2,25 @@ import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const contractUrl = new URL("../../../config/r2-connections.contract.json", import.meta.url);
+const frontDoorUrl = new URL("../../../config/cdn-front-door.contract.json", import.meta.url);
 const outputUrl = new URL("../wrangler.jsonc", import.meta.url);
 
-export function render(contract) {
+export function render(contract, frontDoor) {
   const gateway = contract.map_edit_gateway;
   if (gateway === undefined) throw new Error("map_edit_gateway is missing from the connection contract");
-  const hostnames = [gateway.public_hostname, ...(gateway.public_hostname_aliases ?? [])];
+  // The Worker answers only its front door's origin hostname (config/cdn-front-door.contract.json): the
+  // public hostname is CloudFront's CNAME, and the deploy attaches exactly the domains this config names
+  // (Wrangler drops the rest).
+  const doors = Object.values(frontDoor.doors ?? {}).filter((entry) => entry.gateway === "map_edit_gateway");
+  const fronts = Object.values(frontDoor.fronts ?? {}).map((front) => front.public_hostname);
+  const origin = doors[0]?.origin_hostname;
+  if (doors.length !== 1 || typeof origin !== "string" || origin === "" ||
+    origin === gateway.public_hostname || fronts.includes(origin)) {
+    throw new Error("map_edit_gateway needs exactly one front door with its own origin_hostname");
+  }
+  const hostnames = [...(gateway.public_hostname_aliases ?? []), origin];
   if (hostnames.some((hostname) => typeof hostname !== "string" || hostname === "")) {
-    throw new Error("map_edit_gateway.public_hostname(_aliases) must be non-empty strings");
+    throw new Error("map_edit_gateway.public_hostname_aliases must be non-empty strings");
   }
   for (const key of ["d1_binding", "d1_database_name", "write_token_binding", "allowed_origins_binding"]) {
     if (typeof gateway[key] !== "string" || gateway[key] === "") {
@@ -64,7 +75,7 @@ async function main() {
     throw new Error("usage: render-wrangler-config.mjs <--write|--check>");
   }
   const contract = JSON.parse(await readFile(contractUrl, "utf8"));
-  const expected = render(contract);
+  const expected = render(contract, JSON.parse(await readFile(frontDoorUrl, "utf8")));
   if (mode === "--write") {
     await writeFile(outputUrl, expected, "utf8");
     return;

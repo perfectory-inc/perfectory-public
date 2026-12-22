@@ -699,7 +699,7 @@ pub async fn release(evidence_key: &str, run_id: &str) -> anyhow::Result<bool> {
 /// The runtime manifest's one writer.
 ///
 /// After every release run, the manifest Catalog marks active is written for the tile edge
-/// (`tiles.perfectory.io/runtime-manifest`), under the lock that orders two units released at once.
+/// (`api.perfectory.io/v1/tiles/runtime-manifest`), under the lock that orders two units released at once.
 async fn write_runtime_manifest(
     pool: &PgPool,
     writer: &R2ObjectStorage,

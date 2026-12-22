@@ -19,15 +19,11 @@ describe("generated Wrangler configuration", () => {
     expect(config.workers_dev).toBe(false);
     expect(config.keep_vars).toBeUndefined();
     expect(config.vars).toEqual({ [gateway.allowed_origins_binding]: connectionContract.browser_origins.origins.join(",") });
-    // The front door's origin is the Worker's custom domain; a door switched to CloudFront keeps the public
-    // hostname off the Worker. A domain attached by hand in the dashboard leaves at the first
-    // deploy with routes, because Wrangler's publish replaces the Worker's set (W123i).
+    // Only the front door's origin: the public hostname is CloudFront's. A domain attached by hand in the
+    // dashboard leaves at the first deploy with routes, because Wrangler's publish replaces the Worker's set.
     expect(config.routes).toEqual(
-      [
-        ...(frontDoor.doors.profiles.answered_by === "cloudfront" ? [] : [gateway.public_hostname]),
-        ...gateway.public_hostname_aliases,
-        frontDoor.doors.profiles.origin_hostname,
-      ].map((pattern) => ({ pattern, custom_domain: true })),
+      [...gateway.public_hostname_aliases, frontDoor.doors.profiles.origin_hostname]
+        .map((pattern) => ({ pattern, custom_domain: true })),
     );
     expect(config.r2_buckets).toEqual([
       {
@@ -39,5 +35,12 @@ describe("generated Wrangler configuration", () => {
     expect(config.observability).toEqual(connectionContract.worker_observability.wrangler);
     expect(text).not.toMatch(/remote|account_id|access_key|secret/i);
     expect(text).not.toContain('"*"');
+    expect(text).not.toContain(frontDoor.fronts.api.public_hostname);
+  });
+
+  it("refuses a gateway without its front door", async () => {
+    const { render } = await import(new URL("../scripts/render-wrangler-config.mjs", import.meta.url).href);
+    const { profiles: _, ...otherDoors } = frontDoor.doors;
+    expect(() => render(connectionContract, { ...frontDoor, doors: otherDoors })).toThrow(/front door/);
   });
 });

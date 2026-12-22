@@ -9,7 +9,7 @@
   },
   "routes": [
     {
-      "pattern": "map-edits.perfectory.io",
+      "pattern": "map-edits-origin.perfectory.io",
       "custom_domain": true
     }
   ],

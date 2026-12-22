@@ -115,10 +115,10 @@ output "photo_option_prefixes" {
 # (https://opentofu.org/docs/language/resources/terraform-data/) and its creation runs the AWS CLI with the
 # apply's own role (perfectory-ci-cloudflare; apply-policy.json grants Create/GetInvalidation).
 resource "terraform_data" "photo_invalidation" {
-  for_each = { for name, door in local.doors : name => door if contains(local.photo_hosts, door.origin_hostname) }
-  input    = aws_cloudfront_distribution.door[each.key].id
+  for_each = toset([for door in local.doors : door.front if contains(local.photo_hosts, door.origin_hostname)])
+  input    = aws_cloudfront_distribution.front[each.key].id
   triggers_replace = {
-    distribution = aws_cloudfront_distribution.door[each.key].id
+    distribution = aws_cloudfront_distribution.front[each.key].id
     path         = local.photo_path_pattern
     accept       = local.photo_accept
     cache_policy = aws_cloudfront_cache_policy.origin.etag

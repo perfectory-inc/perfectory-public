@@ -37,7 +37,7 @@ describe("fetchRegisterMasters", () => {
     vi.stubGlobal("fetch", fetchMock);
     const masters = await fetchRegisterMasters(pnu);
     expect(fetchMock).toHaveBeenCalledWith(
-      `https://catalog.example.test/parcels/register-masters/by-pnu/${pnu}`,
+      `https://catalog.example.test/v1/parcels/register-masters/by-pnu/${pnu}`,
       expect.anything(),
     );
     expect(masters?.total).toBe(2);

@@ -37,7 +37,7 @@ describe("fetchBuildingPermits", () => {
     vi.stubGlobal("fetch", fetchMock);
     const permits = await fetchBuildingPermits(pnu);
     expect(fetchMock).toHaveBeenCalledWith(
-      `https://catalog.example.test/parcels/building-permits/by-pnu/${pnu}`,
+      `https://catalog.example.test/v1/parcels/building-permits/by-pnu/${pnu}`,
       expect.anything(),
     );
     expect(permits?.total).toBe(2);

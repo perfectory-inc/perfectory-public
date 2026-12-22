@@ -117,7 +117,7 @@ export class BuildingWithheldError extends Error {
 async function fetchEdge(pnu: string, page: number, signal?: AbortSignal): Promise<unknown> {
   const base = env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL.replace(/\/$/, "");
   const path = page === 1 ? pnu : `${pnu}/${page}`;
-  const response = await fetch(`${base}/buildings/by-pnu/${path}?schema=2`, {
+  const response = await fetch(`${base}/v1/buildings/by-pnu/${path}?schema=2`, {
     signal,
     headers: { accept: "application/json" },
   });

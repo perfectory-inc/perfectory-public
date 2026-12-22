@@ -74,7 +74,7 @@
       ],
       "smoke": {
         "kind": "http",
-        "path": "/autodeploy-00000000-0000-0000-0000-000000000000/0/0/0",
+        "path": "/v1/tiles/autodeploy-00000000-0000-0000-0000-000000000000/0/0/0",
         "status": 404,
         "reason": "a source id of the contract's shape whose archive does not exist: the Worker parses the path and asks the bucket, so a 404 needs the new code and its R2 binding to answer; a release id changes with every bake, so no 200 path stays true"
       }
@@ -91,7 +91,7 @@
       ],
       "smoke": {
         "kind": "http",
-        "path": "/serving/industrial_complex/profile/00000000-0000-0000-0000-000000000000.json",
+        "path": "/v1/industrial-complexes/profile/00000000-0000-0000-0000-000000000000.json",
         "status": 404,
         "reason": "an artifact id of the contract's shape that no profile has, which the Worker looks up in the bucket; read on the front door's origin hostname (profiles-origin.perfectory.io), as every gateway behind the door is"
       }
@@ -103,14 +103,15 @@
       "wrangler_config": "wrangler.jsonc",
       "inputs": [
         "services/foundation-map-edit-gateway",
-        "config/r2-connections.contract.json"
+        "config/r2-connections.contract.json",
+        "config/cdn-front-door.contract.json"
       ],
       "d1_migrations": true,
       "smoke": {
         "kind": "http",
-        "path": "/overlay/complex",
+        "path": "/v1/map-edits/overlay/complex",
         "status": 200,
-        "reason": "the public overlay read answers 200 from D1 whether or not edits are pending"
+        "reason": "the public overlay read answers 200 from D1 whether or not edits are pending; read on the front door's origin hostname (map-edits-origin.perfectory.io)"
       }
     }
   ],

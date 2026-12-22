@@ -54,13 +54,15 @@ pub(super) async fn served_against_gold(
         .take(LIVE_SAMPLE)
         .copied()
         .collect();
+    let documents =
+        foundation_publisher_core::profile_gateway_contract::complex_documents_policy()?;
     let (mut answered, mut drifted, mut failed) = (0_u64, 0_u64, 0_u64);
     for entry in &live {
         let stored = output.read_bytes(&entry.profile_object_key).await?;
         let url = format!(
-            "{}/{}",
+            "{}{}",
             base_url.trim_end_matches('/'),
-            entry.profile_object_key
+            documents.public_path(&entry.profile_object_key)?
         );
         match http.get(&url).send().await {
             Ok(answer) if answer.status().is_success() => {

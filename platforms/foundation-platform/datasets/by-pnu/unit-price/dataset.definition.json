@@ -104,7 +104,7 @@
       "manifest_cache_control": "no-cache, max-age=0",
       "manifest_edge_cache_seconds": 60,
       "worker_name": "foundation-unit-price-gateway",
-      "public_hostname": "unit-prices.perfectory.io",
+      "public_hostname": "api.perfectory.io",
       "object_key": {
         "root": "serving/unit-prices/by-pnu",
         "generation_dir_pattern": "v[1-9][0-9]{0,17}",
@@ -115,8 +115,8 @@
         "manifest_history_dir": "serving/unit-prices/by-pnu/manifest-history"
       },
       "request_path": {
-        "prefix": "/unit-prices/by-pnu/",
-        "capabilities": "/unit-prices/by-pnu/_capabilities",
+        "prefix": "/v1/unit-prices/by-pnu/",
+        "capabilities": "/v1/unit-prices/by-pnu/_capabilities",
         "accepted_queries": []
       },
       "section_packs": {

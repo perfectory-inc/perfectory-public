@@ -1,8 +1,8 @@
 {
-  "$comment": "The Seoul front door: an Amazon CloudFront distribution in front of each Cloudflare Worker that Korean visitors read, because the Free zone's Cloudflare addresses send KT visitors to LAX and SK Broadband and LG U+ visitors to HKG (W43, measured 2026-11-09), while CloudFront answered at ICN on 12 of 12 Korean probes. infra/cdn/main.tf reads this file, .github/workflows/cloudflare-apply.yml applies it, and the Workers' wrangler renderers (for the API edge, infra/identity-edge api-edge.tf) attach origin_hostname as a Worker custom domain. answered_by is the switch: cloudflare keeps the public hostname a Worker custom domain (the Worker deploy attaches it); cloudfront drops it from the Worker and the edge apply makes it a DNS-only CNAME to the distribution. Rollback is setting it back to cloudflare: the next Worker deploy takes the hostname back (Wrangler replaces the CNAME) and the edge apply forgets the record.",
+  "$comment": "The Seoul front: one Amazon CloudFront distribution per public hostname (fronts), each answering the paths of the doors behind it, because the Free zone's Cloudflare addresses send KT visitors to LAX and SK Broadband and LG U+ visitors to HKG (W43, measured 2026-11-09), while CloudFront answered at ICN on 12 of 12 Korean probes. A door is one origin, a Cloudflare Worker on its origin_hostname (the Workers' wrangler renderers, and for the API edge infra/identity-edge api-edge.tf, attach it as the Worker's custom domain; nothing else answers on it), and the paths of its front that go to it; CloudFront hands the path on unchanged, so a Worker answers its public paths. A front's default door answers every other path. infra/cdn/main.tf reads this file and .github/workflows/cloudflare-apply.yml applies it: each front's hostname is a DNS-only CNAME to its distribution.",
   "schema_version": "foundation-platform.cdn_front_door.v1",
   "zone": "perfectory.io",
-  "zone_reason": "The zone of every door's public hostname unless the door names its own zone (gongzzang.com's door on launch day, once that zone is on Cloudflare): infra/cdn/main.tf writes the door's ACM validation record and its CNAME there. The zone-wide settings (DNSSEC, the photo transformations) stay on this zone.",
+  "zone_reason": "The zone of every front's hostname unless the front names its own (gongzzang.com's front on launch day, once that zone is on Cloudflare): infra/cdn/main.tf writes the front's ACM validation record and its CNAME there. The zone-wide settings (DNSSEC, the photo transformations) stay on this zone.",
   "price_class": "PriceClass_200",
   "price_class_reason": "The cheapest class whose edges include South Korea (PriceClass_100 is North America, Europe and Israel only). Korean visitors pay the Korean rate in every class; the class only decides which edges may answer.",
   "origin": {
@@ -16,47 +16,84 @@
     "min_ttl_seconds": 0,
     "default_ttl_seconds": 0,
     "max_ttl_seconds": 31536000,
-    "key_headers": ["Origin", "Access-Control-Request-Method", "Access-Control-Request-Headers"],
+    "key_headers": [
+      "Origin",
+      "Access-Control-Request-Method",
+      "Access-Control-Request-Headers"
+    ],
     "reason": "The origin's Cache-Control decides, and nothing here copies it: the immutable release URLs (tiles, by-PNU generations, media, profiles: public, max-age=31536000, immutable) stay a year, the manifests and the index (no-cache, max-age=0) are asked again every time, the patched tiles and the by-PNU documents, whose answer changes under the same URL, keep their hour in the browser and s-maxage=60 here (the seconds their Worker itself holds the manifest that decides them; orchestration/tests/test_cdn_shared_cache_lifetime.py), and an answer without Cache-Control is not stored (default 0). The Workers answer Vary: Origin and refuse an origin they do not list, so Origin and the preflight's two request headers are in the key; no cookie reaches them, and of the query only the names a fronted gateway accepts (r2-connections request_path.accepted_queries: the building lane's schema=2) are in the key and reach the Worker, which refuses any other value; every other query stays behind (the tile Worker answers 404 to any query)."
   },
-  "doors": {
-    "tiles": {
-      "gateway": "vector_tile_gateway",
-      "origin_hostname": "tiles-origin.perfectory.io",
-      "answered_by": "cloudfront",
-      "caching": "origin"
-    },
-    "catalog": {
-      "gateway": "parcel_by_pnu_gateway",
-      "origin_hostname": "catalog-origin.perfectory.io",
-      "answered_by": "cloudfront",
-      "caching": "origin"
-    },
-    "buildings": {
-      "gateway": "building_by_pnu_gateway",
-      "origin_hostname": "buildings-origin.perfectory.io",
-      "answered_by": "cloudfront",
-      "caching": "origin"
-    },
-    "unit_prices": {
-      "gateway": "by_pnu_lanes.unit-price",
-      "origin_hostname": "unit-prices-origin.perfectory.io",
-      "answered_by": "cloudfront",
-      "caching": "origin"
-    },
-    "profiles": {
-      "gateway": "profile_gateway",
-      "origin_hostname": "profiles-origin.perfectory.io",
-      "answered_by": "cloudfront",
-      "caching": "origin",
-      "answered_by_reason": "Its public hostname is new (profiles.gongzzang.app, attached in the dashboard, retires with the gongzzang.app aliases, W123i), so it never is a Worker custom domain and starts on CloudFront."
-    },
+  "fronts": {
     "api": {
       "public_hostname": "api.perfectory.io",
+      "default_door": "api",
+      "reason": "One public address for the platform (owner 2026-12-22): the API at /v1/, the data files and the tiles under /v1/ beside it, the photos at /media/ and /cdn-cgi/image/ (Cloudflare's transformation answers only at the root). The login (id.perfectory.io) stays its own host, as identity providers are."
+    }
+  },
+  "doors": {
+    "api": {
+      "front": "api",
       "origin_hostname": "api-origin.perfectory.io",
-      "answered_by": "cloudfront",
       "caching": "pass-through",
+      "paths": [],
       "caching_reason": "The API platform's edge Worker (config/aws-platform.contract.json api_edge, deployed by infra/identity-edge api-edge.tf, which attaches origin_hostname as its custom domain while this door answers on CloudFront). Its answers depend on the query string (search q, limit), on Authorization (a member's own routes) and on writes (POST, PUT, PATCH, DELETE), none of which the origin caching passes: the cache policy keys no query string and CloudFront drops Authorization, and that behavior takes only GET, HEAD and OPTIONS. Pass-through sends every method, header (Origin and the preflight's included) and query string, and the Worker keeps its own ETag-revalidated copies in Cloudflare's cache, so CloudFront storing nothing costs no reuse. Measured 2026-12-21 from KT: api.perfectory.io answered at LAX, 0.45 to 1.0 s to the first byte."
+    },
+    "tiles": {
+      "front": "api",
+      "gateway": "vector_tile_gateway",
+      "origin_hostname": "tiles-origin.perfectory.io",
+      "caching": "origin",
+      "paths": [
+        "/v1/tiles/*"
+      ]
+    },
+    "catalog": {
+      "front": "api",
+      "gateway": "parcel_by_pnu_gateway",
+      "origin_hostname": "catalog-origin.perfectory.io",
+      "caching": "origin",
+      "paths": [
+        "/v1/parcels/*",
+        "/media/*"
+      ],
+      "paths_reason": "The parcel lane and its 17 kinds (/v1/parcels/<kind>/by-pnu/), and the media it serves unversioned (parcel_media). /cdn-cgi/image/* and the listing photos' paths go to this origin too, by infra/cdn photos.tf, ahead of these."
+    },
+    "buildings": {
+      "front": "api",
+      "gateway": "building_by_pnu_gateway",
+      "origin_hostname": "buildings-origin.perfectory.io",
+      "caching": "origin",
+      "paths": [
+        "/v1/buildings/*"
+      ]
+    },
+    "unit_prices": {
+      "front": "api",
+      "gateway": "by_pnu_lanes.unit-price",
+      "origin_hostname": "unit-prices-origin.perfectory.io",
+      "caching": "origin",
+      "paths": [
+        "/v1/unit-prices/*"
+      ]
+    },
+    "profiles": {
+      "front": "api",
+      "gateway": "profile_gateway",
+      "origin_hostname": "profiles-origin.perfectory.io",
+      "caching": "origin",
+      "paths": [
+        "/v1/industrial-complexes/*"
+      ]
+    },
+    "map_edits": {
+      "front": "api",
+      "gateway": "map_edit_gateway",
+      "origin_hostname": "map-edits-origin.perfectory.io",
+      "caching": "pass-through",
+      "paths": [
+        "/v1/map-edits/*"
+      ],
+      "caching_reason": "The edit store: writes (POST) with a bearer token, GET /edits with after and limit, and an overlay the Worker keeps fresh itself; CloudFront passes it all and stores nothing."
     }
   },
   "budget": {

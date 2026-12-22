@@ -9,13 +9,18 @@ fn written() -> anyhow::Result<Value> {
 #[test]
 fn a_lane_behind_a_front_door_is_read_on_its_origin_hostname() -> anyhow::Result<()> {
     let doors: Value = serde_json::from_str(CDN_FRONT_DOOR_CONTRACT)?;
-    // A door names its gateway by a top-level block or a dotted path into one (the unit price lane's).
+    // A door names its gateway by a top-level block or a dotted path into one (the unit price
+    // lane's); every door shares one public hostname, so a lane finds its door by Worker, and a
+    // kind lane is its host's Worker.
     let unit_price = ByPnuLane::from_unit("unit-price-by-pnu").context("the unit price lane")?;
+    let parcel_kind = ByPnuLane::from_unit("parcel-zoning-by-pnu").context("a parcel kind lane")?;
     let lanes = [
         ("catalog", ByPnuLane::Parcel),
         ("buildings", ByPnuLane::Building),
+        ("unit_prices", unit_price),
+        ("catalog", parcel_kind),
     ];
-    for (door, lane) in lanes.into_iter().chain([("unit_prices", unit_price)]) {
+    for (door, lane) in lanes {
         let origin = doors["doors"][door]["origin_hostname"]
             .as_str()
             .with_context(|| format!("the {door} door names its origin"))?;
@@ -199,7 +204,7 @@ fn the_zoning_lane_is_served_by_the_parcel_worker_under_its_own_paths() -> anyho
     let policy = lane.policy()?;
     let parcel = ByPnuLane::Parcel.policy()?;
     assert_eq!(policy.worker_name, parcel.worker_name);
-    assert_eq!(policy.request_path.prefix, "/parcels/zoning/by-pnu/");
+    assert_eq!(policy.request_path.prefix, "/v1/parcels/zoning/by-pnu/");
     assert_eq!(lane.section_packs()?.root, "serving/parcels/zoning/packs");
     assert_eq!(pack.gold.table_name, "gold.parcel_zoning");
     let zoning = crate::schema_registry::subject_of_lane("parcel-zoning")?

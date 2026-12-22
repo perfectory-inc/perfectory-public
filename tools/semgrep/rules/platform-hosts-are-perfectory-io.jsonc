@@ -14,7 +14,7 @@
   ],
   "parcel_by_pnu_gateway": {
     // ok: platform-hosts-are-perfectory-io
-    "public_hostname": "catalog.perfectory.io",
+    "public_hostname": "api.perfectory.io",
     // ruleid: platform-hosts-are-perfectory-io
     "public_hostname_aliases": [
       "catalog.gongzzang.app"

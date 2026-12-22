@@ -12,7 +12,7 @@ const UNIT = patches.units[0]!;
 const SOURCE = `${UNIT}-00000000-0000-4000-8000-000000000004`;
 const BASE = `${root}/${SOURCE}${policy.object_key.suffix}`;
 const patchKey = (generation: number) => `${root}/${SOURCE}${patches.patch_infix}${generation}${policy.object_key.suffix}`;
-const URL_ROOT = `https://tiles.example.test/${SOURCE}`;
+const URL_ROOT = `https://tiles.example.test${policy.request_path.prefix}/${SOURCE}`;
 const p = (generation: number) => `${patches.path_segment_prefix}${generation}`;
 const PATCHED = new Uint8Array([0x1a, 0x01, 0x07]);
 const REPATCHED = new Uint8Array([0x1a, 0x01, 0x08]);
@@ -118,7 +118,7 @@ describe("foundation tile gateway patches", () => {
   it("refuses a patch URL for a unit the contract does not patch, and leaves its base immutable", async () => {
     const other = "synthetic_layer-00000000-0000-4000-8000-000000000001";
     bucket.objects.set(`${root}/${other}${policy.object_key.suffix}`, archiveOf([[0, TILE_BYTES[0]!]]));
-    const base = `https://tiles.example.test/${other}`;
+    const base = `https://tiles.example.test${policy.request_path.prefix}/${other}`;
     expect((await request(`${p(2)}/0/0/0`, base)).status).toBe(404);
     const response = await request("0/0/0", base);
     expect(response.status).toBe(200);

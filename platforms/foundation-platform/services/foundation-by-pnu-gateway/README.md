@@ -10,10 +10,10 @@ last_reviewed: 2026-11-11
 비공개 lakehouse R2의 미리 구운 by-PNU 문서(필지 상세, 건물·층·호)를 서빙하는 Cloudflare module
 Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving manifest 가 고정한다.
 
-**한 소스, 두 레인**: 필지 Worker(`foundation-parcel-gateway`, `catalog.perfectory.io`)와
-건물 Worker(`foundation-building-gateway`, `buildings.perfectory.io`)는 이 소스 하나를 레인만 바꿔 묶는다.
-필지 레인의 공개 이름은 서울 CloudFront 앞문 뒤에 있고 Worker 는 그 원점 이름(`catalog-origin.perfectory.io`)으로 답한다
-(`config/cdn-front-door.contract.json`).
+**한 소스, 두 레인**: 필지 Worker(`foundation-parcel-gateway`, `/v1/parcels/`·`/media/`)와
+건물 Worker(`foundation-building-gateway`, `/v1/buildings/`)는 이 소스 하나를 레인만 바꿔 묶는다.
+공개 주소는 `api.perfectory.io` 하나(서울 CloudFront 앞문)이고, CloudFront 가 경로를 그대로 넘기며 각 Worker 는
+자기 문의 원점 이름(`catalog-origin.perfectory.io` 등)으로만 답한다(`config/cdn-front-door.contract.json`).
 레인은 묶을 때 정해진다(`src/lane.ts`, Wrangler 의 `define`). 배포는 레인의 설정 파일로 한다:
 `wrangler deploy -c wrangler.parcel.jsonc` / `-c wrangler.building.jsonc`. 시험은 레인마다 따로 돈다
 (`vitest.config.ts` 의 두 project; `parcel-*.test.ts` 가 필지 레인). 레인의 차이는 코드가 아니라 계약
@@ -26,7 +26,7 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
 디렉터리·PNU pattern·suffix, manifest 주소, CORS 문법, content type과 cache 정책의 유일한
 정의다. `wrangler.building.jsonc`·`wrangler.parcel.jsonc`는 `config:render`가 레인마다 만드는 투영이므로 직접 고치지 않는다.
 
-- 허용: `GET`, `HEAD`, `OPTIONS`와 정확한 `/buildings/by-pnu/{pnu}` (PNU 19자리, 11번째
+- 허용: `GET`, `HEAD`, `OPTIONS`와 정확한 `/v1/buildings/by-pnu/{pnu}` (PNU 19자리, 11번째
   자리는 대장 구분 `[1289]`)
 - 묶음 전용(계약 `pack_only`): 모든 레인은 manifest 의 `section_packs` 로만 답한다. 묶음 굽기는
   PNU 마다의 객체를 더 쓰지 않으므로 객체는 굽기 뒤 옛 문서이고, Worker 는 객체를 읽지 않는다 — 묶음 없는
@@ -36,7 +36,7 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
 - manifest(`serving/buildings/by-pnu/manifest.json`) 해석 결과는 엣지에 `manifest_edge_cache_seconds` 동안
   캐시된다. 패치 수는 계약의 고정 상한 `manifest_patch_ceiling` 까지 읽는다 — 조정값 `max_patches`·
   `pnu_prefix_length` 는 발행 명령이 새 manifest 를 쓸 때만 본다.
-- `GET /buildings/by-pnu/_capabilities` 는 이 Worker 가 읽는 manifest 스키마 목록을 낸다. 발행 명령은 첫 v2
+- `GET /v1/buildings/by-pnu/_capabilities` 는 이 Worker 가 읽는 manifest 스키마 목록을 낸다. 발행 명령은 첫 v2
   manifest 를 쓰기 전에 이것을 확인한다 — 게이트웨이를 먼저 배포한다.
 - 묶음 파일(`src/packs.ts`): v2 manifest 에 `section_packs` 블록(자체 schema 3)이 있으면
   객체 대신 묶음으로 서빙한다. 건물 레인의 항목은 `documents` 하나이고(계약 `section_packs.sections`), 한 PNU 의
@@ -123,8 +123,8 @@ corepack pnpm@12.21.0 run verify:local
    lakehouse bucket에 연결한다.
 4. CORS 허용 origin 은 계약 `config/r2-connections.contract.json` 의 `browser_origins` 한 목록이고, 생성 구성의 `vars` 로 배포가 넣는다(손 설정·`keep_vars` 없음).
 5. zone **Rules > Settings > URL Normalization**에서 RFC-3986 incoming normalization을 켠다.
-6. Worker **Settings > Domains & Routes > Add > Custom Domain**에 계약의 building hostname을
-   붙인다. Worker가 origin이 되는 Custom Domain이며 R2 bucket custom domain과 다르다.
+6. 사용자 도메인은 대시보드에서 붙이지 않는다. 생성 구성의 `routes` 가 앞문 `buildings` 문의 원점 이름을
+   Custom Domain 으로 붙인다. Worker가 origin이 되는 Custom Domain이며 R2 bucket custom domain과 다르다.
    Cache API가 `workers.dev`에서 보장되지 않으므로 생성 구성은 `workers_dev: false`로 그
    경로를 닫는다.
 7. 배포 전에 `export-building-by-pnu-serving`과 `publish-building-by-pnu-serving-manifest`로
