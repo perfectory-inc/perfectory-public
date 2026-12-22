@@ -34,6 +34,21 @@ data "aws_iam_policy_document" "member_keys_guard" {
       identifiers = ["*"]
     }
   }
+  statement {
+    sid       = "TlsOnly"
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = [local.member_keys_bucket, "${local.member_keys_bucket}/*"]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
 }
 
 resource "aws_s3_bucket_policy" "member_keys_guard" {
