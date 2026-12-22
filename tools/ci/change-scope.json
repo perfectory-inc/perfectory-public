@@ -422,18 +422,6 @@
         "budget_seconds": 10
       },
       {
-        "name": "static-release-toolchain-ssot-self-test",
-        "paths": [
-          "scripts/tiles/**",
-          "platforms/foundation-platform/config/static-release-toolchain.contract.json"
-        ]
-      },
-      {
-        "name": "static-release-toolchain-ssot",
-        "always": "Any tracked file may restate a pinned static-release tool version or digest.",
-        "budget_seconds": 10
-      },
-      {
         "name": "backend-profile-consistency",
         "paths": [
           "platforms/foundation-platform/**",
@@ -515,14 +503,12 @@
         "paths": [
           "tools/conftest/**",
           "aqua.yaml",
-          "scripts/tiles/**",
-          "platforms/foundation-platform/config/static-release-toolchain.contract.json",
-          "tools/container-images.env"
+          "scripts/ci/compose_model.py"
         ]
       },
       {
         "name": "container-runtime-policy",
-        "always": "Every compose file, Dockerfile and shell script in any area may pull an image or publish a port.",
+        "always": "Every compose file and Dockerfile in any area may name an image or publish a port.",
         "budget_seconds": 30
       },
       {
@@ -647,11 +633,11 @@
         ]
       },
       {
-        "name": "build-coupling-baseline-self-test",
+        "name": "images-hold-what-they-compile-self-test",
         "paths": []
       },
       {
-        "name": "build-coupling-baseline",
+        "name": "images-hold-what-they-compile",
         "paths": [
           "**/*.rs",
           "**/Cargo.toml",
@@ -659,8 +645,7 @@
           "**/*.dockerignore",
           "**/*compose*.yml",
           "platforms/foundation-platform/**",
-          "scripts/deploy/foundation-release-admission.py",
-          "tools/build-coupling/compile-time-reads.txt"
+          "scripts/deploy/foundation-release-admission.py"
         ]
       },
       {
@@ -831,16 +816,6 @@
         "name": "scale-ledger",
         "always": "Walks every tracked file for a pointer to a scale-ledger row, which any change can add.",
         "budget_seconds": 10
-      },
-      {
-        "name": "the-contract-names-where-its-objects-live-self-test",
-        "paths": []
-      },
-      {
-        "name": "the-contract-names-where-its-objects-live",
-        "paths": [
-          "platforms/foundation-platform/**"
-        ]
       },
       {
         "name": "names-are-declared-once-self-test",

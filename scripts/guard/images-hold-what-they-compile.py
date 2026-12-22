@@ -8,7 +8,6 @@ Every release build on main failed from then on, the host deployed nothing for a
 about 25 merged pull requests (security fixes among them) never reached production. Pull-request CI
 compiled the crate from the checkout, where the file exists, so nothing failed before main.
 
-build-coupling-baseline.sh counts these reads; this is the same inventory, followed into the images.
 For every tracked Dockerfile that runs `cargo build` or `cargo chef cook`:
 
 - its build context is the one a tracked compose file builds it with (`build: context/dockerfile`), the
@@ -24,10 +23,10 @@ For every tracked Dockerfile that runs `cargo build` or `cargo chef cook`:
   (or a stage it is built FROM) carries it to `<WORKDIR>/<path>`, and `.dockerignore` (whose
   `**/tests` drops every tests directory) does not exclude it.
 
-It reads Rust textually, as the count does: a read it cannot resolve to a literal path fails rather
+It reads Rust textually: a read it cannot resolve to a literal path fails rather
 than passing unseen.
 
-    build-coupling-baseline.py <repository root>
+    images-hold-what-they-compile.py <repository root>
 """
 
 from __future__ import annotations
@@ -580,7 +579,9 @@ def main(argv: list[str]) -> int:
     root = Path(argv[1] if len(argv) > 1 else Path(__file__).resolve().parents[2])
     errors = check(root)
     for error in errors:
-        print(f"FAIL build-coupling-baseline: {error}", file=sys.stderr)
+        print(f"FAIL images-hold-what-they-compile: {error}", file=sys.stderr)
+    if not errors:
+        print("OK images-hold-what-they-compile")
     if errors:
         print("    Copy the file into the image (Dockerfile COPY, not excluded by .dockerignore) or stop compiling",
               file=sys.stderr)

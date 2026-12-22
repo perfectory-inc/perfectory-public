@@ -508,8 +508,7 @@ impl Fixture {
         let database = disposable_database_url(label).await?;
         // The system temp directory rather than the workspace `target/`. The command takes an
         // absolute path, so nothing here needs to live inside the repository, and resolving the
-        // crate's manifest directory at compile time would add a data dependency that
-        // `build-coupling-baseline` prices and a sandboxed build system would have to be told about.
+        // crate's manifest directory at compile time would add a data dependency.
         let root = env::temp_dir().join(format!("{label}-{}", Uuid::new_v4()));
         fs::create_dir_all(&root)?;
 

@@ -11,7 +11,7 @@
 # sandbox rather than a claim about what the tests happen to reach.
 #
 # The base is written out rather than taken as a build argument, because
-# `scripts/guard/check-container-runtime-policy.sh` requires every `FROM` to name a digest it can
+# `scripts/guard/container-runtime-policy.sh` requires every `FROM` to name a digest it can
 # read — a variable defeats that, and the rule is right: a reference nobody can audit is the thing it
 # exists to stop. Every other Dockerfile here does the same.
 #
