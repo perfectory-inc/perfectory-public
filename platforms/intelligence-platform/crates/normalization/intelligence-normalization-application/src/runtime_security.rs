@@ -1,5 +1,4 @@
 use async_trait::async_trait;
-use intelligence_contracts::TraceContext;
 use thiserror::Error;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -205,15 +204,6 @@ impl PermissionDecision {
     }
 }
 
-#[async_trait]
-pub trait PermissionResolverPort: Send + Sync {
-    async fn resolve(
-        &self,
-        principal: &VerifiedPrincipal,
-        check: &PermissionCheck,
-    ) -> Result<PermissionDecision, RuntimeSecurityError>;
-}
-
 #[derive(Debug, Error)]
 pub enum RuntimeSecurityError {
     #[error("{message}")]
@@ -232,27 +222,4 @@ impl RuntimeSecurityError {
             Self::AuthorizationFailed { .. } => "authorization failed",
         }
     }
-}
-
-pub fn trace_context_from_principal(
-    trace_id: String,
-    principal: &VerifiedPrincipal,
-    tenant_id: &str,
-    product_id: String,
-) -> Result<TraceContext, RuntimeSecurityError> {
-    if !principal
-        .scopes
-        .iter()
-        .any(|scope| scope.tenant_id == tenant_id)
-    {
-        return Err(RuntimeSecurityError::AuthorizationFailed {
-            message: format!("principal has no scope for tenant {tenant_id}"),
-        });
-    }
-    Ok(TraceContext {
-        trace_id,
-        tenant_id: tenant_id.to_string(),
-        human_user_id: principal.subject_id.clone(),
-        product_id,
-    })
 }

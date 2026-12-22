@@ -2,8 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use intelligence_normalization_application::{
-    trace_context_from_principal, PermissionAction, PermissionCheck, PermissionDecision,
-    PrincipalKind, PrincipalScope, VerifiedPrincipal,
+    PermissionAction, PermissionCheck, PermissionDecision, PrincipalKind, PrincipalScope,
+    VerifiedPrincipal,
 };
 
 fn valid_scope() -> PrincipalScope {
@@ -29,32 +29,6 @@ fn verified_principal_rejects_empty_tenant_scope() {
     .unwrap_err();
 
     assert_eq!(error.safe_message(), "principal tenant scope is invalid");
-}
-
-#[test]
-fn trace_context_is_derived_from_verified_principal() {
-    let principal = VerifiedPrincipal::service(
-        "service:foundation-platform",
-        vec![PrincipalScope {
-            tenant_id: "tenant-1".to_string(),
-            product_id: "foundation-platform".to_string(),
-            actions: vec![PermissionAction::SubmitNormalizationProposal],
-        }],
-    )
-    .unwrap();
-
-    let trace_context = trace_context_from_principal(
-        "trace-runtime-1".to_string(),
-        &principal,
-        "tenant-1",
-        "foundation-platform".to_string(),
-    )
-    .unwrap();
-
-    assert_eq!(trace_context.trace_id, "trace-runtime-1");
-    assert_eq!(trace_context.tenant_id, "tenant-1");
-    assert_eq!(trace_context.human_user_id, "service:foundation-platform");
-    assert_eq!(trace_context.product_id, "foundation-platform");
 }
 
 #[test]
@@ -163,21 +137,6 @@ fn permission_decision_matches_second_scope() {
         },
     );
     assert!(decision.allowed);
-}
-
-#[test]
-fn trace_context_rejects_unscoped_tenant() {
-    let principal = VerifiedPrincipal::service("service:foo", vec![valid_scope()]).unwrap();
-
-    let err = trace_context_from_principal(
-        "trace-x".to_string(),
-        &principal,
-        "tenant-9",
-        "foundation-platform".to_string(),
-    )
-    .unwrap_err();
-
-    assert_eq!(err.safe_message(), "authorization failed");
 }
 
 #[test]

@@ -62,16 +62,6 @@ impl InboundPrincipalConfig {
             actions,
         }
     }
-
-    #[must_use]
-    pub fn local_test() -> Self {
-        Self::new(
-            "service:intelligence-api-test",
-            "tenant:local",
-            "intelligence-platform",
-            all_actions(),
-        )
-    }
 }
 
 impl std::fmt::Debug for InboundAuthConfig {
@@ -224,10 +214,6 @@ fn parse_action(value: &str) -> Result<PermissionAction, RuntimeSecurityError> {
             message: format!("unknown inbound service action: {value}"),
         }),
     }
-}
-
-fn all_actions() -> Vec<PermissionAction> {
-    PermissionAction::ALL.to_vec()
 }
 
 /// Request extension carrying a verified principal for downstream handlers.

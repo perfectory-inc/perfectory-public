@@ -15,8 +15,6 @@ pub mod court_auction_asking;
 pub mod ilis_industrial_complex_bronze_plan;
 /// Outbound ports implemented by Collection infrastructure.
 pub mod ports;
-/// Landing-key contract for provider acquisition workers.
-pub mod provider_acquisition_landing;
 /// Planning helpers for provider acquisition jobs.
 pub mod provider_acquisition_plan;
 /// Generic planning helpers for JSON public-data Bronze ingestion pages.
@@ -48,9 +46,6 @@ pub use court_auction_asking::{
 pub use ilis_industrial_complex_bronze_plan::{
     plan_ilis_industrial_complex_bronze_page, IlisIndustrialComplexBronzePagePlan,
     IlisIndustrialComplexBronzePagePlanInput, IlisIndustrialComplexPageRequest,
-};
-pub use provider_acquisition_landing::{
-    provider_landing_key, ProviderLandingError, ProviderLandingObject,
 };
 pub use provider_acquisition_plan::{
     plan_vworld_raon_acquisition, ProviderAcquisitionPlan, ProviderBlockedVWorldFile,

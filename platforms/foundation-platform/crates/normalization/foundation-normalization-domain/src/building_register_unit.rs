@@ -117,26 +117,6 @@ pub struct NormalizedBuildingRegisterUnit {
     pub reason: BuildingRegisterUnitReason,
 }
 
-/// Canonical 동 join key used to link a 호 to its building across registers.
-///
-/// Strips whitespace, a leading `제`, and a trailing `동` so表기 변형 collapse to one
-/// key: `제 201동` / `201동` / `201` → `201`. Returns an empty string for a nameless
-/// 동 (single-building parcels), which callers resolve by a single-building fallback.
-#[must_use]
-pub fn canonical_dong_join_key(dong_name: &str) -> String {
-    let without_whitespace: String = dong_name
-        .chars()
-        .filter(|value| !value.is_whitespace())
-        .collect();
-    let without_je = without_whitespace
-        .strip_prefix('제')
-        .unwrap_or(&without_whitespace);
-    without_je
-        .strip_suffix('동')
-        .unwrap_or(without_je)
-        .to_owned()
-}
-
 /// Whitespace-compacted raw 호명 — the collision-free matching designation.
 ///
 /// Shared by every register-side dataset (전유부, 전유공용면적) and the auction

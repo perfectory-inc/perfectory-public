@@ -51,9 +51,6 @@ pub mod unit_official_price;
 /// Effective-dated membership of a parcel in an industrial complex.
 pub mod parcel_complex_membership;
 
-/// Source lineage for imported facts.
-pub mod source_record;
-
 /// Geospatial layer metadata.
 pub mod spatial_layer;
 
@@ -78,9 +75,8 @@ pub use industrial_complex::{
     ParseIndustrialComplexLotSalesStatusError, ParseIndustrialComplexStatusError,
 };
 pub use industry::{
-    AllowedIndustry, IndustryAssignmentKind, IndustryCodeSystem, IndustryGroup,
-    IndustryGroupMember, ParcelIndustryAssignment, ParseIndustryAssignmentKindError,
-    ParseIndustryCodeSystemError,
+    IndustryAssignmentKind, IndustryCodeSystem, IndustryGroup, IndustryGroupMember,
+    ParcelIndustryAssignment, ParseIndustryAssignmentKindError, ParseIndustryCodeSystemError,
 };
 pub use manufacturer::Manufacturer;
 pub use map_edit::{check_unit_takes_edits, MapEditError, MapEditGeometry, MapEditOperation};
@@ -89,23 +85,21 @@ pub use mutation_idempotency::{
     CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION,
 };
 pub use notice::{ComplexNotice, NoticeAttachment, NoticeType, ParseNoticeTypeError};
-pub use parcel::{parcel_id_for_pnu, Parcel, ParcelKind, ParcelKindEdit, ParseParcelKindError};
+pub use parcel::{parcel_id_for_pnu, Parcel, ParcelKind, ParseParcelKindError};
 pub use parcel_complex_membership::MembershipAssertedBy;
 pub use serving_publication::{
     is_publication_unit_key, static_file_asset_id_for_build, static_release_id_for_build,
     static_release_martin_source_id, static_release_pmtiles_object_key, validate_build_promotion,
-    validate_build_result_report, validate_build_snapshot_binding, validate_serving_transition,
-    ActiveTileSource, BuildEvidenceDigest, CanonicalIcebergSnapshotId, DynamicPostgisSource,
-    FeatureIdProperty, ManifestGeneration, PmtilesChecksum, PublicationUnit, RuntimeTileLayer,
-    RuntimeTileLineage, RuntimeTilesUrlTemplate, ServingGeneration, ServingSelection,
-    ServingSourceKind, StaticPmtilesSource, ValidatedPmtilesArtifact, VectorTileBuildKind,
-    VectorTileBuildOutcome, VectorTileBuildPromotionInput, VectorTileBuildPromotionVerdict,
-    VectorTileBuildStatus, VectorTileRuntimeManifest, STATIC_RELEASE_OBJECT_ROOT,
-    TILE_PATCH_PATH_SEGMENT_PREFIX,
+    validate_build_result_report, validate_build_snapshot_binding, ActiveTileSource,
+    BuildEvidenceDigest, CanonicalIcebergSnapshotId, DynamicPostgisSource, FeatureIdProperty,
+    ManifestGeneration, PmtilesChecksum, PublicationUnit, RuntimeTileLayer, RuntimeTileLineage,
+    RuntimeTilesUrlTemplate, ServingGeneration, ServingSourceKind, StaticPmtilesSource,
+    ValidatedPmtilesArtifact, VectorTileBuildKind, VectorTileBuildOutcome,
+    VectorTileBuildPromotionInput, VectorTileBuildPromotionVerdict, VectorTileBuildStatus,
+    VectorTileRuntimeManifest, STATIC_RELEASE_OBJECT_ROOT, TILE_PATCH_PATH_SEGMENT_PREFIX,
 };
-pub use source_record::SourceRecord;
 pub use spatial_layer::{ParseSpatialLayerKindError, SpatialLayer, SpatialLayerKind};
-pub use unit_official_price::{UnitOfficialPrice, UnitOfficialPriceRow};
+pub use unit_official_price::UnitOfficialPrice;
 pub use vector_tile::{
     vector_tile_feature_filter_properties, TilesUrlTemplate, TilesUrlTemplateError,
     VectorTileArtifact, VectorTileLineage, ZoomRange, ZoomRangeError,

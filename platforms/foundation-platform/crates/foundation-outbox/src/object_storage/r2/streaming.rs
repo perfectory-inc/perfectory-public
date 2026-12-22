@@ -34,13 +34,7 @@ pub struct R2ReadRequestMetrics {
     get_requests: Arc<AtomicU64>,
 }
 
-impl R2ReadRequestMetrics {
-    /// Returns the actual number of S3 ranged `GetObject` requests attempted, including retries.
-    #[must_use]
-    pub fn get_request_count(&self) -> u64 {
-        self.get_requests.load(Ordering::Relaxed)
-    }
-}
+impl R2ReadRequestMetrics {}
 
 /// A cloneable `Read + Seek` facade backed by bounded object byte ranges.
 ///

@@ -12,8 +12,6 @@ workspace = true
 
 [dependencies]
 async-trait = { workspace = true }
-catalog-application = { workspace = true }
-catalog-domain = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
 foundation-shared-kernel = { workspace = true }

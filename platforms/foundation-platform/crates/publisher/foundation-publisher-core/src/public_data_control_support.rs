@@ -1,5 +1,5 @@
 use std::{
-    env, fs,
+    fs,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -53,15 +53,6 @@ impl RepoRoot {
     pub fn path(&self) -> PathBuf {
         PathBuf::from(&self.checkout)
     }
-}
-
-pub fn env_path(name: &str, default: &str) -> anyhow::Result<PathBuf> {
-    let value = match env::var(name) {
-        Ok(raw) if !raw.trim().is_empty() => raw,
-        Ok(_) | Err(env::VarError::NotPresent) => default.to_owned(),
-        Err(error) => bail!("invalid {name} environment variable: {error}"),
-    };
-    Ok(PathBuf::from(value))
 }
 
 /// A required setting read by its name alone (`settings::required`), for the files that still name

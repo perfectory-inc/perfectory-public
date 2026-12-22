@@ -9,17 +9,6 @@ pub struct UnitOfficialPrice {
     pub price_won: i64,
 }
 
-/// An assessment and the unit identity within the requested PNU.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct UnitOfficialPriceRow {
-    /// Source dong name; an empty name remains empty.
-    pub dong_name: String,
-    /// Source ho name.
-    pub ho_name: String,
-    /// Reference-date assessment.
-    pub price: UnitOfficialPrice,
-}
-
 /// Whether a reference date has the wire contract's eight ASCII digits (YYYYMMDD).
 #[must_use]
 pub fn valid_base_date(value: &str) -> bool {

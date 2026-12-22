@@ -6,9 +6,6 @@
 /// Settings as clap arguments the environment gives, and what a command says it needs.
 pub mod settings;
 
-/// Shared kernel error types.
-pub mod errors;
-
 /// Cross-context event wire contracts.
 pub mod events;
 
@@ -33,7 +30,6 @@ pub mod provider_text;
 /// The stop signal every server drains on.
 pub mod stop;
 
-pub use errors::KernelError;
 pub use ids::{
     BuildingId, ComplexId, ManufacturerId, ParcelId, PostgisProjectionRevisionId, PrincipalId,
     StaffId, VectorTileDataRevisionId, VectorTileReleaseId, VectorTileRuntimeManifestId,

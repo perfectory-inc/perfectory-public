@@ -187,35 +187,6 @@ pub enum BuildingRegisterFloorSilverPlanError {
     InvalidInput(String),
 }
 
-/// Builds a Silver handoff directly from one data.go.kr Bronze JSON payload.
-///
-/// # Errors
-/// Returns `BuildingRegisterFloorSilverPlanError` when JSON parsing, source-row parsing,
-/// deterministic normalization, or handoff building fails.
-pub fn build_building_register_floor_silver_handoff_from_public_data_bronze_json(
-    input: &PublicDataBuildingRegisterFloorBronzeJsonInput<'_>,
-) -> Result<BuildingRegisterFloorSilverHandoff, BuildingRegisterFloorSilverPlanError> {
-    let rows = normalize_building_register_floor_silver_rows_from_public_data_bronze_json(input)?;
-    build_building_register_floor_silver_handoff(&rows)
-}
-
-/// Builds both Silver handoff and AI proposal input from one Bronze JSON payload.
-///
-/// # Errors
-/// Returns `BuildingRegisterFloorSilverPlanError` when JSON parsing, deterministic
-/// normalization, Silver handoff building, or proposal input building fails.
-pub fn build_building_register_floor_silver_outputs_from_public_data_bronze_json(
-    input: &PublicDataBuildingRegisterFloorBronzeJsonInput<'_>,
-) -> Result<BuildingRegisterFloorSilverOutputs, BuildingRegisterFloorSilverPlanError> {
-    let rows = normalize_building_register_floor_silver_rows_from_public_data_bronze_json(input)?;
-    Ok(BuildingRegisterFloorSilverOutputs {
-        silver_handoff: build_building_register_floor_silver_handoff(&rows)?,
-        normalization_proposal_input: build_building_register_floor_normalization_proposal_input(
-            &rows,
-        )?,
-    })
-}
-
 /// Normalizes building-register floor source rows into Silver rows.
 ///
 /// # Errors

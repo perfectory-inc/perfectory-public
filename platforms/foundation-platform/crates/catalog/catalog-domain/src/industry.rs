@@ -117,25 +117,6 @@ pub struct IndustryGroupMember {
     pub industry_code_system: IndustryCodeSystem,
 }
 
-/// Complex-level industry rule.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct AllowedIndustry {
-    /// Stable foundation-platform rule identifier.
-    pub id: IndustryAssignmentId,
-    /// Industrial complex that owns the rule.
-    pub complex_id: ComplexId,
-    /// Industry group controlled by the rule.
-    pub industry_group_id: IndustryGroupId,
-    /// Rule kind.
-    pub rule_kind: IndustryAssignmentKind,
-    /// Optional source record that produced this rule.
-    pub source_record_id: Option<SourceRecordId>,
-    /// UTC timestamp when the rule was last updated.
-    pub updated_at: DateTime<Utc>,
-    /// Monotonic version used for optimistic concurrency.
-    pub version: i64,
-}
-
 /// Parcel-level industry assignment.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ParcelIndustryAssignment {

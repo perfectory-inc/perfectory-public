@@ -50,4 +50,4 @@ rules:
           - pattern: $HELPER(...)
           - metavariable-regex:
               metavariable: $HELPER
-              regex: ^(required_env_value|optional_env_value|env_path|required_env|optional_env)$
+              regex: ^(required_env_value|optional_env_value|required_env|optional_env)$

@@ -940,31 +940,6 @@ impl IcebergRestCatalog {
         }))
     }
 
-    /// The load identities branch `branch` records: what a resumed load has already staged on
-    /// it. A branch not made yet stages from `main`, so `main`'s are its answer.
-    ///
-    /// # Errors
-    ///
-    /// Returns `LakehouseError` when the catalog cannot be reached.
-    pub async fn load_staged_batch_objects(
-        &self,
-        table_name: lakehouse_domain::TableName,
-        branch: &str,
-    ) -> Result<std::collections::BTreeSet<String>, LakehouseError> {
-        Ok(self
-            .load_table_response(table_name)
-            .await?
-            .map(|payload| {
-                let metadata = &payload.metadata;
-                let head = branch_head(metadata, branch).or_else(|| main_head(metadata));
-                ingested_batch_objects(
-                    lineage(metadata, head).map(|snapshot| &snapshot.summary),
-                    &metadata.properties,
-                )
-            })
-            .unwrap_or_default())
-    }
-
     /// The table as this run sees it: as stored, but for a table whose declared rebuild this run writes,
     /// whose rebuild branch is its `main` (`rebuild.rs`).
     async fn load_table_response(
