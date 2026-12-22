@@ -11,6 +11,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# The Bronze ledger double the publisher's collector tests share; switched on from dev-dependencies
+# only, never in a release build.
+test-fixtures = []
+
 [dependencies]
 anyhow = { workspace = true }
 async-trait = { workspace = true }

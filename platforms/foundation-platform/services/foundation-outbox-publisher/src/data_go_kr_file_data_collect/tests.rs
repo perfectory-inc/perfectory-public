@@ -4,11 +4,12 @@ use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
-use foundation_outbox::ObjectStorageService;
+use foundation_outbox::{FileObjectStorage, ObjectStorageService};
+use foundation_publisher_collection::recording_ledger::RecordingLedger;
 
 use super::{
     collect_past, fetch, fetch_past, fetch_standard, openapi_check, owed_past, pass_id,
-    pass_objects, plan, provider_file_id, read_columns, read_metadata, read_past_editions,
+    pass_objects, persist, plan, provider_file_id, read_columns, read_metadata, read_past_editions,
     selected, source_contract, Announced, Config, ContractFile, SourceContract, PREFIX,
 };
 
@@ -780,5 +781,109 @@ async fn a_failed_earlier_edition_does_not_stop_the_editions_after_it() -> anyho
         "the edition after the failed one still landed"
     );
     assert_eq!(landed[0]["attach_file_id"], OTHER_ID);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_file_is_recorded_under_the_portals_file_id() -> anyhow::Result<()> {
+    let contract = source_contract()?;
+    let root = std::env::temp_dir().join(format!("file-data-{}", Uuid::new_v4()));
+    let at = chrono::DateTime::parse_from_rfc3339("2099-01-02T03:04:05Z")?.to_utc();
+    let storage = FileObjectStorage::new(root.join("bronze"))?;
+    let uow = RecordingLedger::default();
+    let bytes = b"synthetic,csv\n".to_vec();
+    let (key, checksum, local) = persist(
+        &contract,
+        file(&contract, "highway_access_point")?,
+        &root.join("out"),
+        &Announced {
+            attach_file_id: FILE_ID.to_owned(),
+            updated_at: None,
+        },
+        bytes.clone(),
+        at,
+        &uow,
+        &storage,
+    )
+    .await?;
+    let sha = "2283dafa5f901b6466bf9bba0f75b771298d316cb8d7463cf16a92bb94bb4949";
+    assert_eq!(checksum, sha);
+    assert_eq!(
+        key,
+        format!(
+            "bronze/source=datagokr__highway_access_point/highway-access-point--sha256-{sha}.csv"
+        )
+    );
+    assert_eq!(std::fs::read(root.join("bronze").join(&key))?, bytes);
+    assert_eq!(
+        local,
+        format!("objects/highway-access-point--sha256-{sha}.csv")
+    );
+    assert_eq!(std::fs::read(root.join("out").join(&local))?, bytes);
+    assert_eq!(
+        uow.one_landing()?,
+        json!({
+            "source": {
+                "slug": "datagokr__highway_access_point",
+                "name": "한국도로공사_출입시설 준공년도",
+                "provider": "data.go.kr",
+                "dataset_name": "highway_access_point",
+                "base_url": "https://www.data.go.kr",
+                "auth_kind": "NoAuth",
+                "payload_format": "Csv",
+                "collection_frequency": "checked daily, published irregularly",
+                "is_active": true,
+                "created_at": "2099-01-02T03:04:05Z",
+                "updated_at": "2099-01-02T03:04:05Z",
+                "version": 1,
+            },
+            "run": {
+                "trigger": "Scheduled",
+                "status": "Running",
+                "request_params": {"operation": "fileData15116370", "objects": 1},
+                "started_at": "2099-01-02T03:04:05Z",
+                "logical_records_seen": 0,
+                "objects_written": 0,
+                "created_at": "2099-01-02T03:04:05Z",
+                "updated_at": "2099-01-02T03:04:05Z",
+                "version": 1,
+            },
+            "object": {
+                "source_partition_key": "operation=fileData15116370/provider_file_id=highway-access-point",
+                "source_identity_key": "provider_file_id=highway-access-point",
+                "dedupe_key": format!(
+                    "datagokr__highway_access_point:provider_file_id=highway-access-point:sha256={sha}"
+                ),
+                "request_params": {
+                    "operation": "fileData15116370",
+                    "provider_file_period": null,
+                    "provider_snapshot_date": "2099-01-02",
+                    "provider_file_id": "highway-access-point",
+                    "provider_file_name": "highway-access-point.csv",
+                    "provider_updated_at": null,
+                    "raw_preserved": true,
+                },
+                "object_key": key,
+                "checksum_sha256": sha,
+                "content_type": "text/csv",
+                "size_bytes": 14,
+                "collected_at": "2099-01-02T03:04:05Z",
+                "snapshot_period": "2099-01",
+                "snapshot_date": "2099-01-02",
+                "snapshot_granularity": "Day",
+                "snapshot_basis": "ProviderSnapshotDate",
+                "provider_file_id": "highway-access-point-file-000000000000001",
+                "provider_file_name": "highway-access-point-file-000000000000001.csv",
+                "created_at": "2099-01-02T03:04:05Z",
+            },
+            "end": {
+                "status": "succeeded",
+                "logical_records_seen": 1,
+                "objects_written": 1,
+                "error_message": null,
+            },
+        })
+    );
+    std::fs::remove_dir_all(&root)?;
     Ok(())
 }

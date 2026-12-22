@@ -6,11 +6,14 @@ use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{
-    answer_code, ask, check_file, classify, code_deadline, last_day, next_stop, plan,
+    answer_code, ask, check_file, classify, code_deadline, last_day, next_stop, persist, plan,
     provider_file_id, quarantine, read_cursor, read_header, source_contract, take_records, windows,
     Outcome, Received, Stop,
 };
+use foundation_outbox::FileObjectStorage;
+use foundation_publisher_collection::recording_ledger::RecordingLedger;
 use foundation_shared_kernel::ids::IngestionRunId;
+use serde_json::json;
 
 // Synthetic only: made-up file names and zip-looking bytes with no real rows (public repository).
 const KEY: &str = "SYNTHETIC-KEY-0000";
@@ -535,5 +538,120 @@ async fn fewer_records_than_announced_is_broken() -> anyhow::Result<()> {
     let asked = answered(body, 2).await?;
     assert!(asked.broken.is_some());
     assert_eq!(asked.raw.len(), 100);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_received_file_is_recorded_with_its_header() -> anyhow::Result<()> {
+    let contract = source_contract()?;
+    let root = std::env::temp_dir().join(format!("juso-daily-{}", Uuid::new_v4()));
+    let at = chrono::DateTime::parse_from_rfc3339("2099-01-02T03:04:05Z")?.to_utc();
+    let storage = FileObjectStorage::new(root.join("bronze"))?;
+    let uow = RecordingLedger::default();
+    let received = Received {
+        sequence: "01".to_owned(),
+        base_date: "20990101".to_owned(),
+        file_name: "AlterD.JUSURB.20990101.ZIP".to_owned(),
+        result_code: "P0000".to_owned(),
+        request_code: "300001".to_owned(),
+        retry: false,
+        created_date: "20990102".to_owned(),
+        bytes: zip("a"),
+    };
+    let kinds = contract.kinds_of("300001")?;
+    let (slug, kind) = kinds
+        .iter()
+        .find(|(slug, _)| slug == "building")
+        .ok_or_else(|| anyhow::anyhow!("300001 serves building"))?;
+    let (key, checksum) = persist(&contract, slug, kind, &received, at, &uow, &storage).await?;
+    let sha = "06ab164008e843288efc293c79e63bd620c189715d33f58274d26a2973be0598";
+    assert_eq!(checksum, sha);
+    assert_eq!(
+        key,
+        "bronze/source=jusogokr__building/operation=juso_building/alterd-jusurb-20990101-daily-20990102.zip"
+    );
+    assert_eq!(
+        std::fs::read(root.join("bronze").join(&key))?,
+        received.bytes
+    );
+    assert_eq!(
+        uow.one_landing()?,
+        json!({
+            "source": {
+                "slug": "jusogokr__building",
+                "name": "도로명주소 건물 도형",
+                "provider": "juso.go.kr",
+                "dataset_name": "building",
+                "base_url": "https://update.juso.go.kr",
+                "auth_kind": "ServiceKey",
+                "payload_format": "Zip",
+                "collection_frequency": "daily changes asked daily (cntc_cd 300001), published daily",
+                "is_active": true,
+                "created_at": "2099-01-02T03:04:05Z",
+                "updated_at": "2099-01-02T03:04:05Z",
+                "version": 1,
+            },
+            "run": {
+                "trigger": "Scheduled",
+                "status": "Running",
+                "request_params": {
+                    "operation": "juso_building",
+                    "request_code": "300001",
+                    "base_date": "20990101",
+                    "objects": 1,
+                },
+                "started_at": "2099-01-02T03:04:05Z",
+                "logical_records_seen": 0,
+                "objects_written": 0,
+                "created_at": "2099-01-02T03:04:05Z",
+                "updated_at": "2099-01-02T03:04:05Z",
+                "version": 1,
+            },
+            "object": {
+                "source_partition_key": "operation=juso_building/provider_file_id=alterd-jusurb-20990101-daily-20990102",
+                "source_identity_key": "provider_file_id=alterd-jusurb-20990101-daily-20990102",
+                "dedupe_key": format!(
+                    "jusogokr__building:provider_file_id=alterd-jusurb-20990101-daily-20990102:sha256={sha}"
+                ),
+                "request_params": {
+                    "operation": "juso_building",
+                    "provider_file_period": null,
+                    "provider_snapshot_date": "2099-01-01",
+                    "provider_file_id": "alterd-jusurb-20990101-daily-20990102",
+                    "provider_file_name": "alterd-jusurb-20990101-daily-20990102.zip",
+                    "provider_updated_at": null,
+                    "raw_preserved": true,
+                    "juso_header": {
+                        "file_sequence": "01",
+                        "base_date": "20990101",
+                        "file_name": "AlterD.JUSURB.20990101.ZIP",
+                        "result_code": "P0000",
+                        "request_code": "300001",
+                        "retry": false,
+                        "created_date": "20990102",
+                    },
+                },
+                "object_key": key,
+                "checksum_sha256": sha,
+                "content_type": "application/zip",
+                "size_bytes": 5,
+                "collected_at": "2099-01-02T03:04:05Z",
+                "snapshot_period": "2099-01",
+                "snapshot_date": "2099-01-01",
+                "snapshot_granularity": "Day",
+                "snapshot_basis": "ProviderSnapshotDate",
+                "provider_file_id": "alterd-jusurb-20990101-daily-20990102",
+                "provider_file_name": "AlterD.JUSURB.20990101.ZIP",
+                "created_at": "2099-01-02T03:04:05Z",
+            },
+            "end": {
+                "status": "succeeded",
+                "logical_records_seen": 1,
+                "objects_written": 1,
+                "error_message": null,
+            },
+        })
+    );
+    std::fs::remove_dir_all(&root)?;
     Ok(())
 }

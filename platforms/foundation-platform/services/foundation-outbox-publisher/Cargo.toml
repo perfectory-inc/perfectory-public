@@ -80,6 +80,7 @@ rustix = { workspace = true }
 [dev-dependencies]
 lakehouse-domain = { workspace = true, features = ["fixtures"] }
 image = { workspace = true }
+foundation-publisher-collection = { workspace = true, features = ["test-fixtures"] }
 foundation-publisher-core = { workspace = true, features = ["test-fixtures"] }
 foundation-disposable-database = { workspace = true }
 shapefile = { workspace = true }

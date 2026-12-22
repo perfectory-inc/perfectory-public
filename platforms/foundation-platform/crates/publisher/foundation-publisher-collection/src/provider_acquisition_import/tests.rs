@@ -6,19 +6,14 @@ use std::{
 
 use async_trait::async_trait;
 use chrono::Utc;
-use collection_application::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
-use collection_domain::CollectionError;
-use collection_domain::{
-    BronzeObject, IngestionRun, IngestionTrigger, SchemaProfile, SourceCatalogEntry,
-    SourcePayloadFormat,
-};
+use collection_domain::SourcePayloadFormat;
 use foundation_outbox::{
     object_storage::{
         ObjectWriteMode, PutObjectRequest, StreamingObjectRehash, StreamingPutObjectRequest,
     },
     ObjectStorageService, ObjectStorageStreamingService, PublishError,
 };
-use foundation_shared_kernel::ids::SourceCatalogId;
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use wiremock::{
@@ -26,6 +21,8 @@ use wiremock::{
     Mock, MockServer, ResponseTemplate,
 };
 use zip::{write::SimpleFileOptions, ZipWriter};
+
+use crate::recording_ledger::RecordingLedger;
 
 use super::{
     commit_staged_replay_to_bronze, stream_replay_request_directly_to_bronze,
@@ -338,7 +335,7 @@ async fn commits_staged_replay_to_bronze_from_explicit_metadata() {
     };
     let config = sample_bronze_commit_config();
     let storage = RecordingObjectStorage::default();
-    let uow = RecordingBronzeUow::default();
+    let uow = RecordingLedger::default();
 
     let outcome = commit_staged_replay_to_bronze(
         &storage,
@@ -367,7 +364,7 @@ async fn commits_staged_replay_to_bronze_from_explicit_metadata() {
     assert_eq!(writes[0].body, body);
     assert_eq!(writes[0].write_mode, ObjectWriteMode::CreateOnly);
 
-    let recorded = uow.recorded();
+    let recorded = uow.objects().expect("the ledger");
     assert_eq!(recorded.len(), 1);
     assert_eq!(
         recorded[0].object_key.as_str(),
@@ -388,7 +385,7 @@ async fn commits_staged_replay_to_bronze_from_explicit_metadata() {
         recorded[0].source_partition_key.as_deref(),
         Some("operation=parcel/provider_file_id=20991231DS99991-9002")
     );
-    let sources = uow.sources();
+    let sources = uow.sources().expect("the ledger");
     assert_eq!(sources.len(), 1);
     assert_eq!(sources[0].payload_format, SourcePayloadFormat::Zip);
 
@@ -487,7 +484,7 @@ async fn a_content_addressed_commit_names_the_staged_bytes_in_its_key() {
         ..sample_bronze_commit_config()
     };
     let storage = RecordingObjectStorage::default();
-    let uow = RecordingBronzeUow::default();
+    let uow = RecordingLedger::default();
 
     let outcome = commit_staged_replay_to_bronze(
         &storage,
@@ -510,7 +507,7 @@ async fn a_content_addressed_commit_names_the_staged_bytes_in_its_key() {
     assert_eq!(writes[0].key, expected);
     assert_eq!(writes[0].body, body);
     assert_eq!(writes[0].write_mode, ObjectWriteMode::CreateOnly);
-    let recorded = uow.recorded();
+    let recorded = uow.objects().expect("the ledger");
     assert_eq!(recorded[0].object_key.as_str(), expected);
     assert_eq!(
         recorded[0].source_partition_key.as_deref(),
@@ -540,7 +537,7 @@ async fn a_rerun_of_the_same_bytes_writes_nothing_and_other_bytes_are_refused() 
         }),
         ..RecordingObjectStorage::default()
     };
-    let uow = RecordingBronzeUow::default();
+    let uow = RecordingLedger::default();
     commit_staged_replay_to_bronze(&same, &uow, &config, &staged, "application/zip", Utc::now())
         .await
         .expect("the same bytes under their own key are a rerun");
@@ -560,7 +557,7 @@ async fn a_rerun_of_the_same_bytes_writes_nothing_and_other_bytes_are_refused() 
     };
     let error = commit_staged_replay_to_bronze(
         &other,
-        &RecordingBronzeUow::default(),
+        &RecordingLedger::default(),
         &config,
         &staged,
         "application/zip",
@@ -589,7 +586,7 @@ async fn direct_bronze_replay_skips_landing_write_and_records_bronze() {
         .mount(&server)
         .await;
     let storage = RecordingObjectStorage::default();
-    let uow = RecordingBronzeUow::default();
+    let uow = RecordingLedger::default();
     let config = sample_bronze_commit_config();
     let request = ProviderAcquisitionReplayRequest {
         schema_version: "foundation-platform.provider_acquisition_replay_request.v1".to_owned(),
@@ -768,90 +765,6 @@ fn sample_bronze_commit_config() -> ProviderAcquisitionBronzeCommitConfig {
         provider_snapshot_date: None,
         provider_updated_at: None,
         content_addressed: false,
-    }
-}
-
-#[derive(Default)]
-struct RecordingBronzeUow {
-    sources: Mutex<Vec<SourceCatalogEntry>>,
-    recorded: Mutex<Vec<BronzeObject>>,
-}
-
-impl RecordingBronzeUow {
-    fn sources(&self) -> Vec<SourceCatalogEntry> {
-        self.sources.lock().expect("sources lock").clone()
-    }
-
-    fn recorded(&self) -> Vec<BronzeObject> {
-        self.recorded.lock().expect("recorded lock").clone()
-    }
-}
-
-#[async_trait]
-impl BronzeIngestUnitOfWork for RecordingBronzeUow {
-    async fn upsert_source_catalog_entry(
-        &self,
-        entry: &SourceCatalogEntry,
-    ) -> Result<SourceCatalogEntry, CollectionError> {
-        self.sources
-            .lock()
-            .expect("sources lock")
-            .push(entry.clone());
-        Ok(entry.clone())
-    }
-
-    async fn create_ingestion_run(
-        &self,
-        run: &IngestionRun,
-    ) -> Result<IngestionRun, CollectionError> {
-        Ok(run.clone())
-    }
-
-    async fn complete_ingestion_run(
-        &self,
-        command: CompleteIngestionRunCommand,
-    ) -> Result<IngestionRun, CollectionError> {
-        Ok(IngestionRun {
-            id: command.id,
-            source_catalog_id: SourceCatalogId::new(Uuid::new_v4()),
-            trigger: IngestionTrigger::Manual,
-            status: command.status,
-            request_params: serde_json::json!({}),
-            started_at: Utc::now(),
-            finished_at: Some(command.finished_at),
-            logical_records_seen: command.logical_records_seen,
-            objects_written: command.objects_written,
-            error_message: command.error_message,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
-            version: 1,
-        })
-    }
-
-    async fn find_bronze_object_by_object_key(
-        &self,
-        _source_catalog_id: SourceCatalogId,
-        _object_key: &str,
-    ) -> Result<Option<BronzeObject>, CollectionError> {
-        Ok(None)
-    }
-
-    async fn record_bronze_object(
-        &self,
-        object: &BronzeObject,
-    ) -> Result<BronzeObject, CollectionError> {
-        self.recorded
-            .lock()
-            .expect("recorded lock")
-            .push(object.clone());
-        Ok(object.clone())
-    }
-
-    async fn upsert_schema_profile(
-        &self,
-        profile: &SchemaProfile,
-    ) -> Result<SchemaProfile, CollectionError> {
-        Ok(profile.clone())
     }
 }
 
@@ -1099,4 +1012,98 @@ async fn a_range_that_is_not_the_staged_body_starts_the_replay_again_from_the_fi
     let heads = heads.lock().expect("heads").clone();
     assert_eq!(heads.len(), 3);
     assert!(!heads[2].contains("range:"), "{}", heads[2]);
+}
+
+#[tokio::test]
+async fn a_staged_replay_is_recorded_as_the_providers_file() {
+    let (temp_dir, staged) = staged_fixture(b"PK\x03\x04provider zip bytes").await;
+    let ledger = RecordingLedger::default();
+    let at = chrono::DateTime::parse_from_rfc3339("2099-02-01T03:04:05Z")
+        .expect("a time")
+        .to_utc();
+    commit_staged_replay_to_bronze(
+        &RecordingObjectStorage::default(),
+        &ledger,
+        &sample_bronze_commit_config(),
+        &staged,
+        "application/zip",
+        at,
+    )
+    .await
+    .expect("the staged replay lands");
+    let sha = "57fcb075be204182c3aa5cde910a6987ae6e58b8c06ee2dbfafec89f15c42139";
+    assert_eq!(
+        ledger.one_landing().expect("one landing"),
+        json!({
+            "source": {
+                "slug": "vworldkr__parcel",
+                "name": "V-World parcel dataset file",
+                "provider": "vworld.kr",
+                "dataset_name": "parcel",
+                "base_url": "https://www.vworld.kr",
+                "auth_kind": "Manual",
+                "payload_format": "Zip",
+                "terms_url": "https://www.vworld.kr/dev/v4dv_2ddataguide_s002.do",
+                "is_active": true,
+                "created_at": "2099-02-01T03:04:05Z",
+                "updated_at": "2099-02-01T03:04:05Z",
+                "version": 1,
+            },
+            "run": {
+                "trigger": "Manual",
+                "status": "Running",
+                "request_params": {
+                    "sourceAcquisitionLane": "provider_acquisition_replay",
+                    "operation": "parcel",
+                    "providerFileId": "20991231DS99991-9002",
+                    "providerFileName": "9002.zip",
+                    "sourceSlug": "vworldkr__parcel",
+                    "objectKey": "bronze/source=vworldkr__parcel/20991231DS99991-9002.zip",
+                },
+                "started_at": "2099-02-01T03:04:05Z",
+                "logical_records_seen": 0,
+                "objects_written": 0,
+                "created_at": "2099-02-01T03:04:05Z",
+                "updated_at": "2099-02-01T03:04:05Z",
+                "version": 1,
+            },
+            "object": {
+                "source_partition_key": "operation=parcel/provider_file_id=20991231DS99991-9002",
+                "source_identity_key": "provider_file_id=20991231DS99991-9002",
+                "dedupe_key": format!(
+                    "vworldkr__parcel:provider_file_id=20991231DS99991-9002:sha256={sha}"
+                ),
+                "request_params": {
+                    "operation": "parcel",
+                    "provider_file_period": null,
+                    "provider_snapshot_date": null,
+                    "provider_file_id": "20991231DS99991-9002",
+                    "provider_file_name": "9002.zip",
+                    "provider_updated_at": null,
+                    "raw_preserved": true,
+                },
+                "object_key": "bronze/source=vworldkr__parcel/20991231DS99991-9002.zip",
+                "checksum_sha256": sha,
+                "content_type": "application/zip",
+                "size_bytes": 22,
+                "collected_at": "2099-02-01T03:04:05Z",
+                "snapshot_period": "2099-02",
+                "snapshot_date": "2099-02-01",
+                "snapshot_granularity": "Day",
+                "snapshot_basis": "CollectedAtFallback",
+                "provider_file_id": "20991231DS99991-9002",
+                "provider_file_name": "9002.zip",
+                "created_at": "2099-02-01T03:04:05Z",
+            },
+            "end": {
+                "status": "succeeded",
+                "logical_records_seen": 0,
+                "objects_written": 1,
+                "error_message": null,
+            },
+        })
+    );
+    tokio::fs::remove_dir_all(temp_dir)
+        .await
+        .expect("remove temp dir");
 }

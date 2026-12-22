@@ -1,13 +1,7 @@
-use std::sync::Mutex;
-
 use anyhow::Context;
-use async_trait::async_trait;
-use collection_application::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
-use collection_domain::{
-    BronzeObject, CollectionError, IngestionRun, SchemaProfile, SourceCatalogEntry,
-};
 use foundation_outbox::FileObjectStorage;
-use foundation_shared_kernel::ids::SourceCatalogId;
+use foundation_publisher_collection::recording_ledger::RecordingLedger;
+use serde_json::json;
 use uuid::Uuid;
 
 use super::{
@@ -127,87 +121,6 @@ fn the_dataset_is_registered_in_the_endpoint_catalog() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[derive(Default)]
-struct RecordingUow {
-    runs: Mutex<Vec<IngestionRun>>,
-    completions: Mutex<Vec<CompleteIngestionRunCommand>>,
-    objects: Mutex<Vec<BronzeObject>>,
-}
-
-fn poisoned(_: impl std::fmt::Debug) -> CollectionError {
-    CollectionError::Infrastructure("lock poisoned".to_owned())
-}
-
-#[async_trait]
-impl BronzeIngestUnitOfWork for RecordingUow {
-    async fn upsert_source_catalog_entry(
-        &self,
-        entry: &SourceCatalogEntry,
-    ) -> Result<SourceCatalogEntry, CollectionError> {
-        let mut source = entry.clone();
-        source.id = SourceCatalogId::new(Uuid::from_u128(u128::from(
-            entry.slug.bytes().map(u32::from).sum::<u32>(),
-        )));
-        Ok(source)
-    }
-
-    async fn create_ingestion_run(
-        &self,
-        run: &IngestionRun,
-    ) -> Result<IngestionRun, CollectionError> {
-        self.runs.lock().map_err(poisoned)?.push(run.clone());
-        Ok(run.clone())
-    }
-
-    async fn complete_ingestion_run(
-        &self,
-        command: CompleteIngestionRunCommand,
-    ) -> Result<IngestionRun, CollectionError> {
-        self.completions
-            .lock()
-            .map_err(poisoned)?
-            .push(command.clone());
-        self.runs
-            .lock()
-            .map_err(poisoned)?
-            .iter()
-            .find(|run| run.id == command.id)
-            .cloned()
-            .ok_or_else(|| CollectionError::IngestionRunNotFound(command.id.to_string()))
-    }
-
-    async fn find_bronze_object_by_object_key(
-        &self,
-        source_catalog_id: SourceCatalogId,
-        object_key: &str,
-    ) -> Result<Option<BronzeObject>, CollectionError> {
-        Ok(self
-            .objects
-            .lock()
-            .map_err(poisoned)?
-            .iter()
-            .find(|o| {
-                o.source_catalog_id == source_catalog_id && o.object_key.as_str() == object_key
-            })
-            .cloned())
-    }
-
-    async fn record_bronze_object(
-        &self,
-        object: &BronzeObject,
-    ) -> Result<BronzeObject, CollectionError> {
-        self.objects.lock().map_err(poisoned)?.push(object.clone());
-        Ok(object.clone())
-    }
-
-    async fn upsert_schema_profile(
-        &self,
-        profile: &SchemaProfile,
-    ) -> Result<SchemaProfile, CollectionError> {
-        Ok(profile.clone())
-    }
-}
-
 #[tokio::test]
 async fn a_table_is_committed_once_and_a_local_copy_kept() -> anyhow::Result<()> {
     let root = std::env::temp_dir().join(format!("code-go-kr-{}", Uuid::new_v4()));
@@ -221,26 +134,86 @@ async fn a_table_is_committed_once_and_a_local_copy_kept() -> anyhow::Result<()>
     };
     let fetched = table(b"<table><tr><td>synthetic</td></tr></table>");
     let storage = FileObjectStorage::new(root.join("bronze"))?;
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     let object = persist(&config, &fetched, at(), &uow, &storage).await?;
     assert!(object.written);
     assert_eq!(std::fs::read(&object.local_path)?, fetched.bytes);
     assert!(root.join("bronze").join(&object.object_key).exists());
-    assert!(uow
-        .completions
-        .lock()
-        .map_err(|_| anyhow::anyhow!("lock"))?
-        .iter()
-        .all(|done| done.objects_written == 1));
+    let sha = "2e858b05b900ddca9e932ba4a8500debf2215987a81e950d8a42ddd35b2a1155";
+    assert_eq!(object.checksum_sha256, sha);
+    assert_eq!(
+        uow.one_landing()?,
+        json!({
+            "source": {
+                "slug": "codegokr__legal_dong_code",
+                "name": "행정표준코드 법정동 전체 표",
+                "provider": "code.go.kr",
+                "dataset_name": "legal_dong_code",
+                "base_url": "https://www.code.go.kr",
+                "auth_kind": "NoAuth",
+                "payload_format": "Html",
+                "collection_frequency": "daily",
+                "is_active": true,
+                "created_at": "2099-01-02T03:04:05Z",
+                "updated_at": "2099-01-02T03:04:05Z",
+                "version": 1,
+            },
+            "run": {
+                "trigger": "Scheduled",
+                "status": "Running",
+                "request_params": {
+                    "operation": "regCodeL",
+                    "objects": 1,
+                    "rate": config.rate.evidence(),
+                },
+                "started_at": "2099-01-02T03:04:05Z",
+                "logical_records_seen": 0,
+                "objects_written": 0,
+                "created_at": "2099-01-02T03:04:05Z",
+                "updated_at": "2099-01-02T03:04:05Z",
+                "version": 1,
+            },
+            "object": {
+                "source_partition_key": "operation=regCodeL/provider_file_id=regcode",
+                "source_identity_key": "provider_file_id=regcode",
+                "dedupe_key": format!(
+                    "codegokr__legal_dong_code:provider_file_id=regcode:sha256={sha}"
+                ),
+                "request_params": {
+                    "operation": "regCodeL",
+                    "provider_file_period": null,
+                    "provider_snapshot_date": "2099-01-02",
+                    "provider_file_id": "regcode",
+                    "provider_file_name": "regcode.html",
+                    "provider_updated_at": null,
+                    "raw_preserved": true,
+                },
+                "object_key": format!(
+                    "bronze/source=codegokr__legal_dong_code/operation=regCodeL/regcode--sha256-{sha}.html"
+                ),
+                "checksum_sha256": sha,
+                "content_type": "text/html;charset=UTF-8",
+                "size_bytes": 42,
+                "collected_at": "2099-01-02T03:04:05Z",
+                "snapshot_period": "2099-01",
+                "snapshot_date": "2099-01-02",
+                "snapshot_granularity": "Day",
+                "snapshot_basis": "ProviderSnapshotDate",
+                "provider_file_id": "regcode",
+                "provider_file_name": "regcode.html",
+                "created_at": "2099-01-02T03:04:05Z",
+            },
+            "end": {
+                "status": "succeeded",
+                "logical_records_seen": 1,
+                "objects_written": 1,
+                "error_message": null,
+            },
+        })
+    );
     // A retry of the same bytes is the committer's idempotent success, not a second object.
     persist(&config, &fetched, at(), &uow, &storage).await?;
-    assert_eq!(
-        uow.objects
-            .lock()
-            .map_err(|_| anyhow::anyhow!("lock"))?
-            .len(),
-        1
-    );
+    assert_eq!(uow.objects()?.len(), 1);
     // A changed table, the same run or the next day, is its own object beside the first: the key
     // names the bytes, never the run.
     let later = at() + chrono::Duration::days(1);
@@ -256,5 +229,38 @@ async fn a_table_is_committed_once_and_a_local_copy_kept() -> anyhow::Result<()>
     assert!(root.join("bronze").join(&object.object_key).exists());
     std::fs::remove_dir_all(&root)?;
     assert!(PREFIX.starts_with("FOUNDATION_PLATFORM_"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_key_that_holds_other_bytes_is_refused_and_left_as_it_is() -> anyhow::Result<()> {
+    let root = std::env::temp_dir().join(format!("code-go-kr-{}", Uuid::new_v4()));
+    let config = CollectConfig {
+        base_uri: "http://127.0.0.1:9".to_owned(),
+        rate: outbound_http_infrastructure::ProviderRate::new("code.go.kr"),
+        live_write: true,
+        output_dir: root.join("out"),
+        changed_since: None,
+        state_dir: None,
+    };
+    let fetched = table(b"<table>synthetic</table>");
+    let run = foundation_shared_kernel::ids::IngestionRunId::new(Uuid::new_v4());
+    let held = root
+        .join("bronze")
+        .join(plan(&fetched, run, at())?.object_key.as_str());
+    std::fs::create_dir_all(held.parent().context("the key has a folder")?)?;
+    std::fs::write(&held, b"other bytes")?;
+    let storage = FileObjectStorage::new(root.join("bronze"))?;
+    let uow = RecordingLedger::default();
+    let refused = persist(&config, &fetched, at(), &uow, &storage).await;
+    let error = refused.err().context("other bytes at the key")?;
+    assert!(
+        format!("{error:#}").contains("checksum conflict"),
+        "{error:#}"
+    );
+    assert_eq!(std::fs::read(&held)?, b"other bytes");
+    assert!(uow.objects()?.is_empty());
+    assert!(uow.completions()?.is_empty(), "the run did not succeed");
+    std::fs::remove_dir_all(&root)?;
     Ok(())
 }

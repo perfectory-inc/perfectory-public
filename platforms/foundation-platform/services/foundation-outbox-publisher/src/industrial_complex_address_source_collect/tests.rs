@@ -6,17 +6,13 @@ use super::{
     NATIONAL_SCOPE_PARTITION_VALUE, PROVIDER,
 };
 
-use std::{path::Path, sync::Mutex};
+use std::path::Path;
 
-use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
-use collection_application::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
-use collection_domain::{
-    provider_id, source_slug, BronzeObject, CollectionError, IngestionRun, SchemaProfile,
-    SourceCatalogEntry,
-};
+use collection_domain::{provider_id, source_slug};
 use foundation_outbox::FileObjectStorage;
-use foundation_shared_kernel::ids::{IngestionRunId, SourceCatalogId};
+use foundation_publisher_collection::recording_ledger::RecordingLedger;
+use foundation_shared_kernel::ids::IngestionRunId;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -213,83 +209,6 @@ fn detail_codes_are_the_profile_codes_the_bulk_list_lacks() {
     );
 }
 
-#[derive(Default)]
-struct RecordingUow {
-    runs: Mutex<Vec<IngestionRun>>,
-    objects: Mutex<Vec<BronzeObject>>,
-}
-
-fn poisoned(_: impl std::fmt::Debug) -> CollectionError {
-    CollectionError::Infrastructure("lock poisoned".to_owned())
-}
-
-#[async_trait]
-impl BronzeIngestUnitOfWork for RecordingUow {
-    async fn upsert_source_catalog_entry(
-        &self,
-        entry: &SourceCatalogEntry,
-    ) -> Result<SourceCatalogEntry, CollectionError> {
-        // One id per slug, as the ledger's upsert on `slug` returns.
-        let mut source = entry.clone();
-        source.id = SourceCatalogId::new(Uuid::from_u128(u128::from(
-            entry.slug.bytes().map(u32::from).sum::<u32>(),
-        )));
-        Ok(source)
-    }
-
-    async fn create_ingestion_run(
-        &self,
-        run: &IngestionRun,
-    ) -> Result<IngestionRun, CollectionError> {
-        self.runs.lock().map_err(poisoned)?.push(run.clone());
-        Ok(run.clone())
-    }
-
-    async fn complete_ingestion_run(
-        &self,
-        command: CompleteIngestionRunCommand,
-    ) -> Result<IngestionRun, CollectionError> {
-        self.runs
-            .lock()
-            .map_err(poisoned)?
-            .iter()
-            .find(|run| run.id == command.id)
-            .cloned()
-            .ok_or_else(|| CollectionError::IngestionRunNotFound(command.id.to_string()))
-    }
-
-    async fn find_bronze_object_by_object_key(
-        &self,
-        source_catalog_id: SourceCatalogId,
-        object_key: &str,
-    ) -> Result<Option<BronzeObject>, CollectionError> {
-        Ok(self
-            .objects
-            .lock()
-            .map_err(poisoned)?
-            .iter()
-            .find(|o| {
-                o.source_catalog_id == source_catalog_id && o.object_key.as_str() == object_key
-            })
-            .cloned())
-    }
-
-    async fn record_bronze_object(
-        &self,
-        object: &BronzeObject,
-    ) -> Result<BronzeObject, CollectionError> {
-        self.objects.lock().map_err(poisoned)?.push(object.clone());
-        Ok(object.clone())
-    }
-
-    async fn upsert_schema_profile(
-        &self,
-        profile: &SchemaProfile,
-    ) -> Result<SchemaProfile, CollectionError> {
-        Ok(profile.clone())
-    }
-}
-
 fn at() -> DateTime<Utc> {
     DateTime::parse_from_rfc3339("2099-01-02T04:40:00Z")
         .map(|value| value.with_timezone(&Utc))
@@ -327,7 +246,7 @@ fn list_answer(codes: &[&str]) -> anyhow::Result<FetchedDataset> {
 }
 
 async fn collect(
-    uow: &RecordingUow,
+    uow: &RecordingLedger,
     storage: &FileObjectStorage,
     answer: FetchedDataset,
     at: DateTime<Utc>,
@@ -352,12 +271,8 @@ fn write_object(root: &Path, key: &str, bytes: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn recorded(uow: &RecordingUow) -> anyhow::Result<usize> {
-    Ok(uow
-        .objects
-        .lock()
-        .map_err(|_| anyhow::anyhow!("lock poisoned"))?
-        .len())
+fn recorded(uow: &RecordingLedger) -> anyhow::Result<usize> {
+    Ok(uow.objects()?.len())
 }
 
 const HAND_LOAD_KEY: &str = "bronze/source=industrylandorkr__industrial_complex_list/operation=danjiList/scope=national/page-000001.json";
@@ -373,7 +288,7 @@ async fn a_new_answer_lands_beside_the_hand_load_and_the_same_answer_is_unchange
 ) -> anyhow::Result<()> {
     let root = std::env::temp_dir().join(format!("ilis-address-source-{}", Uuid::new_v4()));
     let storage = FileObjectStorage::new(&root)?;
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     write_object(&root, HAND_LOAD_KEY, HAND_LOAD_BYTES)?;
 
     let first = collect(&uow, &storage, list_answer(&["99999A", "99999B"])?, at()).await?;
@@ -417,7 +332,7 @@ async fn a_new_answer_lands_beside_the_hand_load_and_the_same_answer_is_unchange
 async fn an_answer_bronze_holds_without_a_row_is_recorded_not_refused() -> anyhow::Result<()> {
     let root = std::env::temp_dir().join(format!("ilis-address-source-{}", Uuid::new_v4()));
     let storage = FileObjectStorage::new(&root)?;
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     let answer = list_answer(&["99999A"])?;
     let planned = compile_plan(&answer, IngestionRunId::new(Uuid::new_v4()), at())?;
     write_object(&root, planned.object_key.as_str(), &answer.raw_payload)?;

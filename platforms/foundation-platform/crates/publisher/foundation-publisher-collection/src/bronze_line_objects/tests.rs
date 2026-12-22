@@ -1,19 +1,15 @@
 use std::io::{Read as _, Write as _};
 use std::path::Path;
-use std::sync::Mutex;
 use std::time::Duration;
 
-use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use collection_application::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
-use collection_domain::{
-    source_slug, BronzeObject, CollectionError, IngestionRun, SchemaProfile, SourceAuthKind,
-    SourceCatalogEntry, SourcePayloadFormat,
-};
+use collection_domain::{source_slug, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat};
 use foundation_outbox::FileObjectStorage;
 use foundation_shared_kernel::ids::SourceCatalogId;
 use serde_json::{json, Value as JsonValue};
 use uuid::Uuid;
+
+use crate::recording_ledger::RecordingLedger;
 
 use super::{close_after_seconds, JsonLinesWriter, LineObject, LineObjects, Target, CONTRACT_JSON};
 
@@ -69,7 +65,7 @@ fn lane(
     }
 }
 
-type DryRun<'a> = Target<'a, RecordingUow, FileObjectStorage>;
+type DryRun<'a> = Target<'a, RecordingLedger, FileObjectStorage>;
 
 /// The court and onbid helpers this writer replaces: each line, then a newline, into one gzip
 /// stream at the default level.
@@ -265,7 +261,7 @@ async fn a_content_qualified_key_carries_the_checksum() {
 async fn a_live_object_is_committed_in_a_run_of_its_own_with_the_lanes_parameters() {
     let dir = tempfile::tempdir().unwrap();
     let storage = FileObjectStorage::new(dir.path().join("bronze")).unwrap();
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     let params = || json!({"night": {"requests_sent": 3}});
     let lines = vec![
         r#"{"operation":"syntheticOperation","body":"{}"}"#.to_owned(),
@@ -286,7 +282,7 @@ async fn a_live_object_is_committed_in_a_run_of_its_own_with_the_lanes_parameter
     assert_eq!(stored, old_text_helper(&lines));
     assert_eq!(text_of(&stored), format!("{}\n{}\n", lines[0], lines[1]));
 
-    let recorded = uow.objects.lock().unwrap().clone();
+    let recorded = uow.objects().unwrap();
     assert_eq!(recorded.len(), 1);
     assert_eq!(recorded[0].logical_record_count, Some(2));
     assert_eq!(recorded[0].request_params["night"]["requests_sent"], 3);
@@ -294,7 +290,7 @@ async fn a_live_object_is_committed_in_a_run_of_its_own_with_the_lanes_parameter
         recorded[0].request_params["provider_file_id"],
         "synthetic-lines-part0001"
     );
-    let runs = uow.runs.lock().unwrap().clone();
+    let runs = uow.runs().unwrap();
     assert_eq!(
         runs[0].request_params,
         json!({"operation": "syntheticOperation", "object": 0, "lines": 2, "night": {"requests_sent": 3}})
@@ -310,80 +306,5 @@ async fn a_live_object_is_committed_in_a_run_of_its_own_with_the_lanes_parameter
     let retried = again.finish().await.unwrap();
     assert_eq!(retried[0].object_key, object.object_key);
     assert!(!retried[0].new, "Bronze held it before this run");
-    assert_eq!(uow.objects.lock().unwrap().len(), 1);
-}
-
-#[derive(Default)]
-struct RecordingUow {
-    runs: Mutex<Vec<IngestionRun>>,
-    objects: Mutex<Vec<BronzeObject>>,
-}
-
-fn poisoned(_: impl std::fmt::Debug) -> CollectionError {
-    CollectionError::Infrastructure("lock poisoned".to_owned())
-}
-
-#[async_trait]
-impl BronzeIngestUnitOfWork for RecordingUow {
-    async fn upsert_source_catalog_entry(
-        &self,
-        entry: &SourceCatalogEntry,
-    ) -> Result<SourceCatalogEntry, CollectionError> {
-        // An upsert returns the source's one id, as the database does.
-        let mut source = entry.clone();
-        source.id = SourceCatalogId::new(Uuid::new_v5(&Uuid::NAMESPACE_OID, entry.slug.as_bytes()));
-        Ok(source)
-    }
-
-    async fn create_ingestion_run(
-        &self,
-        run: &IngestionRun,
-    ) -> Result<IngestionRun, CollectionError> {
-        self.runs.lock().map_err(poisoned)?.push(run.clone());
-        Ok(run.clone())
-    }
-
-    async fn complete_ingestion_run(
-        &self,
-        command: CompleteIngestionRunCommand,
-    ) -> Result<IngestionRun, CollectionError> {
-        self.runs
-            .lock()
-            .map_err(poisoned)?
-            .iter()
-            .find(|run| run.id == command.id)
-            .cloned()
-            .ok_or_else(|| CollectionError::IngestionRunNotFound(command.id.to_string()))
-    }
-
-    async fn find_bronze_object_by_object_key(
-        &self,
-        source_catalog_id: SourceCatalogId,
-        object_key: &str,
-    ) -> Result<Option<BronzeObject>, CollectionError> {
-        Ok(self
-            .objects
-            .lock()
-            .map_err(poisoned)?
-            .iter()
-            .find(|o| {
-                o.source_catalog_id == source_catalog_id && o.object_key.as_str() == object_key
-            })
-            .cloned())
-    }
-
-    async fn record_bronze_object(
-        &self,
-        object: &BronzeObject,
-    ) -> Result<BronzeObject, CollectionError> {
-        self.objects.lock().map_err(poisoned)?.push(object.clone());
-        Ok(object.clone())
-    }
-
-    async fn upsert_schema_profile(
-        &self,
-        profile: &SchemaProfile,
-    ) -> Result<SchemaProfile, CollectionError> {
-        Ok(profile.clone())
-    }
+    assert_eq!(uow.objects().unwrap().len(), 1);
 }

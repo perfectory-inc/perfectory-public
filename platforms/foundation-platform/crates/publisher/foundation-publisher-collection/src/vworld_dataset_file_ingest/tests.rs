@@ -3,9 +3,7 @@ use std::sync::{Mutex, MutexGuard};
 use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::{DateTime, NaiveDate, Utc};
-use collection_application::ports::{
-    BronzeIngestRepository, BronzeIngestUnitOfWork, CompleteIngestionRunCommand,
-};
+use collection_application::ports::BronzeIngestRepository;
 use collection_domain::CollectionError;
 use collection_domain::{
     BronzeObject, IngestionRun, IngestionRunStatus, SchemaProfile, SnapshotBasis,
@@ -25,6 +23,8 @@ use foundation_shared_kernel::ObjectKey;
 use futures_util::{stream, StreamExt as _};
 use serde_json::json;
 use uuid::Uuid;
+
+use crate::recording_ledger::RecordingLedger;
 
 use super::{
     download_request_from_inventory_file, eligible_inventory_file_count, existing_file_report,
@@ -167,7 +167,7 @@ async fn persist_file_stream_records_file_metadata_after_storage_write() -> Test
     let expected_source_partition_key =
         "operation=boundary_census_emd/provider_file_id=20991231DS99994-9007".to_owned();
     let expected_size_bytes = raw_payload.len() as u64;
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     let storage = RecordingObjectStorage::default();
 
     persist_file_stream_with_adapters(
@@ -220,6 +220,80 @@ async fn persist_file_stream_records_file_metadata_after_storage_write() -> Test
     assert_eq!(completions[0].objects_written, 1);
     assert_eq!(completions[0].logical_records_seen, 0);
     assert_eq!(completions[0].error_message, None);
+    assert_eq!(
+        uow.one_landing()?,
+        json!({
+            "source": {
+                "slug": "vworldkr__boundary_census_emd",
+                "name": "VWorld boundary census emd",
+                "provider": "vworld.kr",
+                "dataset_name": "boundary_census_emd",
+                "base_url": "https://www.vworld.kr",
+                "auth_kind": "Manual",
+                "payload_format": "Unknown",
+                "terms_url": "https://www.vworld.kr/dtmk/dtmk_ntads_s001.do",
+                "is_active": true,
+                "created_at": "2026-06-04T00:00:00Z",
+                "updated_at": "2026-06-04T00:00:00Z",
+                "version": 1,
+            },
+            "run": {
+                "trigger": "Manual",
+                "status": "Running",
+                "request_params": {
+                    "sourceAcquisitionLane": "provider_dataset_file",
+                    "endpointSlug": "vworld-dataset-boundary_census_emd",
+                    "operation": "boundary_census_emd",
+                    "svcCde": "MK",
+                    "dsId": "30017",
+                    "downloadDsId": "20991231DS99994",
+                    "fileNo": "9007",
+                    "providerFileName": "SYNTHETIC_BOUNDARY_ARCHIVE.zip",
+                    "downloadKind": "single_resource_file",
+                    "objectKey": "bronze/source=vworldkr__boundary_census_emd/20991231DS99994-9007.zip",
+                },
+                "started_at": "2026-06-04T00:00:00Z",
+                "logical_records_seen": 0,
+                "objects_written": 0,
+                "created_at": "2026-06-04T00:00:00Z",
+                "updated_at": "2026-06-04T00:00:00Z",
+                "version": 1,
+            },
+            "object": {
+                "source_partition_key": "operation=boundary_census_emd/provider_file_id=20991231DS99994-9007",
+                "source_identity_key": "provider_file_id=20991231DS99994-9007",
+                "dedupe_key": "vworldkr__boundary_census_emd:provider_file_id=20991231DS99994-9007:sha256=079ff422a0dbbe492a772517aded3ebdea534bbc915dc64e98ff13b3d4acf73e",
+                "request_params": {
+                    "operation": "boundary_census_emd",
+                    "provider_file_period": "2026-05",
+                    "provider_snapshot_date": null,
+                    "provider_file_id": "20991231DS99994-9007",
+                    "provider_file_name": "SYNTHETIC_BOUNDARY_ARCHIVE.zip",
+                    "provider_updated_at": "2026-05-13",
+                    "raw_preserved": true,
+                },
+                "object_key": "bronze/source=vworldkr__boundary_census_emd/20991231DS99994-9007.zip",
+                "checksum_sha256": "079ff422a0dbbe492a772517aded3ebdea534bbc915dc64e98ff13b3d4acf73e",
+                "content_type": "application/zip",
+                "size_bytes": 16,
+                "collected_at": "2026-06-04T00:00:00Z",
+                "snapshot_period": "2026-05",
+                "snapshot_date": "2026-05-01",
+                "snapshot_granularity": "Month",
+                "snapshot_basis": "ProviderFilePeriod",
+                "provider_file_id": "20991231DS99994-9007",
+                "provider_file_name": "SYNTHETIC_BOUNDARY_ARCHIVE.zip",
+                "provider_updated_at": "2026-05-13",
+                "created_at": "2026-06-04T00:00:00Z",
+            },
+            "end": {
+                "status": "succeeded",
+                "logical_records_seen": 0,
+                "objects_written": 1,
+                "error_message": null,
+            },
+        })
+    );
     Ok(())
 }
 
@@ -238,7 +312,7 @@ async fn persist_file_stream_recovers_missing_row_on_create_only_collision() -> 
         "bronze/source=vworldkr__boundary_census_emd/20991231DS99994-9007.zip".to_owned();
     let rehashed_checksum = "b".repeat(64);
     let rehashed_size = 4242;
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     // The existing object collides on the CreateOnly stream; the read-back rehash makes it OURS so
     // the committer recovers the missing row rather than failing.
     let storage = RecordingObjectStorage::already_exists(StreamingObjectRehash {
@@ -291,7 +365,7 @@ async fn persist_file_stream_marks_run_failed_when_storage_write_fails() -> Test
     );
     let run_id = test_run_id("018f0000-0000-7000-8000-000000000306")?;
     let started_at = test_started_at()?;
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     let storage = RecordingObjectStorage::failing("simulated R2 failure");
 
     let error = persist_file_stream_with_adapters(
@@ -333,7 +407,7 @@ async fn existing_file_report_marks_provider_file_as_skipped() -> TestResult {
         existing_object_key,
         5678,
     )?);
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
 
     let report = existing_file_report(&job, &inventory_file, started_at, &repo, &uow)
         .await?
@@ -359,7 +433,7 @@ async fn a_newer_release_under_the_same_file_number_is_downloaded() -> TestResul
         "bronze/source=vworldkr__boundary_census_emd/20991231DS99994-9007.zip",
         5678,
     )?);
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
 
     let report =
         existing_file_report(&job, &inventory_file, test_started_at()?, &repo, &uow).await?;
@@ -381,7 +455,7 @@ async fn without_a_listed_update_date_the_file_number_decides() -> TestResult {
         "bronze/source=vworldkr__boundary_census_emd/20991231DS99994-9007.zip",
         5678,
     )?);
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
 
     let report = existing_file_report(&job, &inventory_file, test_started_at()?, &repo, &uow)
         .await?
@@ -612,7 +686,7 @@ async fn a_content_addressed_file_lands_under_its_checksum() -> TestResult {
     let spool = TestSpool::new(u64::MAX)?;
     let raw_payload = b"PK\x03\x04vworld bytes".to_vec();
     let checksum = sha256_hex(&raw_payload);
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     let storage = RecordingObjectStorage::default();
 
     let report = persist_file_stream_with_adapters(
@@ -650,7 +724,7 @@ async fn a_rerun_of_the_same_bytes_finds_its_object_and_writes_nothing() -> Test
     let spool = TestSpool::new(u64::MAX)?;
     let raw_payload = b"PK\x03\x04vworld bytes".to_vec();
     let checksum = sha256_hex(&raw_payload);
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     let storage = RecordingObjectStorage {
         rehash: Some(StreamingObjectRehash {
             checksum_sha256: checksum.clone(),
@@ -693,7 +767,7 @@ async fn a_rerun_of_the_same_bytes_finds_its_object_and_writes_nothing() -> Test
 #[tokio::test]
 async fn a_content_key_holding_other_bytes_is_refused() -> TestResult {
     let spool = TestSpool::new(u64::MAX)?;
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     let storage = RecordingObjectStorage {
         rehash: Some(StreamingObjectRehash {
             checksum_sha256: "c".repeat(64),
@@ -736,7 +810,7 @@ async fn a_content_key_holding_other_bytes_is_refused() -> TestResult {
 #[tokio::test]
 async fn a_content_addressed_body_shorter_than_declared_is_refused() -> TestResult {
     let spool = TestSpool::new(u64::MAX)?;
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     let storage = RecordingObjectStorage::default();
     let short = VWorldDatasetFileStream::from_body_stream(
         "application/zip".to_owned(),
@@ -781,7 +855,7 @@ async fn a_held_release_is_held_whatever_its_key_form() -> TestResult {
         &format!("{CONTENT_BASE_KEY}.zip"),
         5678,
     )?;
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
 
     let held = existing_file_report(
         &job,
@@ -832,7 +906,7 @@ async fn a_row_without_a_known_checksum_is_not_held() -> TestResult {
             &test_inventory_file("30017", "20991231DS99994", "9007", "2026-05"),
             test_started_at()?,
             &RecordingRepo::with_existing(unknown.clone()),
-            &RecordingUow::default(),
+            &RecordingLedger::default(),
         )
         .await?;
         assert!(
@@ -872,7 +946,7 @@ async fn held_files_are_told_apart_from_files_bronze_lacks() -> TestResult {
         (1, selected("9008", 2, "2026-05-13")),
     ];
     let (held, pending) =
-        partition_held_files(files.clone(), false, &repo, &RecordingUow::default()).await?;
+        partition_held_files(files.clone(), false, &repo, &RecordingLedger::default()).await?;
     assert_eq!(held.len(), 1);
     assert_eq!(held[0].0, 0);
     assert_eq!(held[0].1.status, "skipped_existing");
@@ -883,12 +957,12 @@ async fn held_files_are_told_apart_from_files_bronze_lacks() -> TestResult {
 
     let newer = vec![(0, selected("9007", 4, "2026-09-15"))];
     let (held, pending) =
-        partition_held_files(newer, false, &repo, &RecordingUow::default()).await?;
+        partition_held_files(newer, false, &repo, &RecordingLedger::default()).await?;
     assert!(held.is_empty(), "a newer release is not held");
     assert_eq!(pending.len(), 1);
 
     let (held, pending) =
-        partition_held_files(files, true, &repo, &RecordingUow::default()).await?;
+        partition_held_files(files, true, &repo, &RecordingLedger::default()).await?;
     assert!(held.is_empty(), "a forced refetch holds nothing");
     assert_eq!(pending.len(), 2);
     Ok(())
@@ -1039,14 +1113,6 @@ pub(super) fn existing_bronze_object(
 }
 
 #[derive(Debug, Default)]
-pub(super) struct RecordingUow {
-    source: Mutex<Option<SourceCatalogEntry>>,
-    run: Mutex<Option<IngestionRun>>,
-    objects: Mutex<Vec<BronzeObject>>,
-    completions: Mutex<Vec<CompleteIngestionRunCommand>>,
-}
-
-#[derive(Debug, Default)]
 pub(super) struct RecordingRepo {
     existing: Mutex<Option<BronzeObject>>,
 }
@@ -1097,84 +1163,6 @@ impl BronzeIngestRepository for RecordingRepo {
         _run_id: IngestionRunId,
     ) -> Result<Vec<SchemaProfile>, CollectionError> {
         Ok(Vec::new())
-    }
-}
-
-impl RecordingUow {
-    fn objects(&self) -> Result<Vec<BronzeObject>, CollectionError> {
-        Ok(lock(&self.objects, "objects")?.clone())
-    }
-
-    fn completions(&self) -> Result<Vec<CompleteIngestionRunCommand>, CollectionError> {
-        Ok(lock(&self.completions, "completions")?.clone())
-    }
-}
-
-#[async_trait]
-impl BronzeIngestUnitOfWork for RecordingUow {
-    async fn upsert_source_catalog_entry(
-        &self,
-        entry: &SourceCatalogEntry,
-    ) -> Result<SourceCatalogEntry, CollectionError> {
-        *lock(&self.source, "source")? = Some(entry.clone());
-        Ok(entry.clone())
-    }
-
-    async fn create_ingestion_run(
-        &self,
-        run: &IngestionRun,
-    ) -> Result<IngestionRun, CollectionError> {
-        *lock(&self.run, "run")? = Some(run.clone());
-        Ok(run.clone())
-    }
-
-    async fn complete_ingestion_run(
-        &self,
-        command: CompleteIngestionRunCommand,
-    ) -> Result<IngestionRun, CollectionError> {
-        lock(&self.completions, "completions")?.push(command.clone());
-        let mut run = lock(&self.run, "run")?
-            .clone()
-            .ok_or_else(|| CollectionError::Infrastructure("run was not created".to_owned()))?;
-        run.status = command.status;
-        run.finished_at = Some(command.finished_at);
-        run.logical_records_seen = command.logical_records_seen;
-        run.objects_written = command.objects_written;
-        run.error_message = command.error_message;
-        *lock(&self.run, "run")? = Some(run.clone());
-        Ok(run)
-    }
-
-    async fn find_bronze_object_by_object_key(
-        &self,
-        source_catalog_id: SourceCatalogId,
-        object_key: &str,
-    ) -> Result<Option<BronzeObject>, CollectionError> {
-        Ok(lock(&self.objects, "objects")?
-            .iter()
-            .rev()
-            .find(|object| {
-                object.source_catalog_id == source_catalog_id
-                    && object.object_key.as_str() == object_key
-            })
-            .cloned())
-    }
-
-    async fn record_bronze_object(
-        &self,
-        object: &BronzeObject,
-    ) -> Result<BronzeObject, CollectionError> {
-        lock(&self.objects, "objects")?.push(object.clone());
-        Ok(object.clone())
-    }
-
-    async fn upsert_schema_profile(
-        &self,
-        _profile: &SchemaProfile,
-    ) -> Result<SchemaProfile, CollectionError> {
-        Err(CollectionError::Infrastructure(
-            "VWorld dataset file Bronze ingest must not upsert schema profiles".to_owned(),
-        ))
     }
 }
 
@@ -1371,7 +1359,7 @@ async fn a_large_body_is_spooled_to_disk_and_the_spool_file_is_removed() -> Test
         Some(with_header.len() as u64),
         stream::iter(chunks).boxed(),
     );
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     let storage = RecordingObjectStorage::default();
 
     let report = persist_file_stream_with_adapters(
@@ -1405,7 +1393,7 @@ async fn a_large_body_is_spooled_to_disk_and_the_spool_file_is_removed() -> Test
 #[tokio::test]
 async fn a_failed_upload_removes_the_spool_file() -> TestResult {
     let spool = TestSpool::new(u64::MAX)?;
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     let storage = RecordingObjectStorage {
         failure_message: Some("synthetic storage outage".to_owned()),
         ..RecordingObjectStorage::default()
@@ -1451,7 +1439,7 @@ async fn a_body_that_does_not_fit_the_spool_is_refused_before_it_is_read() -> Te
             .inspect(move |_| observed.store(true, std::sync::atomic::Ordering::SeqCst))
             .boxed(),
     );
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     let storage = RecordingObjectStorage::default();
 
     let error = persist_file_stream_with_adapters(

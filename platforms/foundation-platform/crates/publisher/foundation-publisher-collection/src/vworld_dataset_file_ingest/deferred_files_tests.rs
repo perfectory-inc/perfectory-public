@@ -3,14 +3,15 @@
 
 use collection_infrastructure::VWorldDatasetFileKind;
 
+use crate::recording_ledger::RecordingLedger;
+
 use super::deferred_files::{
     deferred_selection_archive_reports, excluded_selection_archives,
     held_or_deferred_selection_archive_reports, within_new_bytes_cap, DEFERRED_RUN_CAP_STATUS,
     DEFERRED_SELECTION_ARCHIVE_STATUS,
 };
 use super::tests::{
-    existing_bronze_object, selected, test_config, test_job, RecordingRepo, RecordingUow,
-    CONTENT_BASE_KEY,
+    existing_bronze_object, selected, test_config, test_job, RecordingRepo, CONTENT_BASE_KEY,
 };
 use super::{ingest_evidence, VWorldDatasetFileJob};
 
@@ -59,7 +60,7 @@ async fn a_held_archive_is_skipped_and_the_rest_are_deferred() -> TestResult {
     let archives =
         excluded_selection_archives(&[job_with_two_archives_and_a_plain_file()], None, true);
     let reports =
-        held_or_deferred_selection_archive_reports(archives, &repo, &RecordingUow::default())
+        held_or_deferred_selection_archive_reports(archives, &repo, &RecordingLedger::default())
             .await?;
     assert_eq!(reports.len(), 2);
     assert_eq!(reports[0].file_no, "9007");

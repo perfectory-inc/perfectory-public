@@ -3,9 +3,7 @@ use std::sync::{Mutex, MutexGuard};
 use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::{DateTime, NaiveDate, Utc};
-use collection_application::ports::{
-    BronzeIngestRepository, BronzeIngestUnitOfWork, CompleteIngestionRunCommand,
-};
+use collection_application::ports::BronzeIngestRepository;
 use collection_domain::CollectionError;
 use collection_domain::{
     BronzeObject, IngestionRun, IngestionRunStatus, SchemaProfile, SnapshotBasis,
@@ -21,6 +19,8 @@ use foundation_shared_kernel::ObjectKey;
 use futures_util::{stream, StreamExt as _};
 use serde_json::json;
 use uuid::Uuid;
+
+use crate::recording_ledger::RecordingLedger;
 
 use super::{
     collection_job_to_ingest_config, existing_collection_job_report, only_files,
@@ -43,7 +43,7 @@ async fn persist_bulk_file_stream_records_file_metadata_after_storage_write() ->
     let expected_source_partition_key =
         "operation=building_register_main/provider_file_id=OPN209912310000000008".to_owned();
     let expected_size_bytes = raw_payload.len() as u64;
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     let storage = RecordingObjectStorage::default();
 
     let report =
@@ -63,7 +63,7 @@ async fn persist_bulk_file_stream_records_file_metadata_after_storage_write() ->
     assert_eq!(streaming_writes[0].cache_control, "no-store, max-age=0");
     assert_eq!(streaming_writes[0].size_bytes, expected_size_bytes);
 
-    let source = uow.source()?;
+    let source = &uow.sources()?[0];
     assert_eq!(source.slug, config.source_slug);
     assert_eq!(source.provider, "hub.go.kr");
     assert_eq!(source.payload_format, SourcePayloadFormat::Zip);
@@ -91,6 +91,75 @@ async fn persist_bulk_file_stream_records_file_metadata_after_storage_write() ->
     assert_eq!(completions[0].objects_written, 1);
     assert_eq!(completions[0].logical_records_seen, 0);
     assert_eq!(completions[0].error_message, None);
+    assert_eq!(
+        uow.one_landing()?,
+        json!({
+            "source": {
+                "slug": "hubgokr__building_register_main",
+                "name": "hub.go.kr building-register main bulk",
+                "provider": "hub.go.kr",
+                "dataset_name": "building-register-main",
+                "base_url": "https://www.hub.go.kr",
+                "auth_kind": "Manual",
+                "payload_format": "Zip",
+                "terms_url": "https://www.hub.go.kr/portal/opn/lps/idx-lgcpt-pvsn-srvc-list.do",
+                "is_active": true,
+                "created_at": "2026-06-04T00:00:00Z",
+                "updated_at": "2026-06-04T00:00:00Z",
+                "version": 1,
+            },
+            "run": {
+                "trigger": "Manual",
+                "status": "Running",
+                "request_params": {
+                    "sourceAcquisitionLane": "bulk_file",
+                    "operation": "building_register_main",
+                    "providerFilePeriod": "2026-05",
+                    "providerFileId": "OPN209912310000000008",
+                    "providerFileName": "building_register_main_202605.zip",
+                    "objectKey": "bronze/source=hubgokr__building_register_main/OPN209912310000000008.zip",
+                },
+                "started_at": "2026-06-04T00:00:00Z",
+                "logical_records_seen": 0,
+                "objects_written": 0,
+                "created_at": "2026-06-04T00:00:00Z",
+                "updated_at": "2026-06-04T00:00:00Z",
+                "version": 1,
+            },
+            "object": {
+                "source_partition_key": "operation=building_register_main/provider_file_id=OPN209912310000000008",
+                "source_identity_key": "provider_file_id=OPN209912310000000008",
+                "dedupe_key": "hubgokr__building_register_main:provider_file_id=OPN209912310000000008:sha256=57fcb075be204182c3aa5cde910a6987ae6e58b8c06ee2dbfafec89f15c42139",
+                "request_params": {
+                    "operation": "building_register_main",
+                    "provider_file_period": "2026-05",
+                    "provider_snapshot_date": null,
+                    "provider_file_id": "OPN209912310000000008",
+                    "provider_file_name": "building_register_main_202605.zip",
+                    "provider_updated_at": null,
+                    "raw_preserved": true,
+                },
+                "object_key": "bronze/source=hubgokr__building_register_main/OPN209912310000000008.zip",
+                "checksum_sha256": "57fcb075be204182c3aa5cde910a6987ae6e58b8c06ee2dbfafec89f15c42139",
+                "content_type": "application/zip",
+                "size_bytes": 22,
+                "collected_at": "2026-06-04T00:00:00Z",
+                "snapshot_period": "2026-05",
+                "snapshot_date": "2026-05-01",
+                "snapshot_granularity": "Month",
+                "snapshot_basis": "ProviderFilePeriod",
+                "provider_file_id": "OPN209912310000000008",
+                "provider_file_name": "building_register_main_202605.zip",
+                "created_at": "2026-06-04T00:00:00Z",
+            },
+            "end": {
+                "status": "succeeded",
+                "logical_records_seen": 0,
+                "objects_written": 1,
+                "error_message": null,
+            },
+        })
+    );
     Ok(())
 }
 
@@ -103,7 +172,7 @@ async fn persist_bulk_file_stream_marks_run_failed_when_storage_write_fails() ->
         "building_register_main_202605.zip",
         b"PK\x03\x04provider zip bytes".to_vec(),
     );
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     let storage = RecordingObjectStorage::failing("simulated R2 failure");
 
     let error =
@@ -187,7 +256,7 @@ async fn existing_collection_job_report_marks_provider_file_as_skipped() -> Test
         existing_object_key,
         1234,
     )?);
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
 
     let report = existing_collection_job_report(&job, &config, started_at, &repo, &uow)
         .await?
@@ -214,7 +283,7 @@ async fn pre_download_skip_taken_when_force_refetch_off_and_object_exists() -> T
         "bronze/source=hubgokr__building_register_main/OPN209912310000000008.zip",
         1234,
     )?);
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
 
     let report = pre_download_skip_report(false, &job, &config, started_at, &repo, &uow)
         .await?
@@ -238,7 +307,7 @@ async fn pre_download_skip_bypassed_when_force_refetch_on() -> TestResult {
         "bronze/source=hubgokr__building_register_main/OPN209912310000000008.zip",
         1234,
     )?);
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
 
     let report = pre_download_skip_report(true, &job, &config, started_at, &repo, &uow).await?;
 
@@ -381,14 +450,6 @@ fn existing_bronze_object(
 }
 
 #[derive(Debug, Default)]
-struct RecordingUow {
-    source: Mutex<Option<SourceCatalogEntry>>,
-    run: Mutex<Option<IngestionRun>>,
-    objects: Mutex<Vec<BronzeObject>>,
-    completions: Mutex<Vec<CompleteIngestionRunCommand>>,
-}
-
-#[derive(Debug, Default)]
 struct RecordingRepo {
     existing: Mutex<Option<BronzeObject>>,
 }
@@ -439,90 +500,6 @@ impl BronzeIngestRepository for RecordingRepo {
         _run_id: IngestionRunId,
     ) -> Result<Vec<SchemaProfile>, CollectionError> {
         Ok(Vec::new())
-    }
-}
-
-impl RecordingUow {
-    fn source(&self) -> Result<SourceCatalogEntry, CollectionError> {
-        lock(&self.source, "source")?
-            .clone()
-            .ok_or_else(|| CollectionError::Infrastructure("source was not recorded".to_owned()))
-    }
-
-    fn objects(&self) -> Result<Vec<BronzeObject>, CollectionError> {
-        Ok(lock(&self.objects, "objects")?.clone())
-    }
-
-    fn completions(&self) -> Result<Vec<CompleteIngestionRunCommand>, CollectionError> {
-        Ok(lock(&self.completions, "completions")?.clone())
-    }
-}
-
-#[async_trait]
-impl BronzeIngestUnitOfWork for RecordingUow {
-    async fn upsert_source_catalog_entry(
-        &self,
-        entry: &SourceCatalogEntry,
-    ) -> Result<SourceCatalogEntry, CollectionError> {
-        *lock(&self.source, "source")? = Some(entry.clone());
-        Ok(entry.clone())
-    }
-
-    async fn create_ingestion_run(
-        &self,
-        run: &IngestionRun,
-    ) -> Result<IngestionRun, CollectionError> {
-        *lock(&self.run, "run")? = Some(run.clone());
-        Ok(run.clone())
-    }
-
-    async fn complete_ingestion_run(
-        &self,
-        command: CompleteIngestionRunCommand,
-    ) -> Result<IngestionRun, CollectionError> {
-        lock(&self.completions, "completions")?.push(command.clone());
-        let mut run = lock(&self.run, "run")?
-            .clone()
-            .ok_or_else(|| CollectionError::Infrastructure("run was not created".to_owned()))?;
-        run.status = command.status;
-        run.finished_at = Some(command.finished_at);
-        run.logical_records_seen = command.logical_records_seen;
-        run.objects_written = command.objects_written;
-        run.error_message = command.error_message;
-        *lock(&self.run, "run")? = Some(run.clone());
-        Ok(run)
-    }
-
-    async fn find_bronze_object_by_object_key(
-        &self,
-        source_catalog_id: SourceCatalogId,
-        object_key: &str,
-    ) -> Result<Option<BronzeObject>, CollectionError> {
-        Ok(lock(&self.objects, "objects")?
-            .iter()
-            .rev()
-            .find(|object| {
-                object.source_catalog_id == source_catalog_id
-                    && object.object_key.as_str() == object_key
-            })
-            .cloned())
-    }
-
-    async fn record_bronze_object(
-        &self,
-        object: &BronzeObject,
-    ) -> Result<BronzeObject, CollectionError> {
-        lock(&self.objects, "objects")?.push(object.clone());
-        Ok(object.clone())
-    }
-
-    async fn upsert_schema_profile(
-        &self,
-        _profile: &SchemaProfile,
-    ) -> Result<SchemaProfile, CollectionError> {
-        Err(CollectionError::Infrastructure(
-            "bulk-file Bronze ingest must not upsert schema profiles".to_owned(),
-        ))
     }
 }
 

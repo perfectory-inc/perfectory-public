@@ -1,7 +1,7 @@
 //! `rt.molit.go.kr` real-transaction CSV export Bronze ingestion command.
 
 use anyhow::{bail, Context};
-use chrono::{NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use collection_application::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
 use collection_application::{
     plan_rt_molit_real_transaction_export, BronzeCommitter, BronzePayload, PlannedBronzeObject,
@@ -13,6 +13,7 @@ use collection_domain::{
     SourceCatalogEntry, SourcePayloadFormat,
 };
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
+use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::ledger_pool::{self, LedgerDatabase};
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
 use foundation_shared_kernel::settings::{self, non_blank};
@@ -425,7 +426,29 @@ pub(crate) async fn persist_plan(
     let storage = live_write_bronze_object_storage_from_env()
         .await
         .context("failed to configure object storage for rt.molit.go.kr export ingest")?;
-    let started_at = Utc::now();
+    persist_plan_with(
+        config,
+        provider_count,
+        plan,
+        Utc::now(),
+        &uow,
+        storage.as_ref(),
+    )
+    .await
+}
+
+async fn persist_plan_with<Uow, Storage>(
+    config: &RtMolitExportIngestConfig,
+    provider_count: u64,
+    plan: RtMolitRealTransactionExportPlan,
+    started_at: DateTime<Utc>,
+    uow: &Uow,
+    storage: &Storage,
+) -> anyhow::Result<()>
+where
+    Uow: BronzeIngestUnitOfWork + ?Sized,
+    Storage: ObjectStorageService + ?Sized,
+{
     let run_id = IngestionRunId::new(Uuid::new_v4());
     let source = uow
         .upsert_source_catalog_entry(&source_catalog_entry(config, started_at))
@@ -440,12 +463,12 @@ pub(crate) async fn persist_plan(
         ))
         .await
         .context("failed to create rt.molit.go.kr export ingestion run")?;
-    let writer = BronzeObjectStorageWriter::new(storage.as_ref());
+    let writer = BronzeObjectStorageWriter::new(storage);
     let record = bronze_object_record(&source, &run, started_at, provider_count, &plan);
     let outcome = BRONZE_COMMITTER
         .commit(
             &writer,
-            &uow,
+            uow,
             PlannedBronzeObject {
                 object_key: plan.object_key.as_str().to_owned(),
                 payload: BronzePayload::InMemory(plan.raw_payload),
@@ -704,6 +727,9 @@ fn live_write_enabled(value: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::recording_ledger::RecordingLedger;
+    use collection_application::plan_rt_molit_real_transaction_export_content_addressed;
+    use foundation_outbox::FileObjectStorage;
     use reqwest::header::HeaderValue;
 
     #[test]
@@ -843,6 +869,116 @@ mod tests {
         assert_eq!(config.base_uri, "https://example.test");
         assert_eq!(config.user_agent, "test-agent");
         assert_eq!(config.live_write.as_deref(), Some("1"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_export_is_recorded_with_the_providers_count() -> anyhow::Result<()> {
+        let request = RtMolitRealTransactionExportRequest {
+            contract_from: NaiveDate::from_ymd_opt(2099, 1, 1).context("date")?,
+            contract_to: NaiveDate::from_ymd_opt(2099, 1, 31).context("date")?,
+            scope: RtMolitExportScope::Nationwide,
+            thing_code: "H".to_owned(),
+            deal_type_code: "1".to_owned(),
+            response_format: "csv".to_owned(),
+        };
+        let config = RtMolitExportIngestConfig::from_input(RtMolitExportIngestInput {
+            request: request.clone(),
+            base_uri: None,
+            user_agent: None,
+            live_write: None,
+        })?;
+        let plan = plan_rt_molit_real_transaction_export_content_addressed(
+            RtMolitRealTransactionExportPlanInput {
+                source_slug: &config.source_slug,
+                request,
+                raw_payload: b"synthetic,csv\n".to_vec(),
+            },
+        )?;
+        let dir = tempfile::tempdir()?;
+        let storage = FileObjectStorage::new(dir.path())?;
+        let ledger = RecordingLedger::default();
+        let at = DateTime::parse_from_rfc3339("2099-02-01T03:04:05Z")?.to_utc();
+        persist_plan_with(&config, 3, plan, at, &ledger, &storage).await?;
+
+        let sha = "2283dafa5f901b6466bf9bba0f75b771298d316cb8d7463cf16a92bb94bb4949";
+        let key = format!(
+            "bronze/source=rtmolitgokr__real_transaction_industrial_trade/period=2099-01/scope=nationwide/export--sha256-{sha}.csv"
+        );
+        assert_eq!(std::fs::read(dir.path().join(&key))?, b"synthetic,csv\n");
+        assert_eq!(
+            ledger.one_landing()?,
+            json!({
+                "source": {
+                    "slug": "rtmolitgokr__real_transaction_industrial_trade",
+                    "name": "rt.molit.go.kr Real Transaction (real_transaction_industrial_trade)",
+                    "provider": "rt.molit.go.kr",
+                    "dataset_name": "real-transaction-industrial-trade",
+                    "base_url": "https://rt.molit.go.kr",
+                    "auth_kind": "NoAuth",
+                    "payload_format": "Csv",
+                    "terms_url": "https://rt.molit.go.kr/pt/xls/xls.do?mobileAt=",
+                    "is_active": true,
+                    "created_at": "2099-02-01T03:04:05Z",
+                    "updated_at": "2099-02-01T03:04:05Z",
+                    "version": 1,
+                },
+                "run": {
+                    "trigger": "Manual",
+                    "status": "Running",
+                    "request_params": {
+                        "source_slug": "rtmolitgokr__real_transaction_industrial_trade",
+                        "contract_from": "2099-01-01",
+                        "contract_to": "2099-01-31",
+                        "thing_code": "H",
+                        "deal_type_code": "1",
+                        "scope": {"kind": "nationwide"},
+                        "format": "csv",
+                        "provider_count": 3,
+                    },
+                    "started_at": "2099-02-01T03:04:05Z",
+                    "logical_records_seen": 0,
+                    "objects_written": 0,
+                    "created_at": "2099-02-01T03:04:05Z",
+                    "updated_at": "2099-02-01T03:04:05Z",
+                    "version": 1,
+                },
+                "object": {
+                    "source_partition_key": "thing=H/deal_type=1/contract_from=2099-01-01/contract_to=2099-01-31/scope=nationwide",
+                    "source_identity_key": "contract_from=2099-01-01/contract_to=2099-01-31/scope=nationwide/format=csv",
+                    "dedupe_key": format!(
+                        "rtmolitgokr__real_transaction_industrial_trade:contract_from=2099-01-01/contract_to=2099-01-31/scope=nationwide/format=csv:sha256={sha}"
+                    ),
+                    "request_params": {
+                        "srhThingNo": "H",
+                        "srhDelngSecd": "1",
+                        "srhAddrGbn": "1",
+                        "srhLfstsSecd": "1",
+                        "srhFromDt": "2099-01-01",
+                        "srhToDt": "2099-01-31",
+                        "format": "csv",
+                        "scope": "nationwide",
+                    },
+                    "object_key": key,
+                    "checksum_sha256": sha,
+                    "content_type": "text/csv",
+                    "size_bytes": 14,
+                    "logical_record_count": 3,
+                    "collected_at": "2099-02-01T03:04:05Z",
+                    "snapshot_period": "2099-01",
+                    "snapshot_date": "2099-01-01",
+                    "snapshot_granularity": "Month",
+                    "snapshot_basis": "RequestMonth",
+                    "created_at": "2099-02-01T03:04:05Z",
+                },
+                "end": {
+                    "status": "succeeded",
+                    "logical_records_seen": 3,
+                    "objects_written": 1,
+                    "error_message": null,
+                },
+            })
+        );
         Ok(())
     }
 }

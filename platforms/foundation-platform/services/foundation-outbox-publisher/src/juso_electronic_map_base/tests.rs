@@ -1,14 +1,10 @@
-use std::{path::Path, sync::Mutex};
+use std::path::Path;
 
-use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
-use collection_application::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
-use collection_domain::{
-    BronzeObject, CollectionError, IngestionRun, IngestionRunStatus, SchemaProfile,
-    SourceCatalogEntry,
-};
+use collection_domain::IngestionRunStatus;
 use foundation_outbox::FileObjectStorage;
-use foundation_shared_kernel::ids::SourceCatalogId;
+use foundation_publisher_collection::recording_ledger::RecordingLedger;
+use serde_json::json;
 use uuid::Uuid;
 
 use super::{all_kinds, land, pending, read_layout, scan, BaseContract, Ports};
@@ -145,87 +141,6 @@ fn a_zip_is_read_by_its_folder_and_must_hold_every_layer() -> anyhow::Result<()>
     Ok(())
 }
 
-#[derive(Default)]
-struct RecordingUow {
-    runs: Mutex<Vec<IngestionRun>>,
-    completions: Mutex<Vec<CompleteIngestionRunCommand>>,
-    objects: Mutex<Vec<BronzeObject>>,
-}
-
-fn poisoned(_: impl std::fmt::Debug) -> CollectionError {
-    CollectionError::Infrastructure("lock poisoned".to_owned())
-}
-
-#[async_trait]
-impl BronzeIngestUnitOfWork for RecordingUow {
-    async fn upsert_source_catalog_entry(
-        &self,
-        entry: &SourceCatalogEntry,
-    ) -> Result<SourceCatalogEntry, CollectionError> {
-        let mut source = entry.clone();
-        source.id = SourceCatalogId::new(Uuid::from_u128(u128::from(
-            entry.slug.bytes().map(u32::from).sum::<u32>(),
-        )));
-        Ok(source)
-    }
-
-    async fn create_ingestion_run(
-        &self,
-        run: &IngestionRun,
-    ) -> Result<IngestionRun, CollectionError> {
-        self.runs.lock().map_err(poisoned)?.push(run.clone());
-        Ok(run.clone())
-    }
-
-    async fn complete_ingestion_run(
-        &self,
-        command: CompleteIngestionRunCommand,
-    ) -> Result<IngestionRun, CollectionError> {
-        self.completions
-            .lock()
-            .map_err(poisoned)?
-            .push(command.clone());
-        self.runs
-            .lock()
-            .map_err(poisoned)?
-            .iter()
-            .find(|run| run.id == command.id)
-            .cloned()
-            .ok_or_else(|| CollectionError::IngestionRunNotFound(command.id.to_string()))
-    }
-
-    async fn find_bronze_object_by_object_key(
-        &self,
-        source_catalog_id: SourceCatalogId,
-        object_key: &str,
-    ) -> Result<Option<BronzeObject>, CollectionError> {
-        Ok(self
-            .objects
-            .lock()
-            .map_err(poisoned)?
-            .iter()
-            .find(|o| {
-                o.source_catalog_id == source_catalog_id && o.object_key.as_str() == object_key
-            })
-            .cloned())
-    }
-
-    async fn record_bronze_object(
-        &self,
-        object: &BronzeObject,
-    ) -> Result<BronzeObject, CollectionError> {
-        self.objects.lock().map_err(poisoned)?.push(object.clone());
-        Ok(object.clone())
-    }
-
-    async fn upsert_schema_profile(
-        &self,
-        profile: &SchemaProfile,
-    ) -> Result<SchemaProfile, CollectionError> {
-        Ok(profile.clone())
-    }
-}
-
 #[tokio::test]
 async fn each_placed_zip_lands_byte_for_byte_once_not_once_per_kind() -> anyhow::Result<()> {
     let contract = source_contract()?;
@@ -240,7 +155,7 @@ async fn each_placed_zip_lands_byte_for_byte_once_not_once_per_kind() -> anyhow:
         &region_zip(&base, "98000", None)?,
     )?;
     let storage = FileObjectStorage::new(root.join("bronze"))?;
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     let ports = || {
         Some(Ports {
             uow: &uow,
@@ -268,12 +183,12 @@ async fn each_placed_zip_lands_byte_for_byte_once_not_once_per_kind() -> anyhow:
     assert_eq!(first["replay_from"], "2099-09-01");
     // Each kind is addressed inside the zip by its members.
     assert_eq!(first["members"]["legal_ri"][2], "99000/TL_SCCO_LI.dbf");
-    let completions = uow.completions.lock().map_err(poisoned)?.clone();
+    let completions = uow.completions()?;
     assert!(completions
         .iter()
         .all(|done| done.status == IngestionRunStatus::Succeeded));
-    assert_eq!(uow.objects.lock().map_err(poisoned)?.len(), 2);
-    let runs = uow.runs.lock().map_err(poisoned)?.clone();
+    assert_eq!(uow.objects()?.len(), 2);
+    let runs = uow.runs()?;
     assert_eq!(runs.len(), 2);
     assert!(runs.iter().all(
         |run| run.request_params["juso_base"]["members"]["road_width"][0]
@@ -285,7 +200,7 @@ async fn each_placed_zip_lands_byte_for_byte_once_not_once_per_kind() -> anyhow:
     assert!(pending(&base, &inbox, &state)?.files.is_empty());
     let (again, _) = land(&contract, &base, &inbox, &state, ports(), at()).await?;
     assert_eq!(again["landed"].as_array().map(Vec::len), Some(0));
-    assert_eq!(uow.objects.lock().map_err(poisoned)?.len(), 2);
+    assert_eq!(uow.objects()?.len(), 2);
     // The inbox is never emptied by the collector.
     assert!(inbox.join("209910/합성.zip").exists());
     Ok(())
@@ -301,18 +216,132 @@ async fn a_file_that_is_not_a_zip_of_the_layers_is_refused_and_lands_nothing() -
     place(&inbox, "209910/synthetic.html", b"<html>login</html>")?;
     place(&inbox, "209910/synthetic-other.zip", &zip("no directory"))?;
     let storage = FileObjectStorage::new(root.join("bronze"))?;
-    let uow = RecordingUow::default();
+    let uow = RecordingLedger::default();
     let ports = Some(Ports {
         uow: &uow,
         storage: &storage,
     });
     let (_, refused) = land(&contract, &base, &inbox, &state, ports, at()).await?;
     assert_eq!(refused.len(), 2, "{refused:?}");
-    assert!(uow.objects.lock().map_err(poisoned)?.is_empty());
+    assert!(uow.objects()?.is_empty());
     assert_eq!(
         pending(&base, &inbox, &state)?.files.len(),
         2,
         "it is asked again next run"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_placed_zip_is_recorded_as_the_bases_one_object() -> anyhow::Result<()> {
+    let contract = source_contract()?;
+    let base = BaseContract::of(&contract)?;
+    let root = temp();
+    let (inbox, state) = (root.join("inbox"), root.join("state"));
+    let bytes = region_zip(&base, "99000", None)?;
+    place(&inbox, "209910/synthetic.zip", &bytes)?;
+    let storage = FileObjectStorage::new(root.join("bronze"))?;
+    let uow = RecordingLedger::default();
+    let ports = Some(Ports {
+        uow: &uow,
+        storage: &storage,
+    });
+    let (manifest, _) = land(&contract, &base, &inbox, &state, ports, at()).await?;
+    let sha = uow.objects()?[0].checksum_sha256.clone();
+    let file_id = "base-209910-99000";
+    let key = format!(
+        "bronze/source=jusogokr__electronic_map_base/operation=juso_electronic_map_base/{file_id}--sha256-{sha}.zip"
+    );
+    assert_eq!(manifest["landed"][0]["object_key"], key);
+    assert_eq!(std::fs::read(root.join("bronze").join(&key))?, bytes);
+    let members: serde_json::Map<_, _> = base
+        .layers
+        .iter()
+        .map(|(kind, layer)| {
+            let parts = ["shp", "shx", "dbf"].map(|part| format!("99000/{layer}.{part}"));
+            (kind.clone(), json!(parts))
+        })
+        .collect();
+    let juso_base = json!({
+        "month": "209910",
+        "item": 26,
+        "file_name": "synthetic.zip",
+        "folder": "99000",
+        "members": members,
+        "replay_from": "2099-09-01",
+    });
+    assert_eq!(
+        uow.one_landing()?,
+        json!({
+            "source": {
+                "slug": "jusogokr__electronic_map_base",
+                "name": base.item.name_ko,
+                "provider": "juso.go.kr",
+                "dataset_name": "electronic_map_base",
+                "base_url": base.page,
+                "auth_kind": "ServiceKey",
+                "payload_format": "Zip",
+                "collection_frequency": format!(
+                    "once: the {} 월전체 (item 26) a person downloads and places; the daily changes come from https://update.juso.go.kr",
+                    base.item.region
+                ),
+                "is_active": true,
+                "created_at": "2099-01-02T03:04:05Z",
+                "updated_at": "2099-01-02T03:04:05Z",
+                "version": 1,
+            },
+            "run": {
+                "trigger": "Scheduled",
+                "status": "Running",
+                "request_params": {
+                    "operation": "juso_electronic_map_base",
+                    "juso_base": juso_base,
+                    "objects": 1,
+                },
+                "started_at": "2099-01-02T03:04:05Z",
+                "logical_records_seen": 0,
+                "objects_written": 0,
+                "created_at": "2099-01-02T03:04:05Z",
+                "updated_at": "2099-01-02T03:04:05Z",
+                "version": 1,
+            },
+            "object": {
+                "source_partition_key": format!("operation=juso_electronic_map_base/provider_file_id={file_id}"),
+                "source_identity_key": format!("provider_file_id={file_id}"),
+                "dedupe_key": format!(
+                    "jusogokr__electronic_map_base:provider_file_id={file_id}:sha256={sha}"
+                ),
+                "request_params": {
+                    "operation": "juso_electronic_map_base",
+                    "provider_file_period": "2099-10",
+                    "provider_snapshot_date": null,
+                    "provider_file_id": file_id,
+                    "provider_file_name": format!("{file_id}.zip"),
+                    "provider_updated_at": null,
+                    "raw_preserved": true,
+                    "juso_base": juso_base,
+                },
+                "object_key": key,
+                "checksum_sha256": sha,
+                "content_type": "application/zip",
+                "size_bytes": bytes.len(),
+                "collected_at": "2099-01-02T03:04:05Z",
+                "snapshot_period": "2099-10",
+                "snapshot_date": "2099-10-01",
+                "snapshot_granularity": "Month",
+                "snapshot_basis": "ProviderFilePeriod",
+                "provider_file_id": file_id,
+                "provider_file_name": "synthetic.zip",
+                "created_at": "2099-01-02T03:04:05Z",
+            },
+            "end": {
+                "status": "succeeded",
+                "logical_records_seen": 0,
+                "objects_written": 1,
+                "error_message": null,
+            },
+        })
+    );
+    std::fs::remove_dir_all(&root)?;
     Ok(())
 }

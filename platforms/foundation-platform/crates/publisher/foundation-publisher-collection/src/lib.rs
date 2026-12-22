@@ -49,6 +49,8 @@ pub mod provider_acquisition_import;
 pub mod provider_acquisition_plan;
 pub mod public_data_bronze_lane_orchestrator;
 pub mod public_data_bronze_lane_registry;
+#[cfg(any(test, feature = "test-fixtures"))]
+pub mod recording_ledger;
 pub mod rt_molit_real_transaction_collect;
 pub mod rt_molit_real_transaction_export_ingest;
 pub mod vworld_cadastral_silver_shard_export;
