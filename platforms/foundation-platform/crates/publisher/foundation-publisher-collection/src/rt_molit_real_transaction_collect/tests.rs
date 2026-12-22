@@ -408,3 +408,13 @@ fn a_legacy_refused_json_is_recorded_once_and_left_in_place() {
     assert!(legacy.exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[tokio::test]
+async fn a_lost_answer_is_asked_again_and_a_refusal_is_not() {
+    // Port 1 of this machine: nothing listens there.
+    let client = RtMolitExportClient::new("http://127.0.0.1:1".to_owned(), "test".to_owned());
+    let lost = client.unwrap().open_session().await.unwrap_err();
+    assert!(asked_again(&lost), "{lost:#}");
+    assert!(asked_again(&RtMolitBusy("HTTP 503".to_owned()).into()));
+    assert!(!asked_again(&RtMolitRefusal("HTTP 403".to_owned()).into()));
+}
