@@ -82,7 +82,7 @@ last_reviewed: 2026-12-22
 | S20 | 나가는 주소 하나를 제공자가 허용 목록에 둔다 | 주소 여럿(구역마다) | S19 를 바꿀 때 제공자마다 두 번째 주소 등록 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`network.egress.address`) |
 | S21 | 로드밸런서 없이 작업마다 Cloudflare Tunnel 사이드카 | ALB·NLB 와 AWS WAF, 요청 수 기준 확장 | 요청 수 기준 확장이나 AWS 쪽 WAF 가 필요할 때 | ALB 하나 약 20 | `platforms/foundation-platform/infra/aws/identity.tf` (cloudflared) |
 | S22 | Cloudflare 무료 플랜: 속도 제한 규칙 하나(IP 당), 태그 퍼지 분당 5회, 한국 통신사 경로가 느린 주소 대역 | Pro·Business, WAF 규칙 묶음, 봇 관리 | 낡은 답이 보이거나 경로 지연 불만이 쌓일 때 | Pro 약 20, Business 약 200 | `platforms/foundation-platform/infra/identity-edge/main.tf`, `platforms/foundation-platform/infra/identity-edge/api-edge.mjs` |
-| S23 | API 앞문은 방문자 IP 당 제한, API 키 원장이 비어 있다 | 제휴사별 키·범위·월 할당량, 셀프 발급 | 출시 전. 월 비용 승인 뒤 | 약 1 | `platforms/foundation-platform/config/r2-connections.contract.json` (`visitor_rate_limit`) |
+| S23 | API 앞문은 방문자 IP 당 제한, API 키 원장이 비어 있다 | 제휴사별 키·범위·월 할당량, 셀프 발급 | 2027-01-10 까지 | 약 1 | `platforms/foundation-platform/config/r2-connections.contract.json` (`visitor_rate_limit`) |
 | S24 | CloudFront 가장 싼 한국 포함 등급(PriceClass_200), 예산 1 USD | 넓은 등급 | 해외 사용자가 생길 때 | 사용량 비례 | `platforms/foundation-platform/config/cdn-front-door.contract.json` |
 | S26 | 네이버 로그인 userinfo 를 Worker 가 표준 모양으로 바꿔 준다(임시) | 중간 변환 없이 신원 서버가 바로 받는 연동 | 신원 서버가 네이버를 직접 붙일 수 있을 때 | 0 | 없음(main 에 아직 없음) |
 | S27 | 공짱 웹이 Fargate 에서 돌고 응답이 NAT 를 지난다 | 엣지(Workers) 배포 | 결정 대기. 새 실행 환경에서 로그인·세션·이미지 처리를 다시 확인해야 한다 | 사용량 비례 | `platforms/foundation-platform/infra/aws/gongzzang.tf` |
@@ -122,15 +122,15 @@ last_reviewed: 2026-12-22
 |---|---|---|---|---|---|
 | S84 | juso 도로명주소 Silver 는 base 한 달(202610)만 싣고 일변동분(update.juso.go.kr)은 다시 틀지 않는다 | base 뒤 일변동분을 날짜순으로 덧붙여 매일 현재 상태 | 출시 전, 2027-01-10 까지 | 0 | `platforms/foundation-platform/datasets/silver/juso-road-address/juso-road-address-source-objects.json` |
 | S45 | 점수 쌍 내보내기가 전국 거래를 모두 읽는다 | 주소 코드로 좁혀 읽기 | 출시 전, 2027-01-10 까지, 전국 학습 전에 | 0 | `platforms/foundation-platform/services/foundation-outbox-publisher/src/scoring_pairs_export.rs` |
-| S46 | by-PNU 내보내기는 run 마다 행 상한 | PNU 앞자리로 run 을 나눔(큰 힙 아님) | 출시 전, 비용 승인 뒤 S47 과 한 번에(건물 레인을 한 번 다시 굽는다) | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export.rs` |
-| S47 | 건물 묶음이 법정동마다 하나(최대 14.2 MiB) | PNU 범위로 쪼갠 묶음 | 출시 전, 비용 승인 뒤 S46 과 한 번에(건물 레인을 한 번 다시 굽는다) | 소액 | `platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu` |
+| S46 | by-PNU 내보내기는 run 마다 행 상한 | PNU 앞자리로 run 을 나눔(큰 힙 아님) | 2027-01-10 까지 S47 과 한 번에(건물 레인을 한 번 다시 굽는다) | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export.rs` |
+| S47 | 건물 묶음이 법정동마다 하나(최대 14.2 MiB) | PNU 범위로 쪼갠 묶음 | 2027-01-10 까지 S46 과 한 번에(건물 레인을 한 번 다시 굽는다) | 소액 | `platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu` |
 | S48 | DuckDB 단계의 저장소 비밀 둘이 글자라 갱신되지 않는다: `work_store`(작업 역할)와 `lakehouse_objects`(R2, 1시간). Iceberg 세션은 이미 스스로 갱신한다 | `work_store` 는 aws 확장의 `credential_chain` + `REFRESH auto`, `lakehouse_objects` 는 우리 자격 명령을 부르는 `process`(되는지 시험) | 전국 실행 전. 담당: 스레드 3 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs` |
 | S102 | DuckDB 가 같은 표를 다시 읽을 때마다 카탈로그에 묻는다 | `MAX_TABLE_STALENESS`(읽기 단계만. 방금 커밋한 판을 못 볼 수 있다) | 출시 전: 카탈로그 요청과 DB 부하를 재고 켜거나, 숫자를 적고 닫는다 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs` |
 | S103 | 카탈로그 토큰 갱신이 손 코드다. iceberg-rust 0.11.0 에 없다 | 라이브러리의 갱신과 표마다 받는 자격 | 새 판이 나올 때 손 코드를 지울 수 있는지 본다 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/lakehouse_rest_catalog.rs` |
 | S49 | **끝남 2026-12-22**: 시작 조건이 읽는 검사 넷(준비·시간 상한·규칙 멈춤·재시도 예산)은 시도 파티션별이다. 예전에는 다른 시도가 마지막에 끝나면 멈춘 시도의 검사가 읽히지 않아 15분마다 다시 요청될 수 있었다 | 파티션별 검사 | 끝남 | 0 | `platforms/foundation-platform/orchestration/foundation_dagster/lanes.py` |
 | S50 | 일부 적재는 표마다 한 번 커밋하는 길에 아직 없다 | 모두 그 길로 | 출시 전, 2027-01-10 까지: 남은 둘은 실거래와 인텔리전스 문서 | 0 | `tools/semgrep/rules/one-commit-per-table-per-pass.yml` |
 | S51 | 공고 수집은 글자·OCR 추출을 하지 않는다 | 인텔리전스 노드의 문서 추출 | 출시 전, 2027-01-10 까지. AI 노드가 새 배포 길에 오른 뒤 | AI 노드 안 | `platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_notice_collect.rs` |
-| S52 | 이벤트 버스가 없다. 카탈로그 아웃박스는 Dagster 자산 하나가, 매물 아웃박스는 foundation-api 배경 작업이 5초 폴링으로 중계한다(아웃박스마다 길 하나) | 관리형 이벤트 버스(EventBridge·MSK)나 CDC | 출시 전. 월 비용 승인 뒤 | 미정 | `platforms/foundation-platform/orchestration/foundation_dagster/outbox.py`, `platforms/foundation-platform/services/foundation-api/src/listing_relay.rs` |
+| S52 | 이벤트 버스가 없다. 카탈로그 아웃박스는 Dagster 자산 하나가, 매물 아웃박스는 foundation-api 배경 작업이 5초 폴링으로 중계한다(아웃박스마다 길 하나) | 관리형 이벤트 버스(EventBridge·MSK)나 CDC | 5초 폴링이 부하나 지연 문제를 내거나, 한 이벤트를 받는 곳이 둘이 될 때. 지금은 문제가 없어 하지 않는다 | 미정 | `platforms/foundation-platform/orchestration/foundation_dagster/outbox.py`, `platforms/foundation-platform/services/foundation-api/src/listing_relay.rs` |
 | S53 | Iceberg 스냅샷 30일, 지운 표 7일 복구. 고아 파일 정리는 정비 단계(`remove_orphan_files`, 안전 기간 3일)가 표가 바뀐 날마다 하지만 운영에서 지운 결과를 아직 읽지 않았다(12월은 자동 실행이 멈춰 있다) | 정기 고아 정리, 긴 창 | 전국 실행이 끝나고 사흘 안: 첫 정비 run 의 결과를 읽고 닫는다 | R2 바이트 | `platforms/foundation-platform/contracts/lakehouse/lakehouse-maintenance.contract.json`, `platforms/foundation-platform/config/lakekeeper-prod.contract.json` |
 | S93 | 주변 시설(주변 kind)은 시설 파일 하나가 바뀌면 전 시도를 다시 계산한다(시설 파일은 표 통째 입력) | 바뀐 시설 둘레(H3 링 안)의 영향받는 필지만 다시 계산 | 2026-12-26 까지 | 전 시도 재계산 run 비용 | `platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs` (`whole_table_inputs`) |
 | S94 | 레인 크기가 가장 큰 시도에 맞춰져 있다(136 레인 중 xlarge 73). 메모리 묶음은 이제 크기로 자른다: 공용 부품 하나가 시군구를, 150만 행을 넘으면 그 안을 법정동 경계로 더 자르고(`build_in_parts`), 건물 프로필의 전국 읽기는 묶음 없이 DuckDB 가 디스크로 넘기게 했다(실제의 1/10 크기 합성 자료에서만 확인, 실제 크기는 미확인). 시도 단위로 남긴 루프 둘: 장소 연결(`Part`)은 메모리 묶음이지만 패널 문서 하나가 한 장소의 시도 전체 행을 모으고 그 행이 여러 시군구에 걸칠 수 있어 시도보다 작게 못 자르고, 필지 경계 적재(`parcel_boundaries_stage`)는 메모리가 아니라 커밋 단위(시도 하나의 파일을 한 커밋이 기록)다 | 레인 크기를 묶음 목표에 맞춰 줄임 | 전국 실행이 끝나고 사흘 안: run 마다 남는 `peak_rss_mib` 로. 재지 않은 값으로 줄이지 않는다 | 큰 레인 비용 | `platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/kind_versions_parts.rs` (`PART_ROWS`), `platforms/foundation-platform/config/aws-platform.contract.json` |
@@ -145,7 +145,7 @@ last_reviewed: 2026-12-22
 | S56 | 월간 DB 백업은 Vault Lock(governance)으로 잠겼다(2026-12-22, 풀 수 있는 것은 사람의 관리자 SSO 와 루트뿐). 감사 버킷은 버전만(Object Lock 없음). 자동 교체가 되는 KMS 키는 모두 켜져 있고, 서명 키와 HMAC 키는 KMS 가 자동으로 바꾸지 못한다 | 감사 기록도 Object Lock | 보안 기록만 담는 AWS 계정을 만들지 정한 뒤 | 0 | `platforms/foundation-platform/infra/aws/audit.tf`, `platforms/foundation-platform/infra/aws/backup.tf` |
 | S57 | **끝남 2026-12-20**: 복원 연습이 복원한 DB 에 로그인해 표와 행을 세고 카나리 연락처를 연 뒤 지운다. 첫 연습은 2027-01-02 | 복원본 내용 검증 | 끝남 | 소액 | `platforms/foundation-platform/config/aws-platform.contract.json` (`backup.restore_test`) |
 | S58 | **끝남 2026-12-19**: 카탈로그 DB 도 월 1년 스냅샷과 월 복원 연습에 들어 있다 | 월 1년 스냅샷과 복원 연습 | 끝남 | 두 DB 약 4 | `platforms/foundation-platform/config/lakekeeper-prod.contract.json`, `platforms/foundation-platform/infra/aws/backup.tf` |
-| S59 | 고객 사진 사본은 하나(버전 30일, Object Lock·다른 리전 없음) | Object Lock, 다른 리전 사본 | 출시 전. 월 비용 승인과 지우기 규칙을 같이 보고 | 1 이하 | 없음(main 에 아직 없음) |
+| S59 | 고객 사진 사본은 하나(버전 30일, Object Lock·다른 리전 없음) | Object Lock, 다른 리전 사본 | 2027-01-10 까지. 회원이 탈퇴할 때 사본까지 지울 수 있음을 먼저 확인한다 | 1 이하 | 없음(main 에 아직 없음) |
 
 ### 보안과 감시
 
@@ -157,7 +157,7 @@ last_reviewed: 2026-12-22
 | S92 | 운영 합성 확인이 없다: 로그인·매물·신고 흐름을 시험 계정으로 도는 canary 가 없고, 인증 쓰기 흐름은 CI Postgres 시험과 1월 실행 때 한 번 손 확인뿐(prod-check 는 읽기와 부하 시험만) | 시험 계정으로 상시 synthetic check(회원 로그인→매물 올리기→신고→결정→알림, 끝나면 지움) | 출시 전, 2027-01-10 까지: 배포 뒤 로그인·매물 목록 확인은 이미 있다. 같은 시험 계정으로 올리기→신고→결정→알림까지, 정해진 때마다 | Synthetics 흐름마다 수 USD | `platforms/foundation-platform/orchestration/foundation_dagster/prod_check.py` |
 | S87 | CI 천장(모든 CI 역할의 권한 경계) 하나가 크기 한도의 89%(약 5487/6144자, 2026-12-20). 줄을 더하려면 먼저 줄여야 하고, 런타임 토큰 비밀(사진 purge)은 천장이 따로 쥐지 않는다(읽기는 NoWorkloadData 가 막음) | 경계는 작게, 막을 것은 SCP·자원 정책으로 나눈다(조직 SCP 는 한도 5120자씩 여러 개) | 출시 전, 2027-01-10 까지 | 0 | `platforms/foundation-platform/infra/aws-ci-root/boundaries.tf` |
 | S63 | 로그 30일(검사·러너 7일), Container Insights 끔 | 중앙 로그 보관, 추적, Container Insights | 사고 분석에 보존이 모자랄 때 | 사용량 비례 | `platforms/foundation-platform/config/aws-platform.contract.json` (`ecs.log_retention_days`) |
-| S104 | run 출력은 Dagster 화면에 없고 CloudWatch 에만 있다 | `S3ComputeLogManager` | 출시 전: 모든 run 역할에 버킷 쓰기 권한이 필요하다. 시험해서 나빠지면 숫자를 적고 닫는다 | 소액 | `platforms/foundation-platform/orchestration/deploy/dagster.yaml` |
+| S104 | run 출력은 Dagster 화면에 없고 CloudWatch 에만 있다 | `S3ComputeLogManager` | CloudWatch 에서 run 출력을 찾는 일이 고장 대응을 늦출 때. 지금은 CloudWatch 로 충분하다 | 소액 | `platforms/foundation-platform/orchestration/deploy/dagster.yaml` |
 | S65 | 비밀은 한 번 넣고 자동 교체하지 않는다(지도 편집 키만 두 키 교체) | 자동 교체 | 출시 전, 2027-01-10 까지: 우리가 만든 비밀부터 | 비밀마다 0.40 | `platforms/foundation-platform/config/aws-platform.contract.json` (`collect.source_secrets_reason`) |
 
 ### 비용과 운영
