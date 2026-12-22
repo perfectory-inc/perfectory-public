@@ -15,6 +15,10 @@ locals {
   workload_boundary = "arn:aws:iam::${local.contract.account.id}:policy${local.contract.ci.path}${local.contract.ci.boundary}"
   # Every service container's health-check rhythm; each container adds its own command and startPeriod.
   health_check = { interval = 15, timeout = 5, retries = 4 }
+  # A container that ends is started again in its task, in seconds, instead of a new task (ECS container restart policy).
+  # Only one that ran five minutes, and once in five: a new version that keeps ending fails its task as before, so the
+  # circuit breaker below still counts it and goes back.
+  restart_policy = { enabled = true, restartAttemptPeriod = 300 }
   # Every service's deploy, here alone: a deployment whose new tasks never turn healthy stops and goes back to the
   # last one that did (ECS deployment circuit breaker), so no service is ever left with no healthy task by a deploy.
   deployment_circuit_breaker = { enable = true, rollback = true }

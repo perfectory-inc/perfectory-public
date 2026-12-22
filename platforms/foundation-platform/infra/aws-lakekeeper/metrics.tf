@@ -20,7 +20,7 @@ locals {
       # Go frees memory before the cap would stop it.
       { name = "GOMEMLIMIT", value = "200MiB" },
     ]
-    restartPolicy    = { enabled = true }
+    restartPolicy    = local.restart_policy
     logConfiguration = local.logs["metrics"]
   }
   request_alarms = {

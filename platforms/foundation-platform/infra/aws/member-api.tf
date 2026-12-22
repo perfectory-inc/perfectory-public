@@ -454,6 +454,7 @@ resource "aws_ecs_task_definition" "member_api" {
       ]
       # The image has Python and no curl: the health route, which reads nothing.
       healthCheck      = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.member_api_service.api_port}/healthz', timeout=4)"], startPeriod = 15 })
+      restartPolicy    = local.restart_policy
       logConfiguration = local.member_api_logs
     },
     {
@@ -466,6 +467,7 @@ resource "aws_ecs_task_definition" "member_api" {
       dependsOn   = [{ containerName = "api", condition = "HEALTHY" }]
       # Healthy only while the tunnel holds a connection to the edge, as the listing task's (listing-api.tf).
       healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
+      restartPolicy    = local.restart_policy
       logConfiguration = local.member_api_logs
     },
   ])
