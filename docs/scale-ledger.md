@@ -110,7 +110,7 @@ last_reviewed: 2026-12-22
 | S41 | 공개 GET 캐시에서 검색 결과·매물 목록은 캐시하지 않거나 30초 | 목록 단위 무효화 | 목록 요청이 원본 부하가 될 때 | 0 | `platforms/foundation-platform/infra/identity-edge/api-edge.mjs` |
 | S91 | 닫은 매물의 공개 사진은 캐시 purge 없이 엣지 수명(600초)이 지나야 사라진다 | 닫을 때 그 사진 주소를 purge | 사진 purge 토큰(perfectory.io Cache Purge 만)이 들어올 때 | 0 | `platforms/foundation-platform/infra/cdn/photos.tf` |
 | S42 | **끝남 2026-12-22**: 서비스는 모두 ECS 가 보내는 SIGTERM 에 진행 중 요청을 마치고 멈춘다. foundation 의 서비스와 outbox 발행기는 `stopped()` 하나를 같이 쓰고, 작업 공간이 다른 identity-api·더니어 서버·공짱 API 는 같은 함수를 제 파일에 둔다(예전: 매물·회원·공짱 API 는 우아한 종료가 없었고, 나머지는 Ctrl-C 만 들었다) | 우아한 종료 | 끝남 | 0 | `platforms/foundation-platform/crates/foundation-shared-kernel/src/stop.rs`, `platforms/identity-platform/services/identity-api/src/main.rs`, `consoles/dawneer/server/src/main.rs`, `products/gongzzang/services/gongzzang-api/src/app.rs` |
-| S43 | 회원 서비스 수신함에 플랫폼 서비스 토큰이면 누구나 쓸 수 있다 | 신원 서버에 요청한 권한(capability) | 공짱 API 말고 다른 작성자가 생길 때 | 0 | `platforms/foundation-platform/services/foundation-member-api/src/inbox.rs` |
+| S43 | **끝남 2026-12-22**: 서비스 토큰으로 수신함에 쓰는 API 가 없다. 매물·신고 사건은 아웃박스 중계만 넣는다(DB 가 그 역할에만 INSERT 를 준다). 예전에는 플랫폼 서비스 토큰이면 누구나 쓸 수 있었다 | 신원 서버에 요청한 권한(capability) | 공짱 API 말고 다른 작성자가 생길 때 | 0 | `platforms/foundation-platform/services/foundation-member-api/src/inbox.rs` |
 | S44 | 중개사 확인은 매일 받는 명부만 본다(하루 이틀 늦음) | 실시간 등록부를 함께 | 등록부 응답에 사무소 키가 실릴 때 | 0 | `platforms/foundation-platform/services/foundation-member-api/src/lib.rs` |
 | S90 | 직거래 매물은 내는 사업자만 확인한다(국세청 진위·계속사업자, 대표자=본인인증 실명). 그 공장·땅을 그 사업자가 가졌는지는 보지 않고 신고·검토로 거른다 | 등기부 소유자와 대조 | 직거래 허위매물 신고가 쌓일 때 | 등기 조회 건당 과금 | `platforms/foundation-platform/services/foundation-member-api/src/business.rs` |
 
