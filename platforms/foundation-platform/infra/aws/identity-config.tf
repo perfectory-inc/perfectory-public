@@ -163,7 +163,7 @@ resource "aws_secretsmanager_secret" "identity_load_clients" {
 
 data "aws_iam_policy_document" "identity_load_clients" {
   statement {
-    sid       = "OnlyTheLoadRoleReads"
+    sid       = "OnlyTheLoadRoleAndTheRestoreDrillRead"
     effect    = "Deny"
     actions   = ["secretsmanager:GetSecretValue"]
     resources = ["*"]
@@ -174,7 +174,7 @@ data "aws_iam_policy_document" "identity_load_clients" {
     condition {
       test     = "ArnNotEquals"
       variable = "aws:PrincipalArn"
-      values   = ["arn:aws:iam::${local.contract.account.id}:role/${local.contract.checks.load.task_role}"]
+      values   = ["arn:aws:iam::${local.contract.account.id}:role/${local.contract.checks.load.task_role}", aws_iam_role.restore_sign_in_execution.arn]
     }
   }
 }
