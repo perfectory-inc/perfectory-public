@@ -37,9 +37,9 @@ use crate::duckdb_parquet_stage::{
 const PARTS: (usize, usize) = (2, 5);
 
 /// How many times the history's own size a first build needs free on the stage's disk: the history
-/// copied once, and one of its parts copied again split by the second level, with the spill of the
-/// rule beside them. The largest history of January's first fills (`silver.land_use_plan`, 5.6 GB)
-/// takes a quarter of a 50 GiB task disk.
+/// copied once (each part removed once its answer is written), one of its parts copied again split
+/// by the second level, and the answer, with the spill of the rule beside them. The largest history
+/// of January's first fills (`silver.land_use_plan`, 5.6 GB) takes a quarter of a 50 GiB task disk.
 const ROOM_FACTOR: u64 = 2;
 
 /// The `DuckDB` keeper of current tables the publisher registers.
@@ -292,10 +292,13 @@ fn ensure_room(dir: &Path, history_bytes: Option<u64>) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Leaves `foundation_next`, the current rows of every key of `history`, chosen one part of the
-/// key at a time ([`PARTS`]): the history is read once, onto the stage's disk split by the first
+/// Leaves the view `foundation_next`, the current rows of every key of `history`, chosen one part of
+/// the key at a time ([`PARTS`]): the history is read once, onto the stage's disk split by the first
 /// level in one streaming `COPY`; each first-level part is split from there by the second level,
 /// and the rule runs on one split at a time.
+///
+/// The answer is kept as compressed files, not as a table: held uncompressed, that of
+/// `silver.real_transaction` (4.5 GB) filled the 15 GiB its task could spill (2026-12-22).
 fn build_all(
     connection: &Connection,
     latest: LakehouseCurrentRowLatest,
@@ -305,9 +308,23 @@ fn build_all(
 ) -> anyhow::Result<()> {
     let first = latest.key.first().context("the rule names no key")?;
     let projection = columns.join(", ");
-    connection.execute_batch(&format!(
-        "CREATE TEMP TABLE foundation_next AS SELECT {projection} FROM {history} WHERE FALSE"
-    ))?;
+    let next = fresh(dir.join("foundation_next"))?;
+    std::fs::create_dir(&next)?;
+    let next_text = sql_path(&next)?;
+    let keep = |rows: &str, file: &str| {
+        in_any_order(connection, || {
+            connection
+                .execute_batch(&format!(
+                    "COPY ({rows}) TO '{next_text}/{file}.parquet' (FORMAT parquet, COMPRESSION zstd)"
+                ))
+                .with_context(|| format!("keeping the current rows of {file}"))
+        })
+    };
+    // A history of no row leaves the view its columns.
+    keep(
+        &format!("SELECT {projection} FROM {history} WHERE FALSE"),
+        "none",
+    )?;
     let copied = fresh(dir.join("foundation_history"))?;
     let split_by = |source: &str, length: usize, to: &str| {
         in_any_order(connection, || {
@@ -326,15 +343,19 @@ fn build_all(
         let split_text = sql_path(&split)?;
         split_by(&parquet_of(&copied_text, &part), PARTS.1, &split_text)?;
         for name in part_names(&split)? {
-            connection.execute_batch(&format!(
-                "INSERT INTO foundation_next {}",
-                latest.current_rows_sql(&parquet_of(&split_text, &name), columns, "TRUE")
-            ))?;
+            keep(
+                &latest.current_rows_sql(&parquet_of(&split_text, &name), columns, "TRUE"),
+                &format!("{part}.{name}"),
+            )?;
         }
         std::fs::remove_dir_all(&split)?;
         std::fs::remove_dir_all(copied.join(&part))?;
     }
     std::fs::remove_dir_all(&copied)?;
+    connection.execute_batch(&format!(
+        "CREATE TEMP VIEW foundation_next AS SELECT {projection} FROM \
+         read_parquet('{next_text}/*.parquet', hive_partitioning = false)"
+    ))?;
     Ok(())
 }
 
@@ -430,10 +451,13 @@ mod tests {
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
         assert_eq!(values, ["new", "kept", "other part"]);
+        let left = std::fs::read_dir(dir.path())?
+            .map(|entry| Ok(entry?.file_name()))
+            .collect::<std::io::Result<Vec<_>>>()?;
         assert_eq!(
-            std::fs::read_dir(dir.path())?.count(),
-            0,
-            "the copies are removed"
+            left,
+            ["foundation_next"],
+            "the copies are removed, the answer is read from its files"
         );
         Ok(())
     }
