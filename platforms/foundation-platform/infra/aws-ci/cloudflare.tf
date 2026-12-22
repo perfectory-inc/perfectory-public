@@ -5,8 +5,8 @@
 # perfectory-ci-cloudflare does what the front door's IAM user perfectory-cdn-apply did (infra/cdn/apply-policy.json,
 # read here so the two never differ; that user's key goes once the first CI apply is green), uses the KMS key the edge
 # stacks' OpenTofu state is encrypted with (the fixed layer's, infra/aws-ci-root slots.tf, found by its alias), invokes the credential vendor through its by-PNU smoke alias (the vendor's
-# grant is the alias's) and tells the alarm topic when an apply fails. perfectory-ci-alarm only
-# tells the alarm topic.
+# grant is the alias's) and tells the alarm topic when an apply fails. perfectory-ci-alarm
+# tells the alarm topic, and after a deploy runs the edge probe once and reads which alarms already fired.
 
 locals {
   cloudflare  = local.ci.cloudflare
@@ -138,6 +138,18 @@ data "aws_iam_policy_document" "alarm" {
     sid       = "TellTheAlarmTopic"
     actions   = ["sns:Publish"]
     resources = [local.alarm_topic]
+  }
+  # edge-probe-after-deploy.yml (scripts/ci/edge_probe_after_deploy.py): that one function, and the alarms' state, which
+  # DescribeAlarms gives for no narrower resource when it is asked by a name's prefix.
+  statement {
+    sid       = "RunTheEdgeProbeOnce"
+    actions   = ["lambda:InvokeFunction"]
+    resources = ["arn:aws:lambda:${local.region}:${local.account}:function:${local.contract.tags.project}-edge-probe"]
+  }
+  statement {
+    sid       = "ReadTheAlarmsState"
+    actions   = ["cloudwatch:DescribeAlarms"]
+    resources = ["*"]
   }
   # aws-plan.yml's nightly ReadOnlyAccess check (scripts/ci/read_only_drift.py, W133) reads the AWS managed policy the
   # plan and apply roles read through, and nothing else of IAM.

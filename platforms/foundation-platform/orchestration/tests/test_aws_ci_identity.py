@@ -1476,11 +1476,11 @@ class TheEdgeRoles(unittest.TestCase):
         self.assertEqual((invalidation["triggers_replace"]["path"], run["environment"]["PATTERN"]),
                          ("${local.photo_path_pattern}",) * 2, "it invalidates the photo behaviour's own path")
 
-    def test_the_alarm_role_only_tells_the_alarm_topic_and_reads_read_only_access(self) -> None:
-        [tell, read] = body("data.aws_iam_policy_document.alarm", CI_STACK)["statement"]
-        self.assertEqual((tell["actions"], tell["resources"]), (["sns:Publish"], ["${local.alarm_topic}"]))
-        self.assertEqual((read["actions"], read["resources"]),
-                         (["iam:GetPolicy", "iam:GetPolicyVersion"], ["${local.ci.read_only.policy}"]))
+    def test_the_alarm_role_only_tells_the_topic_runs_the_edge_probe_and_reads_its_own(self) -> None:
+        [tell, run, state, read] = body("data.aws_iam_policy_document.alarm", CI_STACK)["statement"]
+        self.assertEqual((tell["actions"], tell["resources"], state["actions"]), (["sns:Publish"], ["${local.alarm_topic}"], ["cloudwatch:DescribeAlarms"]))
+        self.assertEqual((run["actions"], run["resources"]), (["lambda:InvokeFunction"], ["arn:aws:lambda:${local.region}:${local.account}:function:${local.contract.tags.project}-edge-probe"]))
+        self.assertEqual((read["actions"], read["resources"]), (["iam:GetPolicy", "iam:GetPolicyVersion"], ["${local.ci.read_only.policy}"]))
 
     def test_the_state_key_rotates_and_both_ci_roles_can_read_it_to_plan(self) -> None:
         key = body("aws_kms_key.edge_state", ROOT_STACK)

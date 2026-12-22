@@ -438,8 +438,9 @@ while IFS= read -r workflow; do
   # (after_release_trigger there). W123o: the CI-health reports main-health.yml and security-alerts.yml run after the
   # same release build (GitHub runs this repository's schedules about once a day) and read only GitHub's API. W136:
   # rerun-runner-failures.yml runs after it too and re-runs, once, a release build Sigstore's log failed (GitHub's API).
+  # edge-probe-after-deploy.yml runs after the two applies alone (after_deploy_trigger there) and takes no artifact.
   case "$(basename "$workflow")" in
-    aws-apply.yml | cloudflare-apply.yml | main-health.yml | rerun-runner-failures.yml | security-alerts.yml)
+    aws-apply.yml | cloudflare-apply.yml | edge-probe-after-deploy.yml | main-health.yml | rerun-runner-failures.yml | security-alerts.yml)
       privileged_triggers='pull_request_target:|issue_comment:' ;;
   esac
   if grep -Eq "$privileged_triggers" "$workflow"; then

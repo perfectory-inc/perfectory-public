@@ -355,6 +355,21 @@ test_security_alerts_read_the_alerts_and_only_their_alert_job_takes_the_alarm_to
 	refused(array.concat(one(valid), named("security-alerts.yml", after_release(alert))))
 }
 
+# The read after a deploy runs after the two deploys of main alone, and its one job takes the alarm role's token.
+test_the_probe_after_a_deploy_runs_after_the_deploys_alone if {
+	after_deploy := {"workflow_run": {"workflows": ["aws-apply", "cloudflare-apply"], "types": ["completed"], "branches": ["main"]}}
+	probe := json.patch(advisory, [
+		{"op": "replace", "path": "/true", "value": after_deploy},
+		{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "id-token": "write"}},
+		{"op": "move", "from": "/jobs/issue", "path": "/jobs/probe"},
+	])
+	accepted(array.concat(one(valid), named("edge-probe-after-deploy.yml", probe)))
+	refused(array.concat(one(valid), named("other.yml", probe)))
+	refused(array.concat(one(valid), named("edge-probe-after-deploy.yml", json.patch(probe, [{"op": "add", "path": "/true/workflow_run/workflows/-", "value": "CI"}]))))
+	refused(array.concat(one(valid), named("edge-probe-after-deploy.yml", json.patch(probe, [{"op": "add", "path": "/true/pull_request", "value": null}]))))
+	refused(array.concat(one(valid), named("edge-probe-after-deploy.yml", json.patch(probe, [{"op": "move", "from": "/jobs/probe", "path": "/jobs/other"}]))))
+}
+
 test_security_events_write_only_in_the_daily_advisory_scan if {
 	scanner := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "security-events": "write"}}])
 	accepted(array.concat(one(valid), named("dependency-advisories.yml", scanner)))
