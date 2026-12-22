@@ -37,6 +37,8 @@ checks the part of `verify` that token can see, and the symptom of the part it c
    of a workflow that uses it ends in `startup_failure` and shows no check at all on its pull request (#1812's
    aws-plan, 2026-12-02; the same waits for every Renovate bump of a pinned action). A workflow file GitHub
    refuses ends the same way and is reported the same way.
+5. Renovate's ready pull requests that stay red. It merges them itself once green, so nobody opens them: on
+   2026-12-22 the cargo patches had been red since 2026-11-22 and the lockfile maintenance since 2026-12-06.
 
 Each signal is read on its own: one that cannot be read is reported as unreadable and the others still
 count. Only when nothing could be read is there no verdict: the job fails without a count, and the
@@ -73,6 +75,8 @@ FINDING_ANNOTATIONS = 9
 PULSE_HOURS = 48
 # A run that could not start leaves no check to look at; two days is two missed daily checks.
 START_HOURS = 48
+# Renovate refreshes its branches every Monday: a week is one refresh that did not help.
+RED_DAYS = 7
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -156,6 +160,22 @@ def could_not_start(runs: list[dict]) -> list[str]:
         f"`configure-public-repository.sh selected-actions`), or a workflow file GitHub refused"
         for (name, branch), run in newest.items()
     ]
+
+
+def red_updates(pulls: list[dict], now: datetime) -> list[str]:
+    """One finding per open pull request that is not a draft, is older than RED_DAYS and has a failed check."""
+    found = []
+    for pull in pulls:
+        failed = sorted({
+            check.get("name") or check.get("context") or "?" for check in pull.get("statusCheckRollup") or []
+            if (check.get("conclusion") or check.get("state")) in {"FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE"}
+        })
+        if failed and not pull["isDraft"] and stamp(pull["createdAt"]) <= now - timedelta(days=RED_DAYS):
+            found.append(
+                f"Renovate's #{pull['number']} ({pull['title']}) would merge itself once green and has been open since "
+                f"{pull['createdAt'][:10]} with failed checks: {', '.join(failed[:3])}"
+            )
+    return found
 
 
 def gh(*args: str) -> str:
@@ -247,6 +267,9 @@ def check(summary: Path, cargo_outcome: str, now: datetime) -> int:
         return could_not_start(listed["workflow_runs"])
 
     signal("runs that could not start", starts)
+    signal("red updates", lambda: red_updates(read_json(
+        "pr", "list", "--repo", repo, "--state", "open", "--author", "app/renovate", "--limit", "30",
+        "--json", "number,title,isDraft,createdAt,statusCheckRollup"), now))
 
     lines = [f"- {line}" for line in found] + [f"- could not read {line}" for line in unreadable]
     summary.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
