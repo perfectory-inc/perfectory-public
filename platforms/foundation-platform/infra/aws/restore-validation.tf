@@ -19,6 +19,13 @@ locals {
   }
   # The instance and database whose copy also opens the canary member's contact (contract member_api.canary).
   restore_canary = { instance = aws_db_instance.platform.identifier, database = local.database.foundation.name }
+  # The instance and database whose copy Zitadel's master key must open.
+  restore_masterkey = {
+    instance = aws_db_instance.platform.identifier
+    database = local.identity.zitadel.database
+    owner    = local.identity.zitadel.username
+    secret   = aws_secretsmanager_secret.identity_masterkey.arn
+  }
 }
 
 # Out: AWS's APIs over TLS (through the NAT) and a drill's copy. Nothing comes in.
@@ -97,6 +104,11 @@ data "aws_iam_policy_document" "restore_validation" {
     resources = ["arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:rds!db-*"]
   }
   statement {
+    sid       = "ReadTheMasterKey"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [aws_secretsmanager_secret.identity_masterkey.arn]
+  }
+  statement {
     sid       = "PutTheVerdict"
     actions   = ["backup:PutRestoreValidationResult"]
     resources = ["*"]
@@ -138,6 +150,7 @@ resource "aws_ecs_task_definition" "restore_validation" {
       { name = "AWS_REGION", value = local.contract.region },
       { name = "RESTORE_EXPECTED_DATABASES", value = jsonencode(local.restore_expected_databases) },
       { name = "RESTORE_CANARY", value = jsonencode(local.restore_canary) },
+      { name = "RESTORE_MASTERKEY", value = jsonencode(local.restore_masterkey) },
       # foundation-member-api check-canary's keys, as the member task has them (member-api.tf).
       { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
       { name = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value = aws_kms_alias.member_lookup.arn },

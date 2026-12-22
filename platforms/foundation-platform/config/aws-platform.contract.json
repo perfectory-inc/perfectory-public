@@ -71,7 +71,7 @@
       "perfectory-platform/identity-database": {"writers": ["terraform:aws"], "readers": ["aws:identity_execution[config]", "aws:identity_execution[erase]", "aws:identity_execution[ledger]", "aws:identity_execution[member_import]", "aws:identity_execution[migrate]", "aws:identity_execution[owner_password]", "aws:identity_execution[service]", "aws:identity_execution[setup]", "aws:one_off_execution[bootstrap]", "aws:staff_execution"]},
       "perfectory-platform/identity-load-clients": {"writers": ["aws:identity_config"], "readers": ["aws:load"]},
       "perfectory-platform/identity-load-members": {"writers": ["terraform:aws"], "readers": ["aws:identity_execution[config]", "aws:load"]},
-      "perfectory-platform/identity-masterkey": {"writers": ["terraform:aws"], "readers": ["aws:identity_execution[config]", "aws:identity_execution[erase]", "aws:identity_execution[member_import]", "aws:identity_execution[owner_password]", "aws:identity_execution[service]", "aws:identity_execution[setup]"]},
+      "perfectory-platform/identity-masterkey": {"writers": ["person:owner"], "readers": ["aws:restore_validation", "aws:identity_execution[config]", "aws:identity_execution[erase]", "aws:identity_execution[member_import]", "aws:identity_execution[owner_password]", "aws:identity_execution[service]", "aws:identity_execution[setup]"]},
       "perfectory-platform/identity-member-idps": {"writers": ["person:owner", "terraform:aws"], "readers": ["aws:identity_execution[config]"]},
       "perfectory-platform/identity-member-import": {"writers": ["aws:identity_config"], "readers": ["aws:identity_execution[member_import]"]},
       "perfectory-platform/identity-member-link": {"writers": ["aws:identity_config"], "readers": ["aws:member_api_execution"]},

@@ -105,22 +105,19 @@ resource "aws_cloudwatch_log_group" "identity" {
 }
 
 # The master key encrypts Zitadel's secrets in its database; it can never change once the instance exists (Zitadel's
-# docs, Configure). Its version stays 1: a new one would make the database unreadable. A copy outside AWS is the owner's
-# later step (key escrow).
+# docs, Configure). This stack made the value once and can make no other: were it lost, Zitadel would start on a new one
+# without an error and read none of its secrets. A lost value is put back from its copy by hand; a restored database is
+# opened with it every month (restore-validation.tf).
 resource "aws_secretsmanager_secret" "identity_masterkey" {
   name        = local.identity.secrets.masterkey
   description = "Zitadel's master key (32 characters). Never re-versioned: the instance's data is encrypted with it."
 }
 
-ephemeral "aws_secretsmanager_random_password" "identity_masterkey" {
-  password_length     = 32
-  exclude_punctuation = true
-}
-
-resource "aws_secretsmanager_secret_version" "identity_masterkey" {
-  secret_id                = aws_secretsmanager_secret.identity_masterkey.id
-  secret_string_wo         = jsonencode({ masterkey = ephemeral.aws_secretsmanager_random_password.identity_masterkey.random_password })
-  secret_string_wo_version = 1
+removed {
+  from = aws_secretsmanager_secret_version.identity_masterkey
+  lifecycle {
+    destroy = false
+  }
 }
 
 # Every identity database login's password, one key each (local.identity_database_passwords). A new set: raise the
@@ -374,7 +371,6 @@ resource "aws_ecs_task_definition" "identity_setup" {
     },
   ])
   depends_on = [
-    aws_secretsmanager_secret_version.identity_masterkey,
     aws_secretsmanager_secret_version.identity_database,
     aws_secretsmanager_secret_version.identity_owner,
   ]

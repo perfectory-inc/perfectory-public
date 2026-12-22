@@ -9,6 +9,7 @@ restore job (PutRestoreValidationResult): SUCCESSFUL only when every expected da
 that stops the check is a FAILED verdict with the reason, never silence. It prints one JSON line per database and the
 verdict. On the platform instance's copy (RESTORE_CANARY) it also runs `foundation-member-api check-canary`, which opens
 the canary member's contact with the live keys: a copy whose contacts no longer open is no backup to come back from.
+The same for Zitadel's master key (RESTORE_MASTERKEY): the live key must open the copy's sign-in key.
 
 A restore from a snapshot keeps the password the snapshot holds (RDS restores a managed master secret for Oracle
 alone), and RDS rotates the source's managed secret, so the secret's previous version is tried after its current one.
@@ -16,6 +17,7 @@ alone), and RDS rotates the source's managed secret, so the secret's previous ve
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import subprocess
@@ -29,6 +31,13 @@ SECRET_STAGES = ("AWSCURRENT", "AWSPREVIOUS")
 # The image's member API (orchestration/deploy/Dockerfile.aws); its keys are the task's environment (restore-validation.tf).
 CHECK_CANARY = ("/opt/foundation-platform/release/foundation-member-api", "check-canary")
 CANARY_OPENED = {"canary": "opened"}
+# Zitadel's newest token signing key, encrypted with one of its own keys, which the master key encrypts (v4.21.0
+# internal/crypto aes.go and database/database.go: AES-256-CFB, the IV first).
+SIGNING_KEY = """
+SELECT k.key, w.private_key->>'Crypted'
+FROM projections.web_keys1 w JOIN system.encryption_keys k ON k.id = w.private_key->>'KeyID'
+ORDER BY w.creation_date DESC LIMIT 1
+"""
 TABLES = """
 SELECT count(*), coalesce(sum(greatest(c.reltuples, 0)), 0)::bigint
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -51,8 +60,8 @@ def secret_logins(secrets, secret_arn):
         yield value["username"], value["password"]
 
 
-def count_tables(connect, endpoint, logins, database):
-    """(tables, estimated rows) of one database, logging in with the first login it takes."""
+def ask(connect, endpoint, logins, database, statement, answers=True):
+    """The statement's first row in one database (None of one that answers none), as the first login it takes."""
     refused = None
     for username, password in logins:
         try:
@@ -62,12 +71,37 @@ def count_tables(connect, endpoint, logins, database):
             refused = error
             continue
         try:
+            connection.autocommit = True
             with connection.cursor() as cursor:
-                cursor.execute(TABLES)
-                return cursor.fetchone()
+                cursor.execute(statement)
+                return cursor.fetchone() if answers else None
         finally:
             connection.close()
     raise RuntimeError(f"no login of the source's secret opens {database}: {type(refused).__name__}")
+
+
+def decrypt(run, key, sealed):
+    """AES-256-CFB by the image's openssl. A failure is told without the command, whose arguments hold the key."""
+    done = run(["openssl", "enc", "-d", "-aes-256-cfb", "-K", key.hex(), "-iv", sealed[:16].hex()], input=sealed[16:],
+               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False)
+    if done.returncode:
+        raise RuntimeError(f"openssl ended with {done.returncode}")
+    return done.stdout
+
+
+def masterkey_opens(run, connect, endpoint, logins, held, master):
+    """Whether the master key opens the copy's signing key. CFB refuses no wrong key: it answers noise, and Zitadel
+    starts on it. So only what reads as a JSON Web Key counts as opened."""
+    # The database is its owner's alone; the master takes that role in the copy, which is deleted after.
+    ask(connect, endpoint, logins, "postgres", f'GRANT "{held["owner"]}" TO CURRENT_USER WITH INHERIT TRUE', answers=False)
+    row = ask(connect, endpoint, logins, held["database"], SIGNING_KEY)
+    if not row:
+        raise RuntimeError(f"{held['database']} holds no signing key")
+    own_key = decrypt(run, master.encode(), base64.urlsafe_b64decode(row[0]))
+    try:
+        return "kty" in json.loads(decrypt(run, own_key, base64.b64decode(row[1])))
+    except (ValueError, TypeError):
+        return False
 
 
 def open_canary(run, endpoint, logins, database, env):
@@ -84,7 +118,7 @@ def open_canary(run, endpoint, logins, database, env):
     return False
 
 
-def check(detail, expected, rds, secrets, connect, canary=None, run=None, env=None):
+def check(detail, expected, rds, secrets, connect, canary=None, run=None, env=None, masterkey=None):
     """(status, message, rows) for one completed restore job's copy."""
     source = instance_id(detail["sourceResourceArn"])
     wanted = expected.get(source)
@@ -95,7 +129,7 @@ def check(detail, expected, rds, secrets, connect, canary=None, run=None, env=No
     logins = list(secret_logins(secrets, master))
     rows, short = [], []
     for database in wanted:
-        tables, estimated = count_tables(connect, copy["Endpoint"], logins, database)
+        tables, estimated = ask(connect, copy["Endpoint"], logins, database, TABLES)
         rows.append({"database": database, "tables": tables, "estimated_rows": estimated})
         if not tables or not estimated:
             short.append(database)
@@ -107,6 +141,12 @@ def check(detail, expected, rds, secrets, connect, canary=None, run=None, env=No
             return "FAILED", f"{source}: the canary member's contact does not open ({counts})", rows
         rows.append({"database": canary["database"], "canary": "opened"})
         counts += ", canary opened"
+    if masterkey and masterkey["instance"] == source:
+        master = json.loads(secrets.get_secret_value(SecretId=masterkey["secret"])["SecretString"])["masterkey"]
+        if not masterkey_opens(run, connect, copy["Endpoint"], logins, masterkey, master):
+            return "FAILED", f"{source}: the master key does not open {masterkey['database']} ({counts})", rows
+        rows.append({"database": masterkey["database"], "masterkey": "opens"})
+        counts += ", master key opens"
     return "SUCCESSFUL", f"{source}: {counts}", rows
 
 
@@ -120,7 +160,7 @@ def main(argv, env=os.environ, boto3=None, connect=None, run=subprocess.run):
     try:
         status, message, rows = check(detail, json.loads(env["RESTORE_EXPECTED_DATABASES"]), boto3.client("rds"),
                                       boto3.client("secretsmanager"), connect, json.loads(env.get("RESTORE_CANARY", "null")),
-                                      run, dict(env))
+                                      run, dict(env), json.loads(env.get("RESTORE_MASTERKEY", "null")))
     except Exception as error:  # noqa: BLE001 - a check that cannot finish is a failed restore, said on the job
         status, message, rows = "FAILED", f"the check stopped: {type(error).__name__}: {error}", []
     for row in rows:
