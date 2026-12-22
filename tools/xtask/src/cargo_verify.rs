@@ -19,53 +19,31 @@ pub(crate) fn clippy_command(selection: &Selection) -> Option<Vec<String>> {
     Some(head.into_iter().chain(packages).chain(tail).collect())
 }
 
-/// The `cargo test` selections to run, each with the nextest filterset that narrows it. Every
-/// affected package is built; a feature-gated one keeps its own default-features stage, as in
-/// `verify_test_commands`.
-pub(crate) fn test_selections(
-    area: &Area,
-    selection: &Selection,
-) -> Vec<(Vec<String>, Option<String>)> {
+/// The `cargo test` selection to run, with the nextest filterset that narrows it; `None` when no
+/// crate is affected. Every affected package is built.
+pub(crate) fn test_selection(selection: &Selection) -> Option<(Vec<String>, Option<String>)> {
     let Selection::Some {
         changed,
         readers,
         affected,
     } = selection
     else {
-        return verify_test_commands(area)
-            .into_iter()
-            .map(|command| (command, None))
-            .collect();
+        return Some((VERIFY_TESTS.map(str::to_owned).to_vec(), None));
     };
+    if affected.is_empty() {
+        return None;
+    }
     let filterset = changed
         .iter()
         .map(|package| format!("rdeps(={package})"))
         .chain(readers.iter().map(|package| format!("package(={package})")))
         .collect::<Vec<_>>()
         .join(" | ");
-    let gated = feature_gated_packages(area);
-    let packages = |gated_stage: bool| -> Vec<String> {
-        affected
-            .iter()
-            .filter(|package| gated.contains(package) == gated_stage)
-            .flat_map(|package| ["-p".to_owned(), package.clone()])
-            .collect()
-    };
-    let mut commands = Vec::new();
-    let ungated = packages(false);
-    if !ungated.is_empty() {
-        let head = ["test", "--locked", "--all-features"].map(str::to_owned);
-        commands.push(head.into_iter().chain(ungated).collect());
-    }
-    // One stage per feature-gated package: each `-p <name>` pair.
-    for package in packages(true).chunks(2) {
-        let head = ["test", "--locked"].map(str::to_owned);
-        commands.push(head.into_iter().chain(package.iter().cloned()).collect());
-    }
-    commands
-        .into_iter()
-        .map(|command| (command, Some(filterset.clone())))
-        .collect()
+    let head = ["test", "--locked", "--all-features"].map(str::to_owned);
+    let packages = affected
+        .iter()
+        .flat_map(|package| ["-p".to_owned(), package.clone()]);
+    Some((head.into_iter().chain(packages).collect(), Some(filterset)))
 }
 
 /// The checks oxidecomputer/omicron runs on its workspace-hack crate, for a
@@ -132,21 +110,22 @@ pub(crate) fn verify_cargo(area: &Area, dir: &Path, selection: &Selection, log: 
     let Some(nextest) = pinned_tool_dir("cargo-nextest", log) else {
         return;
     };
-    for (selection, filterset) in test_selections(area, selection) {
-        let [mut tests, doctests] = nextest_commands(&selection);
-        tests.push("--timings".to_owned());
-        if let Some(filterset) = filterset {
-            // A selected crate may have no tests of its own; the whole-workspace run keeps
-            // nextest's default, which fails when nothing runs.
-            tests.extend(["-E".to_owned(), filterset, "--no-tests=warn".to_owned()]);
-        }
-        let args: Vec<&str> = tests.iter().map(String::as_str).collect();
-        let mut cargo = cargo_command(&dir, &args);
-        cargo.env("PATH", path_with(&nextest));
-        log.absorb(run_reporting(&mut cargo));
-        let args: Vec<&str> = doctests.iter().map(String::as_str).collect();
-        log.absorb(doctests_reporting(&mut cargo_command(&dir, &args)));
+    let Some((selection, filterset)) = test_selection(selection) else {
+        return;
+    };
+    let [mut tests, doctests] = nextest_commands(&selection);
+    tests.push("--timings".to_owned());
+    if let Some(filterset) = filterset {
+        // A selected crate may have no tests of its own; the whole-workspace run keeps
+        // nextest's default, which fails when nothing runs.
+        tests.extend(["-E".to_owned(), filterset, "--no-tests=warn".to_owned()]);
     }
+    let args: Vec<&str> = tests.iter().map(String::as_str).collect();
+    let mut cargo = cargo_command(&dir, &args);
+    cargo.env("PATH", path_with(&nextest));
+    log.absorb(run_reporting(&mut cargo));
+    let args: Vec<&str> = doctests.iter().map(String::as_str).collect();
+    log.absorb(doctests_reporting(&mut cargo_command(&dir, &args)));
 }
 
 /// Runs `cargo test --doc`; a selection without a library has no doctests, which cargo reports

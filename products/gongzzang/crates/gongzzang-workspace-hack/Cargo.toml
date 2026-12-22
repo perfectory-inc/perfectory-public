@@ -25,10 +25,7 @@ futures-channel = { version = "0.3", features = ["sink"] }
 futures-core = { version = "0.3" }
 log = { version = "0.4", default-features = false, features = ["std"] }
 memchr = { version = "2" }
-num-traits = { version = "0.2", default-features = false, features = ["i128", "std"] }
 percent-encoding = { version = "2" }
-regex-automata = { version = "0.4", default-features = false, features = ["dfa-build", "dfa-onepass", "hybrid", "meta", "nfa-backtrack", "perf-inline", "perf-literal", "std", "unicode"] }
-regex-syntax = { version = "0.8" }
 serde = { version = "1", features = ["alloc", "derive", "rc"] }
 serde_core = { version = "1", features = ["alloc", "rc"] }
 serde_json = { version = "1", features = ["raw_value"] }
@@ -54,8 +51,9 @@ futures-channel = { version = "0.3", features = ["sink"] }
 futures-core = { version = "0.3" }
 log = { version = "0.4", default-features = false, features = ["std"] }
 memchr = { version = "2" }
-num-traits = { version = "0.2", default-features = false, features = ["i128", "std"] }
 percent-encoding = { version = "2" }
+proc-macro2 = { version = "1" }
+quote = { version = "1" }
 serde = { version = "1", features = ["alloc", "derive", "rc"] }
 serde_core = { version = "1", features = ["alloc", "rc"] }
 serde_json = { version = "1", features = ["raw_value"] }
@@ -76,7 +74,6 @@ zeroize = { version = "1", features = ["derive"] }
 futures-task = { version = "0.3", default-features = false, features = ["std"] }
 futures-util = { version = "0.3", default-features = false, features = ["io", "sink"] }
 getrandom = { version = "0.2", default-features = false, features = ["std"] }
-libc = { version = "0.2" }
 slab = { version = "0.4", default-features = false, features = ["std"] }
 sync_wrapper = { version = "1", default-features = false, features = ["futures"] }
 tower = { version = "0.5", default-features = false, features = ["log", "make", "retry", "timeout"] }
@@ -86,7 +83,6 @@ tower-http = { version = "0.6", features = ["follow-redirect", "trace"] }
 futures-task = { version = "0.3", default-features = false, features = ["std"] }
 futures-util = { version = "0.3", default-features = false, features = ["io", "sink"] }
 getrandom = { version = "0.2", default-features = false, features = ["std"] }
-libc = { version = "0.2" }
 slab = { version = "0.4", default-features = false, features = ["std"] }
 
 [target.x86_64-pc-windows-msvc.dependencies]

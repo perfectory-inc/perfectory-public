@@ -86,36 +86,6 @@
   },
   "path_ownership": [
     {
-      "path": "crates/analysis-report-domain",
-      "owner": "gongzzang",
-      "classification": "product_domain"
-    },
-    {
-      "path": "crates/admin-action-domain",
-      "owner": "gongzzang",
-      "classification": "product_domain"
-    },
-    {
-      "path": "crates/audit-log-domain",
-      "owner": "gongzzang",
-      "classification": "product_domain"
-    },
-    {
-      "path": "crates/featured-content-domain",
-      "owner": "gongzzang",
-      "classification": "product_domain"
-    },
-    {
-      "path": "crates/outbox-event-domain",
-      "owner": "gongzzang",
-      "classification": "product_domain"
-    },
-    {
-      "path": "crates/system-alert-domain",
-      "owner": "gongzzang",
-      "classification": "product_domain"
-    },
-    {
       "path": "crates/shared-kernel",
       "owner": "gongzzang",
       "classification": "product_shared_kernel"
@@ -209,21 +179,6 @@
       "path": "crates/api-health-recorder",
       "owner": "foundation-platform",
       "classification": "extracted_catalog_observability_asset"
-    },
-    {
-      "path": "crates/gongzzang-persistence/src/api_health.rs",
-      "owner": "foundation-platform",
-      "classification": "extracted_catalog_observability_asset"
-    },
-    {
-      "path": "crates/gongzzang-persistence/tests/api_health_integration.rs",
-      "owner": "foundation-platform",
-      "classification": "extracted_catalog_observability_asset"
-    },
-    {
-      "path": "crates/shared-kernel/src/catalog_event.rs",
-      "owner": "foundation-platform",
-      "classification": "extracted_catalog_event_schema_asset"
     },
     {
       "path": "migrations/20260719000115_parcel_marker_anchor_projection.sql",

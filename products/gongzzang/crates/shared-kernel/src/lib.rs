@@ -1,27 +1,6 @@
-//! shared-kernel — 공짱 도메인 공유 값 객체.
-//!
-//! `Pnu`, `BusinessNumber` 등 BC 간 공통 타입을 정의해요.
-//! 각 값 객체는 후속 task (12-25)에서 TDD로 점진 추가됩니다.
+//! shared-kernel — 공짱 크레이트들이 함께 쓰는 회원 값(`MemberId`, `UserRole`).
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-pub mod address;
-pub mod admin_division;
-pub mod bounding_box;
-pub mod broker_license;
-pub mod business_number;
-pub mod domain_event;
-pub mod email;
-pub mod geometry;
-pub mod id;
-pub mod ksic_code;
-pub mod lakehouse_complex_id;
 pub mod member;
-pub mod mutation;
-pub mod phone_kr;
-pub mod pnu;
-pub mod spatial_scope;
-pub mod srid;
-pub mod time;
-pub mod zoning;

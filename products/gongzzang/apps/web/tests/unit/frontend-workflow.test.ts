@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 const CI_WORKFLOW = resolve(__dirname, "../../../../../../.github/workflows/ci.yml");
 // The two-stage test contract moved out of the workflow YAML into the single
 // verification SSOT. This test now anchors that invariant to xtask.
-const XTASK_MAIN = resolve(__dirname, "../../../../../../tools/xtask/src/main.rs");
 
 const REQUIRED_BUILD_ENV = [
   "GONGZZANG_API_URL",
@@ -44,25 +43,11 @@ describe("frontend workflow ownership", () => {
 describe("Rust test workflow ownership", () => {
   it("runs database integration tests only in the migrated PostGIS job", () => {
     const rust = job("gongzzang");
-    const xtaskMain = readFileSync(XTASK_MAIN, "utf8");
 
-    // The Rust job verifies through the single SSOT, never raw cargo
-    // test. The two-stage split (exclude gongzzang-persistence from the workspace
-    // pass, run its non-DB suite separately) lives in xtask, not the YAML.
+    // The Rust job verifies through xtask alone. A test that needs a database is #[ignore]d with its
+    // lane where it is written, so only the job that provisions one runs it.
     expect(rust).toContain("cargo xtask verify gongzzang");
     expect(rust).not.toMatch(/^\s*-\s+run:\s+cargo test\b/m);
-
-    // The DB-integration lane needs a live PostGIS service, so it must run ONLY
-    // in the migrated PostGIS job, never in the Rust one.
-    expect(rust).not.toMatch(/--features integration/);
     expect(job("gongzzang-db")).toContain("cargo xtask integration gongzzang postgres");
-
-    // The two-stage contract's SSOT home: xtask marks gongzzang's Postgres lane
-    // as feature-gated; the backend-less exclusion is derived from that lane.
-    // If someone flips this off, gongzzang-persistence DB tests would run in the
-    // workspace pass without a database — this assertion guards that regression.
-    expect(xtaskMain).toMatch(
-      /slug:\s*"gongzzang"[\s\S]*?gating:\s*LaneGating::Feature\("integration"\)/,
-    );
   });
 });

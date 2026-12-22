@@ -3,7 +3,6 @@
 //! - [`verifier::JwtVerifier`] — `JWKS` 캐시 + 서명·exp·iss·aud 검증
 //! - [`middleware`] — Axum tower layer (`Bearer` → `Extension<AuthenticatedUser>`)
 //! - [`extractor::AuthenticatedUser`] — 핸들러용 extractor
-//! - [`role_guard::require_role`] — `UserRole` 가드 helper
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -17,7 +16,6 @@ pub mod extractor;
 pub mod jti_denylist;
 pub mod jwks_cache;
 pub mod middleware;
-pub mod role_guard;
 #[cfg(test)]
 mod test_key;
 pub mod verifier;

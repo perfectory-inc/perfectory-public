@@ -3,17 +3,9 @@ resolver = "2"
 members = [
     "crates/gongzzang-workspace-hack",
     "crates/shared-kernel",
-    "crates/analysis-report-domain",
-    "crates/audit-log-domain",
-    "crates/outbox-event-domain",
-    "crates/admin-action-domain",
-    "crates/featured-content-domain",
-    "crates/system-alert-domain",
     "crates/product-identity-infrastructure",
     "crates/foundation-platform-client",
     "crates/circuit-breaker",
-    "crates/gongzzang-persistence",
-    "crates/gongzzang-outbox",
     "services/gongzzang-api",
     # 다른 services/* 와 crates/* 는 sub-project 2+에서 추가됨.
 ]

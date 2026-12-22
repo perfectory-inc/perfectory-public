@@ -1,18 +1,16 @@
 use std::path::{Path, PathBuf};
 
 use super::{check, discover, scripts_of, LaneTarget};
-use crate::{repo_root, Area, LaneGating, LiveLane, NodeTests, PythonTests, AREAS};
+use crate::{repo_root, Area, LiveLane, NodeTests, PythonTests, AREAS};
 
 const LANES: &[LiveLane] = &[
     LiveLane {
         name: "postgres",
         required_env: &["DATABASE_URL"],
-        gating: LaneGating::Ignored,
     },
     LiveLane {
         name: "r2",
         required_env: &["R2"],
-        gating: LaneGating::Ignored,
     },
 ];
 const IGNORED: Area = Area {
@@ -31,18 +29,6 @@ const IGNORED: Area = Area {
     }],
     live_lanes: LANES,
 };
-const FEATURE: Area = Area {
-    slug: "featured",
-    dir: "platforms/area",
-    python_tests: &[],
-    node_tests: &[],
-    live_lanes: &[LiveLane {
-        name: "postgres",
-        required_env: &["DATABASE_URL"],
-        gating: LaneGating::Feature("integration"),
-    }],
-};
-
 /// A fresh tree under the temp dir holding `files` (path, text).
 fn tree(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let root = std::env::temp_dir().join(format!("xtask-coverage-{name}-{}", std::process::id()));
@@ -200,45 +186,6 @@ fn a_target_whose_tests_name_two_lanes_is_refused_modules_included() {
     assert_eq!(found.len(), 1, "{found:#?}");
     assert!(
         found[0].contains("mixed.rs") && found[0].contains("one lane"),
-        "{found:#?}"
-    );
-}
-
-#[test]
-fn a_feature_gated_target_belongs_to_the_lane_of_that_feature_and_nowhere_else() {
-    let root = tree(
-        "feature",
-        &[
-            MANIFEST,
-            (
-                "platforms/area/crate/tests/gated.rs",
-                "#![cfg(feature = \"integration\")]\n#[test]\nfn a() {}\n",
-            ),
-        ],
-    );
-    assert_eq!(
-        discover(&root, &FEATURE),
-        (vec![("postgres", target("gated"))], vec![])
-    );
-    let found = problems(&root, &IGNORED);
-    assert!(
-        found.len() == 1 && found[0].contains("no lane gated by that feature"),
-        "{found:#?}"
-    );
-
-    let root = tree(
-        "feature-ignore",
-        &[
-            MANIFEST,
-            (
-                "platforms/area/crate/tests/ignored.rs",
-                "#[ignore = \"live:postgres\"]\nfn a() {}\n",
-            ),
-        ],
-    );
-    let found = problems(&root, &FEATURE);
-    assert!(
-        found.len() == 1 && found[0].contains("feature-gated"),
         "{found:#?}"
     );
 }

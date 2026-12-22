@@ -51,37 +51,14 @@ struct Area {
 /// passes. A lane fixes that by running its own targets instead of sweeping: a test is
 /// only ever run by the lane that provisions what it needs.
 ///
-/// Each target names its lane where it is written (`#[ignore = "live:<lane>: <why>"]`, or the
-/// area's feature gate) and `coverage::discover` reads them, so no list of targets can miss one.
+/// Each target names its lane where it is written (`#[ignore = "live:<lane>: <why>"]`) and
+/// `coverage::discover` reads them, so no list of targets can miss one.
 struct LiveLane {
     /// Lane selector: `cargo xtask integration <area> <lane>`.
     name: &'static str,
     /// Env var(s) the provisioner must set. xtask refuses to run the lane
     /// without them, so a lane can never "pass" against a missing backend.
     required_env: &'static [&'static str],
-    /// How this lane's targets keep out of the default run — which decides the
-    /// flags that select them back in.
-    gating: LaneGating,
-}
-
-/// The two ways a target stays out of `cargo test`, which need OPPOSITE flags.
-///
-/// The first lane table assumed one style for all four areas and appended
-/// `-- --ignored` everywhere. gongzzang gates the other way, so its lane asked
-/// cargo to run the ignored tests of a suite that had been compiled out of
-/// existence: no `--features integration` means the file is empty, `--ignored`
-/// then matches nothing, and cargo exits 0. Twenty tests reported as verified
-/// without a line of them being built. Making the style a field means the flags
-/// follow from it instead of from an assumption.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum LaneGating {
-    /// `#[ignore]` — always compiled, skipped by default, selected by
-    /// `-- --ignored`. Used by foundation and identity.
-    Ignored,
-    /// `#![cfg(feature = "…")]` — not compiled at all without the feature, and
-    /// nothing inside is `#[ignore]`, so `--features <f>` selects it and
-    /// `--ignored` would deselect everything. Used by gongzzang.
-    Feature(&'static str),
 }
 
 /// A test-shaped npm script that no workflow invokes ON PURPOSE.
@@ -120,83 +97,24 @@ const LOCAL_ONLY_SCRIPTS: &[LocalOnlyScript] = &[LocalOnlyScript {
 }];
 
 /// The cargo invocation for each target in a lane — one per target.
-///
-/// The gating style, not a fixed suffix, decides the selecting flags:
-/// `Ignored` needs `-- --ignored`, `Feature(f)` needs `--features f` and must
-/// NOT pass `--ignored` (its tests are not ignored — the filter would select
-/// nothing and cargo would still exit 0).
-fn lane_commands(lane: &LiveLane, targets: &[LaneTarget]) -> Vec<Vec<String>> {
+fn lane_commands(targets: &[LaneTarget]) -> Vec<Vec<String>> {
     targets
         .iter()
         .map(|target| {
-            let mut command = vec!["test".to_owned(), "--locked".to_owned()];
-            if let LaneGating::Feature(feature) = lane.gating {
-                command.push("--features".to_owned());
-                command.push(feature.to_owned());
-            }
-            command.extend(
-                ["-p", &target.package]
-                    .into_iter()
-                    .chain(target.select.iter().map(String::as_str))
-                    .chain(["--"])
-                    .map(str::to_owned),
-            );
-            if lane.gating == LaneGating::Ignored {
-                command.push("--ignored".to_owned());
-            }
             // Serial: these suites share one database and truncate it between
             // cases, so parallel targets would tear each other's fixtures down.
-            command.push("--test-threads=1".to_owned());
-            command
+            ["test", "--locked", "-p", &target.package]
+                .into_iter()
+                .chain(target.select.iter().map(String::as_str))
+                .chain(["--", "--ignored", "--test-threads=1"])
+                .map(str::to_owned)
+                .collect()
         })
         .collect()
 }
 
-/// Packages a DB-less `verify` must not switch on: exactly the packages whose targets a
-/// feature-gated lane owns (`coverage::discover`).
-///
-/// `--all-features` would enable that feature, compiling a live suite into a run
-/// that has no backend to talk to. This used to be a `two_stage_test: bool` on
-/// the area — a second statement of the same fact, kept in agreement by hand.
-/// Derived, the two cannot disagree: adding a `Feature`-gated lane excludes its
-/// package automatically, and removing one stops excluding it.
-fn feature_gated_packages(area: &Area) -> Vec<String> {
-    let mut packages: Vec<String> = coverage::discover(&repo_root(), area)
-        .0
-        .into_iter()
-        .filter(|(lane, _)| {
-            area.live_lanes.iter().any(|declared| {
-                declared.name == *lane && matches!(declared.gating, LaneGating::Feature(_))
-            })
-        })
-        .map(|(_, target)| target.package)
-        .collect();
-    packages.sort_unstable();
-    packages.dedup();
-    packages
-}
-
-/// The `cargo test` invocations `verify` runs for an area.
-///
-/// One command for an area with no feature-gated suite. Two stages when there
-/// is one: the workspace with `--all-features` minus those packages, then those
-/// packages on their default (backend-free) features, so their non-live tests
-/// still run.
-fn verify_test_commands(area: &Area) -> Vec<Vec<String>> {
-    let owned = |args: &[&str]| args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>();
-    let gated = feature_gated_packages(area);
-    let mut stage_one = owned(&["test", "--locked", "--workspace", "--all-features"]);
-    for package in &gated {
-        stage_one.extend(["--exclude".to_owned(), package.clone()]);
-    }
-    let mut commands = vec![stage_one];
-    commands.extend(
-        gated
-            .iter()
-            .map(|package| owned(&["test", "--locked", "-p", package])),
-    );
-    commands
-}
+/// The `cargo test` invocation `verify` runs for an area (every live test is `#[ignore]`d in it).
+const VERIFY_TESTS: [&str; 4] = ["test", "--locked", "--workspace", "--all-features"];
 
 /// How many tests libtest reports as executed, summed over every
 /// `test result: ok. N passed; …` summary in a captured run.
@@ -234,9 +152,7 @@ fn lane_target_verdict(
         0 => Err(format!(
             "{area} lane '{lane}': `-p {} {}` executed 0 tests. cargo \
              exits 0 when a filter matches nothing, so this would have been \
-             recorded as a pass. Check the lane's gating — `#[ignore]` targets \
-             need `-- --ignored`, `#![cfg(feature = \"…\")]` targets need \
-             `--features …` and must not be filtered on `--ignored`.",
+             recorded as a pass. A lane runs the target's `#[ignore]` tests alone.",
             target.package,
             target.select.join(" ")
         )),
@@ -295,13 +211,9 @@ const AREAS: &[Area] = &[
         python_tests: &[],
         node_tests: &[],
 
-        // Gated by `#![cfg(feature = "integration")]` rather than `#[ignore]`.
-        // `verify` keeps the packages of this lane's targets out of its `--all-features`
-        // run (`feature_gated_packages`), so the fact is stated once, in the tests.
         live_lanes: &[LiveLane {
             name: "postgres",
             required_env: &["DATABASE_URL"],
-            gating: LaneGating::Feature("integration"),
         }],
     },
     Area {
@@ -385,7 +297,6 @@ const AREAS: &[Area] = &[
         live_lanes: &[LiveLane {
             name: "postgres",
             required_env: &["DATABASE_URL"],
-            gating: LaneGating::Ignored,
         }],
     },
     Area {
@@ -405,7 +316,6 @@ const AREAS: &[Area] = &[
                 "IDENTITY_ROLE_GRANT_TEST_DATABASE_URL",
                 "IDENTITY_PROVISIONER_TEST_DATABASE_URL",
             ],
-            gating: LaneGating::Ignored,
         }],
     },
     // The harness itself. Five Cargo workspaces exist in this repository and this
@@ -695,7 +605,7 @@ fn integration_lane(area: &Area, lane_name: &str, affected: bool, log: &mut Fail
     let dir = root.join(area.dir);
     let mut lane_total = 0;
     let mut lane_targets = 0;
-    for (target, command) in targets.iter().zip(lane_commands(lane, &targets)) {
+    for (target, command) in targets.iter().zip(lane_commands(&targets)) {
         if !selection.verifies(&target.package) {
             continue;
         }

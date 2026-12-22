@@ -1,8 +1,7 @@
 //! `X-Request-Id` correlation chain — SP-Obs T2.
 //!
 //! 모든 요청 진입 시점에 `X-Request-Id` header 검사 → 있으면 사용, 없으면
-//! `req_<ULID>` 자동 생성. `RequestId` extension 으로 downstream extractor
-//! 주입. tracing span 자동 attach. 응답 header echo (debugging UX).
+//! `req_<ULID>` 자동 생성. tracing span 자동 attach. 응답 header echo (debugging UX).
 //!
 //! `auth_layer` 보다 먼저 거치도록 라우터 조립 — 인증 실패해도 trace ID 부여.
 
@@ -13,19 +12,6 @@ use axum::middleware::Next;
 use axum::response::Response;
 use ulid::Ulid;
 
-/// 요청에 부여된 correlation ID. handler 가 `Extension<RequestId>` 로 추출.
-#[derive(Debug, Clone)]
-pub struct RequestId(pub String);
-
-impl RequestId {
-    /// 내부 문자열 접근. T3 (`MutationContextBuilder`) 가 사용 예정.
-    #[must_use]
-    #[allow(dead_code)]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
 const HEADER_NAME: &str = "x-request-id";
 /// 외부 input 의 max length — 헤더 abuse 방지 (logs flood / `DoS`).
 const MAX_INBOUND_LEN: usize = 64;
@@ -33,10 +19,8 @@ const MAX_INBOUND_LEN: usize = 64;
 /// `X-Request-Id` middleware — 요청에 ID 부여 + 응답 echo + tracing span attach.
 ///
 /// `auth_layer` 보다 먼저 거치도록 router 조립. 인증 실패해도 trace ID 부여.
-pub async fn request_id_layer(mut req: Request<Body>, next: Next) -> Response {
+pub async fn request_id_layer(req: Request<Body>, next: Next) -> Response {
     let id = inbound_id(&req).unwrap_or_else(|| format!("req_{}", Ulid::new()));
-
-    req.extensions_mut().insert(RequestId(id.clone()));
 
     // tracing span — downstream `tracing::instrument` 들이 자동 nested.
     let span = tracing::info_span!(

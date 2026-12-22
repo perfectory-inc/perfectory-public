@@ -75,6 +75,3 @@ impl JtiDenylist for PgJtiDenylist {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests;

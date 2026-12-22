@@ -33,7 +33,7 @@ curl http://localhost:8080/healthz
 ## 시험
 
 CI와 같은 명령은 모노레포 루트의 `cargo xtask verify gongzzang`이다(DB 없는 시험 묶음; 단계 정의 정본은
-`tools/xtask`). DB가 필요한 저장소 통합 시험은 `cargo xtask integration gongzzang postgres`.
+`tools/xtask`). DB가 필요한 시험은 `cargo xtask integration gongzzang postgres`.
 
 ## 생성 산출물 경로
 
