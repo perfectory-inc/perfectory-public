@@ -149,6 +149,9 @@ checks:
     # Every crate a Cargo.toml names is used by its code.
     unused-crates:
       run: git ls-files '*Cargo.lock' | xargs -n1 dirname | xargs -n1 python3 scripts/ci/aqua.py exec -- cargo-shear --locked
+    # The branch copies no block of code that main does not already hold twice (what counts: .jscpd.json).
+    copied-code:
+      run: python3 scripts/ci/aqua.py exec -- jscpd --baseline-from-ref origin/main --fail-on-new-clones=0 --new-only
     # A published document's schema changes only by a compatible revision.
     schema-registry:
       run: python3 platforms/foundation-platform/scripts/schema_registry.py check --platform platforms/foundation-platform --base origin/main

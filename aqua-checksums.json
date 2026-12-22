@@ -91,6 +91,16 @@
       "algorithm": "sha256"
     },
     {
+      "id": "github_release/github.com/kucherenko/jscpd/v5.4.4/jscpd-linux-x64-gnu.tar.gz",
+      "checksum": "14C45E3A679B358548D7C27B2C495BB24CD11BD2619B65CBE4DACFFCA9655941",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/kucherenko/jscpd/v5.4.4/jscpd-windows-x64-msvc.tar.gz",
+      "checksum": "214CE95661E56B7F96547E9F8D1F9E1788CF183760572394B025965BB17A947B",
+      "algorithm": "sha256"
+    },
+    {
       "id": "github_release/github.com/lycheeverse/lychee/lychee-v0.24.2/lychee-x86_64-pc-windows-msvc.zip",
       "checksum": "32975D1493EE1A975D6BB41E4FB56FE419CB442DED628BB772BA2E614ACFACAD",
       "algorithm": "sha256"

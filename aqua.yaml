@@ -13,7 +13,7 @@ checksum:
 registries:
   - type: standard
     ref: v4.607.0
-  # Releases the standard registry does not carry yet (squawk, cargo-hakari, cargo-shear).
+  # Releases the standard registry does not carry yet (squawk, cargo-hakari, cargo-shear, jscpd).
   - name: local
     type: local
     path: tools/aqua/registry.yaml
@@ -36,4 +36,6 @@ packages:
   - name: guppy-rs/guppy/cargo-hakari@cargo-hakari-0.9.39
     registry: local
   - name: Boshen/cargo-shear@v1.14.1
+    registry: local
+  - name: kucherenko/jscpd@v5.4.4
     registry: local

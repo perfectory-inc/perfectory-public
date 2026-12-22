@@ -50,3 +50,14 @@ packages:
     supported_envs:
       - linux/amd64
       - windows/amd64
+  - type: github_release
+    repo_owner: kucherenko
+    repo_name: jscpd
+    description: Finds copied code
+    asset: jscpd-{{.OS}}-{{.Arch}}-{{if eq .GOOS "windows"}}msvc{{else}}gnu{{end}}.{{.Format}}
+    format: tar.gz
+    replacements:
+      amd64: x64
+    supported_envs:
+      - linux/amd64
+      - windows/amd64
