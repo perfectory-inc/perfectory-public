@@ -1,5 +1,7 @@
 //! `rt.molit.go.kr` real-transaction CSV export Bronze ingestion command.
 
+use std::time::Duration;
+
 use anyhow::{bail, Context};
 use chrono::{DateTime, NaiveDate, Utc};
 use collection_application::ports::BronzeIngestUnitOfWork;
@@ -256,6 +258,12 @@ impl std::error::Error for RtMolitBusy {}
 
 const REFUSAL_STATUSES: [u16; 1] = [403];
 
+/// How long a connection to the site may take.
+const CONNECT_WITHIN: Duration = Duration::from_secs(30);
+/// How long the site may say nothing: before an answer, which it builds the whole CSV for, and between two parts of
+/// one. No limit on the whole, so a large file that keeps coming, however slowly, is not cut.
+const SILENT_FOR: Duration = Duration::from_mins(10);
+
 #[derive(Clone, Debug)]
 pub(crate) struct RtMolitExportClient {
     base_uri: String,
@@ -271,8 +279,14 @@ pub(crate) struct RtMolitSession {
 
 impl RtMolitExportClient {
     pub(crate) fn new(base_uri: String, user_agent: String) -> anyhow::Result<Self> {
+        Self::silent_for(base_uri, user_agent, SILENT_FOR)
+    }
+
+    fn silent_for(base_uri: String, user_agent: String, silence: Duration) -> anyhow::Result<Self> {
         let client = reqwest::Client::builder()
             .user_agent(user_agent.clone())
+            .connect_timeout(CONNECT_WITHIN)
+            .read_timeout(silence)
             .build()
             .context("failed to build rt.molit.go.kr HTTP client")?;
         Ok(Self {
@@ -625,6 +639,9 @@ fn parse_date(name: &str, value: &str) -> anyhow::Result<NaiveDate> {
 fn live_write_enabled(value: Option<&str>) -> bool {
     value == Some("1")
 }
+
+#[cfg(test)]
+mod silence_tests;
 
 #[cfg(test)]
 mod tests {
