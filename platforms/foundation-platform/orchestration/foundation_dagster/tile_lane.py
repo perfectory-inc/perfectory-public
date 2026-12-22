@@ -33,6 +33,7 @@ from dagster import (AllPartitionMapping, AssetCheckResult, AssetCheckSeverity, 
                      DataVersionsByPartition, DynamicPartitionsDefinition, MaterializeResult, RunRequest, asset,
                      define_asset_job, multi_asset_sensor, observable_source_asset)
 
+from foundation_dagster import code_change
 from foundation_dagster import collect_lane
 from foundation_dagster import instigators
 from foundation_dagster import task_lane
@@ -203,6 +204,7 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream):
     def run_task(context, step, **settings):
         """The step in the lane's tiles task (task_lane.run): its outcome, its report's summary and its memory beside
         the task's (collect_lane.memory_facts); a Failure, with that memory, when it failed."""
+        code_change.refuse_past_cost(context)
         environment = {**collect_lane.engine_log_environment(),
                        **step_environment(lane, step, context.run.run_id, **settings)}
         try:

@@ -838,6 +838,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     def collector(context, config: sido_partitions.RunScope):
         import boto3
 
+        code_change.refuse_past_cost(context)
         secrets = boto3.client("secretsmanager", region_name=platform["region"])
         parameters = boto3.client("ssm", region_name=platform["region"])
         vendor = boto3.client("lambda", region_name=platform["region"])
