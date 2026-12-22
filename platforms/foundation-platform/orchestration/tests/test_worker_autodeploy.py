@@ -44,8 +44,7 @@ def production_hostname(gateway):
 
 UNLISTED = "someone-elses-script"
 TILE_SOURCE = "admin-11111111-1111-4111-8111-111111111111"
-PROOF_TILE = json.loads((PLATFORM / "config/aws-platform.contract.json").read_text(encoding="utf-8"))[
-    "collect"]["tile_address_proof_tile"]
+PROOF_TILE = GATEWAYS["vector_tile_gateway"]["proof_tile"]
 
 
 def manifest(base):
@@ -280,6 +279,7 @@ class TheWorkersDeployFromCi(unittest.TestCase):
                     hosts[hostname]["bodies"] = {gateway["runtime_manifest"]["path"]: manifest(
                         f"https://{gateway['public_hostname']}{prefix}")}
                     paths[f"{prefix}/{TILE_SOURCE}/{PROOF_TILE}"] = 200
+                    paths[gateway["runtime_manifest"]["path"]] = 200
         cloud[UNLISTED] = {"serving": OLD.format(999), "latest": OLD.format(999), "versions": {OLD.format(999): []}}
         (root / "cloud.json").write_text(json.dumps(cloud))
         (root / "hosts.json").write_text(json.dumps(hosts))
@@ -461,16 +461,16 @@ class TheWorkersDeployFromCi(unittest.TestCase):
         # The others were deployed all the same.
         self.assertIn(self.names["profile-gateway"][-1], self.acted_on("versions deploy"))
 
-    def test_a_manifest_naming_tiles_off_the_public_base_rolls_the_tile_gateway_back(self):
+    def test_a_manifest_naming_an_address_the_new_version_drops_stops_the_deploy_before_any_upload(self):
         # 2026-12-22: the gateway moved, every path answered, and the manifest still named the deleted hostname.
         hostname = production_hostname("vector_tile_gateway")
         hosts = json.loads((self.root / "hosts.json").read_text())
-        gateway = GATEWAYS["vector_tile_gateway"]
-        hosts[hostname]["bodies"][gateway["runtime_manifest"]["path"]] = manifest("https://tiles.example.test")
+        path = GATEWAYS["vector_tile_gateway"]["runtime_manifest"]["path"]
+        hosts[hostname]["bodies"][path] = manifest("https://tiles.example.test")
         (self.root / "hosts.json").write_text(json.dumps(hosts))
         self.assertEqual(self.ci(), 1)
-        self.assertTrue(self.cloud()["foundation-tile-gateway"]["serving"].startswith("00000000-"), "not rolled back")
-        self.assertIn("not under https://", self.output.getvalue())
+        self.assertNotIn("foundation-tile-gateway", self.acted_on("versions upload"))
+        self.assertIn("can-i-deploy: unit admin names its tiles at https://tiles.example.test", self.output.getvalue())
 
     def test_a_unit_whose_proof_tile_does_not_answer_rolls_the_tile_gateway_back(self):
         hostname = production_hostname("vector_tile_gateway")

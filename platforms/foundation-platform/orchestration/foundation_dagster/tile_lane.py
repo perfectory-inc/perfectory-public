@@ -16,7 +16,9 @@
   in the tiles task; the step reads the merge's evidence itself and publishes nothing that did not pass.
 - `tiles/<unit>/address`: the active release under the address the contract gives the tile gateway (its code
   version): readdressed (the same bytes under a new release, nothing baked) when it names another, proved on the
-  contract's tile (collect.tile_address_proof_tile); started when missing and when the address changes.
+  tile gateway's `proof_tile`; started when missing and when the address changes.
+- `tiles/manifest` (tile_manifest.py), one for every unit, below each `release` and `address`: what the map reads. The
+  lane's jobs hold it, so a run started by hand ends with it.
 
 The lane's one automation sensor carries the lane's run tags (its role) to every run of the four. Only `merged` and
 `release` are in the lane's pool (one at a time: they write the unit's one release); the prefixes bake at once.
@@ -42,6 +44,8 @@ GATED = "gated"
 INPUTS_LINE = "tile-inputs-json "
 OUTCOME_LINE = "foundation-job-outcome "
 GROUP = "tiles"
+# The one manifest of every unit (tile_manifest.py).
+MANIFEST_KEY = AssetKey([GROUP, "manifest"])
 
 
 def tile_lanes(lanes):
@@ -67,10 +71,14 @@ def prefixes(job_id):
     return DynamicPartitionsDefinition(name=f"{job_id}_prefixes")
 
 
+def gateway():
+    return json.loads(collect_lane.R2_CONNECTIONS.read_text(encoding="utf-8"))["vector_tile_gateway"]
+
+
 def public_tiles_base():
     """The address the contract gives the tile gateway: a release names it for good (the address step moves the active
     one when it changes)."""
-    tiles = json.loads(collect_lane.R2_CONNECTIONS.read_text(encoding="utf-8"))["vector_tile_gateway"]
+    tiles = gateway()
     return f"https://{tiles['public_hostname']}{tiles['request_path']['prefix']}"
 
 
@@ -84,23 +92,38 @@ def step_environment(lane, step, run_id, **settings):
     return env
 
 
-def plain_launch(log, extra):
-    """collect_lane.collect's launcher for the inputs step: the command as a plain subprocess, its versions read from
-    its line. Under no Pipes session the command reports nothing to Dagster; the observation is this step's."""
+def plain_launch(log, extra, summary_line=INPUTS_LINE):
+    """collect_lane.collect's launcher for a step in the run's own task: the command as a plain subprocess, its summary
+    read from its line. Under no Pipes session the command reports nothing to Dagster; the observation is this step's."""
     def launch(argv, env):
         done = subprocess.run(argv, env={**os.environ, **env, **extra}, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", check=False)
         summary, word = None, None
         for line in done.stdout.splitlines():
             log(collect_lane.redact(line))
-            if line.startswith(INPUTS_LINE):
-                summary = json.loads(line[len(INPUTS_LINE):])
+            if line.startswith(summary_line):
+                summary = json.loads(line[len(summary_line):])
             elif line.startswith(OUTCOME_LINE):
                 word = line[len(OUTCOME_LINE):].strip()
         failed = None if done.returncode == 0 else f"the command exited {done.returncode}"
         return collect_lane.Report(outcome=word, waiting=None, failed=failed, summary=summary,
                                    code=None if done.returncode == 0 else done.returncode)
     return launch
+
+
+def run_here(context, job_id, lane, platform, step, summary_line):
+    """A step that needs no tool and little memory, in the run's own task: its report and its memory facts."""
+    import boto3
+
+    region = platform["region"]
+    try:
+        answer = collect_lane.collect(
+            job_id, context.run.run_id, boto3.client("secretsmanager", region_name=region),
+            boto3.client("ssm", region_name=region), boto3.client("lambda", region_name=region), context.log.info,
+            plain_launch(context.log.info, step_environment(lane, step, context.run.run_id), summary_line))
+    except (collect_lane.NotReady, collect_lane.RunFailed) as error:
+        raise collect_lane.step_failure(context, job_id, step, error, collect_lane.started_by_inputs(lane)) from None
+    return answer["report"], collect_lane.memory_facts(platform, lane, answer["report"], context.log.warning, job_id)
 
 
 def versions(context, summary):
@@ -188,20 +211,10 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream):
     @observable_source_asset(key=inputs_key, partitions_def=partitions_def, group_name=GROUP,
                              description=f"Each prefix's input version at the served head ({description}).")
     def inputs(context):
-        import boto3
-
-        region = platform["region"]
-        try:
-            answer = collect_lane.collect(
-                job_id, context.run.run_id, boto3.client("secretsmanager", region_name=region),
-                boto3.client("ssm", region_name=region), boto3.client("lambda", region_name=region), context.log.info,
-                plain_launch(context.log.info, step_environment(lane, INPUTS, context.run.run_id)))
-        except (collect_lane.NotReady, collect_lane.RunFailed) as error:
-            raise collect_lane.step_failure(context, job_id, "inputs", error, collect_lane.started_by_inputs(lane)) from None
+        report, facts = run_here(context, job_id, lane, platform, INPUTS, INPUTS_LINE)
         # An observation records no output metadata: its memory is the run's log line (and its warning near the limit).
-        context.log.info(f"{job_id} inputs: "
-                         f"{collect_lane.memory_facts(platform, lane, answer['report'], context.log.warning, job_id)}")
-        held = versions(context, answer["report"].summary)
+        context.log.info(f"{job_id} inputs: {facts}")
+        held = versions(context, report.summary)
         known = set(context.instance.get_dynamic_partitions(partitions_def.name))
         added = [prefix for prefix in sorted(held) if prefix not in known]
         if added:
@@ -267,7 +280,7 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream):
            automation_condition=(AutomationCondition.on_missing() | code_changed).with_label("new_or_address_changed"),
            description="The active release under the contract's tile address, readdressed (not baked) if it names another.")
     def address(context):
-        outcome, _, facts = run_task(context, ADDRESS, tile=collect_lane.contract()["collect"]["tile_address_proof_tile"])
+        outcome, _, facts = run_task(context, ADDRESS, tile=gateway()["proof_tile"])
         return MaterializeResult(metadata={"outcome": outcome, "address": public_tiles_base(), **facts})
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
@@ -277,13 +290,13 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream):
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Bakes, merges and releases {unit(lane)} with the lane's run tags.")
     # Named as every lane's job (definitions.lane_job_name).
-    job = define_asset_job(f"{job_id}_job", selection=[merged_key, release_key], run_tags=tags,
-                           description=f"Merges and releases {unit(lane)} by hand with the lane's run tags.")
+    job = define_asset_job(f"{job_id}_job", selection=[merged_key, release_key, MANIFEST_KEY], run_tags=tags,
+                           description=f"Merges and releases {unit(lane)} and writes the manifest by hand with the lane's run tags.")
     # The inputs are observed by one run after a table they read moved, never by a condition of the asset: one is judged per
     # partition, and the prefixes are the dynamic partitions the observation itself adds, so before the first one there
     # is none to start it (W135 2026-12-10: the three lanes' sensors judged every tick and started nothing), and after
     # it there would be one observation run per prefix. One run observes every prefix (DataVersionsByPartition).
-    readdress = define_asset_job(f"{job_id}_address", selection=[address_key], run_tags=tags,
+    readdress = define_asset_job(f"{job_id}_address", selection=[address_key, MANIFEST_KEY], run_tags=tags,
                                  description=f"Readdresses {unit(lane)}'s active release by hand with the lane's run tags.")
     observe = define_asset_job(f"{job_id}_inputs", selection=[inputs_key], run_tags=tags,
                                description=f"Observes every prefix's input version of {unit(lane)}.")

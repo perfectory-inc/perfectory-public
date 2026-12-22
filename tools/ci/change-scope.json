@@ -200,6 +200,7 @@
         "platforms/foundation-platform/config/worker-deploys.contract.json",
         "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
         "platforms/foundation-platform/scripts/ops/by-pnu-edge-probe.py",
+        "platforms/foundation-platform/orchestration/foundation_dagster/tile_edge.py",
         "platforms/foundation-platform/config/load-test.contract.json",
         "tools/technology-versions.contract.json",
         "tools/github/repository-identity.json",

@@ -28,7 +28,6 @@ use sqlx::{pool::PoolConnection, PgPool, Postgres, Row as _};
 use uuid::Uuid;
 
 use crate::{
-    lakehouse_tile_bake::assets::write_runtime_manifest,
     static_release_url::{base_url, public_tiles_base_url},
     tile_derivative_object_storage::TileDerivativeR2Config,
 };
@@ -160,8 +159,8 @@ pub async fn run() -> anyhow::Result<()> {
 /// A tile lane's `address` step: the unit's active release under `public_base`, the address the
 /// contract gives the tile gateway, by readdressing it, proved on `tile` through that address
 /// (the gateway serves every release there, the input's too). `false` when the active release
-/// already names it. Either way the tile edge's runtime manifest is written. Its keys are the
-/// unit's, its input's and the address's, so a retry resumes.
+/// already names it. Its keys are the unit's, its input's and the address's, so a retry resumes.
+/// The map sees the new address once the `manifest` step wrote it.
 pub async fn address(
     unit_key: &str,
     public_base: &str,
@@ -180,17 +179,14 @@ pub async fn address(
     .fetch_one(&pool)
     .await
     .with_context(|| format!("{unit_key} has no active release"))?;
+    pool.close().await;
     let active: Uuid = row.try_get("id")?;
     if row
         .try_get::<String, _>("tiles_url_template")?
         .starts_with(&format!("{public}/"))
     {
-        // A run that failed after its promotion lands here: the edge's manifest is written again.
-        publish(&pool, unit_key).await?;
-        pool.close().await;
         return Ok(false);
     }
-    pool.close().await;
     let key = address_key(unit_key, active, &public);
     let given = std::collections::BTreeMap::from([
         (CONFIRM, "1".to_owned()),
@@ -340,18 +336,10 @@ async fn readdress(config: Config) -> anyhow::Result<()> {
     .await;
     let (manifest, input, release_id) = result?;
     unlock?;
-    publish(&pool, &config.unit_key).await?;
     println!("static release readdressed build_job_id={} input_release_id={} release_id={} manifest_id={} generation={} bytes={} sha256={}",
         build_id, input.input_release_id, release_id, manifest.current_version,
         manifest.manifest_generation.value(), input.expected.size_bytes, input.expected.checksum_sha256);
     Ok(())
-}
-
-/// The map reads the manifest from the tile edge, not from Catalog: until it is written there, a
-/// promoted readdress shows nobody its new address.
-async fn publish(pool: &PgPool, unit_key: &str) -> anyhow::Result<()> {
-    let writer = R2ObjectStorage::from_config(TileDerivativeR2Config::from_env()?.writer);
-    write_runtime_manifest(pool, &writer, unit_key).await
 }
 
 async fn acquire_build_lease(

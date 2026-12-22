@@ -78,7 +78,7 @@
         "status": 404,
         "reason": "a source id of the contract's shape whose archive does not exist: the Worker parses the path and asks the bucket, so a 404 needs the new code and its R2 binding to answer; a release id changes with every bake, so no 200 path stays true",
         "manifest_units": true,
-        "manifest_units_reason": "then the runtime manifest it serves: every unit's tiles_url_template under the gateway's public hostname and prefix, and each unit's proof tile 200 (worker_autodeploy.py manifest_units). 2026-12-22 the gateway moved to api.perfectory.io/v1/tiles, every path answered and the 404 smoke passed, while the four templates still named the deleted tiles.perfectory.io and the map had no tiles"
+        "manifest_units_reason": "then the runtime manifest it serves: every unit's tiles_url_template under the gateway's public hostname and prefix, and each unit's proof tile 200 (tile_edge.py, the rule the manifest asset's check and the edge probe read too). 2026-12-22 the gateway moved to api.perfectory.io/v1/tiles, every path answered and the 404 smoke passed, while the four templates still named the deleted tiles.perfectory.io and the map had no tiles"
       }
     },
     {

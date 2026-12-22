@@ -136,6 +136,12 @@ def schema_registry_module():
     return script_module("schema_registry", "schema_registry.py")
 
 
+def tile_edge_module():
+    """orchestration/foundation_dagster/tile_edge.py of the tree this deployer runs from."""
+
+    return script_module("tile_edge", "../orchestration/foundation_dagster/tile_edge.py")
+
+
 def script_module(name: str, relative: str):
     """A script under scripts/ of the tree this deployer runs from, as a module."""
 
@@ -514,9 +520,15 @@ class Deploy:
         rolls it back. The serving version's answer is the deployed record; one built before the
         registry names no majors and is not compared."""
 
+        production = self.worker.targets[-1]
+        if self.worker.smoke.get("manifest_units"):
+            # The serving manifest, before an upload that drops an address it still names.
+            url = f"https://{production.hostname}{self.worker.gateway['runtime_manifest']['path']}"
+            why = tile_edge_module().refusal(self.worker.gateway, self.answer(url)[0], self.document(url))
+            if why:
+                raise Failed(f"can-i-deploy: {why}")
         if not self.worker.document_schemas:
             return
-        production = self.worker.targets[-1]
         answer = self.capabilities(production.hostname)
         deployed = (answer or {}).get("document_schemas")
         if not isinstance(deployed, dict):
@@ -563,27 +575,18 @@ class Deploy:
         log(f"{self.worker.id}: {target.label} {target.name} passed its smoke on {version}")
 
     def manifest_units(self, target: Target) -> None:
-        """Every unit of the runtime manifest the Worker serves names its tiles under the gateway's public hostname
-        and prefix, and its proof tile (aws-platform collect.tile_address_proof_tile) answers 200 from this version.
-        2026-12-22 every path answered while the four templates still named a deleted hostname: the map had no tiles."""
+        """The runtime manifest the Worker serves names every unit's tiles at an address the contract serves, and each
+        unit's proof tile answers 200 from this version (tile_edge.py, the one rule)."""
 
         gateway = self.worker.gateway
-        prefix = gateway["request_path"]["prefix"]
-        public = f"https://{gateway['public_hostname']}{prefix}/"
         url = f"https://{target.hostname}{gateway['runtime_manifest']['path']}"
-        units = (self.document(url) or {}).get("publication_units")
-        if not isinstance(units, dict) or not units:
-            raise Failed(f"{url} names no publication units")
-        contract = json.loads((self.platform / "config/aws-platform.contract.json").read_text(encoding="utf-8"))
-        tile = contract["collect"]["tile_address_proof_tile"]
-        for unit, entry in sorted(units.items()):
-            template = entry["source"]["tiles_url_template"]
-            if not template.startswith(public) or not template.endswith("/{z}/{x}/{y}"):
-                raise Failed(f"{url}: unit {unit} names its tiles at {template}, not under {public}")
-            # Read on this hostname: the public one may be CloudFront, which answers from its cache.
-            here = f"https://{target.hostname}{prefix}/" + template[len(public):].replace("{z}/{x}/{y}", tile)
-            self.wait_for(here, lambda status, _: status == 200, "200")
-        log(f"{self.worker.id}: {target.label} {target.name} serves a tile of every unit under {public}")
+        # Read on this hostname: the public one may be CloudFront, which answers from its cache.
+        urls, failures = tile_edge_module().tiles(gateway, self.document(url), read_on=target.hostname)
+        if failures:
+            raise Failed(f"{url}: {'; '.join(failures)}")
+        for tile in urls.values():
+            self.wait_for(tile, lambda status, _: status == 200, "200")
+        log(f"{self.worker.id}: {target.label} {target.name} serves a tile of every unit the manifest names")
 
     def probed(self, lane: str, target: Target) -> None:
         """The edge probe pointed at this hostname: every lane the Worker serves read with GET twice,
