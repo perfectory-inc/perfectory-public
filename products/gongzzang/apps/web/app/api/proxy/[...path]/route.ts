@@ -229,7 +229,8 @@ async function forward(req: NextRequest, params: { path: string[] }): Promise<Ne
     const requestInit = await buildProxyRequestOptions(req, requestId);
     const response = await api(path, requestInit);
     const contentType = response.headers.get("content-type") ?? "text/plain";
-    const body = await readProxyBody(response, contentType);
+    // 본문 없는 답(204)에 빈 글을 실으면 응답을 만들 수 없어 아래 catch 가 502 로 바꿔요.
+    const body = response.body === null ? null : await readProxyBody(response, contentType);
     // SP-Obs T2: backend echo 받은 X-Request-Id 응답 propagate (debugging UX).
     const responseRequestId = response.headers.get("x-request-id") ?? requestId;
     return new NextResponse(body, {
