@@ -1,7 +1,7 @@
 //! Writing the active v2 runtime manifest for the tile edge.
 //!
-//! Its one writer is the tile release that promotes a manifest (addendum
-//! 2026-12-16): [`publish_active_runtime_manifest`] after every release run, under one lock, so the
+//! Its writers are the runs that promote a manifest, a tile release and a readdress (addendum
+//! 2026-12-16): [`publish_active_runtime_manifest`] after each, under one lock, so the
 //! objects always hold the manifest Catalog marks active, never an older one written late.
 
 use catalog_application::ports::CatalogRepository;
