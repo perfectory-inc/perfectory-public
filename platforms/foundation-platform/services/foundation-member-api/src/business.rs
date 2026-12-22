@@ -29,7 +29,7 @@ use uuid::Uuid;
 
 use crate::identity::{IdentityError, IdentityVerifier};
 use crate::inbox::{list, no_member, unavailable, unsigned};
-use crate::staff::{evidence, failed, is_member, staff_subject};
+use crate::staff::{evidence, failed, is_member, looked, staff_subject};
 use crate::vault::Vault;
 use crate::{answer, audit, body, subject, uuid_parameter, AppState, Queries};
 
@@ -1143,10 +1143,23 @@ pub async fn staff_memberships(
     headers: HeaderMap,
     Path(member_id): Path<Uuid>,
 ) -> Response {
-    if let Err(refused) = staff_subject(&state, &headers).await {
-        return refused.into_response();
-    }
-    match state.queries.staff_businesses(&state.pool, member_id).await {
+    let staff = match staff_subject(&state, &headers).await {
+        Ok(staff) => staff,
+        Err(refused) => return refused.into_response(),
+    };
+    let read = async {
+        let read = state
+            .queries
+            .staff_businesses(&state.pool, member_id)
+            .await?;
+        if read.is_some() {
+            let member = member_id.to_string();
+            let seen = json!({ "seen": "businesses" });
+            looked(&state.pool, &staff, "staff.member_read", &member, &seen).await?;
+        }
+        anyhow::Ok(read)
+    };
+    match read.await {
         Ok(Some(memberships)) => Json(memberships).into_response(),
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => failed("member businesses", &error),

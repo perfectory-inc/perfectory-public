@@ -9,7 +9,8 @@ mod support;
 use std::sync::Arc;
 
 use axum::{
-    http::{Method, StatusCode},
+    body::Body,
+    http::{header, Method, Request, StatusCode},
     Router,
 };
 use foundation_disposable_database::{
@@ -30,6 +31,7 @@ use foundation_listing_api::{
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use support::{acts, app_without_writes, ask, fields, ERASER, LISTING, SEEDED};
+use tower::ServiceExt as _;
 use uuid::Uuid;
 use wiremock::{
     matchers::{header as with_header, method, path, path_regex, query_param},
@@ -433,9 +435,28 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         assert_eq!((still["version"].as_i64(), still["sale_price_krw"].as_i64()), (Some(3), Some(800_000_000)));
         assert_eq!(still.get("real_ownership_verified"), None, "no review, no ownership check");
 
+        // What a reviewer looks at is on record, with the address the console sent; a member's own header is not.
+        for token in [reviewer_t, owner_t] {
+            let looked = Request::get(format!("/v1/review/listings/{mine_id}"))
+                .header(header::AUTHORIZATION, format!("Bearer {}", token.unwrap_or_default()))
+                .header("x-staff-address", "192.0.2.7")
+                .body(Body::empty())?;
+            app.clone().oneshot(looked).await?;
+        }
+        let looks: Vec<(String, String, Value)> = sqlx::query_as(
+            "SELECT actor_subject, object_id, after FROM listing.audit_event WHERE action = 'listing.review_read' ORDER BY event_id",
+        )
+        .fetch_all(&admin)
+        .await?;
+        let seen = |address: Option<&str>| {
+            let after = json!({ "seen": [mine_id], "address": address });
+            ("reviewer-sub".to_owned(), mine_id.to_owned(), after)
+        };
+        assert_eq!(looks, [seen(None), seen(None), seen(Some("192.0.2.7"))]);
+
         // Every write is one audit event of its action, actor and listing, and one outbox event.
         let actions: Vec<(String, String)> =
-            sqlx::query_as("SELECT action, actor_subject FROM listing.audit_event WHERE source = 'listing' ORDER BY event_id")
+            sqlx::query_as("SELECT action, actor_subject FROM listing.audit_event WHERE source = 'listing' AND operation <> 'access' ORDER BY event_id")
                 .fetch_all(&admin)
                 .await?;
         let expected = [
@@ -1197,7 +1218,7 @@ async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restrict
 
         // Each report and decision is one audit event and one outbox event; the take-down is a reviewer's close.
         let actions: Vec<String> = sqlx::query_scalar(
-            "SELECT action FROM listing.audit_event WHERE source = 'listing' AND action NOT IN ('listing.create', 'listing.submit', 'listing.publish') ORDER BY event_id",
+            "SELECT action FROM listing.audit_event WHERE source = 'listing' AND operation <> 'access' AND action NOT IN ('listing.create', 'listing.submit', 'listing.publish') ORDER BY event_id",
         )
         .fetch_all(&admin)
         .await?;

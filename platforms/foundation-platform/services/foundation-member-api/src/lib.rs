@@ -728,6 +728,9 @@ async fn audit(
     after: &Value,
 ) -> Result<(), sqlx::Error> {
     let event_id = Uuid::now_v7();
+    let staff = actor.starts_with("staff:");
+    let noted = staff.then(|| foundation_shared_kernel::staff_address::noted(after));
+    let after = noted.as_ref().unwrap_or(after);
     sqlx::query(
         "SELECT member.audit($1, now(), 'member', $2, $3, 'access', 'unlinked', NULL, $4, NULL, \
          true, NULL, 'member', $5, NULL, $6, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
@@ -904,6 +907,7 @@ fn routes() -> Router<AppState> {
             "/v1/members/me/notifications/{notification_id}/read",
             post(inbox::read),
         )
+        .route("/v1/staff/sessions", post(staff::session))
         .route("/v1/staff/members/lookup", post(staff::lookup))
         .route(
             "/v1/staff/members/{member_id}/business-certificates",
@@ -952,6 +956,7 @@ fn routes() -> Router<AppState> {
         .route("/v1/sign-in/password", post(sign_in::password))
         .route("/v1/sign-in/idp", post(sign_in::start))
         .route("/v1/sign-in/idp/finish", post(sign_in::finish))
+        .layer(axum::middleware::from_fn(staff::from_address))
 }
 
 /// The token of `Authorization: Bearer <token>`, or `None`.

@@ -33,6 +33,9 @@ const RECIPIENT_HEADER = "x-customer-recipient";
 
 // if-match: a listing write names the version it changes (foundation-listing-api write.rs).
 const FORWARDED_HEADERS = ["accept", "if-none-match", "if-match", "authorization", "content-type"];
+// Where a staff member works from, for the services' audit events (foundation-shared-kernel staff_address.rs): what the
+// staff console says, then the address that asked here, so a caller who is not the console and says something else shows.
+const STAFF_ADDRESS_HEADER = "x-staff-address";
 
 /** The answer to `request`, asking a service's hostname with `send` (fetch), keeping GET bodies in `store` (a Cache)
  * through `later` (ctx.waitUntil). A browser app of ALLOWED_ORIGINS may read every answer (CORS); another origin's
@@ -97,6 +100,11 @@ async function served(request, env, send, store, later) {
     if (value) headers.set(name, value);
   }
   if (caller?.recipient) headers.set(RECIPIENT_HEADER, caller.recipient);
+  if (headers.has("authorization")) {
+    // Anything but an address goes on as a word of ours: odd bytes would make a service drop the whole header.
+    const said = request.headers.get(STAFF_ADDRESS_HEADER)?.replace(/^(?![0-9a-fA-F:.]+$).*$/s, "invalid");
+    headers.set(STAFF_ADDRESS_HEADER, [said, visitorAddress(request, env)].filter(Boolean).join(", "));
+  }
   const target = `https://${route.origin}${url.pathname}${url.search}`;
   // An answer for one recipient is that recipient's alone.
   const shared = request.method === "GET" && !request.headers.has("authorization") && !caller?.recipient ? store : null;

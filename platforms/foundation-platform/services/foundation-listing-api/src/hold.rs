@@ -22,8 +22,9 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    audit::Actor,
     held,
-    write::{commit, method_of, Actor, Lifecycle, Write},
+    write::{commit, method_of, Lifecycle, Write},
     Contract, Held,
 };
 
