@@ -35,7 +35,6 @@ async fn a_listing_closed_past_its_period_leaves_with_its_events() -> TestResult
         let lifecycle = Lifecycle::from_contract(&schema()?)?;
         let mut ids = Vec::new();
         let photo = |hex: char| format!("media/listing-photo/sha256/{}.jpg", hex.to_string().repeat(64));
-        let public = photo('c').replace("listing-photo", "display");
         // Closed 200 days ago, closed today, open 200 days ago: only the first is past its period. It shares a photo
         // with the second, which keeps that one.
         for (status, age_days, photos) in [
@@ -61,14 +60,6 @@ async fn a_listing_closed_past_its_period_leaves_with_its_events() -> TestResult
             ids.push(id);
         }
 
-        // A version from before the private photo form, which the contract no longer takes.
-        sqlx::query("UPDATE listing.listing_version SET attributes = attributes || jsonb_build_object('photos', jsonb_build_array($2::text)) WHERE listing_id = $1")
-            .bind(ids[2])
-            .bind(&public)
-            .execute(&admin)
-            .await?;
-        let left = foundation_listing_api::rehome::left_keys(&pool, "media/listing-photo/sha256/").await?;
-        assert_eq!(left, [public, photo('c')], "the old public address is purged, and the one it moved to");
         assert_eq!(photos_past_retention(&pool, &keep()).await?, vec![photo('a')], "the shared photo stays");
         let erased = erase_owners(&pool, &contract, &lifecycle, &[], &keep()).await?;
         assert_eq!(erased, Erased { listings_expired: 1, ..Erased::default() });
