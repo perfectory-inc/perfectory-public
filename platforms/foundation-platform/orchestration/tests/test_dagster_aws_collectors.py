@@ -460,7 +460,8 @@ class WhatARunReports(unittest.TestCase):
         self.assertTrue(result.success)
         # Not cut off by a time limit: a waiting load is asked again by the waiting cron, not by cut_off (W121g).
         self.assertEqual(self.checks(result),
-                         {"ready": False, "loaded": False, "within_time_limit": True, "not_stopped": True})
+                         {"ready": False, "loaded": False, "within_time_limit": True, "not_stopped": True,
+                          "within_retry_budget": True})
         self.assertEqual(self.materialized(result), set())
 
     def test_a_failed_load_records_whether_a_rule_stopped_it(self):
@@ -526,58 +527,6 @@ class WhatARunReports(unittest.TestCase):
         self.assertEqual(verdicts, [True, False, False])
         self.assertEqual(counts, [[1], [2], [3]])
         self.assertEqual(attempts, [1, 0, 0])
-
-    def test_a_load_stopped_on_a_spent_budget_is_asked_again_once_when_the_release_changes(self):
-        # Coordinator 2026-12-10 (W134): industrial_complex_edge_export spent its budget at 12:20Z and the fix #2252
-        # deployed after it; the lane runs only the publisher's Rust, so no code version moved and nothing asked it again
-        # until an input would. A release asks once for a table a run of an earlier release stopped on a spent budget;
-        # the same release asks nothing, nor does a rule's stop.
-        module, collect_lane = load(step_retry=RETRY_AT_ONCE)
-        self.JOB = "industrial_land_sale_notice_silver"
-        ask = module.defs.get_sensor_def(module.RELEASE_SENSOR)
-        keys = module.lane_keys(self.JOB, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())
-
-        def asked(instance, image, ran_in):
-            storage = instance.event_log_storage
-            with mock.patch.object(module, "run_image", return_value=ran_in), \
-                    mock.patch.dict(os.environ, {module.CURRENT_IMAGE_ENV: image}), \
-                    mock.patch.object(storage, "get_latest_asset_check_execution_by_key",
-                                      wraps=storage.get_latest_asset_check_execution_by_key) as check_reads, \
-                    mock.patch.object(instance, "get_runs", wraps=instance.get_runs) as run_reads:
-                result = ask.evaluate_tick(dagster.build_sensor_context(instance=instance, definitions=module.defs))
-            # One read of every load's checks and at most one of their runs a tick, whatever the number of lanes: the
-            # code server's ticks share a 60 s limit (W136 2026-12-11: about 160 single reads timed out every tick).
-            self.assertEqual((check_reads.call_count, run_reads.call_count <= 1), (1, True))
-            return [(request.run_key, request.job_name, sorted(request.asset_selection)) for request in result.run_requests]
-
-        stopped = {}
-        for name, report, runs in (("spent", None, 2), ("rule", collect_lane.Report(outcome=collect_lane.STOPPED), 1)):
-            def failed(*args, report=report, **kwargs):
-                raise collect_lane.RunFailed("publish-industrial-land-sale-notice exited 1 (failed)", report)
-
-            instance = dagster.DagsterInstance.ephemeral()
-            for _ in range(runs):
-                result, _ = self.run_lane(failed, instance=instance, step_retry=RETRY_AT_ONCE)
-            self.assertFalse(self.checks(result)["not_stopped"])
-            stopped[name] = instance
-        self.assertEqual(asked(stopped["spent"], "release-2", "release-1"),
-                         [(f"{self.JOB}@release-2", module.lane_job_name(self.JOB), sorted(keys))])
-        self.assertEqual(asked(stopped["spent"], "release-1", "release-1"), [], "the release it stopped in")
-        self.assertEqual(asked(stopped["rule"], "release-2", "release-1"), [], "a rule's stop")
-
-    def test_a_check_written_before_the_spent_marker_counts_its_failed_runs(self):
-        # Coordinator 2026-12-11 (W134): industrial_complex_edge_export last failed (12-10 12:20Z) in a release that
-        # wrote FAILED_RUNS but no SPENT (#2228 to #2292), so the release sensor never asked it again. Such a check is
-        # spent when its count passed the budget, as that release decided; SPENT, where written, decides.
-        module, _ = load()
-        value = dagster.MetadataValue
-        self.assertEqual(
-            [module.spent_budget({module.FAILED_RUNS: value.int(2)}, 1),
-             module.spent_budget({module.FAILED_RUNS: value.int(1)}, 1),
-             module.spent_budget({module.FAILED_RUNS: value.int(5), module.SPENT: value.bool(False)}, 1),
-             module.spent_budget({module.SPENT: value.bool(True)}, 1),
-             module.spent_budget({}, 1)],
-            [True, False, False, True, False])
 
     def test_a_failed_run_records_collected_failed_and_fails(self):
         _, collect_lane = load()
@@ -730,6 +679,89 @@ class TheConditionStartsIt(unittest.TestCase):
 
         # 00:01 new; 00:16 the tick; 00:31 and 00:46: spent, none; 00:51 the input moved; 01:01 and 01:16 the ticks.
         self.assertEqual(self.requests(module, key, times, run), [1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1])
+
+    def released(self, *images):
+        """(definitions of the lanes as the release `image` ships them, collect_lane) of each of `images`."""
+        loaded = []
+        for image in images:
+            with mock.patch.dict(os.environ, {"DAGSTER_CURRENT_IMAGE": image}):
+                loaded.append(load(step_retry=RETRY_AT_ONCE))
+        return loaded
+
+    def end_run(self, module, collect_lane, job, outcome, instance, partition=None):
+        """A run of lane `job` that ends `outcome`: "changed", "failed", or "rule" (a rule's stop)."""
+        asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
+                     and definition.node_def.name == job)
+
+        def command(*args, **kwargs):
+            if outcome == "changed":
+                return ran("changed")
+            raise collect_lane.RunFailed("exited 1 (failed)", collect_lane.Report(
+                outcome=collect_lane.STOPPED) if outcome == "rule" else None)
+
+        with mock.patch.object(collect_lane, "collect", command), \
+                mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+            result = dagster.materialize([asset], instance=instance, raise_on_error=False, partition_key=partition)
+        self.assertEqual(result.success, outcome == "changed")
+
+    def ask(self, state, module, keys, minute):
+        """What the tick at `minute` (between two waiting ticks) asks of `keys`: {key: its partitions, or how many}."""
+        result = dagster.evaluate_automation_conditions(
+            defs=module.defs, instance=state["instance"], cursor=state.get("cursor"),
+            asset_selection=dagster.AssetSelection.assets(*keys),
+            evaluation_time=datetime.datetime(2026, 11, 27, 0, waiting_minute(module.collect_lane) + minute,
+                                              tzinfo=datetime.timezone.utc))
+        state["cursor"] = result.cursor
+        return {key: result.get_requested_partitions(key) for key in keys if result.get_num_requested(key)}
+
+    def test_a_new_release_asks_once_for_the_loads_stopped_on_a_spent_budget_and_for_no_other(self):
+        # A lane that runs only the publisher's Rust has no code version of its own: one that spent its budget stayed
+        # stopped after the fix deployed until an input moved. The first evaluation (sensors switched on) asks nothing;
+        # a new release asks for the spent load alone, not for one a rule stopped or one that ended well; once.
+        (first, collect_lane), (second, _), (third, _) = self.released("release-1", "release-2", "release-3")
+        jobs = {"industrial_land_sale_notice_silver": ("changed", "failed", "failed"),
+                "industrial_complex_edge_export": ("changed", "rule"), "silver_industrial_complexes": ("changed",)}
+        keys = {job: first.lane_keys(job, collect_lane.contract()["collect"]["lanes"][job],
+                                     collect_lane.lakekeeper_declaration()) for job in jobs}
+        spent = "industrial_land_sale_notice_silver"
+        every, state = [key for each in keys.values() for key in each], {"instance": dagster.DagsterInstance.ephemeral()}
+        for job, outcomes in jobs.items():
+            for outcome in outcomes:
+                self.end_run(first, collect_lane, job, outcome, state["instance"])
+        self.assertEqual(self.ask(state, first, every, 1), {}, "the first evaluation")
+        self.assertEqual(self.ask(state, first, every, 2), {}, "the release it stopped in")
+        self.assertEqual(set(self.ask(state, second, every, 3)), set(keys[spent]), "a new release")
+        self.assertEqual(self.ask(state, second, every, 4), {}, "the same release")
+        self.end_run(second, collect_lane, spent, "failed", state["instance"])
+        self.assertEqual(self.ask(state, second, every, 5), {}, "it failed again in the same release")
+        self.assertEqual(set(self.ask(state, third, every, 6)), set(keys[spent]), "the next release")
+
+    def test_a_load_whose_budget_an_old_release_s_run_spends_after_the_release_is_asked_again_once(self):
+        # The change of release is seen on one tick; it holds until the lane's sensor asks (until_asked).
+        (first, collect_lane), (second, _) = self.released("release-1", "release-2")
+        job, state = "industrial_land_sale_notice_silver", {"instance": dagster.DagsterInstance.ephemeral()}
+        keys = first.lane_keys(job, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())
+        for outcome in ("changed", "failed"):
+            self.end_run(first, collect_lane, job, outcome, state["instance"])
+        self.assertEqual([self.ask(state, first, keys, 1), self.ask(state, second, keys, 2)], [{}, {}])
+        self.end_run(first, collect_lane, job, "failed", state["instance"])
+        self.assertEqual(set(self.ask(state, second, keys, 3)), set(keys))
+        self.assertEqual(self.ask(state, second, keys, 4), {})
+
+    def test_a_new_release_asks_a_lane_cut_into_sido_for_the_one_that_spent_its_budget(self):
+        (first, collect_lane), (second, _) = self.released("release-1", "release-2")
+        job, state = "gold_parcel_forest_ledger_versions_build", {"instance": dagster.DagsterInstance.ephemeral()}
+        keys = first.lane_keys(job, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())
+        codes = first.sido_partitions.codes(collect_lane.contract())
+        for code in codes:
+            self.end_run(first, collect_lane, job, "changed", state["instance"], code)
+        # Another 시도's failure is its own count: it is asked for again at the waiting tick, the spent one is not.
+        for code in (codes[1], codes[1], codes[2]):
+            self.end_run(first, collect_lane, job, "failed", state["instance"], code)
+        self.assertEqual(self.ask(state, first, keys, 1), {})
+        self.assertEqual(self.ask(state, second, keys, 2), {key: {codes[1]} for key in keys})
+        self.assertEqual(self.ask(state, second, keys, 3), {})
+        self.assertEqual(self.ask(state, second, keys, 16), {key: {codes[2]} for key in keys})
 
     def test_a_family_run_stopped_at_its_time_limit_is_asked_again_for_only_the_tables_it_did_not_reach(self):
         # W121g, 2026-12-08: the HUB family's run ends at its time limit ("the next run starts there"), and no next run

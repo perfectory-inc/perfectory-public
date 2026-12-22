@@ -44,7 +44,7 @@ class ACodeChange(unittest.TestCase):
         self.assertEqual(len(called), 1, "the command did not run")
         self.assertEqual(self.materialized(held), set())
         self.assertEqual(self.checks(held), {"ready": True, "loaded": False, "within_time_limit": True,
-                                             "not_stopped": True})
+                                             "not_stopped": True, "within_retry_budget": True})
         self.assertEqual({module.alerts.settled(instance, each).run_id for each in asset.keys}, {first.run_id})
         one = run({module.APPROVED_TAG: "one 시도 check"}, sido="36")
         self.assertTrue(one.success)

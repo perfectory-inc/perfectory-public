@@ -20,7 +20,6 @@ input of a run, not a tag of it.
 from dagster import (AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetRecordsFilter, Config,
                      StaticPartitionsDefinition)
 from pydantic import Field
-from dagster._core.storage.tags import PARTITION_NAME_TAG
 
 from foundation_dagster import collect_lane
 
@@ -59,13 +58,6 @@ def partitioned(job_id, lane, job_list=None):
 def run_partition(context):
     """The run's 시도, None for a run of a lane that is not partitioned."""
     return context.partition_key if context.has_partition_key else None
-
-
-def of_run(run):
-    """The 시도 partition run `run` built, None for a run of none (or no run).
-    shortcut: [scale-ledger S49] a lane's checks are not partitioned, so a release asks again only the 시도 of the latest run that stopped
-    on a spent budget; partitioned checks (AssetCheckSpec partitions_def) when a second 시도 stops in one release."""
-    return run.tags.get(PARTITION_NAME_TAG) if run is not None else None
 
 
 def environment(lane, partition, sido=""):

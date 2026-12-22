@@ -262,7 +262,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
 
         lanes = collect_lane.contract()["collect"]["lanes"]
         step = {module.READY, module.LOADED, module.COLLECTED, module.UNFETCHED, module.WITHIN_TIME_LIMIT,
-                module.NOT_STOPPED}
+                module.NOT_STOPPED, module.WITHIN_BUDGET}
         findings = module.findings
         bake = command_source(findings.COMMAND).read_text(encoding="utf-8")
         versions = command_source(findings.VERSIONS_COMMAND).read_text(encoding="utf-8")
