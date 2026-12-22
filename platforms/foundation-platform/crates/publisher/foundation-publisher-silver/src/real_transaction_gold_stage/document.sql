@@ -22,7 +22,7 @@ WITH own AS (
   SELECT pnu, row_id, deal_date, dataset_slug, {transaction} AS _entry
   FROM placed WHERE pnu IS NOT NULL AND substr(pnu, 1, 5) = '{chunk}'
 ),
--- Which PNUs carry comparables: 지목 공장용지·창고용지, or a 공장창고 deal of their own.
+-- Which PNUs carry comparables and the region: 지목 공장용지·창고용지, or a 공장창고 deal of their own.
 eligible AS (
   SELECT DISTINCT e.pnu FROM (
     SELECT pnu FROM land WHERE land_category IN ('공장용지', '창고용지') AND substr(pnu, 1, 5) = '{chunk}'
@@ -45,7 +45,8 @@ listed AS (
 pnus AS (SELECT pnu FROM listed UNION SELECT pnu FROM eligible),
 joined AS (
   SELECT p.pnu, l.transaction_total, l._all,
-         CASE WHEN e.pnu IS NOT NULL THEN c.comparables END AS comparables, r.datasets
+         CASE WHEN e.pnu IS NOT NULL THEN c.comparables END AS comparables,
+         CASE WHEN e.pnu IS NOT NULL THEN r.datasets END AS datasets
   FROM pnus p
   LEFT JOIN listed l USING (pnu)
   LEFT JOIN rt_comparables c ON c.legal_dong = substr(p.pnu, 1, 10)

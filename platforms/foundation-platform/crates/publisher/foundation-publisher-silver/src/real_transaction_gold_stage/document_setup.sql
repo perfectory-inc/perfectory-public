@@ -18,7 +18,9 @@ ranked AS (
   SELECT legal_dong, '[' || string_agg({comparable}, ',' ORDER BY _n) || ']' AS comparables
   FROM ranked WHERE _n <= {comparable_count} GROUP BY legal_dong;
 
--- Region: the 법정동's 공장창고 and 토지 rows of the trailing 12 months, m² prices in 만원.
+-- Region: the 법정동's 공장창고 row of the trailing 12 months, m² prices in 만원. 공장창고 only, on the parcels
+-- that carry comparables: the panel shows no other, and a 토지 row on every document of a 법정동 changed them
+-- all with each land deal (`gold.real_transaction_region_stats` holds every dataset's).
 CREATE OR REPLACE TEMP TABLE rt_region_doc AS
   SELECT region_code AS legal_dong,
          '[' || string_agg('{"dataset_slug":' || to_json(dataset_slug)::VARCHAR
@@ -27,15 +29,14 @@ CREATE OR REPLACE TEMP TABLE rt_region_doc AS
                 THEN '{"p25":' || json_double(land_price_per_m2_p25)
                   || ',"median":' || json_double(land_price_per_m2_median)
                   || ',"p75":' || json_double(land_price_per_m2_p75) || '}' ELSE 'null' END
-           || ',"building_price_per_m2_10k_krw":' || CASE WHEN dataset_slug = 'real_transaction_industrial_trade'
-                  AND building_price_per_m2_median IS NOT NULL
+           || ',"building_price_per_m2_10k_krw":' || CASE WHEN building_price_per_m2_median IS NOT NULL
                 THEN '{"p25":' || json_double(building_price_per_m2_p25)
                   || ',"median":' || json_double(building_price_per_m2_median)
                   || ',"p75":' || json_double(building_price_per_m2_p75) || '}' ELSE 'null' END
            || '}', ',' ORDER BY dataset_slug) || ']' AS datasets
   FROM region
   WHERE period_kind = 'trailing_12_months' AND region_level = 'legal_dong'
-    AND dataset_slug IN ('real_transaction_industrial_trade', 'real_transaction_land_trade')
+    AND dataset_slug = 'real_transaction_industrial_trade'
   GROUP BY region_code;
 
 -- The 시군구s to build: every one a served parcel or a placed deal is in.
