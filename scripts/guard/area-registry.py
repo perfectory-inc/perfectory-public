@@ -27,9 +27,6 @@ NOT_AN_AREA_LIST = {
     "tools/xtask/src/main.rs",
     # Service identities that call Foundation, not the area set.
     "platforms/foundation-platform/contracts/security/traffic-auth-policy-registry.v1.json",
-    # The one JWT verifier file of each area (W123): its paths name areas because the files live in
-    # them; scripts/guard/one-jwks-verifier.py checks every path exists.
-    "tools/token-verification.contract.json",
 }
 
 
