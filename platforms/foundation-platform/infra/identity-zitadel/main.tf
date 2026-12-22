@@ -207,6 +207,15 @@ variable "owner_trial_credentials" {
   sensitive   = true
 }
 
+variable "recoveries" {
+  description = "Staff members to let back in (aws-platform.contract.json identity.recoveries)."
+  type        = list(object({ user = string, do = string, asked = string }))
+  validation {
+    condition     = alltrue([for line in var.recoveries : can(regex("^(owner|[0-9]{6,32})$", line.user)) && contains(["remove_second_factors", "unlock"], line.do) && try(timecmp(line.asked, timeadd(plantimestamp(), "1h")) < 0, false)])
+    error_message = "a recovery names owner or a Zitadel user id, remove_second_factors or unlock, and a UTC time that has come"
+  }
+}
+
 variable "principal_kind_action" {
   description = "platforms/identity-platform/infra/zitadel/actions/principal-kind.js, as read."
   type        = string
@@ -387,6 +396,47 @@ resource "zitadel_user_grant" "platform_owner" {
     precondition {
       condition     = length(local.owner_ids) == 1
       error_message = local.owner_found
+    }
+  }
+}
+
+# A staff member who lost their authenticator or is locked, back in by a line of the contract (identity.recoveries_reason
+# there). One resource per line, so a later run finds it done and calls nothing; past its day a line is no resource, so
+# neither does a run on a new state. The rest of the account stays: they sign in with the password they had.
+resource "terraform_data" "recovery" {
+  for_each = {
+    for line in var.recoveries : "${line.user} ${line.do} ${line.asked}" => line
+    if timecmp(plantimestamp(), timeadd(line.asked, "24h")) < 0
+  }
+  # The token is the task's own TF_VAR_admin_token: naming var.admin_token here would hide the line that says what was done.
+  provisioner "local-exec" {
+    interpreter = ["/bin/sh", "-c"]
+    command     = <<-EOT
+      set -eu
+      call() { curl -sS --fail-with-body -H "Authorization: Bearer $TF_VAR_admin_token" -H "x-zitadel-instance-host: $INSTANCE" -H 'Content-Type: application/json' -d "$2" "http://$HOST:$PORT/zitadel.user.v2.UserService/$1"; }
+      user=$(call GetUserByID "{\"userId\":\"$ID\"}")
+      if [ "$DO" = unlock ]; then
+        # Zitadel refuses to unlock an open account, and a refusal would stop the whole configuration.
+        if [ "$(printf '%s' "$user" | jq -r .user.state)" = USER_STATE_LOCKED ]; then call UnlockUser "{\"userId\":\"$ID\"}" > /dev/null; fi
+        echo "recovery: $ID is not locked"; exit 0
+      fi
+      found=$(call ListAuthenticationFactors "{\"userId\":\"$ID\"}")
+      factors=$(printf '%s' "$found" | jq -r '.result[]? | if .otp then "RemoveTOTP" elif .u2f then "RemoveU2F " + .u2f.id elif .otpSms then "RemoveOTPSMS" elif .otpEmail then "RemoveOTPEmail" else error("an unknown factor") end')
+      printf '%s\n' "$factors" | while read -r method key; do [ -z "$method" ] || call "$method" "$(jq -nc --arg id "$ID" --arg key "$key" '{userId: $id} + if $key == "" then {} else {u2fId: $key} end')" > /dev/null; done
+      # Zitadel answers reads from its projections, which can trail a removal by a moment.
+      for try in 1 2 3 4 5 6 7 8 9 10; do
+        left=$(call ListAuthenticationFactors "{\"userId\":\"$ID\"}")
+        [ "$(printf '%s' "$left" | jq '.result // [] | length')" != 0 ] || { echo "recovery: $ID had $(printf '%s' "$factors" | grep -c .) second factors and has none now"; exit 0; }
+        sleep 3
+      done
+      echo "recovery: $ID still has second factors" >&2; exit 1
+    EOT
+    environment = {
+      INSTANCE = var.issuer_host
+      ID       = each.value.user == "owner" ? one(local.owner_ids) : each.value.user
+      DO       = each.value.do
+      HOST     = var.zitadel_host
+      PORT     = tostring(var.zitadel_port)
     }
   }
 }
@@ -609,21 +659,21 @@ output "access" {
 # The five decisions are the policy file's; every other field but the default address is the instance default as the
 # admin API answered it (2026-12-09, a fresh v4.21.0; unchanged in v4.23.2): the resource takes no partial policy.
 resource "zitadel_login_policy" "staff" {
-  org_id                        = local.org_id
-  user_login                    = local.login.allow_username_password
-  allow_register                = local.login.allow_register
-  allow_external_idp            = local.login.allow_external_idp
-  ignore_unknown_usernames      = local.login.ignore_unknown_usernames
-  force_mfa                     = local.login.force_mfa
-  force_mfa_local_only          = false
-  passwordless_type             = "PASSWORDLESS_TYPE_ALLOWED"
-  hide_password_reset           = false
+  org_id                   = local.org_id
+  user_login               = local.login.allow_username_password
+  allow_register           = local.login.allow_register
+  allow_external_idp       = local.login.allow_external_idp
+  ignore_unknown_usernames = local.login.ignore_unknown_usernames
+  force_mfa                = local.login.force_mfa
+  force_mfa_local_only     = false
+  passwordless_type        = "PASSWORDLESS_TYPE_ALLOWED"
+  hide_password_reset      = false
   # Where someone who opened a mail link ends (an invitation, a reset an administrator sent, or a link opened in another
   # browser or after an hour): without one, a page that only says they are signed in.
-  default_redirect_uri          = local.consoles["dawneer"].post_logout_redirect_uris[0]
-  allow_domain_discovery        = true
+  default_redirect_uri   = local.consoles["dawneer"].post_logout_redirect_uris[0]
+  allow_domain_discovery = true
   # Staff sign in with their mail address as well as their user name (contract identity.staff_owner_reason).
-  disable_login_with_email = false
+  disable_login_with_email      = false
   password_check_lifetime       = "240h0m0s" # gitleaks:allow (a duration, not a password)
   external_login_check_lifetime = "240h0m0s"
   mfa_init_skip_lifetime        = "720h0m0s"
