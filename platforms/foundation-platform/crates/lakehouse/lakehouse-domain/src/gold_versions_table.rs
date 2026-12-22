@@ -245,7 +245,7 @@ pub fn replaced_of(versions: &str) -> Option<&'static str> {
 /// profile and edge exports. The place links and the first Gold keyed by place id are root
 /// Keyed by source row and by place id, never by PNU. The served administrative and
 /// complex boundaries are read by their tile bakes and the map-edit fold lane. The search names are read by the search index's sync alone. The places' filter
-/// attributes are read by the place list and count.
+/// attributes are read by the place list and count, and the parcels' marker points by the listings' map.
 const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::real_transaction_region_stats::GOLD_REAL_TRANSACTION_REGION_STATS,
     &crate::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED,
@@ -263,6 +263,7 @@ const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED,
     &crate::search_name::GOLD_SEARCH_NAME,
     &crate::place_filter_attribute::GOLD_PLACE_FILTER_ATTRIBUTE,
+    &crate::parcel_marker::GOLD_PARCEL_MARKER,
 ];
 
 /// The versions tables of the Golds outside the by-PNU lanes; empty when one cannot be derived

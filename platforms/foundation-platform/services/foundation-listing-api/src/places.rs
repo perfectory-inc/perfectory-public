@@ -1,8 +1,8 @@
 //! Where the listed listings are: each place's point and filter attributes, read from the lakehouse.
 //!
 //! The list reads its listings from the store ([`crate::page`]); a listing's place is its `place_id`, and this
-//! holds, by place, the marker point of its parcel's boundary (`marker_point`; its current code in the place registry, the contract's
-//! `x-listing.place_registry` at its head, and `place_boundaries` through its current table at its head) and its
+//! holds, by place, its parcel's marker point (its current code in the place registry, the contract's
+//! `x-listing.place_registry` at its head, and that parcel's row of `place_markers`' current table at its head) and its
 //! row of `x-listing.place_attributes` (the row of its `place_id` in that table's current table at its head, the
 //! columns the place queryables read). No list waits for the lakehouse: a list takes the places held in memory,
 //! and the background brings them along ([`ListingPlaces::keep`]). Every [`EVERY`] it asks the three heads and reads
@@ -22,7 +22,6 @@ use foundation_publisher_core::lakehouse_catalog::{catalog_from_env, contract_ta
 use foundation_publisher_silver::{
     duckdb::Connection,
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
-    marker_point::MARKER_POINT_MACRO,
     place_identity_stage::head,
 };
 use lakehouse_domain::{LakehouseTableContract, TableName};
@@ -41,7 +40,7 @@ pub struct Listed {
     /// Its version's whole document.
     pub document: Value,
     /// Its place's point, `[longitude, latitude]` (EPSG:4326): `None` while its place is unresolved
-    /// or its parcel has no boundary.
+    /// or its parcel has no marker.
     pub point: Option<[f64; 2]>,
     /// Its place's filter attributes, an object by column: null while its place has no row.
     pub place: Value,
@@ -58,7 +57,7 @@ pub struct Page {
 /// Where one place is.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Located {
-    /// The marker point of its parcel's boundary, `[longitude, latitude]`.
+    /// The marker point of its parcel, `[longitude, latitude]`.
     pub point: Option<[f64; 2]>,
     /// Its row of the place attributes, an object by column; null with none.
     pub place: Value,
@@ -69,8 +68,8 @@ pub struct Located {
 struct Tables {
     registry: TableName,
     /// A versioned table: read through its current table.
-    boundaries: &'static LakehouseTableContract,
-    boundaries_current: TableName,
+    markers: &'static LakehouseTableContract,
+    markers_current: TableName,
     /// A versioned table with a `place_id` column: read through its current table.
     attributes: &'static LakehouseTableContract,
     attributes_current: TableName,
@@ -78,12 +77,12 @@ struct Tables {
     columns: Arc<[String]>,
 }
 
-/// The heads the held places were read at (the boundaries' and attributes': their current table's snapshot at
+/// The heads the held places were read at (the markers' and attributes': their current table's snapshot at
 /// the parent's head).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Heads {
     registry: Option<i64>,
-    boundaries: Option<i64>,
+    markers: Option<i64>,
     attributes: Option<i64>,
 }
 
@@ -93,7 +92,7 @@ impl Heads {
     fn or(self, before: Self) -> Self {
         Self {
             registry: self.registry.or(before.registry),
-            boundaries: self.boundaries.or(before.boundaries),
+            markers: self.markers.or(before.markers),
             attributes: self.attributes.or(before.attributes),
         }
     }
@@ -141,14 +140,13 @@ impl ListingPlaces {
                 .with_context(|| format!("config/listing.contract.json has no x-listing.{field}"))
                 .and_then(contract_table)
         };
-        let boundaries = table("place_boundaries")?;
-        let boundaries = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
-            boundaries.as_str(),
-        )
-        .with_context(|| format!("{boundaries} has no contract"))?;
-        let boundaries_current = boundaries
+        let markers = table("place_markers")?;
+        let markers =
+            lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(markers.as_str())
+                .with_context(|| format!("{markers} has no contract"))?;
+        let markers_current = markers
             .current_table()
-            .with_context(|| format!("{} keeps no current table", boundaries.table_name))?
+            .with_context(|| format!("{} keeps no current table", markers.table_name))?
             .table_name;
         let attributes = table("place_attributes")?;
         let attributes = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
@@ -167,8 +165,8 @@ impl ListingPlaces {
         Ok(Self {
             tables: Tables {
                 registry: table("place_registry")?,
-                boundaries,
-                boundaries_current,
+                markers,
+                markers_current,
                 attributes,
                 attributes_current,
                 columns,
@@ -272,10 +270,10 @@ impl ListingPlaces {
     async fn heads(&self) -> anyhow::Result<Heads> {
         Ok(Heads {
             registry: head(&self.catalog, self.tables.registry).await?,
-            boundaries: match head(&self.catalog, self.tables.boundaries.table_name).await? {
+            markers: match head(&self.catalog, self.tables.markers.table_name).await? {
                 Some(pin) => {
                     self.catalog
-                        .load_current_pin(self.tables.boundaries, pin)
+                        .load_current_pin(self.tables.markers, pin)
                         .await?
                 }
                 None => None,
@@ -308,16 +306,16 @@ fn located(
     let stage = DuckDbParquetStage::open_reading_lakehouse(work, read)?;
     let connection = stage.connection();
     want(connection, wanted.iter().map(String::as_str))?;
-    let points = if let (Some(registry), Some(boundaries)) = (heads.registry, heads.boundaries) {
+    let points = if let (Some(registry), Some(markers)) = (heads.registry, heads.markers) {
         points(
             connection,
             (tables.registry, registry),
-            (tables.boundaries_current, boundaries),
+            (tables.markers_current, markers),
         )?
     } else {
         tracing::warn!(
             "current-table-unbuilt {} or no place registry snapshot: no listing has a point",
-            tables.boundaries.table_name
+            tables.markers.table_name
         );
         BTreeMap::new()
     };
@@ -379,12 +377,12 @@ fn place_rows(
         .collect()
 }
 
-/// The point of each wanted place whose current code is a parcel with a boundary: the marker point of the
-/// boundary at the `boundaries` head, through the registry at its head.
+/// The point of each wanted place whose current code is a parcel with a marker: its point in the markers'
+/// current table at `markers_head`, through the registry at its head.
 fn points(
     connection: &Connection,
     (registry, registry_head): (TableName, i64),
-    (boundaries, boundaries_head): (TableName, i64),
+    (markers, markers_head): (TableName, i64),
 ) -> anyhow::Result<BTreeMap<String, [f64; 2]>> {
     let registry = table_at(registry.as_str(), SnapshotPin::head(registry_head))?;
     let mut statement = connection.prepare(&format!(
@@ -409,19 +407,17 @@ fn points(
         .map(|pnu| format!("'{pnu}'"))
         .collect::<Vec<_>>()
         .join(", ");
-    let boundaries = table_at(boundaries.as_str(), SnapshotPin::head(boundaries_head))?;
-    connection.execute_batch(MARKER_POINT_MACRO)?;
+    let markers = table_at(markers.as_str(), SnapshotPin::head(markers_head))?;
     let mut statement = connection.prepare(&format!(
-        "SELECT pnu, ST_X(marker), ST_Y(marker) FROM (SELECT pnu, \
-         marker_point(ST_GeomFromWKB(geometry_wkb)) AS marker FROM {boundaries} \
-         WHERE pnu IN ({listed})) WHERE marker IS NOT NULL"
+        "SELECT pnu, marker_lon, marker_lat FROM {markers} \
+         WHERE pnu IN ({listed}) AND marker_lon IS NOT NULL"
     ))?;
-    let markers: BTreeMap<String, [f64; 2]> = statement
+    let points: BTreeMap<String, [f64; 2]> = statement
         .query_map([], |row| Ok((row.get(0)?, [row.get(1)?, row.get(2)?])))?
         .collect::<Result<_, _>>()?;
     Ok(codes
         .into_iter()
-        .filter_map(|(place, code)| markers.get(&code).map(|marker| (place, *marker)))
+        .filter_map(|(place, code)| points.get(&code).map(|point| (place, *point)))
         .collect())
 }
 
@@ -444,19 +440,19 @@ mod tests {
     fn a_head_not_had_now_stays_the_one_before() {
         let before = Heads {
             registry: Some(1),
-            boundaries: Some(2),
+            markers: Some(2),
             attributes: None,
         };
         let now = Heads {
             registry: Some(3),
-            boundaries: None,
+            markers: None,
             attributes: None,
         };
         assert_eq!(
             now.or(before),
             Heads {
                 registry: Some(3),
-                boundaries: Some(2),
+                markers: Some(2),
                 attributes: None,
             }
         );

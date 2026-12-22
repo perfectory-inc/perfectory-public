@@ -1,0 +1,81 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "parcel-marker",
+  "aws_jobs": [
+    {
+      "id": "gold_parcel_marker_versions_build",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "The parcels' marker points the listings' map reads (publisher build-parcel-marker-versions through run-gold-versions): gold.parcel_marker, one row per served parcel, the point inside its boundary (parcel_marker_stage::PARCEL_MARKERS) and that boundary's row_digest, the same as gold.parcel_boundary's. DuckDB inside the publisher reads the served edition of silver.parcel_boundary one 시도 at a time and the shared driver appends the parcels the table does not hold, whose digest moved or whose point is by another rule, and a removal marker for one that left, a commit per 시도; the point is worked out for the appended rows alone. A 시도 a run left unbuilt is built by the next one, whether or not its boundaries moved. The check rows_are_the_other_table_s compares each 시도's rows and digest sum with gold.parcel_boundary's.",
+      "pipeline_graph_edges": [
+        "silver-parcel-boundary-to-gold-parcel-marker",
+        "silver-legal-dong-code-change-to-gold-parcel-marker",
+        "gold-parcel-boundary-to-gold-parcel-marker"
+      ],
+      "commits": "as_it_goes",
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag."
+      },
+      "disk_max": "8G"
+    }
+  ],
+  "assets": [
+    {
+      "id": "gold-parcel-marker",
+      "type": "gold_table",
+      "title": "필지 마커 점(판을 쌓는 표)",
+      "description": "필지마다 지도에 표시를 세울 점(경도·위도) 한 줄. 점은 필지 안에 들어가는 가장 큰 원의 중심이라 굽거나 뚫린 필지에서도 늘 필지 안이다. 어느 경계로 계산했는지 경계의 지문(row_digest, gold.parcel_boundary 와 같은 값)을 함께 적고, 경계가 바뀐 필지만 다시 계산해 덧붙인다. 읽는 쪽은 도형을 읽지 않고 점만 읽는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_marker_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "catalog": "lakekeeper"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "silver-parcel-boundary",
+      "to": "gold-parcel-marker",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_marker_stage.rs"
+      ],
+      "description": "서빙 판의 경계를 시도마다 읽어 점과 지문을 낸다."
+    },
+    {
+      "from": "silver-legal-dong-code-change",
+      "to": "gold-parcel-marker",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_marker_stage.rs"
+      ],
+      "description": "경계 표와 같은 입력으로 고정해 읽는다(판의 PNU 는 이미 현재 코드라 점은 움직이지 않는다)."
+    },
+    {
+      "from": "gold-parcel-boundary",
+      "to": "gold-parcel-marker",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "description": "시도마다 행 수와 지문 합이 경계 표와 같은지 견준다(커밋 요약만 읽고 행은 읽지 않는다)."
+    },
+    {
+      "from": "gold-parcel-marker",
+      "to": "listing-list",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-listing-api/src/places.rs"
+      ],
+      "description": "매물의 장소가 가리키는 필지의 마커 점을 현재 표에서 읽는다."
+    }
+  ]
+}

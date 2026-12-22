@@ -144,6 +144,7 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
         version_seq: 1,
         source_snapshot_id: "s2".to_owned(),
         published_at_utc: "t2".to_owned(),
+        appended_columns: None,
     };
     // A by-PNU table: its key is the PNU, as before the Golds outside the lanes came to the same
     // commit.
@@ -287,6 +288,7 @@ fn a_table_outside_the_lanes_appends_by_its_digest_and_its_whole_key() -> anyhow
         version_seq: 2,
         source_snapshot_id: "s2".to_owned(),
         published_at_utc: "2099-01-02T00:00:00Z".to_owned(),
+        appended_columns: None,
     };
     assert_eq!(commit.key()?, ["unit", "subject_code"]);
     connection.execute_batch(&appended_sql(&commit)?)?;
@@ -542,6 +544,7 @@ fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyh
         version_seq: 2,
         source_snapshot_id: "s2".to_owned(),
         published_at_utc: "t2".to_owned(),
+        appended_columns: None,
     };
     // Range one: a unchanged (1), b changed (2 -> 9). Range two: c left (3), d new (4).
     let ranges = [
@@ -757,6 +760,7 @@ fn a_renumbered_key_whose_document_differs_only_in_its_reissued_fields_is_counte
         version_seq: 2,
         source_snapshot_id: "s2".to_owned(),
         published_at_utc: "t2".to_owned(),
+        appended_columns: None,
     };
     let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
     let document = |owners: &str, month: &str| {
@@ -1006,5 +1010,64 @@ fn a_partition_past_the_file_size_is_staged_as_consecutive_key_ranges_each_sorte
     let names: Vec<&str> = whole.iter().map(|file| file.name.as_str()).collect();
     assert_eq!(names, ["again-98", "again-99"]);
     assert_eq!(read(&whole[1])?, expected);
+    Ok(())
+}
+
+/// A column worked out for the appended rows alone: a parcel that stands keeps its value, one the
+/// head does not hold gets one though nothing of it moved, and one under another rule is worked out
+/// again without its digest moving.
+#[test]
+fn a_column_of_the_appended_rows_is_worked_out_for_them_alone() -> anyhow::Result<()> {
+    let versions = industrial_complex_lakehouse_contracts()
+        .iter()
+        .find(|contract| contract.table_name == "gold.parcel_marker")
+        .context("the marker points' versions table")?;
+    let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
+    let columns = "pnu VARCHAR, marker_lon DOUBLE, marker_rule VARCHAR, row_digest VARCHAR";
+    connection.execute_batch(&format!(
+        "CREATE TABLE built ({columns}, size DOUBLE); \
+         INSERT INTO built VALUES ('a', NULL, 'r2', '01', 1), ('b', NULL, 'r2', '02', 2), \
+           ('c', NULL, 'r2', '03', 3), ('d', NULL, 'r2', '04', 4); \
+         CREATE TABLE current_rows ({columns}); \
+         INSERT INTO current_rows VALUES ('a', 7, 'r2', '01'), ('b', 7, 'r1', '02'), \
+           ('c', 7, 'r2', '99');"
+    ))?;
+    let commit = Commit {
+        table: versions.table_name,
+        versions,
+        content_columns: vec!["pnu", "marker_lon", "marker_rule", "row_digest"],
+        head: Some(1),
+        base: None,
+        version_seq: 2,
+        source_snapshot_id: "s2".to_owned(),
+        published_at_utc: "t2".to_owned(),
+        appended_columns: Some(AppendedColumns {
+            rule: "marker_rule",
+            values: &[("marker_lon", "b.size * 10")],
+        }),
+    };
+    connection.execute_batch(&appended_sql(&commit)?)?;
+    let appended = connection
+        .prepare("SELECT pnu, change, marker_lon, row_digest FROM appended ORDER BY pnu")?
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, f64>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let row = |pnu: &str, change: &str, value: f64, digest: &str| {
+        (pnu.to_owned(), change.to_owned(), value, digest.to_owned())
+    };
+    assert_eq!(
+        appended,
+        [
+            row("b", "changed", 20.0, "02"),
+            row("c", "changed", 30.0, "03"),
+            row("d", "added", 40.0, "04"),
+        ]
+    );
     Ok(())
 }

@@ -372,8 +372,21 @@ pub(crate) const PLACE_FILTER_ATTRIBUTE_BUILD: KindBuild = KindBuild {
     },
 };
 
+/// The parcels' marker points, of the same rows as the served parcel boundaries. It is a table and
+/// a lane of its own, so building it writes nothing the boundaries' readers follow.
+pub(crate) const PARCEL_MARKER_BUILD: KindBuild = KindBuild {
+    table: parcel_marker_stage::TABLE.as_str(),
+    lane: Serves::Table(parcel_marker_stage::TABLE.as_str()),
+    replaced: parcel_marker_stage::TABLE.as_str(),
+    job: "build-parcel-marker-versions",
+    partitioning: Partitioning::Sido {
+        stage: &parcel_marker_stage::PARCEL_MARKERS,
+        per_sido_commits: true,
+    },
+};
+
 /// Every lane the driver builds, by its command (`describe-checks` answers for them).
-pub(crate) const KIND_BUILDS: [&KindBuild; 27] = [
+pub(crate) const KIND_BUILDS: [&KindBuild; 28] = [
     &REGISTER_MASTERS_BUILD,
     &DEMOLITIONS_BUILD,
     &ENERGY_BUILD,
@@ -401,4 +414,5 @@ pub(crate) const KIND_BUILDS: [&KindBuild; 27] = [
     &COMPLEX_BOUNDARY_BUILD,
     &SEARCH_NAME_BUILD,
     &PLACE_FILTER_ATTRIBUTE_BUILD,
+    &PARCEL_MARKER_BUILD,
 ];

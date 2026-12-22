@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import json
 import pathlib
 import sys
 import tempfile
@@ -261,6 +262,17 @@ class AnAwsOnlyJob(unittest.TestCase):
         docs = with_check()
         self.assertNotIn("jobs", docs[declared.JOBS])
         self.assertIn("x_check", [job["id"] for job in declared.all_jobs(docs)])
+
+
+class TheMarkerPoints(unittest.TestCase):
+    """A run of the marker points' lane may commit to its own table alone, and no lane follows that table."""
+
+    def test_the_marker_lane_writes_its_own_table_and_starts_no_other_lane(self):
+        lanes = json.loads((REPOSITORY / "platforms/foundation-platform/config/lakekeeper-declaration.v1.json")
+                           .read_text(encoding="utf-8"))["lanes"]
+        self.assertEqual(lanes["gold_parcel_marker_versions_build"]["write"],
+                         ["gold.parcel_marker", "gold.parcel_marker__current"])
+        self.assertEqual([name for name, grants in lanes.items() if "gold.parcel_marker" in grants.get("select", [])], [])
 
 
 if __name__ == "__main__":

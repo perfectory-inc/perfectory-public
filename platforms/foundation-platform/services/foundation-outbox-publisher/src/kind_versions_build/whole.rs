@@ -121,6 +121,7 @@ pub(super) async fn run(
         version_seq,
         source_snapshot_id: built.source_snapshot_id.clone(),
         published_at_utc: published_at_utc.clone(),
+        appended_columns: None,
     };
     let run = versions::run_id(table, &pins, &code, "");
     let key = commit.key()?.join(", ");

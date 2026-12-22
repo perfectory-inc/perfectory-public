@@ -35,7 +35,7 @@ fn a_run_is_asked_for_sido_by_their_two_digits_or_for_none() -> anyhow::Result<(
 }
 
 /// Every lane on the shared driver.
-const LANES: [&KindBuild; 16] = [
+const LANES: [&KindBuild; 17] = [
     &REGISTER_MASTERS_BUILD,
     &DEMOLITIONS_BUILD,
     &ENERGY_BUILD,
@@ -52,6 +52,7 @@ const LANES: [&KindBuild; 16] = [
     &COURT_AUCTION_BUILD,
     &BOUNDARY_SERVED_BUILD,
     &PLACE_FILTER_ATTRIBUTE_BUILD,
+    &PARCEL_MARKER_BUILD,
 ];
 
 /// A kind line that names `place_identity` gives its table a `place_id` column (by_pnu_kind
@@ -331,4 +332,54 @@ fn the_unit_prices_follow_the_building_profile_s_own_build() -> anyhow::Result<(
     assert!(serves_itself(UNIT_PRICE_BUILD.table));
     assert!(!serves_itself(followed), "{followed} is no versions table");
     Ok(())
+}
+
+/// A table whose rows are another's is compared with it only over the 시도 the two built from the
+/// same parcels.
+#[test]
+fn only_a_sido_built_from_the_same_parcels_is_compared_with_the_other_table() {
+    let from = |parcels: i64, code: &str| versions::BuiltFrom {
+        pins: BTreeMap::from([(PARCEL_SOURCE.as_str().to_owned(), parcels)]),
+        code_version: code.to_owned(),
+        served_edition: "edition-b".to_owned(),
+    };
+    let states = |code: &str, sidos: &[(&str, i64, u64, Option<u128>)]| {
+        let mut states = versions::PartitionStates::default();
+        for (sido, parcels, rows, sum) in sidos {
+            states.record(
+                sido,
+                &format!("{code}-{parcels}"),
+                &from(*parcels, code),
+                *rows,
+                *sum,
+            );
+        }
+        states
+    };
+    let points = states(
+        "points",
+        &[
+            ("91", 1, 3, Some(30)),
+            ("92", 1, 3, Some(30)),
+            ("93", 1, 2, Some(30)),
+            ("94", 1, 3, Some(30)),
+            ("95", 1, 3, Some(30)),
+            ("96", 1, 3, Some(30)),
+        ],
+    );
+    let shapes = states(
+        "shapes",
+        &[
+            ("91", 1, 3, Some(30)),
+            // Another sum, another count, an older reading, and a sum not kept; 96 is not built.
+            ("92", 1, 3, Some(31)),
+            ("93", 1, 3, Some(30)),
+            ("94", 2, 4, Some(40)),
+            ("95", 1, 3, None),
+        ],
+    );
+    assert_eq!(
+        same_rows::compare_rows(&points, &shapes),
+        (4, vec!["92".to_owned(), "93".to_owned()])
+    );
 }
