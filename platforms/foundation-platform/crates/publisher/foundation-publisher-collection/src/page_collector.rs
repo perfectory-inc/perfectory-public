@@ -37,12 +37,12 @@ use collection_domain::{IngestionRun, IngestionRunStatus, SourceCatalogEntry};
 use foundation_outbox::ObjectStorageService;
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId};
 
+use crate::bronze_file_landing::failure_message;
 use crate::bronze_object_storage::BronzeObjectStorageWriter;
 use crate::bronze_schema_profile::{schema_profiles_for_plans, CandidateKeyOverride};
 
 const BRONZE_JSON_CONTENT_TYPE: &str = "application/json";
 const BRONZE_CACHE_CONTROL: &str = "no-store, max-age=0";
-const MAX_FAILURE_MESSAGE_BYTES: usize = 1_000;
 
 /// One already-fetched-and-planned page handed to the collector.
 ///
@@ -322,7 +322,7 @@ async fn mark_run_failed_after_error<Uow>(
 where
     Uow: BronzeIngestUnitOfWork + ?Sized,
 {
-    let failure_message = terminal_failure_message(&error);
+    let failure_message = failure_message(&error);
     let failure_result = uow
         .complete_ingestion_run(CompleteIngestionRunCommand {
             id: run_id,
@@ -340,22 +340,6 @@ where
             "also failed to mark {lane_label} ingestion run {run_id} as failed: {failure_error}"
         )),
     }
-}
-
-fn terminal_failure_message(error: &anyhow::Error) -> String {
-    truncate_failure_message(&format!("{error:#}"))
-}
-
-fn truncate_failure_message(message: &str) -> String {
-    if message.len() <= MAX_FAILURE_MESSAGE_BYTES {
-        return message.to_owned();
-    }
-
-    let mut end = MAX_FAILURE_MESSAGE_BYTES;
-    while !message.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}...", &message[..end])
 }
 
 fn total_logical_record_count(plans: &[PublicDataBronzePagePlan]) -> u64 {
