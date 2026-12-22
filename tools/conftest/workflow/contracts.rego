@@ -77,8 +77,6 @@ conditional_steps := {
 	["Save pnpm store", main_only_if],
 	["Save sqlx-cli", main_only_if],
 	["Fill pinned release binaries", cache_writer_if],
-	["Restore apt package cache", foundation_gate_if],
-	["Save apt package cache", apt_cache_save_if],
 	# The plan role only on a worker branch's push; the alarm when an AWS
 	# job failed.
 	["Assume the plan role", "${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/')) || github.event_name == 'merge_group' }}"],
@@ -96,9 +94,6 @@ conditional_steps := {
 	# aws-raon signs the RAON image and the amd64 publisher only when it built them (86f3f4d69).
 	["Attest the RAON task image and the amd64 publisher it built", "${{ steps.raon.outputs.built == 'true' }}"],
 }
-
-# scripts/ci/apt-install.sh asks for a save only when it downloaded a set the restored cache lacked.
-apt_cache_save_if := sprintf("${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && %s }}", [cache_writer_if])
 
 # --- the parsed workflows -----------------------------------------------------------------------
 
@@ -485,10 +480,8 @@ generated_before(steps, index) if {
 	contains(object.get(step, "run", ""), "scripts/ci/generate-declared.sh")
 }
 
-# Debian packages come through scripts/ci/apt-install.sh, which skips what the runner has, installs
-# from the package cache, probes mirrors and retries. On 2026-11-11 the runners could not resolve any
-# ubuntu.com mirror and every bare `apt-get` in CI ran past 20 minutes and failed (#1267, #1313,
-# #1323, #1329).
+# No job installs Debian packages: the runner image has them, and other tools come from aqua.yaml. On 2026-11-11 the
+# runners could not resolve any ubuntu.com mirror and every `apt-get` in CI ran past 20 minutes and failed.
 deny contains msg if {
 	some [path, document] in workflows
 	walk(document, [location, value])
@@ -498,11 +491,10 @@ deny contains msg if {
 	some line in split(value, "\n")
 	not startswith(trim_space(line), "#")
 	regex.match(`(^|[^A-Za-z0-9_./-])apt(-get|-fast)?[ \t]`, line)
-	msg := sprintf("%s: install Debian packages with bash \"$GITHUB_WORKSPACE/scripts/ci/apt-install.sh\", not apt (%v)", [path, location])
+	msg := sprintf("%s: no apt in CI; the runner image or aqua.yaml brings the tool (%v)", [path, location])
 }
 
-# Playwright's `--with-deps` and `install-deps` run their own `apt-get update`; its `--dry-run` only
-# names the packages, for apt-install.sh to install.
+# Playwright's `--with-deps` and `install-deps` run `apt-get`.
 deny contains msg if {
 	some [path, document] in workflows
 	walk(document, [location, value])
@@ -512,15 +504,12 @@ deny contains msg if {
 	some line in split(value, "\n")
 	not startswith(trim_space(line), "#")
 	playwright_runs_apt(line)
-	msg := sprintf("%s: Playwright installs no system packages itself; pass `install-deps --dry-run`'s list to scripts/ci/apt-install.sh (%v)", [path, location])
+	msg := sprintf("%s: Playwright installs no system packages (%v)", [path, location])
 }
 
 playwright_runs_apt(line) if contains(line, "--with-deps")
 
-playwright_runs_apt(line) if {
-	contains(line, "install-deps")
-	not contains(line, "--dry-run")
-}
+playwright_runs_apt(line) if contains(line, "install-deps")
 
 deny contains msg if {
 	some [path, document] in workflows

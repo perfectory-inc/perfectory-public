@@ -18,7 +18,6 @@ const LANES: &[LiveLane] = &[
 const IGNORED: Area = Area {
     slug: "fixture",
     dir: "platforms/area",
-    apt_deps: &[],
     python_tests: &[PythonTests {
         dir: ".",
         python_path: None,
@@ -35,7 +34,6 @@ const IGNORED: Area = Area {
 const FEATURE: Area = Area {
     slug: "featured",
     dir: "platforms/area",
-    apt_deps: &[],
     python_tests: &[],
     node_tests: &[],
     live_lanes: &[LiveLane {

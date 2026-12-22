@@ -50,5 +50,5 @@ rules:
     severity: ERROR
     message: "Pin the `# syntax=` frontend by digest: `# syntax=<image>:<tag>@sha256:<digest>`."
     paths:
-      include: ["**/*Dockerfile*"]
+      include: ["**/*Dockerfile*", "**/*Containerfile*", "**/*.dockerfile"]
     pattern-regex: (?mi)^\s*#\s*syntax\s*=\s*(?!\S+@sha256:[0-9a-f]{64}\s*$)\S+

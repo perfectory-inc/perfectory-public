@@ -130,8 +130,8 @@ test_a_job_that_runs_deploy_scripts_with_no_role_is_accepted if {
 
 test_bare_apt_install_is_refused if refused(one(with_job("test", "steps", [{"run": "sudo apt install -y cmake"}])))
 
-test_the_apt_install_script_and_a_comment_naming_apt_are_accepted if {
-	accepted(one(with_job("test", "steps", [{"run": "# apt-get once spent 4m07s here\nbash \"$GITHUB_WORKSPACE/scripts/ci/apt-install.sh\" postgresql-client"}])))
+test_a_comment_naming_apt_is_accepted if {
+	accepted(one(with_job("test", "steps", [{"run": "# apt-get once spent 4m07s here\npsql --version"}])))
 }
 
 test_playwright_with_deps_is_refused if {
@@ -139,10 +139,6 @@ test_playwright_with_deps_is_refused if {
 }
 
 test_playwright_install_deps_is_refused if refused(one(with_job("test", "steps", [{"run": "pnpm exec playwright install-deps chromium"}])))
-
-test_playwright_install_deps_dry_run_is_accepted if {
-	accepted(one(with_job("test", "steps", [{"run": "pnpm exec playwright install-deps --dry-run chromium"}])))
-}
 
 test_strict_or_is_accepted if accepted(rust_job([rust_setup_step, {"run": "cargo check --workspace || exit 1"}]))
 

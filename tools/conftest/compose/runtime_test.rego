@@ -60,6 +60,12 @@ test_short_build_outside_the_file_is_refused if {
 	count(deny) == 0 with input as with_service({"build": "./api"})
 }
 
+test_a_file_the_policy_does_not_judge_is_refused if {
+	count(deny) == 1 with input as with_service({"extends": {"file": "base.yml", "service": "api"}})
+	count(deny) == 0 with input as with_service({"extends": {"file": "../docker-compose.yml", "service": "api"}})
+	count(deny) == 1 with input as {"include": ["base.yml"]}
+}
+
 test_literal_secret_is_refused if {
 	service := {"environment": {"POSTGRES_PASSWORD": "postgres"}}
 	count(deny) == 1 with input as with_service(service)

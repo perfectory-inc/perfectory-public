@@ -80,13 +80,6 @@ jobs:
         uses: ./.github/actions/pinned-cache
         with:
           mode: restore
-      # The Rust job's own packages: it saves them.
-      - name: Restore apt package cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/apt
-          key: apt-packages-v1-${{ runner.os }}-rust-quality
-          restore-keys: apt-packages-v1-${{ runner.os }}-rust-quality-
       # The Rust job's dependency cache, read only: the job's own runs save it.
       - name: Set up Rust
         uses: ./.github/actions/rust-setup
