@@ -65,6 +65,13 @@ pub async fn open_with_session(
     Ok((catalog, session))
 }
 
+/// How long one catalog call may take, its asking again included.
+///
+/// Lakekeeper ends every request itself at 30 s (`LAKEKEEPER__MAX_REQUEST_TIME`, its default), so a
+/// slow commit gets the catalog's own answer long before this; it ends only a call whose answer will
+/// never come, and is longer than three asks of 30 s.
+const CATALOG_CALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// The catalog's HTTP client: a read the catalog answers 503 is asked again, up to twice.
 ///
 /// iceberg-rust asks once, and a load that has computed for an hour then fails on one 503 (Lakekeeper
@@ -84,7 +91,10 @@ fn asking_again(uri: &str) -> anyhow::Result<reqwest::Client> {
             answer.success()
         }
     });
-    Ok(reqwest::Client::builder().retry(policy).build()?)
+    Ok(reqwest::Client::builder()
+        .retry(policy)
+        .timeout(CATALOG_CALL_LIMIT)
+        .build()?)
 }
 
 /// The catalog's own authentication session.
