@@ -79,6 +79,7 @@ resource "aws_ecs_task_definition" "audit_ledger" {
       command = [join(" && ", [
         "pg_restore --data-only --file=/move/restore.sql /move/audit-ledger.dump",
         "printf '%s' \"$RESTORE_SQL\" > /move/restore-ledger.sql",
+        local.psql_trusts,
         "exec psql --no-psqlrc --single-transaction --set ON_ERROR_STOP=1 --set counts=\"$(cat /move/counts.json)\" --set facts=\"$(cat /move/facts.json)\" --set dump_key=\"$DUMP_KEY\" --set dump_sha256=\"$DUMP_SHA256\" --file /move/restore-ledger.sql",
       ])]
       environment = concat(local.database_address, [

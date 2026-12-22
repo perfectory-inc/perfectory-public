@@ -362,8 +362,13 @@ locals {
   database_address = [
     { name = "PGHOST", value = aws_db_instance.platform.address },
     { name = "PGPORT", value = tostring(aws_db_instance.platform.port) },
-    { name = "PGSSLMODE", value = "require" },
+    # The server proves it is ours: its certificate is signed by RDS's roots for the region and names this address (the
+    # bundle: https://truststore.pki.rds.amazonaws.com/ap-northeast-2/ap-northeast-2-bundle.pem). sqlx takes the
+    # certificates themselves from this variable; libpq takes a file, which psql_trusts writes.
+    { name = "PGSSLMODE", value = "verify-full" },
+    { name = "PGSSLROOTCERT", value = file("${path.module}/../../config/rds-ca.crt") },
   ]
+  psql_trusts = "printf '%s' \"$PGSSLROOTCERT\" > /tmp/rds-ca.pem && export PGSSLROOTCERT=/tmp/rds-ca.pem"
 }
 
 resource "aws_iam_role" "one_off_execution" {
@@ -410,7 +415,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     image      = local.postgres_image
     essential  = true
     entryPoint = ["sh", "-c"]
-    command    = ["printf '%s' \"$BOOTSTRAP_SQL\" | psql --no-psqlrc --set app_user=\"$APP_USER\" --set db_name=\"$DB_NAME\" --file - && printf '%s' \"$FOUNDATION_BOOTSTRAP_SQL\" | psql --no-psqlrc --set db_name=\"$FOUNDATION_DB\" --file - && printf '%s' \"$IDENTITY_BOOTSTRAP_SQL\" | psql --no-psqlrc --file -"]
+    command    = ["${local.psql_trusts} && printf '%s' \"$BOOTSTRAP_SQL\" | psql --no-psqlrc --set app_user=\"$APP_USER\" --set db_name=\"$DB_NAME\" --file - && printf '%s' \"$FOUNDATION_BOOTSTRAP_SQL\" | psql --no-psqlrc --set db_name=\"$FOUNDATION_DB\" --file - && printf '%s' \"$IDENTITY_BOOTSTRAP_SQL\" | psql --no-psqlrc --file -"]
     environment = concat(local.database_address, [
       { name = "PGUSER", value = local.database.master_username },
       { name = "PGDATABASE", value = "postgres" },
@@ -518,8 +523,8 @@ resource "aws_ecs_task_definition" "database_migrate" {
     # The migrator reads one database URL (services/foundation-api/src/bin/foundation-migrate.rs, every
     # migration of migrations/ under sqlx's lock); its password is alphanumeric, so it stands in the URL as it is.
     command = [step.sql == null
-      ? "export FOUNDATION_MIGRATOR_DATABASE_URL=\"postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE?sslmode=require\" && exec /usr/local/bin/foundation-migrate"
-    : "printf '%s' \"$STEP_SQL\" | psql --no-psqlrc --set ON_ERROR_STOP=1 --file -"]
+      ? "export FOUNDATION_MIGRATOR_DATABASE_URL=\"postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE?sslmode=verify-full\" && exec /usr/local/bin/foundation-migrate"
+    : "${local.psql_trusts} && printf '%s' \"$STEP_SQL\" | psql --no-psqlrc --set ON_ERROR_STOP=1 --file -"]
     environment = concat(local.database_address, [
       { name = "PGUSER", value = step.user },
       { name = "PGDATABASE", value = local.foundation.name },

@@ -99,6 +99,7 @@ resource "aws_ecs_task_definition" "identity_ledger" {
       command = [join(" && ", [
         "pg_restore --data-only --file=/move/restore.sql /move/identity-ledger.dump",
         "printf '%s' \"$RESTORE_SQL\" > /move/restore-ledger.sql",
+        local.psql_trusts,
         "exec psql --no-psqlrc --single-transaction --set ON_ERROR_STOP=1 --set counts=\"$(cat /move/counts.json)\" --set owner_subject=\"$OWNER_SUBJECT\" --file /move/restore-ledger.sql",
       ])]
       environment = concat(local.database_address, [

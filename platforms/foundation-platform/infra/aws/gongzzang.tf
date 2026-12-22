@@ -290,8 +290,8 @@ resource "aws_ecs_task_definition" "gongzzang_migrate" {
     entryPoint = ["/bin/sh", "-c"]
     # The migrator's password is alphanumeric, so it stands in the URL as it is.
     command = [step.sql == null
-      ? "export DATABASE_URL=\"postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE?sslmode=require\" && exec /usr/local/bin/gongzzang-migrate"
-    : "printf '%s' \"$STEP_SQL\" | psql --no-psqlrc --set ON_ERROR_STOP=1 --set db_name=${local.gongzzang_database.name} --set audit_log_keep_days=${local.gongzzang_audit_keep_days} --file -"]
+      ? "export DATABASE_URL=\"postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE?sslmode=verify-full\" && exec /usr/local/bin/gongzzang-migrate"
+    : "${local.psql_trusts} && printf '%s' \"$STEP_SQL\" | psql --no-psqlrc --set ON_ERROR_STOP=1 --set db_name=${local.gongzzang_database.name} --set audit_log_keep_days=${local.gongzzang_audit_keep_days} --file -"]
     environment = concat(local.database_address, [
       { name = "PGUSER", value = step.user },
       { name = "PGDATABASE", value = step.database },

@@ -24,7 +24,9 @@ locals {
   database_address = [
     { name = "PGHOST", value = local.database.address },
     { name = "PGPORT", value = tostring(local.database.port) },
-    { name = "PGSSLMODE", value = "require" },
+    # The server proves it is ours, as the platform's (infra/aws foundation-database.tf database_address).
+    { name = "PGSSLMODE", value = "verify-full" },
+    { name = "PGSSLROOTCERT", value = file("${path.module}/../../config/rds-ca.crt") },
   ]
   master_secret = local.database.master_secret
 }
@@ -234,7 +236,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     image      = local.postgres_image
     essential  = true
     entryPoint = ["sh", "-c"]
-    command    = ["printf '%s' \"$BOOTSTRAP_SQL\" | psql --no-psqlrc --file -"]
+    command    = ["printf '%s' \"$PGSSLROOTCERT\" > /tmp/rds-ca.pem && export PGSSLROOTCERT=/tmp/rds-ca.pem && printf '%s' \"$BOOTSTRAP_SQL\" | psql --no-psqlrc --file -"]
     environment = concat(local.database_address, [
       { name = "PGUSER", value = local.database.master_username },
       { name = "PGDATABASE", value = "postgres" },

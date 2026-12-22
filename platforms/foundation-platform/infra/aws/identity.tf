@@ -486,8 +486,8 @@ resource "aws_ecs_task_definition" "identity_migrate" {
     # The migrator reads one database URL (platforms/identity-platform/tools/identity-database-migrator); its password
     # is alphanumeric, so it stands in the URL as it is.
     command = [step.sql == null
-      ? "export IDENTITY_MIGRATOR_DATABASE_URL=\"postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE?sslmode=require\" && exec /usr/local/bin/identity-database-migrator"
-    : "printf '%s' \"$STEP_SQL\" | psql --no-psqlrc --set ON_ERROR_STOP=1 ${step.args} --file -"]
+      ? "export IDENTITY_MIGRATOR_DATABASE_URL=\"postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE?sslmode=verify-full\" && exec /usr/local/bin/identity-database-migrator"
+    : "${local.psql_trusts} && printf '%s' \"$STEP_SQL\" | psql --no-psqlrc --set ON_ERROR_STOP=1 ${step.args} --file -"]
     environment = concat(local.database_address, [
       { name = "PGUSER", value = step.user },
       { name = "PGDATABASE", value = local.identity.database.name },
