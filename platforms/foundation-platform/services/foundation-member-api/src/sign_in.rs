@@ -386,23 +386,21 @@ impl ZitadelDirectory {
                     .to_owned(),
             })),
             Err(body) => {
-                let said = body.to_string();
-                if said.contains("Errors.User.Locked") {
-                    Ok(Checked::Locked)
-                } else if said.contains("Errors.User.Password.Invalid")
-                    || said.contains("Errors.User.NotFound")
-                    || said.contains("Errors.Intent")
-                {
-                    Ok(Checked::Wrong)
-                } else {
-                    bail!("Zitadel refused CreateSession: {}", error_id(&body))
+                let id = error_id(&body);
+                match id.as_str() {
+                    // The lock itself, and a user it (or an administrator) made inactive.
+                    "COMMAND-JLK35" | "COMMAND-SFA3t" | "SESSION-Gj4ko" => Ok(Checked::Locked),
+                    // The password; the user gone; an external login unfinished, expired or another user's.
+                    "COMMAND-3M0fs" | "COMMAND-Df4b3" | "COMMAND-Df4bw" | "COMMAND-SAf42"
+                    | "COMMAND-O8xk3w" => Ok(Checked::Wrong),
+                    _ => bail!("Zitadel refused CreateSession: {id}"),
                 }
             }
         }
     }
 }
 
-/// Zitadel's error id (`COMMAND-…`), never its message's values.
+/// Zitadel's error id (`COMMAND-…`), never its message: that is a sentence in the instance's language.
 fn error_id(body: &Value) -> String {
     body["details"][0]["id"]
         .as_str()
@@ -837,4 +835,37 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
         unreachable!("a JSON object literal")
     };
     paths
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::routing::post;
+
+    /// What a real Zitadel 4.23.2 (and 4.21.0) answered: the sentence is English, the id is the same in any language.
+    #[tokio::test]
+    async fn a_wrong_password_and_a_locked_member_are_told_apart_from_a_failure(
+    ) -> anyhow::Result<()> {
+        let refuse = |Json(body): Json<Value>| async move {
+            let (id, message) = match body["checks"]["password"]["password"].as_str() {
+                Some("wrong") => ("COMMAND-3M0fs", "Password is invalid"),
+                Some("locked") => ("SESSION-Gj4ko", "Errors.User.NotActive"),
+                _ => ("QUERY-0000", "something else"),
+            };
+            let answer = json!({ "message": format!("{message} ({id})"), "details": [{ "id": id, "message": message }] });
+            (StatusCode::BAD_REQUEST, Json(answer))
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}", listener.local_addr()?);
+        let app = axum::Router::new().route("/v2/sessions", post(refuse));
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let api = crate::zitadel::Api::new(url, "id.example.com".into(), "token".into())?;
+        let zitadel = ZitadelDirectory::new(api);
+        let wrong = zitadel.password_session("member", "wrong").await?;
+        assert!(matches!(wrong, Checked::Wrong));
+        let locked = zitadel.password_session("member", "locked").await?;
+        assert!(matches!(locked, Checked::Locked));
+        assert!(zitadel.password_session("member", "other").await.is_err());
+        Ok(())
+    }
 }
