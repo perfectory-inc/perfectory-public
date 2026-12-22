@@ -115,6 +115,25 @@ class TheHandler(unittest.TestCase):
             self.assertNotIn("99999", broken[0], "no PNU in the failure")
         self.assertEqual(failures(samples={}), [], "no gate sample to ask with")
 
+    def test_the_real_probe_reads_every_public_service_from_the_files_the_samples_are_in(self):
+        """2026-12-22 a sample's path reached the real probe's load as text: every run died on it, and the fake passed."""
+        with mock.patch.object(handler, "ROOT", PLATFORM), tempfile.TemporaryDirectory() as directory, \
+                mock.patch.dict(os.environ):
+            probe = handler.load_probe()
+            services = json.loads((PLATFORM / "config/public-services.v1.json").read_text(encoding="utf-8"))["services"]
+            samples = {}
+            for lane in {found["lane"] for each in services.values()
+                         for found in (each["health"], each["health"].get("sampled", {})) if "lane" in found}:
+                samples[lane] = os.path.join(directory, f"{lane}.json")
+                pathlib.Path(samples[lane]).write_text(json.dumps({"sample": ["9999910101100010000"]}), encoding="utf-8")
+            asked = []
+            with mock.patch.object(probe.Probe, "get", lambda one, path: asked.append(path) or (200, {}, b"{}")):
+                results = handler.probe_services(probe, services, samples)
+        self.assertEqual(set(results), set(services))
+        for service in services.values():
+            if "sampled" in service["health"]:
+                self.assertIn(service["health"]["sampled"]["prefix"] + "9999910101100010000", asked)
+
     def test_no_gate_sample_at_all_puts_zero_services_probed(self):
         results = handler.probe_services(FakeProbe(), {"parcel_gw": by_pnu("parcel")}, {})
         cloudwatch = mock.Mock()
