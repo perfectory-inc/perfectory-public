@@ -91,7 +91,9 @@ class IdentityOnAws(unittest.TestCase):
                           # The old Gongzzang members' import's machine user's token (member-import.tf), apart again.
                           "${aws_secretsmanager_secret.identity_member_import.arn}",
                           # Account linking's machine user's token (identity-internal.tf), apart again.
-                          "${aws_secretsmanager_secret.identity_member_link.arn}"]},
+                          "${aws_secretsmanager_secret.identity_member_link.arn}",
+                          # The next run's own token and the login page's, new each period (contract identity.zitadel.token_months).
+                          "${aws_secretsmanager_secret.identity_tokens.arn}"]},
             # The edge probe's sign-in check's member app (edge-probe.tf): public values, a plain parameter.
             "StoreTheSignInProbe": {"sid": "StoreTheSignInProbe", "actions": ["ssm:PutParameter"],
                                     "resources": ["${aws_ssm_parameter.identity_sign_in_probe.arn}"]}})
@@ -230,8 +232,8 @@ class IdentityOnAws(unittest.TestCase):
         store = body("aws_ecs_task_definition.identity_config")["container_definitions"]
         self.assertIn("tofu output -json member_link > /results/member_link.json", store)
         self.assertIn('--secret-id \\"$MEMBER_LINK_SECRET\\"', store)
-        # Renewal: the contract's date is the configuration's input, and a new configuration redeploys the member API.
-        self.assertRegex(json.dumps(body("local.identity_config_inputs")), r"TF_VAR_member_link.*member_link_token_expires")
+        # Renewal: a new period is the configuration's input, and a new configuration redeploys the member API.
+        self.assertRegex(json.dumps(body("local.identity_config_inputs")), r"TF_VAR_tokens.*identity_token_period")
         service = body("aws_ecs_service.member_api")
         self.assertIs(service["force_new_deployment"], True)
         self.assertEqual(service["triggers"], {"configuration": "${local.identity_configuration}"})
@@ -265,7 +267,7 @@ class IdentityOnAws(unittest.TestCase):
         member = body("zitadel_org_member.member_link", zitadel)
         self.assertEqual((member["org_id"], member["roles"]), ("${zitadel_org.members.id}", ["ORG_USER_MANAGER"]))
         token = body("zitadel_personal_access_token.member_link", zitadel)
-        self.assertEqual(token["expiration_date"], "${var.member_link.token_expires}")
+        self.assertEqual((token["for_each"], token["expiration_date"]), ("${local.token_expires}", "${each.value}"))
         granted = sorted(address for address, value in blocks(zitadel)
                          if "zitadel_machine_user.member_link.id" in json.dumps(value))
         self.assertEqual(granted, ["zitadel_org_member.member_link", "zitadel_personal_access_token.member_link"])
@@ -273,12 +275,12 @@ class IdentityOnAws(unittest.TestCase):
     def test_the_member_sign_in_client_is_a_staff_side_login_client_the_member_api_alone_holds(self) -> None:
         # The members' own sign-in pages finish auth requests through the session API, which only an IAM_LOGIN_CLIENT
         # may call: an instance-wide role, so its token rides the member link secret alone, which only the member API
-        # reads; its user lives in the staff organization, where no member's sign-in by name can find it.
+        # reads; its user lives in the administrators' organization, where no one's sign-in by name can find it.
         zitadel = aws_stack.STACK.parent / "identity-zitadel"
-        self.assertEqual(body("zitadel_machine_user.member_sign_in", zitadel)["org_id"], "${local.org_id}")
+        self.assertEqual(body("zitadel_machine_user.member_sign_in", zitadel)["org_id"], "${zitadel_org.administrators.id}")
         self.assertEqual(body("zitadel_instance_member.member_sign_in", zitadel)["roles"], ["IAM_LOGIN_CLIENT"])
         output = json.dumps(aws_stack.stack(zitadel)["output"]["member_link"])
-        self.assertIn("zitadel_personal_access_token.member_sign_in.token", output)
+        self.assertIn("zitadel_personal_access_token.member_sign_in[local.token_current].token", output)
         self.assertIn("zitadel_application_oidc.member", output)
         api = body("aws_ecs_task_definition.member_api")["container_definitions"]
         self.assertIn("identity_member_link.arn}:sign_in_token::", api)
