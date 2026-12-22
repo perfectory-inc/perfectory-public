@@ -66,8 +66,8 @@ COPY --from=grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff09370
 # The search engine the index lane builds the names on (search_engine.rs): the image the data API's task runs (contract
 # data_api.engine_image), so a snapshot is always the serving release's. It is linked to musl, so it runs by its own
 # loader, and `meilisearch` on the PATH is that call.
-COPY --from=getmeili/meilisearch:v1.60.1@sha256:886ac790377daf1aa13a837c59591bd763c3d4917c22e098fa86d684dfdba9e3 /bin/meilisearch /opt/meilisearch/meilisearch
-COPY --from=getmeili/meilisearch:v1.60.1@sha256:886ac790377daf1aa13a837c59591bd763c3d4917c22e098fa86d684dfdba9e3 /lib/ld-musl-aarch64.so.1 /usr/lib/libgcc_s.so.1 /opt/meilisearch/lib/
+COPY --from=getmeili/meilisearch:v1.60.2@sha256:b157ba34b1b66bd0a9bfe88a67b50bcd75048a33eea23d5b3a421b42de9fcc64 /bin/meilisearch /opt/meilisearch/meilisearch
+COPY --from=getmeili/meilisearch:v1.60.2@sha256:b157ba34b1b66bd0a9bfe88a67b50bcd75048a33eea23d5b3a421b42de9fcc64 /lib/ld-musl-aarch64.so.1 /usr/lib/libgcc_s.so.1 /opt/meilisearch/lib/
 RUN printf '#!/bin/sh\nexec /opt/meilisearch/lib/ld-musl-aarch64.so.1 --library-path /opt/meilisearch/lib /opt/meilisearch/meilisearch "$@"\n' > /usr/local/bin/meilisearch \
     && chmod 0755 /usr/local/bin/meilisearch \
     && meilisearch --version
