@@ -190,18 +190,10 @@ pub(crate) fn part_ranges(parts: &[String]) -> anyhow::Result<String> {
     Ok(ranges.join(" OR "))
 }
 
-/// The key range of one 시도, as a predicate on `pnu` that skips the files outside it.
+/// The key range of one 시도 on `pnu`, a predicate that skips the files outside it.
 pub(crate) fn sido_range(sido: &str) -> anyhow::Result<String> {
-    let number: u8 = sido
-        .parse()
-        .ok()
-        .filter(|_| sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()))
-        .with_context(|| format!("the 시도 {sido:?} is not two digits"))?;
-    Ok(if number == 99 {
-        format!("(pnu >= '{sido}')")
-    } else {
-        format!("(pnu >= '{sido}' AND pnu < '{:02}')", number + 1)
-    })
+    foundation_shared_kernel::pnu::sido_range("pnu", sido)
+        .with_context(|| format!("the 시도 {sido:?} is not two digits"))
 }
 
 /// The 시도 [`PARTITIONS_ENV`] names.

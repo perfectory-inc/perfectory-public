@@ -117,17 +117,9 @@ fn parts(table: &str, keys: &[&str]) -> anyhow::Result<values::Parts> {
 /// The predicate that keeps the rows of `sido` (two digits) by [`sido_column`], as a range so
 /// `DuckDB` skips the files whose bounds lie outside it.
 fn sido_predicate(table: &str, keys: &[&str], sido: &str) -> anyhow::Result<String> {
-    let number: u8 = sido
-        .parse()
-        .ok()
-        .filter(|_| sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()))
-        .with_context(|| format!("the 시도 {sido:?} is not a two-digit code"))?;
-    ensure!(number < 99, "the 시도 {sido} has no next code to bound it");
     let column = sido_column(table, keys)?;
-    Ok(format!(
-        "({column} >= '{sido}' AND {column} < '{:02}')",
-        number + 1
-    ))
+    foundation_shared_kernel::pnu::sido_range(column, sido)
+        .with_context(|| format!("the 시도 {sido:?} is not a two-digit code"))
 }
 
 /// What the whole of one side holds, by aggregates alone: counts in one pass of `DuckDB`, the content
@@ -657,7 +649,7 @@ mod tests {
             sido_predicate("gold.industrial_complex_profile", &["complex_id"], "41")?,
             "(sido_code >= '41' AND sido_code < '42')"
         );
-        for bad in ["4", "411", "4'", "ab", "+1", "99"] {
+        for bad in ["4", "411", "4'", "ab", "+1"] {
             assert!(
                 sido_predicate("", &["pnu"], bad).is_err(),
                 "{bad} was taken"

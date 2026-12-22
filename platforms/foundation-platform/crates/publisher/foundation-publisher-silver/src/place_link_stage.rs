@@ -458,15 +458,8 @@ impl Part<'_> {
     fn filter(self, column: &str) -> anyhow::Result<String> {
         Ok(match self {
             Part::Nation => "TRUE".to_owned(),
-            Part::Sido(sido) => {
-                checked(Some(sido))?;
-                let (first, second) = (char::from(sido.as_bytes()[0]), sido.as_bytes()[1]);
-                let next = char::from(second + 1);
-                format!(
-                    "{column} >= '{sido}' AND {column} < '{first}{next}' \
-                     AND substr({column}, 1, 2) = '{sido}'"
-                )
-            }
+            Part::Sido(sido) => foundation_shared_kernel::pnu::sido_range(column, sido)
+                .with_context(|| format!("{sido:?} is not a two-digit 시도"))?,
             Part::NoSido => {
                 format!("NOT regexp_full_match(coalesce(substr({column}, 1, 2), ''), '[0-9]{{2}}')")
             }

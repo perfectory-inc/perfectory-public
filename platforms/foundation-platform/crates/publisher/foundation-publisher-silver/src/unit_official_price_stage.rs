@@ -153,22 +153,8 @@ pub struct Composed {
     pub units: u64,
 }
 
-/// The predicate that keeps one 시도's units by their PNU, as a range so the scan prunes by it.
-///
-/// # Errors
-/// The 시도 is not a two-digit code below 99.
-pub fn sido_scope(sido: &str) -> anyhow::Result<String> {
-    let number: u8 = sido
-        .parse()
-        .ok()
-        .filter(|_| sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()))
-        .with_context(|| format!("the 시도 {sido:?} is not a two-digit code"))?;
-    ensure!(number < 99, "the 시도 {sido} has no next code to bound it");
-    Ok(format!("(pnu >= '{sido}' AND pnu < '{:02}')", number + 1))
-}
-
 /// Composes `unit_prices` from what [`load`] (or a test) left: the nation's when `scope` is `None`,
-/// else the rows of the units `scope` keeps ([`sido_scope`]).
+/// else the rows of the units `scope` keeps (`foundation_shared_kernel::pnu::sido_range`).
 ///
 /// # Errors
 /// A management key names more than one unit (`unit_official_price.refuse_conflicting`), no row is

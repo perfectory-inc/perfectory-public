@@ -275,7 +275,7 @@ fn an_instant_is_a_utc_rfc3339_time_and_nothing_else() {
 fn a_sido_s_range_bounds_its_keys_and_the_last_one_is_open() -> anyhow::Result<()> {
     assert_eq!(sido_range("41")?, "(pnu >= '41' AND pnu < '42')");
     assert_eq!(sido_range("09")?, "(pnu >= '09' AND pnu < '10')");
-    assert_eq!(sido_range("99")?, "(pnu >= '99')");
+    assert_eq!(sido_range("99")?, "(pnu >= '99' AND pnu < '9:')");
     for bad in ["4", "411", "4'", "+1"] {
         assert!(sido_range(bad).is_err(), "{bad} was taken");
     }

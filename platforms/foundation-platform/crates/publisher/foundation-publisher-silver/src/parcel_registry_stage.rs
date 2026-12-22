@@ -85,20 +85,10 @@ fn run_step(stage: &DuckDbParquetStage, name: &str, to_date: &str) -> anyhow::Re
         .with_context(|| format!("DuckDB failed the registry's {name} step"))
 }
 
-/// A comma-separated list of two-digit 시도 prefixes, as SQL literals.
-fn sido_list(prefixes: &[String]) -> anyhow::Result<String> {
-    ensure!(!prefixes.is_empty(), "a region names at least one 시도");
-    for prefix in prefixes {
-        ensure!(
-            prefix.len() == 2 && prefix.bytes().all(|byte| byte.is_ascii_digit()),
-            "{prefix:?} is not a two-digit 시도 prefix"
-        );
-    }
-    Ok(prefixes
-        .iter()
-        .map(|prefix| literal(prefix))
-        .collect::<Vec<_>>()
-        .join(", "))
+/// The key ranges of a region's 시도 on `pnu`, a predicate the scans skip files by.
+fn sido_ranges(prefixes: &[String]) -> anyhow::Result<String> {
+    foundation_shared_kernel::pnu::sidos_range("pnu", prefixes)
+        .with_context(|| format!("{prefixes:?} is no list of two-digit 시도 prefixes"))
 }
 
 /// `YYYY-MM-DD`.
@@ -929,16 +919,16 @@ fn read_inputs(
     connection
         .execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE registry_region AS SELECT {REGISTRY_ROW}, to_snapshot_id FROM {} \
-             WHERE to_snapshot_id IN ({through_list}) AND substr(pnu, 1, 2) IN ({region});
+             WHERE to_snapshot_id IN ({through_list}) AND {region};
              CREATE OR REPLACE TEMP TABLE registry_earlier AS SELECT {REGISTRY_ROW} FROM {} \
-             WHERE to_snapshot_id IN ({through_list}) AND substr(pnu, 1, 2) IN ({region});
+             WHERE to_snapshot_id IN ({through_list}) AND {region};
              CREATE OR REPLACE TEMP TABLE registry_after AS SELECT DISTINCT pnu FROM {} \
-             WHERE substr(pnu, 1, 2) IN ({});",
+             WHERE {};",
             registry_source(stage, contract, pins.registry, ID_RULES_VERSION)?,
             registry_source(stage, contract, pins.registry, EARLIER_ID_RULES_VERSION)?,
             boundaries(pins.boundaries, &request.to_snapshot)?,
-            sido_list(&request.to_sido)?,
-            region = sido_list(region)?,
+            sido_ranges(&request.to_sido)?,
+            region = sido_ranges(region)?,
         ))
         .context("DuckDB failed to read the registry and the edition's parcels")?;
     let snapshot_parcels = count(stage, "registry_after")?;

@@ -245,13 +245,12 @@ fn rows_carry_the_batch_and_a_scope_keeps_one_sido() -> anyhow::Result<()> {
         &format!("('k1', '{PNU_A}', NULL, NULL, '209911', TIMESTAMP '2099-11-01', NULL)"),
         "('k1', '20990101', '20990110', '100')",
     )?;
-    assert!(sido_scope("99").is_err(), "99 has no next code");
-    assert!(sido_scope("4").is_err());
-    let gyeonggi = sido_scope("41")?;
-    assert_eq!(gyeonggi, "(pnu >= '41' AND pnu < '42')");
-    // Every synthetic PNU is 시도 99, which `sido_scope` cannot bound: its range is written here.
-    let all_of_99 = "(pnu >= '99' AND pnu < '9:')";
-    assert_eq!(compose(&connection, &pins(), Some(all_of_99))?.rows, 1);
+    // Every synthetic PNU is 시도 99.
+    let all_of_99 = foundation_shared_kernel::pnu::sido_range("pnu", "99").unwrap_or_default();
+    assert_eq!(
+        compose(&connection, &pins(), Some(all_of_99.as_str()))?.rows,
+        1
+    );
     let stamps: (Option<String>, String, String, String, String) = connection.query_row(
         "SELECT dong_name, sido, source_snapshot_id, vintage, source_record_id FROM unit_prices",
         [],

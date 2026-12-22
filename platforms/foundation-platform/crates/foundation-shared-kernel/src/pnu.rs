@@ -51,6 +51,36 @@ pub fn is_pnu(value: &str) -> bool {
         .is_some_and(|matcher| matcher.is_match(value))
 }
 
+/// The key range of the 시도 `sido` (two digits) on the text `column`, as SQL: a scan skips the files
+/// and row groups outside it by their bounds. `substr(column, 1, 2) IN (…)` is not pushed into the
+/// scan and reads the whole table (measured 2026-11-13: 10 min and more against 7 to 30 s); none when
+/// `sido` is not two digits. `column` is the caller's own column name, never a value.
+#[must_use]
+pub fn sido_range(column: &str, sido: &str) -> Option<String> {
+    let number: u8 = sido
+        .parse()
+        .ok()
+        .filter(|_| sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()))?;
+    // `:` follows `9`, so 99's range is bounded too.
+    let next = if number == 99 {
+        "9:".to_owned()
+    } else {
+        format!("{:02}", number + 1)
+    };
+    Some(format!("({column} >= '{sido}' AND {column} < '{next}')"))
+}
+
+/// The ranges of several 시도 on `column` ([`sido_range`]), as one predicate; none when the list is
+/// empty or names something that is not two digits.
+#[must_use]
+pub fn sidos_range<S: AsRef<str>>(column: &str, sidos: &[S]) -> Option<String> {
+    let ranges = sidos
+        .iter()
+        .map(|sido| sido_range(column, sido.as_ref()))
+        .collect::<Option<Vec<_>>>()?;
+    (!ranges.is_empty()).then(|| format!("({})", ranges.join(" OR ")))
+}
+
 /// Validated 19-digit Parcel Number Unit.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -446,11 +476,36 @@ pub fn hub_register_parcel_key(
 #[cfg(test)]
 mod tests {
     use super::{
-        hub_register_parcel_key, standard_pnu_from_hub_register_codes,
+        hub_register_parcel_key, sido_range, sidos_range, standard_pnu_from_hub_register_codes,
         standard_pnu_from_hub_register_codes_via, Pnu, PnuError, SigunguCrosswalk,
         SigunguCrosswalkError,
     };
     use std::collections::HashMap;
+
+    #[test]
+    fn a_sido_is_a_key_range_every_scan_can_skip_by() {
+        assert_eq!(
+            sido_range("pnu", "41").as_deref(),
+            Some("(pnu >= '41' AND pnu < '42')")
+        );
+        assert_eq!(
+            sido_range("scope", "09").as_deref(),
+            Some("(scope >= '09' AND scope < '10')")
+        );
+        assert_eq!(
+            sido_range("pnu", "99").as_deref(),
+            Some("(pnu >= '99' AND pnu < '9:')")
+        );
+        for bad in ["4", "411", "4'", "ab", "+1", ""] {
+            assert!(sido_range("pnu", bad).is_none(), "{bad} was taken");
+        }
+        assert_eq!(
+            sidos_range("pnu", &["11", "43"]).as_deref(),
+            Some("((pnu >= '11' AND pnu < '12') OR (pnu >= '43' AND pnu < '44'))")
+        );
+        assert!(sidos_range::<&str>("pnu", &[]).is_none());
+        assert!(sidos_range("pnu", &["11", "x1"]).is_none());
+    }
 
     /// Synthetic merged 시도 99: 99240 → 99999 and the non-arithmetic 99190 → 99991.
     /// 시도 98 stands for an ordinary, ungoverned 시도. A broken crosswalk fails the test.

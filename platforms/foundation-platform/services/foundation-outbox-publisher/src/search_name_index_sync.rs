@@ -695,14 +695,8 @@ fn road_addresses(
     let in_scope = if scope.is_empty() {
         "TRUE".to_owned()
     } else {
-        format!(
-            "left(pnu, 2) IN ({})",
-            scope
-                .iter()
-                .map(|sido| format!("'{sido}'"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
+        foundation_shared_kernel::pnu::sidos_range("pnu", scope)
+            .with_context(|| format!("{scope:?} is no list of two-digit 시도"))?
     };
     let current = table_contract(&roads.addresses)?
         .current_rows_sql_template()
