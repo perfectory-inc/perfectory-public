@@ -1,0 +1,56 @@
+name: edge-probe-after-deploy
+# Once a deploy of main has finished, reads every public service with the edge probe's own Lambda and tells the alarm
+# topic when a service began to fail or the probe itself did not run (scripts/ci/edge_probe_after_deploy.py). A workflow
+# of its own: what it finds changes no deploy's result, reverts nothing and holds back no later deploy. It takes no
+# artifact of the deploy's run, only its name, start and address.
+on:
+  workflow_run:
+    workflows: [aws-apply, cloudflare-apply]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+
+# One for each deploy's run: none replaces another's.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  probe:
+    name: Read the public services after the deploy
+    # A failed deploy may have changed something before it failed; a skipped or cancelled one is no deploy.
+    if: ${{ github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-24.04
+    # Two runs of the probe at its own time limit, and the wait between.
+    timeout-minutes: 15
+    environment: ci-alarm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            platforms/foundation-platform/orchestration/redaction/redact.py
+            platforms/foundation-platform/config/aws-platform.contract.json
+            scripts/ci/aws-role.py
+            scripts/ci/ci_alert.py
+            scripts/ci/edge_probe_after_deploy.py
+          sparse-checkout-cone-mode: false
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py alarm
+      - name: Assume the alarm role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ steps.aws.outputs.alarm }}
+          aws-region: ${{ steps.aws.outputs.region }}
+          role-session-name: edge-probe-after-deploy-${{ github.run_id }}
+      - name: Read the public services
+        env:
+          DEPLOY: ${{ github.event.workflow_run.name }}
+          DEPLOY_STARTED: ${{ github.event.workflow_run.run_started_at }}
+          DEPLOY_URL: ${{ github.event.workflow_run.html_url }}
+        run: python3 scripts/ci/edge_probe_after_deploy.py
