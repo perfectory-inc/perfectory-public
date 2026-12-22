@@ -46,7 +46,11 @@ test("an undeclared path, method or an exhausted allowance never reaches a servi
   const post = await answer(new Request("https://api.example.test/v1/listings", { method: "POST" }), env(), send);
   assert.equal(post.status, 405);
   assert.equal(post.headers.get("allow"), "GET");
-  assert.equal((await answer(new Request("https://api.example.test/v1/listings"), env(false), send)).status, 429);
+  assert.equal(post.headers.get("content-type"), "application/problem+json");
+  assert.equal((await post.json()).status, 405);
+  const spent = await answer(new Request("https://api.example.test/v1/listings"), { ...env(false), RETRY_AFTER_SECONDS: "10" }, send);
+  assert.equal(spent.status, 429);
+  assert.equal(spent.headers.get("retry-after"), "10");
   assert.equal(asked.length, 0);
 });
 
