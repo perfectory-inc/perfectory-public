@@ -8,7 +8,7 @@ let _readyPromise: Promise<typeof naver> | null = null;
  * 이미 ready 면 즉시 resolve. 두 번째 호출 시 캐시된 Promise 재사용.
  */
 export function loadNaverMaps(): Promise<typeof naver> {
-  if (_readyPromise) return _readyPromise;
+  if (_readyPromise !== null) return _readyPromise;
   if (typeof window === "undefined") {
     return Promise.reject(new Error("loadNaverMaps must run in browser"));
   }
@@ -29,6 +29,8 @@ export function loadNaverMaps(): Promise<typeof naver> {
         return;
       }
       if (attempts >= MAX_ATTEMPTS) {
+        // The next map asks again: a kept failure would leave every later one blank.
+        _readyPromise = null;
         reject(
           new Error(
             `Naver Maps SDK 로드 타임아웃 (${POLL_TIMEOUT_MS / 1000}s). app/layout.tsx 의 <head> script 확인 필요.`,

@@ -13,9 +13,9 @@ export const OfficialPriceHistorySchema = z.array(
 );
 export type OfficialPriceHistory = z.infer<typeof OfficialPriceHistorySchema>;
 export const EdgeUnitSchema = z.object({
-  id: z.string().uuid(),
-  parcel_id: z.string().uuid(),
-  building_id: z.string().uuid().nullable(),
+  id: z.uuid(),
+  parcel_id: z.uuid(),
+  building_id: z.uuid().nullable(),
   building_name: z.string(),
   dong_name: z.string(),
   ho_name: z.string(),
@@ -44,8 +44,8 @@ const EdgeSourceSchema = z.object({
   iceberg_snapshot_id: z.string().min(1),
 });
 const EdgeBuildingSchema = z.object({
-  id: z.string().uuid(),
-  parcel_id: z.string().uuid(),
+  id: z.uuid(),
+  parcel_id: z.uuid(),
   register_pk: z.string(),
   purpose_code: z.string().nullable(),
   structure_code: z.string().nullable(),

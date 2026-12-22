@@ -1,5 +1,6 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { toCql2 } from "@/lib/listings/filters";
 import { fetchListingFeatures } from "@/lib/listings/platform";
@@ -12,8 +13,10 @@ import { useListingsStore } from "@/stores/listings";
 import { ZoningLayerToggle } from "./zoning-layer-toggle";
 
 export function ListingMap() {
+  const t = useTranslations("map");
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<naver.maps.Map | null>(null);
+  const [failed, setFailed] = useState(false);
   const [mapboxInstance, setMapboxInstance] = useState<MapboxGLLike | null>(null);
   // The map's box `[west, south, east, north]`, set each time the map comes to rest.
   const [box, setBox] = useState<[number, number, number, number] | null>(null);
@@ -54,7 +57,7 @@ export function ListingMap() {
     let cancelled = false;
     const cleanups: Array<() => void> = [];
 
-    loadNaverMaps().then((naverNs) => {
+    const build = (naverNs: typeof naver) => {
       if (cancelled || !containerRef.current) return;
       const map = new naverNs.maps.Map(containerRef.current, {
         center: new naverNs.maps.LatLng(37.5665, 126.978), // public-repository-safety: reviewed-runtime-coordinate
@@ -99,7 +102,14 @@ export function ListingMap() {
           );
         }
       });
-    });
+    };
+    loadNaverMaps()
+      .then(build)
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        console.warn("[ListingMap] map unavailable", e instanceof Error ? e.message : String(e));
+        setFailed(true);
+      });
     return () => {
       cancelled = true;
       setMapboxInstance(null);
@@ -113,6 +123,11 @@ export function ListingMap() {
     // panel laid over the page (z-50) is never under it.
     <div className="relative isolate h-full w-full">
       <div ref={containerRef} className="h-full w-full" />
+      {failed ? (
+        <p role="alert" className="absolute inset-x-0 top-1/2 text-center text-sm">
+          {t("loadFailed")}
+        </p>
+      ) : null}
       {mapboxInstance?.getLayer?.(foundationVectorFillLayerId("zoning")) ? (
         <ZoningLayerToggle mapbox={mapboxInstance} />
       ) : null}

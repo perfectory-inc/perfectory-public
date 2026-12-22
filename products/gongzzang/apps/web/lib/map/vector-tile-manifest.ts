@@ -20,7 +20,7 @@ function contract<Generated>() {
 
 type EnvLike = Record<string, string | undefined>;
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.uuid();
 
 const safeGenerationSchema = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
@@ -34,29 +34,29 @@ const runtimeTilesUrlTemplateSchema = z
     for (const placeholder of ["{z}", "{x}", "{y}"]) {
       if (value.split(placeholder).length - 1 !== 1) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: `${placeholder} must occur exactly once`,
         });
       }
     }
     if (/[{}]/.test(value.replaceAll("{z}", "").replaceAll("{x}", "").replaceAll("{y}", ""))) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "unknown URL placeholder" });
+      ctx.addIssue({ code: "custom", message: "unknown URL placeholder" });
     }
     let parsed: URL;
     try {
       parsed = new URL(value);
     } catch {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "tile URL must be absolute" });
+      ctx.addIssue({ code: "custom", message: "tile URL must be absolute" });
       return;
     }
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "tile URL must use http or https" });
+      ctx.addIssue({ code: "custom", message: "tile URL must use http or https" });
     }
     if (
       parsed.protocol === "http:" &&
       !["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)
     ) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "http tile URLs are loopback-only" });
+      ctx.addIssue({ code: "custom", message: "http tile URLs are loopback-only" });
     }
   });
 
@@ -95,10 +95,10 @@ const RuntimeTileLayerSchema = contract<Contract["VectorTileRuntimeLayerResponse
     .strict()
     .superRefine((layer, ctx) => {
       if (layer.tile_min_zoom > layer.tile_max_zoom) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "tile zoom range is inverted" });
+        ctx.addIssue({ code: "custom", message: "tile zoom range is inverted" });
       }
       if (layer.render_min_zoom > layer.render_max_zoom) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "render zoom range is inverted" });
+        ctx.addIssue({ code: "custom", message: "render zoom range is inverted" });
       }
     }),
 );
@@ -117,7 +117,7 @@ const DynamicPostgisSourceSchema = contract<
     .superRefine((source, ctx) => {
       if (/[?#]/.test(source.tiles_url_template)) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           message: "dynamic PostGIS tile URLs must not use query/hash cache selectors",
           path: ["tiles_url_template"],
         });
@@ -176,7 +176,7 @@ const VectorTileRuntimeManifestSchema = contract<Contract["VectorTileRuntimeMani
       // OpenAPI can only say "integer >= 0"; the contract fixes the value at 4. The poller reads it
       // from here, so this is the one place the client states it.
       refresh_after_seconds: z.literal(4),
-      published_at: z.string().datetime({ offset: true }),
+      published_at: z.iso.datetime({ offset: true }),
       publication_units: z
         .record(z.string().min(1), RuntimePublicationUnitSchema)
         .refine((units) => Object.keys(units).length > 0),
@@ -187,7 +187,7 @@ const VectorTileRuntimeManifestSchema = contract<Contract["VectorTileRuntimeMani
       for (const [unitName, unit] of Object.entries(manifest.publication_units)) {
         if (!martinIdentifierSchema.safeParse(unitName).success) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             message: "publication unit names must be safe Martin identifiers",
             path: ["publication_units", unitName],
           });
@@ -195,7 +195,7 @@ const VectorTileRuntimeManifestSchema = contract<Contract["VectorTileRuntimeMani
         validateRuntimePublicationUnit(unitName, unit, ctx);
         if (sourceIds.has(unit.source.martin_source_id)) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             message: "Martin source ids must be globally unique",
             path: ["publication_units", unitName, "source", "martin_source_id"],
           });
@@ -220,7 +220,7 @@ function validateRuntimePublicationUnit(
       : `/${unit.source.martin_source_id}/${PATCH_PATH_SEGMENT_PREFIX}${patchGeneration}/{z}/{x}/{y}`;
   if (!unit.source.tiles_url_template.endsWith(routeSuffix)) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: "Martin tile URL must end with its declared source id and tile placeholders",
       path: ["publication_units", unitName, "source", "tiles_url_template"],
     });
@@ -229,14 +229,14 @@ function validateRuntimePublicationUnit(
   for (const [layerName, layer] of Object.entries(unit.layers)) {
     if (!martinIdentifierSchema.safeParse(layerName).success) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: "runtime layer names must be safe Martin identifiers",
         path: ["publication_units", unitName, "layers", layerName],
       });
     }
     if (sourceLayers.has(layer.source_layer)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: "Martin source-layer ids must be unique within a publication unit",
         path: ["publication_units", unitName, "layers", layerName, "source_layer"],
       });
@@ -253,7 +253,7 @@ function validateRuntimePublicationUnit(
     unit.source.martin_source_id !== expectedFilename.slice(0, -".pmtiles".length)
   ) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: "static PMTiles source id must equal its release-addressed filename stem",
       path: ["publication_units", unitName, "source"],
     });

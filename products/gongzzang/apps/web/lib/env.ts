@@ -7,7 +7,7 @@ import platformHosts from "./platform-hosts.json";
  */
 const optionalUrl = z.preprocess(
   (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
-  z.string().url().optional(),
+  z.url().optional(),
 );
 
 const forbiddenPublicClientIds = new Set(["naver-maps-placeholder", "your_naver_client_id_here"]);
@@ -49,7 +49,7 @@ const productionPublicUrlMessage = "must use a public https URL in production";
 const productionDatabaseUrlMessage =
   "must be a non-loopback postgres URL with an sslmode in production";
 
-const requiredUrl = z.string().url();
+const requiredUrl = z.url();
 
 // A base address a reader puts its path on: held without its closing slash, so no reader cuts one.
 const asBase = (url: string) => url.replace(/\/+$/, "");
@@ -224,7 +224,7 @@ const parsed = Schema.safeParse({
 
 if (!parsed.success) {
   throw new Error(
-    `Invalid environment variables: ${JSON.stringify(parsed.error.flatten().fieldErrors)}`,
+    `Invalid environment variables: ${JSON.stringify(z.flattenError(parsed.error).fieldErrors)}`,
   );
 }
 

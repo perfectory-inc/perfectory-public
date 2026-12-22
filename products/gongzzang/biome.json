@@ -45,7 +45,7 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true,
+      "preset": "recommended",
       "correctness": {
         "noUnusedImports": "error",
         "noUnusedVariables": "warn",
@@ -63,6 +63,10 @@
           "options": { "allow": ["warn", "error", "info"] }
         },
         "noExplicitAny": "error"
+      },
+      "nursery": {
+        "noFloatingPromises": "error",
+        "noMisusedPromises": "error"
       },
       "complexity": {
         "noExcessiveCognitiveComplexity": {

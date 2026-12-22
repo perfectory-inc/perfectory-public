@@ -12,9 +12,7 @@ import { UnitPriceByPnuSchema as Generated } from "./unit-price.generated";
 // file only tightens the PNU and the price history to the building document's.
 export const UnitPriceDocumentSchema = Generated.extend({
   pnu: PnuSchema,
-  units: z.array(
-    z.object({ id: z.string().uuid(), official_price_history: OfficialPriceHistorySchema }),
-  ),
+  units: z.array(z.object({ id: z.uuid(), official_price_history: OfficialPriceHistorySchema })),
 });
 
 /** Each priced unit's history by unit id; a unit absent from it has no published price. */
@@ -27,7 +25,7 @@ export async function fetchUnitPrices(
   signal?: AbortSignal,
 ): Promise<UnitPrices> {
   PnuSchema.parse(pnu);
-  z.string().uuid().parse(buildingId);
+  z.uuid().parse(buildingId);
   const url = `${env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL}/v1/unit-prices/by-pnu/${pnu}/${buildingId}`;
   const body = await edgeDocument("unit price", url, signal);
   if (body === undefined) return new Map();

@@ -149,7 +149,7 @@ export function editListingBody(
 
 /** What the platform answers a create with: the new draft, named by its listing id. */
 export const CreateListingResponseSchema = z.object({
-  listing_id: z.string().uuid(),
+  listing_id: z.uuid(),
   version: z.number().int().positive(),
 });
 

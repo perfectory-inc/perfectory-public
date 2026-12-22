@@ -14,7 +14,7 @@ export const IDENTITY_RETURN_CHANNEL = "gongzzang:identity-return";
 /** 회원 서비스가 handle 을 받는 시간(10분)과 같아요. 그 뒤의 거래 번호는 어차피 거절돼요. */
 const FINISH_WITHIN_MS = 10 * 60 * 1000;
 
-const StartedSchema = z.object({ auth_url: z.string().url(), handle: z.string().min(1) });
+const StartedSchema = z.object({ auth_url: z.url(), handle: z.string().min(1) });
 
 /** 창이 막혔어요(팝업 차단). */
 export class IdentityWindowBlocked extends Error {}
