@@ -177,5 +177,4 @@ last_reviewed: 2026-12-22
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
-| S79 | 한 함수가 인자를 너무 많이 받는다(clippy 허용) | 구조체 | 2026-12-27 까지 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_pairing_stage.rs` |
 | S81 | aqua 캐시에 올린 도구의 옛 판이 남는다 | 캐시 키를 올려 비움 | 출시 전 | 0 | `.github/workflows/ci.yml` |
