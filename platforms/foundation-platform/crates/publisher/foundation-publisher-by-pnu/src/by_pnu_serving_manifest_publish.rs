@@ -9,7 +9,9 @@
 //! manifest's packs a step back (a previous generation still kept, or the live one without its newest
 //! patches) or the live manifest minus its newest object patches.
 //! `ROLLBACK_TO_PREVIOUS_PACK_STATE=true` finds the previous pack state,
-//! `ROLLBACK_TO_MANIFEST_KEY` names one. With `ROLLBACK_DRY_RUN=true` the rollback is checked and
+//! `ROLLBACK_TO_MANIFEST_KEY` names one. The manifest it writes holds the lane ([`Hold`]): no bake
+//! publishes over it until `ROLLBACK_RELEASE=true` takes the hold off, so a changed Gold cannot bring
+//! back what was rolled back. With `ROLLBACK_DRY_RUN=true` the rollback is checked and
 //! nothing written. Either way one line says what is served and what it goes back to ([`served_state`]).
 //!
 //! Every write first stores the manifest it replaces, create-only, under the lane's manifest
@@ -28,7 +30,8 @@ use crate::building_by_pnu_serving_export::building_document::{
 };
 use crate::building_by_pnu_serving_export::section_packs::numbers;
 use crate::by_pnu_gateway_contract::{by_pnu_serving_patch_policy, ByPnuLane};
-use crate::by_pnu_serving_manifest::{ServedManifest, ServingManifest, StoredManifest};
+use crate::by_pnu_section_pack_manifest::SectionPacksState;
+use crate::by_pnu_serving_manifest::{Hold, ServedManifest, ServingManifest, StoredManifest};
 use crate::by_pnu_serving_pins::{self as pins, SnapshotPins};
 use crate::by_pnu_serving_store::{local_root, ByPnuServingStore, ManifestMoved};
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
@@ -38,6 +41,8 @@ use crate::parcel_by_pnu_serving_export::parcel_document::{
 use crate::r2_layout::by_pnu;
 
 const GATEWAY_PROBE_TIMEOUT_SECONDS: u64 = 15;
+/// What `ROLLBACK_RELEASE=true` stands for: the live manifest without its hold.
+pub const RELEASE: &str = "release";
 
 /// The document schema the lane's export bakes now.
 pub fn document_schema_version(lane: ByPnuLane) -> &'static str {
@@ -128,17 +133,20 @@ fn served_state(manifest: &[u8]) -> anyhow::Result<serde_json::Value> {
         "newest_patch": packs["patches"][0]["patch"],
         "documents": packs["document_count"],
         "gold_snapshot": packs["reflected_gold_iceberg_snapshot_id"],
+        "hold": manifest["hold"],
     }))
 }
 
 #[derive(Clone, Debug)]
 pub struct RollbackConfig {
     pub output: ProfileStoreConfig,
-    /// The history key to serve again, or [`previous_generation::PREVIOUS_PACK_STATE`].
+    /// The history key to serve again, [`previous_generation::PREVIOUS_PACK_STATE`] or [`RELEASE`].
     pub target: String,
+    /// Why, as the hold says it.
+    pub reason: String,
     /// Checked and printed, never written.
     pub dry_run: bool,
-    /// The lane's public gateway, asked before the packs step back to another format.
+    /// The lane's public gateway, asked before the packs step back to another format or documents.
     pub gateway_base_url: String,
 }
 
@@ -156,12 +164,18 @@ impl RollbackConfig {
         );
         let named = env("ROLLBACK_TO_MANIFEST_KEY")?;
         let previous = flag("ROLLBACK_TO_PREVIOUS_PACK_STATE")?;
-        ensure!(
-            named.is_some() != previous,
-            "state one of {} or {}=true",
-            lane.env("ROLLBACK_TO_MANIFEST_KEY"),
-            lane.env("ROLLBACK_TO_PREVIOUS_PACK_STATE")
-        );
+        let release = flag("ROLLBACK_RELEASE")?;
+        let target = match (named, previous, release) {
+            (Some(key), false, false) => key,
+            (None, true, false) => previous_generation::PREVIOUS_PACK_STATE.to_owned(),
+            (None, false, true) => RELEASE.to_owned(),
+            _ => anyhow::bail!(
+                "state one of {}, {}=true or {}=true",
+                lane.env("ROLLBACK_TO_MANIFEST_KEY"),
+                lane.env("ROLLBACK_TO_PREVIOUS_PACK_STATE"),
+                lane.env("ROLLBACK_RELEASE")
+            ),
+        };
         Ok(Self {
             output: ProfileStoreConfig::parse(
                 env("OUTPUT_STORAGE_DRIVER")?
@@ -176,7 +190,9 @@ impl RollbackConfig {
                     lane.env("OUTPUT_ROOT")
                 )
             })?,
-            target: named.unwrap_or_else(|| previous_generation::PREVIOUS_PACK_STATE.to_owned()),
+            target,
+            reason: env("ROLLBACK_REASON")?
+                .with_context(|| format!("{} is required", lane.env("ROLLBACK_REASON")))?,
             dry_run: flag("ROLLBACK_DRY_RUN")?,
             gateway_base_url: format!("https://{}", lane.policy()?.public_hostname),
         })
@@ -199,11 +215,11 @@ pub async fn roll_back(
     // publish; an unpinnable snapshot (already expired) must not block it. The older pins then stay,
     // and the next bake re-bases if it must.
     let snapshot_pins = SnapshotPins::for_output(&config.output).await?;
-    manifest.reflected_gold_snapshot_tag = match pins::pin(
+    let pinned = match pins::pin(
         &snapshot_pins,
         lane,
         gold_table(lane),
-        &manifest.reflected_gold_iceberg_snapshot_id,
+        reflected(&manifest),
         &manifest.published_at_utc,
     )
     .await
@@ -214,6 +230,10 @@ pub async fn roll_back(
             None
         }
     };
+    match &mut manifest.section_packs {
+        Some(packs) => packs.reflected_gold_snapshot_tag.clone_from(&pinned),
+        None => manifest.reflected_gold_snapshot_tag.clone_from(&pinned),
+    }
     if let Err(error) = numbers::pin(
         &snapshot_pins,
         lane,
@@ -226,15 +246,33 @@ pub async fn roll_back(
     }
     let body = manifest.restored_bytes()?;
     if let Err(error) = commit(store, Some(&existing), &body).await {
-        if !settle_failed_write(store, &snapshot_pins, &manifest, &body, &error).await {
+        if !settle_failed_write(
+            store,
+            &snapshot_pins,
+            (reflected(&manifest), pinned.as_deref()),
+            &body,
+            &error,
+        )
+        .await
+        {
             return Err(error);
         }
         tracing::warn!(error = %format!("{error:#}"), "the manifest write reported a failure but the manifest it wrote is live");
     }
-    if manifest.reflected_gold_snapshot_tag.is_some() {
+    if pinned.is_some() {
         release_behind_live(store, &snapshot_pins).await;
     }
     Ok(manifest)
+}
+
+/// The snapshot the lane's next change set is computed against: the packs', else the objects'.
+fn reflected(manifest: &ServingManifest) -> &str {
+    manifest
+        .section_packs
+        .as_ref()
+        .map_or(&manifest.reflected_gold_iceberg_snapshot_id, |packs| {
+            &packs.reflected_gold_iceberg_snapshot_id
+        })
 }
 
 /// After a failed manifest write: whether the manifest it wrote is live after all (its answer was
@@ -244,7 +282,7 @@ pub async fn roll_back(
 async fn settle_failed_write(
     store: &ByPnuServingStore,
     snapshot_pins: &SnapshotPins,
-    manifest: &ServingManifest,
+    (snapshot, tag): (&str, Option<&str>),
     body: &[u8],
     error: &anyhow::Error,
 ) -> bool {
@@ -258,17 +296,22 @@ async fn settle_failed_write(
     if live == body {
         return true;
     }
-    let Some(tag) = &manifest.reflected_gold_snapshot_tag else {
+    let Some(tag) = tag else {
         return false;
     };
     let reflects_this_snapshot = ServedManifest::parse(store.lane(), &live).is_ok_and(|live| {
-        live.reflected_gold_iceberg_snapshot_id == manifest.reflected_gold_iceberg_snapshot_id
+        live.section_packs
+            .as_ref()
+            .map_or(&live.reflected_gold_iceberg_snapshot_id, |packs| {
+                &packs.reflected_gold_iceberg_snapshot_id
+            })
+            == snapshot
     });
     if error.downcast_ref::<ManifestMoved>().is_none() || reflects_this_snapshot {
         tracing::warn!(tag = %tag, "the manifest write failed without a confirmed lost compare-and-swap, or the live manifest reflects the same snapshot; the new pin stays until the next publish");
         return false;
     }
-    let released = match pins::parse_snapshot(&manifest.reflected_gold_iceberg_snapshot_id) {
+    let released = match pins::parse_snapshot(snapshot) {
         Ok(snapshot) => {
             snapshot_pins
                 .remove(gold_table(store.lane()), tag, snapshot)
@@ -346,10 +389,7 @@ async fn read_existing(store: &ByPnuServingStore) -> anyhow::Result<StoredManife
 }
 
 /// Stores the replaced manifest in the history, then writes the new one over exactly the version
-/// read at the start (or, on a first publication, only where none exists). The last state before a
-/// change of pack format or document schema is kept under one more key, so a Worker that does not
-/// read the change serves it until the one that does is deployed: the publish goes first, and the
-/// Worker's deploy is refused until every lane it serves is readable (by-pnu-edge-probe.py).
+/// read at the start (or, on a first publication, only where none exists).
 pub async fn commit(
     store: &ByPnuServingStore,
     existing: Option<&StoredManifest>,
@@ -374,21 +414,6 @@ pub async fn commit(
             .write_manifest_history(&key, &existing.bytes, &checksum)
             .await?;
         tracing::info!(history_key = %key, "replaced manifest stored in the history");
-        let written_as = |manifest: &ServedManifest| {
-            manifest.section_packs.as_ref().map(|packs| {
-                (
-                    packs.format_version,
-                    packs.newest_document_schema_version().to_owned(),
-                )
-            })
-        };
-        let replaced = written_as(&existing.manifest);
-        if replaced.is_some() && written_as(&ServedManifest::parse(lane, body)?) != replaced {
-            store
-                .write_manifest_before_change(&existing.bytes, &checksum)
-                .await?;
-            tracing::info!(?replaced, "last state before the change kept");
-        }
     }
     let checksum = format!("{:x}", Sha256::digest(body));
     store
@@ -401,17 +426,35 @@ pub async fn commit(
         .await
 }
 
-/// The history key a rollback input names: itself, or the previous pack state's.
-async fn resolve_rollback_key(
+/// Before a publish that changes the pack format or the document schema: keeps the state it replaces
+/// under one more key, which a Worker that does not read the change serves until the one that does is
+/// deployed. The publish goes first, and the Worker's deploy is refused until every lane it serves is
+/// readable (by-pnu-edge-probe.py).
+///
+/// A rollback keeps nothing here: the state it replaces is the one it takes away, and a Worker deployed
+/// while the lane is held would serve it again.
+pub async fn keep_before_change(
     store: &ByPnuServingStore,
-    named: &str,
-    served: &ServedManifest,
-) -> anyhow::Result<String> {
-    if named == previous_generation::PREVIOUS_PACK_STATE {
-        previous_generation::previous_pack_state_key(store, served).await
-    } else {
-        Ok(named.to_owned())
+    existing: &StoredManifest,
+    body: &[u8],
+) -> anyhow::Result<()> {
+    let written_as = |manifest: &ServedManifest| {
+        manifest.section_packs.as_ref().map(|packs| {
+            (
+                packs.format_version,
+                packs.newest_document_schema_version().to_owned(),
+            )
+        })
+    };
+    let replaced = written_as(&existing.manifest);
+    if replaced.is_some() && written_as(&ServedManifest::parse(store.lane(), body)?) != replaced {
+        let checksum = format!("{:x}", Sha256::digest(&existing.bytes));
+        store
+            .write_manifest_before_change(&existing.bytes, &checksum)
+            .await?;
+        tracing::info!(?replaced, "last state before the change kept");
     }
+    Ok(())
 }
 
 /// The rollback `config` names, checked against the live manifest and not written: the history key
@@ -427,26 +470,84 @@ pub async fn check_rollback(
     resolve(config, store, &existing.manifest).await
 }
 
-/// The history key and the manifest a rollback writes, after every gate: packs of another format
-/// than the live ones go back only to a gateway that reads them.
+/// The history key and the manifest a rollback writes, after every gate. The previous pack state is
+/// the first of its candidates the gateway reads: past a format change that is the older generation
+/// under the old Worker, and the live generation without its newest patches under the new one.
 async fn resolve(
     config: &RollbackConfig,
     store: &ByPnuServingStore,
     served: &ServedManifest,
 ) -> anyhow::Result<(String, ServingManifest)> {
-    let key = resolve_rollback_key(store, &config.target, served).await?;
-    let manifest = rollback(store, &key, served).await?;
-    if let (Some(back), Some(live)) = (&manifest.section_packs, &served.section_packs) {
-        if back.format_version != live.format_version {
-            require_gateway_reads_packs(
-                store.lane(),
-                &config.gateway_base_url,
-                back.format_version,
-            )
-            .await?;
+    if config.target == RELEASE {
+        return Ok((RELEASE.to_owned(), released(served)?));
+    }
+    let keys = if config.target == previous_generation::PREVIOUS_PACK_STATE {
+        previous_generation::previous_pack_state_keys(store, served).await?
+    } else {
+        vec![config.target.clone()]
+    };
+    let mut refused = None;
+    for key in keys {
+        match step_back(config, store, &key, served).await {
+            Ok(manifest) => return Ok((key, manifest)),
+            Err(error) => {
+                tracing::warn!(%key, error = %format!("{error:#}"), "not a way back");
+                refused.get_or_insert(error);
+            }
         }
     }
-    Ok((key, manifest))
+    Err(refused.context("the rollback names no state")?)
+}
+
+/// The manifest that serves `key`'s state again, holding the lane. Packs of another format or other
+/// documents than the live ones go back only to a gateway that reads them: one that does not would
+/// answer from the state before the change, or not at all.
+async fn step_back(
+    config: &RollbackConfig,
+    store: &ByPnuServingStore,
+    key: &str,
+    served: &ServedManifest,
+) -> anyhow::Result<ServingManifest> {
+    let mut manifest = rollback(store, key, served).await?;
+    if let (Some(back), Some(live)) = (&manifest.section_packs, &served.section_packs) {
+        if back.format_version != live.format_version
+            || back.served_document_schema_versions() != live.served_document_schema_versions()
+        {
+            require_gateway_reads_packs(store.lane(), &config.gateway_base_url, back).await?;
+        }
+    }
+    manifest.hold = Some(Hold {
+        reason: config.reason.clone(),
+        since: manifest.published_at_utc.clone(),
+    });
+    Ok(manifest)
+}
+
+/// The live manifest without its hold.
+fn released(served: &ServedManifest) -> anyhow::Result<ServingManifest> {
+    ensure!(
+        served.hold.is_some(),
+        "the live manifest holds nothing: there is no rollback to release"
+    );
+    let live = served.clone();
+    Ok(ServingManifest {
+        schema_version: by_pnu_serving_patch_policy()?.manifest_schema_version,
+        unit: live.unit,
+        base_generation: live.base_generation,
+        base_object_count: live.base_object_count,
+        document_schema_version: live.document_schema_version,
+        gold_table: live.gold_table,
+        gold_iceberg_snapshot_id: live.gold_iceberg_snapshot_id,
+        reflected_gold_iceberg_snapshot_id: live.reflected_gold_iceberg_snapshot_id,
+        pnu_prefix_length: live.pnu_prefix_length,
+        patches: live.patches,
+        object_count: live.object_count,
+        published_at_utc: now(),
+        verified_rebase: None,
+        reflected_gold_snapshot_tag: live.reflected_gold_snapshot_tag,
+        section_packs: live.section_packs,
+        hold: None,
+    })
 }
 
 /// The live manifest minus its newest patches, or a step back to its previous pack generation,
@@ -529,6 +630,7 @@ pub async fn rollback(
         verified_rebase: None,
         reflected_gold_snapshot_tag: None,
         section_packs: target.section_packs,
+        hold: None,
     })
 }
 
@@ -539,32 +641,55 @@ struct GatewayCapabilities {
     /// The one pack format the gateway reads; a gateway built before it was named says none.
     #[serde(default)]
     pack_format_version: Option<u16>,
+    /// The document schemas the gateway reads of the lane: `null` for a lane the schema registry does not
+    /// list, whose documents it holds to none; absent from a gateway built before it named them.
+    #[serde(default, deserialize_with = "stated")]
+    document_schema_versions: Option<Option<Vec<String>>>,
 }
 
-/// Refuses unless the lane's public gateway says it reads packs of `format_version`.
+/// A field that is there, `null` or not.
+fn stated<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<Vec<String>>>, D::Error> {
+    Deserialize::deserialize(deserializer).map(Some)
+}
+
+/// Refuses unless the lane's public gateway says it reads `packs`: their format and
+/// every document schema they serve.
 async fn require_gateway_reads_packs(
     lane: ByPnuLane,
     gateway_base_url: &str,
-    format_version: u16,
+    packs: &SectionPacksState,
 ) -> anyhow::Result<()> {
+    let format_version = packs.format_version;
+    let documents = packs.served_document_schema_versions();
     gateway_capabilities(
         lane,
         gateway_base_url,
         |why| {
             format!(
-                "{why}; packs of format {format_version} would turn every request into a 503 — \
-                 deploy the gateway that reads them first"
+                "{why}; it would not serve packs of format {format_version} with {documents:?} \
+                 documents — deploy the gateway that reads them first"
             )
         },
         |capabilities| {
+            let read = &capabilities.document_schema_versions;
+            let documents_read = read.as_ref().is_some_and(|read| {
+                read.as_ref().is_none_or(|read| {
+                    documents
+                        .iter()
+                        .all(|named| read.iter().any(|one| one == named))
+                })
+            });
             (capabilities.unit != lane.unit()
-                || capabilities.pack_format_version != Some(format_version))
-            .then(|| {
-                format!(
-                    "reads {} packs of format {:?}",
-                    capabilities.unit, capabilities.pack_format_version
-                )
-            })
+                || capabilities.pack_format_version != Some(format_version)
+                || !documents_read)
+                .then(|| {
+                    format!(
+                        "reads {} packs of format {:?} with {read:?} documents",
+                        capabilities.unit, capabilities.pack_format_version
+                    )
+                })
         },
     )
     .await

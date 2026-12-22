@@ -21,7 +21,7 @@ import {
   withRetry,
 } from "./packs";
 import { cacheOrigin, LANE, laneOfPath, LANES, lanePacks, OWN, packPolicy, policy, type ServedLane } from "./lane";
-import { recordsReadableDocuments } from "./schemas";
+import { recordsReadableDocuments, subjectOfLane } from "./schemas";
 
 const patchPolicy = connectionContract.by_pnu_serving_patches;
 const pagesPolicy = packPolicy.read_path.request_cpu_budget.pages;
@@ -423,14 +423,16 @@ async function packResponse(
   return timed(new Response(body, { status: 200, headers, encodeBody: "manual" }), "document");
 }
 
-/// What the lane reads: its manifest schemas and its one pack format, which a rollback asks before it
-/// steps back over a format change.
+/// What the lane reads: its manifest schemas, its one pack format and the document schemas of a lane the
+/// schema registry lists (`null` for another), which a rollback asks before it steps back over a change of them.
 function capabilities(lane: ServedLane): Response {
+  const documents = subjectOfLane(lane.name);
   return new Response(
     `${JSON.stringify({
       unit: lane.unit,
       manifest_schema_versions: MANIFEST_SCHEMA_VERSIONS,
       pack_format_version: packPolicy.format_version,
+      document_schema_versions: documents === null ? null : [...documents.strings],
     })}\n`,
     {
       headers: {

@@ -934,12 +934,13 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         args = {"lane": lane, "job": "rollback", "reason": "bad publish"}
         spent = [{"runId": "r7", "jobName": f"{lane}_rollback", "status": "SUCCESS", "startTime": 1.0, "endTime": 2.0, "tags": []}]
         for given, config in (({"to": "previous"}, {"to": "previous", "dry_run": True}),
-                              ({"to": key, "dry_run": False}, {"to": key, "dry_run": False})):
+                              ({"to": key, "dry_run": False}, {"to": key, "dry_run": False}),
+                              ({"to": "release", "dry_run": False}, {"to": "release", "dry_run": False})):
             code, _, sent = self.launch({**args, **given}, today=spent, jobs=(f"{lane}_rollback",))
             self.assertEqual(code, 0, given)
             params = sent[-1]["variables"]["params"]
             self.assertEqual(params["selector"]["jobName"], f"{lane}_rollback")
-            self.assertEqual(params["runConfigData"], {"ops": {f"{lane}_roll_back": {"config": config}}})
+            self.assertEqual(params["runConfigData"], {"ops": {f"{lane}_roll_back": {"config": {**config, "reason": "bad publish"}}}})
             tags = {tag["key"]: tag["value"] for tag in params["executionMetadata"]["tags"]}
             self.assertEqual((tags["dagster/max_retries"], tags["ecs/task_overrides"]), ("0", f"role of {lane}_rollback"))
             self.assertIn("dagster/max_runtime", tags)

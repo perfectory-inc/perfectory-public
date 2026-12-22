@@ -221,6 +221,7 @@ impl Lane {
             verified_rebase: None,
             reflected_gold_snapshot_tag: None,
             section_packs: None,
+            hold: None,
         };
         let body = manifest.to_bytes()?;
         let sha = format!("{:x}", Sha256::digest(&body));

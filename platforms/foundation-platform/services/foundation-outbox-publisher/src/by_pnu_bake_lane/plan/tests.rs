@@ -53,6 +53,18 @@ fn the_served_packs_are_read_as_the_host_script_read_them() {
     assert!(!served.takeover());
 }
 
+/// The hold of a rolled-back lane, which its bake waits on.
+#[test]
+fn a_held_lane_says_why() {
+    assert_eq!(lane().held, None);
+    let mut held = state();
+    held["held"] = json!("held since a rollback");
+    let Ok(LaneState::Serves(served)) = served(&held) else {
+        panic!("a pack lane's state");
+    };
+    assert_eq!(served.held.as_deref(), Some("held since a rollback"));
+}
+
 /// A lane whose document schema neither grew nor was revised gives its change set no revision at
 /// all: the export refuses a blank setting (W137b's #2112), which failed six bakes on 2026-12-10.
 #[test]
