@@ -443,6 +443,10 @@ impl std::ops::AddAssign for Loaded {
 /// current rows are chosen: a table sorted by its code skips the row groups of other 시도. Another
 /// source's current rows are chosen over the nation first, then filtered, since a key's rows may
 /// lie in two 시도.
+///
+/// A part is a 시도 and no smaller: `scope` is a key column of `gold.place_link` and of every panel, and
+/// a place's document gathers its rows of the whole 시도, so the 시도 is the row's own unit here, not
+/// a memory chunk (`kind_versions_parts` cuts those).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Part<'a> {
     /// Every row.

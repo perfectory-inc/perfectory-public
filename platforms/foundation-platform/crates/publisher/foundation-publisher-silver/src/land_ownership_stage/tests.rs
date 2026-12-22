@@ -319,25 +319,25 @@ fn a_partial_run_names_only_the_parcels_whose_rows_or_service_changed() -> anyho
 
 #[test]
 fn the_parts_of_a_sido_build_the_documents_one_statement_would() -> anyhow::Result<()> {
-    use crate::kind_versions_parts::build_by_prefix;
+    use crate::kind_versions_parts::{build_cut, Cut};
     let connection = Connection::open_in_memory()?;
     load(&connection, &rows())?;
     crate::kind_versions_stage::read_for_test(&OWNERSHIP, &connection, EDITION, "")?;
     let whole = build_all(&connection)?;
     assert_eq!(whole.len(), 4);
     let stamps = ("999990000000000001", "2099-03-01T00:00:00Z");
-    // One part (every synthetic PNU starts with 99999), the two 동 (99999101, 99999103), and a
-    // part a parcel.
-    for (digits, parts) in [(5, 1), (8, 2), (19, 5)] {
+    // One part (every synthetic PNU starts with 99999), its two 동 (99999101, 99999103) once it
+    // holds more rows than a part may, and a part a parcel.
+    for (digits, rows, parts) in [(5, u64::MAX, 1), (5, 1, 2), (19, 1, 5)] {
         OWNERSHIP.create_built(&connection)?;
-        let built_parts =
-            build_by_prefix(&OWNERSHIP, &connection, true, stamps.0, stamps.1, digits)?;
-        assert_eq!(built_parts, parts, "{digits} digits");
-        assert_eq!(built(&connection)?, whole, "{digits} digits");
+        let cut = Cut { digits, rows };
+        let built_parts = build_cut(&OWNERSHIP, &connection, true, stamps.0, stamps.1, &cut)?;
+        assert_eq!(built_parts, parts, "{digits} digits, {rows} rows");
+        assert_eq!(built(&connection)?, whole, "{digits} digits, {rows} rows");
     }
     // The 시도's tables have their names back and nothing of the split is left.
     let left: i64 = connection.query_row(
-        "SELECT count(*) FROM duckdb_tables() WHERE table_name = 'build_parts' \
+        "SELECT count(*) FROM duckdb_tables() WHERE table_name = 'build_part' \
            OR ends_with(table_name, '__region')",
         [],
         |row| row.get(0),
@@ -353,20 +353,20 @@ fn the_parts_of_a_sido_build_the_documents_one_statement_would() -> anyhow::Resu
 
 #[test]
 fn a_partial_run_builds_only_the_parts_its_targets_name() -> anyhow::Result<()> {
-    use crate::kind_versions_parts::build_by_prefix;
+    use crate::kind_versions_parts::{build_cut, Cut};
     let connection = Connection::open_in_memory()?;
     load(&connection, &rows())?;
     crate::kind_versions_stage::read_for_test(&OWNERSHIP, &connection, EDITION, "")?;
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE targets AS SELECT '{MOVED}' AS pnu;"
     ))?;
-    let parts = build_by_prefix(
+    let parts = build_cut(
         &OWNERSHIP,
         &connection,
         false,
         "999990000000000002",
         "2099-03-02T00:00:00Z",
-        8,
+        &Cut { digits: 5, rows: 1 },
     )?;
     assert_eq!(parts, 1);
     let rows = built(&connection)?;

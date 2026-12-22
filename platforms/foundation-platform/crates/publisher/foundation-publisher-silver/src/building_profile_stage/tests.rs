@@ -56,7 +56,6 @@ fn staged() -> anyhow::Result<Connection> {
     )?;
     connection.execute_batch(&format!(
         "{unit_areas_sql}\n{roofs_sql}\n\
-         CREATE VIEW profile_placed_part AS SELECT * FROM profile_placed; \
          CREATE TABLE {BUILDINGS} AS {buildings_query}; CREATE TABLE {FLOORS} AS {floors_query}; \
          CREATE TABLE {UNITS} AS {units_query}; CREATE TABLE {UNIT_PNUS} AS {UNIT_PNUS_QUERY}; \
          CREATE TABLE {PRICES} AS {PRICES_QUERY};"
@@ -215,6 +214,28 @@ fn a_floor_of_no_title_is_in_no_document() -> anyhow::Result<()> {
 fn a_stamp_with_a_quote_is_refused() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     assert!(build(&connection, "s'1", "now").is_err());
+    Ok(())
+}
+
+/// A 시군구 past the part's rows is cut by its 법정동 codes, and the documents stay the ones one
+/// statement makes: every row a document reads lies under the document's own PNU.
+#[test]
+fn a_sigungu_cut_by_its_dongs_builds_the_same_documents() -> anyhow::Result<()> {
+    use crate::kind_versions_parts::{build_cut, Cut};
+    let connection = staged()?;
+    let whole = documents(&connection)?;
+    connection.execute_batch("CREATE TABLE served AS SELECT DISTINCT pnu FROM built;")?;
+    BUILDING_PROFILE.create_built(&connection)?;
+    let parts = build_cut(
+        &BUILDING_PROFILE,
+        &connection,
+        true,
+        "s1",
+        "2026-12-10T00:00:00Z",
+        &Cut { digits: 5, rows: 1 },
+    )?;
+    assert!(parts > 1, "{parts} part");
+    assert_eq!(documents(&connection)?, whole);
     Ok(())
 }
 

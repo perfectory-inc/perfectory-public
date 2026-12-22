@@ -6,7 +6,7 @@
 use duckdb::Connection;
 
 use super::*;
-use crate::kind_versions_parts::build_by_prefix;
+use crate::kind_versions_parts::{build_cut, Cut};
 use crate::real_transaction_placement_stage::tests::{
     deal, inputs, pnu, NEW, NEW_NAME, OLD, OLD_NAME, OTHER, OTHER_NAME,
 };
@@ -157,13 +157,13 @@ fn each_part_builds_the_documents_one_build_of_everything_makes() -> anyhow::Res
     );
 
     TEST.create_built(&connection)?;
-    let parts = build_by_prefix(
+    let parts = build_cut(
         &TEST,
         &connection,
         true,
         "999990000000000001",
         "2099-03-01T00:00:00Z",
-        8,
+        &Cut { digits: 8, rows: 1 },
     )?;
     assert_eq!(parts, 3);
     assert_eq!(documents(&connection, "built")?, whole);

@@ -676,7 +676,7 @@ async fn run_by_sido(
         let (sido_diff, sido_renumbered, sido_digests, sido_files) = {
             let connection = duck.connection();
             let at = Instant::now();
-            // One 시군구 at a time (rules.txt "per-sigungu is the shared default"): no statement holds a 시도.
+            // A part at a time (`kind_versions_parts`): no statement holds a 시도.
             build_in_parts(stage, connection, named.is_none(), &source_snapshot, &stamp)?;
             phases.add("build", at);
             let at = Instant::now();

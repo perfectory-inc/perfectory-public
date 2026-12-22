@@ -1,14 +1,14 @@
 # A stage that works one sido at a time takes its sidos from the shared parts, not from a query of
 # its own: kind_versions_stage `spool_by_sido` (spool, then one sido a target) and
-# kind_versions_parts `build_in_parts` (one sigungu a part when a sido is too big).
+# kind_versions_parts `build_in_parts` (one sigungu a part, cut by its dongs past a row target).
 #
 # Prevents: every out-of-memory fix adding its own loop (building profile 9.4 GiB x9 on 12-12,
 # place link on 12-16, the search copy on 12-22), each finding the sidos with its own
 # `SELECT DISTINCT substr(pnu, 1, 2)`, so the batching rule had six copies and no one size
-# (pipeline SSOT audit, 2026-12-22). One size-based batching part replaces them in January.
+# (pipeline SSOT audit, 2026-12-22).
 #
-# Allowed: the shared part itself and the loops written before this rule, which leave with that
-# part; a new file is held to it.
+# Allowed: the shared driver (its spool and the sidos its head holds) and two reads that ask which
+# sidos an edition or the registry holds, which batch nothing; a new file is held to it.
 rules:
   - id: sido-batches-go-through-the-shared-parts
     languages: [regex]
@@ -22,9 +22,7 @@ rules:
         - /tools/semgrep/rules/sido-batches-go-through-the-shared-parts.rs
       exclude:
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/kind_versions_stage.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_profile_stage.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_schedule.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_boundary_handoff_export.rs
     pattern-regex: (?i)SELECT\s+DISTINCT\s+(substr|substring)\(\s*[a-z_.]*pnu\s*,\s*1\s*,\s*2\s*\)|SELECT\s+DISTINCT\s+left\(\s*[a-z_.]*pnu\s*,\s*2\s*\)
