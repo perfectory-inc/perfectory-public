@@ -2,6 +2,8 @@
 """The AWS images of one release commit, verified, as OpenTofu's variables.
 
     aws-release-images.py <commit> --out <file.tfvars.json> [--runtime-commit <commit>]
+    aws-release-images.py --newest   the images AWS runs, one `name platform reference` a line: the newest release's
+                                     of HEAD's history and the mirrored ones; read only, nothing verified
 
 An apply takes one commit. Its record, <commit>-aws-images in the release package (written, attested and
 published by the release workflow's aws-images job), names every image of that commit by digest. This:
@@ -33,6 +35,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -130,8 +133,32 @@ def verified_digests(images: dict, commit: str, directory: Path) -> dict[str, st
     return digests
 
 
+def newest(images: dict) -> list[tuple[str, str, str]]:
+    """(name, platform, reference by digest) of each image of the newest release of HEAD's history, then each mirror."""
+    commits = subprocess.run(["git", "log", "--format=%H"], cwd=ROOT, capture_output=True, text=True, check=True)
+    for commit in commits.stdout.split():
+        with tempfile.TemporaryDirectory(prefix="aws-release-images-") as temporary:
+            try:
+                record = json.loads(read_record(images, commit, Path(temporary)).read_text(encoding="utf-8"))
+            except urllib.error.HTTPError as error:
+                if error.code != 404:
+                    raise
+                continue
+        break
+    else:
+        raise SystemExit("FAIL aws-release-images: no commit of this checkout's history has a release record")
+    pins = json.loads((ROOT / "tools" / "technology-versions.contract.json").read_text(encoding="utf-8"))
+    return [(name, platform, f"{images['repository']}@{image['digest']}")
+            for name, image in sorted(record["images"].items()) for platform in image["platforms"]] + [
+        (name, "linux/arm64", f"{images['repository']}@{pins['container_images'][name]}") for name in images["mirrors"]]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    if sys.argv[1:] == ["--newest"]:
+        for image in newest(images_contract()):
+            print(*image)
+        return 0
     parser.add_argument("commit", help="the release commit to apply (40 hex)")
     parser.add_argument("--out", required=True, type=Path, help="the .tfvars.json file to write")
     parser.add_argument("--runtime-commit", help="the release commit whose runtime image to apply (default: commit)")
