@@ -9,8 +9,9 @@ use foundation_publisher_collection::recording_ledger::RecordingLedger;
 
 use super::{
     collect_past, fetch, fetch_past, fetch_standard, openapi_check, owed_past, pass_id,
-    pass_objects, persist, plan, provider_file_id, read_columns, read_metadata, read_past_editions,
-    selected, source_contract, Announced, Config, ContractFile, SourceContract, PREFIX,
+    pass_objects, persist, plan, provider_file_id, read_columns, read_current_edition,
+    read_metadata, read_past_editions, selected, source_contract, Accepted, Announced, Config,
+    ContractFile, SourceContract, PREFIX,
 };
 
 // Synthetic only: made-up file ids and payloads with no real rows (public repository).
@@ -18,7 +19,38 @@ const FILE_ID: &str = "FILE_000000000000001";
 const OTHER_ID: &str = "FILE_000000000000002";
 
 fn metadata(id: &str) -> serde_json::Value {
-    json!({"atchFileId": id, "status": "True", "dataSetFileDetailInfo": {"updtDt": "2099-01-01 00:00:00.000"}})
+    metadata_of(id, "01/01/2099")
+}
+
+fn metadata_of(id: &str, base_day: &str) -> serde_json::Value {
+    json!({"atchFileId": id, "status": "True", "dataSetFileDetailInfo": {"updtDt": "2099-01-01 00:00:00.000", "stdrDe": base_day}})
+}
+
+fn accepted(id: &str, base_day: Option<&str>) -> anyhow::Result<Accepted> {
+    Ok(serde_json::from_value(
+        json!({"attach_file_id": id, "base_day": base_day, "accepted_at_utc": "2099-01-02T00:00:00Z"}),
+    )?)
+}
+
+/// A dataset page that shows `edition`: its key in the hidden input, and again in the page's links.
+fn dataset_page(edition: &str) -> String {
+    format!(
+        r#"<html><body><input type="hidden" id="publicDataDetailPk" name="publicDataDetailPk" value="{edition}" /><button onclick="down('{edition}')">내려받기</button></body></html>"#
+    )
+}
+
+/// Mounts the page of `file`, showing `edition`.
+async fn page(file: &ContractFile, edition: &str, server: &MockServer) -> anyhow::Result<()> {
+    let contract = source_contract()?;
+    let pk = &file.metadata_query["publicDataPk"];
+    Mock::given(method("GET"))
+        .and(path(
+            contract.dataset_page.path.replace("{publicDataPk}", pk),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_string(dataset_page(edition)))
+        .mount(server)
+        .await;
+    Ok(())
 }
 
 fn zip_bytes() -> Vec<u8> {
@@ -38,12 +70,14 @@ async fn portal(
     server: &MockServer,
 ) -> anyhow::Result<()> {
     let contract = source_contract()?;
+    page(file, PAST_A, server).await?;
     Mock::given(method("GET"))
         .and(path(contract.metadata.path.clone()))
         .and(query_param(
             "publicDataPk",
             file.metadata_query["publicDataPk"].clone(),
         ))
+        .and(query_param("publicDataDetailPk", PAST_A))
         .respond_with(ResponseTemplate::new(200).set_body_json(metadata(id)))
         .mount(server)
         .await;
@@ -94,6 +128,7 @@ fn every_file_is_its_own_source_and_one_object_named_by_its_bytes() -> anyhow::R
     let announced = Announced {
         attach_file_id: FILE_ID.to_owned(),
         updated_at: None,
+        base_day: None,
     };
     let at =
         chrono::DateTime::parse_from_rfc3339("2099-01-02T03:04:05Z")?.with_timezone(&chrono::Utc);
@@ -171,7 +206,7 @@ async fn a_new_file_is_fetched_once_and_the_landed_one_is_not_fetched_again() ->
         &server.uri(),
         &super::Rates::default(),
         &mut requests,
-        Some(FILE_ID)
+        Some(&accepted(FILE_ID, None)?)
     )
     .await?
     .is_none());
@@ -189,8 +224,8 @@ async fn a_new_file_is_fetched_once_and_the_landed_one_is_not_fetched_again() ->
         Some(OTHER_ID)
     );
     assert_eq!(
-        requests, 5,
-        "one metadata ask per file per check, one download per new file"
+        requests, 8,
+        "one page and one metadata ask per file per check, one download per new file"
     );
     let downloads = server
         .received_requests()
@@ -200,6 +235,87 @@ async fn a_new_file_is_fetched_once_and_the_landed_one_is_not_fetched_again() ->
         .filter(|request| request.url.path() == contract.download.path)
         .count();
     assert_eq!(downloads, 2, "the landed file was not asked for again");
+    Ok(())
+}
+
+/// Until 2026-12-22 the contract kept each file's edition key, and four files answered "unchanged" for
+/// weeks after the portal showed a newer edition under a key of its own.
+#[tokio::test]
+async fn the_edition_the_page_shows_is_asked_and_an_older_one_or_no_page_fails(
+) -> anyhow::Result<()> {
+    let contract = source_contract()?;
+    let port = file(&contract, "port")?;
+    assert!(
+        contract
+            .files
+            .values()
+            .all(|file| !file.metadata_query.contains_key("publicDataDetailPk")),
+        "an edition key kept in the contract stands still"
+    );
+    let ask = |server: String, last: Accepted| {
+        let contract = &contract;
+        async move {
+            fetch(
+                contract,
+                port,
+                &server,
+                &super::Rates::default(),
+                &mut 0,
+                Some(&last),
+            )
+            .await
+        }
+    };
+    let server = MockServer::start().await;
+    page(port, PAST_B, &server).await?;
+    // The edition asked last month still answers its own file.
+    for (key, id, day) in [
+        (PAST_A, FILE_ID, "10/31/2098"),
+        (PAST_B, OTHER_ID, "11/30/2098"),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(contract.metadata.path.clone()))
+            .and(query_param("publicDataDetailPk", key))
+            .respond_with(ResponseTemplate::new(200).set_body_json(metadata_of(id, day)))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path(contract.download.path.clone()))
+        .and(query_param("atchFileId", OTHER_ID))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes("항만\n".as_bytes().to_vec()))
+        .mount(&server)
+        .await;
+    for landed in [None, Some("2098-10-31")] {
+        let (announced, _) = ask(server.uri(), accepted(FILE_ID, landed)?)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("the edition the page shows is new"))?;
+        assert_eq!(announced.attach_file_id, OTHER_ID);
+    }
+    let error = ask(server.uri(), accepted(FILE_ID, Some("2098-12-31"))?)
+        .await
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("an older edition is refused"))?;
+    assert!(
+        format!("{error:#}").contains("before the landed one's"),
+        "{error:#}"
+    );
+
+    // A page without the key (a notice) never falls back to an edition known before.
+    let closed = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("<html>점검 중</html>"))
+        .mount(&closed)
+        .await;
+    let error = ask(closed.uri(), accepted(FILE_ID, None)?)
+        .await
+        .err()
+        .ok_or_else(|| anyhow::anyhow!("a page without an edition fails"))?;
+    assert!(
+        format!("{error:#}").contains("names no current edition"),
+        "{error:#}"
+    );
+    assert!(read_current_edition(&contract.dataset_page, &dataset_page("../../etc")).is_err());
     Ok(())
 }
 
@@ -710,6 +826,7 @@ async fn a_failed_earlier_edition_does_not_stop_the_editions_after_it() -> anyho
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("employment insurance lists past editions"))?;
     let server = MockServer::start().await;
+    page(insurance, PAST_C, &server).await?;
     Mock::given(method("POST"))
         .and(path(contract.past_editions.path.clone()))
         .respond_with(
@@ -799,6 +916,7 @@ async fn a_file_is_recorded_under_the_portals_file_id() -> anyhow::Result<()> {
         &Announced {
             attach_file_id: FILE_ID.to_owned(),
             updated_at: None,
+            base_day: None,
         },
         bytes.clone(),
         at,

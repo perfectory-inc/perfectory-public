@@ -2875,7 +2875,7 @@
         "size": "medium",
         "handover": "none",
         "secrets": [],
-        "environment": {"DATASETS": "highway_access_point,household_count,dong_population,railway_station,port,airport,commercial_district,adm_dong_code_linkage,school_location,university,subway_station,standard_land_price,elevator_installation,knowledge_industry_center"},
+        "environment": {"DATASETS": "highway_access_point,household_count,dong_population,port,airport,commercial_district,adm_dong_code_linkage,school_location,university,subway_station,standard_land_price,elevator_installation,knowledge_industry_center"},
         "work_dirs": [],
         "write_prefixes": [
           "bronze/source=datagokr__highway_access_point/",

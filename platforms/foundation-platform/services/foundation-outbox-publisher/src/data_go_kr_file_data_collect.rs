@@ -1,10 +1,12 @@
 //! data.go.kr file data (파일 데이터), Bronze collection.
 //!
 //! `data-go-kr-file-data.contract.json` lists the files; a run collects the ones its job names
-//! (`..._DATASETS`). For each, the portal names the current file in a metadata answer (`atchFileId`);
-//! the file itself is fetched by that id. A run asks each file's metadata once and fetches the file
-//! only when its id differs from the last one landed (`<dataset_slug>/accepted.json` in the state
-//! directory), so one file is fetched once, and a new edition is a new object. The file lands in
+//! (`..._DATASETS`). For each, the dataset's page names the edition the portal shows now
+//! (`dataset_page`), that edition's metadata answer names its file (`atchFileId`), and the file itself
+//! is fetched by that id. A page that names no edition fails the file: an edition kept from before
+//! would answer "unchanged" forever. A run fetches the file only when its id differs from the last one
+//! landed (`<dataset_slug>/accepted.json` in the state directory), so one file is fetched once, and a
+//! new edition is a new object; one whose base day is before the landed one's is refused. The file lands in
 //! Bronze as received, under its own source (`datagokr__<dataset_slug>`), keyed by its bytes
 //! (`<dataset-slug>--sha256-<hex>.<ext>`; the portal's file id is the ledger row's provenance), so
 //! the same bytes filed again under a new id are one object. The Silver loads open it and check its
@@ -37,7 +39,7 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use collection_application::ports::BronzeIngestUnitOfWork;
 use collection_application::{
     plan_public_data_bulk_file, PublicDataBulkFileIdentity, PublicDataBulkFilePlan,
@@ -79,6 +81,13 @@ const PREFIX: &str = "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA";
 const MANIFEST_SCHEMA: &str = "foundation-platform.data_go_kr_file_data_collect.v1";
 const ZIP_MAGIC: &[u8] = b"PK\x03\x04";
 const SERVICE_KEY_ENV: &str = "DATA_GO_KR_SERVICE_KEY";
+
+/// The dataset's page, and the element whose `value` is the current edition's `publicDataDetailPk`.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct DatasetPage {
+    pub(crate) path: String,
+    pub(crate) current_edition: String,
+}
 
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Metadata {
@@ -151,7 +160,8 @@ pub(crate) struct ContractFile {
     pub(crate) operation: String,
     pub(crate) name_ko: String,
     pub(crate) published: String,
-    /// The portal metadata ask; a `standard_pages` file has none.
+    /// The portal metadata ask, less the edition's key (`edition_query`); a `standard_pages` file has
+    /// none.
     #[serde(default)]
     pub(crate) metadata_query: BTreeMap<String, String>,
     pub(crate) format: FileFormat,
@@ -168,6 +178,7 @@ pub(crate) struct SourceContract {
     pub(crate) base_url: String,
     pub(crate) user_agent: String,
     pub(crate) request_timeout_seconds: u64,
+    pub(crate) dataset_page: DatasetPage,
     pub(crate) metadata: Metadata,
     pub(crate) download: Download,
     pub(crate) standard_download: StandardDownload,
@@ -215,6 +226,8 @@ pub(crate) fn selected<'c>(
 pub(crate) struct Announced {
     pub(crate) attach_file_id: String,
     pub(crate) updated_at: Option<String>,
+    /// The day the edition's data stands for (데이터 기준일자).
+    pub(crate) base_day: Option<NaiveDate>,
 }
 
 /// Reads the metadata answer: `atchFileId` names the current file.
@@ -237,6 +250,14 @@ pub(crate) fn read_metadata(body: &str) -> anyhow::Result<Announced> {
         updated_at: value["dataSetFileDetailInfo"]["updtDt"]
             .as_str()
             .map(str::to_owned),
+        base_day: value["dataSetFileDetailInfo"]["stdrDe"]
+            .as_str()
+            .filter(|day| !day.is_empty())
+            .map(|day| {
+                NaiveDate::parse_from_str(day, "%m/%d/%Y")
+                    .with_context(|| format!("the file metadata names an unexpected day {day:?}"))
+            })
+            .transpose()?,
     })
 }
 
@@ -292,16 +313,24 @@ fn past_asked(state_dir: &Path, file: &ContractFile) -> anyhow::Result<BTreeMap<
         .with_context(|| format!("{} lists no editions", path.display()))
 }
 
-fn last_accepted(state_dir: &Path, file: &ContractFile) -> anyhow::Result<Option<String>> {
+/// The last landed edition of a file. `base_day` is none for one landed before 2026-12-22, when the
+/// state began to keep it.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct Accepted {
+    pub(crate) attach_file_id: String,
+    pub(crate) base_day: Option<NaiveDate>,
+}
+
+fn last_accepted(state_dir: &Path, file: &ContractFile) -> anyhow::Result<Option<Accepted>> {
     let path = state_path(state_dir, file);
     if !path.exists() {
         return Ok(None);
     }
-    let value: JsonValue = serde_json::from_slice(
+    serde_json::from_slice(
         &std::fs::read(&path).with_context(|| format!("failed to read {}", path.display()))?,
     )
-    .with_context(|| format!("{} is not JSON", path.display()))?;
-    Ok(value["attach_file_id"].as_str().map(str::to_owned))
+    .map(Some)
+    .with_context(|| format!("{} names no landed edition", path.display()))
 }
 
 /// The portal's and the `OpenAPI`'s adaptive rates for one run: no fixed spacing.
@@ -570,6 +599,7 @@ pub(crate) async fn fetch_standard(
         Announced {
             attach_file_id: id,
             updated_at: None,
+            base_day: None,
         },
         items.len(),
         lines,
@@ -638,7 +668,66 @@ fn file_client(contract: &SourceContract, file: &ContractFile) -> anyhow::Result
     )
 }
 
-/// Asks the metadata of one edition: `query` is the file's own ask, or an earlier edition's.
+/// Whether `key` has the shape of an edition's `publicDataDetailPk`.
+fn is_edition_key(key: &str) -> bool {
+    key.starts_with("uddi:")
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_'))
+}
+
+/// Reads the dataset page: the `publicDataDetailPk` of the edition the portal shows now. A page
+/// without it (a notice, a changed page) refuses.
+pub(crate) fn read_current_edition(page: &DatasetPage, body: &str) -> anyhow::Result<String> {
+    let key = Html::parse_document(body)
+        .select(&selector(&page.current_edition)?)
+        .next()
+        .and_then(|input| input.value().attr("value"))
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    ensure!(
+        is_edition_key(&key),
+        "the dataset page names no current edition ({key:?})"
+    );
+    Ok(key)
+}
+
+/// The metadata ask of the edition the portal shows now: the file's own ask with the key its dataset
+/// page carries.
+async fn current_query(
+    contract: &SourceContract,
+    http: &reqwest::Client,
+    base_uri: &str,
+    file: &ContractFile,
+    rates: &Rates,
+    requests: &mut usize,
+) -> anyhow::Result<BTreeMap<String, String>> {
+    let mut query = file.metadata_query.clone();
+    let pk = query
+        .get("publicDataPk")
+        .with_context(|| format!("{} has no publicDataPk to ask by", file.dataset_slug))?;
+    let path = contract.dataset_page.path.replace("{publicDataPk}", pk);
+    *requests += 1;
+    let response = rates
+        .portal
+        .ask(
+            http.get(format!("{base_uri}{path}")).send(),
+            slow_down_of_transport,
+        )
+        .await
+        .context("the dataset page request failed")?;
+    ensure!(
+        response.status().is_success(),
+        "the dataset page answered HTTP {}",
+        response.status()
+    );
+    let key = read_current_edition(&contract.dataset_page, &response.text().await?)?;
+    query.insert("publicDataDetailPk".to_owned(), key);
+    Ok(query)
+}
+
+/// Asks the metadata of one edition: `query` is the current edition's ask, or an earlier one's.
 async fn announce(
     contract: &SourceContract,
     http: &reqwest::Client,
@@ -743,28 +832,31 @@ async fn download_once(
     })
 }
 
-/// Asks one file's metadata, and the file when it is new. `None` when the last landed file is
-/// current. `requests` counts this run's requests.
+/// Asks the current edition of one file, and the file when it is new. `None` when the last landed file
+/// is current; an edition of an earlier base day than the landed one's is refused, so an old edition
+/// the portal shows again is a failure a person reads, never a new one. `requests` counts this run's
+/// requests.
 pub(crate) async fn fetch(
     contract: &SourceContract,
     file: &ContractFile,
     base_uri: &str,
     rates: &Rates,
     requests: &mut usize,
-    last: Option<&str>,
+    last: Option<&Accepted>,
 ) -> anyhow::Result<Option<(Announced, Vec<u8>)>> {
     let http = file_client(contract, file)?;
-    let announced = announce(
-        contract,
-        &http,
-        base_uri,
-        &file.metadata_query,
-        rates,
-        requests,
-    )
-    .await?;
-    if last == Some(announced.attach_file_id.as_str()) {
-        return Ok(None);
+    let query = current_query(contract, &http, base_uri, file, rates, requests).await?;
+    let announced = announce(contract, &http, base_uri, &query, rates, requests).await?;
+    if let Some(last) = last {
+        if last.attach_file_id == announced.attach_file_id {
+            return Ok(None);
+        }
+        if let (Some(landed), Some(shown)) = (last.base_day, announced.base_day) {
+            ensure!(
+                shown >= landed,
+                "the portal shows an edition of {shown}, before the landed one's {landed}"
+            );
+        }
     }
     let bytes = download(contract, &http, base_uri, &announced, rates, requests).await?;
     check_download(file, file.format, &bytes)?;
@@ -803,10 +895,7 @@ pub(crate) fn read_past_editions(body: &str) -> anyhow::Result<Vec<PastEdition>>
             .trim()
             .to_owned();
         ensure!(
-            detail_pk.starts_with("uddi:")
-                && detail_pk
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_')),
+            is_edition_key(&detail_pk),
             "the past-edition list names an unexpected key {detail_pk:?}"
         );
         let registered = tr
@@ -815,7 +904,7 @@ pub(crate) fn read_past_editions(body: &str) -> anyhow::Result<Vec<PastEdition>>
             .map(|td| td.text().collect::<String>().trim().to_owned())
             .unwrap_or_default();
         ensure!(
-            chrono::NaiveDate::parse_from_str(&registered, "%Y-%m-%d").is_ok(),
+            NaiveDate::parse_from_str(&registered, "%Y-%m-%d").is_ok(),
             "the past edition {detail_pk} names no registration day ({registered:?})"
         );
         editions.push(PastEdition {
@@ -845,17 +934,8 @@ async fn list_past(
     rates: &Rates,
     requests: &mut usize,
 ) -> anyhow::Result<Vec<PastEdition>> {
-    let form = ["publicDataPk", "publicDataDetailPk"]
-        .into_iter()
-        .map(|key| {
-            file.metadata_query
-                .get(key)
-                .map(|value| (key, value.as_str()))
-                .with_context(|| {
-                    format!("{} has no {key} to list its editions by", file.dataset_slug)
-                })
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
+    let query = current_query(contract, http, base_uri, file, rates, requests).await?;
+    let form = ["publicDataPk", "publicDataDetailPk"].map(|key| (key, &query[key]));
     *requests += 1;
     let response = rates
         .portal
@@ -1042,7 +1122,7 @@ async fn collect_one(
             &config.base_uri,
             &config.rates,
             requests,
-            last.as_deref(),
+            last.as_ref().map(|last| last.attach_file_id.as_str()),
         )
         .await?
         else {
@@ -1067,7 +1147,7 @@ async fn collect_one(
             &config.base_uri,
             &config.rates,
             requests,
-            last.as_deref(),
+            last.as_ref(),
         )
         .await?
         else {
@@ -1081,7 +1161,7 @@ async fn collect_one(
         std::fs::create_dir_all(state.parent().context("a state file has a directory")?)?;
         write_json_file(
             &state,
-            &json!({"attach_file_id": announced.attach_file_id, "accepted_at_utc": now.to_rfc3339()}),
+            &json!({"attach_file_id": announced.attach_file_id, "base_day": announced.base_day, "accepted_at_utc": now.to_rfc3339()}),
         )?;
     }
     entry["openapi_check"] = json!(openapi);
@@ -1114,7 +1194,7 @@ async fn collect_past(
     )
     .await?;
     let mut asked = past_asked(&config.state_dir, file)?;
-    let current = last_accepted(&config.state_dir, file)?;
+    let current = last_accepted(&config.state_dir, file)?.map(|last| last.attach_file_id);
     let mut failed = Vec::new();
     for edition in owed_past(&listed, &asked, past.max_per_run) {
         // Last month's current file comes back in the list under a key of its own: known by its file
