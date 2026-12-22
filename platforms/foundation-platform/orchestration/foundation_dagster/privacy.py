@@ -283,8 +283,7 @@ def delete_subjects(zitadel_url, issuer_host, token, subjects, urlopen=urllib.re
     """DeleteUser (user service v2) for each subject that is a member: (deleted, already gone). A machine user (a
     workload principal), a user holding any project grant (staff: Admin, Operator) or any Zitadel membership (a
     manager of the instance, an organization or a project) fails the task before anything is deleted from it, so a run started with
-    someone else's subject deletes nobody it should not. Zitadel finds its instance by the issuer's host, as
-    owner_password.py calls it."""
+    someone else's subject deletes nobody it should not. Zitadel finds its instance by the issuer's host."""
     headers = {"Authorization": f"Bearer {token}", "Host": issuer_host, "X-Forwarded-Proto": "https",
                "Content-Type": "application/json"}
 

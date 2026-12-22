@@ -5,7 +5,7 @@
 # in the audit bucket and runs the member API's `erase` as the erasure role. For Zitadel it starts the state machine
 # `launcher` with the subjects alone: the machine refuses anything but digits and commas and starts the task with its
 # command fixed, so no run can change what the task runs nor hand it another role (ECS lets RunTask's caller override
-# both). The task runs its own Zitadel, as the owner's password gate's (owner-password.tf: nothing else in the VPC
+# both). The task runs its own Zitadel, as the config task (identity-config.tf: nothing else in the VPC
 # reaches Zitadel's port), beside a container of the code location's image that calls Zitadel with the identity setup's
 # admin token, which only the task's execution role injects, and refuses any subject that is not a member.
 #
