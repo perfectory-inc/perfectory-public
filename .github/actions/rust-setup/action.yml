@@ -31,6 +31,10 @@ runs:
       uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1 (SHA pin)
       with:
         workspaces: ${{ inputs.workspaces }}
+        # A new number starts every cache empty: the action carries an older key's builds into the new one, and the
+        # root Cargo.toml's profiles are not in its key. Bump it with a profile change, or when
+        # ci-cache-budget says an entry grew past its max_mb.
+        prefix-key: v1-rust
         shared-key: ${{ inputs.shared-key }}
         # Only main writes the shared caches; a pull request and a w/ branch read them.
         save-if: ${{ inputs.save == 'main' && github.ref == 'refs/heads/main' }}

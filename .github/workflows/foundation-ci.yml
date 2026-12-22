@@ -162,7 +162,7 @@ jobs:
         shell: bash
         run: bash scripts/ci/sccache-setup.sh
       # Workspace crates keep file:line backtraces but not full debug info: a cold build of the
-      # workspace measured 4m10s -> 3m04s. Dependencies keep their `debug = 1` override, and this
+      # workspace measured 4m10s -> 3m04s. Dependencies carry no debug info at all, and this
       # is set after rust-cache read its key, so that key and its contents do not change. The
       # stash of main's workspace crates that stood here is retired: measured
       # 2026-10-18, restoring it cost about what it saved, and its 3-5 GB pushed the dependency
@@ -499,12 +499,11 @@ jobs:
       - name: Set up Rust
         uses: ./.github/actions/rust-setup
         with:
-          # Reads the dependency cache rust-quality saves.
-          workspaces: |
-            platforms/foundation-platform
-            tools/xtask
-          shared-key: rust-quality-dependencies
+          workspaces: tools/xtask
           save: never
+          # Compiles xtask alone. Unpacking the Rust job's dependency builds took 137-187 s for the 11 s of
+          # cargo-deny below (2026-12-22); it downloads the crates' sources instead.
+          cache: "false"
       - name: Install cargo-deny
         working-directory: ${{ github.workspace }}
         run: cargo xtask ci install-cargo-deny

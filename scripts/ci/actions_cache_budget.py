@@ -67,7 +67,7 @@ def owner(entries: list[dict], key: str) -> dict | None:
 
 # A key's trailing hashes: what a new lockfile, pin set or toolchain changes while the family stays
 # the same. actions/cache keys end in one hashFiles digest (64 hex); Swatinem/rust-cache keys end in
-# an environment hash and a lockfile hash (8 hex each), `v0-rust-<shared-key>-Linux-x64-<env>-<lock>`.
+# an environment hash and a lockfile hash (8 hex each), `v1-rust-<shared-key>-Linux-x64-<env>-<lock>`.
 CONTENT_HASH = re.compile(r"(?:-[0-9a-f]{8,})+$")
 
 
