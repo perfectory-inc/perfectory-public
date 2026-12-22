@@ -23,7 +23,7 @@ last_reviewed: 2026-12-22
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
-| S28 | **끝남 2026-12-20**: 회원은 Zitadel 의 자기 조직(Members)과 자기 프로젝트(members), 직원 조직은 닫혀 있고 2차 인증 필수, 직원 서비스는 직원 프로젝트 토큰만 받는다. 인스턴스는 하나(나누는 건 S29) | 직원 신원 시스템을 따로(사내 IdP), 회원은 고객 신원 | 끝남: 회원 신원이 이미 자기 조직에 있어 나중에 나눌 때 옮기는 것은 직원뿐이다 | 0 | `platforms/foundation-platform/infra/identity-zitadel/main.tf` |
+| S28 | **끝남 2026-12-20**: 회원은 Zitadel 의 자기 조직(Members)과 자기 프로젝트(members), 직원 조직은 닫혀 있고 2차 인증은 직원이 고르며, 직원 서비스는 직원 프로젝트 토큰만 받는다. 인스턴스는 하나(나누는 건 S29) | 직원 신원 시스템을 따로(사내 IdP), 회원은 고객 신원 | 끝남: 회원 신원이 이미 자기 조직에 있어 나중에 나눌 때 옮기는 것은 직원뿐이다 | 0 | `platforms/foundation-platform/infra/identity-zitadel/main.tf` |
 | S31 | 메일은 SES 샌드박스, DMARC p=none(메일함 제공자의 레코드) | SES 운영 승인, DMARC 강제(none → quarantine 25%·100% → reject) | 출시 전: SES 운영 승인에 며칠 걸리고, 승인 전에는 회원에게 메일이 가지 않는다. 신청에 운영 연락 별칭(ops·privacy·security·dmarc)이 먼저 있어야 한다. 담당: 코디네이터(사장의 별칭 결정 뒤 별칭과 SES 신청) | 0 | `platforms/foundation-platform/infra/aws-mail-root`, `platforms/foundation-platform/infra/identity-edge/mail.tf` |
 | S32 | Zitadel 마스터키의 AWS 밖 사본 없음 | 오프사이트 키 보관과 분기 복원 연습 | 출시 전: 실사용자가 생긴 뒤 키를 잃으면 모든 신원을 잃는다 | 약 1 | `platforms/foundation-platform/infra/aws/identity.tf` |
 | S72 | main 에 직접 push, PR·머지 큐·필수 검사 없음. 출시 날 켤 두 번째 main 규칙(PR·머지 큐·필수 검사)과 머지 큐에서 aws-plan 이 도는 역할은 준비돼 꺼져 있다 | PR, 머지 큐, 필수 검사 | 출시 날: 그때부터 main 이 곧 운영이다. 스위치만 켠다. 담당: 스레드 5 | 0 | `scripts/guard/public-github-policy.sh`, `platforms/foundation-platform/infra/aws-ci-root/roles.tf` |
