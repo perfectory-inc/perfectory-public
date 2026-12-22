@@ -9,7 +9,7 @@
 
 For each lane the Worker serves (its own and the kind lanes it hosts) it reads the
 lane's gate sample (the file FOUNDATION_PLATFORM_<LANE>_BY_PNU_SERVING_MONITOR_SAMPLE_PATH names,
-written on the host at the lane's cut-over: no PNU enters the repository), takes the first entry the
+written by each publish of a whole generation: no PNU enters the repository), takes the first entry the
 edge does not answer 404 (within contract by_pnu_section_packs.edge_probe.scan_documents) and GETs its
 document `reads` more times. Every one of those answers must be 200, of the lane's content type, a
 non-empty JSON object, and for a lane `edge_probe.content` names, one whose section holds a non-null
@@ -22,8 +22,10 @@ its name.
 read of a version may already come from the edge copy, which every version shares; the second always
 does.
 
-A lane whose sample variable is not set is not cut over and is skipped, said so; a run that probed no
-lane fails. Read-only, standard library only, no credentials. Exits 1 on any failure: the unit's
+A lane without a sample is asked for a PNU no lane holds: 404 says the Worker reads the lane's
+manifest, and any other answer fails, except a lane never published (`manifest-absent`). 2026-12-19:
+the 실거래 lane answered 503 to everyone for three days, because a Worker that reads only its next
+document major was deployed first, and this probe skipped every lane without a sample. Read-only, standard library only, no credentials. Exits 1 on any failure: the unit's
 OnFailure reports it to Slack, and a Worker deploy rolls the version back.
 """
 
@@ -40,6 +42,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
+import uuid
 from typing import Any, Callable, Iterator
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
@@ -49,6 +52,8 @@ ONBID = PLATFORM / "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.
 # The PNU's digits; a longer key carries the lane's key suffix (request_path_of).
 PNU_DIGITS = 19
 SHA256 = re.compile(r"[0-9a-f]{64}")
+# A PNU of the reserved region (99999): never a real parcel, so no lane holds it.
+UNBAKED_PNU = "9999910100100010000"
 # The standard table only: the module-level functions would read the Windows registry.
 MEDIA_TYPES = mimetypes.MimeTypes()
 
@@ -218,11 +223,11 @@ class Probe:
         return problem or content_problem(self.contract, lane, document)
 
     def lane(self, lane: str, prefix: str, content_type: str) -> list[str]:
-        """Holds the first sample entry the edge serves; the lane's sample ([] when not cut over)."""
+        """Holds the first sample entry the edge serves; the lane's sample ([] when it has none)."""
 
         variable = sample_variable(lane)
         if not os.environ.get(variable):
-            self.log(f"{lane}: {variable} is not set, the lane is not cut over; skipped")
+            self.unsampled(lane, prefix)
             return []
         try:
             sample = list(load(pathlib.Path(os.environ[variable]))["sample"])
@@ -237,6 +242,21 @@ class Probe:
                 return sample
         self.fail(f"{lane}: none of the first {self.policy['scan_documents']} entries of its gate sample is served")
         return sample
+
+    def unsampled(self, lane: str, prefix: str) -> None:
+        """A lane without a gate sample: whether the Worker reads its manifest at all."""
+
+        suffix = self.contract["by_pnu_lanes"].get(lane, {}).get("document_key_suffix")
+        path = f"{prefix}{UNBAKED_PNU}" + (f"/{uuid.UUID(int=0)}" if suffix else "")
+        status, headers, body = self.get(path)
+        outage = headers.get(self.contract["by_pnu_section_packs"]["read_path"]["outage_header"].lower())
+        if status == 503 and outage == "manifest-absent":
+            self.log(f"{lane}: never published; nothing to read")
+            return
+        self.probed.append(lane)
+        if status != 404:
+            self.fail(f"{lane}: GET {path} answered {status or body.decode(errors='replace')} ({outage}), not the 404 of "
+                      f"a lane whose manifest this Worker reads: publish the lane first, or keep reading what it serves")
 
     def media(self, prefix: str, sample: list[str]) -> None:
         """The first blob the media documents lane's sample names, held to the hash in its name."""
@@ -306,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"by-pnu-edge-probe: {len(failures)} failures: {'; '.join(failures)}", file=sys.stderr)
         return 1
     if not probed:
-        print("by-pnu-edge-probe: no lane was probed (no gate sample is set): nothing shows the edges serve",
+        print("by-pnu-edge-probe: no lane was probed (none was ever published): nothing shows the edges serve",
               file=sys.stderr)
         return 1
     print(f"by-pnu-edge-probe: passed: {', '.join(probed)}", flush=True)

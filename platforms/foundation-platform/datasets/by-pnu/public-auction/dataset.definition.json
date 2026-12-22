@@ -1307,7 +1307,7 @@
         {
           "name": "foundation-by-pnu-gateway",
           "at": "platforms/foundation-platform/services/foundation-by-pnu-gateway/src/schemas.ts",
-          "reason": "the parcel Worker serves the document bytes as they are and reads none of its fields; it holds the manifest's record of the document schema to the subject's majors and names them at its capabilities path, which the publisher asks before it publishes a major the Worker has not read (can-i-deploy)",
+          "reason": "the parcel Worker serves the document bytes as they are and reads none of its fields; it holds the manifest's record of the document schema to the subject's strings, and a lane published in others is served from the state before that publish",
           "reads": []
         },
         {

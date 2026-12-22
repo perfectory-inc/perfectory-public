@@ -37,6 +37,9 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
   `pnu_prefix_length` 는 발행 명령이 새 manifest 를 쓸 때만 본다.
 - `GET /v1/buildings/by-pnu/_capabilities` 는 이 Worker 가 읽는 manifest 스키마 목록을 낸다. 발행 명령은 첫 v2
   manifest 를 쓰기 전에 이것을 확인한다 — 게이트웨이를 먼저 배포한다.
+- 공개된 판이 이 Worker 가 읽지 않는 묶음 형식이나 문서 판이면 바로 앞 상태(`manifest-history/before-change.json`)를 내보낸다.
+  공개가 먼저, Worker 가 다음이다. 거꾸로 올리면(자료보다 Worker 가 먼저) 배포 확인이 되돌린다: 엣지 탐침이 이 Worker 의
+  레인을 모두 묻고, 하나라도 manifest 를 읽지 못하면 실패한다. 한 번도 공개되지 않은 레인만 `manifest-absent` 로 지나간다.
 - 묶음 파일(`src/packs.ts`): v2 manifest 에 `section_packs` 블록(자체 schema 3)이 있으면
   객체 대신 묶음으로 서빙한다. 건물 레인의 항목은 `documents` 하나이고(계약 `section_packs.sections`), 한 PNU 의
   항목은 문서 바이트를 gzip 한 덩어리다. Worker 는 법정동 묶음의 머리에서 이분 탐색해 그 덩어리를

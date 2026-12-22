@@ -8,7 +8,7 @@ export const ParcelRealTransactionByPnuSubject = "foundation-platform.parcel_rea
 export const ParcelRealTransactionByPnuMajor = 2;
 
 export const ParcelRealTransactionByPnuSchema = z.object({
-  schema_version: z.enum(["foundation-platform.parcel_real_transaction_by_pnu.v2"]),
+  schema_version: z.enum(["foundation-platform.parcel_real_transaction_by_pnu.v1", "foundation-platform.parcel_real_transaction_by_pnu.v2"]),
   pnu: z.string().regex(/^[0-9]{19}$/),
   real_transaction: z.object({
     as_of_month: z.string(),

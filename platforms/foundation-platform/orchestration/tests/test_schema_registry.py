@@ -1,4 +1,4 @@
-"""The schema registry's checker and can-i-deploy (scripts/schema_registry.py).
+"""The schema registry's checker (scripts/schema_registry.py).
 
 The incidents it stands for (2026-10-27..29): the public auction document went from v1 to v2 (an
 optional media index per round, #877) and four consumers broke, each on its own copy of the version
@@ -328,24 +328,6 @@ class Evolution(unittest.TestCase):
         registry["subjects"] = registry["subjects"][1:]
         self.fixture.write("contracts/schema-registry/registry.json", registry)
         self.refused("removed from the registry")
-
-
-class CanIDeploy(unittest.TestCase):
-    registry = registry_tool.load(PLATFORM)
-
-    def test_every_deployed_consumer_must_read_the_major(self):
-        reads = {"document_schemas": {SUBJECT: [1]}}
-        self.assertEqual(registry_tool.can_i_deploy(self.registry, SUBJECT, 1, {"parcel-gateway": reads}), [])
-        refused = registry_tool.can_i_deploy(self.registry, SUBJECT, 3, {"parcel-gateway": reads})
-        self.assertEqual(len(refused), 1)
-        self.assertIn("parcel-gateway", refused[0])
-
-    def test_a_consumer_that_names_no_majors_reads_none(self):
-        # A Worker built before the registry answers its capabilities without document_schemas.
-        self.assertTrue(registry_tool.can_i_deploy(self.registry, SUBJECT, 1, {"old": {"unit": "x"}}))
-
-    def test_an_unregistered_subject_is_refused(self):
-        self.assertTrue(registry_tool.can_i_deploy(self.registry, "foundation-platform.nothing", 1, {}))
 
 
 if __name__ == "__main__":
