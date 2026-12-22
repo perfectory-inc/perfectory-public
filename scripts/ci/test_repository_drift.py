@@ -22,6 +22,7 @@ from repository_drift import (  # noqa: E402
     RULESETS,
     Unreadable,
     could_not_start,
+    red_updates,
     renovate_silent,
     ruleset_drift,
     settings_drift,
@@ -141,6 +142,24 @@ class CouldNotStartTest(unittest.TestCase):
 
     def test_no_run_is_no_finding(self) -> None:
         self.assertEqual(could_not_start([]), [])
+
+
+class RedUpdatesTest(unittest.TestCase):
+    def pull(self, **changes) -> dict:
+        return {"number": 7, "title": "lock file maintenance", "isDraft": False, "createdAt": "2026-11-11T12:00:00Z",
+                "statusCheckRollup": [{"name": "ok", "conclusion": "SUCCESS"}, {"name": "rust", "conclusion": "FAILURE"},
+                                      {"context": "renovate/artifacts", "state": "ERROR"}]} | changes
+
+    def test_a_ready_update_red_for_a_week_is_a_finding_naming_its_checks(self) -> None:
+        (finding,) = red_updates([self.pull()], NOW)
+        self.assertIn("#7", finding)
+        self.assertIn("renovate/artifacts, rust", finding)
+
+    def test_a_draft_a_younger_one_and_a_green_one_are_not(self) -> None:
+        self.assertEqual(red_updates([
+            self.pull(isDraft=True), self.pull(createdAt="2026-11-12T12:00:00Z"),
+            self.pull(statusCheckRollup=[{"name": "ok", "conclusion": "SUCCESS"}]), self.pull(statusCheckRollup=None),
+        ], NOW), [])
 
 
 class ReportTest(unittest.TestCase):
