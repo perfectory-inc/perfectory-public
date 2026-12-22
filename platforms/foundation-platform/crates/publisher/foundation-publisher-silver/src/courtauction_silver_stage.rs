@@ -508,8 +508,6 @@ impl CourtAuctionSource {
             let field = plain_name(field.as_str().context("a code field is not text")?)?;
             let width = width.as_u64().context("a code width is not a count")?;
             let part = format!("onbid_or_blank({})", read(field));
-            // shortcut: Python's isdigit() also takes a few non-decimal digits (superscripts); none
-            // is a code field's value in the site's answers.
             checks.push(format!("regexp_full_match({part}, '\\p{{Nd}}{{{width}}}')"));
             parts.push(part);
         }

@@ -32,8 +32,7 @@ CREATE OR REPLACE MACRO ca_plain(v) AS
     lambda p: p <> ''), chr(10)), py_ws()), '') END;
 
 -- _amount: the first amount a notice's price text gives ("<img ..> 11,000,000<br>입찰시간(10:00)").
--- shortcut: a digit of another script than ASCII or full width (Python's int() reads any `\d`) is
--- None here; none was seen in the site's amounts, upgrade if a verdict finds one.
+-- A digit of another script than ASCII or full width is no amount: None.
 CREATE OR REPLACE MACRO ca_amount(v) AS
   TRY_CAST(onbid_ascii_digits(replace(nullif(regexp_extract(
     regexp_replace(coalesce(py_text(v), ''), '<[^>]+>', ' ', 'g'), '(\p{Nd}[\p{Nd},]*)', 1), ''), ',', '')) AS BIGINT);

@@ -941,10 +941,6 @@ pub struct PlaceInputs<'a> {
 
 /// The address link: one offer per row of its address columns, placed on the served parcels.
 ///
-/// shortcut: its merge of the columns is `place_identity_stage::place_addresses`'s, written twice so
-/// the file lanes' code versions do not move with no row changed; call that in the next change that
-/// moves this lane.
-///
 /// Returns the statement that makes `file_link` of the placed rows.
 fn address_link(
     stage: &DuckDbParquetStage,
@@ -953,57 +949,22 @@ fn address_link(
     place: PlaceInputs<'_>,
 ) -> anyhow::Result<String> {
     let rule = &file.entry["place_link"];
-    let connection = stage.connection();
     let columns = match rule["address_columns"].as_array() {
         Some(_) => texts(&rule["address_columns"], "place_link.address_columns")?,
         None => vec![text(&rule["address_column"], "place_link.address_column")?.to_owned()],
     };
-    ensure!(!columns.is_empty(), "{}: no address column", file.slug);
-    let width = columns.len();
-    // One place row per address column, the columns of a row side by side.
-    let offered = columns
+    let cells = columns
         .iter()
-        .enumerate()
-        .map(|(index, column)| {
-            Ok(format!(
-                "SELECT _row * {width} + {index} AS _row, NULL::VARCHAR AS pnu, coalesce({}, '') AS address FROM {input}",
-                file.cell(column)?
-            ))
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?
-        .join(" UNION ALL ");
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE place_rows AS {offered}"
-    ))?;
-    place_identity_stage::offers(stage)?;
-    // address_offer, 지번 first: the first column's jibun PNU and the first column's road key;
-    // when no column offers either, the first reason that is not an empty column.
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE file_column_offers AS SELECT * FROM place_offers;
-         CREATE OR REPLACE TEMP TABLE file_offers AS
-         SELECT _row // {width} AS _row,
-                arg_min(jibun_pnu, _row) FILTER (WHERE jibun_pnu IS NOT NULL) AS jibun_pnu,
-                arg_min(jibun_code, _row) FILTER (WHERE jibun_pnu IS NOT NULL) AS legal_dong_code,
-                min(_row) FILTER (WHERE road_name IS NOT NULL) AS road_at,
-                coalesce(arg_min(reason, _row) FILTER (WHERE reason IS NOT NULL AND reason <> 'no_address'),
-                         arg_min(reason, _row) FILTER (WHERE reason IS NOT NULL)) AS reason
-         FROM file_column_offers GROUP BY 1;
-         CREATE OR REPLACE TEMP TABLE place_offers AS
-         SELECT f._row, f.jibun_pnu, f.legal_dong_code AS jibun_code,
-                CASE WHEN f.jibun_pnu IS NULL AND f.road_at IS NULL THEN f.reason END AS reason,
-                r.road_sido, r.road_sigungu, r.road_name, r.road_main_no, r.road_sub_no
-         FROM file_offers f LEFT JOIN file_column_offers r ON r._row = f.road_at;
-         CREATE OR REPLACE TEMP TABLE place_rows AS SELECT _row, NULL::VARCHAR AS pnu, NULL::VARCHAR AS address FROM {input};"
-    ))?;
-    place_identity_stage::read_served(stage, place.pins, place.title_contract)?;
-    place_identity_stage::place_offered(stage)?;
-    let link = "CREATE OR REPLACE TEMP TABLE file_link AS \
+        .map(|column| file.cell(column))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    place_identity_stage::place_addresses(stage, input, &cells, place.pins, place.title_contract)
+        .with_context(|| format!("{}: the address link", file.slug))?;
+    Ok("CREATE OR REPLACE TEMP TABLE file_link AS \
      SELECT a._row, a.pnu, a.pnu_basis, a.reason AS pnu_unresolved_reason, \
             coalesce(f.legal_dong_code, left(a.pnu, 10)) AS legal_dong_code, \
             a.candidate_count AS pnu_candidate_count \
-     FROM place_address_result a JOIN file_offers f USING (_row)"
-        .to_owned();
-    Ok(link)
+     FROM place_address_result a JOIN place_address_offers f USING (_row)"
+        .to_owned())
 }
 
 /// `file_link(_row, <the link columns>)` of the rows of `input`, by the file's `place_link`.
