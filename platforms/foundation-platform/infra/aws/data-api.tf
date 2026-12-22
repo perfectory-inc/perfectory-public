@@ -214,8 +214,10 @@ resource "aws_ecs_task_definition" "data_api" {
       ]
       mountPoints = [{ sourceVolume = "serving", containerPath = local.data_api_serving, readOnly = true }]
       dependsOn   = [{ containerName = "init", condition = "SUCCESS" }]
-      # The image has Python and no curl: the filter attributes, which read nothing but the contract.
-      healthCheck      = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.data_api_service.api_port}/v1/queryables', timeout=4)"], startPeriod = 15 })
+      # The image has Python and no curl. The path the edge probe asks too (contract data_api.health): it reads the
+      # registry copy, so a deployment whose task cannot answer places and regions never turns healthy and rolls back
+      # (2026-12-22: asked the filter attributes, which read no copy, one without a copy passed).
+      healthCheck      = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.data_api_service.api_port}${local.data_api.health.path}', timeout=4)"], startPeriod = 15 })
       logConfiguration = local.data_api_logs
     },
     {

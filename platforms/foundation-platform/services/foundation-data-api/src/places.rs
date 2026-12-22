@@ -5,13 +5,14 @@
 //! place of the task's 시도, made by the registry contract's current-rows rule, and every version the
 //! registry appended: the service reads both and decides nothing about which row is current.
 
+use anyhow::Context as _;
 use axum::{
     extract::{Path, Query, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
-use foundation_shared_kernel::pnu::is_pnu;
+use foundation_shared_kernel::pnu::{is_pnu, sido_range};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -19,6 +20,8 @@ use crate::{search::Refusal, AppState};
 
 /// Why a lookup found no place: the one reason every reader of the rule records.
 pub const NO_PLACE_ID: &str = "no_place_id";
+/// Why a lookup cannot say yet: the copy answering holds no code of the PNU's 시도.
+pub const SIDO_NOT_COVERED: &str = "sido_not_covered";
 /// The longest place id taken, in bytes.
 const MAX_PLACE_ID: usize = 128;
 
@@ -103,7 +106,7 @@ pub async fn place(
 /// The place a PNU names, today's or an earlier one: `303` to it (a split parcel's old PNU, its closed place).
 ///
 /// # Errors
-/// Not a PNU (400), no place had it (404), or the registry copy did not answer (503).
+/// Not a PNU (400), no place had it (404), or the registry copy did not answer or does not cover its 시도 (503).
 #[utoipa::path(
     get,
     path = "/v1/places:lookup",
@@ -111,8 +114,8 @@ pub async fn place(
     responses(
         (status = 303, description = "The place whose code the PNU is or was (Location)"),
         (status = 400, description = "Not a PNU"),
-        (status = 404, description = "no_place_id: no place in the task's 시도 ever had this PNU"),
-        (status = 503, description = "The registry copy is missing or did not answer")
+        (status = 404, description = "no_place_id: no place ever had this PNU"),
+        (status = 503, description = "sido_not_covered: the copy answering does not hold the PNU's 시도 yet, so whether a place has it is not known; or the registry copy is missing or did not answer")
     )
 )]
 pub async fn lookup(
@@ -126,10 +129,18 @@ pub async fn lookup(
             "pnu must be a PNU (19 digits)".to_owned(),
         ));
     }
-    let found = with_copy(&state, move |state, connection| {
-        lookup_of(connection, state, &pnu)
+    let (found, covered) = with_copy(&state, move |state, connection| {
+        let found = lookup_of(connection, state, &pnu)?;
+        let covered = found.is_some() || covers(connection, state, &pnu)?;
+        Ok((found, covered))
     })
     .await?;
+    if !covered {
+        return Err(Refusal(
+            StatusCode::SERVICE_UNAVAILABLE,
+            SIDO_NOT_COVERED.to_owned(),
+        ));
+    }
     let place_id = found.ok_or_else(|| Refusal(StatusCode::NOT_FOUND, NO_PLACE_ID.to_owned()))?;
     Ok((
         StatusCode::SEE_OTHER,
@@ -250,4 +261,43 @@ pub fn lookup_of(
         .query_map([pnu], |row| row.get(0))?
         .next()
         .transpose()?)
+}
+
+/// Whether the copy can say no place has `pnu`: it holds codes of the PNU's 시도, or of every 시도 in
+/// force (then no 시도 has those digits). A copy of one 시도 answers while a wider one is being written.
+///
+/// # Errors
+/// The copy cannot be read.
+pub fn covers(
+    connection: &duckdb::Connection,
+    state: &AppState,
+    pnu: &str,
+) -> anyhow::Result<bool> {
+    let holds = |sido: &str| -> anyhow::Result<bool> {
+        let range = sido_range("pnu", sido).context("a 시도 is two digits")?;
+        Ok(connection.query_row(
+            &format!(
+                "SELECT EXISTS (SELECT 1 FROM {} WHERE {range})",
+                state.places.codes_table
+            ),
+            [],
+            |row| row.get(0),
+        )?)
+    };
+    if holds(&pnu[..2])? {
+        return Ok(true);
+    }
+    let in_force = connection
+        .prepare(&format!(
+            "SELECT DISTINCT substr(code, 1, 2) FROM {}",
+            state.regions.table
+        ))?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for sido in &in_force {
+        if !holds(sido)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }

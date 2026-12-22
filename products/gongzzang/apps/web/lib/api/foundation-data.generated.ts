@@ -35,7 +35,7 @@ export interface paths {
         /**
          * The place a PNU names, today's or an earlier one: `303` to it (a split parcel's old PNU, its closed place).
          * @description # Errors
-         *     Not a PNU (400), no place had it (404), or the registry copy did not answer (503).
+         *     Not a PNU (400), no place had it (404), or the registry copy did not answer or does not cover its 시도 (503).
          */
         get: operations["lookup"];
         put?: never;
@@ -321,14 +321,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description no_place_id: no place in the task's 시도 ever had this PNU */
+            /** @description no_place_id: no place ever had this PNU */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description The registry copy is missing or did not answer */
+            /** @description sido_not_covered: the copy answering does not hold the PNU's 시도 yet, so whether a place has it is not known; or the registry copy is missing or did not answer */
             503: {
                 headers: {
                     [name: string]: unknown;

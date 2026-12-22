@@ -3534,9 +3534,10 @@
   "data_api": {
     "health": {
       "path": "/v1/regions",
-      "status": 200
+      "status": 200,
+      "sampled": { "lane": "parcel", "prefix": "/v1/places:lookup?pnu=" }
     },
-    "health_reason": "The one read the edge probe asks of the data API on the API edge (config/public-services.v1.json, generated): the 시도 list with no parent, as a product's BFF asks it, which reads the task's registry copy (503 without one) behind the edge, the tunnel and Access, so a 200 says each of them answers.",
+    "health_reason": "The read the edge probe asks of the data API on the API edge (config/public-services.v1.json, generated) and the task's own container health check (infra/aws data-api.tf): the 시도 list with no parent, as a product's BFF asks it, which reads the task's registry copy (503 without one) behind the edge, the tunnel and Access, so a 200 says each of them answers, and a deployment without a copy never turns healthy. `sampled` (coordinator 2026-12-22): the probe then asks the lookup of a PNU of that by-PNU lane's gate sample, which no repository holds, and follows it to the place's 200.",
     "service": {
       "name": "perfectory-platform-data-api",
       "size": {
