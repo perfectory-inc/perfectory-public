@@ -18,10 +18,13 @@ PART = "crates/publisher/foundation-publisher-core/src/code_change.rs"
 # run rebuilds under. A lane decides when a module it runs calls the part, or names an item (a function, or a type with
 # its impl blocks) whose own code calls it: the shared Silver plan's TablePass (silver_load_lane).
 DECIDES = re.compile(r"\bcode_change::(?:owed|moved|whole|rebuild)\(|\.is_owed\(")
-# The lanes started by their inputs that do not decide with the shared part, by command: (count, the thread that moves
-# them onto it). Empty since 2026-12-19, the end the coordinator set (2026-12-18): a new lane decides with the part or
-# names itself here.
-PENDING = {}
+# The lanes started by their inputs that do not decide with the shared part, by command: (count, why not). A new lane
+# decides with the part or names itself here.
+OTHERWISE = {
+    # Their version moves with modules no tile reads (auctions, deals, search names). An archive is named after its rows
+    # and its recipe instead, and the prefixes' own version is those files' digest (tile_lane.PARTITION_SHAPE).
+    "run-tile-step": (4, "the archive's name is its content"),
+}
 
 
 def body(text, item):
@@ -138,10 +141,10 @@ class TheRule(unittest.TestCase):
         naming = json.loads((PLATFORM / "config" / "environment-variable-naming.contract.json").read_text(encoding="utf-8"))
         self.assertIn(code_change.REBUILD_ENV, json.dumps(naming))
 
-    def test_every_lane_started_by_its_inputs_decides_with_the_shared_part_but_the_pending_ones(self):
+    def test_every_lane_started_by_its_inputs_decides_with_the_shared_part_but_the_listed_ones(self):
         found = adopts(self.LANES)
         pending = collections.Counter(self.LANES[name]["command"] for name, adopted in found.items() if not adopted)
-        self.assertEqual(dict(pending), {command: count for command, (count, _) in PENDING.items()})
+        self.assertEqual(dict(pending), {command: count for command, (count, _) in OTHERWISE.items()})
         self.assertTrue(found["rt_molit_real_transaction_silver"], "a Silver load by the shared plan")
 
 

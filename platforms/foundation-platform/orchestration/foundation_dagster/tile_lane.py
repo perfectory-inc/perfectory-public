@@ -155,13 +155,19 @@ def compact(value):
     return json.dumps(value, separators=(",", ":"), sort_keys=True)
 
 
-# What a prefix keeps beside its archive and the handoff its step writes: their digest is the
-# prefixes' code version, so a release that changes either re-materializes every prefix (code_changed) and none is left
-# under a name or a summary the merge no longer reads (#2370 renamed the summary; zoning's merge then refused every
-# night, 2026-12-12 to 14, as no prefix of it ran again). A cached archive is not baked again: its side files are written
-# again.
-PARTITION_SHAPE = ("crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_cache.rs",
-                   "services/foundation-outbox-publisher/src/served_handoff.rs")
+# What a prefix keeps beside its archive, the recipe it is baked under and the handoff its step writes: their digest is
+# the prefixes' code version, so a release that changes any re-materializes every prefix (code_changed) and none is left
+# under a name, a recipe or a summary the merge refuses (#2370 renamed the summary; zoning's merge then refused every
+# night, 2026-12-12 to 14, as no prefix of it ran again). An archive is named after its rows and its recipe: one that
+# neither moves is not baked again, its side files are written again.
+PARTITION_SHAPE = ("config/tile-bake-containers.contract.json",
+                   "crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_cache.rs",
+                   "crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_min_zoom.rs",
+                   "crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_recipe.rs",
+                   "services/foundation-outbox-publisher/src/parcel_boundary_handoff_export.rs",
+                   "services/foundation-outbox-publisher/src/polygon_handoff_export.rs",
+                   "services/foundation-outbox-publisher/src/served_handoff.rs",
+                   "services/foundation-outbox-publisher/src/zoning_handoff_export.rs")
 
 
 def partition_condition(lane, code_changed):

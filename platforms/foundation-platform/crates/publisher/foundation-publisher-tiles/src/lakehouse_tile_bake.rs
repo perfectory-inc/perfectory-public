@@ -92,6 +92,8 @@ mod partitions;
 pub mod patch;
 #[path = "lakehouse_tile_patch_run.rs"]
 mod patch_run;
+#[path = "lakehouse_tile_bake_recipe.rs"]
+mod recipe;
 #[path = "lakehouse_tile_bake_tools.rs"]
 mod tools;
 #[path = "lakehouse_tile_bake_upload.rs"]
@@ -108,6 +110,8 @@ pub use partitions::{
     bake_partitions, joined_archive, partition_archive, warm_partitions, CsvOut, CsvPart, JoinNext,
     PartitionedCsv, Warmed,
 };
+pub use recipe::tippecanoe_args;
+use recipe::{bake_inputs, gdal_args, recipe_digest};
 use tile_equivalence::{ActiveOrigin, SampleCollector, SampleContract};
 pub(crate) use tools::container_project;
 use tools::run_tool;
@@ -809,57 +813,6 @@ async fn read_active_static(pool: &PgPool, config: &Config) -> anyhow::Result<Ac
     })
 }
 
-/// tippecanoe's arguments after the image: the flags measured on the Seoul pilot,
-/// plus `-t` so its temporary files stay on the work disk and `-P` because the GeoJSON sequence
-/// has one feature per line.
-pub fn tippecanoe_args(
-    layer: &ServedLayer,
-    columns: &[String],
-    maxzoom_detail: Option<u8>,
-    feature_min_zoom: Option<&FeatureMinZoom>,
-    low_zoom_generalization: Option<&LowZoomGeneralization>,
-) -> Vec<OsString> {
-    let mut args: Vec<OsString> = [
-        "-o".to_owned(),
-        "/w/unit.pmtiles".to_owned(),
-        "-t".to_owned(),
-        "/w/tmp".to_owned(),
-        "-P".to_owned(),
-        "-l".to_owned(),
-        layer.source_layer.clone(),
-        "-Z".to_owned(),
-        layer.tile_min_zoom.to_string(),
-        "-z".to_owned(),
-        layer.tile_max_zoom.to_string(),
-        "--no-feature-limit".to_owned(),
-        "--no-tile-size-limit".to_owned(),
-        "--no-tiny-polygon-reduction".to_owned(),
-        "--detect-shared-borders".to_owned(),
-        "--force".to_owned(),
-        "--quiet".to_owned(),
-    ]
-    .map(OsString::from)
-    .into();
-    if let Some(detail) = maxzoom_detail {
-        args.push(format!("--full-detail={detail}").into());
-    }
-    if let Some(generalization) = low_zoom_generalization {
-        args.extend(generalization.args().map(OsString::from));
-    }
-    if let Some(filter) =
-        min_zoom::feature_filter(layer, columns, feature_min_zoom, low_zoom_generalization)
-    {
-        args.push("-j".into());
-        args.push(filter.into());
-    }
-    for property in columns {
-        args.push("-y".into());
-        args.push(property.into());
-    }
-    args.push("/w/served.geojsons".into());
-    args
-}
-
 async fn build_archive(
     config: &Config,
     images: &ImageSet,
@@ -910,33 +863,6 @@ async fn build_archive(
     partitions::join_partitions(config, work, &archives, config.tool_timeout).await
 }
 
-/// Everything besides the rows that decides a baked tile's bytes: the tippecanoe
-/// version, not the release's image ID, which every release build changes while the pinned source
-/// commit (and so the bytes it bakes) stays the same.
-fn bake_inputs(
-    images: &ImageSet,
-    srid: i32,
-    layer: &ServedLayer,
-    columns: &[String],
-    config: &Config,
-) -> String {
-    let args = tippecanoe_args(
-        layer,
-        columns,
-        config.maxzoom_detail,
-        config.feature_min_zoom.as_ref(),
-        config.low_zoom_generalization.as_ref(),
-    );
-    let banner = &images.tippecanoe.version_banner;
-    format!("{:?}", (&images.gdal.image, banner, srid, args))
-}
-
-/// The recipe a release records (`vector_tile_release.bake_inputs_sha256`): the SHA-256 of
-/// `bake_inputs`, the digest the feature indexes are already named by.
-fn recipe_digest(inputs: &str) -> String {
-    format!("{:x}", Sha256::digest(inputs.as_bytes()))
-}
-
 /// Nothing to bake, said on the line the job reads its outcome from.
 fn unchanged(unit: &str, snapshot: &str) {
     println!("lakehouse-tile-bake-unchanged unit={unit} gold_snapshot={snapshot} reason=\"the tiles already show this snapshot under this bake recipe\"");
@@ -974,7 +900,6 @@ async fn bake_unit(
     layer: &ServedLayer,
 ) -> anyhow::Result<()> {
     ensure_maxzoom_detail_reaches_render_max_zoom(layer, config.maxzoom_detail)?;
-    let source_srs = format!("EPSG:{srid}");
     let project = config.container_project.as_deref();
     let tool = |tool: Tool, args: &[OsString]| {
         let image = match tool {
@@ -994,30 +919,12 @@ async fn bake_unit(
         &gdal_banner,
         images.gdal.version_banner.as_deref(),
     )?;
-    let gdal: Vec<OsString> = [
-        "-f",
-        "GeoJSONSeq",
-        "/w/served.geojsons",
-        "/w/served.csv",
-        "-oo",
-        "GEOM_POSSIBLE_NAMES=geometry",
-        "-oo",
-        "KEEP_GEOM_COLUMNS=NO",
-        "-s_srs",
-        source_srs.as_str(),
-        "-t_srs",
-        "EPSG:4326",
-        "-makevalid",
-        "-nlt",
-        "PROMOTE_TO_MULTI",
-        "-lco",
-        "RS=NO",
-        "-lco",
-        "COORDINATE_PRECISION=7",
-    ]
-    .map(OsString::from)
-    .into();
-    run_tool(tool(Tool::Ogr2ogr, &gdal), config.tool_timeout, "ogr2ogr").await?;
+    run_tool(
+        tool(Tool::Ogr2ogr, &gdal_args(srid)),
+        config.tool_timeout,
+        "ogr2ogr",
+    )
+    .await?;
     // The GDAL input is no longer needed and is as large as the handoff.
     std::fs::remove_file(work.join("served.csv"))?;
 

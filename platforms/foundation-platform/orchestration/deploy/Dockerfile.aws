@@ -90,6 +90,7 @@ COPY --from=code-versions /code-versions.json /opt/foundation-platform/current/o
 # A tile lane's prefixes take the digest of their shape as their code version (tile_lane.PARTITION_SHAPE),
 # digested here where the tile lane runs.
 COPY crates/publisher/foundation-publisher-tiles/src /opt/foundation-platform/current/crates/publisher/foundation-publisher-tiles/src
+COPY services/foundation-outbox-publisher/src/parcel_boundary_handoff_export.rs services/foundation-outbox-publisher/src/polygon_handoff_export.rs services/foundation-outbox-publisher/src/served_handoff.rs services/foundation-outbox-publisher/src/zoning_handoff_export.rs /opt/foundation-platform/current/services/foundation-outbox-publisher/src/
 # Prod's acceptance and Basin resolver tasks run their probe files from here, pinned by SHA-256 in their task
 # definitions (infra/aws-lakekeeper/probes.tf): inline, acceptance.py and measure.py passed the 64 KiB an ECS
 # container definition holds (2026-12-11, W121g).

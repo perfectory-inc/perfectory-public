@@ -1,7 +1,7 @@
 //! What a prefix keeps on R2 beside its archive, and under which names: the cache's
 //! keys, the id file and the gate the merge reads, and the served summary of the prefix's rows at its
-//! snapshot. This file and the handoff's (`foundation-outbox-publisher` `served_handoff.rs`) are the
-//! tile lanes' prefix shape: their digest is the prefixes' Dagster code version
+//! snapshot. This file, the recipe's and the handoffs' (`foundation-outbox-publisher`) are the tile
+//! lanes' prefix shape: their digest is the prefixes' Dagster code version
 //! (`tile_lane.PARTITION_SHAPE`), so a release that changes either re-materializes every prefix, and
 //! none is left under a name or a summary the merge no longer reads.
 
