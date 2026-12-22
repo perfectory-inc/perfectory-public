@@ -1141,8 +1141,23 @@ pub async fn edit(
     transition(&state, listing_id, "edit", &headers, Change::Fields(fields)).await
 }
 
+/// The longest free text a transition's reason or a reviewer's note holds: what the review screens let one type.
+pub(crate) const NOTE_MAX_CHARS: usize = 2000;
+
+/// The answer to a reason or a note past [`NOTE_MAX_CHARS`].
+pub(crate) fn note_refused(note: Option<&str>) -> Option<Refusal> {
+    note.is_some_and(|note| note.chars().count() > NOTE_MAX_CHARS)
+        .then(|| {
+            status(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &format!("a reason or a note is at most {NOTE_MAX_CHARS} characters"),
+            )
+        })
+}
+
 /// A transition's body: `reason`, which a rejection needs.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Reason {
     reason: Option<String>,
 }
@@ -1188,6 +1203,9 @@ pub async fn act(
             StatusCode::UNPROCESSABLE_ENTITY,
             "a rejection gives its reason",
         );
+    }
+    if let Some(refusal) = note_refused(reason.as_deref()) {
+        return refusal;
     }
     transition(&state, listing_id, action, &headers, Change::Status(reason)).await
 }

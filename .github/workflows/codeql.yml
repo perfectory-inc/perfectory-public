@@ -5,6 +5,10 @@ name: codeql
 # pushes, so each push cancelled the one before, no analysis finished, and every main commit carried a cancelled
 # check the host's deploy refused (nothing deployed after e4854c880). A scheduled run is a report on main that never
 # decides a deploy (release_checks.py treats this workflow's runs as reports, whatever their event).
+# Test code is not analyzed: its fixture passwords and fixed ivs opened critical alerts that buried the real ones.
+# CodeQL turns a query off everywhere or a file off for every query, never one query for some paths, so the test files
+# are left out (`paths-ignore`) and Rust's `#[cfg(test)]` items with them (the extractor sets `test` by default). Every
+# query still reads all production code.
 # The languages need no build (`build-mode: none`). Its open alerts reach Slack #alerts through security-alerts.yml,
 # which counts the open code scanning alerts on main by severity every hour (until
 # 2026-12-04 a verdict job here failed while a critical or high one was open, for the data host to relay).
@@ -25,6 +29,8 @@ jobs:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      CODEQL_EXTRACTOR_RUST_OPTION_CARGO_CFG_OVERRIDES: "-test"
     permissions:
       contents: read
       security-events: write
@@ -40,6 +46,11 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
+          config: |
+            paths-ignore:
+              - "**/tests/**"
+              - "**/tests.rs"
+              - "**/*_tests.rs"
       - uses: github/codeql-action/analyze@24c54180a607b1449ed407dd24f251e4e9147c8d # v4.38.3
         with:
           category: /language:${{ matrix.language }}

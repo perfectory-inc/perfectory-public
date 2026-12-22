@@ -100,7 +100,8 @@ pub fn operations(document: &mut Value, lifecycle: &Lifecycle) {
             .find(|t| t.action == action)
             .map_or("", |t| t.to.as_str());
         let reason = json!({ "required": action == "reject", "content": { "application/json": { "schema": {
-            "type": "object", "properties": { "reason": { "type": "string", "description": "사유 (감사 기록에 남는다)." } },
+            "type": "object", "additionalProperties": false,
+            "properties": { "reason": { "type": "string", "maxLength": crate::write::NOTE_MAX_CHARS, "description": "사유 (감사 기록에 남는다)." } },
             "required": if action == "reject" { json!(["reason"]) } else { json!([]) }
         } } } });
         let mut operation = transition(&format!("{action}: 상태 {to} 인 새 판."), reason);

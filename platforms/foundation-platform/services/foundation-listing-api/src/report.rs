@@ -24,8 +24,8 @@ use uuid::Uuid;
 use crate::{
     append_in, held, published,
     write::{
-        audit_object, caller, review_cursor, reviewer, status, writes, Actor, Refusal, ReviewPage,
-        REVIEW_LIMIT,
+        audit_object, caller, note_refused, review_cursor, reviewer, status, writes, Actor,
+        Refusal, ReviewPage, NOTE_MAX_CHARS, REVIEW_LIMIT,
     },
     AppState, Held,
 };
@@ -89,6 +89,7 @@ impl Reporting {
 
 /// A report's body.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Filed {
     reason: String,
     memo: Option<String>,
@@ -411,6 +412,7 @@ pub async fn review_one(
 
 /// A decision's body.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Decided {
     decision: String,
     note: Option<String>,
@@ -423,8 +425,8 @@ type Reported = (Uuid, Uuid, Option<Uuid>, Option<Uuid>, bool);
 /// `POST /v1/review/reports/{report_id}:decide`: a reviewer's one decision on a report.
 ///
 /// `200` with the report as the review reads it; `404` for no such report, `409` when it has its decision, `422` for a
-/// decision the contract has not, a restriction's days it does not offer, or no note (every decision but dismiss gives
-/// one).
+/// decision the contract has not, a restriction's days it does not offer, no note (every decision but dismiss gives
+/// one) or one too long.
 #[allow(clippy::too_many_lines)] // one request's checks, then its one transaction
 pub async fn decide(
     State(state): State<AppState>,
@@ -466,6 +468,9 @@ pub async fn decide(
             StatusCode::UNPROCESSABLE_ENTITY,
             "this decision gives its note",
         );
+    }
+    if let Some(refusal) = note_refused(note.as_deref()) {
+        return refusal;
     }
     let days = match (decision.effect, decided.days) {
         (Effect::RestrictPosting, Some(days)) if decision.days.contains(&days) => Some(days),
@@ -747,7 +752,7 @@ pub fn operations(paths: &mut Value, report: &Reporting) {
             "type": "object", "required": ["decision"], "additionalProperties": false,
             "properties": {
                 "decision": { "enum": decisions },
-                "note": { "type": ["string", "null"], "description": "직원 메모 (감사 기록에 남고 신고자·소유자에게는 안 보인다). dismiss 말고는 필수." },
+                "note": { "type": ["string", "null"], "maxLength": NOTE_MAX_CHARS, "description": "직원 메모 (감사 기록에 남고 신고자·소유자에게는 안 보인다). dismiss 말고는 필수." },
                 "days": { "type": ["integer", "null"], "enum": days.iter().map(|d| json!(d)).chain([Value::Null]).collect::<Vec<_>>(),
                           "description": "restrict 의 기간 (일)." }
             }
