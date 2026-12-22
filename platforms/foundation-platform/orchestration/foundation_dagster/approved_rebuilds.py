@@ -36,7 +36,7 @@ from foundation_dagster import january_preview
 from foundation_dagster import sido_partitions
 
 SENSOR = "approved_rebuilds"
-PLAN_TAG = "perfectory-platform/approved-rebuild"
+PLAN_TAG = collect_lane.PLAN_TAG
 PARTITION_TAG = "dagster/partition"
 
 

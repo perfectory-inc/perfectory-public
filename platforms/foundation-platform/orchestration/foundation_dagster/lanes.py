@@ -965,7 +965,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             # Dagster's RetryPolicy passes over a Failure that allows no retry (1.13.27 plan/utils.py).
             if retried and not (stopped or spent):
                 raise Failure(str(error), allow_retries=True) from None
-            raise collect_lane.deterministic_failure(context, str(error)) from None
+            raise collect_lane.deterministic_failure(
+                context, str(error), report=None if stopped or spent else error.report) from None
         # A command that wrote nothing under a rebuild did not read the version (code_change.outcome); a probe judges
         # its own result.
         word = result["outcome"] if probe is not None else code_change.outcome(result["outcome"], extra, result["report"].summary)
