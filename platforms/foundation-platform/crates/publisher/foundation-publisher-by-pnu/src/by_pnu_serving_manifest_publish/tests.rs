@@ -12,7 +12,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::{
     commit, document_schema_version, gold_table, read_existing, roll_back, RollbackConfig,
 };
-use crate::by_pnu_gateway_contract::{by_pnu_serving_patch_policy, ByPnuLane};
+use crate::by_pnu_gateway_contract::{by_pnu_serving_patch_policy, section_pack_policy, ByPnuLane};
 use crate::by_pnu_serving_manifest::{PatchEntry, ServedManifest, ServingManifest};
 use crate::by_pnu_serving_store::ByPnuServingStore;
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
@@ -171,6 +171,57 @@ fn plant_pin(root: &Path, lane: ByPnuLane, published: &str, snapshot: &str) -> a
         root.join(crate::by_pnu_serving_pins::LOCAL_TAGS_FILE),
         serde_json::to_vec(&tags)?,
     )?;
+    Ok(())
+}
+
+/// The Worker reads one pack format: a publish in another keeps the last state of the replaced one
+/// under its format, and a later publish of the new format leaves it.
+#[tokio::test]
+async fn a_publish_in_another_pack_format_keeps_the_last_state_of_the_replaced_one(
+) -> anyhow::Result<()> {
+    let fx = Fixture::two_patches(ByPnuLane::Parcel, "format").await?;
+    let policy = section_pack_policy()?;
+    let format = policy.format_version;
+    let state = |format_version: u16, reflected: &str| -> anyhow::Result<Vec<u8>> {
+        let mut manifest = fx.manifest(2, reflected)?;
+        manifest.section_packs = Some(serde_json::from_value(serde_json::json!({
+            "schema_version": policy.manifest_section_packs_schema_version,
+            "format_version": format_version,
+            "unit_prefix_length": policy.unit_prefix_length,
+            "document_schema_version": document_schema_version(fx.lane),
+            "gold_table": gold_table(fx.lane).to_string(),
+            "reflected_gold_iceberg_snapshot_id": reflected,
+            "document_count": 100,
+            "sections": [{
+                "name": "documents",
+                "generation": 1,
+                "gold_iceberg_snapshot_id": BASE_SNAPSHOT,
+                "document_count": 100,
+                "pack_count": 1,
+                "patch_floor": 0,
+            }],
+            "patches": [],
+        }))?);
+        manifest.to_bytes()
+    };
+    let kept = by_pnu::manifest_format_state_key(fx.lane, format + 1)?;
+    let replaced = state(format + 1, NEXT_SNAPSHOT)?;
+    for body in [
+        replaced.clone(),
+        state(format, LATER_SNAPSHOT)?,
+        state(format, NEXT_SNAPSHOT)?,
+    ] {
+        assert!(!fx.store.exists(&kept).await? || fx.store.read_bytes(&kept).await? == replaced);
+        let live = read_existing(&fx.store).await?;
+        commit(&fx.store, Some(&live), &body).await?;
+    }
+    assert_eq!(fx.store.read_bytes(&kept).await?, replaced);
+    assert!(
+        !fx.store
+            .exists(&by_pnu::manifest_format_state_key(fx.lane, format)?)
+            .await?,
+        "a publish of the same format keeps nothing"
+    );
     Ok(())
 }
 

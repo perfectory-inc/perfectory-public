@@ -305,7 +305,9 @@ async fn read_existing(store: &ByPnuServingStore) -> anyhow::Result<StoredManife
 }
 
 /// Stores the replaced manifest in the history, then writes the new one over exactly the version
-/// read at the start (or, on a first publication, only where none exists).
+/// read at the start (or, on a first publication, only where none exists). A manifest of another
+/// pack format is kept under its format too, so the Worker that reads it serves on until the one
+/// that reads the new format is deployed.
 pub async fn commit(
     store: &ByPnuServingStore,
     existing: Option<&StoredManifest>,
@@ -330,6 +332,23 @@ pub async fn commit(
             .write_manifest_history(&key, &existing.bytes, &checksum)
             .await?;
         tracing::info!(history_key = %key, "replaced manifest stored in the history");
+        let format = |manifest: &ServedManifest| {
+            manifest
+                .section_packs
+                .as_ref()
+                .map(|packs| packs.format_version)
+        };
+        if let Some(replaced) = format(&existing.manifest) {
+            if format(&ServedManifest::parse(lane, body)?) != Some(replaced) {
+                store
+                    .write_manifest_format_state(replaced, &existing.bytes, &checksum)
+                    .await?;
+                tracing::info!(
+                    format = replaced,
+                    "last state of the replaced pack format kept"
+                );
+            }
+        }
     }
     let checksum = format!("{:x}", Sha256::digest(body));
     store

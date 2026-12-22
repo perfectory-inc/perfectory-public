@@ -405,6 +405,30 @@ impl ByPnuServingStore {
         .map(|_| ())
     }
 
+    /// Keeps the exact bytes of the last manifest of pack format `format`, for the Worker that still
+    /// reads it: over an earlier one, as a lane may switch, step back and switch again.
+    ///
+    /// # Errors
+    /// Returns an error when the write fails.
+    pub async fn write_manifest_format_state(
+        &self,
+        format: u16,
+        body: &[u8],
+        sha256: &str,
+    ) -> anyhow::Result<()> {
+        let policy = self.lane.policy()?;
+        self.put(PutObjectRequest {
+            key: by_pnu::manifest_format_state_key(self.lane, format)?,
+            body: body.to_vec(),
+            content_type: policy.content_type.clone(),
+            cache_control: policy.manifest_cache_control.clone(),
+            write_mode: ObjectWriteMode::OverwriteAllowed,
+            sha256: Some(sha256.to_owned()),
+        })
+        .await?;
+        Ok(())
+    }
+
     async fn create_only(
         &self,
         key: &str,
