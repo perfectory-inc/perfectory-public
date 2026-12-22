@@ -154,7 +154,10 @@ fn a_factory_parcel_carries_its_dongs_factory_deals_masked_ones_too() -> anyhow:
     cancelled.cancelled = true;
     let mut home = Deal::new("h-1", OTHER_NAME, "7", "2098-03-01");
     home.dataset = "real_transaction_detached_house_trade".to_owned();
+    let mut field = Deal::new("l-1", OTHER_NAME, "9**", "2098-03-02").land(500.0);
+    field.dataset = "real_transaction_land_trade".to_owned();
     let deals = rows(&[
+        field,
         Deal::new("m-1", OTHER_NAME, "3**", "2098-04-02"),
         own,
         cancelled,
@@ -191,28 +194,27 @@ fn a_factory_parcel_carries_its_dongs_factory_deals_masked_ones_too() -> anyhow:
         .as_array()
         .cloned()
         .unwrap_or_default();
-    let industrial: Vec<&Value> = region
-        .iter()
-        .filter(|d| d["dataset_slug"] == INDUSTRIAL)
-        .collect();
-    assert_eq!(industrial.len(), 1);
+    // The 공장창고 row alone: a land deal of the 법정동 changes no document but its own parcel's.
+    assert_eq!(region.len(), 1);
+    assert_eq!(region[0]["dataset_slug"], INDUSTRIAL);
     assert_eq!(
         (
-            industrial[0]["deal_count"].clone(),
-            industrial[0]["cancelled_count"].clone()
+            region[0]["deal_count"].clone(),
+            region[0]["cancelled_count"].clone()
         ),
         (json!(3), json!(1))
     );
     assert_eq!(
-        industrial[0]["land_price_per_m2_10k_krw"]["median"],
+        region[0]["land_price_per_m2_10k_krw"]["median"],
         json!(56.3)
     );
-    // A house parcel shows its own deal and no factory comparables.
+    // A house parcel shows its own deal, no factory comparables and no region row.
     let (house_doc, house_total, ..) = &docs[&house];
     assert_eq!(
         (*house_total, house_doc["comparables"].clone()),
         (1, json!([]))
     );
+    assert_eq!(house_doc["region"]["datasets"], json!([]));
     Ok(())
 }
 
