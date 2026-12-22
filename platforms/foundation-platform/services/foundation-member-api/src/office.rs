@@ -670,7 +670,10 @@ impl Queries {
                     // Postgres's base64 breaks a line every 76 characters.
                     let sealed: String = sealed.split_whitespace().collect();
                     let sealed = base64::engine::general_purpose::STANDARD.decode(sealed)?;
-                    email_hint(&vault.open(person, "email", contact_id, &sealed).await?)
+                    let [_, email, _] = vault
+                        .open(person, contact_id, [None, Some(&sealed), None])
+                        .await?;
+                    email.as_deref().and_then(email_hint)
                 }
                 None => None,
             };

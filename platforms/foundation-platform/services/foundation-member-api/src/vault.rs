@@ -14,26 +14,29 @@ use aws_sdk_kms::{
 };
 use uuid::Uuid;
 
+use crate::SEALED_COLUMNS;
+
+/// A value for each of a contact's sealed columns, in [`SEALED_COLUMNS`]' order; `None` for one it has none of.
+pub type Columns<T> = [Option<T>; SEALED_COLUMNS.len()];
+
 /// Seals and opens a contact's column values, and makes the value a phone is found by.
 #[async_trait]
 pub trait Vault: Send + Sync {
-    /// `value` of `column` of the contact `contact_id` of `member_id`, sealed with that member's key to that column of
-    /// that contact.
+    /// `values` of the contact `contact_id` of `member_id`, each sealed with that member's key, asked once, to its
+    /// column of that contact.
     async fn seal(
         &self,
         member_id: Uuid,
-        column: &str,
         contact_id: Uuid,
-        value: &str,
-    ) -> anyhow::Result<Vec<u8>>;
-    /// The value `seal` sealed to `column` of `contact_id` of `member_id`; an error once the member's key is gone.
+        values: Columns<&str>,
+    ) -> anyhow::Result<Columns<Vec<u8>>>;
+    /// The values `seal` sealed to their columns of `contact_id` of `member_id`; an error once the member's key is gone.
     async fn open(
         &self,
         member_id: Uuid,
-        column: &str,
         contact_id: Uuid,
-        sealed: &[u8],
-    ) -> anyhow::Result<String>;
+        sealed: Columns<&[u8]>,
+    ) -> anyhow::Result<Columns<String>>;
     /// What `phone` is found by: the same for every way of writing the same digits.
     async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>>;
     /// What an identity verification's CI is kept as: its HMAC, 32 bytes, never the CI.
@@ -128,7 +131,8 @@ async fn key_to_seal(
     wrap.unwrap(member_id, &kept).await
 }
 
-/// `value` sealed with `member_id`'s key to `column` of `contact_id`: `SEALED_V1`, the nonce, the ciphertext and tag.
+/// `values`, each sealed with `member_id`'s key to its column of `contact_id`: `SEALED_V1`, the nonce, the ciphertext
+/// and tag. The key is asked once, and not at all for no value.
 ///
 /// # Errors
 /// The key cannot be made, kept or opened.
@@ -136,59 +140,71 @@ pub async fn seal_with(
     wrap: &dyn KeyWrap,
     keys: &dyn MemberKeys,
     member_id: Uuid,
-    column: &str,
     contact_id: Uuid,
-    value: &str,
-) -> anyhow::Result<Vec<u8>> {
+    values: Columns<&str>,
+) -> anyhow::Result<Columns<Vec<u8>>> {
+    let mut all = Columns::default();
+    if values.iter().all(Option::is_none) {
+        return Ok(all);
+    }
     let key = cipher(&key_to_seal(wrap, keys, member_id).await?)?;
-    let mut body = value.as_bytes().to_vec();
-    let nonce = key
-        .seal_in_place_append_tag(
-            Aad::from(additional(member_id, column, contact_id)),
-            &mut body,
-        )
-        .map_err(|_| anyhow::anyhow!("a contact's {column} did not seal"))?;
-    let mut sealed = Vec::with_capacity(1 + NONCE_LEN + body.len());
-    sealed.push(SEALED_V1);
-    sealed.extend_from_slice(nonce.as_ref());
-    sealed.extend_from_slice(&body);
-    Ok(sealed)
+    for ((column, value), sealed) in SEALED_COLUMNS.into_iter().zip(values).zip(&mut all) {
+        let Some(value) = value else { continue };
+        let mut body = value.as_bytes().to_vec();
+        let nonce = key
+            .seal_in_place_append_tag(
+                Aad::from(additional(member_id, column, contact_id)),
+                &mut body,
+            )
+            .map_err(|_| anyhow::anyhow!("a contact's {column} did not seal"))?;
+        *sealed = Some([&[SEALED_V1], nonce.as_ref().as_slice(), &body].concat());
+    }
+    Ok(all)
 }
 
-/// The value [`seal_with`] sealed; never makes a key.
+/// The values [`seal_with`] sealed; never makes a key, and asks it once (not at all for no value).
 ///
 /// # Errors
-/// `member_id` has no key (erased), or `sealed` is not a value sealed with it to `column` of `contact_id`.
+/// `member_id` has no key (erased), or one is not a value sealed with it to its column of `contact_id`.
 pub async fn open_with(
     wrap: &dyn KeyWrap,
     keys: &dyn MemberKeys,
     member_id: Uuid,
-    column: &str,
     contact_id: Uuid,
-    sealed: &[u8],
-) -> anyhow::Result<String> {
+    sealed: Columns<&[u8]>,
+) -> anyhow::Result<Columns<String>> {
+    let mut all = Columns::default();
+    if sealed.iter().all(Option::is_none) {
+        return Ok(all);
+    }
     let Some(wrapped) = keys.get(member_id).await? else {
         bail!("member {member_id} has no key: what was sealed with it opens no more");
     };
     let key = cipher(&wrap.unwrap(member_id, &wrapped).await?)?;
-    let Some((&SEALED_V1, rest)) = sealed.split_first() else {
-        bail!("a contact's {column} is not a sealed value");
-    };
-    if rest.len() < NONCE_LEN {
-        bail!("a contact's {column} is not a sealed value");
+    for ((column, sealed), value) in SEALED_COLUMNS.into_iter().zip(sealed).zip(&mut all) {
+        let Some(sealed) = sealed else { continue };
+        let Some((&SEALED_V1, rest)) = sealed.split_first() else {
+            bail!("a contact's {column} is not a sealed value");
+        };
+        if rest.len() < NONCE_LEN {
+            bail!("a contact's {column} is not a sealed value");
+        }
+        let (nonce, body) = rest.split_at(NONCE_LEN);
+        let nonce = Nonce::try_assume_unique_for_key(nonce)
+            .map_err(|_| anyhow::anyhow!("a sealed value's nonce"))?;
+        let mut body = body.to_vec();
+        let opened = key
+            .open_in_place(
+                nonce,
+                Aad::from(additional(member_id, column, contact_id)),
+                &mut body,
+            )
+            .map_err(|_| {
+                anyhow::anyhow!("a contact's {column} does not open with its member's key")
+            })?;
+        *value = Some(String::from_utf8(opened.to_vec()).context("a sealed value is not text")?);
     }
-    let (nonce, body) = rest.split_at(NONCE_LEN);
-    let nonce = Nonce::try_assume_unique_for_key(nonce)
-        .map_err(|_| anyhow::anyhow!("a sealed value's nonce"))?;
-    let mut body = body.to_vec();
-    let opened = key
-        .open_in_place(
-            nonce,
-            Aad::from(additional(member_id, column, contact_id)),
-            &mut body,
-        )
-        .map_err(|_| anyhow::anyhow!("a contact's {column} does not open with its member's key"))?;
-    String::from_utf8(opened.to_vec()).context("a sealed value is not text")
+    Ok(all)
 }
 
 /// The keys in S3: `<prefix><member_id>`, created only if absent.
@@ -460,26 +476,22 @@ impl KeyWrap for KmsVault {
 
 #[async_trait]
 impl Vault for KmsVault {
-    // shortcut: every value asks S3 and KMS for its member's key (three values, three asks), until a contact write is
-    // slow enough to keep opened keys a moment (the Encryption SDK's caching).
     async fn seal(
         &self,
         member_id: Uuid,
-        column: &str,
         contact_id: Uuid,
-        value: &str,
-    ) -> anyhow::Result<Vec<u8>> {
-        seal_with(self, &self.keys, member_id, column, contact_id, value).await
+        values: Columns<&str>,
+    ) -> anyhow::Result<Columns<Vec<u8>>> {
+        seal_with(self, &self.keys, member_id, contact_id, values).await
     }
 
     async fn open(
         &self,
         member_id: Uuid,
-        column: &str,
         contact_id: Uuid,
-        sealed: &[u8],
-    ) -> anyhow::Result<String> {
-        open_with(self, &self.keys, member_id, column, contact_id, sealed).await
+        sealed: Columns<&[u8]>,
+    ) -> anyhow::Result<Columns<String>> {
+        open_with(self, &self.keys, member_id, contact_id, sealed).await
     }
 
     async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>> {
@@ -514,7 +526,10 @@ impl Vault for KmsVault {
 mod tests {
     use std::{
         collections::{btree_map::Entry, BTreeMap},
-        sync::Mutex,
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            Mutex,
+        },
     };
 
     use async_trait::async_trait;
@@ -543,11 +558,12 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct Keys(Mutex<BTreeMap<Uuid, Vec<u8>>>);
+    struct Keys(Mutex<BTreeMap<Uuid, Vec<u8>>>, AtomicUsize);
 
     #[async_trait]
     impl MemberKeys for Keys {
         async fn get(&self, member_id: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
+            self.1.fetch_add(1, Ordering::Relaxed);
             Ok(self
                 .0
                 .lock()
@@ -603,36 +619,77 @@ mod tests {
     ) -> anyhow::Result<()> {
         let keys = Keys::default();
         let (member, other, contact) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        let name = seal_with(&Wrap, &keys, member, "name", contact, "홍길동").await?;
-        let email = seal_with(&Wrap, &keys, member, "email", contact, "a@example.com").await?;
+        let [name, email, phone] = seal_with(
+            &Wrap,
+            &keys,
+            member,
+            contact,
+            [Some("홍길동"), Some("a@example.com"), None],
+        )
+        .await?;
+        assert_eq!(phone, None, "nothing to seal");
         assert_eq!(
             keys.0.lock().map(|k| k.len()).unwrap_or_default(),
             1,
             "one key a member"
         );
+        let asked = keys.1.load(Ordering::Relaxed);
         assert_eq!(
-            open_with(&Wrap, &keys, member, "name", contact, &name).await?,
-            "홍길동"
+            open_with(
+                &Wrap,
+                &keys,
+                member,
+                contact,
+                [name.as_deref(), email.as_deref(), None]
+            )
+            .await?,
+            [
+                Some("홍길동".to_owned()),
+                Some("a@example.com".to_owned()),
+                None
+            ]
         );
         assert_eq!(
-            open_with(&Wrap, &keys, member, "email", contact, &email).await?,
-            "a@example.com"
+            keys.1.load(Ordering::Relaxed) - asked,
+            1,
+            "the key is asked once for a contact"
         );
-        assert!(open_with(&Wrap, &keys, member, "email", contact, &name)
-            .await
-            .is_err());
+        let name = name.as_deref();
         assert!(
-            open_with(&Wrap, &keys, member, "name", Uuid::now_v7(), &name)
+            open_with(&Wrap, &keys, member, contact, [None, name, None])
                 .await
-                .is_err()
+                .is_err(),
+            "another column"
         );
-        seal_with(&Wrap, &keys, other, "name", contact, "x").await?;
         assert!(
-            open_with(&Wrap, &keys, other, "name", contact, &name)
+            open_with(&Wrap, &keys, member, Uuid::now_v7(), [name, None, None])
+                .await
+                .is_err(),
+            "another contact"
+        );
+        seal_with(&Wrap, &keys, other, contact, [Some("x"), None, None]).await?;
+        assert!(
+            open_with(&Wrap, &keys, other, contact, [name, None, None])
                 .await
                 .is_err(),
             "another member's key"
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_contact_with_no_value_makes_and_asks_no_key() -> anyhow::Result<()> {
+        let keys = Keys::default();
+        let (member, contact) = (Uuid::now_v7(), Uuid::now_v7());
+        assert_eq!(
+            seal_with(&Wrap, &keys, member, contact, [None; 3]).await?,
+            [None, None, None]
+        );
+        assert_eq!(
+            open_with(&Wrap, &keys, member, contact, [None; 3]).await?,
+            [None, None, None]
+        );
+        assert_eq!(keys.1.load(Ordering::Relaxed), 0);
         Ok(())
     }
 
@@ -643,16 +700,19 @@ mod tests {
     {
         let keys = Keys::default();
         let (member, staying, contact) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        let backup = seal_with(&Wrap, &keys, member, "phone", contact, "010-0000-0000").await?;
-        let kept = seal_with(&Wrap, &keys, staying, "phone", contact, "010-0000-0000").await?;
+        let phone = [None, None, Some("010-0000-0000")];
+        let backup = seal_with(&Wrap, &keys, member, contact, phone).await?;
+        let kept = seal_with(&Wrap, &keys, staying, contact, phone).await?;
+        let backup = backup.each_ref().map(Option::as_deref);
+        let kept = kept.each_ref().map(Option::as_deref);
         keys.shred(member, None).await?;
-        assert!(open_with(&Wrap, &keys, member, "phone", contact, &backup)
+        assert!(open_with(&Wrap, &keys, member, contact, backup)
             .await
             .is_err());
         assert!(keys.get(member).await?.is_none(), "opening makes no key");
         assert_eq!(
-            open_with(&Wrap, &keys, staying, "phone", contact, &kept).await?,
-            "010-0000-0000"
+            open_with(&Wrap, &keys, staying, contact, kept).await?,
+            [None, None, Some("010-0000-0000".to_owned())]
         );
         Ok(())
     }
