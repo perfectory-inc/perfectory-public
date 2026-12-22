@@ -137,7 +137,7 @@ corepack pnpm@12.21.0 run verify:local
 ## 되돌리기
 
 `rollback-<레인>-by-pnu-section-packs`(발행자 `foundation-outbox-publisher` 의 명령)는 잘못 발행된 묶음을
-되돌릴 때 **사람이** 쓰는 사고 대응 명령이다. 일정·레인·스크립트는 이것을 부르지 않는다. manifest 만 바꾸고 묶음은
+되돌릴 때 **사람이** 쓰는 사고 대응 명령이다. 일정과 레인은 이것을 부르지 않는다. manifest 만 바꾸고 묶음은
 건드리지 않으며, 바꾸기 전 manifest 는 이력에 남는다. 모든 레인에 있다(`rollback-parcel-by-pnu-section-packs` 등).
 
 환경 변수의 앞자리 `P` 는 레인마다 다르다: 필지는 `FOUNDATION_PLATFORM_PARCEL_BY_PNU_SERVING`, 건물은
@@ -149,15 +149,25 @@ corepack pnpm@12.21.0 run verify:local
 | `P_OUTPUT_STORAGE_DRIVER` | `r2`. 비우면 `local` 이고, 그때는 `P_OUTPUT_ROOT` 폴더가 저장소다 |
 | `P_ROLLBACK_TO_PREVIOUS_PACK_STATE` | `true`: 이력에서 바로 앞 묶음 상태를 찾는다 |
 | `P_ROLLBACK_TO_MANIFEST_KEY` | 위 대신, 돌아갈 이력 키를 직접 적는다. 둘 중 하나만 준다 |
-| `P_ROLLBACK_DRY_RUN` | `true`: 검사하고 쓸 manifest 를 출력만 한다 |
+| `P_ROLLBACK_DRY_RUN` | `true`: 검사하고 무엇이 바뀔지만 출력한다 |
 
-1. `P_ROLLBACK_DRY_RUN=true` 로 먼저 돌려 `rollback_to` 와 세대를 읽는다.
-2. 그 변수를 빼고 다시 돌린다. 그 사이 다른 발행이 manifest 를 바꿨으면 쓰지 않고 거절한다.
-3. `show-<레인>-by-pnu-serving-state` 로 서빙 중인 세대를 확인한다.
+AWS 에서는 운영 확인의 `launch-run` 이 이 명령의 문이다. 굽기 레인마다 `<레인 id>_rollback` 작업이 있고
+(`orchestration/foundation_dagster/by_pnu_rollback.py`), 센서와 일정은 이 작업을 부를 수 없다. 그 레인의 역할과 자리(pool)로
+돌아서, 같은 레인의 굽기가 도는 동안에는 기다린다.
+
+1. 무엇이 바뀔지만 본다: `{"lane": "by_pnu_parcel_bake", "job": "rollback", "to": "previous", "reason": "…"}`.
+   실행 로그의 `"rollback":` 줄에 지금 서빙하는 상태(`served`), 돌아갈 상태(`back`)와 그 이력 키(`rollback_to`)가 있다.
+2. 되돌린다: 같은 인자에 `"to"` 를 그 이력 키로, `"dry_run": false` 를 더한다. `previous` 로는 쓰지 않는다. 그 사이
+   다른 발행이 manifest 를 바꿨으면 쓰지 않고 거절한다.
+3. 1 을 다시 돌려 `served` 가 바뀌었는지 본다.
+
+되돌린 뒤 엣지는 manifest 사본이 사는 60초 안에 새 상태로 넘어간다. 답의 엣지 사본은 세대와 패치 번호로 이름이 달라 옛 답과
+섞이지 않고, 새 굽기는 묶음이 있는 가장 높은 번호 다음을 쓰므로 물린 번호를 다시 쓰지 않는다. 이미 받은 브라우저는
+`max-age`(1시간)까지 옛 답을 쓸 수 있다. Gold 가 다시 바뀌면 레인은 그 Gold 를 앞으로 굽는다: 잘못이 Gold 나 코드에
+있으면 고칠 때까지 그 레인의 센서를 멈춘다(`instigators` 의 `stop` 과 `name`).
 
 갈아 끼운 세대가 정리 기간을 넘겨 지워졌으면 거절한다: 그때는 Gold 에서 다시 굽는다. R2 에 쓸 자격과 카탈로그
-접속(스냅숏 고정)이 있는 곳에서 돌려야 한다. AWS 에서는 그 자격을 굽기 레인의 실행만 발급받으므로, 사람이 이 명령을
-부르는 문은 아직 없다.
+접속(스냅숏 고정)이 있는 곳에서 돌려야 한다. AWS 에서는 그 자격을 굽기 레인의 역할만 발급받는다.
 
 ## Gold와 웹 계약 검증
 

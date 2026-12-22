@@ -719,7 +719,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(lines[-2], {"lanes": len(CONTRACT["collect"]["lanes"]), "unproven": [never], "stopped": [idle]})
         self.assertNotRegex(prod_check.lanes_unproven.QUERY.lower(), r"mutation|subscription")
 
-    def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True, platform=None, version="v2"):
+    def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True, platform=None, version="v2", jobs=()):
         sent = []
 
         def urlopen(request, timeout):
@@ -732,7 +732,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 nodes = [{"name": "__repository__", "location": {"name": f"location-{n}"},
                           "jobs": [{"name": name, "runTags": [{"key": "ecs/task_overrides", "value": f"role of {name}"}] if tagged else []}
                                    for name in ("lineage_stewardship_job", "legal_dong_code_current_job", "other_job",
-                                                "event_log_cleanup_job")],
+                                                "event_log_cleanup_job", *jobs)],
                           "assetNodes": [{"jobNames": ["legal_dong_code_current_job"], "opVersion": version},
                                          {"jobNames": ["other_job"], "opVersion": "other"}]}
                          for n in range(holders)]
@@ -892,6 +892,30 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         for area in ("281", "2811", "281100"):
             self.assertEqual(self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": area},
                                          platform=platform)[0], prod_check.REFUSED, area)
+
+    def test_a_by_pnu_lane_is_rolled_back_only_to_a_state_its_dry_run_named(self):
+        # Any bake lane, listed or not; a dry run unless told otherwise.
+        lane, key = "by_pnu_parcel_price_bake", "serving/parcels/price/by-pnu/manifest-history/x.json"
+        back = prod_check.by_pnu_rollback
+        self.assertNotIn(lane, CHECKS["launch"]["lanes"])
+        args = {"lane": lane, "job": "rollback", "reason": "bad publish"}
+        spent = [{"runId": "r7", "jobName": f"{lane}_rollback", "status": "SUCCESS", "startTime": 1.0, "endTime": 2.0, "tags": []}]
+        for given, config in (({"to": "previous"}, {"to": "previous", "dry_run": True}),
+                              ({"to": key, "dry_run": False}, {"to": key, "dry_run": False})):
+            code, _, sent = self.launch({**args, **given}, today=spent, jobs=(f"{lane}_rollback",))
+            self.assertEqual(code, 0, given)
+            params = sent[-1]["variables"]["params"]
+            self.assertEqual(params["selector"]["jobName"], f"{lane}_rollback")
+            self.assertEqual(params["runConfigData"], {"ops": {f"{lane}_roll_back": {"config": config}}})
+            tags = {tag["key"]: tag["value"] for tag in params["executionMetadata"]["tags"]}
+            self.assertEqual((tags["dagster/max_retries"], tags["ecs/task_overrides"]), ("0", f"role of {lane}_rollback"))
+            self.assertIn("dagster/max_runtime", tags)
+        for refused in ({}, {"to": ""}, {"to": "previous", "dry_run": False}, {"to": key, "dry_run": "no"},
+                        {"to": key, "sido": "28"}, {"to": key, "verify_sido": "28"},
+                        {"to": key, "lane": "lineage_stewardship"}, {"to": key, "job": "job", "lane": "by_pnu_parcel_bake"}):
+            code, _, sent = self.launch({**args, **refused}, jobs=(f"{lane}_rollback",))
+            self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
+        self.assertEqual(back.launch_entry(lane, {"job": "job"}, CONTRACT), None)
 
     def test_the_launch_check_launches_a_verifying_lane_for_its_one_sido_once_approved(self):
         # Coordinator 2026-12-19: after January's builds and bakes every verifying lane runs once for one 시도

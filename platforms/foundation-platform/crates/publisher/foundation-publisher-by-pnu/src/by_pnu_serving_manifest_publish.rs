@@ -2,15 +2,15 @@
 //!
 //! The manifest is the lane's one mutable object. `publish-<lane>-by-pnu-section-packs`
 //! (`section_packs::publish`) moves it forward; `rollback-<lane>-by-pnu-section-packs` ([`run`]) moves
-//! it back, and is a person's command for an incident: no lane, schedule or script runs it (how to run
-//! it: `services/foundation-by-pnu-gateway/README.md`).
+//! it back, and is a person's command for an incident: no lane or schedule runs it (how to run it:
+//! `services/foundation-by-pnu-gateway/README.md`).
 //!
 //! A rollback publishes a manifest the lane's history holds, accepted only when it is the live
 //! manifest's packs a step back (a previous generation still kept, or the live one without its newest
 //! patches) or the live manifest minus its newest object patches.
 //! `ROLLBACK_TO_PREVIOUS_PACK_STATE=true` finds the previous pack state,
-//! `ROLLBACK_TO_MANIFEST_KEY` names one. With `ROLLBACK_DRY_RUN=true` the rollback is checked and its
-//! manifest printed, nothing written.
+//! `ROLLBACK_TO_MANIFEST_KEY` names one. With `ROLLBACK_DRY_RUN=true` the rollback is checked and
+//! nothing written. Either way one line says what is served and what it goes back to ([`served_state`]).
 //!
 //! Every write first stores the manifest it replaces, create-only, under the lane's manifest
 //! history, so the bucket keeps every state it served. The manifest write is a compare-and-swap over
@@ -81,34 +81,51 @@ pub fn gold_table(lane: ByPnuLane) -> lakehouse_domain::TableName {
     lane.gold().table_name
 }
 
-/// Rolls the lane's manifest back, or with `ROLLBACK_DRY_RUN=true` prints the manifest it would write.
+/// Rolls the lane's manifest back, or with `ROLLBACK_DRY_RUN=true` only says what that would change.
 ///
 /// # Errors
 /// Refuses on any failed gate; the manifest is then unchanged.
 pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     let config = RollbackConfig::from_env(lane)?;
     let store = ByPnuServingStore::open(lane, &config.output)?;
-    if config.dry_run {
-        let (key, manifest) = check_rollback(&config, &store).await?;
-        println!(
-            "{}",
-            serde_json::json!({"dry_run": true, "rollback_to": key,
-                               "manifest": serde_json::from_slice::<serde_json::Value>(&manifest.to_bytes()?)?})
-        );
-        return Ok(());
-    }
-    let manifest = roll_back(&config, &store).await?;
-    tracing::info!(
-        unit = lane.unit(),
-        output_bucket = store.bucket().unwrap_or("(local)"),
-        base_generation = manifest.base_generation,
-        patches = manifest.patches.len(),
-        newest_patch = manifest.patches.first().map_or(0, |patch| patch.generation),
-        reflected_gold_iceberg_snapshot_id = %manifest.reflected_gold_iceberg_snapshot_id,
-        object_count = manifest.object_count,
-        "by-PNU serving manifest rolled back"
+    let served = read_existing(&store).await?;
+    let (key, manifest) = if config.dry_run {
+        check_rollback(&config, &store).await?
+    } else {
+        (config.target.clone(), roll_back(&config, &store).await?)
+    };
+    println!(
+        "{}",
+        serde_json::json!({"rollback": lane.name(), "dry_run": config.dry_run, "rollback_to": key,
+                           "served": served_state(&served.bytes)?, "back": served_state(&manifest.to_bytes()?)?})
     );
     Ok(())
+}
+
+/// What a manifest serves, short enough for one log line: each section's generation, the pack
+/// patches, the documents and the Gold snapshot they reflect. The manifest itself lists every unit.
+fn served_state(manifest: &[u8]) -> anyhow::Result<serde_json::Value> {
+    let manifest: serde_json::Value = serde_json::from_slice(manifest)?;
+    let packs = &manifest["section_packs"];
+    let generations: serde_json::Map<_, _> = packs["sections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|section| {
+            Some((
+                section["name"].as_str()?.to_owned(),
+                section["generation"].clone(),
+            ))
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "published_at_utc": manifest["published_at_utc"],
+        "generations": generations,
+        "patches": packs["patches"].as_array().map_or(0, Vec::len),
+        "newest_patch": packs["patches"][0]["patch"],
+        "documents": packs["document_count"],
+        "gold_snapshot": packs["reflected_gold_iceberg_snapshot_id"],
+    }))
 }
 
 #[derive(Clone, Debug)]

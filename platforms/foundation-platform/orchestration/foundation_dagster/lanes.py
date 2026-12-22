@@ -102,7 +102,7 @@ from foundation_dagster import member_standing  # noqa: E402
 from foundation_dagster import privacy  # noqa: E402
 from foundation_dagster import approved_rebuilds  # noqa: E402
 from foundation_dagster import outbox  # noqa: E402
-from foundation_dagster import refetch, rehearsal_lane  # noqa: E402
+from foundation_dagster import by_pnu_rollback, refetch, rehearsal_lane  # noqa: E402
 from foundation_dagster import restored_database  # noqa: E402
 from foundation_dagster import sido_partitions  # noqa: E402
 from foundation_dagster import source_read_checks  # noqa: E402
@@ -1443,7 +1443,8 @@ def definitions():
     # The console's run-now requests start the lane jobs here (operator_requests.py).
     sensors.extend(operator_requests.sensors(jobs, platform))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
-                             jobs=[*jobs, *rehearsal_lane.jobs(lanes, platform, job_list, pipes_launcher)])
+                             jobs=[*jobs, *rehearsal_lane.jobs(lanes, platform, job_list, pipes_launcher),
+                                   *by_pnu_rollback.jobs(lanes, platform, job_list, pipes_launcher)])
     # Each Lakekeeper table a lane here writes (its write grants: one writer each) is maintained the day
     # it changed, after the assets that materialize it. Read from the lanes' asset keys alone, the three tables of the
     # place-link lane, cut into slices, had no maintenance (W134 2026-12-10, retiring the host's lakehouse_maintenance).
