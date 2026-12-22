@@ -49,9 +49,16 @@ class TheTunnelOpensOnlyThePublicPaths(unittest.TestCase):
             for administrative in ADMINISTRATIVE:
                 self.assertFalse(path.startswith(administrative) or administrative.startswith(path), (path, administrative))
 
-    def test_the_rate_limited_paths_are_public_ones(self) -> None:
-        for path in self.identity["rate_limit"]["paths"]:
-            self.assertTrue(any(path.startswith(public) for public in self.identity["public_paths"]), path)
+    def test_every_public_path_is_rate_limited_but_those_that_take_no_password(self) -> None:
+        self.assertEqual(self.identity["rate_limit"]["uncounted"],
+                         ["/.well-known/", "/assets/v1/", self.identity["service"]["login_path"] + "/_next/"])
+        self.assertEqual(body("local.limited_paths", EDGE), "(${local.path_in.counted}) and not (${local.path_in.uncounted})")
+        self.assertIn("counted = local.identity.public_paths, uncounted = local.identity.rate_limit.uncounted",
+                      body("local.path_in", EDGE))
+        self.assertEqual(body("cloudflare_ruleset.identity_rate_limit", EDGE)["rules"][0]["expression"], "${local.limited_paths}")
+
+    def test_the_old_login_pages_are_closed(self) -> None:
+        self.assertFalse([path for path in self.identity["public_paths"] if "/ui/login/".startswith(path)])
 
     def test_the_regular_expression_admits_the_prefixes_and_no_way_past_them(self) -> None:
         # The expression the stack renders (main.tf local.public_path), built the same way: the prefixes with their dots
@@ -63,12 +70,13 @@ class TheTunnelOpensOnlyThePublicPaths(unittest.TestCase):
         # main.tf writes each regex backslash twice (an HCL string).
         rendered = (EDGE / "main.tf").read_text(encoding="utf-8")
         self.assertIn(tail.replace("\\", "\\\\"), rendered)
-        for path in ("/oauth/v2/token", "/oauth/v2/keys", "/.well-known/openid-configuration", "/ui/login/login",
-                     "/oidc/v1/userinfo", "/assets/v1/org/policy/label/logo.png", "/ui/login/resources/zitadel.css"):
+        for path in ("/oauth/v2/token", "/oauth/v2/keys", "/.well-known/openid-configuration", "/ui/v2/login/loginname",
+                     "/oidc/v1/userinfo", "/assets/v1/org/policy/label/logo.png", "/ui/v2/login/_next/static/x.js"):
             self.assertTrue(expression.match(path), path)
         for path in ("/management/v1/orgs/me", "/admin/v1/instances", "/ui/console/", "/xwell-known/x",
-                     "/zitadel.user.v2.UserService/X", "/oauth/v2/../../management/v1/orgs/me", "/ui/login/..",
-                     "/oauth/v2/%2e%2e/management/v1", "/oauth/v2/..%2fmanagement", r"/ui/login\..\admin",
+                     "/zitadel.user.v2.UserService/X", "/oauth/v2/../../management/v1/orgs/me", "/ui/v2/login/..",
+                     "/ui/login/login", "/ui/login/register/org",
+                     "/oauth/v2/%2e%2e/management/v1", "/oauth/v2/..%2fmanagement", r"/ui/v2/login\..\admin",
                      "/oauth/v2/%2F..%2Fadmin"):
             self.assertFalse(expression.match(path), path)
 
