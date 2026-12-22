@@ -2,7 +2,7 @@
 # The one way CI installs Debian packages: `bash scripts/ci/apt-install.sh PACKAGE...`.
 #
 # xtask's area prerequisites (`apt_deps`) and every workflow step that needs a package come through
-# here; scripts/guard/apt-goes-through-one-script.sh refuses an `apt-get` anywhere else in
+# here; tools/conftest/workflow refuses an `apt-get` anywhere else in
 # .github/workflows. The incident it prevents: from about 13:50Z on 2026-11-11 the hosted runners
 # could not resolve azure.archive.ubuntu.com, archive.ubuntu.com or security.ubuntu.com. apt waited
 # 20 s on every name for every file, ran past 20 minutes and failed Rust fmt/clippy/test, the
@@ -31,14 +31,8 @@
 #     the mirrors outside the runner's list first and continues the partial files. The last attempt
 #     has no limit, so a slow archive is never worse than it was.
 #
-# Off a GitHub runner (the Docker verification image, a developer's machine) the cache is off and
+# Off a GitHub runner (a developer's machine) the cache is off and
 # the system's own sources are used, still with the retries.
-#
-# PERFECTORY_APT_SNAPSHOT=<YYYYMMDDTHHMMSSZ> reads the archive from that dated Ubuntu snapshot
-# (https://snapshot.ubuntu.com/ubuntu/<id>/, signed by the same archive key) instead of the mirrors, so
-# every package version is the one of that moment. Only scripts/guard/apt-install-self-test.sh sets it:
-# its reuse cases compare a kept set with an index, and two live mirrors disagreed (2026-12-02, #1812).
-# It reads only the release pocket's main, where the test's package is.
 set -euo pipefail
 
 say() { printf 'apt-install: %s\n' "$*" >&2; }
@@ -115,11 +109,6 @@ FALLBACK_MIRRORS=(
   "http://mirrors.ocf.berkeley.edu/ubuntu/"
 )
 PROBE_SECONDS="${PERFECTORY_APT_PROBE_SECONDS:-8}"
-SNAPSHOT="${PERFECTORY_APT_SNAPSHOT:-}"
-if [ -n "$SNAPSHOT" ] && ! [[ "$SNAPSHOT" =~ ^[0-9]{8}T[0-9]{6}Z$ ]]; then
-  say "PERFECTORY_APT_SNAPSHOT must be a snapshot id such as 20261201T000000Z, not '$SNAPSHOT'"
-  exit 2
-fi
 # Foundation's 29.8 MB took 3-28 s from a healthy mirror (2026-11-17..19, 18 downloads).
 DOWNLOAD_SECONDS="${PERFECTORY_APT_DOWNLOAD_SECONDS:-180}"
 attempt=1
@@ -146,20 +135,16 @@ fi
 
 configure_mirrors() {
   local candidates=() mirror reachable=()
-  if [ -n "$SNAPSHOT" ]; then
-    candidates=("https://snapshot.ubuntu.com/ubuntu/$SNAPSHOT/")
+  if [ -r /etc/apt/apt-mirrors.txt ]; then
+    while read -r mirror _; do
+      [ -n "$mirror" ] && [ "${mirror#\#}" = "$mirror" ] && candidates+=("${mirror%/}/")
+    done </etc/apt/apt-mirrors.txt
+  fi
+  if [ "$attempt" -gt 1 ]; then
+    # The runner's own mirror failed or stalled a moment ago: it goes last.
+    candidates=("${FALLBACK_MIRRORS[@]}" "${candidates[@]}")
   else
-    if [ -r /etc/apt/apt-mirrors.txt ]; then
-      while read -r mirror _; do
-        [ -n "$mirror" ] && [ "${mirror#\#}" = "$mirror" ] && candidates+=("${mirror%/}/")
-      done </etc/apt/apt-mirrors.txt
-    fi
-    if [ "$attempt" -gt 1 ]; then
-      # The runner's own mirror failed or stalled a moment ago: it goes last.
-      candidates=("${FALLBACK_MIRRORS[@]}" "${candidates[@]}")
-    else
-      candidates+=("${FALLBACK_MIRRORS[@]}")
-    fi
+    candidates+=("${FALLBACK_MIRRORS[@]}")
   fi
   # One probe per host: the runner lists https://archive.ubuntu.com, the fallbacks http://.
   mapfile -t candidates < <(printf '%s\n' "${candidates[@]}" | awk -F'://' '!seen[$2]++' || true)
@@ -184,13 +169,6 @@ configure_mirrors() {
   mkdir -p "$work/sources.d" "$work/lists/partial"
   local suites="$codename $codename-updates $codename-backports $codename-security"
   local components="main universe restricted multiverse"
-  if [ -n "$SNAPSHOT" ]; then
-    # The self-test's package (hello) is in the release pocket's main: one index, not sixteen.
-    # 2026-12-02: snapshot.ubuntu.com served all sixteen for 13+ minutes and required/repository
-    # was cancelled at its time limit (#1906).
-    suites="$codename"
-    components="main"
-  fi
   cat >"$work/sources.d/ubuntu.sources" <<EOF
 Types: deb
 URIs: mirror+file:$work/mirrors.txt

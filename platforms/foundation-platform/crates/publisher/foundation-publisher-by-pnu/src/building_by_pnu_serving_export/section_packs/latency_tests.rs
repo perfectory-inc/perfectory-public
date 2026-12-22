@@ -1,7 +1,7 @@
 //! The latency probe's own behaviour against local stand-ins: reads in flight at once, cold and
 //! warm told apart by legal dong, failures counted by side and class, the preview's
 //! `Server-Timing` summarised, and the Worker's CPU read from a Workers analytics stand-in. PNUs
-//! sit in the repository-reserved synthetic namespace (`scripts/guard/public-fixture-safety.py`).
+//! sit in the repository-reserved synthetic namespace (`tools/semgrep/rules/public-repository-safety.yml`).
 
 use std::io::Write as _;
 use std::time::Duration;

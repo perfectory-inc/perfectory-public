@@ -13,12 +13,12 @@
 
 | 바꾼 곳 | 명령 |
 |---|---|
-| 어디든 (push 전) | `python scripts/ci/verify_change.py` — 생성물, 바뀐 셸·Python lint, 바뀐 크레이트 하나 clippy, 바뀐 시험 |
+| 어디든 (push 전) | `python scripts/ci/verify_change.py` — 생성물, 저장소 전체 검사, 바뀐 크레이트 하나 clippy, 바뀐 시험 |
 | Rust 영역 전체 | `cargo xtask verify <foundation\|identity\|intelligence\|gongzzang\|dawneer\|tooling>` (CI 가 돌린다) |
 | `products/gongzzang` 웹 | `pnpm -C products/gongzzang lint && pnpm -C products/gongzzang typecheck && pnpm -C products/gongzzang test` |
 | `consoles/dawneer/web` | `pnpm -C consoles/dawneer/web lint && pnpm -C consoles/dawneer/web test` |
 | 마크다운 링크 | `cargo xtask docs` |
-| 가드 | push 전: 커밋한 뒤 `bash scripts/guard/monorepo-guard.sh --branch` (바뀐 것에 걸리는 가드만, CI 와 같은 선택. 전부는 인자 없이. 실패 대응은 `.claude/skills/respond-to-guard-failure`) |
+| 저장소 전체 검사 | `python scripts/ci/aqua.py exec -- lefthook run checks` — CI 와 같은 목록(`lefthook.yml` 의 `checks`). 규칙은 각 도구의 규칙 파일에 있고, 막히면 코드를 고친다 |
 
 - 노트북에서는 `cargo test` 와 여러 크레이트 빌드를 하지 않는다. 크레이트 하나 clippy 는 빈 RAM 4GB 이상일 때만. 나머지는 CI 가 한다.
 - 결과가 비었거나 한도 오류로 끝난 검사는 통과가 아니다.

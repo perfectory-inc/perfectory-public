@@ -774,7 +774,7 @@
     },
     "platforms/foundation-platform/config/naming.contract.json": {
       "schema_version": 1,
-      "$comment": "the one home of each kind of data name; every other spelling is generated from here or checked against it. Generated from platform.definition.json, never committed. Readers: collection-domain source_slug.rs (providers), lakehouse-domain naming.rs (table rules and renames; the guard G2 and the catalog reconciler's G3), scripts/catalog/declared_definitions.py (G1), scripts/guard/names-are-declared-once.py (G4).",
+      "$comment": "the one home of each kind of data name; every other spelling is generated from here or checked against it. Generated from platform.definition.json, never committed. Readers: collection-domain source_slug.rs (providers), lakehouse-domain naming.rs (table rules and renames; the guard G2 and the catalog reconciler's G3), scripts/catalog/declared_definitions.py (G1).",
       "identifier": {
         "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
         "provider_id_max_length": 16,

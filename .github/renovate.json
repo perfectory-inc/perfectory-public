@@ -49,9 +49,7 @@
     "managerFilePatterns": ["/(^|/)requirements(-[a-z0-9-]+)?\\.txt$/"]
   },
   "ignorePaths": [
-    "**/node_modules/**",
-    "scripts/guard/container-runtime-policy-self-test.sh",
-    "scripts/guard/container-images-match-the-contract-self-test.sh"
+    "**/node_modules/**"
   ],
   "customManagers": [
     {
@@ -89,7 +87,7 @@
       "versioningTemplate": "docker"
     },
     {
-      "description": "The OpenTofu version every stack requires is the opentofu image's (scripts/catalog/sync-container-images.py checks they are equal), so it moves in the same group branch as the image copies.",
+      "description": "The OpenTofu version every stack requires is the opentofu image's, so it moves in the same group branch as the image copies.",
       "customType": "regex",
       "managerFilePatterns": [
         "/^platforms/foundation-platform/infra/[^/]+/main\\.tf$/"
@@ -102,7 +100,7 @@
       "versioningTemplate": "docker"
     },
     {
-      "description": "Every copy of a pinned image reference, the same pattern scripts/catalog/sync-container-images.py checks against the contract.",
+      "description": "Every copy of a pinned image reference.",
       "customType": "regex",
       "managerFilePatterns": ["/.*/"],
       "matchStrings": [

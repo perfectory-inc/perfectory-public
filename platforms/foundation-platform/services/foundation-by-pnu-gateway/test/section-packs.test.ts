@@ -12,7 +12,7 @@ import { startGateway } from "./miniflare";
 // The golden packs and documents are written by the publisher's own tests
 // (`foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/tests.rs`), so
 // this reader and that writer are held to one set of bytes. PNUs and snapshot ids sit in the
-// repository-reserved synthetic namespaces (`scripts/guard/public-fixture-safety.py`).
+// repository-reserved synthetic namespaces (`tools/semgrep/rules/public-repository-safety.yml`).
 const PNU_A = "9999900000100000000";
 const PNU_B = "9999900000100010000";
 const UNKNOWN_IN_DONG = "9999900000100020000";

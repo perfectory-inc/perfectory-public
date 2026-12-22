@@ -59,7 +59,7 @@ rebase 해서 main 에 push 한다. main push 도 그 push 가 옮긴 범위의 
 `main-launch-gate.json` 은 두 번째 main 규칙이다: PR(승인 0, squash)·필수 검사·머지 큐(ALLGREEN). 지금은
 `"enforcement": "disabled"` 이고, 이 한 단어가 스위치다. 필수 검사 목록은 손으로 고르지 않는다: main-health 가
 지켜보는 워크플로(`tools/ci/change-scope.json`) 중 PR 이 도는 것마다 `required/*` 끝 잡 하나이고,
-`scripts/guard/public-github-policy.sh` 가 파일과 워크플로가 같은지 본다. 켜는 날:
+워크플로 정책(`tools/conftest/workflow`)이 파일과 워크플로가 같은지 본다. 켜는 날:
 
 ```bash
 # 1. main-launch-gate.json 의 enforcement 를 active 로 바꾼 가지를 지금 방식으로 착지
@@ -111,7 +111,7 @@ bash scripts/github/configure-public-repository.sh environments   # 적용하고
 
 표준 `ubuntu-24.04` runner 실행은 public 저장소에서 무료지만, 더 큰 runner와
 요금제 허용량을 넘는 저장소는 무료가 아니다. workflow 정책
-(`scripts/guard/check-workflow-policy.sh`)은 문자 그대로 `ubuntu-24.04`·`windows-2022`가 아닌 모든
+(`tools/conftest/workflow`)은 문자 그대로 `ubuntu-24.04`·`windows-2022`가 아닌 모든
 runner label을 기계적으로 거부하며, 청구 예산이 측정 과금 초과의 강제 중지 장치다.
 
 모든 configurator 모드는 모드별 변경을 수행하기
@@ -137,7 +137,7 @@ cache-limit 선택을 막는다. 그 밖의 상태·본문·요금제·더 큰 �
 [Actions cache REST API](https://docs.github.com/en/rest/actions/cache?apiVersion=2026-03-10)
 와 [cache usage limits and eviction policy](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)를 참고한다.
 
-최상위 pull-request 경로 필터는 금지한다(`scripts/guard/check-workflow-policy.sh`). GitHub가 workflow
+최상위 pull-request 경로 필터는 금지한다(`tools/conftest/workflow`). GitHub가 workflow
 전체를 건너뛸 때 필수 check를 pending으로 남길 수 있기 때문이다. push 필터는 허용한다.
-`scripts/guard/public-github-policy.sh`가 이 디렉터리와 workflow job 이름,
+워크플로 정책이 이 디렉터리와 workflow job 이름,
 정확한 서드파티 Action 참조를 서로 대조한다.

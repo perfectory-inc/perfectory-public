@@ -5,7 +5,7 @@
 //! version than the base holds. A document that gains, loses or renames a field under the same
 //! version is weighed as a patch of every PNU and stops at the mass-change brake (#746 did that).
 //! So a change of fields is a new version, and a version's record never changes
-//! (`scripts/guard/by-pnu-document-records-are-append-only.sh`).
+//! (`scripts/ci/ci_wait.py` refuses to land one).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

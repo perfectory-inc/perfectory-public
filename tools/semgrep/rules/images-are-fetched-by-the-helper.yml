@@ -43,3 +43,12 @@ rules:
         # Fixture of another rule.
         - /tools/semgrep/rules/aws-credentials-stay-in-the-cli.sh
     pattern-regex: (?m)^(?!\s*#).*\bdocker(?:[ \t]|\\\r?\n)+(?:-\S+(?:[ \t]|\\\r?\n)+)*(?:(?:buildx|image|builder)(?:[ \t]|\\\r?\n)+)?build\b(?:(?=(?:[^\n\\]|\\\r?\n|\\.)*--build-context)|(?!(?:[^\n\\;&|#]|\\\r?\n|\\.)*[ \t]\.(?:/(?!\S*\.\.)[\w./-]*)?[ \t]*(?:[;&|)#]|\r?$)))
+
+  # Conftest's Dockerfile parser returns no parser directive, so this one image reference is read here.
+  - id: dockerfile-frontend-is-pinned
+    languages: [regex]
+    severity: ERROR
+    message: "Pin the `# syntax=` frontend by digest: `# syntax=<image>:<tag>@sha256:<digest>`."
+    paths:
+      include: ["**/*Dockerfile*"]
+    pattern-regex: (?mi)^\s*#\s*syntax\s*=\s*(?!\S+@sha256:[0-9a-f]{64}\s*$)\S+

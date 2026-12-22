@@ -1,0 +1,64 @@
+// Fixture for tools/semgrep/rules/public-repository-safety.yml (`opengrep scan --test`): the incidents, made up.
+{
+  // ruleid: no-real-parcel-number
+  "parcel_snapshot": "1168010301100010000",
+  // ruleid: no-real-parcel-number, no-real-place-in-a-json-fixture
+  "change_table_snapshot_id": "7063332758209805105", "pnu": "1168010301100010000",
+  // ruleid: no-real-parcel-number
+  "object_key": "bronze/source=x/1--sha256-a5785903238283131790bf0f00a080000000000000000000000000000000000.zip",
+  // ok: no-real-parcel-number
+  "object_key": "bronze/source=x/1--sha256-a5785903238283131790bf0f00a0800000000000000000000000000000000000.zip",
+  // ok: no-real-parcel-number
+  "change_table_snapshot_id": "7063332758209805105",
+  // ok: no-real-parcel-number, no-real-place-in-a-json-fixture
+  "pnu": "9999900101100010000",
+
+  // ruleid: no-real-coordinate
+  "point": [126.978, 37.5665],
+  // ok: no-real-coordinate
+  "point": [127.123450, 36.123450],
+  // ok: no-real-coordinate
+  "central_meridian": 127.5, // public-repository-safety: reviewed-runtime-coordinate
+
+  // ruleid: no-provider-capture
+  "file": "OPN202601010000000000",
+  // ruleid: no-provider-capture
+  "file": "20260101DS00012-1.zip",
+  // ok: no-provider-capture
+  "file": "OPN209901010000000000", "dataset": "20991231DS99991",
+
+  // ruleid: no-real-place-in-a-json-fixture
+  "complex_name": "Jeju Industrial Complex",
+  // ruleid: no-real-place-in-a-json-fixture
+  "address_text": "Pangyo",
+  // ruleid: no-real-place-in-a-json-fixture
+  "source_record_id": "provider-record-20260101",
+  // ruleid: no-real-place-in-a-json-fixture
+  "sido_code": "11",
+  // ruleid: no-real-place-in-a-json-fixture
+  "primary_bjdong_code": "1168010300",
+  // ruleid: no-real-place-in-a-json-fixture
+  "anchor_lat": 37,
+  // ok: no-real-place-in-a-json-fixture
+  "complex_name": "synthetic complex", "sido_code": "99", "sigungu_code": "99999", "address_text": null,
+  // ok: no-real-place-in-a-json-fixture
+  "source_snapshot_id": "synthetic-source-snapshot-1", "anchor_lng": 127.123450, "anchor_lat": 36.123450,
+
+  // ruleid: no-account-or-workstation-binding
+  "endpoint": "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+  // ruleid: no-account-or-workstation-binding
+  "path": "C:/Users/someone/project",
+  // ruleid: no-account-or-workstation-binding
+  "host": "http://192.168.0.10:8080",
+  // ruleid: no-account-or-workstation-binding
+  "contact": "someone@gmail.com",
+  // ok: no-account-or-workstation-binding
+  "host": "http://127.0.0.1:8080", "contact": "someone@example.invalid",
+
+  // ruleid: no-private-load-binding
+  "defaultTargetBaseUrl": "https://capacity.private.internal",
+  // ruleid: no-private-load-binding
+  "maxSafeRps": 731,
+  // ok: no-private-load-binding
+  "maxSafeRps": 1
+}

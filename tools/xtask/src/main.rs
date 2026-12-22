@@ -1,9 +1,7 @@
 //! perfectory monorepo verification SSOT.
 //!
-//! ONE definition of "how each area is verified", called by BOTH the local harness
-//! (`scripts/verify/cargo-verify.sh`, inside Docker) and CI (`.github/workflows/
-//! *-ci.yml` rust jobs). Drift between local and CI is structurally impossible:
-//! there is a single source. Dependency-free (std only).
+//! ONE definition of "how each area is verified", run by CI (`.github/workflows/
+//! *-ci.yml` rust jobs) and by hand. Dependency-free (std only).
 //!
 //! Usage (from the repository root):
 //!   cargo xtask verify <area|all>   # area slugs: tools/areas.contract.json, plus `tooling`
@@ -571,7 +569,7 @@ const AREAS: &[Area] = &[
     // suite nothing guaranteed.
     //
     // The neighbouring half of this was already found: an xtask change
-    // retriggered no area CI, fixed by `scripts/guard/xtask-path-coverage.sh`.
+    // retriggered no area CI, fixed in the workflows' paths.
     // That made the workflows *rerun* on an xtask change; it did not make any of
     // them *test* xtask. A path filter is not coverage.
     // The staff console: a pure-Rust BFF with no backend-gated tests —
@@ -613,7 +611,7 @@ fn main() {
     args.retain(|arg| arg != "--affected");
     match args.first().map(String::as_str) {
         Some("verify") => {
-            // One log for the whole gate. A failing repository guard used to end the run before any
+            // One log for the whole gate. A failing repository check used to end the run before any
             // area was verified, and under `verify all` the first failing area hid every area after
             // it — the same rule-1 defect one level up from the stages inside `verify`.
             let mut log = FailureLog::default();
@@ -626,12 +624,10 @@ fn main() {
                     "usage: cargo xtask verify <area|all> [--part cargo|suites] [--affected]",
                 )
             });
-            // The repository guard runs once per CI run, in `required/repository` (`verify tooling`),
-            // and with `verify all`; never once per area (it ran six times per merge
-            // group and took 9.3 of rust-quality's 10.7 minutes on a pull request that selected no crate).
+            // Whether every area's tests have a CI job is a fact of the whole repository, so it is read once.
             let target = args.get(1).map(String::as_str);
             if part != VerifyPart::Suites && matches!(target, Some("all" | "tooling" | "tools/xtask")) {
-                repository_guard(&mut log);
+                repository_coverage(&mut log);
             }
             match args.get(1).map(String::as_str) {
                 Some("all") => {
@@ -807,17 +803,12 @@ fn validate_local_only_scripts() {
     }
 }
 
-fn repository_guard(log: &mut FailureLog) {
+fn repository_coverage(log: &mut FailureLog) {
     validate_local_only_scripts();
     let root = repo_root();
     for problem in coverage::check(&root, AREAS, &root.join(".github/workflows")) {
         log.record(format!("coverage: {problem}"));
     }
-    log.absorb(run_reporting(
-        Command::new("bash")
-            .current_dir(&root)
-            .arg("scripts/guard/monorepo-guard.sh"),
-    ));
 }
 
 /// Run an area's live-DB integration tests against an ALREADY-provisioned database

@@ -11,12 +11,13 @@
 set -euo pipefail
 
 ZITADEL_HOST="${ZITADEL_HOST:-http://localhost:18443}"
-COMPOSE_FILE="${COMPOSE_FILE:-$(dirname "$(realpath "$0")")/docker-compose.yml}"
+here="$(dirname "$0")"
+COMPOSE_FILE="${COMPOSE_FILE:-${here}/docker-compose.yml}"
 PAT_VOLUME="${PAT_VOLUME:-zitadel_zitadel-init-pat}"
 
 echo "==> Waiting for Zitadel readiness at ${ZITADEL_HOST}/debug/healthz ..."
 ZITADEL_READY=0
-for i in {1..60}; do
+for _ in {1..60}; do
   if curl -sf "${ZITADEL_HOST}/debug/healthz" >/dev/null; then
     echo "    ready."
     ZITADEL_READY=1

@@ -20,7 +20,7 @@ const gateway = contract[`${lane}_by_pnu_gateway`];
 const wranglerConfig = `wrangler.${lane}.jsonc`;
 const connection = contract.connections[gateway.connection];
 const bucket = connection.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET;
-// Synthetic PNU in the repository-reserved namespace (scripts/guard/public-fixture-safety.py).
+// Synthetic PNU in the repository-reserved namespace (tools/semgrep/rules/public-repository-safety.yml).
 const pnu = "9999900000100000000";
 // The Worker reads format 1 until January (src/lane.ts packPolicy); the contract states the bake's format.
 const packPolicy = { ...contract.by_pnu_section_packs, format_version: 1 };

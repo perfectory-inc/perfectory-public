@@ -1,7 +1,7 @@
 //! The building section pack lane end to end on a local store: bake, gate (가) and (나), the
 //! first publish, a patch with a changed document and a tombstone (gate 다), a section re-baked
 //! alone and the patches after it, and a planted failure for every gate. PNUs and snapshot ids sit in the repository-reserved synthetic
-//! namespaces (`scripts/guard/public-fixture-safety.py`).
+//! namespaces (`tools/semgrep/rules/public-repository-safety.yml`).
 //!
 //! The same run writes the golden packs and documents the gateway Worker's tests read
 //! (`services/foundation-by-pnu-gateway/test/fixtures/section-packs/`), so the Rust writer and
@@ -781,7 +781,7 @@ fn write_worker_golden(
         }
     }
     // The served documents are kept as strings, exactly as the object lane served them; the
-    // marker names the fixture's namespace for scripts/guard/public-fixture-safety.py.
+    // marker names the fixture's namespace for tools/semgrep/rules/public-repository-safety.yml.
     let documents = json!({
         "namespace": "synthetic: reserved 99999 PNUs, written by the section pack tests",
         "base": {

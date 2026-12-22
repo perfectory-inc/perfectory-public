@@ -6,11 +6,10 @@
 //! table in `main.rs` keeps only each lane's name, environment and gating, so no list of targets
 //! exists to fall behind the tests.
 //!
-//! [`check`] is what `scripts/guard/live-lane-completeness.sh` was, reading the `Area` table
-//! directly instead of parsing this crate's source: every live target belongs to one declared
+//! [`check`] reads the `Area` table: every live target belongs to one declared
 //! lane, every Python test file to one suite (or a workflow), every Cargo workspace to an area,
 //! and every test-shaped npm script to a workflow, an area suite or a local-only declaration.
-//! `verify tooling` runs it once per CI run (`repository_guard`).
+//! `verify tooling` runs it once per CI run (`repository_coverage`).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

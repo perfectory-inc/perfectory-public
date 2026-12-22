@@ -858,7 +858,7 @@ fn source_row(
 
 /// Corners as `(west, south, east, north)`, inside the reserved synthetic coordinate band.
 ///
-/// `scripts/guard/public-fixture-safety.py` reserves a narrow synthetic longitude band for fixtures
+/// `tools/semgrep/rules/public-repository-safety.yml` reserves a narrow synthetic longitude band for fixtures
 /// and rejects every other Korea-area value; `RESERVED_LONGITUDE` there is the one definition of it.
 /// These sit inside that band, one disjoint square per unit.
 ///

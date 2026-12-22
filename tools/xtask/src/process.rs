@@ -211,8 +211,8 @@ pub(crate) fn remove_parent_crate_metadata(command: &mut Command) {
     }
 }
 
-/// A workflow that reaches cargo through a script is invisible to the static workflow guard
-/// (scripts/guard/rust-ci-setup.sh), so xtask -- the entry point of every CI cargo lane -- checks
+/// A workflow that reaches cargo through a script is invisible to the static workflow policy
+/// (tools/conftest/workflow), so xtask -- the entry point of every CI cargo lane -- checks
 /// the marker the shared setup exports. Outside GitHub Actions nothing changes.
 pub(crate) fn ci_rust_setup_missing(
     github_actions: Option<&str>,

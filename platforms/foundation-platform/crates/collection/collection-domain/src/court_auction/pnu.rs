@@ -105,7 +105,7 @@ mod tests {
     }
 
     // The repository-reserved 99999 legal-dong code: a synthetic place, never a real parcel
-    // (public-fixture-safety). The assembly is code+lot concatenation, so any code works here.
+    // (public-repository-safety). The assembly is code+lot concatenation, so any code works here.
     fn row(lot: &str) -> BTreeMap<String, String> {
         BTreeMap::from([
             ("sido".to_owned(), "99".to_owned()),

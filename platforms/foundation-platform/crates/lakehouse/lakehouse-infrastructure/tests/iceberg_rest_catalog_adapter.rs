@@ -360,7 +360,7 @@ async fn ensure_table_returns_existing_snapshot_without_cloudflare_business_api(
 
 // ---- Tags that pin a served snapshot ------------------------------------------
 //
-// Snapshot ids sit in the repository's synthetic namespace (`scripts/guard/public-fixture-safety.py`).
+// Snapshot ids sit in the repository's synthetic namespace (`tools/semgrep/rules/public-repository-safety.yml`).
 
 const TAGGED: i64 = 999_990_000_000_000_001;
 const OTHER: i64 = 999_990_000_000_000_002;

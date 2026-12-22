@@ -103,17 +103,16 @@ def job_paths(contract: dict, workflow: str) -> dict[str, list[str]]:
 
 
 def expand_references(contract: dict) -> dict:
-    """A `paths` item `@<name>` stands for every path of the workflow or guard `<name>`, so
+    """A `paths` item `@<name>` stands for every path of the workflow `<name>`, so
     two entries that read the same tree write it once. One level: the named entry lists paths."""
     entries = dict(contract.get("workflows", {}))
-    entries.update({g["name"]: g for g in contract.get("guards", {}).get("run", []) if "name" in g})
     own = {name: list(entry.get("paths", [])) for name, entry in entries.items()}
     for name, entry in entries.items():
         paths = []
         for item in own[name]:
             target = [item] if not item.startswith("@") else own.get(item[1:])
             if target is None or (item.startswith("@") and any(t.startswith("@") for t in target)):
-                raise ValueError(f"{CONTRACT}: {name} names `{item}`, which is no workflow or guard listing plain paths")
+                raise ValueError(f"{CONTRACT}: {name} names `{item}`, which is no workflow listing plain paths")
             paths += [t for t in target if t not in paths]
         if "paths" in entry:
             entry["paths"] = paths

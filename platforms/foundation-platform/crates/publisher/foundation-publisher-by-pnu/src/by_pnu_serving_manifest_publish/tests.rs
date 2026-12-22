@@ -1,6 +1,6 @@
 //! The manifest's shared write and the rollback that goes through it: a lost race, a lost answer, the
 //! pins, and what a rollback may drop. PNUs and snapshot ids sit in the repository-reserved synthetic
-//! namespaces (`scripts/guard/public-fixture-safety.py`). The pack lanes' rollbacks are in
+//! namespaces (`tools/semgrep/rules/public-repository-safety.yml`). The pack lanes' rollbacks are in
 //! `section_packs/tests/rollback.rs`.
 
 use std::path::{Path, PathBuf};

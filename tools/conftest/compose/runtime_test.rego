@@ -1,5 +1,5 @@
-# `conftest verify --policy tools/conftest/compose`: each test plants one incident in a normalized
-# Compose document (as `docker compose config --format json` emits it) or shows an accepted form.
+# `conftest verify --policy tools/conftest/compose`: each test plants one incident in a parsed
+# Compose document or shows an accepted form.
 package compose
 
 import rego.v1
@@ -48,6 +48,16 @@ test_engine_socket_mount_is_refused if {
 test_windows_engine_pipe_is_refused if {
 	service := {"volumes": [{"type": "npipe", "source": "//./pipe/docker_engine", "target": "/pipe"}]}
 	count(deny) == 1 with input as with_service(service)
+}
+
+test_engine_socket_behind_a_default_is_refused if {
+	service := {"volumes": ["${ENGINE:-/var/run/docker.sock}:/socket"]}
+	count(deny) == 1 with input as with_service(service)
+}
+
+test_short_build_outside_the_file_is_refused if {
+	count(deny) == 1 with input as with_service({"build": "../elsewhere"})
+	count(deny) == 0 with input as with_service({"build": "./api"})
 }
 
 test_literal_secret_is_refused if {

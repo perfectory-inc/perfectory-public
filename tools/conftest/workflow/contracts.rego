@@ -1,8 +1,8 @@
 # Repository contracts for the GitHub Actions workflows under .github/workflows, evaluated by
-# `conftest test --combine` (scripts/guard/check-workflow-policy.sh) over the documents Conftest's
+# `conftest test --combine` (lefthook.yml `checks`) over the documents Conftest's
 # YAML parser reads. Every rule reads parsed values, so quoting, flow maps, anchors
 # and key spacing cannot hide a key from it. General Actions security (pinned SHAs and digests,
-# persisted credentials, dangerous triggers) is zizmor's (scripts/guard/zizmor-workflows.sh).
+# persisted credentials, dangerous triggers) is zizmor's (.github/zizmor.yml).
 #
 # What each family prevents:
 # - permissions: a public workflow's token writing to the repository. Every map is exactly
@@ -21,9 +21,12 @@
 #   another way.
 # - the pinned release binaries cache: a workflow naming the cache's path itself instead of
 #   ./.github/actions/pinned-cache, whose one key the fetcher's refusal relies on.
-#   No ruleset requires a check before launch, so no context is matched against one.
+# - the launch gate (tools/github/main-launch-gate.json, off until launch day): a required context no workflow reports
+#   leaves every pull request waiting, and a `required/*` job it does not name lets a red check merge.
+# - time and turns: a job without a limit holds a runner for six hours, and a run without a group is never superseded.
 #
-# `data.context`: `area_dirs` (tools/areas.contract.json) and `selected_actions` (the audited third-party Actions).
+# `data`: `areas` (tools/areas.contract.json), `patterns_allowed` (tools/github/selected-actions.json, the audited
+# third-party Actions) and `rules` (tools/github/main-launch-gate.json).
 package workflow
 
 import rego.v1
@@ -544,7 +547,7 @@ defaults_of(document) := {entry |
 admitted_defaults(defaults) if {
 	object.keys(defaults) == {"run"}
 	object.keys(defaults.run) == {"working-directory"}
-	defaults.run["working-directory"] in {dir | some dir in data.context.area_dirs}
+	defaults.run["working-directory"] in {area.dir | some area in data.areas}
 }
 
 # --- secrets, variables and the OIDC channel --------------------------------------------------------
@@ -741,7 +744,7 @@ deny contains msg if {
 	msg := sprintf("%s is pinned to more than one ref across workflows: %v", [name, refs])
 }
 
-selected_actions := {action | some action in data.context.selected_actions}
+selected_actions := {action | some action in data.patterns_allowed}
 
 deny contains msg if {
 	unlisted := third_party_actions - selected_actions
@@ -834,4 +837,44 @@ deny contains msg if {
 	object.get(step, "uses", "") == pinned_cache
 	not object.get(object.get(step, "with", {}), "mode", "") in {"restore", "save"}
 	msg := sprintf("%s: job %s: %s restores or saves (mode: restore | save)", [path, id, pinned_cache])
+}
+
+# --- the launch gate, time limits and concurrency ---------------------------------------------------
+
+gate_contexts := {check.context |
+	some rule in data.rules
+	rule.type == "required_status_checks"
+	some check in rule.parameters.required_status_checks
+}
+
+reported_contexts := {job.name |
+	some [_, document] in workflows
+	"pull_request" in trigger_names(document)
+	some job in jobs(document)
+	startswith(object.get(job, "name", ""), "required/")
+}
+
+deny contains msg if {
+	gate_contexts != reported_contexts
+	msg := sprintf("the launch gate and the workflows disagree: only the gate asks for %v, only the workflows report %v", [gate_contexts - reported_contexts, reported_contexts - gate_contexts])
+}
+
+deny contains msg if {
+	some [path, document] in workflows
+	some id, job in jobs(document)
+	not is_number(object.get(job, "timeout-minutes", null))
+	msg := sprintf("%s: job %s has no timeout-minutes", [path, id])
+}
+
+deny contains msg if {
+	some [path, document] in workflows
+	object.get(document, ["concurrency", "group"], "") == ""
+	msg := sprintf("%s has no concurrency group", [path])
+}
+
+# A push to main is never cancelled by the next one, or main goes unverified.
+deny contains msg if {
+	some [path, document] in workflows
+	object.get(document, ["concurrency", "cancel-in-progress"], false) == true
+	msg := sprintf("%s cancels a run on main; cancel only a pull request's or a worker branch's", [path])
 }

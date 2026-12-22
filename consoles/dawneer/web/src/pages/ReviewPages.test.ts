@@ -6,7 +6,7 @@ import type { ReviewItem } from "../api/client";
 import { DecisionTrail, decisionRequest, LegalDongPanel, PlaceReferencePanel } from "./ReviewItemPage";
 import { ReviewTable } from "./ReviewListPage";
 
-// Synthetic codes in the repository-reserved 99999 namespace (public-fixture-safety).
+// Synthetic codes in the repository-reserved 99999 namespace (public-repository-safety).
 const parcel: ReviewItem = {
   item_id: "00000000-0000-5000-8000-000000000001",
   kind: "parcel",

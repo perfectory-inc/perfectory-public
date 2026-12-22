@@ -7,7 +7,6 @@
 # adaptive rate (`outbound_http_infrastructure::ProviderRate`, the AWS SDK's adaptive retry mode) and
 # waits only when the provider's answers say so. The shared pace (crates/technical/foundation-provider-pace)
 # and the HTTP retry executor (crates/technical/outbound-http-infrastructure) live outside these paths.
-# Until 2026-12-17 this was scripts/guard/collectors-wait-only-on-the-provider.py.
 rules:
   - id: collectors-wait-only-on-the-provider
     languages: [rust]

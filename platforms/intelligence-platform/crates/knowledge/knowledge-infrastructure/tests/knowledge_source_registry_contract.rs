@@ -109,11 +109,6 @@ fn unique_tenant_id(prefix: &str) -> String {
 /// used to return `None`, and the caller printed a skip and returned, so a
 /// deleted YAML line — or any database-less run — reported a pass for a contract
 /// that had never been exercised.
-///
-/// Neither half was visible to the former `scripts/guard/no-silent-test-skip.sh`: rustfmt
-/// had wrapped the `eprintln!` away from its "skipping" string and the `.ok()`
-/// away from its `env::var`, and both rules were line-oriented. The guard now
-/// joins continuation lines before matching.
 async fn pg_registry() -> PostgresKnowledgeSourceRegistry {
     let url = std::env::var("INTELLIGENCE_TEST_DATABASE_URL")
         .ok()

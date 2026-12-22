@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { jibunOf, parseParcelDocument } from "@/lib/api/parcels";
 
-// Repository-reserved synthetic PNUs (99999 range, public-fixture-safety guard).
+// Repository-reserved synthetic PNUs (99999 range, public-repository-safety).
 const PNU = "9999900000100000000";
 
 describe("parseParcelDocument", () => {

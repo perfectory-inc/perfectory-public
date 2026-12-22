@@ -64,10 +64,10 @@ COPY Cargo.toml Cargo.lock /src/
 COPY crates /src/crates
 COPY config /src/config
 COPY services /src/services
-# contracts/ holds what the publisher compiles in (include_str!): the schema registry and the
-# lakehouse contracts.
+# Everything the crates compile in (include_str!, sqlx::migrate!) lives in these folders, copied whole.
 COPY contracts /src/contracts
 COPY datasets /src/datasets
+COPY migrations /src/migrations
 
 RUN --mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sccache \
     if [ -s /run/secrets/sccache ]; then . /run/secrets/sccache; "$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi \

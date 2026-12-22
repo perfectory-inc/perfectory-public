@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -26,9 +28,10 @@ class Fake:
     """Answers each command by its first words; records what ran."""
 
     def __init__(self, runs: str | list[str], branch: str = "w/t5-harness", push_error: str = "",
-                 rules: str = '[{"type": "deletion"}]', prs: list[str] | None = None, guard_error: str = "") -> None:
+                 rules: str = '[{"type": "deletion"}]', prs: list[str] | None = None, edited: str = "",
+                 migrations: str = "") -> None:
         self.runs, self.branch, self.push_error, self.ran, self.envs = runs, branch, push_error, [], {}
-        self.guard_error, self.guards = guard_error, []
+        self.edited, self.migrations = edited, migrations
         self.rules, self.prs = rules, prs or ['{"state": "MERGED", "mergeCommit": {"oid": "%s"}}' % SHA]
 
     def __call__(self, args, **kwargs):
@@ -45,9 +48,10 @@ class Fake:
             return answer(self.rules) if self.rules != "error" else answer(code=1, stderr="HTTP 502")
         if args[:3] == ["gh", "pr", "view"]:
             return answer(self.prs.pop(0) if len(self.prs) > 1 else self.prs[0])
-        if args[0] == ci_wait.BASH:
-            self.guards.append((Path(args[1]).name, kwargs.get("env")))
-            return answer(code=1, stderr=self.guard_error) if self.guard_error else answer()
+        if args[:2] == ["git", "diff"]:
+            return answer(self.edited)
+        if args[:2] == ["git", "ls-files"]:
+            return answer(self.migrations)
         if args[:3] == ["git", "push", "origin"] and self.push_error:
             return answer(code=1, stderr=self.push_error)
         return answer()
@@ -103,16 +107,37 @@ class CiWaitTest(unittest.TestCase):
     def test_only_a_worker_branch(self) -> None:
         self.assertEqual(main(Fake(listed("success"), branch="main"), "--land"), 2)
 
-    def test_the_guards_run_again_on_the_rebased_head_and_a_failure_pushes_nothing(self) -> None:
-        fake = Fake(listed("success"))
+    def test_what_main_already_holds_is_checked_on_the_rebased_head(self) -> None:
+        fake = Fake(listed("success"), migrations="a/migrations/20261225100000_x.sql\nb/migrations/20261225100000_y.sql\n")
         self.assertEqual(main(fake, "--land"), 0)
-        self.assertEqual([name for name, _ in fake.guards], ["migration-naming.sh", "migrations-go-forward-only.sh"])
-        self.assertEqual(fake.guards[1][1]["CHANGE_SCOPE_BASE"], "origin/main")
-        rebase, push = fake.ran.index("git rebase origin/main"), fake.ran.index("git push origin HEAD:main")
-        self.assertEqual(sum(1 for r in fake.ran[rebase:push] if r.startswith(ci_wait.BASH[:20])), 2)
-        fake = Fake(listed("success"), guard_error="FAIL migration-naming: duplicate version 20261225100000")
-        self.assertEqual(main(fake, "--land"), 1)
-        self.assertNotIn("git push origin HEAD:main", fake.ran)
+        self.assertLess(fake.ran.index("git rebase origin/main"), fake.ran.index("git diff --no-renames --diff-filter=a"))
+        for refused in (Fake(listed("success"), edited="a/migrations/20261225100000_x.sql\n"),
+                        Fake(listed("success"), migrations="a/migrations/20261225100000_x.sql\na/migrations/20261225100000_y.sql\n")):
+            self.assertEqual(main(refused, "--land"), 1)
+            self.assertNotIn("git push origin HEAD:main", refused.ran)
+
+    def test_git_names_an_edited_a_renamed_and_a_deleted_migration_and_not_a_new_one(self) -> None:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        with tempfile.TemporaryDirectory() as scratch:
+            def git(*args: str) -> str:
+                return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                                       *args], cwd=scratch, env=env, check=True, capture_output=True, text=True).stdout
+            folder = Path(scratch, "area/migrations")
+            folder.mkdir(parents=True)
+            for version in "123":
+                (folder / f"2026122510000{version}_x.sql").write_text(f"select {version};\n", encoding="utf-8")
+            git("init", "-q"), git("add", "-A"), git("commit", "-qm", "main"), git("update-ref", "refs/remotes/origin/main", "HEAD")
+            (folder / "20261225100001_x.sql").write_text("select 9;\n", encoding="utf-8")
+            (folder / "20261225100002_x.sql").unlink()
+            (folder / "20261225100003_x.sql").rename(folder / "20261225100003_y.sql")
+            (folder / "20261225100004_new.sql").write_text("select 4;\n", encoding="utf-8")
+            git("add", "-A"), git("commit", "-qm", "branch")
+            real = subprocess.run
+            with mock.patch.object(ci_wait.subprocess, "run", lambda args, **kw: real(args, **{**kw, "cwd": scratch, "env": env})), \
+                    self.assertRaises(ci_wait.Refused) as refused:
+                ci_wait.keep_what_main_holds()
+        self.assertEqual([name for name in str(refused.exception).split() if name.endswith(".sql")],
+                         [f"area/migrations/2026122510000{version}_x.sql" for version in "123"])
 
     def test_main_moving_three_times_stops(self) -> None:
         fake = Fake(listed("success"), push_error="! [remote rejected] HEAD -> main (cannot lock ref)")

@@ -257,7 +257,7 @@ mod tests {
     use super::{build, GoldSnapshotProvenance, PARCEL_DOCUMENT_SCHEMA_VERSION};
 
     // Snapshot ids and PNUs sit in the repository-reserved synthetic namespaces
-    // (`scripts/guard/public-fixture-safety.py`): a real Iceberg snapshot id is a 19-digit
+    // (`tools/semgrep/rules/public-repository-safety.yml`): a real Iceberg snapshot id is a 19-digit
     // integer and is indistinguishable by shape from a parcel number.
     fn provenance() -> GoldSnapshotProvenance {
         GoldSnapshotProvenance {

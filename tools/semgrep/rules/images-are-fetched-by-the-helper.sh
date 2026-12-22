@@ -49,3 +49,7 @@ docker build --quiet --tag local --file "$work/Dockerfile" ./platforms/example
 docker build \
   --tag local \
   .
+# ruleid: dockerfile-frontend-is-pinned
+# syntax=example/dockerfile:latest
+# ok: dockerfile-frontend-is-pinned
+# syntax=example/dockerfile:1@sha256:0000000000000000000000000000000000000000000000000000000000000000

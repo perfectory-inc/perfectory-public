@@ -38,10 +38,10 @@ pre-commit:
         - rebase
         - run: "! (cd products/gongzzang && cargo fmt --version) >/dev/null 2>&1"
     # Fixable lint is fixed before it is committed (owner 2026-12-17, "빨강이 안 뜨게"): the pinned ruff's safe fixes
-    # and rustfmt, both already CI's tools. What they cannot fix is left for `lint_changed.py check` and CI.
+    # and rustfmt, both already CI's tools. What they cannot fix is left for `checks` below.
     py-ruff-fix:
       glob: "*.py"
-      run: python3 scripts/ci/lint_changed.py fix {staged_files}
+      run: python3 scripts/ci/aqua.py exec -- ruff check --fix --exit-zero --quiet --force-exclude {staged_files}
       stage_fixed: true
       skip:
         - merge
@@ -54,6 +54,8 @@ pre-commit:
         - "products/gongzzang/**"
         # Generated text the schema registry check holds byte for byte; its `mod` is #[rustfmt::skip].
         - "platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/host_document_schemas.rs"
+        # A rule's fixture: its annotation sits on the line before the match.
+        - "tools/semgrep/rules/**"
       run: rustfmt --edition 2021 {staged_files}
       stage_fixed: true
       skip:
@@ -84,9 +86,6 @@ pre-push:
     main-through-ci-wait:
       use_stdin: true
       run: python3 scripts/ci/ci_wait.py --pre-push
-    fast-ratchets:
-      run: bash scripts/guard/images-hold-what-they-compile.sh && bash scripts/guard/file-line-limit.sh
-      skip: [merge, rebase]
     # Every generated file is current (the GENERATORS list of verify_change.py).
     docs-integrity:
       run: python3 scripts/ci/verify_change.py generated
@@ -118,3 +117,37 @@ post-merge:
 post-rewrite:
   commands:
     declared-artifacts: *declared-artifacts
+
+# Every repository-wide check: the tools aqua.yaml pins, each with its rules, over the whole tree. CI's
+# required/repository runs this same list, and so does `lefthook run checks` before a push (about a minute). A new
+# rule is a line in a tool's rule file, never a program here.
+checks:
+  parallel: true
+  commands:
+    # Code shapes this repository refuses, and what a public repository must not show.
+    semgrep:
+      run: python3 scripts/ci/aqua.py exec -- opengrep scan --config tools/semgrep/rules --exclude=tools/semgrep/rules --error --quiet --disable-version-check --max-target-bytes=0 .
+    # Each rule catches its incident and leaves the accepted form alone.
+    semgrep-rules:
+      run: python3 scripts/ci/aqua.py exec -- opengrep scan --test --disable-version-check tools/semgrep/rules
+    actionlint:
+      run: python3 scripts/ci/aqua.py exec -- actionlint
+    zizmor:
+      run: python3 scripts/ci/aqua.py exec -- zizmor --offline --persona pedantic --min-severity medium --config .github/zizmor.yml --format plain .github/workflows .github/actions
+    workflow-policy:
+      run: python3 scripts/ci/aqua.py exec -- conftest test --combine --policy tools/conftest/workflow --namespace workflow --data tools/areas.contract.json --data tools/github/selected-actions.json --data tools/github/main-launch-gate.json .github/workflows .github/actions
+    compose-policy:
+      run: git ls-files '*compose*.yml' '*compose*.yaml' ':!.github' | xargs python3 scripts/ci/aqua.py exec -- conftest test --policy tools/conftest/compose --namespace compose --namespace compose_source
+    dockerfile-policy:
+      run: git ls-files '*Dockerfile*' '*Containerfile*' '*.dockerfile' ':!*.dockerignore' | xargs python3 scripts/ci/aqua.py exec -- conftest test --parser dockerfile --policy tools/conftest/compose --namespace dockerfile
+    policy-tests:
+      run: python3 scripts/ci/aqua.py exec -- conftest verify --policy tools/conftest/workflow && python3 scripts/ci/aqua.py exec -- conftest verify --policy tools/conftest/compose
+    ruff:
+      run: python3 scripts/ci/aqua.py exec -- ruff check --no-cache .
+    shellcheck:
+      run: git ls-files '*.sh' ':!tools/semgrep/rules' | xargs python3 scripts/ci/aqua.py exec -- shellcheck
+    # A published document's schema changes only by a compatible revision.
+    schema-registry:
+      run: python3 platforms/foundation-platform/scripts/schema_registry.py check --platform platforms/foundation-platform --base origin/main
+    undone-commits:
+      run: python3 scripts/ci/undone_commits.py
