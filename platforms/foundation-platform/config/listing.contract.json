@@ -82,7 +82,7 @@
     "status": { "description": "이 판의 생애 단계. 공개 읽기는 published·paused·closed 인 가장 새 판이 published 일 때 그 판을 낸다. paused 는 사무소·사업자가 멈춘 동안(폐업·휴업·사람 0명) 매일 확인이 내린 것이다.", "enum": ["draft", "in_review", "rejected", "published", "paused", "closed"], "x-listing": { "store": "column" } },
     "version": { "description": "판 번호. 바뀔 때마다 1 씩 는다.", "type": "integer", "minimum": 1, "x-listing": { "store": "column" } },
     "published_at": { "description": "게시된 때.", "type": ["string", "null"], "format": "date-time", "x-listing": { "store": "column" } },
-    "updated_at": { "description": "이 판이 생긴 때.", "type": "string", "format": "date-time", "x-listing": { "store": "column" } },
+    "updated_at": { "description": "이 매물이 마지막으로 바뀐 때(장소만 이은 판은 앞 판의 때를 그대로 둔다).", "type": "string", "format": "date-time", "x-listing": { "store": "column" } },
     "primary_pnu": { "description": "대표 자산의 PNU (19자리).", "type": ["string", "null"], "pattern": "^[0-9]{19}$", "x-listing": { "store": "column", "filter": { "op": "eq" } } },
     "place_id": { "description": "대표 자산의 장소 id. 쓸 때 데이터 API 의 장소 조회(GET /v1/places:lookup)가 정하고, 그 전에는 null.", "type": ["string", "null"], "x-listing": { "store": "column" } },
     "place_unresolved_reason": { "description": "place_id 가 없는 까닭: pending(데이터 API 장소 조회의 답을 아직 못 받음, 서비스가 몇 분마다 다시 묻는다) 또는 no_place_id(그 PNU 를 가진 장소가 없음, 하루에 한 번 다시 묻는다). 장소가 있거나 PNU 가 없으면 null. 서비스가 정한다.", "type": ["string", "null"], "enum": ["pending", "no_place_id", null] },
