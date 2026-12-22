@@ -95,13 +95,11 @@ pub(in crate::remote_lakehouse_job) fn export_environment(
             set(prefix, "BRONZE_ROOT", work.to_string_lossy().into_owned());
             set(prefix, "SOURCE_SLUG", object.slug.clone());
             set(prefix, "SOURCE_OBJECT", object.file_name().to_owned());
-            set(prefix, "OUTPUT_PATH", path(&handoff));
             set(prefix, "SUMMARY_PATH", path(EXPORT_SUMMARY));
             set(prefix, "SOURCE_SNAPSHOT_ID", identity.to_owned());
             set(prefix, "VALID_FROM_UTC", release.valid_from_utc());
             if contract.kind == ExportKind::UnitArea {
                 // Parts under an R2 manifest, loaded part by part.
-                set(prefix, "OUTPUT_FORMAT", "r2-parts".to_owned());
                 set(
                     prefix,
                     "OUTPUT_OBJECT_PREFIX",
@@ -118,9 +116,12 @@ pub(in crate::remote_lakehouse_job) fn export_environment(
                         .context("the unit-area lane names its part size")?
                         .to_string(),
                 );
-            } else if let Some(rows) = contract.export_chunk_rows {
-                set(prefix, "OUTPUT_FORMAT", "parquet".to_owned());
-                set(prefix, "CHUNK_ROWS", rows.to_string());
+            } else {
+                set(prefix, "OUTPUT_PATH", path(&handoff));
+                if let Some(rows) = contract.export_chunk_rows {
+                    set(prefix, "OUTPUT_FORMAT", "parquet".to_owned());
+                    set(prefix, "CHUNK_ROWS", rows.to_string());
+                }
             }
             // The ZIPs the export reads beside its own, by role: the unit's title and basis, the
             // floor's title.

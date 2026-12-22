@@ -1,5 +1,5 @@
 //! Full floor exports consume exactly two named ZIPs, never a source-directory walk.
-use super::{ExportConfig, OutputFormat, SourceSelector, DEFAULT_TITLE_SOURCE_SLUG};
+use super::{ExportConfig, SourceSelector, DEFAULT_TITLE_SOURCE_SLUG};
 use anyhow::{bail, ensure, Context};
 use foundation_shared_kernel::settings;
 use std::path::PathBuf;
@@ -114,35 +114,11 @@ impl SourceSelector {
     }
 }
 
-impl OutputFormat {
-    pub(super) fn from_env() -> anyhow::Result<Self> {
-        let Some(raw) = settings::one(
-            "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_OUTPUT_FORMAT",
-        )?
-        else {
-            return Ok(Self::Jsonl);
-        };
-        match raw.as_str() {
-            "jsonl" => Ok(Self::Jsonl),
-            "parquet" => Ok(Self::Parquet),
-            _ => bail!(
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_OUTPUT_FORMAT must be one of jsonl, parquet"
-            ),
-        }
-    }
-
-    pub(super) const fn wire_name(self) -> &'static str {
-        match self {
-            Self::Jsonl => "jsonl",
-            Self::Parquet => "parquet",
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::export_handoff;
     use super::*;
+    use crate::register_handoff::OutputFormat;
     use chrono::Utc;
     use std::fs::File;
     #[test]

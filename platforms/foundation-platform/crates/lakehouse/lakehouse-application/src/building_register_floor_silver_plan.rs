@@ -19,9 +19,10 @@ use foundation_normalization_domain::{
 use foundation_shared_kernel::Sha256Hex;
 use lakehouse_domain::{LakehouseTableContract, SILVER_BUILDING_REGISTER_FLOORS};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map as JsonMap, Value as JsonValue};
+use serde_json::Value as JsonValue;
 use thiserror::Error;
 
+use crate::silver_row_json::{row_checksum, row_to_jsonl};
 use columns::{building_register_floor_transport_columns, column_names};
 use foundation_normalization_domain::detect_entity_impacts;
 pub use hub_bulk::parse_building_register_floor_source_row_from_hub_bulk_text_line;
@@ -110,10 +111,12 @@ pub struct BuildingRegisterFloorSilverRow {
     /// 1-based source line number inside the Bronze object when available.
     pub source_line_number: Option<u64>,
     /// UTC timestamp from which this fact is valid.
+    #[serde(serialize_with = "crate::silver_row_json::utc_seconds")]
     pub valid_from_utc: DateTime<Utc>,
     /// UTC timestamp until which this fact is valid.
     pub valid_to_utc: Option<DateTime<Utc>>,
     /// UTC timestamp when this row entered the lakehouse flow.
+    #[serde(serialize_with = "crate::silver_row_json::utc_seconds")]
     pub ingested_at_utc: DateTime<Utc>,
     /// Lowercase SHA-256 checksum of the row payload excluding this checksum field.
     pub row_checksum_sha256: String,
@@ -347,7 +350,7 @@ pub fn build_building_register_floor_silver_handoff(
     quality_metrics.insert("proposal_required_count".to_owned(), 0);
     quality_metrics.insert("invalid_checksum_count".to_owned(), 0);
 
-    let mut records = Vec::with_capacity(rows.len());
+    let mut jsonl = String::new();
     let mut source_snapshot_ids = Vec::<String>::new();
 
     for row in rows {
@@ -355,21 +358,13 @@ pub fn build_building_register_floor_silver_handoff(
         if !source_snapshot_ids.contains(&row.source_snapshot_id) {
             source_snapshot_ids.push(row.source_snapshot_id.clone());
         }
-        records.push(row_to_json_value(row));
+        jsonl.push_str(
+            &row_to_jsonl(row).map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?,
+        );
+        jsonl.push('\n');
     }
 
     source_snapshot_ids.sort();
-    let jsonl = records
-        .iter()
-        .map(compact_json_line)
-        .collect::<Result<Vec<_>, _>>()?
-        .join("\n");
-    let jsonl = if jsonl.is_empty() {
-        String::new()
-    } else {
-        format!("{jsonl}\n")
-    };
-
     Ok(BuildingRegisterFloorSilverHandoff {
         contract_table_name: SILVER_BUILDING_REGISTER_FLOORS.table_name.as_str(),
         table_columns: column_names(&SILVER_BUILDING_REGISTER_FLOORS),
@@ -700,7 +695,8 @@ fn build_silver_row(
         ingested_at_utc: input.ingested_at_utc,
         row_checksum_sha256: String::new(),
     };
-    row.row_checksum_sha256 = row_checksum(&row)?;
+    row.row_checksum_sha256 =
+        row_checksum(&row).map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
     Ok(row)
 }
 
@@ -796,115 +792,8 @@ fn increment_metric(metrics: &mut BTreeMap<String, u64>, name: &str) {
     *metrics.entry(name.to_owned()).or_insert(0) += 1;
 }
 
-fn row_to_json_value(row: &BuildingRegisterFloorSilverRow) -> JsonValue {
-    let mut record = JsonMap::new();
-    record.insert(
-        "floor_row_id".to_owned(),
-        JsonValue::String(row.floor_row_id.clone()),
-    );
-    record.insert(
-        "mgm_bldrgst_pk".to_owned(),
-        JsonValue::String(row.mgm_bldrgst_pk.clone()),
-    );
-    record.insert(
-        "floor_type_code_raw".to_owned(),
-        JsonValue::String(row.floor_type_code_raw.clone()),
-    );
-    record.insert(
-        "floor_type_name_raw".to_owned(),
-        JsonValue::String(row.floor_type_name_raw.clone()),
-    );
-    record.insert(
-        "floor_number_raw".to_owned(),
-        JsonValue::String(row.floor_number_raw.clone()),
-    );
-    record.insert(
-        "floor_label_raw".to_owned(),
-        optional_string_json(row.floor_label_raw.as_ref()),
-    );
-    record.insert(
-        "floor_kind".to_owned(),
-        JsonValue::String(row.floor_kind.clone()),
-    );
-    record.insert(
-        "floor_number".to_owned(),
-        optional_u16_json(row.floor_number),
-    );
-    record.insert("floor_index".to_owned(), optional_i16_json(row.floor_index));
-    record.insert(
-        "floor_display_ko".to_owned(),
-        optional_string_json(row.floor_display_ko.as_ref()),
-    );
-    record.insert(
-        "normalization_status".to_owned(),
-        JsonValue::String(row.normalization_status.clone()),
-    );
-    record.insert(
-        "normalization_reason".to_owned(),
-        JsonValue::String(row.normalization_reason.clone()),
-    );
-    record.insert(
-        "source_record_id".to_owned(),
-        JsonValue::String(row.source_record_id.clone()),
-    );
-    record.insert(
-        "source_snapshot_id".to_owned(),
-        JsonValue::String(row.source_snapshot_id.clone()),
-    );
-    record.insert(
-        "bronze_object_key".to_owned(),
-        JsonValue::String(row.bronze_object_key.clone()),
-    );
-    record.insert(
-        "source_line_number".to_owned(),
-        row.source_line_number
-            .map_or(JsonValue::Null, JsonValue::from),
-    );
-    record.insert(
-        "valid_from_utc".to_owned(),
-        JsonValue::String(timestamp_json(row.valid_from_utc)),
-    );
-    record.insert("valid_to_utc".to_owned(), JsonValue::Null);
-    record.insert(
-        "ingested_at_utc".to_owned(),
-        JsonValue::String(timestamp_json(row.ingested_at_utc)),
-    );
-    record.insert(
-        "row_checksum_sha256".to_owned(),
-        JsonValue::String(row.row_checksum_sha256.clone()),
-    );
-    JsonValue::Object(record)
-}
-
-fn row_checksum(
-    row: &BuildingRegisterFloorSilverRow,
-) -> Result<String, BuildingRegisterFloorSilverPlanError> {
-    let mut payload = row_to_json_value(row);
-    if let JsonValue::Object(record) = &mut payload {
-        record.remove("row_checksum_sha256");
-    }
-    Ok(Sha256Hex::of(compact_json_line(&payload)?.as_bytes()).into())
-}
-
-fn optional_string_json(value: Option<&String>) -> JsonValue {
-    value.map_or(JsonValue::Null, |value| JsonValue::String(value.clone()))
-}
-
-fn optional_u16_json(value: Option<u16>) -> JsonValue {
-    value.map_or(JsonValue::Null, JsonValue::from)
-}
-
-fn optional_i16_json(value: Option<i16>) -> JsonValue {
-    value.map_or(JsonValue::Null, JsonValue::from)
-}
-
 fn timestamp_json(value: DateTime<Utc>) -> String {
     value.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-}
-
-fn compact_json_line(value: &JsonValue) -> Result<String, BuildingRegisterFloorSilverPlanError> {
-    serde_json::to_string(value)
-        .map_err(|error| BuildingRegisterFloorSilverPlanError::InvalidInput(error.to_string()))
 }
 
 pub(crate) fn validate_lineage_part(
