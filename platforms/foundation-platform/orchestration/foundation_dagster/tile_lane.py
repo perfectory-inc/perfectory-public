@@ -304,6 +304,9 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream):
     # partition, and the prefixes are the dynamic partitions the observation itself adds, so before the first one there
     # is none to start it (W135 2026-12-10: the three lanes' sensors judged every tick and started nothing), and after
     # it there would be one observation run per prefix. One run observes every prefix (DataVersionsByPartition).
+    # The approved rebuilds ask for each prefix through it (approved_rebuilds.py).
+    bake = define_asset_job(f"{job_id}_prefixes", selection=[partitions_key], run_tags=tags,
+                            description=f"Bakes one prefix of {unit(lane)} with the lane's run tags.")
     readdress = define_asset_job(f"{job_id}_address", selection=[address_key, MANIFEST_KEY], run_tags=tags,
                                  description=f"Readdresses {unit(lane)}'s active release by hand with the lane's run tags.")
     observe = define_asset_job(f"{job_id}_inputs", selection=[inputs_key], run_tags=tags,
@@ -320,4 +323,4 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream):
             return RunRequest()
         return None
 
-    return [inputs, partitions, merged, release, address], sensor, [job, readdress, observe], observe_after
+    return [inputs, partitions, merged, release, address], sensor, [job, readdress, observe, bake], observe_after
