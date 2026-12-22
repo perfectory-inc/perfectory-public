@@ -31,27 +31,27 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
-use collection_application::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
+use collection_application::ports::BronzeIngestUnitOfWork;
 use collection_application::{
-    plan_public_data_bulk_file, BronzeCommitter, BronzePayload, PlannedBronzeObject,
-    PublicDataBulkFileIdentity, PublicDataBulkFilePlan, PublicDataBulkFilePlanInput,
+    plan_public_data_bulk_file, PublicDataBulkFileIdentity, PublicDataBulkFilePlan,
+    PublicDataBulkFilePlanInput,
 };
 use collection_domain::{
-    source_slug, BronzeObject, IngestionRun, IngestionRunStatus, IngestionTrigger, SourceAuthKind,
-    SourceCatalogEntry, SourcePayloadFormat,
+    source_slug, IngestionTrigger, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat,
 };
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::{ObjectStorageService, ObjectStorageStreamingService, R2ObjectStorage};
 use foundation_publisher_collection::bronze_object_members::{self, RunConfig};
 use foundation_publisher_core::ledger_pool;
-use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
+use foundation_shared_kernel::ids::{IngestionRunId, SourceCatalogId};
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 use uuid::Uuid;
 
+use crate::bronze_file_landing::{land_file, Landing, ProviderFile};
 use crate::bronze_object_storage::{
     live_write_bronze_object_storage_from_env, live_write_bronze_streaming_object_storage_from_env,
-    live_write_target_preflight, BronzeObjectStorageWriter,
+    live_write_target_preflight,
 };
 use crate::juso_electronic_map_base::{self as base_load, BaseContract};
 use crate::public_data_control_support::write_json_file;
@@ -65,8 +65,6 @@ pub(crate) const CONTRACT_JSON: &str = include_str!(
 const PROVIDER: &str = "juso.go.kr";
 const PREFIX: &str = "FOUNDATION_PLATFORM_JUSO_ELECTRONIC_MAP";
 const MANIFEST_SCHEMA: &str = "foundation-platform.juso_electronic_map_collect.v1";
-const BRONZE_CACHE_CONTROL: &str = "no-store, max-age=0";
-const BRONZE_COMMITTER: BronzeCommitter = BronzeCommitter::new();
 const ZIP_MAGIC: &[u8] = b"PK\x03\x04";
 const KST_SECONDS: i32 = 9 * 3600;
 
@@ -636,8 +634,7 @@ pub(crate) fn plan(
     .with_context(|| format!("failed to plan the Bronze object of {kind_slug}"))
 }
 
-/// Commits one received file into one kind's Bronze: source row, run row, write-once object, ledger
-/// row. Returns the object key and checksum.
+/// Commits one received file into one kind's Bronze ([`land_file`]). Returns the object key and checksum.
 pub(crate) async fn persist<Uow, Storage>(
     contract: &SourceContract,
     kind_slug: &str,
@@ -651,96 +648,37 @@ where
     Uow: BronzeIngestUnitOfWork + ?Sized,
     Storage: ObjectStorageService + ?Sized,
 {
-    let writer = BronzeObjectStorageWriter::new(storage);
-    let source = uow
-        .upsert_source_catalog_entry(&source_catalog_entry(contract, kind_slug, kind, at)?)
-        .await
-        .with_context(|| format!("failed to upsert the {kind_slug} source"))?;
-    let run = uow
-        .create_ingestion_run(&ingestion_run(source.id, kind_slug, received, at))
-        .await
-        .with_context(|| format!("failed to create the {kind_slug} run"))?;
-    let mut plan = plan(kind_slug, received, run.id, at)?;
-    let record = bronze_object_record(&source, &run, at, &plan, received);
-    let outcome = BRONZE_COMMITTER
-        .commit(
-            &writer,
-            uow,
-            PlannedBronzeObject {
-                object_key: plan.object_key.as_str().to_owned(),
-                payload: BronzePayload::InMemory(std::mem::take(&mut plan.raw_payload)),
-                content_type: plan.content_type.clone(),
-                cache_control: BRONZE_CACHE_CONTROL.to_owned(),
-                checksum_sha256: plan.checksum_sha256.clone(),
-                record,
-            },
-        )
-        .await
-        .with_context(|| format!("failed to commit {}", plan.object_key.as_str()))?;
-    ensure!(
-        outcome.checksum_sha256 == plan.checksum_sha256,
-        "Bronze holds different bytes at {}",
-        plan.object_key.as_str()
-    );
-    uow.complete_ingestion_run(CompleteIngestionRunCommand {
-        id: run.id,
-        status: IngestionRunStatus::Succeeded,
-        finished_at: Utc::now(),
-        logical_records_seen: 1,
-        objects_written: 1,
-        error_message: None,
+    let landing = Landing {
+        source: &source_catalog_entry(contract, kind_slug, kind, at)?,
+        trigger: IngestionTrigger::Scheduled,
+        run_params: json!({
+            "operation": format!("juso_{kind_slug}"),
+            "request_code": received.request_code,
+            "base_date": received.base_date,
+            "objects": 1,
+        }),
+        records: None,
+        provider_file: Some(ProviderFile {
+            id: provider_file_id(received),
+            name: received.file_name.clone(),
+        }),
+        at,
+    };
+    let landed = land_file(uow, storage, landing, |run| {
+        let mut plan = plan(kind_slug, received, run, at)?;
+        plan.request_params["juso_header"] = json!({
+            "file_sequence": received.sequence,
+            "base_date": received.base_date,
+            "file_name": received.file_name,
+            "result_code": received.result_code,
+            "request_code": received.request_code,
+            "retry": received.retry,
+            "created_date": received.created_date,
+        });
+        Ok(plan)
     })
-    .await
-    .with_context(|| format!("failed to complete the {kind_slug} run"))?;
-    Ok((
-        plan.object_key.as_str().to_owned(),
-        plan.checksum_sha256.clone(),
-    ))
-}
-
-fn bronze_object_record(
-    source: &SourceCatalogEntry,
-    run: &IngestionRun,
-    at: DateTime<Utc>,
-    plan: &PublicDataBulkFilePlan,
-    received: &Received,
-) -> BronzeObject {
-    let file_id = provider_file_id(received);
-    let mut request_params = plan.request_params.clone();
-    request_params["juso_header"] = json!({
-        "file_sequence": received.sequence,
-        "base_date": received.base_date,
-        "file_name": received.file_name,
-        "result_code": received.result_code,
-        "request_code": received.request_code,
-        "retry": received.retry,
-        "created_date": received.created_date,
-    });
-    BronzeObject {
-        id: BronzeObjectId::new(Uuid::new_v4()),
-        source_catalog_id: source.id,
-        ingestion_run_id: run.id,
-        source_record_id: None,
-        source_partition_key: Some(plan.source_partition_key.clone()),
-        source_identity_key: plan.source_identity_key.clone(),
-        dedupe_key: plan.dedupe_key.clone(),
-        request_params,
-        object_key: plan.object_key.clone(),
-        checksum_sha256: plan.checksum_sha256.clone(),
-        content_type: plan.content_type.clone(),
-        size_bytes: plan.size_bytes,
-        logical_record_count: None,
-        collected_at: at,
-        snapshot_period: plan.snapshot_period.clone(),
-        snapshot_date: plan.snapshot_date,
-        snapshot_granularity: plan.snapshot_granularity,
-        snapshot_basis: plan.snapshot_basis,
-        provider_file_name: Some(received.file_name.clone()),
-        provider_file_id: Some(file_id),
-        provider_updated_at: None,
-        effective_date: None,
-        created_at: at,
-    }
+    .await?;
+    Ok((landed.object_key, landed.checksum_sha256))
 }
 
 pub(crate) fn source_catalog_entry(
@@ -774,34 +712,6 @@ pub(crate) fn source_catalog_entry(
         updated_at: now,
         version: 1,
     })
-}
-
-fn ingestion_run(
-    source_catalog_id: SourceCatalogId,
-    kind_slug: &str,
-    received: &Received,
-    now: DateTime<Utc>,
-) -> IngestionRun {
-    IngestionRun {
-        id: IngestionRunId::new(Uuid::new_v4()),
-        source_catalog_id,
-        trigger: IngestionTrigger::Scheduled,
-        status: IngestionRunStatus::Running,
-        request_params: json!({
-            "operation": format!("juso_{kind_slug}"),
-            "request_code": received.request_code,
-            "base_date": received.base_date,
-            "objects": 1,
-        }),
-        started_at: now,
-        finished_at: None,
-        logical_records_seen: 0,
-        objects_written: 0,
-        error_message: None,
-        created_at: now,
-        updated_at: now,
-        version: 1,
-    }
 }
 
 struct Config {
