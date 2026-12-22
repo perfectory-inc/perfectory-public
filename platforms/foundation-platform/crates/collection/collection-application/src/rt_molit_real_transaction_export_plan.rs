@@ -1,14 +1,12 @@
 //! Planning helpers for `rt.molit.go.kr` real-transaction CSV export Bronze files.
 
-use std::fmt::Write as _;
-
 use chrono::{Datelike, NaiveDate};
 use collection_domain::{
     build_bronze_content_object_key, build_bronze_object_key, BronzeObjectKeyError,
     BronzeObjectKeyParts, SnapshotBasis, SnapshotGranularity,
 };
+use foundation_shared_kernel::Sha256Hex;
 use serde_json::{Map as JsonMap, Value as JsonValue};
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::public_data_bulk_plan::PublicDataBulkFilePlan;
@@ -161,7 +159,7 @@ pub fn plan_rt_molit_real_transaction_export(
         leaf_name: "export",
         extension: "csv",
     })?;
-    let checksum_sha256 = sha256_hex(&input.raw_payload);
+    let checksum_sha256 = String::from(Sha256Hex::of(&input.raw_payload));
     let source_identity_key = source_identity_key(&input.request);
     let source_partition_key = source_partition_key(&input.request);
     let dedupe_key = format!(
@@ -388,13 +386,4 @@ const fn days_in_month(year: i32, month: u32) -> u32 {
 
 const fn is_leap_year(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut output = String::with_capacity(64);
-    for byte in digest {
-        let _ = write!(&mut output, "{byte:02x}");
-    }
-    output
 }

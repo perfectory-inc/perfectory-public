@@ -18,6 +18,7 @@
 
 use std::io;
 
+use intelligence_normalization_infrastructure::shutdown_signal;
 use intelligence_worker::outbox_worker::{
     drain_config_from_lookup, durable_outbox_from_env,
     foundation_submit_timeout_seconds_from_lookup, foundation_submitter_from_env, run_drain_loop,
@@ -94,31 +95,4 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("drain worker stopped");
 
     Ok(())
-}
-
-// Signal handler installation failure is unrecoverable at startup — the
-// process cannot run safely without OS signal delivery.
-#[allow(clippy::expect_used)]
-async fn shutdown_signal() {
-    let ctrl_c = async {
-        tokio::signal::ctrl_c()
-            .await
-            .expect("failed to install Ctrl+C handler");
-    };
-
-    #[cfg(unix)]
-    let terminate = async {
-        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("failed to install signal handler")
-            .recv()
-            .await;
-    };
-
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-
-    tokio::select! {
-        _ = ctrl_c => {},
-        _ = terminate => {},
-    }
 }

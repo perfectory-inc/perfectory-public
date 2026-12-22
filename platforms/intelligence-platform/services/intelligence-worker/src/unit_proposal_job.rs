@@ -4,12 +4,8 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use intelligence_normalization_application::{
-    run_unit_proposal, run_unit_proposal_dry_run, FoundationNormalizationSubmitter,
-    NormalizationProposalGenerator,
-};
-pub use intelligence_normalization_application::{
-    BuildingRegisterUnitInputErrorSummary, BuildingRegisterUnitProposalDryRunSummary,
-    BuildingRegisterUnitProposalJobSummary,
+    run_proposals, run_proposals_dry_run, unit_ai_required, FoundationNormalizationSubmitter,
+    NormalizationProposalGenerator, ProposalDryRunSummary, ProposalInputError, ProposalJobSummary,
 };
 use intelligence_normalization_domain::{
     building_register_unit_requests_from_jsonl, BuildingRegisterUnitProposalInputContext,
@@ -29,7 +25,7 @@ pub struct BuildingRegisterUnitProposalJobConfig {
 struct BuildingRegisterUnitRequestBatch {
     input_row_count: usize,
     requests: Vec<NormalizationRequest>,
-    input_errors: Vec<BuildingRegisterUnitInputErrorSummary>,
+    input_errors: Vec<ProposalInputError>,
 }
 
 impl BuildingRegisterUnitProposalJobConfig {
@@ -91,15 +87,16 @@ pub async fn run_building_register_unit_proposal_job<G, S>(
     config: BuildingRegisterUnitProposalJobConfig,
     generator: Arc<G>,
     submitter: Arc<S>,
-) -> Result<BuildingRegisterUnitProposalJobSummary, Box<dyn Error + Send + Sync>>
+) -> Result<ProposalJobSummary, Box<dyn Error + Send + Sync>>
 where
     G: NormalizationProposalGenerator + ?Sized,
     S: FoundationNormalizationSubmitter + ?Sized,
 {
     let batch = requests_from_config(&config)?;
-    run_unit_proposal(
+    run_proposals(
         batch.input_row_count,
         batch.requests,
+        unit_ai_required,
         batch.input_errors,
         config.minimum_confidence,
         generator,
@@ -111,14 +108,15 @@ where
 pub async fn run_building_register_unit_proposal_dry_run<G>(
     config: BuildingRegisterUnitProposalJobConfig,
     generator: Arc<G>,
-) -> Result<BuildingRegisterUnitProposalDryRunSummary, Box<dyn Error + Send + Sync>>
+) -> Result<ProposalDryRunSummary, Box<dyn Error + Send + Sync>>
 where
     G: NormalizationProposalGenerator + ?Sized,
 {
     let batch = requests_from_config(&config)?;
-    run_unit_proposal_dry_run(
+    run_proposals_dry_run(
         batch.input_row_count,
         batch.requests,
+        unit_ai_required,
         batch.input_errors,
         config.minimum_confidence,
         generator,
@@ -149,7 +147,7 @@ fn requests_from_config(
         input_row_count += 1;
         match building_register_unit_requests_from_jsonl(row, &context) {
             Ok(mut parsed) => requests.append(&mut parsed),
-            Err(error) => input_errors.push(BuildingRegisterUnitInputErrorSummary {
+            Err(error) => input_errors.push(ProposalInputError {
                 line: line_number,
                 message: error.to_string(),
             }),

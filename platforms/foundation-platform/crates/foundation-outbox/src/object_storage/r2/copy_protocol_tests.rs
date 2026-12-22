@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use aws_credential_types::Credentials;
 use aws_sdk_s3::config::{retry::RetryConfig, BehaviorVersion, Region};
+use foundation_shared_kernel::Sha256Hex;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use super::*;
@@ -144,7 +145,7 @@ async fn run_mock_with_readback(
                 &storage,
                 request,
                 &StreamingObjectRehash {
-                    checksum_sha256: crate::object_storage::sha256_hex(b"abcdef"),
+                    checksum_sha256: String::from(Sha256Hex::of(b"abcdef")),
                     size_bytes: 6,
                     observed_e_tag: None,
                     observed_last_modified: None,

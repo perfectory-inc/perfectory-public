@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 
 use catalog_domain::IndustrialComplex;
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::Sha256Hex;
 use lakehouse_domain::{LakehouseTableContract, SILVER_INDUSTRIAL_COMPLEXES};
 use serde_json::{Map as JsonMap, Value as JsonValue};
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 const DEFAULT_COMPLEX_STATUS: &str = "unknown";
@@ -315,7 +315,7 @@ fn validate_handoff_row(
     if row.official_area_sqm == Some(0) {
         increment_metric(quality_metrics, "invalid_official_area_count");
     }
-    if !is_lowercase_sha256(&row.row_checksum_sha256) {
+    if Sha256Hex::parse(&row.row_checksum_sha256).is_err() {
         increment_metric(quality_metrics, "invalid_checksum_count");
     }
 }
@@ -485,7 +485,9 @@ fn row_checksum(
     if let JsonValue::Object(record) = &mut payload {
         record.remove("row_checksum_sha256");
     }
-    Ok(sha256_hex(compact_json_line(&payload)?.as_bytes()))
+    Ok(String::from(Sha256Hex::of(
+        compact_json_line(&payload)?.as_bytes(),
+    )))
 }
 
 fn optional_string_json(value: Option<&String>) -> JsonValue {
@@ -580,21 +582,4 @@ fn normalize_name(value: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase()
-}
-
-fn is_lowercase_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(&mut out, "{byte:02x}");
-    }
-    out
 }

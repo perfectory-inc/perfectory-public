@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::ids::ComplexId;
-use foundation_shared_kernel::{ObjectKey, ObjectUrlTemplate};
+use foundation_shared_kernel::{ObjectKey, ObjectUrlTemplate, Sha256Hex};
 use lakehouse_domain::{IndustrialComplexGoldPointer, LakehouseError};
 
 use crate::ports::LakehousePublicationUnitOfWork;
@@ -159,7 +159,7 @@ impl PublishIndustrialComplexGoldPointerCommand {
         if self.profile_size_bytes == 0 {
             return invalid("profile_size_bytes must be positive");
         }
-        if !is_lowercase_sha256(self.profile_checksum_sha256.as_str()) {
+        if Sha256Hex::parse(self.profile_checksum_sha256.as_str()).is_err() {
             return invalid("profile_checksum_sha256 must be 64 lowercase hex characters");
         }
         Ok(())
@@ -201,11 +201,4 @@ fn validate_clean_required(field: &str, value: &str) -> Result<(), LakehouseErro
 
 fn invalid<T>(message: impl Into<String>) -> Result<T, LakehouseError> {
     Err(LakehouseError::InvalidContract(message.into()))
-}
-
-fn is_lowercase_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

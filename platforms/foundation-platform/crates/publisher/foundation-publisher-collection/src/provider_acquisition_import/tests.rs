@@ -13,8 +13,8 @@ use foundation_outbox::{
     },
     ObjectStorageService, ObjectStorageStreamingService, PublishError,
 };
+use foundation_shared_kernel::Sha256Hex;
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use wiremock::{
     matchers::{method, path},
@@ -113,7 +113,10 @@ async fn streams_private_replay_request_to_landing_without_leaking_secrets() {
     assert_eq!(writes[0].key, request.landing_object_key);
     assert_eq!(writes[0].write_mode, ObjectWriteMode::CreateOnly);
     assert_eq!(writes[0].size_bytes, zip_bytes.len() as u64);
-    assert_eq!(report.checksum_sha256, sha256_hex(&writes[0].body));
+    assert_eq!(
+        report.checksum_sha256,
+        String::from(Sha256Hex::of(&writes[0].body))
+    );
     assert_eq!(
         report.provider_declared_size_bytes,
         Some(zip_bytes.len() as u64)
@@ -331,7 +334,7 @@ async fn commits_staged_replay_to_bronze_from_explicit_metadata() {
     let staged = StagedReplayObject {
         path: staged_path.clone(),
         size_bytes: body.len() as u64,
-        checksum_sha256: sha256_hex(&body),
+        checksum_sha256: String::from(Sha256Hex::of(&body)),
     };
     let config = sample_bronze_commit_config();
     let storage = RecordingObjectStorage::default();
@@ -353,7 +356,7 @@ async fn commits_staged_replay_to_bronze_from_explicit_metadata() {
         "bronze/source=vworldkr__parcel/20991231DS99991-9002.zip"
     );
     assert_eq!(outcome.size_bytes, body.len() as u64);
-    assert_eq!(outcome.checksum_sha256, sha256_hex(&body));
+    assert_eq!(outcome.checksum_sha256, String::from(Sha256Hex::of(&body)));
 
     let writes = storage.streaming_writes();
     assert_eq!(writes.len(), 1);
@@ -375,7 +378,10 @@ async fn commits_staged_replay_to_bronze_from_explicit_metadata() {
         Some("20991231DS99991-9002")
     );
     assert_eq!(recorded[0].provider_file_name.as_deref(), Some("9002.zip"));
-    assert_eq!(recorded[0].checksum_sha256, sha256_hex(&writes[0].body));
+    assert_eq!(
+        recorded[0].checksum_sha256,
+        String::from(Sha256Hex::of(&writes[0].body))
+    );
     assert_eq!(recorded[0].size_bytes, body.len() as u64);
     assert_eq!(
         recorded[0].source_identity_key,
@@ -470,7 +476,7 @@ async fn staged_fixture(body: &[u8]) -> (std::path::PathBuf, StagedReplayObject)
     let staged = StagedReplayObject {
         path: staged_path,
         size_bytes: body.len() as u64,
-        checksum_sha256: sha256_hex(body),
+        checksum_sha256: String::from(Sha256Hex::of(body)),
     };
     (temp_dir, staged)
 }
@@ -499,7 +505,7 @@ async fn a_content_addressed_commit_names_the_staged_bytes_in_its_key() {
 
     let expected = format!(
         "bronze/source=vworldkr__parcel/20991231DS99991-9002--sha256-{}.zip",
-        sha256_hex(&body)
+        String::from(Sha256Hex::of(&body))
     );
     assert_eq!(outcome.object_key, expected);
     let writes = storage.streaming_writes();
@@ -530,7 +536,7 @@ async fn a_rerun_of_the_same_bytes_writes_nothing_and_other_bytes_are_refused() 
 
     let same = RecordingObjectStorage {
         held: Some(StreamingObjectRehash {
-            checksum_sha256: sha256_hex(&body),
+            checksum_sha256: String::from(Sha256Hex::of(&body)),
             size_bytes: body.len() as u64,
             observed_e_tag: None,
             observed_last_modified: None,
@@ -637,7 +643,7 @@ async fn direct_bronze_replay_skips_landing_write_and_records_bronze() {
     assert_eq!(report.bronze_size_bytes, Some(zip_bytes.len() as u64));
     assert_eq!(
         report.bronze_checksum_sha256.as_deref(),
-        Some(sha256_hex(&zip_bytes).as_str())
+        Some(String::from(Sha256Hex::of(&zip_bytes)).as_str())
     );
 }
 
@@ -717,17 +723,6 @@ fn lock<'a, T>(mutex: &'a Mutex<T>, name: &'static str) -> Result<MutexGuard<'a,
     mutex
         .lock()
         .map_err(|_| PublishError::Infrastructure(format!("{name} mutex poisoned")))
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut checksum, byte| {
-            use std::fmt::Write as _;
-
-            let _ = write!(&mut checksum, "{byte:02x}");
-            checksum
-        })
 }
 
 fn lookup_from<const N: usize>(
@@ -865,7 +860,10 @@ async fn a_body_the_provider_closed_early_resumes_from_where_it_ended() {
     let writes = storage.streaming_writes();
     assert_eq!(writes.len(), 1);
     assert_eq!(writes[0].body, zip_bytes);
-    assert_eq!(report.checksum_sha256, sha256_hex(&zip_bytes));
+    assert_eq!(
+        report.checksum_sha256,
+        String::from(Sha256Hex::of(&zip_bytes))
+    );
     let heads = heads.lock().expect("heads").clone();
     assert_eq!(heads.len(), 2);
     assert!(!heads[0].contains("range:"), "{}", heads[0]);

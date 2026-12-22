@@ -237,11 +237,6 @@ fn sha256_file(path: &Path) -> anyhow::Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-#[cfg(test)]
-fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
-
 async fn run_bounded<I, S>(
     path: &Path,
     arguments: I,
@@ -300,6 +295,8 @@ fn verify_banner(tool_name: &str, expected: &str, actual: &str) -> anyhow::Resul
 #[cfg(test)]
 mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    use foundation_shared_kernel::Sha256Hex;
 
     use super::*;
 
@@ -362,7 +359,7 @@ mod tests {
     #[test]
     fn stale_embedded_contract_rejects_a_new_path_executable() -> anyhow::Result<()> {
         let executable = temp_file("stale-contract", b"new release bytes")?;
-        let embedded_hash = sha256_hex(b"embedded release bytes");
+        let embedded_hash = String::from(Sha256Hex::of(b"embedded release bytes"));
         let result = verify_executable_hash(&executable, &embedded_hash);
         std::fs::remove_file(executable)?;
         assert!(result.is_err());
@@ -409,7 +406,7 @@ mod tests {
                 "demo".to_owned(),
                 VerifiedExecutable {
                     path: verified_path.clone(),
-                    sha256: sha256_hex(b"verified bytes"),
+                    sha256: String::from(Sha256Hex::of(b"verified bytes")),
                 },
             )]),
         };

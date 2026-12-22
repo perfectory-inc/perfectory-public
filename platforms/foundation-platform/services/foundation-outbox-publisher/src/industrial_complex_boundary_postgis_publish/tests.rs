@@ -11,9 +11,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use foundation_shared_kernel::Sha256Hex;
 use uuid::Uuid;
 
-use super::{is_positive_decimal, is_sha256_hex, is_uuid_v5, read_rows, Config};
+use super::{is_positive_decimal, is_uuid_v5, read_rows, Config};
 
 /// A UUIDv5 in the shape the lakehouse derives, and the v7 shape a locally minted id has.
 const LAKEHOUSE_COMPLEX_ID: &str = "7df3859c-1111-51fa-8222-333344445555";
@@ -76,8 +77,12 @@ fn line(complex_id: &str, code: &str, overrides: &[(&str, &str)]) -> String {
 /// The checksum the fixture bytes actually hash to, so the fixture cannot drift from itself.
 fn checksum() -> &'static str {
     static ONCE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    ONCE.get_or_init(|| super::sha256_hex(&super::decode_hex(GEOMETRY_WKB_HEX).expect("hex")))
-        .as_str()
+    ONCE.get_or_init(|| {
+        String::from(Sha256Hex::of(
+            &super::decode_hex(GEOMETRY_WKB_HEX).expect("hex"),
+        ))
+    })
+    .as_str()
 }
 
 fn write(root: &Path, body: &str) {
@@ -252,20 +257,6 @@ fn the_uuid_version_nibble_is_what_decides() {
     assert!(!is_uuid_v5("7df3859c111151fa8222333344445555"));
     // The variant nibble matters too: RFC 9562 reserves `8`-`b` for it.
     assert!(!is_uuid_v5("7df3859c-1111-51fa-c222-333344445555"));
-}
-
-/// The shape gate on the checksum the operator measures, which is the only input the command
-/// cannot recompute for itself.
-#[test]
-fn a_source_object_checksum_is_accepted_only_in_the_shape_the_catalog_stores() {
-    assert!(is_sha256_hex(SOURCE_OBJECT_SHA256));
-    // Uppercase is the same bytes and a different string; `bronze_object_checksum_sha256_check`
-    // stores lowercase, so a comparison against it would report "not the same object".
-    assert!(!is_sha256_hex(&SOURCE_OBJECT_SHA256.to_ascii_uppercase()));
-    assert!(!is_sha256_hex(&SOURCE_OBJECT_SHA256[..63]));
-    assert!(!is_sha256_hex(&format!("{SOURCE_OBJECT_SHA256}0")));
-    assert!(!is_sha256_hex(""));
-    assert!(!is_sha256_hex(&"g".repeat(64)));
 }
 
 #[test]

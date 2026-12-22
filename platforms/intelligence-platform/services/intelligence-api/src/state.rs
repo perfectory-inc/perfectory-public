@@ -4,17 +4,15 @@ use std::sync::Arc;
 
 use intelligence_normalization_application::{
     FoundationNormalizationSubmitter, FoundationSubmissionError, IdentityPolicyDecisionPort,
-    ModelGateway, ModelReasoningEffort, NormalizationAuditPort, NormalizationOutboxPort,
-    NormalizationProposalGenerator, NormalizationReconcileQueuePort, PermissionAction,
-    RateLimitQuota, RateLimitRouteClass, RateLimiterPort,
+    ModelGateway, NormalizationAuditPort, NormalizationOutboxPort, NormalizationProposalGenerator,
+    NormalizationReconcileQueuePort, PermissionAction, RateLimitQuota, RateLimitRouteClass,
+    RateLimiterPort,
 };
 use intelligence_normalization_infrastructure::{
-    FoundationPlatformNormalizationClient, FoundationPlatformNormalizationConfig,
-    InMemoryWorkflowState, MemoryRateLimitConfig, MemoryRateLimiter,
-    ModelBackedNormalizationProposalGenerator, NormalizationGeneratorConfig,
-    OllamaNativeModelGateway, OllamaNativeModelGatewayConfig, OpenAiCompatibleModelGateway,
-    OpenAiCompatibleModelGatewayConfig, PostgresWorkflowState, PostgresWorkflowStateConfig,
-    RedisRateLimitConfig, RedisRateLimiter, WorkloadTokenProvider,
+    foundation_platform_config_from_lookup, model_runtime_from_lookup,
+    FoundationPlatformNormalizationClient, InMemoryWorkflowState, MemoryRateLimitConfig,
+    MemoryRateLimiter, PostgresWorkflowState, PostgresWorkflowStateConfig, RedisRateLimitConfig,
+    RedisRateLimiter,
 };
 use metrics_exporter_prometheus::PrometheusHandle;
 
@@ -152,23 +150,11 @@ impl AppState {
             state = state.with_workflow_state(Arc::new(pg));
         }
 
-        if let Some((gateway, config)) = model_gateway_from_env()? {
-            let generator = ModelBackedNormalizationProposalGenerator::new_dyn(
-                gateway.clone(),
-                NormalizationGeneratorConfig {
-                    profile_id: config.profile_id,
-                    model_id: Some(config.default_model.clone()),
-                    prompt_id: "normalization-proposal-v1".to_string(),
-                    prompt_version: "v1".to_string(),
-                    temperature: 0.1,
-                    max_output_tokens: 1024,
-                    reasoning_effort: config.reasoning_effort.clone(),
-                },
-            );
+        if let Some(runtime) = model_runtime_from_lookup(crate::environment::lookup)? {
             state = state
-                .with_model_gateway_dyn(gateway)
-                .with_chat_model_id(config.default_model.clone())
-                .with_proposal_generator(Arc::new(generator));
+                .with_model_gateway_dyn(runtime.gateway)
+                .with_chat_model_id(runtime.default_model)
+                .with_proposal_generator(runtime.generator);
         }
 
         if let Some(rate_limiter) = rate_limiter_from_env().await? {
@@ -294,10 +280,10 @@ impl AppState {
         self
     }
 
-    pub fn with_proposal_generator<T>(mut self, generator: Arc<T>) -> Self
-    where
-        T: NormalizationProposalGenerator + 'static,
-    {
+    pub fn with_proposal_generator(
+        mut self,
+        generator: Arc<dyn NormalizationProposalGenerator>,
+    ) -> Self {
         self.proposal_generator = Some(generator);
         self
     }
@@ -579,172 +565,6 @@ fn parse_env_u64(
     }
 }
 
-fn foundation_platform_config_from_lookup(
-    lookup: impl Fn(&str) -> Option<String>,
-) -> Result<Option<FoundationPlatformNormalizationConfig>, FoundationSubmissionError> {
-    let Some(base_url) = lookup("FOUNDATION_PLATFORM_BASE_URL") else {
-        return Ok(None);
-    };
-
-    let submission_path = lookup("FOUNDATION_PLATFORM_NORMALIZATION_PATH")
-        .unwrap_or_else(|| "/internal/normalization/proposals".to_string());
-    let workload_token_provider = foundation_platform_workload_token_provider_from_lookup(&lookup)?;
-    if workload_token_provider.is_none() {
-        return Err(FoundationSubmissionError::InvalidResponse {
-            message: "FOUNDATION_PLATFORM_INTELLIGENCE_WORKLOAD_IDENTITY_TOKEN_FILE is required when the Foundation Platform base URL is set".to_string(),
-        });
-    }
-    let timeout_seconds = lookup("FOUNDATION_PLATFORM_TIMEOUT_SECONDS")
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(10);
-
-    Ok(Some(FoundationPlatformNormalizationConfig {
-        base_url,
-        submission_path,
-        workload_token_provider,
-        timeout_seconds,
-    }))
-}
-
-fn foundation_platform_workload_token_provider_from_lookup(
-    lookup: &impl Fn(&str) -> Option<String>,
-) -> Result<Option<WorkloadTokenProvider>, FoundationSubmissionError> {
-    if let Some(token_file) =
-        lookup("FOUNDATION_PLATFORM_INTELLIGENCE_WORKLOAD_IDENTITY_TOKEN_FILE")
-            .filter(|value| !value.trim().is_empty())
-    {
-        return WorkloadTokenProvider::from_file(token_file.trim()).map(Some);
-    }
-    Ok(None)
-}
-
-type ModelGatewayEnv = (Arc<dyn ModelGateway>, ModelRuntimeEnvConfig);
-
-fn model_gateway_from_env() -> Result<Option<ModelGatewayEnv>, FoundationSubmissionError> {
-    let Some(config) = model_runtime_config_from_lookup(crate::environment::lookup)? else {
-        return Ok(None);
-    };
-
-    let gateway: Arc<dyn ModelGateway> = if config.chat_path.trim() == "/api/chat" {
-        Arc::new(
-            OllamaNativeModelGateway::new(OllamaNativeModelGatewayConfig {
-                base_url: config.base_url.clone(),
-                chat_path: config.chat_path.clone(),
-                api_key: config.api_key.clone(),
-                default_model: config.default_model.clone(),
-                timeout_seconds: config.timeout_seconds,
-            })
-            .map_err(|error| FoundationSubmissionError::InvalidResponse {
-                message: error.to_string(),
-            })?,
-        )
-    } else {
-        Arc::new(
-            OpenAiCompatibleModelGateway::new(OpenAiCompatibleModelGatewayConfig {
-                base_url: config.base_url.clone(),
-                chat_path: config.chat_path.clone(),
-                api_key: config.api_key.clone(),
-                default_model: config.default_model.clone(),
-                timeout_seconds: config.timeout_seconds,
-            })
-            .map_err(|error| FoundationSubmissionError::InvalidResponse {
-                message: error.to_string(),
-            })?,
-        )
-    };
-
-    Ok(Some((gateway, config)))
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct ModelRuntimeEnvConfig {
-    base_url: String,
-    chat_path: String,
-    api_key: Option<String>,
-    default_model: String,
-    profile_id: String,
-    timeout_seconds: u64,
-    reasoning_effort: Option<ModelReasoningEffort>,
-}
-
-fn model_runtime_config_from_lookup(
-    lookup: impl Fn(&str) -> Option<String>,
-) -> Result<Option<ModelRuntimeEnvConfig>, FoundationSubmissionError> {
-    let Some(base_url) = env_value(&lookup, "MODEL_RUNTIME_BASE_URL", "MODEL_GATEWAY_BASE_URL")
-    else {
-        return Ok(None);
-    };
-    let Some(default_model) = env_value(
-        &lookup,
-        "MODEL_RUNTIME_DEFAULT_MODEL",
-        "MODEL_GATEWAY_DEFAULT_MODEL",
-    ) else {
-        return Err(FoundationSubmissionError::InvalidResponse {
-            message: "MODEL_RUNTIME_DEFAULT_MODEL is required when MODEL_RUNTIME_BASE_URL is set"
-                .to_string(),
-        });
-    };
-    let chat_path = env_value(
-        &lookup,
-        "MODEL_RUNTIME_CHAT_PATH",
-        "MODEL_GATEWAY_CHAT_PATH",
-    )
-    .unwrap_or_else(|| "/v1/chat/completions".to_string());
-    let api_key = env_value(&lookup, "MODEL_RUNTIME_API_KEY", "MODEL_GATEWAY_API_KEY")
-        .filter(|value| !value.is_empty());
-    let timeout_seconds = env_value(
-        &lookup,
-        "MODEL_RUNTIME_TIMEOUT_SECONDS",
-        "MODEL_GATEWAY_TIMEOUT_SECONDS",
-    )
-    .and_then(|value| value.parse().ok())
-    .unwrap_or(30);
-    let profile_id = env_value(
-        &lookup,
-        "MODEL_RUNTIME_PROFILE_ID",
-        "MODEL_GATEWAY_PROFILE_ID",
-    )
-    .unwrap_or_else(|| "normalization-default".to_string());
-    let reasoning_effort = env_value(
-        &lookup,
-        "MODEL_RUNTIME_REASONING_EFFORT",
-        "MODEL_GATEWAY_REASONING_EFFORT",
-    )
-    .map(|value| parse_reasoning_effort(&value))
-    .transpose()?;
-
-    Ok(Some(ModelRuntimeEnvConfig {
-        base_url,
-        chat_path,
-        api_key,
-        default_model,
-        profile_id,
-        timeout_seconds,
-        reasoning_effort,
-    }))
-}
-
-fn parse_reasoning_effort(value: &str) -> Result<ModelReasoningEffort, FoundationSubmissionError> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "none" => Ok(ModelReasoningEffort::None),
-        "low" => Ok(ModelReasoningEffort::Low),
-        "medium" => Ok(ModelReasoningEffort::Medium),
-        "high" => Ok(ModelReasoningEffort::High),
-        _ => Err(FoundationSubmissionError::InvalidResponse {
-            message: "MODEL_RUNTIME_REASONING_EFFORT must be one of none, low, medium, high"
-                .to_string(),
-        }),
-    }
-}
-
-fn env_value(
-    lookup: &impl Fn(&str) -> Option<String>,
-    primary_key: &str,
-    fallback_key: &str,
-) -> Option<String> {
-    lookup(primary_key).or_else(|| lookup(fallback_key))
-}
-
 /// Consolidated runtime configuration: bind address + inbound auth.
 ///
 /// Produced by [`api_runtime_config_from_lookup`]; stored before any socket is opened so the
@@ -801,11 +621,13 @@ mod tests {
     use std::collections::BTreeMap;
 
     use intelligence_normalization_application::{ModelReasoningEffort, RateLimitRouteClass};
+    use intelligence_normalization_infrastructure::{
+        model_runtime_config_from_lookup, ModelRuntimeEnvConfig,
+    };
 
     use super::{
         api_bind_address_from_lookup, foundation_platform_config_from_lookup,
-        model_runtime_config_from_lookup, postgres_workflow_config_from_lookup,
-        rate_limiter_from_lookup, FoundationSubmissionError, ModelRuntimeEnvConfig,
+        postgres_workflow_config_from_lookup, rate_limiter_from_lookup, FoundationSubmissionError,
     };
 
     /// Every name a builder asks for is declared in `environment.rs`, the program's only path to the

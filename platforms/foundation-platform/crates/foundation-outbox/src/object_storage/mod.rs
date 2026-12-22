@@ -155,21 +155,6 @@ pub trait ObjectStorageStreamingService: Send + Sync {
     ) -> Result<Option<StreamingObjectRehash>, PublishError>;
 }
 
-/// Lowercase hex SHA-256 of `bytes` (the canonical Bronze checksum form). Used by the local
-/// adapter's `read_object_sha256` to rehash an existing file's stored bytes.
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-
-    use sha2::Digest as _;
-
-    sha2::Sha256::digest(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut checksum, byte| {
-            let _ = write!(&mut checksum, "{byte:02x}");
-            checksum
-        })
-}
-
 #[cfg(test)]
 mod tests;
 

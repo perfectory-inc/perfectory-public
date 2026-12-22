@@ -13,6 +13,7 @@ use std::path::PathBuf;
 
 use anyhow::{bail, Context};
 use foundation_shared_kernel::settings;
+use foundation_shared_kernel::Sha256Hex;
 use sqlx::{Connection, PgConnection, Row};
 use uuid::Uuid;
 
@@ -77,7 +78,7 @@ fn validate(config: &Config) -> anyhow::Result<()> {
         ("source checksum", &config.source_checksum_sha256),
         ("file checksum", &config.file_checksum_sha256),
     ] {
-        if !is_sha256_hex(value) {
+        if Sha256Hex::parse(value).is_err() {
             bail!("{label} must be 64 lowercase hex characters — a measured value, not a label");
         }
     }
@@ -99,13 +100,6 @@ fn validate(config: &Config) -> anyhow::Result<()> {
         }
     }
     Ok(())
-}
-
-fn is_sha256_hex(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 /// Runs the lineage registration.

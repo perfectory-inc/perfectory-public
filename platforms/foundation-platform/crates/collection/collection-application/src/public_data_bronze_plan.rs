@@ -9,9 +9,8 @@ use collection_domain::{
     SnapshotGranularity,
 };
 use foundation_shared_kernel::ids::IngestionRunId;
-use foundation_shared_kernel::ObjectKey;
+use foundation_shared_kernel::{ObjectKey, Sha256Hex};
 use serde_json::{Map as JsonMap, Value as JsonValue};
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 /// One canonical partition segment used in a Bronze object key.
@@ -280,7 +279,7 @@ pub fn plan_public_data_bronze_page(
     let source_partition_key = input.request.source_partition_key()?;
     let source_identity_key = source_identity_key(&input.request)?;
     let object_key = build_public_data_bronze_object_key(input.source_slug, &input.request)?;
-    let checksum_sha256 = sha256_hex(&input.raw_payload);
+    let checksum_sha256 = String::from(Sha256Hex::of(&input.raw_payload));
     let logical_record_count = count_logical_items(&input.payload, input.logical_items_pointer);
     let dedupe_key = format!(
         "{}:{}:sha256={}",
@@ -542,15 +541,6 @@ fn validate_logical_items_pointer(pointer: &str) -> Result<(), PublicDataBronzeP
     Err(PublicDataBronzePlanError::InvalidRequest(
         "logical_items_pointer must be a JSON pointer".to_owned(),
     ))
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut checksum, byte| {
-            let _ = write!(&mut checksum, "{byte:02x}");
-            checksum
-        })
 }
 
 fn count_logical_items(payload: &JsonValue, pointer: &str) -> u64 {

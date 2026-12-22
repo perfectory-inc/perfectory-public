@@ -1,11 +1,12 @@
 use std::fs;
 
 use aws_sdk_s3::primitives::ByteStream;
+use foundation_shared_kernel::Sha256Hex;
 
 use super::{
-    r2_range_header, r2_range_windows, sha256_hex, validate_r2_rehash_identity_stable,
-    FileObjectStorage, ObjectStorageService, ObjectStorageStreamingService, ObjectWriteMode,
-    PutObjectRequest, R2ObjectVersionFingerprint, R2RangeHasher, StreamingPutObjectRequest,
+    r2_range_header, r2_range_windows, validate_r2_rehash_identity_stable, FileObjectStorage,
+    ObjectStorageService, ObjectStorageStreamingService, ObjectWriteMode, PutObjectRequest,
+    R2ObjectVersionFingerprint, R2RangeHasher, StreamingPutObjectRequest,
 };
 use crate::errors::PublishError;
 
@@ -176,13 +177,13 @@ async fn file_object_storage_read_sha256_rehashes_existing_bytes_and_is_none_whe
             cache_control: "no-store, max-age=0".to_owned(),
             write_mode: ObjectWriteMode::CreateOnly,
             // sha256 metadata is irrelevant locally: read-back rehashes the bytes.
-            sha256: Some(sha256_hex(&body)),
+            sha256: Some(String::from(Sha256Hex::of(&body))),
         })
         .await?;
 
     assert_eq!(
         storage.read_object_sha256(&key).await?,
-        Some(sha256_hex(&body))
+        Some(String::from(Sha256Hex::of(&body)))
     );
 
     fs::remove_dir_all(root)?;
@@ -356,7 +357,7 @@ fn r2_range_hasher_matches_whole_payload_without_buffering_it() -> TestResult {
 
     let result = hasher.finish()?;
     assert_eq!(result.size_bytes, expected_size_bytes);
-    assert_eq!(result.checksum_sha256, sha256_hex(payload));
+    assert_eq!(result.checksum_sha256, String::from(Sha256Hex::of(payload)));
     Ok(())
 }
 

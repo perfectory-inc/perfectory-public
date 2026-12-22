@@ -6,9 +6,9 @@ use std::{
 
 use anyhow::{bail, Context};
 use foundation_outbox::LakehouseLineagePublisher;
+use foundation_shared_kernel::Sha256Hex;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
-use sha2::{Digest, Sha256};
 
 use crate::public_data_control_support::{env_path, read_json, utc_now, write_json_file};
 
@@ -137,7 +137,7 @@ fn publish_plan(config: &Config, event: &JsonValue, payload: &[u8]) -> anyhow::R
         generated_at_utc: utc_now(),
         endpoint: config.endpoint.clone(),
         execute: config.execute,
-        payload_sha256: sha256_hex(payload),
+        payload_sha256: String::from(Sha256Hex::of(payload)),
         event: PublishPlanEvent {
             schema_version: required_string(event, &["schema_version"])?,
             event_type: required_string(event, &["event_type"])?,
@@ -189,10 +189,6 @@ fn event_string(event: &JsonValue, field: &str) -> String {
         .and_then(JsonValue::as_str)
         .unwrap_or("unknown")
         .to_owned()
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
 }
 
 fn parse_timeout_seconds(raw: &str) -> anyhow::Result<u64> {

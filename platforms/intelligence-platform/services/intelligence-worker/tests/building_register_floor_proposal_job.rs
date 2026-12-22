@@ -175,20 +175,19 @@ async fn floor_proposal_dry_run_reports_malformed_input_rows() {
 
 #[test]
 fn floor_proposal_job_summary_records_validation_rejections() {
-    let mut summary =
-        intelligence_worker::floor_proposal_job::BuildingRegisterFloorProposalJobSummary {
-            input_row_count: 3,
-            request_count: 2,
-            submitted_count: 1,
-            skipped_invalid_count: 1,
-            invalid_input_count: 1,
-            input_errors: vec![
-                intelligence_worker::floor_proposal_job::BuildingRegisterFloorInputErrorSummary {
-                    line: 2,
-                    message: "invalid json".to_string(),
-                },
-            ],
-        };
+    let mut summary = intelligence_normalization_application::ProposalJobSummary {
+        input_row_count: 3,
+        request_count: 2,
+        submitted_count: 1,
+        skipped_invalid_count: 1,
+        invalid_input_count: 1,
+        model_request_count: 2,
+        skipped_manual_review_count: 0,
+        input_errors: vec![intelligence_normalization_application::ProposalInputError {
+            line: 2,
+            message: "invalid json".to_string(),
+        }],
+    };
 
     summary.skipped_invalid_count += 1;
 

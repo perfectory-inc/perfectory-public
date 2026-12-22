@@ -5,6 +5,7 @@ use axum::{
     error_handling::HandleErrorLayer, extract::DefaultBodyLimit, http::StatusCode, BoxError, Json,
     Router,
 };
+use intelligence_normalization_infrastructure::positive_from_lookup;
 use serde::Serialize;
 use tower::ServiceBuilder;
 
@@ -43,54 +44,18 @@ pub fn admission_config_from_lookup(
     lookup: impl Fn(&str) -> Option<String>,
 ) -> Result<AdmissionConfig, String> {
     let max_body_bytes =
-        parse_positive_usize(&lookup, "INTELLIGENCE_MAX_BODY_BYTES", 1_048_576_usize)?;
+        positive_from_lookup(&lookup, "INTELLIGENCE_MAX_BODY_BYTES", 1_048_576_usize)?;
 
     let request_timeout_seconds =
-        parse_positive_u64(&lookup, "INTELLIGENCE_REQUEST_TIMEOUT_SECONDS", 30_u64)?;
+        positive_from_lookup(&lookup, "INTELLIGENCE_REQUEST_TIMEOUT_SECONDS", 30_u64)?;
 
-    let max_concurrency = parse_positive_usize(&lookup, "INTELLIGENCE_MAX_CONCURRENCY", 128_usize)?;
+    let max_concurrency = positive_from_lookup(&lookup, "INTELLIGENCE_MAX_CONCURRENCY", 128_usize)?;
 
     Ok(AdmissionConfig {
         max_body_bytes,
         request_timeout_seconds,
         max_concurrency,
     })
-}
-
-fn parse_positive_usize(
-    lookup: &impl Fn(&str) -> Option<String>,
-    key: &str,
-    default: usize,
-) -> Result<usize, String> {
-    let Some(raw) = lookup(key) else {
-        return Ok(default);
-    };
-    let value: usize = raw
-        .trim()
-        .parse()
-        .map_err(|e| format!("{key} is invalid: {e}"))?;
-    if value == 0 {
-        return Err(format!("{key} must be greater than zero"));
-    }
-    Ok(value)
-}
-
-fn parse_positive_u64(
-    lookup: &impl Fn(&str) -> Option<String>,
-    key: &str,
-    default: u64,
-) -> Result<u64, String> {
-    let Some(raw) = lookup(key) else {
-        return Ok(default);
-    };
-    let value: u64 = raw
-        .trim()
-        .parse()
-        .map_err(|e| format!("{key} is invalid: {e}"))?;
-    if value == 0 {
-        return Err(format!("{key} must be greater than zero"));
-    }
-    Ok(value)
 }
 
 /// Wrap `router` with admission-control layers.

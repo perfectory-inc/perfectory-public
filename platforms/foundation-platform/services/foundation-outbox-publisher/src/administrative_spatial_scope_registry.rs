@@ -8,12 +8,12 @@ use anyhow::{bail, Context};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::Value as JsonValue;
-use sha2::{Digest, Sha256};
 
 use crate::public_data_control_support::{
     git_head, repo_relative_path, resolve_repo_path, utc_now, write_json_file,
 };
 use foundation_shared_kernel::settings;
+use foundation_shared_kernel::Sha256Hex;
 
 const SOURCE_ROW_SCHEMA_VERSION: &str =
     "foundation-platform.official_administrative_scope_source_row.v1";
@@ -309,10 +309,10 @@ fn validate_registry_rows(rows: &[JsonValue], blockers: &mut Vec<String>) {
         );
         add_if(
             blockers,
-            !is_lowercase_sha256(&checksum),
+            Sha256Hex::parse(&checksum).is_err(),
             "row_checksum_sha256 must be lowercase sha256",
         );
-        if is_lowercase_sha256(&checksum) && checksum != registry_checksum_from_json(row) {
+        if Sha256Hex::parse(&checksum).is_ok() && checksum != registry_checksum_from_json(row) {
             blockers.push("row_checksum_sha256 mismatch".to_owned());
         }
         if scope_kind == "legal_dong" {
@@ -328,12 +328,12 @@ fn validate_registry_rows(rows: &[JsonValue], blockers: &mut Vec<String>) {
             );
             add_if(
                 blockers,
-                !is_lowercase_sha256(&geometry_sha256),
+                Sha256Hex::parse(&geometry_sha256).is_err(),
                 "legal_dong geometry_sha256 must be lowercase sha256",
             );
-            if is_lowercase_sha256(&geometry_sha256) {
+            if Sha256Hex::parse(&geometry_sha256).is_ok() {
                 let actual = serde_json::to_vec(geometry)
-                    .map(|bytes| sha256_hex(&bytes))
+                    .map(|bytes| String::from(Sha256Hex::of(&bytes)))
                     .unwrap_or_default();
                 add_if(
                     blockers,
@@ -581,10 +581,10 @@ fn validate_source_row(
     );
     add_if(
         blockers,
-        !is_lowercase_sha256(&row_checksum),
+        Sha256Hex::parse(&row_checksum).is_err(),
         "source row_checksum_sha256 must be lowercase sha256",
     );
-    if is_lowercase_sha256(&row_checksum) && row_checksum != scope_checksum(row) {
+    if Sha256Hex::parse(&row_checksum).is_ok() && row_checksum != scope_checksum(row) {
         blockers.push("source row_checksum_sha256 mismatch".to_owned());
     }
     validate_source_code(&scope_kind, &canonical_code, blockers);
@@ -600,11 +600,13 @@ fn validate_source_row(
         );
         add_if(
             blockers,
-            !is_lowercase_sha256(&geometry_sha256),
+            Sha256Hex::parse(&geometry_sha256).is_err(),
             "legal_dong geometry_sha256 must be lowercase sha256",
         );
-        if is_lowercase_sha256(&geometry_sha256) {
-            let actual = sha256_hex(&serde_json::to_vec(geometry).unwrap_or_default());
+        if Sha256Hex::parse(&geometry_sha256).is_ok() {
+            let actual = String::from(Sha256Hex::of(
+                &serde_json::to_vec(geometry).unwrap_or_default(),
+            ));
             add_if(
                 blockers,
                 actual != geometry_sha256,
@@ -829,7 +831,7 @@ fn scope_checksum(row: &JsonValue) -> String {
         json_string(row, "source_snapshot_id"),
     ]
     .join("|");
-    sha256_hex(input.as_bytes())
+    String::from(Sha256Hex::of(input.as_bytes()))
 }
 
 fn registry_checksum_from_json(row: &JsonValue) -> String {
@@ -852,7 +854,7 @@ fn registry_checksum_from_json(row: &JsonValue) -> String {
         json_string(row, "geometry_sha256"),
     ]
     .join("|");
-    sha256_hex(input.as_bytes())
+    String::from(Sha256Hex::of(input.as_bytes()))
 }
 
 fn registry_checksum(row: &RegistryRow) -> String {
@@ -874,16 +876,12 @@ fn registry_checksum(row: &RegistryRow) -> String {
         row.geometry_sha256.as_deref().unwrap_or_default(),
     ]
     .join("|");
-    sha256_hex(input.as_bytes())
+    String::from(Sha256Hex::of(input.as_bytes()))
 }
 
 fn file_sha256(path: &Path) -> anyhow::Result<String> {
     let bytes = fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
-    Ok(sha256_hex(&bytes))
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    Ok(String::from(Sha256Hex::of(&bytes)))
 }
 
 fn parse_required_utc(value: Option<&JsonValue>) -> Option<DateTime<Utc>> {
@@ -975,13 +973,6 @@ fn scope_kind_rank(scope_kind: &str) -> u8 {
 
 fn is_fixed_digits(value: &str, expected_len: usize) -> bool {
     value.len() == expected_len && value.bytes().all(|byte| byte.is_ascii_digit())
-}
-
-fn is_lowercase_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn is_decimal(value: &str) -> bool {

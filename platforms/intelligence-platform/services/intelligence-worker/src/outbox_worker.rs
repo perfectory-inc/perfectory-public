@@ -7,8 +7,8 @@ use intelligence_normalization_application::{
     NormalizationOutboxStatus, OutboxTransitionError,
 };
 use intelligence_normalization_infrastructure::{
-    FoundationPlatformNormalizationClient, FoundationPlatformNormalizationConfig,
-    PostgresWorkflowState, PostgresWorkflowStateConfig, WorkloadTokenProvider,
+    foundation_platform_config_from_lookup, positive_from_lookup,
+    FoundationPlatformNormalizationClient, PostgresWorkflowState, PostgresWorkflowStateConfig,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -33,28 +33,10 @@ impl Default for DrainConfig {
 
 pub fn foundation_submitter_from_env(
 ) -> Result<Option<Arc<dyn FoundationNormalizationSubmitter>>, FoundationSubmissionError> {
-    let lookup = crate::environment::lookup;
-    let Some(base_url) = lookup("FOUNDATION_PLATFORM_BASE_URL") else {
+    let Some(config) = foundation_platform_config_from_lookup(crate::environment::lookup)? else {
         return Ok(None);
     };
-    let submission_path = lookup("FOUNDATION_PLATFORM_NORMALIZATION_PATH")
-        .unwrap_or_else(|| "/internal/normalization/proposals".to_string());
-    let workload_token_provider = foundation_platform_workload_token_provider_from_lookup(&lookup)?;
-    if workload_token_provider.is_none() {
-        return Err(FoundationSubmissionError::InvalidResponse {
-            message: "FOUNDATION_PLATFORM_INTELLIGENCE_WORKLOAD_IDENTITY_TOKEN_FILE is required when the Foundation Platform base URL is set".to_string(),
-        });
-    }
-    let timeout_seconds = lookup("FOUNDATION_PLATFORM_TIMEOUT_SECONDS")
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(10);
-    let client =
-        FoundationPlatformNormalizationClient::new(FoundationPlatformNormalizationConfig {
-            base_url,
-            submission_path,
-            workload_token_provider,
-            timeout_seconds,
-        })?;
+    let client = FoundationPlatformNormalizationClient::new(config)?;
     Ok(Some(Arc::new(client)))
 }
 
@@ -104,19 +86,6 @@ pub async fn durable_outbox_from_env(
     Ok(Arc::new(outbox))
 }
 
-fn foundation_platform_workload_token_provider_from_lookup(
-    lookup: &impl Fn(&str) -> Option<String>,
-) -> Result<Option<WorkloadTokenProvider>, FoundationSubmissionError> {
-    if let Some(token_file) =
-        lookup("FOUNDATION_PLATFORM_INTELLIGENCE_WORKLOAD_IDENTITY_TOKEN_FILE")
-            .filter(|value| !value.trim().is_empty())
-    {
-        return WorkloadTokenProvider::from_file(token_file.trim()).map(Some);
-    }
-
-    Ok(None)
-}
-
 pub async fn drain_once(
     outbox: Arc<dyn NormalizationOutboxPort>,
     submitter: Arc<dyn FoundationNormalizationSubmitter>,
@@ -154,10 +123,10 @@ pub async fn record_submission_failure(
 pub fn drain_config_from_lookup(
     lookup: impl Fn(&str) -> Option<String>,
 ) -> Result<DrainConfig, String> {
-    let batch_size = parse_positive_usize(&lookup, "NORMALIZATION_OUTBOX_DRAIN_BATCH_SIZE", 4)?;
-    let lease_secs = parse_positive_u64(&lookup, "NORMALIZATION_OUTBOX_DRAIN_LEASE_SECONDS", 60)?;
-    let max_attempts = parse_positive_u32(&lookup, "NORMALIZATION_OUTBOX_MAX_ATTEMPTS", 8)?;
-    let idle_secs = parse_positive_u64(&lookup, "NORMALIZATION_OUTBOX_DRAIN_IDLE_SECONDS", 2)?;
+    let batch_size = positive_from_lookup(&lookup, "NORMALIZATION_OUTBOX_DRAIN_BATCH_SIZE", 4)?;
+    let lease_secs = positive_from_lookup(&lookup, "NORMALIZATION_OUTBOX_DRAIN_LEASE_SECONDS", 60)?;
+    let max_attempts = positive_from_lookup(&lookup, "NORMALIZATION_OUTBOX_MAX_ATTEMPTS", 8)?;
+    let idle_secs = positive_from_lookup(&lookup, "NORMALIZATION_OUTBOX_DRAIN_IDLE_SECONDS", 2)?;
 
     Ok(DrainConfig {
         batch_size,
@@ -291,67 +260,13 @@ pub fn emit_drain_events(summary: &DrainSummary) {
     }
 }
 
-fn parse_positive_usize(
-    lookup: &impl Fn(&str) -> Option<String>,
-    key: &str,
-    default: usize,
-) -> Result<usize, String> {
-    let Some(raw) = lookup(key) else {
-        return Ok(default);
-    };
-    let value = raw
-        .trim()
-        .parse()
-        .map_err(|error| format!("{key} is invalid: {error}"))?;
-    if value == 0 {
-        return Err(format!("{key} must be greater than zero"));
-    }
-    Ok(value)
-}
-
-fn parse_positive_u64(
-    lookup: &impl Fn(&str) -> Option<String>,
-    key: &str,
-    default: u64,
-) -> Result<u64, String> {
-    let Some(raw) = lookup(key) else {
-        return Ok(default);
-    };
-    let value = raw
-        .trim()
-        .parse()
-        .map_err(|error| format!("{key} is invalid: {error}"))?;
-    if value == 0 {
-        return Err(format!("{key} must be greater than zero"));
-    }
-    Ok(value)
-}
-
-fn parse_positive_u32(
-    lookup: &impl Fn(&str) -> Option<String>,
-    key: &str,
-    default: u32,
-) -> Result<u32, String> {
-    let Some(raw) = lookup(key) else {
-        return Ok(default);
-    };
-    let value = raw
-        .trim()
-        .parse()
-        .map_err(|error| format!("{key} is invalid: {error}"))?;
-    if value == 0 {
-        return Err(format!("{key} must be greater than zero"));
-    }
-    Ok(value)
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use std::collections::BTreeMap;
 
     use super::{
-        drain_config_from_lookup, foundation_platform_workload_token_provider_from_lookup,
+        drain_config_from_lookup, foundation_platform_config_from_lookup,
         foundation_submit_timeout_seconds_from_lookup, DrainConfig,
     };
 
@@ -368,6 +283,9 @@ mod tests {
         };
         let _ = drain_config_from_lookup(declared);
         let _ = foundation_submit_timeout_seconds_from_lookup(declared);
+        let _ = foundation_platform_config_from_lookup(declared);
+        let _ =
+            intelligence_normalization_infrastructure::model_runtime_config_from_lookup(declared);
     }
 
     #[test]
@@ -426,41 +344,5 @@ mod tests {
                 .map(|value| value.to_string())),
             7
         );
-    }
-
-    #[test]
-    fn foundation_workload_provider_validates_deployed_token_file() {
-        let token_path = std::env::temp_dir().join(format!(
-            "intelligence-worker-token-{}.txt",
-            std::process::id()
-        ));
-        std::fs::write(&token_path, "zitadel-worker-token\n").unwrap();
-        let values = BTreeMap::from([(
-            "FOUNDATION_PLATFORM_INTELLIGENCE_WORKLOAD_IDENTITY_TOKEN_FILE",
-            token_path.to_str().unwrap(),
-        )]);
-
-        let provider = foundation_platform_workload_token_provider_from_lookup(&|key| {
-            values.get(key).map(|value| value.to_string())
-        })
-        .unwrap();
-
-        std::fs::remove_file(token_path).unwrap();
-        assert!(provider.is_some());
-    }
-
-    #[test]
-    fn foundation_workload_provider_rejects_static_service_tokens() {
-        let values = BTreeMap::from([(
-            "FOUNDATION_PLATFORM_INTELLIGENCE_SERVICE_TOKEN",
-            "foundation-static-token",
-        )]);
-
-        let provider = foundation_platform_workload_token_provider_from_lookup(&|key| {
-            values.get(key).map(|value| value.to_string())
-        })
-        .unwrap();
-
-        assert_eq!(provider, None);
     }
 }

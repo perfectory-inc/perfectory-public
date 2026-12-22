@@ -20,9 +20,9 @@
 use std::{collections::BTreeMap, fmt::Write as _};
 
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::Sha256Hex;
 use lakehouse_domain::{LakehouseTableContract, SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES};
 use serde_json::{Map as JsonMap, Value as JsonValue};
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::polygonal_geometry::{
@@ -249,7 +249,7 @@ fn normalize_boundary(
             "official_complex_code {official_complex_code} has no centroid"
         ))
     })?;
-    let geometry_checksum_sha256 = sha256_hex(&geometry_wkb);
+    let geometry_checksum_sha256 = String::from(Sha256Hex::of(&geometry_wkb));
 
     Ok(IndustrialComplexBoundarySilverRow {
         boundary_id: boundary_id(official_complex_code),
@@ -310,7 +310,7 @@ fn validate_handoff_row(
     if !(row.area_sqm_calculated.is_finite() && row.area_sqm_calculated > 0.0) {
         increment_metric(quality_metrics, "non_positive_area_count");
     }
-    if !is_lowercase_sha256(&row.geometry_checksum_sha256) {
+    if Sha256Hex::parse(&row.geometry_checksum_sha256).is_err() {
         increment_metric(quality_metrics, "invalid_checksum_count");
     }
 }
@@ -439,13 +439,6 @@ const fn centroid_inside_bbox(centroid: GeoPoint, bbox: GeometryBoundingBox) -> 
         && centroid.y <= bbox.max_y
 }
 
-fn is_lowercase_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
 fn validate_lineage_part(
     label: &'static str,
     value: &str,
@@ -456,15 +449,6 @@ fn validate_lineage_part(
     Err(IndustrialComplexBoundarySilverPlanError::InvalidInput(
         format!("{label} must be non-empty text without surrounding whitespace"),
     ))
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut checksum, byte| {
-            let _ = write!(&mut checksum, "{byte:02x}");
-            checksum
-        })
 }
 
 fn hex_lower(bytes: &[u8]) -> String {
