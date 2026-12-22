@@ -15,7 +15,7 @@ use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::ledger_pool::{self, LedgerDatabase};
 use foundation_shared_kernel::ids::SourceCatalogId;
 use foundation_shared_kernel::settings::{self, non_blank};
-use outbound_http_infrastructure::{record_response, ProviderRate};
+use outbound_http_infrastructure::{record_response, shared_http_client, ProviderRate, HUB};
 use reqwest::header::{ACCEPT, CONTENT_TYPE, COOKIE, REFERER, SET_COOKIE, USER_AGENT};
 use serde_json::{json, Value as JsonValue};
 use uuid::Uuid;
@@ -271,10 +271,8 @@ pub(crate) struct RtMolitSession {
 
 impl RtMolitExportClient {
     pub(crate) fn new(base_uri: String, user_agent: String) -> anyhow::Result<Self> {
-        let client = reqwest::Client::builder()
-            .user_agent(user_agent.clone())
-            .build()
-            .context("failed to build rt.molit.go.kr HTTP client")?;
+        // A connection and a silence are bounded, a whole export is not: its body streams (18 MB).
+        let client = shared_http_client(PROVIDER, &HUB)?;
         Ok(Self {
             base_uri: base_uri.trim_end_matches('/').to_owned(),
             user_agent,

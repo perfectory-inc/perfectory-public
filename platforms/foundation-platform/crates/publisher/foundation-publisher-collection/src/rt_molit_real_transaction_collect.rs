@@ -40,8 +40,8 @@ use collection_application::{
 };
 use foundation_shared_kernel::settings::{self, non_blank};
 use outbound_http_infrastructure::{
-    execute_retryable, AttemptError, OutboundHttpError, ProviderRate, ResilienceAudit,
-    ResilienceCtx, ResiliencePolicy,
+    execute_retryable, slow_down_in_chain, AttemptError, OutboundHttpError, ProviderRate,
+    ResilienceAudit, ResilienceCtx, ResiliencePolicy,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
@@ -524,9 +524,15 @@ pub fn export_problem(
     (rows != count).then(|| format!("{rows} rows against the count check's {count}"))
 }
 
+/// Whether the site said it is busy, or its answer was lost on the way.
+fn asked_again(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<RtMolitBusy>().is_some() || slow_down_in_chain(error.chain()).is_some()
+}
+
 /// One export with the contract's retries, each attempt in a session of its own.
 ///
-/// A busy answer is asked again, as is an inconsistent export, after the shared retry backoff
+/// A busy answer is asked again, as are a lost one (a timeout, a dropped connection) and an
+/// inconsistent export, after the shared retry backoff
 /// (`outbound_http_infrastructure::execute_retryable`, exponential with full jitter between the
 /// contract's two bounds); every request waits for the site's adaptive rate. A busy
 /// answer that outlasts the retries becomes a refusal (the site keeps saying no), an export still
@@ -574,12 +580,10 @@ async fn fetch_with_retry(
                     retry_after: None,
                 }),
             },
-            Err(error) if error.downcast_ref::<RtMolitBusy>().is_some() => {
-                Err(AttemptError::Retryable {
-                    message: keep(error),
-                    retry_after: None,
-                })
-            }
+            Err(error) if asked_again(&error) => Err(AttemptError::Retryable {
+                message: keep(error),
+                retry_after: None,
+            }),
             Err(error) => Err(AttemptError::Fatal(OutboundHttpError::new(keep(error)))),
         }
     })
