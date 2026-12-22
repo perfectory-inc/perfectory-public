@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ParcelCourtAuctionCard } from "@/components/panels/parcel/court-auction";
 import type { CourtAuction } from "@/lib/api/court-auction";
 import ko from "@/lib/i18n/ko.json";
@@ -108,6 +108,19 @@ function renderCard(data: CourtAuction) {
 }
 
 describe("court auction detail", () => {
+  it("copies the court and the case number beside a link to the court's site", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    renderCard({ rounds: [round], source_attribution: "x" } as CourtAuction);
+    fireEvent.click(screen.getByRole("button", { name: "법원·사건번호 복사" }));
+    expect(writeText).toHaveBeenCalledWith("합성지방법원 2099타경1");
+    expect(await screen.findByRole("button", { name: "복사했어요" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "법원경매정보에서 찾기" }).getAttribute("href")).toBe(
+      "https://www.courtauction.go.kr/",
+    );
+    vi.unstubAllGlobals();
+  });
+
   it("shows the 물건상세 in the site's words", () => {
     renderCard({ rounds: [round], source_attribution: "x" } as CourtAuction);
     for (const word of [
