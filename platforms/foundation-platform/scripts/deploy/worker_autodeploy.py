@@ -494,7 +494,11 @@ class Deploy:
     def capabilities(self, hostname: str) -> dict[str, Any] | None:
         """The capabilities answer of the version serving `hostname`, `None` when it gives none."""
 
-        url = f"https://{hostname}{self.worker.gateway['request_path']['capabilities']}"
+        return self.document(f"https://{hostname}{self.worker.gateway['request_path']['capabilities']}")
+
+    def document(self, url: str) -> dict[str, Any] | None:
+        """The JSON object `url` answers, `None` when it answers none."""
+
         result = command(["curl", "-sS", "--fail", "--max-time", "20", "-H", "Cache-Control: no-cache", url], check=False)
         try:
             answer = json.loads(result.stdout) if result.returncode == 0 else None
@@ -554,7 +558,32 @@ class Deploy:
         else:
             url = f"https://{target.hostname}{smoke['path']}"
             self.wait_for(url, lambda status, _: status == smoke["status"], str(smoke["status"]))
+            if smoke.get("manifest_units"):
+                self.manifest_units(target)
         log(f"{self.worker.id}: {target.label} {target.name} passed its smoke on {version}")
+
+    def manifest_units(self, target: Target) -> None:
+        """Every unit of the runtime manifest the Worker serves names its tiles under the gateway's public hostname
+        and prefix, and its proof tile (aws-platform collect.tile_address_proof_tile) answers 200 from this version.
+        2026-12-22 every path answered while the four templates still named a deleted hostname: the map had no tiles."""
+
+        gateway = self.worker.gateway
+        prefix = gateway["request_path"]["prefix"]
+        public = f"https://{gateway['public_hostname']}{prefix}/"
+        url = f"https://{target.hostname}{gateway['runtime_manifest']['path']}"
+        units = (self.document(url) or {}).get("publication_units")
+        if not isinstance(units, dict) or not units:
+            raise Failed(f"{url} names no publication units")
+        contract = json.loads((self.platform / "config/aws-platform.contract.json").read_text(encoding="utf-8"))
+        tile = contract["collect"]["tile_address_proof_tile"]
+        for unit, entry in sorted(units.items()):
+            template = entry["source"]["tiles_url_template"]
+            if not template.startswith(public) or not template.endswith("/{z}/{x}/{y}"):
+                raise Failed(f"{url}: unit {unit} names its tiles at {template}, not under {public}")
+            # Read on this hostname: the public one may be CloudFront, which answers from its cache.
+            here = f"https://{target.hostname}{prefix}/" + template[len(public):].replace("{z}/{x}/{y}", tile)
+            self.wait_for(here, lambda status, _: status == 200, "200")
+        log(f"{self.worker.id}: {target.label} {target.name} serves a tile of every unit under {public}")
 
     def probed(self, lane: str, target: Target) -> None:
         """The edge probe pointed at this hostname: every lane the Worker serves read with GET twice,

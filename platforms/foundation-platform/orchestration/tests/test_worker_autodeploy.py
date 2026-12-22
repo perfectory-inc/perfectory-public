@@ -43,6 +43,13 @@ def production_hostname(gateway):
 
 
 UNLISTED = "someone-elses-script"
+TILE_SOURCE = "admin-11111111-1111-4111-8111-111111111111"
+PROOF_TILE = json.loads((PLATFORM / "config/aws-platform.contract.json").read_text(encoding="utf-8"))[
+    "collect"]["tile_address_proof_tile"]
+
+
+def manifest(base):
+    return {"publication_units": {"admin": {"source": {"tiles_url_template": f"{base}/{TILE_SOURCE}/{{z}}/{{x}}/{{y}}"}}}}
 OLD = "00000000-0000-4000-8000-{:012d}"
 MAP_EDITS = GATEWAYS["map_edit_gateway"]["d1_database_name"]
 D1_ID = "11111111-2222-4333-8444-555555555555"
@@ -163,8 +170,8 @@ cloud = json.loads((root / "cloud.json").read_text())
 hosts = json.loads((root / "hosts.json").read_text())
 serving = cloud[hosts[host]["worker"]]["serving"]
 if "-D" not in sys.argv:
-    # A body read: the capabilities answer the fixture gives the host (can-i-deploy).
-    print(json.dumps(hosts[host].get("capabilities", {})))
+    # A body read: the document the fixture gives the path, else the host's capabilities answer (can-i-deploy).
+    print(json.dumps(hosts[host].get("bodies", {}).get("/" + path, hosts[host].get("capabilities", {}))))
     sys.exit(0)
 status = hosts[host]["paths"].get("/" + path, 404)
 if host in os.environ.get("FIXTURE_BROKEN", "").split() and not serving.startswith("00000000-"):
@@ -267,6 +274,12 @@ class TheWorkersDeployFromCi(unittest.TestCase):
                 else:
                     paths = {entry["smoke"]["path"]: entry["smoke"]["status"]}
                 hosts[hostname] = {"worker": name, "paths": paths}
+                if entry["smoke"].get("manifest_units"):
+                    # The served manifest names one unit under the public base; its proof tile answers 200 here.
+                    prefix = gateway["request_path"]["prefix"]
+                    hosts[hostname]["bodies"] = {gateway["runtime_manifest"]["path"]: manifest(
+                        f"https://{gateway['public_hostname']}{prefix}")}
+                    paths[f"{prefix}/{TILE_SOURCE}/{PROOF_TILE}"] = 200
         cloud[UNLISTED] = {"serving": OLD.format(999), "latest": OLD.format(999), "versions": {OLD.format(999): []}}
         (root / "cloud.json").write_text(json.dumps(cloud))
         (root / "hosts.json").write_text(json.dumps(hosts))
@@ -447,6 +460,26 @@ class TheWorkersDeployFromCi(unittest.TestCase):
         self.assertTrue(deploys[1].startswith("00000000-"), "the second move is not back to the old version")
         # The others were deployed all the same.
         self.assertIn(self.names["profile-gateway"][-1], self.acted_on("versions deploy"))
+
+    def test_a_manifest_naming_tiles_off_the_public_base_rolls_the_tile_gateway_back(self):
+        # 2026-12-22: the gateway moved, every path answered, and the manifest still named the deleted hostname.
+        hostname = production_hostname("vector_tile_gateway")
+        hosts = json.loads((self.root / "hosts.json").read_text())
+        gateway = GATEWAYS["vector_tile_gateway"]
+        hosts[hostname]["bodies"][gateway["runtime_manifest"]["path"]] = manifest("https://tiles.example.test")
+        (self.root / "hosts.json").write_text(json.dumps(hosts))
+        self.assertEqual(self.ci(), 1)
+        self.assertTrue(self.cloud()["foundation-tile-gateway"]["serving"].startswith("00000000-"), "not rolled back")
+        self.assertIn("not under https://", self.output.getvalue())
+
+    def test_a_unit_whose_proof_tile_does_not_answer_rolls_the_tile_gateway_back(self):
+        hostname = production_hostname("vector_tile_gateway")
+        hosts = json.loads((self.root / "hosts.json").read_text())
+        del hosts[hostname]["paths"][f"{GATEWAYS['vector_tile_gateway']['request_path']['prefix']}/{TILE_SOURCE}/{PROOF_TILE}"]
+        (self.root / "hosts.json").write_text(json.dumps(hosts))
+        self.assertEqual(self.ci(), 1)
+        self.assertTrue(self.cloud()["foundation-tile-gateway"]["serving"].startswith("00000000-"), "not rolled back")
+        self.assertIn(f"/{TILE_SOURCE}/{PROOF_TILE} never answered 200", self.output.getvalue())
 
     def test_a_version_that_lost_a_secret_is_never_deployed(self):
         self.assertEqual(self.ci(FIXTURE_DROP="A_SECRET"), 1)
