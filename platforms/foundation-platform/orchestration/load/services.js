@@ -191,7 +191,7 @@ function signInMember(member, answers) {
   const jar = new http.CookieJar();
   const issuer = "https://" + gongzzang.issuer;
   const login = { Authorization: "Bearer " + gongzzang.login_token, Accept: "application/json", "Content-Type": "application/json" };
-  const start = signInStep("GET", gongzzang.site + "/api/auth/login", null, siteHeaders, jar, "setup sign-in start");
+  const start = signInStep("POST", gongzzang.site + "/api/auth/login", null, siteHeaders, jar, "setup sign-in start");
   const authorize = signInStep("GET", start.headers.Location, null, { Accept: "text/html" }, jar, "setup authorize");
   const authRequest = (/[?&]authRequest=([^&]+)/.exec(authorize.headers.Location || "") || [])[1];
   if (authRequest === undefined) throw new Error("the authorize named no auth request");
