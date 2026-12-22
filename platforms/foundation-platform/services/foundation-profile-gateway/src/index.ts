@@ -1,3 +1,4 @@
+import { parseAllowedOrigins, preflight, withCors } from "@perfectory/edge-worker/cors";
 import connectionContract from "../../../config/r2-connections.contract.json";
 
 const policy = connectionContract.profile_gateway;
@@ -17,56 +18,10 @@ function canonicalObjectKey(url: URL): string | null {
   return key === documents.index_object || profilePath.test(key) ? key : null;
 }
 
-function parseAllowedOrigins(raw: string): ReadonlySet<string> | null {
-  const origins = new Set<string>();
-  for (const field of raw.split(",")) {
-    const value = field.trim();
-    if (value === "") continue;
-    try {
-      const parsed = new URL(value);
-      if (
-        !["http:", "https:"].includes(parsed.protocol) ||
-        parsed.origin !== value ||
-        parsed.username !== "" ||
-        parsed.password !== ""
-      ) {
-        return null;
-      }
-      origins.add(value);
-    } catch {
-      return null;
-    }
-  }
-  return origins;
-}
-
-function corsHeaders(origin: string | null, allowed: ReadonlySet<string>): Headers {
-  const headers = new Headers({ Vary: "Origin" });
-  if (origin !== null && allowed.has(origin)) {
-    headers.set("Access-Control-Allow-Origin", origin);
-  }
-  return headers;
-}
-
-function withCors(
-  response: Response,
-  origin: string | null,
-  allowed: ReadonlySet<string>,
-): Response {
-  const headers = new Headers(response.headers);
-  for (const [name, value] of corsHeaders(origin, allowed)) headers.set(name, value);
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
-  });
-}
-
 function objectHeaders(object: R2Object, isIndex: boolean): Headers {
   return new Headers({
     // The index is replaced, so it is revalidated by ETag on every read; a profile never changes.
     "Cache-Control": isIndex ? documents.index_cache_control : policy.cache_control,
-    "Access-Control-Expose-Headers": "ETag",
     "Content-Length": object.size.toString(),
     "Content-Type": policy.content_type,
     ETag: object.httpEtag,
@@ -102,23 +57,7 @@ async function fetchProfile(
   if (allowed === null) return new Response(null, { status: 500 });
   const origin = request.headers.get("Origin");
   if (origin !== null && !allowed.has(origin)) return new Response(null, { status: 403 });
-  if (request.method === "OPTIONS") {
-    const requestedMethod = request.headers.get("Access-Control-Request-Method");
-    const requestedHeaders = request.headers.get("Access-Control-Request-Headers");
-    if (
-      origin === null ||
-      !["GET", "HEAD"].includes(requestedMethod ?? "") ||
-      (requestedHeaders !== null && requestedHeaders.toLowerCase() !== "if-none-match")
-    ) {
-      return new Response(null, { status: 403 });
-    }
-    const headers = corsHeaders(origin, allowed);
-    headers.set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
-    headers.set("Access-Control-Allow-Headers", "If-None-Match");
-    headers.set("Access-Control-Expose-Headers", "ETag");
-    headers.set("Access-Control-Max-Age", "86400");
-    return new Response(null, { status: 204, headers });
-  }
+  if (request.method === "OPTIONS") return preflight(request, origin, allowed);
 
   const isIndex = key === documents.index_object;
   if (request.method === "GET" && !isIndex) {
@@ -151,4 +90,4 @@ export default {
   },
 };
 
-export { canonicalObjectKey, corsHeaders, fetchProfile, parseAllowedOrigins };
+export { canonicalObjectKey, fetchProfile };

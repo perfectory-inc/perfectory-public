@@ -68,11 +68,15 @@ pub(crate) fn verify_python_and_node(
         if !selection.runs_node(&repo_path(area, &[suite.dir])) {
             continue;
         }
-        if !plan.current_dir.join("package.json").is_file()
-            || !plan.current_dir.join("pnpm-lock.yaml").is_file()
-        {
+        // A pnpm workspace member is installed from the lockfile of the workspace root above it.
+        let locked = plan
+            .current_dir
+            .ancestors()
+            .take(2)
+            .any(|dir| dir.join("pnpm-lock.yaml").is_file());
+        if !plan.current_dir.join("package.json").is_file() || !locked {
             log.record(format!(
-                "{} node suite '{}' must contain package.json and pnpm-lock.yaml",
+                "{} node suite '{}' must contain package.json, with pnpm-lock.yaml beside it or in its workspace root",
                 area.slug, suite.dir
             ));
             continue;

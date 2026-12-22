@@ -29,7 +29,9 @@
 !tools/sccache.env
 # Foundation's Node suite is fetched into the offline verification image from its lockfile. No
 # source enters the image; the current source is still supplied by the audited /work bind at run time.
-!platforms/foundation-platform/services/foundation-profile-gateway/package.json
-!platforms/foundation-platform/services/foundation-profile-gateway/pnpm-lock.yaml
+!platforms/foundation-platform/services/package.json
+!platforms/foundation-platform/services/edge-worker/package.json
+!platforms/foundation-platform/services/*-gateway/package.json
+!platforms/foundation-platform/services/pnpm-lock.yaml
 # pnpm 11 and later read the overrides and allowBuilds the install needs only from here.
-!platforms/foundation-platform/services/foundation-profile-gateway/pnpm-workspace.yaml
+!platforms/foundation-platform/services/pnpm-workspace.yaml

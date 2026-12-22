@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { rateLimitBinding } from "../../edge-visitor/limits.mjs";
+import { rateLimitBinding } from "@perfectory/edge-worker/limits";
 
 /// One source, one Wrangler config per by-PNU lane: `wrangler.building.jsonc`,
 /// `wrangler.parcel.jsonc` and one per pack-only lane of the contract's `by_pnu_lanes`,

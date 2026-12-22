@@ -377,9 +377,8 @@ fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
         pnpm_setup_line.as_str(),
         "uses: actions/setup-node@",
         node_setup_line.as_str(),
-        // One pattern keys the pnpm cache on every gateway's lockfile, so adding a gateway does not
-        // mean remembering to extend a list here.
-        "platforms/foundation-platform/services/*-gateway/pnpm-lock.yaml",
+        // The edge Workers' one lockfile keys the pnpm cache.
+        "platforms/foundation-platform/services/pnpm-lock.yaml",
         "scripts/compose-smoke.sh -- start-api",
         "docker compose down -v --remove-orphans",
     ] {

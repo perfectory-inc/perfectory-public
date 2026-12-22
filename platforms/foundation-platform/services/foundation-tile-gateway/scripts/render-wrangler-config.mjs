@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { rateLimitBinding } from "../../edge-visitor/limits.mjs";
+import { rateLimitBinding } from "@perfectory/edge-worker/limits";
 
 const contractUrl = new URL("../../../config/r2-connections.contract.json", import.meta.url);
 const frontDoorUrl = new URL("../../../config/cdn-front-door.contract.json", import.meta.url);

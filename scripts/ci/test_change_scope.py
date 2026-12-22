@@ -821,6 +821,14 @@ class SuiteModulesTest(unittest.TestCase):
         "platforms/ws/tests/test_mentions.py": "import mentions\n",
         "platforms/ws/services/gw/package.json": "{}\n",
         "platforms/ws/services/gw/src/index.ts": 'readFileSync("platforms/ws/config/routes.json")\n',
+        "platforms/ws/edge/pnpm-workspace.yaml": "packages: []\n",
+        "platforms/ws/edge/pnpm-lock.yaml": "\n",
+        "platforms/ws/edge/package.json": "{}\n",
+        "platforms/ws/edge/shared/package.json": '{"name": "@x/shared"}\n',
+        "platforms/ws/edge/shared/cors.ts": "export {}\n",
+        "platforms/ws/edge/one/package.json": '{"name": "one", "dependencies": {"@x/shared": "workspace:*"}}\n',
+        "platforms/ws/edge/two/package.json": '{"name": "two"}\n',
+        "platforms/ws/edge/api/orphan.csv": "a,b\n",
         "platforms/ws/data/orphan.csv": "a,b\n",
         "platforms/ws/jobs/listed.py": "Y = 3\n",
         "platforms/ws/tests/test_listed_by_name.py": 'MODULES = ("listed",)\nimportlib.import_module(MODULES[0])\n',
@@ -853,6 +861,15 @@ class SuiteModulesTest(unittest.TestCase):
         tests, nodes, _ = self.select({"platforms/ws/config/routes.json"})
         self.assertEqual(tests, {"platforms/ws/tests/test_routes.py"})
         self.assertEqual(nodes, {"platforms/ws/services/gw"})
+
+    def test_a_pnpm_workspace_runs_the_members_its_shared_files_reach(self) -> None:
+        edge = "platforms/ws/edge"
+        _, nodes, _ = self.select({f"{edge}/shared/cors.ts"})
+        self.assertEqual(nodes, {f"{edge}/shared", f"{edge}/one"}, "one links to shared, two does not")
+        _, nodes, _ = self.select({f"{edge}/pnpm-lock.yaml"})
+        self.assertEqual(nodes, {f"{edge}/shared", f"{edge}/one", f"{edge}/two"})
+        tests, _, reason = self.select({f"{edge}/api/orphan.csv"})
+        self.assertIsNone(tests, f"the root owns no other file under it: {reason}")
 
     def test_a_changed_test_runs_itself_and_pulls_in_nothing(self) -> None:
         tests, _, _ = self.select({"platforms/ws/tests/test_other.py"})

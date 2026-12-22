@@ -47,7 +47,7 @@ last_reviewed: 2026-11-11
 
 ## 로컬 검증
 
-Node·pnpm 버전은 parcel gateway의 `package.json`과 동일하게 고정한다. `pnpm-workspace.yaml` 의 `overrides`는 손으로 고치지 않는다 — `tools/npm/security-overrides.contract.json`에서 렌더된다.
+도구 버전과 잠금은 위 폴더의 pnpm 워크스페이스([`pnpm-workspace.yaml`](../pnpm-workspace.yaml))가 네 Worker 몫을 한 번에 갖는다. 그 `overrides`는 손으로 고치지 않는다 — `tools/npm/security-overrides.contract.json`에서 렌더된다.
 
 ```bash
 pnpm install --frozen-lockfile

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
-import { visitorLimits } from "../../edge-visitor/limits.mjs";
-import { tooManyRequests, visitorAddress, visitorKey, visitorSpent } from "../../edge-visitor/visitor";
+import { visitorLimits } from "@perfectory/edge-worker/limits";
+import { tooManyRequests, visitorAddress, visitorKey, visitorSpent } from "@perfectory/edge-worker/visitor";
 
 // Each visitor's allowance at the tile and by-PNU Workers (contract visitor_rate_limit, W139b). Addresses are
 // documentation ranges (RFC 5737, RFC 3849).

@@ -18,14 +18,17 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.12",
-    "@cloudflare/workers-types": "4.20260426.1",
-    "@types/node": "20.19.43",
-    "esbuild": "0.28.2",
-    "miniflare": "4.20260426.0",
-    "typescript": "5.9.3",
-    "vite": "8.4.4",
-    "vitest": "5.0.5",
-    "wrangler": "4.86.0"
+    "@biomejs/biome": "catalog:",
+    "@cloudflare/workers-types": "catalog:",
+    "@types/node": "catalog:",
+    "esbuild": "catalog:",
+    "miniflare": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  },
+  "dependencies": {
+    "@perfectory/edge-worker": "workspace:*"
   }
 }

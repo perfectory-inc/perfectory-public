@@ -143,6 +143,11 @@
       "enabled": false
     },
     {
+      "description": "Except a pnpm catalog there: it holds the edge Workers' direct dependencies, which their package.json names as `catalog:`.",
+      "matchDepTypes": ["pnpm.catalog.default"],
+      "enabled": true
+    },
+    {
       "description": "Third-party actions are admitted by exact SHA in tools/github/selected-actions.json and the live Actions allowlist; that list moves first.",
       "matchManagers": ["github-actions"],
       "matchDepNames": ["Swatinem/rust-cache", "pnpm/action-setup"],

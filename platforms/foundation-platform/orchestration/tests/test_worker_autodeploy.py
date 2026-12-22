@@ -240,8 +240,11 @@ class TheWorkersDeployFromCi(unittest.TestCase):
                      "load-test.contract.json", "aws-platform.contract.json"):
             shutil.copy(PLATFORM / "config" / name, platform / "config" / name)
         shutil.copytree(PLATFORM / "contracts/schema-registry", platform / "contracts/schema-registry")
-        # The tile and by-PNU Workers' shared visitor code (W139b), an input of each.
-        shutil.copytree(PLATFORM / "services/edge-visitor", platform / "services/edge-visitor")
+        # The Workers' shared code and their one lockfile, inputs of each.
+        shutil.copytree(PLATFORM / "services/edge-worker", platform / "services/edge-worker",
+                        ignore=shutil.ignore_patterns("node_modules"))
+        for name in ("package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"):
+            shutil.copy(PLATFORM / "services" / name, platform / "services" / name)
         (platform / "scripts/ops").mkdir(parents=True)
         (platform / "scripts/ops/by-pnu-edge-probe.py").write_text(FAKE_PROBE)
         for entry in CONTRACT["workers"]:

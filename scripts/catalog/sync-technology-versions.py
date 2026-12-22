@@ -78,11 +78,16 @@ class Sync:
         def manifest(_: str, text: str) -> str:
             for key in pins:
                 value = self.pin("manifest_exact_pins", key)
-                text = re.sub(rf'^(\s*"{re.escape(key)}":\s*")[^"]*(")', rf"\g<1>{value}\g<2>", text, flags=re.M)
+                text = re.sub(rf'^(\s*"{re.escape(key)}":\s*")(?!catalog:)[^"]*(")', rf"\g<1>{value}\g<2>", text, flags=re.M)
             return text
 
         self.rewrite(
             self.matching(lambda p: p.name == "package.json" and str(p).startswith(PACKAGE_JSON_ROOTS)), manifest
+        )
+        # A pnpm workspace's catalog: the versions its members' package.json name as `catalog:`, quoted as JSON.
+        self.rewrite(
+            self.matching(lambda p: p.name == "pnpm-workspace.yaml"),
+            lambda name, text: re.sub(r"^catalog:\n(?:[ \t]+.*\n)*", lambda block: manifest(name, block[0]), text, flags=re.M),
         )
 
         def workflow(_: str, text: str) -> str:
