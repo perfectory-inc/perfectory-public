@@ -183,8 +183,9 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", valueFrom = aws_secretsmanager_secret.member_sign_in_caller.arn },
       ])
       # The image is Debian with bash and no curl: the liveness route over bash's own TCP.
-      healthCheck      = merge(local.health_check, { command = ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${local.gongzzang_service.api_port} && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"], startPeriod = 15 })
-      logConfiguration = local.gongzzang_logs
+      healthCheck            = merge(local.health_check, { command = ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${local.gongzzang_service.api_port} && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"], startPeriod = 15 })
+      readonlyRootFilesystem = true
+      logConfiguration       = local.gongzzang_logs
     },
     {
       name      = "web"
@@ -207,10 +208,11 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "ZITADEL_ORGANIZATION_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:member_org_id::" },
         { name = "NAVER_MAPS_CLIENT_ID", valueFrom = "${local.gongzzang_placed}:${local.gongzzang.placed.NAVER_MAPS_CLIENT_ID}::" },
       ])
-      dependsOn        = [{ containerName = "api", condition = "HEALTHY" }, local.trust.after]
-      mountPoints      = [local.trust.mount]
-      healthCheck      = merge(local.health_check, { command = ["CMD", "node", "-e", "fetch('http://127.0.0.1:${local.gongzzang_service.web_port}/').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))"], startPeriod = 30 })
-      logConfiguration = local.gongzzang_logs
+      dependsOn              = [{ containerName = "api", condition = "HEALTHY" }, local.trust.after]
+      mountPoints            = [local.trust.mount]
+      healthCheck            = merge(local.health_check, { command = ["CMD", "node", "-e", "fetch('http://127.0.0.1:${local.gongzzang_service.web_port}/').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))"], startPeriod = 30 })
+      readonlyRootFilesystem = true
+      logConfiguration       = local.gongzzang_logs
     },
     {
       name        = "cloudflared"
@@ -221,8 +223,9 @@ resource "aws_ecs_task_definition" "gongzzang" {
       secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.gongzzang_tunnel.arn }]
       dependsOn   = [{ containerName = "web", condition = "HEALTHY" }]
       # Healthy only while the tunnel holds a connection to the edge, as the member task's (member-api.tf).
-      healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
-      logConfiguration = local.gongzzang_logs
+      healthCheck            = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
+      readonlyRootFilesystem = true
+      logConfiguration       = local.gongzzang_logs
     },
   ])
 }

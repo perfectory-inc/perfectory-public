@@ -704,7 +704,7 @@ def dagster_loads(archive: Path, config: str) -> None:
 
 
 def service_starts(name: str, archive: Path, config: str) -> None:
-    """A service image (SERVICE_IMAGES) runs on this platform: its entry point, with no setting and no network,
+    """A service image (SERVICE_IMAGES) runs on this platform: its entry point, with no setting, no network and no writable file,
     refuses by the name of the setting it lacks."""
     entrypoint, expected = SERVICE_IMAGES[name]
     loaded = run("docker", "load", "--input", str(archive), capture=True)
@@ -712,7 +712,7 @@ def service_starts(name: str, archive: Path, config: str) -> None:
     if (match.group(1) if match else None) != config:
         raise SystemExit(f"FAIL aws-images: the loaded {name} image is not {config}: {loaded.strip()}")
     try:
-        result = subprocess.run(["docker", "run", "--rm", *OFFLINE, "--entrypoint", entrypoint, config],
+        result = subprocess.run(["docker", "run", "--rm", "--read-only", *OFFLINE, "--entrypoint", entrypoint, config],
                                 cwd=PLATFORM_TREE, text=True, capture_output=True, check=False,
                                 timeout=START_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:

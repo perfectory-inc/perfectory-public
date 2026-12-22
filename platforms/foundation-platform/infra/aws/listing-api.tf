@@ -234,8 +234,9 @@ resource "aws_ecs_task_definition" "listing_api" {
         ],
       )
       # The image has Python and no curl: the health route, which reads nothing.
-      healthCheck      = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.listing_api_service.api_port}/healthz', timeout=4)"], startPeriod = 15 })
-      logConfiguration = local.listing_api_logs
+      healthCheck            = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.listing_api_service.api_port}/healthz', timeout=4)"], startPeriod = 15 })
+      readonlyRootFilesystem = true
+      logConfiguration       = local.listing_api_logs
     },
     {
       name        = "cloudflared"
@@ -246,8 +247,9 @@ resource "aws_ecs_task_definition" "listing_api" {
       secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = "${data.aws_secretsmanager_secret.listing_api_edge.arn}:tunnel_token::" }]
       dependsOn   = [{ containerName = "api", condition = "HEALTHY" }]
       # Healthy only while the tunnel holds a connection to the edge, as the identity task's (identity.tf).
-      healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
-      logConfiguration = local.listing_api_logs
+      healthCheck            = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
+      readonlyRootFilesystem = true
+      logConfiguration       = local.listing_api_logs
     },
   ])
 }

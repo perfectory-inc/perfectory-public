@@ -223,8 +223,9 @@ resource "aws_ecs_task_definition" "data_api" {
       # The image has Python and no curl. The path the edge probe asks too (contract data_api.health): it reads the
       # registry copy, so a deployment whose task cannot answer places and regions never turns healthy and rolls back
       # (2026-12-22: asked the filter attributes, which read no copy, one without a copy passed).
-      healthCheck      = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.data_api_service.api_port}${local.data_api.health.path}', timeout=4)"], startPeriod = 15 })
-      logConfiguration = local.data_api_logs
+      healthCheck            = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.data_api_service.api_port}${local.data_api.health.path}', timeout=4)"], startPeriod = 15 })
+      readonlyRootFilesystem = true
+      logConfiguration       = local.data_api_logs
     },
     {
       name        = "cloudflared"
@@ -235,8 +236,9 @@ resource "aws_ecs_task_definition" "data_api" {
       secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.data_api_tunnel.arn }]
       dependsOn   = [{ containerName = "api", condition = "HEALTHY" }]
       # Healthy only while the tunnel holds a connection to the edge, as the identity task's (identity.tf).
-      healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
-      logConfiguration = local.data_api_logs
+      healthCheck            = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
+      readonlyRootFilesystem = true
+      logConfiguration       = local.data_api_logs
     },
   ])
 }
