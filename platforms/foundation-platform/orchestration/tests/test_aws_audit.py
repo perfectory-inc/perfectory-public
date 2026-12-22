@@ -66,8 +66,9 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
         foundation = CONTRACT["database"]["foundation"]
         self.assertEqual(foundation["audit_importer_username"], "foundation_audit_importer")
         bootstrap = (PLATFORM / "infra" / "aws" / "foundation-bootstrap.sql").read_text(encoding="utf-8")
-        self.assertIn("ALTER ROLE foundation_audit_importer WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE "
-                      "PASSWORD :'audit_importer_password';", bootstrap)
+        self.assertIn("ALTER ROLE foundation_audit_importer WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;\n"
+                      "SELECT pg_temp.set_password('foundation_audit_importer', $1) \\bind :audit_importer_password \\g",
+                      bootstrap)
 
     def test_the_writer_is_its_own_role_and_only_adds_events(self):
         # The GitHub events are written by perfectory-ci-audit, which only its own

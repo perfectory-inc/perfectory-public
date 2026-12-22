@@ -19,32 +19,38 @@
 -- (a projection's transaction, 1 minute; cmd/defaults.yaml). Its init and setup, which migrate, lift the first (identity.tf).
 SELECT 'CREATE ROLE zitadel'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'zitadel') \gexec
-ALTER ROLE zitadel WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'zitadel_password';
+ALTER ROLE zitadel WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('zitadel', $1) \bind :zitadel_password \g
 ALTER ROLE zitadel SET statement_timeout = '5min';
 ALTER ROLE zitadel SET idle_in_transaction_session_timeout = '10min';
 
 SELECT 'CREATE ROLE identity_migrator'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'identity_migrator') \gexec
-ALTER ROLE identity_migrator WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'migrator_password';
+ALTER ROLE identity_migrator WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('identity_migrator', $1) \bind :migrator_password \g
 
 SELECT 'CREATE ROLE identity_api'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'identity_api') \gexec
-ALTER ROLE identity_api WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'api_password';
+ALTER ROLE identity_api WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('identity_api', $1) \bind :api_password \g
 ALTER ROLE identity_api SET statement_timeout = '5s';
 ALTER ROLE identity_api SET idle_in_transaction_session_timeout = '60s';
 
 SELECT 'CREATE ROLE identity_policy_worker'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'identity_policy_worker') \gexec
-ALTER ROLE identity_policy_worker WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'policy_worker_password';
+ALTER ROLE identity_policy_worker WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('identity_policy_worker', $1) \bind :policy_worker_password \g
 
 SELECT 'CREATE ROLE identity_provisioner'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'identity_provisioner') \gexec
-ALTER ROLE identity_provisioner WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'provisioner_password';
+ALTER ROLE identity_provisioner WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('identity_provisioner', $1) \bind :provisioner_password \g
 
 -- The Zitadel configuration's state login (identity-config.tf): its own database only.
 SELECT 'CREATE ROLE zitadel_config'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'zitadel_config') \gexec
-ALTER ROLE zitadel_config WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'config_password';
+ALTER ROLE zitadel_config WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('zitadel_config', $1) \bind :config_password \g
 
 -- The two that cannot log in, as on the host (the recovery runbook's role keeps CREATEROLE there).
 SELECT 'CREATE ROLE identity_recovery'

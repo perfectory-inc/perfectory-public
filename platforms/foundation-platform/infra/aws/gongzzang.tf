@@ -263,7 +263,7 @@ resource "aws_ecs_service" "gongzzang" {
 #   grants      the migrator: the runtime logins' rights on what the migrations made (gongzzang-grants-aws.sql).
 locals {
   gongzzang_steps = [
-    { name = "bootstrap", image = local.postgres_image, user = local.database.master_username, database = "postgres", sql = file("${path.module}/gongzzang-bootstrap.sql") },
+    { name = "bootstrap", image = local.postgres_image, user = local.database.master_username, database = "postgres", sql = "${local.role_password_sql}${file("${path.module}/gongzzang-bootstrap.sql")}" },
     { name = "open", image = local.postgres_image, user = local.database.master_username, database = local.gongzzang_database.name, sql = "\\set ON_ERROR_STOP on\nCREATE EXTENSION IF NOT EXISTS postgis;\nGRANT USAGE, CREATE ON SCHEMA public TO ${local.gongzzang_database.logins.migrator};" },
     { name = "migrate", image = var.gongzzang_api_image, user = local.gongzzang_database.logins.migrator, database = local.gongzzang_database.name, sql = null },
     { name = "grants", image = local.postgres_image, user = local.gongzzang_database.logins.migrator, database = local.gongzzang_database.name, sql = file("${path.module}/gongzzang-grants-aws.sql") },

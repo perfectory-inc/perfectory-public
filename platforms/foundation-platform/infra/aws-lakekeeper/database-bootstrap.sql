@@ -21,8 +21,10 @@ SELECT format('CREATE ROLE %I LOGIN', :'authz_user')
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'authz_user') \gexec
 
 -- A role this master creates never has SUPERUSER, REPLICATION or BYPASSRLS, and the master may not name them.
-ALTER ROLE :"catalog_user" WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE CONNECTION LIMIT :catalog_limit PASSWORD :'catalog_password';
-ALTER ROLE :"authz_user" WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE CONNECTION LIMIT :authz_limit PASSWORD :'authz_password';
+ALTER ROLE :"catalog_user" WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE CONNECTION LIMIT :catalog_limit;
+SELECT pg_temp.set_password(:'catalog_user', $1) \bind :catalog_password \g
+ALTER ROLE :"authz_user" WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE CONNECTION LIMIT :authz_limit;
+SELECT pg_temp.set_password(:'authz_user', $1) \bind :authz_password \g
 
 -- Handing a database to a role needs the master to be able to act as it (PostgreSQL 16+).
 GRANT :"catalog_user" TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
