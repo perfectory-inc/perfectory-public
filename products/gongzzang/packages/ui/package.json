@@ -2,6 +2,9 @@
   "name": "@gongzzang/ui",
   "version": "0.1.0",
   "private": true,
+  "sideEffects": [
+    "*.css"
+  ],
   "license": "UNLICENSED",
   "main": "./index.ts",
   "types": "./index.ts",
