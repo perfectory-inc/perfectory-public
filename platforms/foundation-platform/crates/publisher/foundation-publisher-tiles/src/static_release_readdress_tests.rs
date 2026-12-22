@@ -156,3 +156,18 @@ fn evidence_is_repeatable_and_binds_the_source_route_and_decoded_tile() {
         evidence_digest(&config, &input, build, release, &destination, b"tile").unwrap()
     );
 }
+
+#[test]
+fn an_address_key_is_one_the_mutation_ledger_takes() {
+    // The ledger's check: ^[A-Za-z0-9][A-Za-z0-9._:-]{1,254}$ (2026-12-22 a URL in the key failed every unit).
+    let active = Uuid::parse_str("00000000-0000-7000-8000-000000000001").unwrap();
+    let key = address_key("parcels", active, "https://api.example.test/v1/tiles");
+    assert_eq!(
+        key,
+        "address:parcels:00000000-0000-7000-8000-000000000001:api.example.test.v1.tiles"
+    );
+    assert!(key.len() <= 255 - ":promote".len());
+    assert!(key
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "._:-".contains(c)));
+}

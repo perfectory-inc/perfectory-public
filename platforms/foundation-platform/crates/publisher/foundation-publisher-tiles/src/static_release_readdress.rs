@@ -186,7 +186,7 @@ pub async fn address(
     {
         return Ok(false);
     }
-    let key = format!("address:{unit_key}:{active}:{public}");
+    let key = address_key(unit_key, active, &public);
     let given = std::collections::BTreeMap::from([
         (CONFIRM, "1".to_owned()),
         (UNIT, unit_key.to_owned()),
@@ -474,6 +474,13 @@ fn evidence_digest(
     let digest = format!("{:x}", Sha256::digest(evidence.as_bytes()));
     tracing::info!(evidence_sha256 = %digest, evidence_json = %evidence, "static release readdress verification evidence");
     Ok(digest)
+}
+
+/// The ledger's key of one readdress: the mutation ledger takes `[A-Za-z0-9._:-]` only, so the base's
+/// scheme goes and its slashes become dots (`address:admin:<id>:api.perfectory.io.v1.tiles`).
+fn address_key(unit_key: &str, active: Uuid, public: &str) -> String {
+    let base = public.trim_start_matches("https://").replace('/', ".");
+    format!("address:{unit_key}:{active}:{base}")
 }
 
 #[cfg(test)]
