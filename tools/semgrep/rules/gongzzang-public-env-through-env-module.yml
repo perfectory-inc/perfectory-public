@@ -1,0 +1,33 @@
+# The Gongzzang web reads a NEXT_PUBLIC_ value through lib/env.ts (`env.NEXT_PUBLIC_…`), never
+# `process.env.NEXT_PUBLIC_…` itself.
+#
+# Prevents: on 2026-12-22 every parcel panel on next.gongzzang.app said "필지 정보를 불러오지 못했어요"
+# (NEXT_PUBLIC_PARCEL_EDGE_BASE_URL is required for parcel detail). lib/api/parcels.ts read the value
+# itself and threw without it; the production image sets no NEXT_PUBLIC_ value (apps/web/Dockerfile),
+# and the web preview script that had set it was removed. lib/env.ts gives every such value its
+# validated default (the platform hosts), so a module that goes around it loses the default.
+#
+# Scope: the web's runtime code. Its tests and tool configs (playwright) set and read the environment
+# themselves.
+rules:
+  - id: gongzzang-public-env-through-env-module
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      process.env.$NAME is read outside lib/env.ts. Read env.$NAME from "@/lib/env": it validates
+      the value and gives its default (the production image sets none).
+    paths:
+      include:
+        - "/products/gongzzang/apps/web/app/**"
+        - "/products/gongzzang/apps/web/components/**"
+        - "/products/gongzzang/apps/web/lib/**"
+        - "/products/gongzzang/apps/web/stores/**"
+        - "/products/gongzzang/apps/web/*.ts"
+      exclude:
+        - "/products/gongzzang/apps/web/lib/env.ts"
+        - "/products/gongzzang/apps/web/*.config.ts"
+    patterns:
+      - pattern: process.env.$NAME
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: ^NEXT_PUBLIC_

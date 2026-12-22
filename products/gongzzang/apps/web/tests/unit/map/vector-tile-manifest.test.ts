@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
+import { env } from "@/lib/env";
 import {
   buildVectorTileRuntimeSource,
   fetchVectorTileRuntimeManifest,
@@ -24,17 +25,11 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
     ]);
   });
 
-  it("builds the default browser runtime env from direct public env references", () => {
-    const previous = process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL;
-    process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL =
-      "https://foundation-platform.example.com";
-    try {
-      expect(resolveVectorTileRuntimeManifestUrl(resolveVectorTileRuntimeEnv())).toBe(
-        "https://foundation-platform.example.com/catalog/v1/vector-tiles/runtime-manifest",
-      );
-    } finally {
-      process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL = previous;
-    }
+  it("builds the default runtime env from the validated public env (lib/env.ts)", () => {
+    expect(resolveVectorTileRuntimeEnv()).toEqual({
+      NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL,
+      NEXT_PUBLIC_TILES_MANIFEST_URL: env.NEXT_PUBLIC_TILES_MANIFEST_URL,
+    });
   });
 
   it("reads the tile gateway's runtime manifest when no platform base is set", () => {

@@ -6,12 +6,9 @@
 // shows is the source's own: names and words as the source gives them, never
 // a code translated here.
 import { z } from "zod";
+import { env } from "@/lib/env";
 
-const parcelEdgeBaseUrl = (): string => {
-  const base = process.env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL;
-  if (!base) throw new Error("NEXT_PUBLIC_PARCEL_EDGE_BASE_URL is required for parcel detail");
-  return base.endsWith("/") ? base.slice(0, -1) : base;
-};
+const parcelEdgeBaseUrl = (): string => env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
 
 const text = z.string().nullish();
 const number = z.number().nullish();

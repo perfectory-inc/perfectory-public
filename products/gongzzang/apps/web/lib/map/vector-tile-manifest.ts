@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { components } from "@/lib/api/foundation-catalog.generated";
+import { env } from "@/lib/env";
 import platformHosts from "@/lib/platform-hosts.json";
 
 type Contract = components["schemas"];
@@ -270,8 +271,8 @@ export type VectorTileRuntimeFetchResult = {
 
 export function resolveVectorTileRuntimeEnv(): EnvLike {
   return {
-    NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL,
-    NEXT_PUBLIC_TILES_MANIFEST_URL: process.env.NEXT_PUBLIC_TILES_MANIFEST_URL,
+    NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL,
+    NEXT_PUBLIC_TILES_MANIFEST_URL: env.NEXT_PUBLIC_TILES_MANIFEST_URL,
   };
 }
 
