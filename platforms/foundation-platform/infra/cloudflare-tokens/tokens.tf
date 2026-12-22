@@ -86,7 +86,7 @@ resource "cloudflare_account_token" "edge_apply" {
       permission_groups = [for name in [
         "Workers R2 Storage Write", "Cloudflare Tunnel Write", "Access: Service Tokens Write",
         "Access: Organizations, Identity Providers, and Groups Write", "Workers Scripts Write", "Workers Scripts Read",
-        "Account Settings Read", "Access: Apps and Policies Write", "Email Routing Addresses Write",
+        "Account Settings Read", "Access: Apps and Policies Write", "Email Routing Addresses Write", "Notifications Write",
       ] : { id = one(local.groups.account[name]) }]
       resources = jsonencode({ "com.cloudflare.api.account.${local.edge.account_id}" = "*" })
     },
