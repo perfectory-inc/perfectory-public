@@ -136,14 +136,6 @@ impl RuntimeEnvironment {
         settings::load::<RuntimeContext>()?.environment()
     }
 
-    /// Reads and validates both the backend target and the process context.
-    ///
-    /// A developer process targeting production is refused, so a copied production bucket or key
-    /// cannot make a workstation write production data.
-    pub fn from_env_with_execution_context() -> anyhow::Result<Self> {
-        settings::load::<RuntimeContext>()?.checked()
-    }
-
     /// Returns the stable wire value.
     #[must_use]
     pub const fn wire_name(self) -> &'static str {

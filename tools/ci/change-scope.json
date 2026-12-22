@@ -700,7 +700,6 @@
           "platforms/foundation-platform/.env.example",
           "platforms/foundation-platform/.env.local.example",
           "platforms/foundation-platform/services/*/wrangler*.jsonc",
-          "products/gongzzang/contracts/platform-integration/lakehouse-registry-policy.v1.json",
           "scripts/catalog/render-pipeline-map.py",
           "scripts/catalog/pipeline_graph.py",
           "docs/data-pipeline-map.md"

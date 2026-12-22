@@ -152,15 +152,6 @@ impl R2ObjectStorage {
         })
     }
 
-    /// The work store's client from the environment ([`WorkStoreSettings::from_env`]).
-    ///
-    /// # Errors
-    ///
-    /// Returns `PublishError` when a setting is missing or unusable.
-    pub async fn work_store_from_env() -> Result<Self, PublishError> {
-        Self::work_store(&WorkStoreSettings::from_env()?).await
-    }
-
     /// Uploads the file at `path` as `key` and returns its bytes.
     ///
     /// Past one part of [`FILE_PART_BYTES`] it is S3's own multipart upload, read from the file part by

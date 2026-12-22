@@ -1,10 +1,8 @@
-//! The publisher loop, the R2 smoke and inventory, and the broadcaster and object-storage
-//! settings they read. Moved out of `main.rs` unchanged.
+//! The publisher loop and the broadcaster settings it reads.
 
 use super::{
-    bail, fs, r2_smoke_object_key, runtime_environment, watch, Arc, Context, EventBroadcaster,
-    LoggingBroadcaster, ObjectStorageSmokeReport, OutboxScope, OutboxWorker, Path, PgPool,
-    PublisherConfig, R2ObjectStorage, WebhookBroadcaster,
+    bail, watch, Arc, Context, EventBroadcaster, LoggingBroadcaster, OutboxScope, OutboxWorker,
+    PgPool, PublisherConfig, WebhookBroadcaster,
 };
 use foundation_shared_kernel::settings;
 use std::collections::BTreeMap;
@@ -30,35 +28,6 @@ pub(super) async fn run_publisher() -> anyhow::Result<()> {
         .context("failed to send shutdown signal")?;
 
     task.await.context("outbox worker task failed")??;
-
-    Ok(())
-}
-
-pub(super) async fn run_r2_smoke() -> anyhow::Result<()> {
-    let runtime_environment =
-        runtime_environment::RuntimeEnvironment::from_env_with_execution_context()?;
-    validate_runtime_r2_bucket(runtime_environment)?;
-    let key = r2_smoke_object_key()?;
-    let storage =
-        R2ObjectStorage::from_env().context("failed to configure R2 object storage for smoke")?;
-    let body = format!("foundation-platform r2 smoke\nkey={key}\n").into_bytes();
-    let report = storage
-        .round_trip_smoke(key, body)
-        .await
-        .context("R2 smoke round trip failed")?;
-
-    tracing::info!(
-        object_key = %report.key,
-        bytes_verified = report.bytes_verified,
-        put_request_count = report.put_request_count,
-        get_request_count = report.get_request_count,
-        delete_request_count = report.delete_request_count,
-        "R2 smoke round trip succeeded"
-    );
-
-    if let Some(metrics_path) = settings::one("FOUNDATION_PLATFORM_R2_SMOKE_METRICS_PATH")? {
-        write_r2_smoke_metrics(Path::new(&metrics_path), &report)?;
-    }
 
     Ok(())
 }
@@ -148,23 +117,6 @@ async fn queue_left(pool: &PgPool, scope: OutboxScope, max_retries: i32) -> anyh
     })
 }
 
-pub(super) fn write_r2_smoke_metrics(
-    path: &Path,
-    report: &ObjectStorageSmokeReport,
-) -> anyhow::Result<()> {
-    let parent = path
-        .parent()
-        .context("R2 smoke metrics path must have a parent directory")?;
-    fs::create_dir_all(parent).with_context(|| {
-        format!(
-            "failed to create R2 smoke metrics directory {}",
-            parent.display()
-        )
-    })?;
-    fs::write(path, report.to_prometheus_metrics("live_r2_smoke"))
-        .with_context(|| format!("failed to write R2 smoke metrics file {}", path.display()))
-}
-
 pub(super) fn fallback_broadcaster() -> anyhow::Result<Arc<dyn EventBroadcaster>> {
     let Some(raw_endpoint_specs) = settings::one("FOUNDATION_PLATFORM_OUTBOX_WEBHOOK_ENDPOINTS")?
     else {
@@ -215,14 +167,6 @@ pub(super) fn parse_webhook_endpoint_specs(raw: &str) -> anyhow::Result<Vec<(Str
     }
 
     Ok(specs)
-}
-
-pub(super) fn validate_runtime_r2_bucket(
-    runtime_environment: runtime_environment::RuntimeEnvironment,
-) -> anyhow::Result<()> {
-    let bucket =
-        settings::required(foundation_shared_kernel::settings::names::R2_LAKEHOUSE_BUCKET)?;
-    runtime_environment::validate_foundation_r2_bucket(runtime_environment, &bucket)
 }
 
 #[cfg(test)]

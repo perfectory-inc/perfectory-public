@@ -13,8 +13,6 @@
 //! source state the edit is pinned to.
 
 use std::collections::BTreeMap;
-use std::io::Write as _;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{bail, ensure, Context as _};
@@ -368,39 +366,6 @@ pub(crate) async fn unfolded(unit: &str, srid: i32) -> anyhow::Result<Vec<EditHa
             )
         })
         .collect()
-}
-
-/// Writes the unit's unfolded edits as JSONL and prints how far they reach.
-///
-/// # Errors
-/// Refuses missing configuration, an unreachable store, an invalid edit, or an existing output.
-pub async fn run() -> anyhow::Result<()> {
-    let unit = settings::required(&format!("{PREFIX}_UNIT"))?;
-    let output = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT"))?);
-    let srid = settings::one(&format!("{PREFIX}_SRID"))?
-        .map(|value| value.parse::<i32>())
-        .transpose()
-        .context("SRID must be an integer")?
-        .unwrap_or(SILVER_SRID);
-    let rows = unfolded(&unit, srid).await?;
-    // Never overwritten: a handoff is evidence of what one fold carried.
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&output)
-        .with_context(|| format!("{} already exists or cannot be created", output.display()))?;
-    for row in &rows {
-        serde_json::to_writer(&mut file, row)?;
-        file.write_all(b"\n")?;
-    }
-    file.sync_all()?;
-    let latest = rows.last().map_or(0, |row| row.change_seq);
-    println!(
-        "map-edit-handoff-export-ok unit={unit} edits={} through_change_seq={latest} output={}",
-        rows.len(),
-        output.display()
-    );
-    Ok(())
 }
 
 #[cfg(test)]

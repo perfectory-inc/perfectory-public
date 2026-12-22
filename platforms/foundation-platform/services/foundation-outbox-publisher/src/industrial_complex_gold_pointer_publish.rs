@@ -4,12 +4,8 @@
 //! before the pointer is written (`artifact_verification`). The command therefore needs to be told
 //! where the object lives, which is why the profile store is a required input rather than a
 //! defaulted one: a pointer publish is a production act and there is no store worth guessing.
-//!
-//! For a whole export — 1,442 complexes — use `publish-industrial-complex-gold-pointers`, which
-//! reads the same values out of the export summary instead of out of an operator's hands.
 
 mod artifact_verification;
-mod from_export_summary;
 
 use std::sync::Arc;
 
@@ -31,8 +27,6 @@ use crate::industrial_complex_gold_profile_store::{
 use artifact_verification::{
     ClaimedGoldProfileArtifact, PointerPublication, VerifiedGoldProfileArtifact,
 };
-
-pub(crate) use from_export_summary::run as run_from_export_summary;
 
 const DATABASE_URL_ENV: &str = "DATABASE_URL";
 const COMPLEX_ID_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_GOLD_POINTER_COMPLEX_ID";

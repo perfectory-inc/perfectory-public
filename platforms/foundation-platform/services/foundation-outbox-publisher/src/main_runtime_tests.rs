@@ -1,35 +1,4 @@
-use std::{fs, path::PathBuf};
-
-use foundation_outbox::object_storage::ObjectStorageSmokeReport;
-
-use super::{parse_webhook_endpoint_specs, write_r2_smoke_metrics};
-
-#[test]
-fn r2_smoke_metrics_writer_persists_operation_counts() -> anyhow::Result<()> {
-    let path = PathBuf::from("target/outbox-publisher-main-tests/r2-smoke-metrics.prom");
-    if path.exists() {
-        fs::remove_file(&path)?;
-    }
-    let report = ObjectStorageSmokeReport {
-        key: "gold/_smoke/foundation-platform-r2-smoke-test.json".to_owned(),
-        bytes_verified: 512,
-        put_request_count: 1,
-        get_request_count: 1,
-        delete_request_count: 1,
-    };
-
-    write_r2_smoke_metrics(&path, &report)?;
-
-    let metrics = fs::read_to_string(&path)?;
-    assert!(metrics.contains(
-        "foundation_platform_r2_smoke_request_total{source=\"live_r2_smoke\",operation=\"put\"} 1"
-    ));
-    assert!(metrics
-        .contains("foundation_platform_r2_smoke_bytes_verified{source=\"live_r2_smoke\"} 512"));
-    assert!(!metrics.contains("foundation-platform-r2-smoke-test.json"));
-    fs::remove_file(path)?;
-    Ok(())
-}
+use super::parse_webhook_endpoint_specs;
 
 #[test]
 fn webhook_endpoint_specs_parse_name_url_pairs() -> anyhow::Result<()> {
