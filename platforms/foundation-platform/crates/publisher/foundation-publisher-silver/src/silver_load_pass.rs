@@ -22,8 +22,8 @@ use lakehouse_infrastructure::{
 
 use crate::chosen_rows::{ChosenRows, ROWS_AT_ONCE};
 use crate::duckdb_parquet_stage::{
-    appended_rows, create_contract_table, table_at, with_contract_columns, DuckDbParquetStage,
-    STAGED_FILE_BYTES,
+    appended_rows, create_contract_table, sql_columns, table_at, with_contract_columns,
+    DuckDbParquetStage, STAGED_FILE_BYTES,
 };
 
 /// The snapshot `main` of `table` is at now; `None` for a table with none.
@@ -157,12 +157,8 @@ impl HeadRowsAt {
             Some(_) => appended_rows(table, head, &at.batches)?,
             None => table_at(table, head)?,
         };
-        let columns: Vec<&str> = self
-            .contract
-            .columns
-            .iter()
-            .map(|column| column.name)
-            .collect();
+        let names = sql_columns(self.contract);
+        let columns: Vec<&str> = names.iter().map(String::as_str).collect();
         let chosen = ChosenRows::choose(
             stage.connection(),
             &latest,
@@ -416,12 +412,7 @@ impl PassRows {
     }
 
     fn columns(&self) -> String {
-        self.contract
-            .columns
-            .iter()
-            .map(|column| column.name)
-            .collect::<Vec<_>>()
-            .join(", ")
+        sql_columns(self.contract).join(", ")
     }
 }
 

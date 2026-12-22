@@ -21,7 +21,9 @@ use foundation_shared_kernel::{source_key, MediaFormat, ObjectKeyPrefix, Sha256H
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::{json, Value};
 
-use crate::duckdb_parquet_stage::{literal, with_contract_columns, DuckDbParquetStage};
+use crate::duckdb_parquet_stage::{
+    literal, sql_columns, with_contract_columns, DuckDbParquetStage,
+};
 
 /// The version of the rows this module shapes.
 ///
@@ -557,11 +559,7 @@ pub fn export_fold_inputs(
         "the extraction contract's document_fact.panel_kinds names no kind"
     );
     let kinds = in_list(&panel_kinds);
-    let quoted_facts: Vec<String> = fact_contract
-        .columns
-        .iter()
-        .map(|column| format!("\"{}\"", column.name))
-        .collect();
+    let quoted_facts = sql_columns(fact_contract);
     stage.connection().execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE id_held AS {held_now};
          CREATE OR REPLACE TEMP TABLE id_attachments AS {attachments_now};
@@ -577,7 +575,6 @@ pub fn export_fold_inputs(
             attachments,
             &["official_complex_code", "notice_sequence", "sha256", "file_sequence", "file_title", "media_format"]
         )?,
-        // Quoted: the facts have a column named `check`, a word SQL keeps.
         facts_now = current(
             fact_contract,
             facts,
