@@ -21,7 +21,8 @@ data "aws_secretsmanager_secret_version" "access_client" {
 
 locals {
   access_client = jsondecode(data.aws_secretsmanager_secret_version.access_client.secret_string)
-  zitadel       = "https://${local.issuer.host}"
+  # shortcut: the old name while the issuer moves (contract public_issuer.also_served_reason); back to host when that list goes.
+  zitadel = "https://${one(local.issuer.also_served)}"
 }
 
 # Created through the API on 2026-11-07. The team domain Cloudflare generated is kept:
@@ -48,11 +49,11 @@ resource "cloudflare_zero_trust_access_identity_provider" "console_zitadel" {
   name       = "Zitadel"
   type       = "oidc"
   config = {
-    client_id        = local.access_client.client_id
-    client_secret    = local.access_client.client_secret
-    auth_url         = "${local.zitadel}/oauth/v2/authorize"
-    token_url        = "${local.zitadel}/oauth/v2/token"
-    certs_url        = "${local.zitadel}/oauth/v2/keys"
+    client_id     = local.access_client.client_id
+    client_secret = local.access_client.client_secret
+    auth_url      = "${local.zitadel}/oauth/v2/authorize"
+    token_url     = "${local.zitadel}/oauth/v2/token"
+    certs_url     = "${local.zitadel}/oauth/v2/keys"
     # The staff organization (urn:zitadel:iam:org:id), as Dawneer asks: the login looks a user up there alone. Until the
     # identity configuration has written its id, the client's secret has none and Access asks as before.
     scopes           = compact(["openid", "email", "profile", try("urn:zitadel:iam:org:id:${local.access_client.org_id}", null)])

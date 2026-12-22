@@ -484,6 +484,11 @@ class TheConsoleSignIn(unittest.TestCase):
         self.assertLess(console.index("v2 && {"), console.index("AppService/UpdateApplication"))
         image = (aws_stack.PLATFORM / "infra" / "identity-zitadel" / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("apk add --no-cache curl=8.14.1-r2 jq=1.7.1-r0", image)
+        # The passkey count at the issuer's move only reads, and a failed count never fails the apply.
+        count = main.split('resource "terraform_data" "passkeys_at_the_move"', 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("triggers_replace = [var.issuer_host]", count)
+        self.assertIn('count || echo "identity config: passkeys not counted"', count)
+        self.assertNotIn("Update", count)
 
     def test_the_walk_runs_after_the_service_update_never_before_it(self) -> None:
         """2026-12-21: a pool of 5 hung every login; the walk ran inside the configuration, before the service took

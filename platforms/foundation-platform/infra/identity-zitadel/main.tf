@@ -578,6 +578,42 @@ resource "terraform_data" "console_app_login_v2" {
   }
 }
 
+# How many users hold a passkey or security key when the issuer moves: WebAuthn binds each to the name it was made on,
+# so those made before the move stop working on the new name (owner 2026-12-23, coordinator: count it and report).
+# Only reads; a failed count is logged, never a failed apply.
+# shortcut: one read for this move, removed with contract public_issuer.also_served.
+resource "terraform_data" "passkeys_at_the_move" {
+  triggers_replace = [var.issuer_host]
+  provisioner "local-exec" {
+    interpreter = ["/bin/sh", "-c"]
+    command     = <<-EOT
+      set -eu -o pipefail
+      call() { curl -sSf -H "Authorization: Bearer $TOKEN" -H "x-zitadel-instance-host: $INSTANCE" -H 'Content-Type: application/json' --data "$2" "http://$HOST:$PORT/$1"; }
+      count() {
+        offset=0
+        held=0
+        while :; do
+          ids=$(call zitadel.user.v2.UserService/ListUsers "{\"query\":{\"offset\":$offset,\"limit\":1000}}" | jq -r '.result[]?.userId')
+          [ -n "$ids" ] || break
+          for id in $ids; do
+            if call zitadel.user.v2.UserService/ListAuthenticationMethodTypes "{\"userId\":\"$id\"}" | jq -e '.authMethodTypes // [] | any(. == "AUTHENTICATION_METHOD_TYPE_PASSKEY" or . == "AUTHENTICATION_METHOD_TYPE_U2F")' > /dev/null; then held=$((held + 1)); fi
+          done
+          offset=$((offset + 1000))
+        done
+        echo "identity config: $held users hold a passkey or security key made on the name before $INSTANCE"
+      }
+      count || echo "identity config: passkeys not counted"
+    EOT
+    environment = {
+      TOKEN    = var.admin_token
+      INSTANCE = var.issuer_host
+      HOST     = var.zitadel_host
+      PORT     = tostring(var.zitadel_port)
+    }
+  }
+  depends_on = [terraform_data.console_app_login_v2]
+}
+
 # Login V2 is no longer forced on the whole instance (it was, from the instance's creation): each app's own login
 # version holds, so the member app reaches the product's pages while every staff app and the console keep the issuer's
 # Login V2, and no app is left on Login V1. Turned off only after every app names its version. Destroying this
