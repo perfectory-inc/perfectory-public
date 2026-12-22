@@ -105,7 +105,8 @@ class BothDatabasesAlarmOnWhatOnlyAPersonRaises(unittest.TestCase):
     # RDS grows the disk alone; CPU, credits and latency wait for a class change, so both databases alarm on one list.
     def test_both_stacks_alarm_on_every_signal_of_the_contract_s_one_list(self):
         load = aws_stack.contract()["alarms"]["database"]["load"]
-        self.assertEqual(set(load), {"storage-low", "cpu", "cpu-credits-charged", "read-latency", "write-latency"})
+        self.assertEqual(set(load), {"storage-low", "cpu", "cpu-credits-charged", "read-latency", "write-latency",
+                                     "transaction-ids", "load", "disk-io-credits", "disk-throughput-credits"})
         for name, signal in load.items():
             self.assertLessEqual(signal["period_seconds"] * signal["periods"], 7 * 86400, name)
             self.assertIn(signal["operator"], ("GreaterThanThreshold", "LessThanThreshold"), name)

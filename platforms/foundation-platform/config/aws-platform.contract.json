@@ -683,9 +683,53 @@
           "missing": "missing",
           "why": "write latency's p90 was above 20 ms for 5 minutes running",
           "then": "check the storage's IOPS, then the class"
+        },
+        "transaction-ids": {
+          "metric": "MaximumUsedTransactionIDs",
+          "statistic": "Average",
+          "period_seconds": 60,
+          "periods": 1,
+          "operator": "GreaterThanThreshold",
+          "threshold": 1000000000,
+          "missing": "missing",
+          "why": "has used 1 billion of its 2.1 billion transaction ids: autovacuum is not freezing old rows, and PostgreSQL refuses every write near the end",
+          "then": "find what holds vacuum back (an old open transaction, a replication slot, a prepared transaction), then VACUUM FREEZE the oldest tables"
+        },
+        "load": {
+          "metric": "DBLoad",
+          "statistic": "Average",
+          "period_seconds": 60,
+          "periods": 15,
+          "operator": "GreaterThanThreshold",
+          "threshold": 2,
+          "missing": "missing",
+          "why": "had more sessions working at once than its 2 vCPUs for 15 minutes running",
+          "then": "read Performance Insights for the statement and what it waits on, then raise the class one step"
+        },
+        "disk-io-credits": {
+          "metric": "EBSIOBalance%",
+          "statistic": "Average",
+          "period_seconds": 60,
+          "periods": 3,
+          "operator": "LessThanThreshold",
+          "threshold": 10,
+          "missing": "missing",
+          "why": "has less than 10% of its instance's disk I/O burst left",
+          "then": "find what reads or writes so much, then a class with a higher I/O baseline"
+        },
+        "disk-throughput-credits": {
+          "metric": "EBSByteBalance%",
+          "statistic": "Average",
+          "period_seconds": 60,
+          "periods": 3,
+          "operator": "LessThanThreshold",
+          "threshold": 10,
+          "missing": "missing",
+          "why": "has less than 10% of its instance's disk throughput burst left",
+          "then": "find what reads or writes so much, then a class with a higher I/O baseline"
         }
       },
-      "load_reason": "RDS grows its disk by itself (max_allocated_storage) and nothing else: CPU, memory and connections are raised by hand (a class change, thread 2 memo 2026-12-19 section 2). Each signal of `load` alarms on both databases, the platform's (infra/aws dagster.tf) and the catalog's (infra/aws-lakekeeper alarms.tf), from this one list: AWS/RDS metric, statistic over period_seconds for periods running, against threshold (latency in seconds, storage in bytes; a statistic pN is a percentile), `then` what to do. Where CloudWatch's recommended alarms for RDS give a value it is used: cpu 90% over five one-minute periods, read and write latency p90 over five one-minute periods (AWS gives no latency threshold: 20 ms is ours, gp3's single-digit milliseconds several times over). storage-low sits below the 10% at which RDS grows the disk, so it fires only when the disk could not grow (at its ceiling, or in the six hours between two growths). A t4g instance runs unlimited by default, so a short baseline shows as surplus credits charged rather than as throttling (12-16: 0.16 credits a day), which AWS's list has no alarm for. Neither database had an alarm on any of these but the platform's storage-low. CloudWatch's own metrics, 0.10 USD an alarm a month: 4 new on the platform, 5 on the catalog, 0.90 USD a month."
+      "load_reason": "RDS grows its disk by itself (max_allocated_storage) and nothing else: CPU, memory and connections are raised by hand (a class change, thread 2 memo 2026-12-19 section 2). Each signal of `load` alarms on both databases, the platform's (infra/aws dagster.tf) and the catalog's (infra/aws-lakekeeper alarms.tf), from this one list: AWS/RDS metric, statistic over period_seconds for periods running, against threshold (latency in seconds, storage in bytes; a statistic pN is a percentile), `then` what to do. Where CloudWatch's recommended alarms for RDS give a value it is used: cpu 90% over five one-minute periods, read and write latency p90 over five one-minute periods (AWS gives no latency threshold: 20 ms is ours, gp3's single-digit milliseconds several times over). storage-low sits below the 10% at which RDS grows the disk, so it fires only when the disk could not grow (at its ceiling, or in the six hours between two growths). A t4g instance runs unlimited by default, so a short baseline shows as surplus credits charged rather than as throttling (12-16: 0.16 credits a day), which AWS's list has no alarm for. transaction-ids, load and the two disk credits are AWS's recommended alarms with its thresholds and windows (load against the class's vCPUs: every db.t4g has 2). CloudWatch's own metrics, 0.10 USD an alarm a month: 9 signals on each of 2 databases, 1.80 USD a month."
     },
     "not_running": {
       "window_minutes": 10,
