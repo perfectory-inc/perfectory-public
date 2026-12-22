@@ -496,6 +496,17 @@
       "termination_timeout_seconds": 10,
       "reason": "How long a stopped run waits for its command to end before it saves the lane's state (Dagster's PipesSubprocessClient termination_timeout_seconds, default 20; W119c). A run is stopped by ECS: a cut by run monitoring or a stop by hand is StopTask, which sends SIGTERM and then SIGKILL after the task's stopTimeout, Fargate's default 30 s, which the run launcher of dagster-aws 0.29.27 cannot set (its task definition takes no stopTimeout, nor do RunTask's overrides; W120, 2026-12-02). On SIGTERM Dagster interrupts the step, the client forwards SIGINT to the command, and the step's own code then uploads the state: those must end inside the 30 s. A lane's command has no SIGINT handler, so it ends at once, and its state file is whole at any instant (written beside and renamed); 10 s is the bound for a command that does not end, and leaves 20 s for the state's upload with fresh keys. Before W119c the step waited for the command until SIGKILL and the state written since the last run's was lost."
     },
+    "event_log_cleanup": {
+      "beat": {"every": "day"},
+      "size": "small",
+      "delete": false,
+      "delete_reason": "Coordinator 2026-12-22: the first run counts alone (rows of each kind, rows that would go, table sizes); the coordinator turns this on once the count was read.",
+      "ids_per_statement": 20000,
+      "event_days": 30,
+      "event_types": ["ENGINE_EVENT", "HANDLED_OUTPUT", "LOADED_INPUT", "PIPELINE_CANCELING", "PIPELINE_ENQUEUED", "PIPELINE_STARTING", "RESOURCE_INIT_FAILURE", "RESOURCE_INIT_STARTED", "RESOURCE_INIT_SUCCESS", "STEP_INPUT", "STEP_OUTPUT", "STEP_WORKER_STARTED", "STEP_WORKER_STARTING"],
+      "log_days": {"debug": 7, "info": 60, "warning": 60},
+      "reason": "The daily cleanup of Dagster's event log (orchestration/foundation_dagster/event_log_cleanup.py; coordinator 2026-12-22): the database grew about 70 MB a day with the automation paused, Dagster deletes no event by itself, and its guide (docs.dagster.io/deployment/troubleshooting/database-tuning) is this SQL job. The days and kinds are the guide's, less one: ASSET_MATERIALIZATION_PLANNED stays, because Dagster 1.13.27 reads it after its run ended (_core/storage/partition_status_cache.py rebuilds a partition's FAILED from a planned event with no materialization, which the lanes' files checks read; get_latest_planned_materialization_info) and alerts.py names a run's tables by it. The thirteen left are read of a run that is still going or was just retried (run monitoring, the queue, a retry from failure, Pipes reattach), or by the run's own page, which loses its queued and launch times after 30 days; a person who re-executes a run from its failure after 30 days starts its steps again. A kind this list does not name stays, error and critical logs with it."
+    },
     "run_queue": {
       "worker_connections": 2,
       "maintenance_connections": 2,
@@ -3499,6 +3510,11 @@
       "reason": "Coordinator 2026-12-19: the launch check, once, after every build and bake of the January run: each lane whose command verifies (collect_lane.VERIFYING_COMMANDS: every by-PNU bake, the industrial-complex profile export, and the search sync once the data API serves) run for this one 시도 (launch-run verify_sido), baking and writing nothing, each run failed at the time max_cost_usd allows. code-changed-lanes prices it and january_preview.py shows it after the plan. A lane checks.launch.lanes does not name is launched for it only once approved names the owner's approval, the January approval commit."
     },
     "launch": {
+      "jobs": {
+        "event_log_cleanup": {"scope": "whole", "max_cost_usd": 0.1,
+          "approved": "coordinator 2026-12-22: one run that counts Dagster's event log and deletes nothing (dagster.event_log_cleanup.delete is false), then the coordinator turns the delete on"}
+      },
+      "jobs_reason": "Jobs of Dagster's own that no collect lane runs, launched as a whole lane is (launch-run's `lane` is its name, its block of `dagster` its size).",
       "whole_per_day": { "succeeded": 1, "failed": 3, "reason": "Coordinator 2026-12-18: a whole lane runs once a day from here under each code version of its job, counted by its runs that succeeded under the job's current one (prod_check CODE_VERSION_TAG; coordinator 2026-12-18 later: the day limits a version's repeat runs, never the build of a new version); a run that failed (a launch-run defect, a lane bug) does not spend it, and up to three failed runs a day may be retried, each bounded by its approved cost (dagster/max_runtime), so failures cost at most three times the approval." },
       "lanes": {
         "admin_tile_bake": {"scope": "whole", "jobs": ["address", "manifest"], "max_cost_usd": 0.01,

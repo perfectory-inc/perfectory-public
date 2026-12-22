@@ -689,7 +689,8 @@ def acceptance_entry(lane, args, context):
 
 
 def launch_run(args, context):
-    lanes = context.contract["checks"]["launch"]["lanes"]
+    launch = context.contract["checks"]["launch"]
+    lanes = {**launch["lanes"], **launch["jobs"]}
     lane = args.get("lane")
     entry = (lanes.get(lane) or acceptance_entry(lane, args, context)) if isinstance(lane, str) else None
     if entry is None:
@@ -711,9 +712,10 @@ def launch_run(args, context):
     again = args.get("refetch", False)
     if not isinstance(again, bool):
         raise Refused("refetch is true or false")
-    if again and context.contract["collect"]["lanes"][lane]["command"] not in refetch.COMMANDS:
+    command = context.contract["collect"]["lanes"].get(lane, {}).get("command")
+    if again and command not in refetch.COMMANDS:
         raise Refused(f"refetch is for a lane that runs one of {list(refetch.COMMANDS)}")
-    if context.contract["collect"]["lanes"][lane]["command"] == collect_lane.BAKE_COMMAND and verify is None:
+    if command == collect_lane.BAKE_COMMAND and verify is None:
         raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing: a by-PNU "
                       "lane's first publish is the operator's cutover")
     jobs = {name: f"{lane}_{name}" for name in entry.get("jobs", ["job"])}
@@ -740,7 +742,7 @@ def launch_run(args, context):
     if entry["scope"] == "whole":
         # Contract checks.launch.whole_per_day: the runs that succeeded under the job's code version spend its day (a
         # job with none: every run that succeeded); those that failed, under any version, are retried, a few.
-        limit = context.contract["checks"]["launch"]["whole_per_day"]
+        limit = launch["whole_per_day"]
         today = runs_of(context, {"pipelineName": job, "tags": [LAUNCHED_BY], "updatedAfter": context.now() - DAY_SECONDS},
                         limit["succeeded"] + limit["failed"] + 1, url)
         succeeded = [run["runId"] for run in today if run["status"] == "SUCCESS"
