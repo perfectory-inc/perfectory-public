@@ -23,12 +23,13 @@ function generateRequestId(): string {
  * (httpOnly cookie 검증 + secrets server-only)
  *
  * SP6-i 가 추가:
- *   - 401 → /login redirect
+ *   - 로그인한 화면의 읽기가 401 → 화면을 다시 불러온다(세션이 끝났다: 공개 화면은 손님으로, 회원 화면은 로그인으로)
  *
  * SP-Obs T2 가 추가:
  *   - 모든 요청에 `X-Request-Id: req_<26 alphanumeric>` 자동 부여
  */
 import { API } from "@/lib/routes";
+import { isSignedIn } from "@/lib/session/signed-in";
 
 export const api = ky.create({
   prefix: API.proxy.base,
@@ -47,9 +48,14 @@ export const api = ky.create({
     ],
     beforeError: [
       ({ error }) => {
-        if (isHTTPError(error) && error.response.status === 401) {
-          // SP6-i 가 redirect 로직 추가
-          console.warn("[api] 401 — login required");
+        // 쓰기의 401 은 부른 화면이 말한다: 다시 불러오면 적던 내용이 사라진다.
+        if (
+          isHTTPError(error) &&
+          error.response.status === 401 &&
+          error.request.method === "GET" &&
+          isSignedIn()
+        ) {
+          window.location.reload();
         }
         return error;
       },

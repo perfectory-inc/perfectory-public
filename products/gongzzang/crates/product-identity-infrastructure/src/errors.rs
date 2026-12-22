@@ -115,6 +115,10 @@ impl AuthError {
 
 impl IntoResponse for AuthError {
     fn into_response(self) -> Response {
+        // The reason alone, nothing of the token or its person; a call without a token is no refusal of one.
+        if self.status() == StatusCode::UNAUTHORIZED && !matches!(self, Self::MissingToken) {
+            tracing::warn!(reason = self.code(), "a token was refused");
+        }
         let body = ErrorBody {
             error_code: self.code(),
             message: self.message(),

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use jsonwebtoken::errors::ErrorKind;
 use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
 use reqwest::{Client, Url};
@@ -121,6 +122,13 @@ fn role_keys<'de, D: serde::Deserializer<'de>>(
     Ok(roles.into_keys().collect())
 }
 
+/// The refusal of a token, its reason logged: the caller is told only that it was refused, and the log holds nothing of
+/// the token or its person.
+fn refused(reason: &'static str) -> IdentityTokenVerificationError {
+    tracing::warn!(reason, "a token was refused");
+    IdentityTokenVerificationError::Unauthorized
+}
+
 /// The audiences of a comma-separated list, blanks dropped.
 fn audiences(list: &str) -> Vec<String> {
     list.split(',')
@@ -203,7 +211,7 @@ impl IdentityTokenVerifier {
             .claims(bearer, &["exp", "iss", "sub", "aud", "principal_kind"])
             .await?;
         if claims.sub.trim().is_empty() {
-            return Err(IdentityTokenVerificationError::Unauthorized);
+            return Err(refused("no subject"));
         }
         Ok(claims.principal_kind)
     }
@@ -218,7 +226,7 @@ impl IdentityTokenVerifier {
     ) -> Result<String, IdentityTokenVerificationError> {
         let claims: SubjectClaims = self.claims(bearer, &["exp", "iss", "sub", "aud"]).await?;
         if claims.sub.trim().is_empty() {
-            return Err(IdentityTokenVerificationError::Unauthorized);
+            return Err(refused("no subject"));
         }
         Ok(claims.sub)
     }
@@ -233,7 +241,7 @@ impl IdentityTokenVerifier {
     ) -> Result<VerifiedMember, IdentityTokenVerificationError> {
         let member: VerifiedMember = self.claims(bearer, &["exp", "iss", "sub", "aud"]).await?;
         if member.subject.trim().is_empty() {
-            return Err(IdentityTokenVerificationError::Unauthorized);
+            return Err(refused("no subject"));
         }
         Ok(member)
     }
@@ -243,23 +251,18 @@ impl IdentityTokenVerifier {
         bearer: &str,
         required: &[&str],
     ) -> Result<C, IdentityTokenVerificationError> {
-        let header =
-            decode_header(bearer).map_err(|_| IdentityTokenVerificationError::Unauthorized)?;
+        let header = decode_header(bearer).map_err(|_| refused("malformed"))?;
         if !ALLOWED_TOKEN_ALGORITHMS.contains(&header.alg) {
-            return Err(IdentityTokenVerificationError::Unauthorized);
+            return Err(refused("algorithm"));
         }
         let kid = header
             .kid
             .as_deref()
             .filter(|kid| !kid.trim().is_empty())
-            .ok_or(IdentityTokenVerificationError::Unauthorized)?;
+            .ok_or_else(|| refused("no key id"))?;
         let cache = self.cached_jwks_for_kid(kid).await?;
-        let jwk = cache
-            .jwks
-            .find(kid)
-            .ok_or(IdentityTokenVerificationError::Unauthorized)?;
-        let decoding_key =
-            DecodingKey::from_jwk(jwk).map_err(|_| IdentityTokenVerificationError::Unauthorized)?;
+        let jwk = cache.jwks.find(kid).ok_or_else(|| refused("unknown key"))?;
+        let decoding_key = DecodingKey::from_jwk(jwk).map_err(|_| refused("unusable key"))?;
         let mut validation = Validation::new(header.alg);
         validation.algorithms = vec![header.alg];
         validation.set_issuer(&[&self.issuer]);
@@ -270,7 +273,16 @@ impl IdentityTokenVerifier {
         // than read as absent (jsonwebtoken >= 10.3, GHSA-h395-gr6q-cpjc).
         validation.validate_nbf = true;
         Ok(decode::<C>(bearer, &decoding_key, &validation)
-            .map_err(|_| IdentityTokenVerificationError::Unauthorized)?
+            .map_err(|error| {
+                refused(match error.kind() {
+                    ErrorKind::ExpiredSignature => "expired",
+                    ErrorKind::ImmatureSignature => "not yet valid",
+                    ErrorKind::InvalidIssuer => "issuer",
+                    ErrorKind::InvalidAudience => "audience",
+                    ErrorKind::InvalidSignature => "signature",
+                    _ => "claims",
+                })
+            })?
             .claims)
     }
 

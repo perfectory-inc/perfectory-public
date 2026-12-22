@@ -18,6 +18,7 @@ jsonwebtoken = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time"] }
+tracing = { workspace = true }
 foundation-workspace-hack.workspace = true
 
 [dev-dependencies]

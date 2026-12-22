@@ -30,13 +30,18 @@ export async function freshSession(sid: string, session: SessionData): Promise<S
 
 /**
  * 세션 하나를 한 번만 refresh 한다(같은 sid 의 동시 요청은 잠금 하나를 기다려 갱신된 세션을 읽는다).
- * 옛 jti 는 남은 수명 동안 거부 목록에 둔다.
+ * 옛 jti 는 남은 수명 동안 거부 목록에 둔다. API 가 401 로 거절한 토큰(`rejectedJti`)은 만료 전이라도 갱신한다.
  *
  * 발급자를 기다리는 동안 로그아웃이 세션을 가져가면(`takeSession`) 새 토큰은 세션에 쓰이지 않고
  * (`replaceSessionIfCurrent`), 새 jti 는 거부 목록에, 새 refresh token 은 발급자에서 폐기된다 —
  * 로그아웃 뒤에 살아남는 토큰이 없다(보안 감사 run-1 NV-19, W125).
  */
-export async function refreshSessionTokens(sid: string): Promise<SessionData | null> {
+export async function refreshSessionTokens(
+  sid: string,
+  rejectedJti?: string,
+): Promise<SessionData | null> {
+  const isUsable = (session: SessionData, skewSec: number) =>
+    session.jti !== rejectedJti && session.exp > nowSec() + skewSec;
   return withLock(
     `refresh:${sid}`,
     10,
@@ -44,7 +49,7 @@ export async function refreshSessionTokens(sid: string): Promise<SessionData | n
       const current = await getSession(sid);
       if (!current) return null;
       // 잠금을 기다리는 동안 다른 요청이 이미 갱신했으면 그 결과를 쓴다.
-      if (current.exp > nowSec() + ACCESS_TOKEN_SKEW_SEC) return current;
+      if (isUsable(current, ACCESS_TOKEN_SKEW_SEC)) return current;
 
       let next: TokenResult;
       try {
@@ -89,7 +94,7 @@ export async function refreshSessionTokens(sid: string): Promise<SessionData | n
       // 다른 요청이 잠금을 쥔 채 끝나지 않으면, 그사이 갱신된 세션이 있으면 그것을 쓴다.
       onLocked: async () => {
         const latest = await getSession(sid);
-        return latest && latest.exp > nowSec() ? latest : null;
+        return latest && isUsable(latest, 0) ? latest : null;
       },
       maxRetries: 3,
       retryDelayMs: 100,

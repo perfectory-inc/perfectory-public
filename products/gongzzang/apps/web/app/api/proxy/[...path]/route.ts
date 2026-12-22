@@ -7,6 +7,7 @@ import { problem } from "@/lib/http/problem";
 import { GENERATED_API_PROXY_ROUTE_POLICIES } from "@/lib/policies/traffic-auth-policy.generated";
 import { checkRate, LOAD_TOKEN_HEADER } from "@/lib/ratelimit";
 import { SID_COOKIE_NAME } from "@/lib/session/cookie";
+import { createMemberApi } from "@/lib/session/member-api";
 import { freshSession } from "@/lib/session/refresh";
 import { hasAnyRole } from "@/lib/session/roles";
 import { getSession, type SessionData } from "@/lib/session/store";
@@ -49,13 +50,8 @@ async function assignJsonBody(req: NextRequest, requestInit: KyOptions): Promise
   }
 }
 
-async function buildProxyRequestOptions(
-  req: NextRequest,
-  requestId: string,
-  bearer: string | undefined,
-): Promise<KyOptions> {
+async function buildProxyRequestOptions(req: NextRequest, requestId: string): Promise<KyOptions> {
   const headers: Record<string, string> = { "x-request-id": requestId };
-  if (bearer) headers.Authorization = `Bearer ${bearer}`;
   // A listing edit names the version it changes; the platform answers 428 without it.
   const ifMatch = req.headers.get("if-match");
   if (ifMatch) headers["If-Match"] = ifMatch;
@@ -224,14 +220,13 @@ async function forward(req: NextRequest, params: { path: string[] }): Promise<Ne
   const rateLimitGate = await checkApiProxyRateLimit(req, routePolicy, exposureGate.session, t);
   if (rateLimitGate) return rateLimitGate;
 
-  const api = createServerApi();
+  const api = exposureGate.session ? createMemberApi(exposureGate.session) : createServerApi();
   // SP-Obs T2: X-Request-Id propagation -- 프론트가 보낸 ID 또는 자동 생성.
   // backend Axum middleware 가 동일 ID 를 응답 echo + tracing span 에 attach.
   const requestId = createRequestId(req);
 
   try {
-    const bearer = exposureGate.session?.access_token;
-    const requestInit = await buildProxyRequestOptions(req, requestId, bearer);
+    const requestInit = await buildProxyRequestOptions(req, requestId);
     const response = await api(path, requestInit);
     const contentType = response.headers.get("content-type") ?? "text/plain";
     const body = await readProxyBody(response, contentType);
