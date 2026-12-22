@@ -1406,7 +1406,7 @@ def definitions():
     if cycle:
         raise ValueError(f"the lanes {' -> '.join(cycle)} each read the one before as an input: one of them reads that "
                          "table at a pinned snapshot, and its lane says so in pinned_reads (config/aws-platform.contract.json)")
-    assets, sensors, jobs, checks, loads = [], [], [], [], {}
+    assets, sensors, jobs, checks, loads, tiles = [], [], [], [], {}, {}
     for job_id, lane in sorted(lanes.items()):
         if job_id in tile_lane.tile_lanes(lanes):
             # A tile lane is its five assets (tile_lane.py), not one lane asset.
@@ -1416,6 +1416,7 @@ def definitions():
             assets.extend(tile_assets)
             sensors.extend([tile_sensor, inputs_sensor])
             jobs.extend(tile_jobs)
+            tiles[job_id] = {each.name: each for each in tile_jobs}
             continue
         if edition_lane.by_edition(lane):
             # A lane by edition exports each edition in a partition of its own; its tables commit them.
@@ -1445,7 +1446,7 @@ def definitions():
         assets.append(AssetSpec(RELEASE, group_name="release", code_version=os.environ.get(CURRENT_IMAGE_ENV), description=(
             "The release the code server runs: its code version is the image, which a load stopped on a spent retry "
             "budget waits for (released).")))
-        sensors.extend(approved_rebuilds.sensors(loads, assets, platform, job_list, declaration))
+        sensors.extend(approved_rebuilds.sensors(loads, assets, platform, job_list, declaration, tiles))
     if any(restored_database.spec(lane) for lane in lanes.values()):
         sensors.append(restored_database.sweep_sensor(platform))
     # The console's run-now requests start the lane jobs here (operator_requests.py).

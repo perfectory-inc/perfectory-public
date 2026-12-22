@@ -39,13 +39,8 @@ def fitting_size(classes, peak):
     return min(fits)[2] if fits else None
 
 
-def run_usd(size, hours, price):
-    """A run's on-demand Fargate price: `hours` at a size class (cpu units, memory MiB) and the contract's prices."""
-    return round(hours * (size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
-
-
-def fit(classes, size_name, hours, price, used):
-    """The size a lane's runs need and its price there. `used` is each run's (seconds, peak MiB, CPU seconds or None).
+def fit(classes, size_name, hours, hourly, used):
+    """The size a lane's runs need and its price there (`hourly`, {size: its hourly price}). `used` is each run's (seconds, peak MiB, CPU seconds or None).
     A size is read only from runs that did the lane's work: with none at least half the priced `hours` long, the peak
     is a held run's (a national load of 12.6 hours beside held runs of 252 MiB) and `fits` is None. Fewer vCPUs than
     the longest run used make it as much longer; a run with no CPU count is taken to have used all it had."""
@@ -57,13 +52,14 @@ def fit(classes, size_name, hours, price, used):
     at_fits = None
     if fits is not None:
         busy = classes[size_name]["cpu"] / 1024 if vcpus is None else vcpus
-        at_fits = run_usd(classes[fits], hours * max(1.0, busy / (classes[fits]["cpu"] / 1024)), price)
+        at_fits = round(hourly[fits] * hours * max(1.0, busy / (classes[fits]["cpu"] / 1024)), 2)
     return {"peak_rss_mib": peak, "peak_run_hours": round(seconds / 3600, 2), "vcpus_used": vcpus, "fits": fits,
             "usd_at_fits": at_fits}
 
 
-def estimate(rows, lanes, price, classes):
-    """Prices each row with no recent successful run from the lanes like it (owner's preview, coordinator 2026-12-19):
+def estimate(rows, lanes, hourly):
+    """Prices each row with no recent successful run from the lanes like it (owner's preview, coordinator 2026-12-19), at
+    its own hourly price (`hourly`, {lane: its run's}):
     the median longest run of the priced rows whose lanes run the same command, else the same size class, marked
     `estimated_from`; a row with neither stays unpriced."""
     priced = [row for row in rows.values() if row["longest_run_hours"] is not None and not row.get("estimated_from")]
@@ -75,19 +71,25 @@ def estimate(rows, lanes, price, classes):
             peers = sorted(other["longest_run_hours"] for other in priced if lanes[other["lane"]].get(field) == lane.get(field))
             if peers:
                 hours = peers[len(peers) // 2]
-                row.update(longest_run_hours=hours, usd_estimate=run_usd(classes[row["size"]], hours, price),
+                row.update(longest_run_hours=hours, usd_estimate=round(hourly[row["lane"]] * hours, 2),
                            usd_at_fits=None, estimated_from=f"{field} {lane.get(field)} median of {len(peers)}")
                 break
 
 
+def lanes_of(node, lanes):
+    """The lanes an asset node belongs to: each whose job `<lane>_job`, or a tile lane's `<lane>_prefixes`, holds it."""
+    held = {job.removesuffix(suffix) for job in node.get("jobNames") or [] for suffix in ("_job", "_prefixes")
+            if job.endswith(suffix)}
+    return sorted(held & set(lanes))
+
+
 def lane_graph(nodes, lanes):
     """{lane: the other lanes whose assets its assets read}, from Dagster's asset nodes (assetKey, jobNames,
-    dependencyKeys); an asset belongs to the lane whose `<lane>_job` holds it."""
+    dependencyKeys)."""
     lane_of = {}
     for node in nodes:
-        for job in node.get("jobNames") or []:
-            if job.endswith("_job") and job.removesuffix("_job") in lanes:
-                lane_of[tuple(node["assetKey"]["path"])] = job.removesuffix("_job")
+        for lane in lanes_of(node, lanes):
+            lane_of[tuple(node["assetKey"]["path"])] = lane
     upstream = {}
     for node in nodes:
         lane = lane_of.get(tuple(node["assetKey"]["path"]))

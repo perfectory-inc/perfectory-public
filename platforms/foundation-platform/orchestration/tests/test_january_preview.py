@@ -27,6 +27,11 @@ class ThePlan(unittest.TestCase):
     def test_the_lane_graph_is_read_from_the_assets_jobs_and_dependencies(self):
         self.assertEqual(january_preview.lane_graph(NODES, LANES), {"b": {"a"}, "c": {"b"}, "e": {"a"}})
 
+    def test_a_tile_lane_s_prefixes_are_its_assets_too(self):
+        nodes = [{"assetKey": {"path": ["p"]}, "jobNames": ["t_prefixes", "__ASSET_JOB"], "dependencyKeys": [{"path": ["a"]}]},
+                 {"assetKey": {"path": ["a"]}, "jobNames": ["a_job"], "dependencyKeys": []}]
+        self.assertEqual(january_preview.lane_graph(nodes, {"t", "a"}), {"t": {"a"}})
+
     def test_each_lane_runs_once_after_the_lanes_it_reads_and_the_hours_are_the_longest_line(self):
         upstream = january_preview.lane_graph(NODES, LANES)
         steps, hours = january_preview.plan({"a", "b", "d"}, upstream, LOADS, {"a": 2.0, "b": 1.0, "c": 1.0})
@@ -46,14 +51,14 @@ class ThePlan(unittest.TestCase):
 class TheSize(unittest.TestCase):
     CLASSES = {"small": {"cpu": 256, "memory": 1024}, "medium": {"cpu": 512, "memory": 4096},
                "big": {"cpu": 4096, "memory": 16384}}
-    PRICE = {"vcpu_hour_usd": 0.04, "gb_hour_usd": 0.004}
+    HOURLY = {"small": 0.014, "medium": 0.036, "big": 0.224}  # at 0.04 a vCPU hour and 0.004 a GB hour
 
     def test_the_fitting_size_holds_one_and_a_half_times_the_peak_in_the_least_memory(self):
         self.assertEqual([january_preview.fitting_size(self.CLASSES, peak) for peak in (682, 683, 20000, None)],
                          ["small", "medium", None, None])
 
     def fit(self, hours, *used):
-        found = january_preview.fit(self.CLASSES, "big", hours, self.PRICE, list(used))
+        found = january_preview.fit(self.CLASSES, "big", hours, self.HOURLY, list(used))
         return found["fits"], found["vcpus_used"], found["usd_at_fits"]
 
     def test_a_held_run_s_peak_sizes_no_lane(self):
