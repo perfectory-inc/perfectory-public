@@ -826,6 +826,14 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual(env[f"{lane['env_prefix']}_METRICS_DIR"], str(work / "metrics_dir"))
         self.assertFalse([value for value in env.values() if value.startswith(("/var/lib", "/etc/foundation", "/data/"))])
 
+    def test_a_blank_environment_value_is_left_unset(self):
+        # settings::non_blank refuses a blank value; the index lane's SIDO is blank for every 시도 (run 50962319826).
+        lane = {**LANES["search_name_index_sync"], "environment": {"SIDO": "", "URL": "http://x"}}
+        env = collect_lane.environment(lane, Vendor().answer, "postgres://x", {}, pathlib.Path(tempfile.gettempdir()),
+                                       "refresh")
+        self.assertNotIn(f"{lane['env_prefix']}_SIDO", env)
+        self.assertEqual(env[f"{lane['env_prefix']}_URL"], "http://x")
+
     def test_the_titles_load_is_the_silver_refresh_in_its_lane_s_own_directories(self):
         # W101d: the HUB titles load is run-silver-refresh for one lane. The publisher keeps its state
         # under <prefix>_OUTPUT_DIR (silver_refresh.rs STATE_ROOT_ENV) and its DuckDB stage in a work dir
