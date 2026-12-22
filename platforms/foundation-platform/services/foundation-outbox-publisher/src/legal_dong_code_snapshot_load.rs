@@ -86,7 +86,10 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         work: Path::new(&settings::required(LANE_OUTPUT_ENV)?).join("plan"),
         always_load: false,
     };
-    run_passes(&lane, |plan_dir| async move { load_plan(&plan_dir).await }).await
+    run_passes(&lane, |plan_dir, _| async move {
+        load_plan(&plan_dir).await.map(Into::into)
+    })
+    .await
 }
 
 /// Loads every table of the plan in `plan_dir`, oldest first; whether one was appended.

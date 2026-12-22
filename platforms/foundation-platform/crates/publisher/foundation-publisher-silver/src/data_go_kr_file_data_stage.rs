@@ -377,6 +377,13 @@ impl FileEntry {
         )
     }
 
+    /// Whether an edition of the file takes the place of the one before it: it is neither one period of the table's
+    /// history nor a list of events.
+    #[must_use]
+    pub fn replaces_its_rows(&self, contract: &LakehouseTableContract) -> bool {
+        self.period_column().is_none() && !keeps_events(contract)
+    }
+
     /// The column an edition is one period of (`row_key.period_column`), when it is.
     #[must_use]
     pub fn period_column(&self) -> Option<&str> {
@@ -689,7 +696,7 @@ pub fn planned_files(
 // --- reading -------------------------------------------------------------------------------------
 
 mod read;
-pub use read::{file_values, read_file, snapshot_of};
+pub use read::{file_values, newest_period_rows, read_file, snapshot_of};
 
 mod lines;
 pub use lines::{changed, changed_relation, stage_lines, RelationRows, LINES};

@@ -3018,6 +3018,7 @@ dependencies = [
  "collection-domain",
  "collection-infrastructure",
  "csv",
+ "encoding_rs",
  "flate2",
  "foundation-disposable-database",
  "foundation-listing-api",

@@ -230,8 +230,10 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         always_load: false,
     };
     // A pass that loaded objects changed the tables (their commits record them).
-    crate::silver_load_lane::run_passes(&lane, |plan_root| async move { load(&plan_root).await })
-        .await
+    crate::silver_load_lane::run_passes(&lane, |plan_root, _| async move {
+        load(&plan_root).await.map(Into::into)
+    })
+    .await
 }
 
 /// Loads every object the plans under `plan_root` fetched, commits each table once, and prints the summary line;

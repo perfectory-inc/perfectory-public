@@ -1021,6 +1021,12 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             context.log.info(f"{job_id}: files lacking past the bound; this step is not retried")
             collect_lane.no_run_retry(context)
 
+        found = findings.results(key, result["report"].summary)
+        if any(check.check_name == findings.LOAD_CLEAN and not check.passed for check in found):
+            # The same file is refused again minutes later; the tables that loaded are materialized below.
+            context.log.warning(f"{job_id}: not every object loaded clean; this run ends failed and is not retried")
+            collect_lane.no_run_retry(context)
+
         heads = reported_heads(result["report"])
 
         def version(each):
@@ -1055,7 +1061,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             *(MaterializeResult(asset_key=each, metadata=metadata, data_version=version(each)) for each in finished),
             *reached(set(finished), {"outcome": word}), *unstopped(True, {"outcome": word}),
             *unfetched, *summary_results(result["report"].summary),
-            *findings.results(key, result["report"].summary),
+            *found,
             *sido_partitions.results(key, result["report"].summary, parts)],
             facts, version), context, unjudged=f"the run reported no verdict of it ({word}); a table's first version is "
                                                "judged against nothing")

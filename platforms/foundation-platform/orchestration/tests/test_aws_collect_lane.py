@@ -1022,8 +1022,7 @@ class TheRootFileDataInOverlap(unittest.TestCase):
                            .read_text(encoding="utf-8"))["files"]
         host = sorted(slug for slug, entry in files.items() if "own_job" not in entry)
         lanes = collect_lane.contract()["collect"]["lanes"]
-        asked = [slug for slug in host if "collection_paused" not in files[slug]]
-        self.assertEqual(sorted(lanes["data_go_kr_file_data_collect"]["environment"]["DATASETS"].split(",")), asked)
+        self.assertEqual(sorted(lanes["data_go_kr_file_data_collect"]["environment"]["DATASETS"].split(",")), host)
         self.assertEqual(sorted(lanes["data_go_kr_file_data_collect"]["write_prefixes"]),
                          sorted(f"bronze/source=datagokr__{slug}/" for slug in host))
         self.assertEqual(lanes["registered_factory_collect"]["environment"]["DATASETS"], "registered_factory")

@@ -434,8 +434,10 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         work: Path::new(&settings::required(LANE_OUTPUT_ENV)?).join("plans"),
         always_load: true,
     };
-    crate::silver_load_lane::run_passes(&lane, |plan_root| async move { load(&plan_root).await })
-        .await
+    crate::silver_load_lane::run_passes(&lane, |plan_root, _| async move {
+        load(&plan_root).await.map(Into::into)
+    })
+    .await
 }
 
 /// `datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json`, as compiled in: the collector's and the load's.

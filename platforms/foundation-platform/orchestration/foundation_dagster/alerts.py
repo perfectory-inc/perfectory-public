@@ -80,7 +80,7 @@ NOT_STOPPED = "not_stopped"
 NOT_JUDGED = "not run"
 # The metadata key of what a check of many things found bad, by name (", " between them): one that joins while the
 # check already fails is sent too.
-NAMES = "names"
+NAMES = findings.NAMES
 # How many run status changes a tick reads at most, of each kind.
 CHANGES_PER_TICK = 500
 # How long a tick of the incident sensor spends judging before it saves where it got to. The daemon gives a sensor's tick
@@ -163,17 +163,27 @@ def lane_recovered(name, by):
                         ["dagster", "recovered", name])
 
 
-def lane_check_failed(name, check, run_id):
+def named(names):
+    """The part of a message that names what a check found bad (NAMES)."""
+    return f" · {', '.join(f'`{name}`' for name in names)}" if names else ""
+
+
+def new_names(metadata, told):
+    """What an evaluation names (NAMES), and of it what `told` does not hold."""
+    names = metadata[NAMES].value.split(", ") if NAMES in metadata else []
+    return names, [each for each in names if each not in told]
+
+
+def lane_check_failed(name, check, run_id, names=()):
     return notification(":warning: Lane check failed",
-                        f"lane `{name}` · check `{check}` · run `{run_id}` · location `{LOCATION}`",
+                        f"lane `{name}` · check `{check}`{named(names)} · run `{run_id}` · location `{LOCATION}`",
                         ["dagster", "lane-check", name])
 
 
 def check_failed(check_key, names=()):
     asset = "/".join(check_key.asset_key.path)
-    named = f" · {', '.join(f'`{name}`' for name in names)}" if names else ""
     return notification(":warning: Asset check failed",
-                        f"asset `{asset}` · check `{check_key.name}`{named} · location `{LOCATION}`",
+                        f"asset `{asset}` · check `{check_key.name}`{named(names)} · location `{LOCATION}`",
                         ["dagster", "asset-check", check_key.name])
 
 
@@ -385,7 +395,8 @@ def finding_checks(asset_graph):
 
 def judge_findings(instance, asset_graph, state):
     """The lanes' findings checks newly evaluated since the cursor (`state["checks"]`, a storage id per check): a failure
-    opens the lane's incident unless one is open, the same check passing again ends it. A cursor without them (the
+    opens the lane's incident unless one is open, the same check passing again ends it; one that names (NAMES) something
+    it had not is sent though an incident is open (its run's failure opened it, or an earlier name). A cursor without them (the
     sensor's first tick, or one from before them) starts at their newest evaluations and sends nothing. Answers how
     many it sent."""
     keys = finding_checks(asset_graph)
@@ -393,7 +404,7 @@ def judge_findings(instance, asset_graph, state):
     if state.get("checks") is None:
         state["checks"] = {key.to_user_string(): newest[0] for key, newest in newest_of.items()}
         return 0
-    opened, sent = state["open"], 0
+    opened, told, sent = state["open"], state.setdefault("named", {}), 0
     for key in keys:
         newest = newest_of.get(key)
         check = key.to_user_string()
@@ -404,9 +415,12 @@ def judge_findings(instance, asset_graph, state):
         if NOT_JUDGED in metadata:
             continue
         name = asset_lane(instance, key.asset_key)
-        if not passed and name not in opened:
-            opened[name] = CHECK_INCIDENT + check
-            sent += publish(lane_check_failed(name, key.name, run_id))
+        names, new = new_names(metadata, told.pop(check, []))
+        if not passed and names:
+            told[check] = names
+        if not passed and (name not in opened or new):
+            opened.setdefault(name, CHECK_INCIDENT + check)
+            sent += publish(lane_check_failed(name, key.name, run_id, new))
         elif passed and opened.get(name) == CHECK_INCIDENT + check:
             del opened[name]
             sent += publish(lane_recovered(name, f"check `{key.name}` passed"))
@@ -614,13 +628,12 @@ def alarm_on_check_failure(context: SensorEvaluationContext):
         seen[name] = record_id
         if NOT_JUDGED in metadata:
             continue
-        named = metadata[NAMES].value.split(", ") if NAMES in metadata else []
-        new = [each for each in named if each not in told.get(name, [])]
+        names, new = new_names(metadata, told.get(name, []))
         if not passed:
             if name not in failing or new:
                 sent += publish(check_failed(key, new))
             failing.add(name)
-            told[name] = named
+            told[name] = names
         elif name in failing:
             failing.discard(name)
             told.pop(name, None)

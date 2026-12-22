@@ -104,6 +104,35 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
             result = dagster.materialize([takeover], instance=self.instance, raise_on_error=False)
             self.assertIs(result.success, ended, found)
 
+    def test_a_load_that_left_a_file_out_ends_failed_with_its_tables_materialized(self):
+        # Coordinator 2026-12-22: one bad file stopped every file of its lane.
+        findings, reported = self.findings, self.reported
+        key = dagster.AssetKey(["iceberg", "silver", "x"])
+        for command in findings.LOAD_COMMANDS:
+            self.assertEqual([spec.name for spec in findings.specs(key, command)], [findings.LOAD_CLEAN])
+
+        @dagster.multi_asset(specs=[dagster.AssetSpec(key)], check_specs=findings.specs(key, findings.LOAD_COMMANDS[0]))
+        def load():
+            yield dagster.MaterializeResult(asset_key=key)
+            yield from findings.results(key, reported["summary"])
+
+        reported["summary"] = {findings.SUMMARY_KEY: {"to_see": {}}}
+        self.assertTrue(dagster.materialize([load], instance=self.instance).success)
+        held = {"railway_station": ["a.csv: not loaded: 185 rows"], "port": ["b.csv: not loaded: its header"]}
+        reported["summary"] = {findings.SUMMARY_KEY: {"to_see": held}}
+        result = dagster.materialize([load], instance=self.instance, raise_on_error=False)
+        self.assertFalse(result.success)
+        self.assertEqual(len(result.asset_materializations_for_node("load")), 1, "what loaded starts what reads it")
+        [check] = findings.results(key, reported["summary"])
+        self.assertEqual(check.metadata[findings.NAMES].value, "port, railway_station")
+
+    def test_every_load_in_passes_reports_load_clean(self):
+        # run_passes is what reports it, so the commands named are the modules that call it.
+        services = pathlib.Path(__file__).resolve().parents[2] / "services" / "foundation-outbox-publisher" / "src"
+        callers = [path.name for path in services.glob("*.rs")
+                   if "run_passes(&lane" in path.read_text(encoding="utf-8")]
+        self.assertEqual(len(callers), len(self.findings.LOAD_COMMANDS), callers)
+
     def test_a_verified_sido_whose_served_sample_differs_from_its_gold_warns(self):
         # The launch check (thread 6, 2026-12-19): a 시도's Gold sample held to the packs and the live hostname.
         findings, key = self.findings, self.key

@@ -486,8 +486,8 @@
       "engine": "foundation",
       "dimension": "completeness",
       "severity": "error",
-      "description": "An edition of a data.go.kr file may hold at most this share fewer rows than the current rows of its Silver table (the registered factory: than the newest edition it loaded). A table with no current row judges no shrink. The publisher's file data and registered factory Silver loads judge every edition before they write, and report every verdict with the edition's rows (`rows`, `previous_rows`), so each run measures the file again. Until 2026-12-18 a second gate also held each file to a fixed floor, its first edition's rows less about 10%, measured once; this gate, against the table's own rows, replaced it.",
-      "businessImpact": "A refused edition loads nothing (the file data contract's note, PR #748); the Silver table keeps the rows it holds.",
+      "description": "An edition of a data.go.kr file may hold at most this share fewer rows than the current rows of its Silver table (the registered factory: than the newest edition it loaded; a file that is one month each: than the newest month the table holds). A table with no current row judges no shrink. The publisher's file data and registered factory Silver loads judge every edition before they write, and report every verdict with the edition's rows (`rows`, `previous_rows`), so each run measures the file again. Until 2026-12-18 a second gate also held each file to a fixed floor, its first edition's rows less about 10%, measured once; this gate, against the table's own rows, replaced it.",
+      "businessImpact": "A refused edition loads nothing and is named by its run (the lane's check load_clean); the Silver table keeps the rows it holds, and the run's other files load.",
       "authoritativeDefinitions": [
         {
           "type": "decision",
@@ -522,9 +522,9 @@
         "thresholds": {
           "shrink_share": {
             "measure": "the share of the current rows an edition no longer holds",
-            "mustBeLessOrEqualTo": 0.15,
+            "mustBeLessOrEqualTo": 0.05,
             "unit": "share",
-            "reason": "Set with the registered factory's contract (PR #748: it \"refuses an edition smaller than the last loaded one by more than this share\") and given to every file when the collector came to read a list of files (PR #1035). The notes record no measurement behind 0.15."
+            "reason": "One bound for every file, since none shrinks by nature. Measured 2026-12-22 on the portal's own past editions: rows never fell from one edition to the next (households by 행정동 3,572 to 3,620 over ten editions of four and a half years, highway access points 773, 842, 844, knowledge industry centers 1,507, 1,539, airports 14 in eight editions, railway stations 213, 215), and the files too large to read for this fell at most 0.6% in bytes (the commercial districts, nine quarters; the elevators only grew). The one real fall was the railway stations of 2026-11-25, 215 to 185 (14%) with stations in operation left out, which the 0.15 before this let through. Not measured: the ports, schools, universities and subway stations (one edition known), and the land prices and registered factories (their past files have another shape). A true fall past it is taken by raising the bound here."
           }
         }
       }
