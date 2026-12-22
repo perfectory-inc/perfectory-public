@@ -164,7 +164,7 @@ def probe_services(probe, services: dict[str, dict], samples: dict[str, str]) ->
                 one.fail(f"GET {health['path']} answered {status or body.decode(errors='replace')}, not {health['status']}")
             sampled = health.get("sampled")
             if sampled and sampled["lane"] in samples:
-                probe_sampled(one, sampled["prefix"], probe.load(samples[sampled["lane"]])["sample"])
+                probe_sampled(one, sampled["prefix"], probe.load(pathlib.Path(samples[sampled["lane"]]))["sample"])
         if name == TILE_GATEWAY:
             one.failures.extend(probe_tiles(probe))
         results[name] = one.failures
