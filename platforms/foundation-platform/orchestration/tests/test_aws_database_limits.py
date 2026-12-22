@@ -57,6 +57,12 @@ class EveryLoginHasItsLimits(unittest.TestCase):
         self.assertIn('{ name = "ZITADEL_DATABASE_POSTGRES_OPTIONS", value = "-cstatement_timeout=0" }', source)
         self.assertEqual(source.count("local.zitadel_environment, local.zitadel_migrates"), 2)
 
+    def test_openfga_s_migrations_lift_the_statement_limit_and_its_service_does_not(self) -> None:
+        source = (aws_stack.STACK.parent / "aws-lakekeeper" / "authz.tf").read_text(encoding="utf-8")
+        migrate, serve = source.split('resource "aws_ecs_task_definition" "authz" {')
+        self.assertIn('[{ name = "PGOPTIONS", value = "-cstatement_timeout=0" }]', migrate)
+        self.assertNotIn("PGOPTIONS", serve)
+
 
 if __name__ == "__main__":
     unittest.main()
