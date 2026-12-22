@@ -146,6 +146,8 @@ export interface SessionInfo {
 	name: string;
 	email: string;
 	csrf: string;
+	/** How long the session lives if the person does nothing more. */
+	ends_in_seconds: number;
 }
 
 /** A response the platform refused, with its message for the screen. */
@@ -653,6 +655,18 @@ export async function loadSession(
 	if (response.status === 401) return null;
 	if (!response.ok) throw await refused(response);
 	return (await response.json()) as SessionInfo;
+}
+
+/** Tells the server the person did something: the only request that keeps an unused session from ending. */
+export async function sayActive(
+	session: SessionInfo,
+	fetchImpl: Fetch = browserFetch,
+): Promise<void> {
+	await fetchImpl("/auth/active", {
+		method: "POST",
+		headers: { "x-dawneer-csrf": session.csrf },
+		credentials: "same-origin",
+	});
 }
 
 /** Ends the session and returns where to send the browser. */

@@ -8,6 +8,7 @@ const SESSION: SessionInfo = {
 	name: "Synthetic",
 	email: "s@example.test",
 	csrf: "csrf-value",
+	ends_in_seconds: 1800,
 };
 const ID = "00000000-0000-5000-8000-000000000001";
 const LANE = "admin_boundary_release";

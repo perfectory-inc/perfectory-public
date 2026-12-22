@@ -1,7 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
-import { DawneerClient, loadSession, signOut } from "./api/client";
+import { DawneerClient, loadSession, type SessionInfo, signOut } from "./api/client";
+import { IdleSession, SignedOut } from "./components/IdleSession";
+import { nextLook } from "./lib/idle";
 import { MENU, movedTo, resolveRoute } from "./lib/routes";
 import { AuditPage } from "./pages/AuditPage";
 import { ComplexesPage } from "./pages/ComplexesPage";
@@ -34,13 +36,35 @@ function useHashRoute(): string {
 }
 
 export function App() {
-  const session = useQuery({ queryKey: ["session"], queryFn: () => loadSession() });
+  const session = useQuery({
+    queryKey: ["session"],
+    queryFn: () => loadSession(),
+    refetchInterval: (query) => nextLook(query.state.data?.ends_in_seconds),
+    refetchIntervalInBackground: true,
+    // Back from the window they signed in again in.
+    refetchOnWindowFocus: "always",
+  });
+  const queries = useQueryClient();
   const route = useHashRoute();
-  const client = useMemo(() => (session.data ? new DawneerClient(session.data) : null), [session.data]);
+  // Whose screens these are: they stay behind the notice when the session ends, for that person alone.
+  const [held, setHeld] = useState<SessionInfo | null>(null);
+  const now = session.data ?? null;
+  if (now && now !== held && (!held || held.sub === now.sub)) setHeld(now);
+  const another = Boolean(held && now && held.sub !== now.sub);
+  useEffect(() => {
+    if (another) window.location.reload();
+  }, [another]);
+  const { csrf } = held ?? {};
+  // A session's CSRF value is its identity; the time it has left is not.
+  const client = useMemo(() => (held ? new DawneerClient(held) : null), [csrf]);
+  useEffect(() => {
+    // What was refused while signed out is asked again.
+    if (csrf) void queries.refetchQueries({ type: "active", predicate: (query) => query.state.status === "error" });
+  }, [csrf, queries]);
 
-  if (session.isPending) return <p className="p-8 text-slate-500">불러오는 중…</p>;
-  if (session.isError) return <p className="p-8 text-red-700">서버에 연결할 수 없습니다: {session.error.message}</p>;
-  if (!session.data || !client) {
+  if (session.isPending || another) return <p className="p-8 text-slate-500">불러오는 중…</p>;
+  if (session.isError && !held) return <p className="p-8 text-red-700">서버에 연결할 수 없습니다: {session.error.message}</p>;
+  if (!held || !client) {
     return (
       <main className="mx-auto mt-32 max-w-sm rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
         <h1 className="text-2xl font-semibold">더니어</h1>
@@ -56,13 +80,15 @@ export function App() {
   }
 
   const page = resolveRoute(route);
-  const current = session.data;
+  const current = held;
   const onSignOut = async () => {
     window.location.href = await signOut(current);
   };
 
   return (
-    <div className="min-h-screen">
+    <>
+    {now ? <IdleSession session={now} /> : <SignedOut />}
+    <div className="min-h-screen" hidden={!now}>
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
           <nav className="flex flex-wrap items-center gap-x-6 gap-y-1 whitespace-nowrap">
@@ -125,5 +151,6 @@ export function App() {
         )}
       </main>
     </div>
+    </>
   );
 }

@@ -94,6 +94,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/auth/login", get(login))
         .route(CALLBACK_PATH, get(callback))
         .route("/auth/logout", post(logout))
+        .route("/auth/active", post(active))
         .route("/api/session", get(session))
         .route("/api/foundation/{*path}", any(relay_route))
         .route("/api/data-catalog/{*path}", any(data_catalog_route))
@@ -150,17 +151,25 @@ fn login_cookie(state: &AppState, value: String) -> Cookie<'static> {
         .build()
 }
 
-async fn login(State(state): State<Arc<AppState>>) -> Response {
+#[derive(Deserialize)]
+struct LoginQuery {
+    /// Present when the person is asked for their credentials whatever session the issuer holds.
+    ask: Option<String>,
+}
+
+async fn login(State(state): State<Arc<AppState>>, Query(query): Query<LoginQuery>) -> Response {
     let Ok(binding) = oidc::random_token(32) else {
         return plain(StatusCode::SERVICE_UNAVAILABLE, "no randomness available");
     };
-    let authorization = state.provider.authorize();
+    let ask = query.ask.is_some();
+    let authorization = state.provider.authorize(ask);
     if let Err(error) = state
         .sessions
         .begin(
             &authorization.state,
             authorization.verifier,
             authorization.nonce,
+            ask,
             &binding,
         )
         .await
@@ -232,6 +241,10 @@ async fn finish_sign_in(
         .await
     {
         Ok(signed_in) => signed_in,
+        // The issuer's own session outlives this one, so it answers for someone who left long ago: ask them again.
+        Err(oidc::OidcError::Stale) if !pending.asked => {
+            return Redirect::to("/auth/login?ask=1").into_response();
+        }
         Err(error) => {
             tracing::warn!(%error, "sign-in refused");
             return plain(
@@ -271,12 +284,34 @@ fn csrf_ok(state: &AppState, headers: &HeaderMap, session: &Session) -> bool {
 }
 
 async fn current(state: &AppState, headers: &HeaderMap) -> Option<(String, Session)> {
+    let (id, session, _) = live(state, headers).await?;
+    Some((id, session))
+}
+
+/// The browser's session and how long it lives if the person does nothing more.
+async fn live(state: &AppState, headers: &HeaderMap) -> Option<(String, Session, Duration)> {
     let id = CookieJar::from_headers(headers)
         .get(SESSION_COOKIE)?
         .value()
         .to_owned();
-    let session = state.sessions.get(&id).await?;
-    Some((id, session))
+    let (session, left) = state.sessions.get(&id).await?;
+    Some((id, session, left))
+}
+
+/// The person did something on the screen. Only this keeps a session from ending unused: the screens also ask by
+/// themselves, and no such request is the person's.
+async fn active(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    let Some((id, session)) = current(&state, &headers).await else {
+        return plain(StatusCode::UNAUTHORIZED, "not signed in");
+    };
+    if !csrf_ok(&state, &headers, &session) {
+        return plain(StatusCode::FORBIDDEN, "missing or wrong CSRF token");
+    }
+    if let Err(error) = state.sessions.touch(&id).await {
+        tracing::error!(%error, "a use of a session was not stored");
+        return plain(StatusCode::SERVICE_UNAVAILABLE, "try again");
+    }
+    StatusCode::NO_CONTENT.into_response()
 }
 
 async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
@@ -315,7 +350,7 @@ async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Respo
 }
 
 async fn session(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    let Some((_, session)) = current(&state, &headers).await else {
+    let Some((_, session, left)) = live(&state, &headers).await else {
         return plain(StatusCode::UNAUTHORIZED, "not signed in");
     };
     (
@@ -325,6 +360,7 @@ async fn session(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Resp
             "name": session.identity.name,
             "email": session.identity.email,
             "csrf": session.csrf,
+            "ends_in_seconds": left.as_secs(),
         })),
     )
         .into_response()

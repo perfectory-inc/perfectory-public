@@ -86,6 +86,8 @@ enum IdTokenKind {
     Expired,
     /// The token response carries no ID token.
     Missing,
+    /// The person gave their credentials an hour ago.
+    Stale,
 }
 
 /// What the fake issuer expects the verifier to hash to, the nonce the sign-in sent, and how its
@@ -163,7 +165,12 @@ impl Issuer {
             StandardClaims::new(SubjectIdentifier::new(SUBJECT.to_owned())),
             EmptyAdditionalClaims {},
         )
-        .set_nonce(Some(Nonce::new(nonce)));
+        .set_nonce(Some(Nonce::new(nonce)))
+        .set_auth_time(Some(if kind == IdTokenKind::Stale {
+            now - chrono::Duration::hours(1)
+        } else {
+            now
+        }));
         let key = if kind == IdTokenKind::StrangerKey {
             stranger_key()?
         } else {
@@ -433,10 +440,18 @@ fn set_cookie_named(response: &axum::response::Response, name: &str) -> Option<S
 async fn begin_sign_in(
     h: &Harness,
 ) -> Result<(String, String), Box<dyn std::error::Error + Send + Sync>> {
+    begin_sign_in_at(h, "/auth/login").await
+}
+
+/// [`begin_sign_in`] at `path`.
+async fn begin_sign_in_at(
+    h: &Harness,
+    path: &str,
+) -> Result<(String, String), Box<dyn std::error::Error + Send + Sync>> {
     let login = h
         .app
         .clone()
-        .oneshot(Request::get("/auth/login").body(Body::empty())?)
+        .oneshot(Request::get(path).body(Body::empty())?)
         .await?;
     assert_eq!(login.status(), StatusCode::SEE_OTHER);
     let login_cookie = set_cookie_named(&login, LOGIN_COOKIE_PLAIN).ok_or("no login cookie")?;
@@ -479,6 +494,10 @@ async fn begin_sign_in(
             .contains(&format!("urn:zitadel:iam:org:project:id:{PROJECT}:aud"))
             && s.contains(&format!("urn:zitadel:iam:org:id:{ORG}"))),
         "the project audience scope is what makes Foundation accept the token"
+    );
+    assert_eq!(
+        query.get("prompt").map(String::as_str),
+        path.contains("ask=").then_some("login")
     );
     *h.issuer.challenge.lock().await = query.get("code_challenge").cloned().unwrap_or_default();
     let nonce = query.get("nonce").ok_or("the sign-in sends no nonce")?;
@@ -873,6 +892,63 @@ async fn signing_out_ends_the_session() -> TestResult {
         )
         .await?;
     assert_eq!(after.status(), StatusCode::UNAUTHORIZED);
+    Ok(())
+}
+
+/// The issuer's own session outlives the console's: one left unused must not be answered by it.
+#[tokio::test]
+async fn whoever_gave_their_credentials_long_ago_is_asked_again() -> TestResult {
+    let h = harness().await?;
+    *h.issuer.kind.lock().await = IdTokenKind::Stale;
+    let callback = sign_in_callback(&h).await?;
+    assert_eq!(callback.status(), StatusCode::SEE_OTHER);
+    let again = callback.headers()[header::LOCATION].to_str()?.to_owned();
+    assert!(
+        set_cookie_named(&callback, SESSION_COOKIE).is_none(),
+        "nobody is signed in yet"
+    );
+    // An issuer that answers without asking even then signs nobody in, and is not asked for ever.
+    let (state, cookie) = begin_sign_in_at(&h, &again).await?;
+    let refused = callback_with(&h, &state, Some(&cookie)).await?;
+    assert_eq!(refused.status(), StatusCode::BAD_GATEWAY);
+    *h.issuer.kind.lock().await = IdTokenKind::Genuine;
+    let (state, cookie) = begin_sign_in_at(&h, &again).await?;
+    let done = callback_with(&h, &state, Some(&cookie)).await?;
+    assert!(set_cookie_named(&done, SESSION_COOKIE).is_some());
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_screens_tell_when_the_session_ends_and_say_when_the_person_acts() -> TestResult {
+    let h = harness().await?;
+    let (cookie, csrf) = sign_in(&h).await?;
+    let act = |csrf: String| {
+        let request = Request::post("/auth/active")
+            .header(header::COOKIE, &cookie)
+            .header(CSRF_HEADER, csrf)
+            .body(Body::empty());
+        let app = h.app.clone();
+        async move { Ok::<_, Box<dyn std::error::Error + Send + Sync>>(app.oneshot(request?).await?) }
+    };
+    assert_eq!(act(csrf).await?.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        act("forged".to_owned()).await?.status(),
+        StatusCode::FORBIDDEN
+    );
+    let session = h
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/session")
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())?,
+        )
+        .await?;
+    let left = body_json(session).await?["ends_in_seconds"].as_u64();
+    assert!(
+        left.is_some_and(|left| (1790..=1800).contains(&left)),
+        "{left:?}"
+    );
     Ok(())
 }
 
