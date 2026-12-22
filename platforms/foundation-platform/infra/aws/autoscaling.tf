@@ -18,6 +18,7 @@ locals {
     # Registered only once the service exists: at min_tasks 0 (or before its images) it has none.
     length(aws_ecs_service.gongzzang) > 0 ? { (local.gongzzang_service.name) = local.gongzzang_service.scaling } : {},
     local.data_api_running ? { (local.data_api_service.name) = local.data_api_service.scaling } : {},
+    { (local.listing_api_service.name) = local.listing_api_service.scaling },
   )
 }
 
@@ -30,7 +31,7 @@ resource "aws_appautoscaling_target" "service" {
   resource_id        = "service/${aws_ecs_cluster.platform.name}/${each.key}"
   min_capacity       = each.value.min_tasks
   max_capacity       = each.value.max_tasks
-  depends_on         = [aws_ecs_service.dagster, aws_ecs_service.identity, aws_ecs_service.gongzzang, aws_ecs_service.data_api]
+  depends_on         = [aws_ecs_service.dagster, aws_ecs_service.identity, aws_ecs_service.gongzzang, aws_ecs_service.data_api, aws_ecs_service.listing_api]
   # A replaced Dagster service (a new capacity provider, dagster.tf) is registered again.
   lifecycle {
     replace_triggered_by = [terraform_data.service_capacity]

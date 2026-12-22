@@ -881,6 +881,10 @@ pub struct ListingApiSettings {
     /// The `foundation` database, whose `listing` schema is the store.
     #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::LISTING_API_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
+    /// The store pool's most connections; the task sets it from the platform's one connection budget
+    /// (aws-platform.contract.json database.connection_budget.clients.listing_api), counted at the service's max_tasks.
+    #[arg(long = "db-max-connections", env = "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", value_parser = clap::value_parser!(u32).range(1..))]
+    pub db_max_connections: u32,
     /// Where the places are read (a `DuckDB` stage). The catalog is the service principal's
     /// (`FOUNDATION_PLATFORM_LAKEHOUSE_*`); without one the list answers `503`.
     #[arg(long = "copy-dir", env = "FOUNDATION_PLATFORM_LISTING_API_COPY_DIR", value_parser = non_blank, default_value = "/tmp/listing-copy")]
@@ -987,8 +991,7 @@ async fn photo_purge(settings: &ListingApiSettings) -> Option<Arc<purge::Purge>>
 /// The store does not connect, the address does not parse or bind, or the server fails.
 pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
     let pool = PgPoolOptions::new()
-        // The platform instance's one connection budget (aws-platform.contract.json database.connection_budget).
-        .max_connections(4)
+        .max_connections(settings.db_max_connections)
         .connect(&settings.database_url)
         .await
         .context("the listing store does not connect")?;
