@@ -138,6 +138,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import current_tables  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
+from foundation_dagster import run_usage  # noqa: E402
 from foundation_dagster import alarm_checks, by_pnu_rollback, lanes_unproven, log_groups, refetch, secret_reads, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -499,7 +500,8 @@ def lane_price(context, lane_id, assets, url, partitions=1):
     at the size its runs' peak memory needs (`fits`). A lane cut into `partitions` 시도 runs once a 시도: one run is its
     longest national run (no partition tag) over the 시도, else its median run of one 시도 (`per_sido` says which)."""
     price, classes = context.contract["checks"]["code_changed"], context.contract["collect"]["size_classes"]
-    size_name = context.contract["collect"]["lanes"][lane_id]["size"]
+    lane = context.contract["collect"]["lanes"][lane_id]
+    size_name, own_task = lane["size"], collect_lane.task_of(lane)
     runs = runs_of(context, {"tags": [{"key": LANE_TAG, "value": lane_id}], "statuses": ["SUCCESS"]}, PRICED_RUNS, url)
     spans = {}
     for run in runs:
@@ -516,10 +518,13 @@ def lane_price(context, lane_id, assets, url, partitions=1):
         basis = {"per_sido": f"median of {len(spans[True])} 시도 runs"}
     else:
         hours = None
-    return {"longest_run_hours": None if hours is None else round(hours, 2), "cpu": classes[size_name]["cpu"],
-            "memory": classes[size_name]["memory"], "size": size_name,
-            "usd_estimate": None if hours is None else january_preview.run_usd(classes[size_name], hours, price),
-            **january_preview.fit(classes, size_name, hours, price, usage(context, [a.split("/") for a in assets], url)), **basis}
+    # A lane whose work runs in a task of its own has that task's size, no class (hours None: `fits` is read from none).
+    sizes = {name: run_usage.hourly_usd(size, price) for name, size in classes.items()}
+    return {"longest_run_hours": None if hours is None else round(hours, 2), "size": size_name,
+            **{part: (own_task or classes[size_name])[part] for part in ("cpu", "memory")},
+            "usd_estimate": None if hours is None else round(hours * collect_lane.hourly_usd(context.contract, lane_id), 2),
+            **january_preview.fit(classes, size_name, None if own_task else hours, sizes,
+                                  usage(context, [a.split("/") for a in assets], url)), **basis}
 
 
 def code_changed_lanes(args, context):
@@ -536,12 +541,10 @@ def code_changed_lanes(args, context):
     changed, assets_of, partitions = {}, {}, {}
     for node in nodes:
         path = node["assetKey"]["path"]
-        for job in node.get("jobNames") or []:
-            if job.endswith("_job") and job.removesuffix("_job") in lanes:
-                assets_of.setdefault(job.removesuffix("_job"), set()).add("/".join(path))
-                # A lane cut into 시도 runs once a 시도 (approved_rebuilds.py asks for each partition).
-                partitions[job.removesuffix("_job")] = max(partitions.get(job.removesuffix("_job"), 1),
-                                                           len(node.get("partitionKeys") or []))
+        for lane in january_preview.lanes_of(node, lanes):
+            assets_of.setdefault(lane, set()).add("/".join(path))
+            # A lane cut into 시도 runs once a 시도 (approved_rebuilds.py asks for each partition).
+            partitions[lane] = max(partitions.get(lane, 1), len(node.get("partitionKeys") or []))
         latest = (node.get("assetMaterializations") or [{}])[0].get("metadataEntries") or []
         unsettled = any(entry.get("label") == PROBE_LABEL and str(entry.get("text", "")).startswith("differs")
                       or entry.get("label") == "outcome" and entry.get("text") == code_change.NOT_REBUILT
@@ -549,10 +552,8 @@ def code_changed_lanes(args, context):
         if not unsettled and not any(cause["category"] == "CODE" and cause["dependency"] is None
                                    and cause["key"]["path"] == path for cause in node.get("staleCauses") or []):
             continue
-        for job in node.get("jobNames") or []:
-            lane = job.removesuffix("_job")
-            if job.endswith("_job") and lane in lanes:
-                changed.setdefault(lane, []).append((path, node.get("opVersion")))
+        for lane in january_preview.lanes_of(node, lanes):
+            changed.setdefault(lane, []).append((path, node.get("opVersion")))
     rows = {}
     for lane_id, nodes_of in sorted(changed.items()):
         # The code version an approval names (checks.code_changed.approved; code_change.changed takes the least).
@@ -561,6 +562,8 @@ def code_changed_lanes(args, context):
         rows[lane_id] = {"lane": lane_id, "assets": assets, "version": versions[0] if versions else None,
                          **lane_price(context, lane_id, assets, url, partitions.get(lane_id, 1))}
     upstream = january_preview.lane_graph(nodes, lanes)
+    # A tile lane's inputs are observed: its assets name no table, the contract does (approved_rebuilds.py's edges).
+    upstream |= {lane_id: set(collect_lane.producers(lane_id)) for lane_id, lane in lanes.items() if "tiles" in lane}
     # What starts a lane is its job's definition (collect_lane.contract fills it in; the contract does not state it).
     loads = {lane_id for lane_id, lane in collect_lane.contract()["collect"]["lanes"].items()
              if collect_lane.started_by_inputs(lane)}
@@ -570,7 +573,7 @@ def code_changed_lanes(args, context):
         rows[lane_id] = {"lane": lane_id, "assets": assets, "version": None,
                          "downstream_of": sorted(upstream.get(lane_id, set()) & (below | set(changed))),
                          **lane_price(context, lane_id, assets, url, partitions.get(lane_id, 1))}
-    january_preview.estimate(rows, lanes, context.contract["checks"]["code_changed"], context.contract["collect"]["size_classes"])
+    january_preview.estimate(rows, lanes, {lane_id: collect_lane.hourly_usd(context.contract, lane_id) for lane_id in rows})
     # A lane's runs take turns (one run of a lane at a time: its op's pool), so its 시도 add up on the chain.
     steps, hours = january_preview.plan(set(changed), upstream, loads, {
         lane_id: row["longest_run_hours"] and row["longest_run_hours"] * partitions.get(lane_id, 1)
@@ -604,7 +607,6 @@ def acceptance_plan(context, url):
     that verified that 시도, else at the cost each such run is held to, its hours then the time that cost allows
     (`measured` false). The lanes are different jobs, so they run side by side: the hours are the longest one's."""
     acceptance = context.contract["checks"]["acceptance"]
-    price, classes = context.contract["checks"]["code_changed"], context.contract["collect"]["size_classes"]
     rows = []
     for lane_id, lane in sorted(context.contract["collect"]["lanes"].items()):
         if lane.get("command") not in collect_lane.VERIFYING_COMMANDS:
@@ -615,7 +617,7 @@ def acceptance_plan(context, url):
         spans = [(run["endTime"] - run["startTime"]) / 3600 for run in runs
                  if run.get("endTime") and run.get("startTime") is not None]
         if spans:
-            hours, usd = round(max(spans), 2), january_preview.run_usd(classes[lane["size"]], max(spans), price)
+            hours, usd = round(max(spans), 2), round(max(spans) * collect_lane.hourly_usd(context.contract, lane_id), 2)
         else:
             hours = round(collect_lane.run_seconds(context.contract, lane_id, acceptance["max_cost_usd"]) / 3600, 2)
             usd = acceptance["max_cost_usd"]
@@ -670,10 +672,8 @@ DAY_SECONDS = 86400
 
 
 def whole_run_seconds(lane, entry, platform):
-    """How long a whole lane's run may run: its approved cost over its task's on-demand hourly price (contract
-    checks.code_changed, its size class), so Dagster's run monitoring (`dagster/max_runtime`) fails it before it costs
-    more, with the hourly price of the database a lane restores for its run. The run worker's own small task is not
-    counted."""
+    """How long a whole lane's run may run for its approved cost (collect_lane.run_seconds), so Dagster's run monitoring
+    (`dagster/max_runtime`) fails it before it costs more."""
     return collect_lane.run_seconds(platform, lane, entry["max_cost_usd"])
 
 

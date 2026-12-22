@@ -8,6 +8,12 @@ import threading
 DISK_SECONDS = 5
 
 
+def hourly_usd(task, price):
+    """The on-demand Fargate price of an hour of a task (its cpu units and memory MiB) at the contract's prices
+    (checks.code_changed); its disk past Fargate's 20 GiB, about a fortieth more, is not counted."""
+    return task["cpu"] / 1024 * price["vcpu_hour_usd"] + task["memory"] / 1024 * price["gb_hour_usd"]
+
+
 def command_usage():
     """What the commands this process ran and reaped used, as the kernel counted it (getrusage RUSAGE_CHILDREN): the peak
     resident memory in KiB and the CPU seconds."""

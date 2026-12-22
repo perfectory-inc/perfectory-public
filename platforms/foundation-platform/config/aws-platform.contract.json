@@ -1345,6 +1345,8 @@
         },
         "tiles": {
           "unit": "parcels",
+          "max_cost_usd": 0.5,
+          "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 2 h 11 min of the 4 vCPU task and the small one that waits for it. The largest 시도 is about 12% of the parcels, about 45 minutes; the longest merge took 36 (2026-12-16). A run cut there publishes nothing (the map keeps its release) and a prefix that ended is not baked again (its archive is on R2 under its rows and recipe).",
           "r2_prefixes": ["gold/vector-tiles/releases/parcels-", "tiles/parcels/"],
           "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
           "retry": {"every": "6 hours"},
@@ -1613,6 +1615,8 @@
         },
         "tiles": {
           "unit": "admin",
+          "max_cost_usd": 0.1,
+          "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 49 minutes for a few thousand polygons. A run cut there publishes nothing.",
           "r2_prefixes": [
             "gold/vector-tiles/releases/admin-",
             "tiles/admin/"
@@ -1657,6 +1661,8 @@
         },
         "tiles": {
           "unit": "complex",
+          "max_cost_usd": 0.1,
+          "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 49 minutes for about 1,400 polygons. A run cut there publishes nothing.",
           "r2_prefixes": [
             "gold/vector-tiles/releases/complex-",
             "tiles/complex/"
@@ -1699,6 +1705,8 @@
         },
         "tiles": {
           "unit": "zoning",
+          "max_cost_usd": 0.3,
+          "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 1 h 19 min; the longest layer took 11 minutes baked whole (2026-12-11) and the longest merge 11. A run cut there publishes nothing and a layer that ended is not baked again.",
           "r2_prefixes": [
             "gold/vector-tiles/releases/zoning-",
             "tiles/zoning/"
@@ -3528,7 +3536,7 @@
       "approved": {},
       "approved_reason": "Owner 2026-12-19: the national run after the code freeze, started by the lanes' own conditions (their automation, in their dependency order), not lane by lane. Each entry is the owner's approval of one lane's rebuild under one code version (lane id: {\"version\": the code version code-changed-lanes prints, \"approved\": the owner's word with its date, \"max_cost_usd\": the approved cost of one run, its ceiling on time}); code_change.approval lets that version's runs rebuild and build a current table never built, and a later code change of the lane is approved by nobody. Empty outside that run.",
       "approved_stop_usd": 25,
-      "approved_stop_reason": "Coordinator 2026-12-22: the approved runs together stop asking for new lanes once their task hours, at these on-demand prices, reach this. Counted from the runs themselves because the bill arrives a day late. The plan's runs come to under 18 on demand (12-22, one-off replays taken out of the lanes' longest runs), so this is a repeat or a runaway caught early; a lane under way still ends at its own max_cost_usd. R2 uploads (data transfer out) are not in it. Raising it resumes the plan.",
+      "approved_stop_reason": "Coordinator 2026-12-22: the approved runs together stop asking for new lanes once their task hours, at these on-demand prices, reach this. Counted from the runs themselves because the bill arrives a day late. The plan's runs come to under 18 on demand (12-22, one-off replays taken out of the lanes' longest runs) and the map tile bakes, stages of the plan since 12-23, to about 1.7 more, so this is a repeat or a runaway caught early; a lane under way still ends at its own max_cost_usd. R2 uploads (data transfer out) are not in it. Raising it resumes the plan.",
       "reason": "Owner 2026-12-17: a code change alone starts no national run; the owner approves each with a cost estimate first. The check code-changed-lanes (orchestration/foundation_dagster/prod_check.py) lists the lanes Dagster holds stale for their own code version and prices a national run of each from its newest successful run at these Fargate ARM on-demand prices in ap-northeast-2 (https://aws.amazon.com/fargate/pricing/; the ones ecs.run_capacity_reason measured with): an upper bound, as a load that commits as it goes runs on Spot."
     },
     "names": {
@@ -3591,14 +3599,14 @@
       "whole_per_day": { "succeeded": 1, "failed": 3, "reason": "Coordinator 2026-12-18: a whole lane runs once a day from here under each code version of its job, counted by its runs that succeeded under the job's current one (prod_check CODE_VERSION_TAG; coordinator 2026-12-18 later: the day limits a version's repeat runs, never the build of a new version); a run that failed (a launch-run defect, a lane bug) does not spend it, and up to three failed runs a day may be retried, each bounded by its approved cost (dagster/max_runtime), so failures cost at most three times the approval." },
       "rollback": { "max_cost_usd": 0.05, "reason": "Every by-PNU bake lane's way back (job rollback, orchestration/foundation_dagster/by_pnu_rollback.py): no lane is listed, because an incident may need any of them. It moves the lane's manifest to a state its history holds and bakes nothing, so its time is that of reading manifests; the ceiling is on one run. A dry run and the rollback after it are the same day's, so whole_per_day does not count them." },
       "lanes": {
-        "admin_tile_bake": {"scope": "whole", "jobs": ["address", "manifest"], "max_cost_usd": 0.01,
-          "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.01 USD, 0.1 GB copied; about 0.14 USD a month more storage for the four, approved"},
-        "complex_tile_bake": {"scope": "whole", "jobs": ["address"], "max_cost_usd": 0.01,
-          "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.01 USD, 0.01 GB copied; about 0.14 USD a month more storage for the four, approved"},
-        "zoning_tile_bake": {"scope": "whole", "jobs": ["address"], "max_cost_usd": 0.02,
-          "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.02 USD, 1.3 GB copied; about 0.14 USD a month more storage for the four, approved"},
-        "parcel_tile_bake": {"scope": "whole", "jobs": ["address"], "max_cost_usd": 0.05,
-          "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.05 USD, 8.7 GB copied; about 0.14 USD a month more storage for the four, approved"},
+        "admin_tile_bake": {"scope": "whole", "jobs": ["address", "manifest"], "max_cost_usd": 0.02,
+          "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.02 USD, 0.1 GB copied; about 0.14 USD a month more storage for the four, approved"},
+        "complex_tile_bake": {"scope": "whole", "jobs": ["address"], "max_cost_usd": 0.02,
+          "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.02 USD, 0.01 GB copied; about 0.14 USD a month more storage for the four, approved"},
+        "zoning_tile_bake": {"scope": "whole", "jobs": ["address"], "max_cost_usd": 0.04,
+          "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.04 USD (249 s that day, 0.02 at the task's own price), 1.3 GB copied; about 0.14 USD a month more storage for the four, approved"},
+        "parcel_tile_bake": {"scope": "whole", "jobs": ["address"], "max_cost_usd": 0.12,
+          "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.12 USD (908 s that day, 0.06 at the task's own price), 8.7 GB copied; about 0.14 USD a month more storage for the four, approved"},
         "lineage_stewardship": { "scope": "sido" },
         "by_pnu_parcel_bake": { "scope": "whole", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-19: one verification of 인천 (verify_sido 28, thread 6), which bakes nothing: a Gold sample held to the served packs and the live hostname, at most 0.10 USD (xlarge, about 28 minutes)" },
         "gold_place_link_versions_build": { "scope": "sido" },
