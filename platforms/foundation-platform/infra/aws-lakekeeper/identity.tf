@@ -8,9 +8,10 @@
 # principals are the contract's (identity.principals); the catalog admits the declared ones only (catalog.tf).
 #
 # The client secret is Cognito's: OpenTofu's aws_cognito_user_pool_client returns it as a computed attribute, so,
-# unlike every other secret of the platform, it is in this stack's state (provider 6.72.0 has no write-only form).
-# The state bucket is private, versioned and encrypted, and only the applying SSO role reads it. Accepted for prod
-# too.
+# unlike this stack's other secrets, it is in the state (provider 6.72.0 has no write-only form).
+# The state bucket is private, versioned and encrypted. Its readers are the account's people and the CI's own roles
+# (contract secrets.state_readers), the plan role a worker branch's push assumes among them, so the state is kept as a
+# secret is.
 
 locals {
   lane_principals = { for lane, grants in local.declared.lanes : lane => {

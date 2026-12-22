@@ -28,7 +28,7 @@
     "bucket": "perfectory-platform-tofu-state-091109217099",
     "key": "aws-platform/terraform.tfstate",
     "noncurrent_days": 90,
-    "reason": "The state of an AWS stack lives in its own account: the SSO role that applies it reads and writes it, so no second credential (the R2 keys the host's stacks use) reaches the laptop. Versioned so an apply that went wrong can be rolled back to the earlier state; old versions leave after 90 days. Locked by the S3 backend's own lock file (use_lockfile). The state holds no secret: the master password is RDS's own (manage_master_user_password) and the Dagster role's is written write-only (secret_string_wo); the state holds only the secrets' ARNs."
+    "reason": "The state of an AWS stack lives in its own account: the role that applies it (the CI's, or an SSO role) reads and writes it with its AWS sign-in (every reader: secrets.state_readers), so no second credential (the R2 keys the host's stacks use) reaches the laptop. Versioned so an apply that went wrong can be rolled back to the earlier state; old versions leave after 90 days. Locked by the S3 backend's own lock file (use_lockfile). The platform stack's state holds no secret: the master password is RDS's own (manage_master_user_password) and the Dagster role's is written write-only (secret_string_wo); the state holds only the secrets' ARNs."
   },
   "logs": {
     "retention_days": 30,
