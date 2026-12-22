@@ -13,19 +13,16 @@ spec.loader.exec_module(measure)
 
 
 class KoreaEdgeMeasureTest(unittest.TestCase):
-    def test_a_door_on_cloudflare_is_read_on_its_public_name_and_a_switched_one_on_its_origin(self):
-        contract = {"doors": {
-            "tiles": {"gateway": "tile", "origin_hostname": "tiles-origin.example.test", "answered_by": "cloudflare"},
-            "catalog": {"gateway": "parcel", "origin_hostname": "catalog-origin.example.test",
-                        "answered_by": "cloudfront"},
-            "api": {"public_hostname": "api.example.test", "origin_hostname": "api-origin.example.test",
-                    "answered_by": "cloudfront"},
-        }}
-        r2 = {"tile": {"public_hostname": "tiles.example.test"}, "parcel": {"public_hostname": "catalog.example.test"}}
-        self.assertEqual(measure.doors(contract, r2), {
-            "tiles": {"public": "tiles.example.test", "cloudflare": "tiles.example.test", "answered_by": "cloudflare"},
-            "catalog": {"public": "catalog.example.test", "cloudflare": "catalog-origin.example.test",
-                        "answered_by": "cloudfront"},
+    def test_a_door_is_read_on_its_origin_and_on_its_fronts_public_name(self):
+        contract = {"fronts": {"api": {"public_hostname": "api.example.test", "default_door": "api"}},
+                    "doors": {
+                        "tiles": {"front": "api", "gateway": "tile", "origin_hostname": "tiles-origin.example.test"},
+                        "catalog": {"front": "api", "gateway": "parcel", "origin_hostname": "catalog-origin.example.test"},
+                        "api": {"front": "api", "origin_hostname": "api-origin.example.test"},
+                    }}
+        self.assertEqual(measure.doors(contract), {
+            "tiles": {"public": "api.example.test", "cloudflare": "tiles-origin.example.test"},
+            "catalog": {"public": "api.example.test", "cloudflare": "catalog-origin.example.test"},
         })
 
     def test_the_entry_point_is_cloudfronts_pop_or_cloudflares_colo(self):
@@ -42,7 +39,7 @@ class KoreaEdgeMeasureTest(unittest.TestCase):
     def test_the_shipped_contract_has_a_door_for_every_sample_kind(self):
         contract = json.loads(measure.CONTRACT.read_text(encoding="utf-8"))
         self.assertEqual({name for name, door in contract["doors"].items() if "gateway" in door},
-                         {"tiles", "catalog", "buildings", "unit_prices", "profiles"})
+                         {"tiles", "catalog", "buildings", "unit_prices", "profiles", "map_edits"})
 
 
 if __name__ == "__main__":

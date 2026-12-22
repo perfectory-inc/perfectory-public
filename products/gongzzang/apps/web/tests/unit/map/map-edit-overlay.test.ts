@@ -111,7 +111,7 @@ describe("fetching the overlay", () => {
     );
     expect(result.manifest).toBe(previous);
     expect(fetcher).toHaveBeenCalledWith(
-      "https://edits.example.test/overlay/complex",
+      "https://edits.example.test/v1/map-edits/overlay/complex",
       expect.objectContaining({
         headers: expect.objectContaining({ "If-None-Match": '"complex-0-2"' }),
       }),

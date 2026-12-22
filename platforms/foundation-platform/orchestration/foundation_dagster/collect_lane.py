@@ -1153,14 +1153,14 @@ def tile_environment(lane, credentials, refresh):
     held = credentials.get("tile_derivatives")
     if not held:
         raise RunFailed("the vendor gave the tile lane no tile derivatives pair")
-    gateways = json.loads(R2_CONNECTIONS.read_text(encoding="utf-8"))
+    tiles = json.loads(R2_CONNECTIONS.read_text(encoding="utf-8"))["vector_tile_gateway"]
     prefix = lane["env_prefix"]
     env = {env_name("R2_TILE_DERIVATIVES_ACCOUNT_ID"): credentials["account_id"],
            env_name("R2_TILE_DERIVATIVES_ENDPOINT"): endpoint(credentials),
            env_name("R2_TILE_DERIVATIVES_BUCKET"): held["bucket"],
            env_name("R2_TILE_DERIVATIVES_REGION"): "auto",
            env_name("R2_TILE_DERIVATIVES_PREFIX"): TILE_RELEASE_ROOT,
-           f"{prefix}_PUBLIC_TILES_BASE_URL": f"https://{gateways['vector_tile_gateway']['public_hostname']}",
+           f"{prefix}_PUBLIC_TILES_BASE_URL": f"https://{tiles['public_hostname']}{tiles['request_path']['prefix']}",
            f"{prefix}_OPERATOR_STAFF_ID": contract()["collect"]["tile_lane_actor_id"]}
     for role, pair_name in TILE_ROLES.items():
         pair, name = held[pair_name], f"FOUNDATION_PLATFORM_TILE_DERIVATIVES_{pair_name.upper()}"
@@ -1185,14 +1185,14 @@ def work_environment(platform, lane):
 
 
 def map_edit_environment(lane):
-    """The map edit gateway's address the contract gives (r2-connections map_edit_gateway), for a lane that holds a
+    """The map edit gateway's address the contract gives (r2-connections map_edit_gateway: its host and path prefix), for a lane that holds a
     token the gateway mints (collect.minted_source_secrets: the tile releases' writer, the ledger lane's reader);
     nothing for any other lane."""
     minted = json.loads(CONTRACT.read_text(encoding="utf-8"))["collect"].get("minted_source_secrets", {})
     if not any(minted.get(name, {}).get("gateway") == "map_edit_gateway" for name in lane.get("secrets", [])):
         return {}
     gateway = json.loads(R2_CONNECTIONS.read_text(encoding="utf-8"))["map_edit_gateway"]
-    return {env_name("MAP_EDIT_GATEWAY_BASE_URL"): f"https://{gateway['public_hostname']}"}
+    return {env_name("MAP_EDIT_GATEWAY_BASE_URL"): f"https://{gateway['public_hostname']}{gateway['request_path']['prefix']}"}
 
 
 def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None):

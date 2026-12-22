@@ -172,7 +172,7 @@ def tile_of(lon: float, lat: float, z: int) -> tuple[int, int]:
 
 
 def probe_tiles(probe) -> list[str]:
-    """The tile gateway's current tiles: the host and the manifest's path come from the connection contract, the box
+    """The tile gateway's current tiles: the host, its path prefix and the manifest's path come from the connection contract, the box
     from the load test's."""
 
     contract = probe.load(probe.CONTRACT)
@@ -191,8 +191,8 @@ def probe_tiles(probe) -> list[str]:
     west, south, east, north = load["sampling"]["bbox"]
     for name, unit in sorted(units.items()):
         template = unit["source"]["tiles_url_template"]
-        if not template.startswith(f"{host}/"):
-            tiles.fail(f"unit {name}'s tiles are not on the tile host {host}: {template}")
+        if not template.startswith(f"{host}{gateway['request_path']['prefix']}/"):
+            tiles.fail(f"unit {name}'s tiles are not under the tile gateway's {host}{gateway['request_path']['prefix']}/: {template}")
             continue
         z = next(iter(unit["layers"].values()))["tile_min_zoom"]
         x, y = tile_of((west + east) / 2, (south + north) / 2, z)

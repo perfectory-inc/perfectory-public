@@ -177,7 +177,7 @@ def _target(label: str, env: str | None, section: dict[str, Any], name: str, hos
 
 def front_door_origins(platform: pathlib.Path) -> dict[str, str]:
     """The origin hostname of each gateway with a front door (config/cdn-front-door.contract.json):
-    always one of the Worker's custom domains, whichever way the door's answered_by points."""
+    always one of the Worker's custom domains."""
 
     doors = json.loads((platform / "config/cdn-front-door.contract.json").read_text(encoding="utf-8"))["doors"]
     return {door["gateway"]: door["origin_hostname"] for door in doors.values() if "gateway" in door}

@@ -5,21 +5,30 @@ import { IndustrialComplexIndexSchema } from "./complex-index.generated";
 import { IndustrialComplexGoldProfileSchema } from "./complex-profile.generated";
 
 /**
- * The industrial-complex index on the parcel edge: every complex's list fields and
+ * The industrial-complex index on the profile edge: every complex's list fields and
  * the key of its current Gold profile. `industrial_complex_documents.index_object` in the foundation
  * connection contract; `edge-contract.test.ts` holds this to it. The edge answers `no-cache` with an
  * ETag, so the browser revalidates it (304 while unchanged) rather than downloading it again.
  */
 export const COMPLEX_INDEX_PATH = "serving/industrial_complex/index/current.json";
+/** A document's public path is its key with this root swapped for the request prefix (`industrial_complex_documents`). */
+export const COMPLEX_KEY_ROOT = "serving/industrial_complex/";
+export const COMPLEX_REQUEST_PREFIX = "/v1/industrial-complexes/";
 
 export type ComplexIndex = z.infer<typeof IndustrialComplexIndexSchema>;
 
-function edgeUrl(path: string): string {
-  return `${env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "")}/${path}`;
+export function complexDocumentUrl(key: string): string {
+  if (!key.startsWith(COMPLEX_KEY_ROOT))
+    throw new Error(`complex document key outside ${COMPLEX_KEY_ROOT}`);
+  const path = `${COMPLEX_REQUEST_PREFIX}${key.slice(COMPLEX_KEY_ROOT.length)}`;
+  return `${env.NEXT_PUBLIC_PROFILE_EDGE_BASE_URL.replace(/\/$/, "")}${path}`;
 }
 
 async function edgeJson(path: string, signal?: AbortSignal): Promise<unknown> {
-  const response = await fetch(edgeUrl(path), { signal, headers: { accept: "application/json" } });
+  const response = await fetch(complexDocumentUrl(path), {
+    signal,
+    headers: { accept: "application/json" },
+  });
   if (!response.ok) throw new Error(`complex edge fetch failed: ${response.status}`);
   return response.json();
 }

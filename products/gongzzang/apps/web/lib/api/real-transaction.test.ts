@@ -115,7 +115,7 @@ describe("real transaction edge", () => {
     expect(found?.transactions.map((d) => d.deal_date)).toEqual(["2098-02-01", "2097-11-03"]);
     expect(found && industrialRegion(found)?.land_price_per_m2_10k_krw?.median).toBe(56.3);
     expect(fetcher).toHaveBeenCalledWith(
-      `https://catalog.example.test/parcels/real-transaction/by-pnu/${pnu}`,
+      `https://catalog.example.test/v1/parcels/real-transaction/by-pnu/${pnu}`,
       { signal, headers: { accept: "application/json" } },
     );
   });

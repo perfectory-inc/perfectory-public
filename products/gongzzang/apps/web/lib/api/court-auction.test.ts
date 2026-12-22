@@ -42,7 +42,7 @@ describe("court auction edge", () => {
     const result = await fetchCourtAuction(pnu, signal);
     expect(result).toEqual(document().court_auction);
     expect(fetcher).toHaveBeenCalledWith(
-      `https://catalog.example.test/parcels/court-auction/by-pnu/${pnu}`,
+      `https://catalog.example.test/v1/parcels/court-auction/by-pnu/${pnu}`,
       { signal, headers: { accept: "application/json" } },
     );
   });

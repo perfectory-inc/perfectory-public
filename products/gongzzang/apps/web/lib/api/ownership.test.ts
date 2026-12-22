@@ -48,7 +48,7 @@ describe("ownership edge", () => {
     expect(ownership?.ownerTotal).toBe(2);
     expect(ownership?.owners.map((o) => o.co_owner_serial_no)).toEqual(["000001", "000002"]);
     expect(fetcher).toHaveBeenCalledWith(
-      `https://catalog.example.test/parcels/ownership/by-pnu/${pnu}`,
+      `https://catalog.example.test/v1/parcels/ownership/by-pnu/${pnu}`,
       { signal, headers: { accept: "application/json" } },
     );
   });

@@ -8,7 +8,10 @@ import koMessages from "@/lib/i18n/ko.json";
 import type { PanelStackEntry } from "@/lib/panel/types";
 
 vi.mock("@/lib/env", () => ({
-  env: { NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test" },
+  env: {
+    NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test",
+    NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: "https://profiles.example.test",
+  },
 }));
 
 const COMPLEX_ID = "7df3859c-1e0a-51fa-8b7d-9a1c2e3f4a5b";

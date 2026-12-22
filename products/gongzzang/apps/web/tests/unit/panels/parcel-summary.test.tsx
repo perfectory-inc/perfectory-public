@@ -169,7 +169,7 @@ describe("parcel panel sections", () => {
       release_date: id === "A" ? "2026-06-09" : "2026-10-09",
     });
     const fetcher = vi.fn(async (url: string) =>
-      url.endsWith(`/parcels/regulation-zones/by-pnu/${PNU}`)
+      url.endsWith(`/v1/parcels/regulation-zones/by-pnu/${PNU}`)
         ? Response.json({
             schema_version: "foundation-platform.parcel_regulation_zones_by_pnu.v1",
             schema_revision: 1,

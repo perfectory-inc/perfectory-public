@@ -37,7 +37,7 @@ describe("regulation zones edge", () => {
     expect(zones?.zoneTotal).toBe(3);
     expect(zones?.zones.map((z) => z.zone_id)).toEqual(["D998:A", "D999:B"]);
     expect(fetcher).toHaveBeenCalledWith(
-      `https://catalog.example.test/parcels/regulation-zones/by-pnu/${pnu}`,
+      `https://catalog.example.test/v1/parcels/regulation-zones/by-pnu/${pnu}`,
       { signal, headers: { accept: "application/json" } },
     );
   });

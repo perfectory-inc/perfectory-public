@@ -39,7 +39,7 @@ export async function fetchCourtAuction(
 ): Promise<CourtAuction | null> {
   PnuSchema.parse(pnu);
   const base = env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/parcels/court-auction/by-pnu/${pnu}`, {
+  const response = await fetch(`${base}/v1/parcels/court-auction/by-pnu/${pnu}`, {
     signal,
     headers: { accept: "application/json" },
   });

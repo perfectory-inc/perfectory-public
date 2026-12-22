@@ -14,6 +14,11 @@ const connection = contract.connections[gateway.connection];
 const bucket = connection.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET;
 const profileId = "00000000-0000-7000-8000-000000000001";
 const profileKey = `${gateway.object_key.root}/${profileId}${gateway.object_key.suffix}`;
+// A document's public path is its key with key_root swapped for request_prefix.
+const documents = contract.industrial_complex_documents;
+const publicPath = (key) => `${documents.request_prefix}${key.slice(documents.key_root.length)}`;
+const profilePath = publicPath(profileKey);
+const profileDir = publicPath(gateway.object_key.root);
 const bronzeKey = "bronze/vworld/2026/raw.jsonl";
 const port = Number.parseInt(process.env.FOUNDATION_PROFILE_GATEWAY_LOCAL_PORT ?? "18787", 10);
 const prefix = join(tmpdir(), "foundation-profile-gateway-");
@@ -77,7 +82,7 @@ async function waitForReady() {
   for (let attempt = 1; attempt <= 60; attempt += 1) {
     if (server.exitCode !== null) throw new Error("wrangler dev exited before readiness");
     try {
-      const response = await request(`/${profileKey}`);
+      const response = await request(profilePath);
       if (response.status === 200) return;
     } catch {
       // The listener is expected to refuse connections while workerd starts.
@@ -163,7 +168,7 @@ try {
   );
   await waitForReady();
 
-  const canonical = await request(`/${profileKey}`);
+  const canonical = await request(profilePath);
   assertStatus("canonical GET", canonical.status, 200);
   if (!canonical.body.equals(profileBody)) throw new Error("canonical GET bytes drifted");
   const etag = canonical.headers.etag;
@@ -171,34 +176,34 @@ try {
 
   assertStatus(
     "conditional GET",
-    (await request(`/${profileKey}`, { headers: { "If-None-Match": etag } })).status,
+    (await request(profilePath, { headers: { "If-None-Match": etag } })).status,
     304,
   );
   assertStatus("Bronze allowlist", (await request(`/${bronzeKey}`)).status, 404);
   assertStatus(
     "raw traversal",
-    (await request(`/${gateway.object_key.root}/../../bronze/x`)).status,
+    (await request(`${profileDir}/../../bronze/x`)).status,
     404,
   );
   assertStatus(
     "encoded dot traversal",
-    (await request(`/${gateway.object_key.root}/%2e%2e/%2e%2e/bronze/x`)).status,
+    (await request(`${profileDir}/%2e%2e/%2e%2e/bronze/x`)).status,
     404,
   );
   assertStatus(
     "encoded slash traversal",
-    (await request(`/${gateway.object_key.root}/${profileId}%2f..%2fbronze.json`)).status,
+    (await request(`${profileDir}/${profileId}%2f..%2fbronze.json`)).status,
     404,
   );
   assertStatus(
     "PUT denied",
-    (await request(`/${profileKey}`, { method: "PUT", body: "mutated" })).status,
+    (await request(profilePath, { method: "PUT", body: "mutated" })).status,
     405,
   );
   assertStatus(
     "disallowed Origin",
     (
-      await request(`/${profileKey}`, {
+      await request(profilePath, {
         headers: { Origin: "https://attacker.example.test" },
       })
     ).status,

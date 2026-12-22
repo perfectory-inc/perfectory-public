@@ -6,18 +6,17 @@ the Seoul front door.
                           [--reads 5] [--globalping 12] [--json OUT.jsonl]
 
 SAMPLE.json names the reads, never committed (a by-PNU path carries a real PNU):
-    {"tiles": ["/<source id>/<z>/<x>/<y>", ...], "catalog": ["/parcels/by-pnu/<pnu>", ...]}
+    {"tiles": ["/v1/tiles/<source id>/<z>/<x>/<y>", ...], "catalog": ["/v1/parcels/by-pnu/<pnu>", ...]}
 W43 (2026-11-09) measured a parcels z14 tile of 683,030 B, a zoning z11 tile of 1,138,669 B and one
 by-PNU document of 883 B gzip; a re-measurement uses those same three.
 
 Every read of every door runs through two routes:
 - cloudflare: the Worker straight from Cloudflare, on the door's origin hostname
-  (config/cdn-front-door.contract.json) or, while the door still answers on Cloudflare, its public one;
-- cloudfront: the public hostname through CloudFront. Before the switch the public name still resolves
-  to Cloudflare, so curl connects to the distribution by name (--connect-to, TLS for the public name:
-  the distribution holds its certificate); the distribution's name comes from --cloudfront, which comes
-  from the cdn stack (infra/cdn, applied by cloudflare-apply.yml). After
-  the switch the public name is the distribution and needs no --cloudfront.
+  (config/cdn-front-door.contract.json);
+- cloudfront: the door's front's public hostname through CloudFront. --cloudfront DOOR=<distribution>
+  makes curl connect to that distribution by name (--connect-to, TLS for the public name: the
+  distribution holds its certificate), for a distribution the public name does not resolve to yet;
+  its name comes from the cdn stack (infra/cdn, applied by cloudflare-apply.yml).
 
 Each answer gives its entry point (Cloudflare: the cf-ray suffix; CloudFront: x-amz-cf-pop), whether
 the edge held it, its encoding, the connect time, the time to first byte, the total and the
@@ -39,7 +38,6 @@ import urllib.request
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM / "config/cdn-front-door.contract.json"
-R2 = PLATFORM / "config/r2-connections.contract.json"
 GLOBALPING = "https://api.globalping.io/v1/measurements"
 # curl's own timings; the headers come from --dump-header.
 WRITE_OUT = ('{"status":%{http_code},"connect":%{time_connect},"tls":%{time_appconnect},'
@@ -47,22 +45,12 @@ WRITE_OUT = ('{"status":%{http_code},"connect":%{time_connect},"tls":%{time_appc
              '"bytes_per_second":%{speed_download},"http":"%{http_version}"}')
 
 
-def doors(contract: dict, r2: dict) -> dict[str, dict[str, str]]:
-    """Each door with a gateway (the ones the sample reads): its public and its Cloudflare hostname."""
+def doors(contract: dict) -> dict[str, dict[str, str]]:
+    """Each door with a gateway (the ones the sample reads): its front's public and its Cloudflare hostname."""
 
-    found = {}
-    for name, door in contract["doors"].items():
-        if "gateway" not in door:
-            continue
-        # A top-level gateway block, or a dotted path into one (`by_pnu_lanes.<lane>`).
-        block = r2
-        for part in door["gateway"].split("."):
-            block = block[part]
-        public = block["public_hostname"]
-        found[name] = {"public": public,
-                       "cloudflare": public if door["answered_by"] == "cloudflare" else door["origin_hostname"],
-                       "answered_by": door["answered_by"]}
-    return found
+    return {name: {"public": contract["fronts"][door["front"]]["public_hostname"],
+                   "cloudflare": door["origin_hostname"]}
+            for name, door in contract["doors"].items() if "gateway" in door}
 
 
 def entry_point(headers: dict[str, str]) -> str:
@@ -146,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--globalping", type=int, default=0, metavar="PROBES")
     parser.add_argument("--json", type=pathlib.Path)
     args = parser.parse_args(argv)
-    known = doors(json.loads(CONTRACT.read_text(encoding="utf-8")), json.loads(R2.read_text(encoding="utf-8")))
+    known = doors(json.loads(CONTRACT.read_text(encoding="utf-8")))
     distributions = dict(item.split("=", 1) for item in args.cloudfront)
     sample = json.loads(args.sample.read_text(encoding="utf-8"))
     rows = []
@@ -154,13 +142,8 @@ def main(argv: list[str] | None = None) -> int:
     print("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for name, paths in sample.items():
         door = known[name]
-        routes = [("cloudflare", door["cloudflare"], None)]
-        if door["answered_by"] == "cloudfront":
-            routes.append(("cloudfront", door["public"], None))
-        elif name in distributions:
-            routes.append(("cloudfront", door["public"], f"{door['public']}:443:{distributions[name]}:443"))
-        else:
-            print(f"<!-- {name}: no --cloudfront {name}=<distribution>, so only Cloudflare is measured -->")
+        connect = f"{door['public']}:443:{distributions[name]}:443" if name in distributions else None
+        routes = [("cloudflare", door["cloudflare"], None), ("cloudfront", door["public"], connect)]
         for route, host, connect_to in routes:
             for path in paths:
                 for _ in range(args.reads):

@@ -21,7 +21,7 @@ export async function fetchBuildingPermits(
 ): Promise<BuildingPermits | null> {
   PnuSchema.parse(pnu);
   const base = env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/parcels/building-permits/by-pnu/${pnu}`, {
+  const response = await fetch(`${base}/v1/parcels/building-permits/by-pnu/${pnu}`, {
     signal,
     headers: { accept: "application/json" },
   });

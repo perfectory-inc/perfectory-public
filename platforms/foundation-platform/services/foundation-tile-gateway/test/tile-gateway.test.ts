@@ -8,7 +8,7 @@ const policy = connectionContract.vector_tile_gateway;
 const root = connectionContract.connections.tile_derivatives.expected_values.FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX;
 const SOURCE = "synthetic_layer-00000000-0000-4000-8000-000000000001";
 const KEY = `${root}/${SOURCE}${policy.object_key.suffix}`;
-const URL_ROOT = `https://tiles.example.test/${SOURCE}`;
+const URL_ROOT = `https://tiles.example.test${policy.request_path.prefix}/${SOURCE}`;
 const TILE_URL = `${URL_ROOT}/0/0/0`;
 const ORIGIN = "https://app.example.test";
 const OTHER_ORIGIN = "https://admin.example.test";
@@ -122,10 +122,18 @@ describe("foundation tile gateway", () => {
 
   it.each(["bad", SOURCE.toUpperCase(), `_${SOURCE}`, `a-${SOURCE}`, `${"a".repeat(65)}-00000000-0000-4000-8000-000000000001`])(
     "rejects malformed source ids: %s", async (source) => {
-      expect((await request(`https://tiles.example.test/${source}/0/0/0`)).status).toBe(404);
+      expect((await request(`https://tiles.example.test${policy.request_path.prefix}/${source}/0/0/0`)).status).toBe(404);
       expect(bucket.reads).toHaveLength(0);
     },
   );
+
+  it("answers tiles only under the contract's prefix", async () => {
+    bucket.objects.set(KEY, syntheticArchive());
+    for (const url of [`https://tiles.example.test/${SOURCE}/0/0/0`, `https://tiles.example.test${policy.request_path.prefix}x/${SOURCE}/0/0/0`]) {
+      expect((await request(url)).status).toBe(404);
+    }
+    expect(bucket.reads).toHaveLength(0);
+  });
 
   it.each(["POST", "PUT", "PATCH", "DELETE"])("rejects method %s", async (method) => {
     const response = await request(TILE_URL, { method });
@@ -252,7 +260,7 @@ describe("foundation tile gateway", () => {
     const otherSource = "future_unit-00000000-0000-4000-8000-000000000003";
     const otherKey = `${root}/${otherSource}${policy.object_key.suffix}`;
     bucket.objects.set(otherKey, syntheticArchive({ tileCompression: 2 }));
-    const response = await request(`https://tiles.example.test/${otherSource}/0/0/0`);
+    const response = await request(`https://tiles.example.test${policy.request_path.prefix}/${otherSource}/0/0/0`);
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Encoding")).toBe("gzip");
     expect(bucket.reads.filter((read) => read.offset === 0).map((read) => read.key)).toEqual([KEY, otherKey]);

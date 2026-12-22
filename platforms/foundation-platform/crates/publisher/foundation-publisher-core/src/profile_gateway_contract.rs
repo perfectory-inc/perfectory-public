@@ -23,10 +23,28 @@ pub struct ComplexDocumentsPolicy {
     pub index_history_dir: String,
     /// The index's `Cache-Control`; profiles keep the profile gateway's immutable one.
     pub index_cache_control: String,
+    /// The public path root that stands for `key_root`: a document's path is its key with the one
+    /// root swapped for the other.
+    pub request_prefix: String,
+    pub key_root: String,
+}
+
+impl ComplexDocumentsPolicy {
+    /// The public path of the document stored under `key` (`/v1/industrial-complexes/...`).
+    ///
+    /// # Errors
+    /// Returns an error when `key` is not under `key_root`.
+    pub fn public_path(&self, key: &str) -> anyhow::Result<String> {
+        let rest = key
+            .strip_prefix(&self.key_root)
+            .ok_or_else(|| anyhow::anyhow!("{key} is not an industrial-complex document key"))?;
+        Ok(format!("{}{rest}", self.request_prefix))
+    }
 }
 
 #[derive(Debug, Deserialize)]
 pub struct ProfileGatewayPolicy {
+    pub public_hostname: String,
     pub object_key: ProfileObjectKeyPolicy,
     pub content_type: String,
     pub cache_control: String,
@@ -65,4 +83,19 @@ pub fn profile_gateway_policy() -> anyhow::Result<&'static ProfileGatewayPolicy>
 /// Returns where the industrial-complex index and its history live.
 pub fn complex_documents_policy() -> anyhow::Result<&'static ComplexDocumentsPolicy> {
     Ok(&contract()?.industrial_complex_documents)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_document_key_is_served_under_the_request_prefix() -> anyhow::Result<()> {
+        let documents = complex_documents_policy()?;
+        let path = documents.public_path(&documents.index_object)?;
+        assert!(path.starts_with(&documents.request_prefix), "{path}");
+        assert!(path.ends_with("/index/current.json"), "{path}");
+        assert!(documents.public_path("media/elsewhere.json").is_err());
+        Ok(())
+    }
 }

@@ -5,7 +5,9 @@ import connectionContract from "../../../config/r2-connections.contract.json";
 import { tooManyRequests, type VisitorRateLimit, visitorRateLimitBinding, visitorSpent } from "../../edge-visitor/visitor";
 
 const policy = connectionContract.vector_tile_gateway;
-// A unit listed here also serves /<source>/p<N>/z/x/y, its base archive under patch archive N.
+// Every tile address sits under this prefix: CloudFront hands api.perfectory.io's path on unchanged.
+const prefix = policy.request_path.prefix;
+// A unit listed here also serves <prefix>/<source>/p<N>/z/x/y, its base archive under patch archive N.
 const patches = policy.patches;
 const patchSegment = new RegExp(`^${patches.path_segment_prefix}([1-9][0-9]*)$`);
 // The active v2 runtime manifest, the pointer object the AWS asset tiles/runtime-manifest
@@ -126,11 +128,12 @@ async function isEmptyTile(bytes: ArrayBuffer, compression: Compression): Promis
 function canonicalTile(url: URL): TileAddress | null {
   // URL.search is empty for a bare '?', which is still a noncanonical request.
   if (url.href.includes("?") || url.hash !== "") return null;
-  const parts = url.pathname.split("/");
+  if (!url.pathname.startsWith(`${prefix}/`)) return null;
+  const parts = url.pathname.slice(prefix.length).split("/");
   if (parts.length !== 5 && parts.length !== 6) return null;
   const sourceId = parts[1];
   if (sourceId === undefined || !sourcePattern.test(sourceId)) return null;
-  // A path /<source>/p<N>/z/x/y names patch archive N of a unit the contract patches.
+  // A path <prefix>/<source>/p<N>/z/x/y names patch archive N of a unit the contract patches.
   let patch: number | null = null;
   if (parts.length === 6) {
     const generation = patchSegment.exec(parts[2] ?? "")?.[1];
@@ -153,7 +156,9 @@ function canonicalTile(url: URL): TileAddress | null {
 }
 
 function tilePath(sourceId: string, patch: number | null, z: number, x: number, y: number): string {
-  return patch === null ? `/${sourceId}/${z}/${x}/${y}` : `/${sourceId}/${patches.path_segment_prefix}${patch}/${z}/${x}/${y}`;
+  return patch === null
+    ? `${prefix}/${sourceId}/${z}/${x}/${y}`
+    : `${prefix}/${sourceId}/${patches.path_segment_prefix}${patch}/${z}/${x}/${y}`;
 }
 
 function parseAllowedOrigins(raw: string): ReadonlySet<string> | null {

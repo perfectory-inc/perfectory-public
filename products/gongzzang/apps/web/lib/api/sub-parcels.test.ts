@@ -37,7 +37,7 @@ describe("fetchSubParcels", () => {
     vi.stubGlobal("fetch", fetchMock);
     const links = await fetchSubParcels(pnu);
     expect(fetchMock).toHaveBeenCalledWith(
-      `https://catalog.example.test/parcels/sub-parcels/by-pnu/${pnu}`,
+      `https://catalog.example.test/v1/parcels/sub-parcels/by-pnu/${pnu}`,
       expect.anything(),
     );
     expect(links?.on_other_parcels[0]?.other_pnu).toBe(other);

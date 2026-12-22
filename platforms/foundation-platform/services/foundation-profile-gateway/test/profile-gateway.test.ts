@@ -7,9 +7,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { parseAllowedOrigins } from "../src/index";
 
+const DOCS = connectionContract.industrial_complex_documents;
+const PROFILES = connectionContract.profile_gateway.object_key;
 const PROFILE_ID = "00000000-0000-7000-8000-000000000001";
 const PROFILE_KEY = `serving/industrial_complex/profile/${PROFILE_ID}.json`;
-const PROFILE_URL = `https://profiles.example.test/${PROFILE_KEY}`;
+// A document's public path is its key with key_root swapped for request_prefix.
+const BASE = `https://profiles.example.test${DOCS.request_prefix}`;
+const PROFILE_URL = `${BASE}${PROFILE_KEY.slice(DOCS.key_root.length)}`;
+const INDEX_URL = `${BASE}${DOCS.index_object.slice(DOCS.key_root.length)}`;
+const INDEX_BODY = '{"generation":1}\n';
 const ALLOWED_ORIGIN = "https://app.example.test";
 const SECOND_ALLOWED_ORIGIN = "https://admin.example.test";
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -45,6 +51,7 @@ describe("foundation profile gateway", () => {
       httpMetadata: { contentType: "application/json; charset=utf-8" },
     });
     await bucket.put("bronze/vworld/2026/raw.jsonl", "{}\n");
+    await bucket.put(DOCS.index_object, INDEX_BODY);
   });
 
   afterEach(async () => {
@@ -70,7 +77,7 @@ describe("foundation profile gateway", () => {
   it("missing canonical profile returns 404", async () => {
     if (runtime === undefined) throw new Error("Miniflare did not start");
     const response = await runtime.dispatchFetch(
-      "https://profiles.example.test/serving/industrial_complex/profile/018f0000-0000-7000-8000-000000000002.json",
+      `${BASE}profile/018f0000-0000-7000-8000-000000000002.json`,
     );
     expect(response.status).toBe(404);
   });
@@ -78,21 +85,25 @@ describe("foundation profile gateway", () => {
   it.each([
     "https://profiles.example.test/bronze/vworld/2026/raw.jsonl",
     "https://profiles.example.test/silver/industrial-complexes/part-0.parquet",
-    `https://profiles.example.test/serving/industrial_complex/profile/nested/${PROFILE_ID}.json`,
-    "https://profiles.example.test/serving/industrial_complex/profile/latest.json",
-    "https://profiles.example.test/serving/industrial_complex/profile/not-a-uuid.json",
+    `${BASE}profile/nested/${PROFILE_ID}.json`,
+    `${BASE}profile/latest.json`,
+    `${BASE}profile/not-a-uuid.json`,
     `${PROFILE_URL}?download=1`,
+    // The bare key is no public path, and the index history is kept, not served.
+    `https://profiles.example.test/${PROFILE_KEY}`,
+    `https://profiles.example.test/${DOCS.index_object}`,
+    `${BASE}${DOCS.index_history_dir.slice(DOCS.key_root.length)}/1.json`,
   ])("non-profile paths return 404: %s", async (url) => {
     if (runtime === undefined) throw new Error("Miniflare did not start");
     expect((await runtime.dispatchFetch(url)).status).toBe(404);
   });
 
   it.each([
-    `https://profiles.example.test/serving/industrial_complex/profile/../../bronze/x`,
-    `https://profiles.example.test/serving/industrial_complex/profile/%2e%2e/%2e%2e/bronze/x`,
-    `https://profiles.example.test/serving/industrial_complex/profile/%252e%252e/%252e%252e/bronze/x`,
-    `https://profiles.example.test/serving/industrial_complex/profile/${PROFILE_ID}%2f..%2fbronze.json`,
-    `https://profiles.example.test/serving/industrial_complex/profile/${PROFILE_ID}%252f..%252fbronze.json`,
+    `${BASE}profile/../../bronze/x`,
+    `${BASE}profile/%2e%2e/%2e%2e/bronze/x`,
+    `${BASE}profile/%252e%252e/%252e%252e/bronze/x`,
+    `${BASE}profile/${PROFILE_ID}%2f..%2fbronze.json`,
+    `${BASE}profile/${PROFILE_ID}%252f..%252fbronze.json`,
   ])("traversal forms return 404: %s", async (url) => {
     if (runtime === undefined) throw new Error("Miniflare did not start");
     expect((await runtime.dispatchFetch(url)).status).toBe(404);
@@ -224,6 +235,32 @@ describe("foundation profile gateway", () => {
     expect(conditional.status).toBe(304);
     expect(conditional.headers.get("etag")).toBe(stored.httpEtag);
     expect(await conditional.text()).toBe("");
+  });
+
+  it("serves the index revalidated by ETag, never from the edge cache", async () => {
+    if (runtime === undefined) throw new Error("Miniflare did not start");
+    const response = await runtime.dispatchFetch(INDEX_URL, { headers: { Origin: ALLOWED_ORIGIN } });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe(DOCS.index_cache_control);
+    expect(response.headers.get("access-control-allow-origin")).toBe(ALLOWED_ORIGIN);
+    expect(await response.text()).toBe(INDEX_BODY);
+    const etag = response.headers.get("etag") ?? "";
+    expect((await runtime.dispatchFetch(INDEX_URL, { headers: { "If-None-Match": etag } })).status).toBe(304);
+    expect(await (await runtime.getCaches()).default.match(INDEX_URL)).toBeUndefined();
+    // The index is replaced in place: the next read is the new bytes.
+    await (await runtime.getR2Bucket(R2_BINDING)).put(DOCS.index_object, '{"generation":2}\n');
+    expect(await (await runtime.dispatchFetch(INDEX_URL)).text()).toBe('{"generation":2}\n');
+    expect((await runtime.dispatchFetch(INDEX_URL, { method: "POST" })).status).toBe(405);
+  });
+
+  it("the profile path rule is the profile gateway's key layout, under the documents' key root", () => {
+    const rule = new RegExp(`^(?:${DOCS.profile_path_pattern})$`);
+    expect(rule.test(PROFILE_KEY)).toBe(true);
+    expect(DOCS.profile_path_pattern.startsWith(`${PROFILES.root}/`)).toBe(true);
+    expect(DOCS.profile_path_pattern).toContain(PROFILES.artifact_id_pattern);
+    expect(rule.test(PROFILE_KEY.replace(PROFILES.suffix, ".jsonx"))).toBe(false);
+    expect(`${PROFILES.root}/`.startsWith(DOCS.key_root)).toBe(true);
+    expect(DOCS.index_object.startsWith(DOCS.key_root)).toBe(true);
   });
 
   it("CORS grammar matches the shared contract corpus", () => {

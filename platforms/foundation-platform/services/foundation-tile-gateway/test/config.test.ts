@@ -22,13 +22,9 @@ describe("generated Wrangler configuration", () => {
       compatibility_date: gateway.compatibility_date,
       workers_dev: false,
       vars: { [gateway.allowed_origins_binding]: connectionContract.browser_origins.origins.join(",") },
-      // The front door's origin is a custom domain too; a door switched to CloudFront drops the public
-      // one.
-      routes: [
-        ...(frontDoor.doors.tiles.answered_by === "cloudfront" ? [] : [gateway.public_hostname]),
-        ...gateway.public_hostname_aliases,
-        frontDoor.doors.tiles.origin_hostname,
-      ].map((pattern) => ({ pattern, custom_domain: true })),
+      // Only the front door's origin: the public hostname is CloudFront's.
+      routes: [...gateway.public_hostname_aliases, frontDoor.doors.tiles.origin_hostname]
+        .map((pattern) => ({ pattern, custom_domain: true })),
       r2_buckets: [{
         binding: gateway.r2_binding,
         bucket_name: connectionContract.connections.tile_derivatives.expected_values.FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET,
@@ -41,6 +37,7 @@ describe("generated Wrangler configuration", () => {
     expect(gateway.r2_binding).toMatch(/^FOUNDATION_PLATFORM_(?!R2_)[A-Z0-9_]+$/);
     expect(text).not.toMatch(/remote|account_id|access_key|secret/i);
     expect(text).not.toContain('"*"');
+    expect(text).not.toContain(frontDoor.fronts.api.public_hostname);
   });
 
   it("references the connection prefix and accepts catalog-defined units", () => {
@@ -53,7 +50,7 @@ describe("generated Wrangler configuration", () => {
     expect(gateway.cors).toEqual(connectionContract.parcel_by_pnu_gateway.cors);
   });
 
-  it("the render/check CLI rejects a drifted config and an unresolved prefix reference", async () => {
+  it("the render/check CLI rejects a drifted config, a gateway without its door and an unresolved prefix reference", async () => {
     const parent = fileURLToPath(new URL("../node_modules/.cache/", import.meta.url));
     await mkdir(parent, { recursive: true });
     const fixture = await mkdtemp(join(parent, "tile-config-"));
@@ -68,7 +65,8 @@ describe("generated Wrangler configuration", () => {
       await copyFile(new URL("../../edge-visitor/limits.mjs", import.meta.url), join(fixture, "services/edge-visitor/limits.mjs"));
       await writeFile(join(fixture, "config/load-test.contract.json"), JSON.stringify(load));
       await writeFile(contract, JSON.stringify(connectionContract));
-      await writeFile(join(fixture, "config/cdn-front-door.contract.json"), JSON.stringify(frontDoor));
+      const door = join(fixture, "config/cdn-front-door.contract.json");
+      await writeFile(door, JSON.stringify(frontDoor));
       const run = (mode: string) => spawnSync(process.execPath, [script, mode], { encoding: "utf8" });
       expect(run("--write").status).toBe(0);
       expect(run("--check").status).toBe(0);
@@ -78,6 +76,11 @@ describe("generated Wrangler configuration", () => {
       const drift = run("--check");
       expect(drift.status).toBe(1);
       expect(drift.stderr).toContain("drifted; run pnpm run config:render");
+      // A gateway without its door has no hostname to answer on.
+      const { tiles: _, ...otherDoors } = frontDoor.doors;
+      await writeFile(door, JSON.stringify({ ...frontDoor, doors: otherDoors }));
+      expect(run("--write").status).toBe(1);
+      await writeFile(door, JSON.stringify(frontDoor));
       await writeFile(contract, JSON.stringify({
         ...connectionContract,
         vector_tile_gateway: { ...gateway, object_key: { ...gateway.object_key, root: { expected_value: "MISSING" } } },

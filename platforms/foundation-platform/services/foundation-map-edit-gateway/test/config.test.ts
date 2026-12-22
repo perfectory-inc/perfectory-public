@@ -4,6 +4,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import frontDoor from "../../../config/cdn-front-door.contract.json";
 import connectionContract from "../../../config/r2-connections.contract.json";
 
 const gateway = connectionContract.map_edit_gateway;
@@ -18,7 +19,8 @@ describe("generated Wrangler configuration", () => {
       compatibility_date: gateway.compatibility_date,
       workers_dev: false,
       vars: { [gateway.allowed_origins_binding]: connectionContract.browser_origins.origins.join(",") },
-      routes: [gateway.public_hostname, ...gateway.public_hostname_aliases].map((pattern) => ({
+      // Only the front door's origin: the public hostname is CloudFront's.
+      routes: [...gateway.public_hostname_aliases, frontDoor.doors.map_edits.origin_hostname].map((pattern) => ({
         pattern, custom_domain: true,
       })),
       d1_databases: [{
@@ -32,10 +34,11 @@ describe("generated Wrangler configuration", () => {
       observability: connectionContract.worker_observability.wrangler,
     });
     expect(text).not.toMatch(/database_id|account_id|secret|token/i);
+    expect(text).not.toContain(frontDoor.fronts.api.public_hostname);
     expect(gateway.cors).toEqual(connectionContract.vector_tile_gateway.cors);
   });
 
-  it("the render/check CLI rejects a drifted config and a contract without the gateway", async () => {
+  it("the render/check CLI rejects a drifted config, a gateway without its door and a contract without the gateway", async () => {
     const parent = fileURLToPath(new URL("../node_modules/.cache/", import.meta.url));
     await mkdir(parent, { recursive: true });
     const fixture = await mkdtemp(join(parent, "map-edit-config-"));
@@ -47,6 +50,8 @@ describe("generated Wrangler configuration", () => {
       await mkdir(dirname(contract), { recursive: true });
       await copyFile(new URL("../scripts/render-wrangler-config.mjs", import.meta.url), script);
       await writeFile(contract, JSON.stringify(connectionContract));
+      const door = join(fixture, "config/cdn-front-door.contract.json");
+      await writeFile(door, JSON.stringify(frontDoor));
       const run = (mode: string) => spawnSync(process.execPath, [script, mode], { encoding: "utf8" });
       expect(run("--write").status).toBe(0);
       expect(run("--check").status).toBe(0);
@@ -55,6 +60,11 @@ describe("generated Wrangler configuration", () => {
       const drift = run("--check");
       expect(drift.status).toBe(1);
       expect(drift.stderr).toContain("drifted; run pnpm run config:render");
+      // A gateway without its door has no hostname to answer on.
+      const { map_edits: _, ...otherDoors } = frontDoor.doors;
+      await writeFile(door, JSON.stringify({ ...frontDoor, doors: otherDoors }));
+      expect(run("--write").status).toBe(1);
+      await writeFile(door, JSON.stringify(frontDoor));
       await writeFile(contract, JSON.stringify({ ...connectionContract, map_edit_gateway: undefined }));
       expect(run("--write").status).toBe(1);
     } finally {

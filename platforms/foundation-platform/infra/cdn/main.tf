@@ -90,16 +90,38 @@ locals {
   # The budget tells the platform's alarm topic, which AWS Chatbot carries to Slack;
   # the topic lets budgets.amazonaws.com publish for this account (infra/aws).
   alarm_topic = "arn:aws:sns:${local.platform.region}:${local.platform.account.id}:${local.platform.alarms.topic}"
+  # Each front: one distribution on its public hostname, in its zone (the contract's unless it names its own).
+  fronts = {
+    for name, front in local.contract.fronts : name => {
+      public_hostname = front.public_hostname
+      zone            = try(front.zone, local.contract.zone)
+      default_door    = front.default_door
+    }
+  }
   doors = {
     for name, door in local.contract.doors : name => {
-      # A top-level gateway block, or a dotted path one level into one (`by_pnu_lanes.<lane>`).
-      public_hostname = try(door.public_hostname, local.r2[door.gateway].public_hostname, local.r2[split(".", door.gateway)[0]][split(".", door.gateway)[1]].public_hostname)
+      front           = door.front
       origin_hostname = door.origin_hostname
-      answered_by     = door.answered_by
       caching         = door.caching
-      # The zone that holds its public hostname: the contract's zone unless the door names its own.
-      zone = try(door.zone, local.contract.zone)
+      paths           = door.paths
     }
+  }
+  # Every front's path behaviours, in order: the photo paths of a photo host first (CloudFront takes the first
+  # behaviour that matches, and /media/* would match a listing photo), then each door's paths.
+  behaviours = {
+    for name, front in local.fronts : name => concat(
+      flatten([for door_name, door in local.doors : [
+        for path, origin in local.marked_photo_paths : {
+          path = path, origin = origin == "cloudflare-photos" ? "${door_name}-photos" : door_name, cache = "none"
+        }
+      ] if door.front == name && contains(local.photo_hosts, door.origin_hostname)]),
+      flatten([for door_name, door in local.doors : [
+        { path = local.photo_path_pattern, origin = "${door_name}-photos", cache = "origin" }
+      ] if door.front == name && contains(local.photo_hosts, door.origin_hostname)]),
+      flatten([for door_name, door in local.doors : [
+        for path in door.paths : { path = path, origin = door_name, cache = door.caching == "origin" ? "origin" : "pass-through" }
+      ] if door.front == name]),
+    )
   }
   # The queries a fronted gateway accepts (r2-connections request_path.accepted_queries, e.g. the building lane's
   # schema=2): in the cache key, so they reach the Worker; every other query stays behind.
@@ -107,8 +129,6 @@ locals {
     for query in try(local.r2[door.gateway].request_path.accepted_queries, local.r2[split(".", door.gateway)[0]][split(".", door.gateway)[1]].request_path.accepted_queries, []) :
     split("=", query)[0]
   ]])))
-  # Only a door switched to CloudFront has its public name pointed at the distribution.
-  switched     = { for name, door in local.doors : name => door if door.answered_by == "cloudfront" }
   every_method = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
 }
 
@@ -133,16 +153,41 @@ data "cloudflare_zone" "front" {
   }
 }
 
-# Each zone a door's public hostname is in: its ACM validation record and its CNAME go there.
-data "cloudflare_zone" "door" {
-  for_each = toset([for door in local.doors : door.zone])
+# Each zone a front's hostname is in: its ACM validation record and its CNAME go there.
+data "cloudflare_zone" "served" {
+  for_each = toset([for front in local.fronts : front.zone])
   filter = {
     name = each.key
   }
 }
 
-resource "aws_acm_certificate" "door" {
-  for_each          = local.doors
+moved {
+  from = aws_acm_certificate.door["api"]
+  to   = aws_acm_certificate.front["api"]
+}
+
+moved {
+  from = cloudflare_dns_record.validation["api"]
+  to   = cloudflare_dns_record.front_validation["api"]
+}
+
+moved {
+  from = aws_acm_certificate_validation.door["api"]
+  to   = aws_acm_certificate_validation.front["api"]
+}
+
+moved {
+  from = aws_cloudfront_distribution.door["api"]
+  to   = aws_cloudfront_distribution.front["api"]
+}
+
+moved {
+  from = cloudflare_dns_record.door["api"]
+  to   = cloudflare_dns_record.front["api"]
+}
+
+resource "aws_acm_certificate" "front" {
+  for_each          = local.fronts
   domain_name       = each.value.public_hostname
   validation_method = "DNS"
   lifecycle {
@@ -151,21 +196,21 @@ resource "aws_acm_certificate" "door" {
 }
 
 # One validation name per certificate (one hostname each), DNS-only: ACM must see the record itself.
-resource "cloudflare_dns_record" "validation" {
-  for_each = local.doors
-  zone_id  = data.cloudflare_zone.door[each.value.zone].zone_id
-  name     = trimsuffix(one(aws_acm_certificate.door[each.key].domain_validation_options).resource_record_name, ".")
-  type     = one(aws_acm_certificate.door[each.key].domain_validation_options).resource_record_type
-  content  = trimsuffix(one(aws_acm_certificate.door[each.key].domain_validation_options).resource_record_value, ".")
+resource "cloudflare_dns_record" "front_validation" {
+  for_each = local.fronts
+  zone_id  = data.cloudflare_zone.served[each.value.zone].zone_id
+  name     = trimsuffix(one(aws_acm_certificate.front[each.key].domain_validation_options).resource_record_name, ".")
+  type     = one(aws_acm_certificate.front[each.key].domain_validation_options).resource_record_type
+  content  = trimsuffix(one(aws_acm_certificate.front[each.key].domain_validation_options).resource_record_value, ".")
   proxied  = false
   ttl      = 60
-  comment  = "ACM validation of the ${each.key} front door"
+  comment  = "ACM validation of the ${each.key} front"
 }
 
-resource "aws_acm_certificate_validation" "door" {
-  for_each                = local.doors
-  certificate_arn         = aws_acm_certificate.door[each.key].arn
-  validation_record_fqdns = [cloudflare_dns_record.validation[each.key].name]
+resource "aws_acm_certificate_validation" "front" {
+  for_each                = local.fronts
+  certificate_arn         = aws_acm_certificate.front[each.key].arn
+  validation_record_fqdns = [cloudflare_dns_record.front_validation[each.key].name]
 }
 
 resource "aws_cloudfront_cache_policy" "origin" {
@@ -236,36 +281,40 @@ resource "aws_cloudfront_response_headers_policy" "timing" {
   }
 }
 
-resource "aws_cloudfront_distribution" "door" {
-  for_each        = local.doors
+resource "aws_cloudfront_distribution" "front" {
+  for_each        = local.fronts
   enabled         = true
-  comment         = "${each.key} front door"
+  comment         = "${each.key} front"
   aliases         = [each.value.public_hostname]
   http_version    = "http2and3"
   is_ipv6_enabled = true
   price_class     = local.contract.price_class
 
-  origin {
-    origin_id   = "cloudflare"
-    domain_name = each.value.origin_hostname
-    custom_origin_config {
-      http_port                = 80
-      https_port               = 443
-      origin_protocol_policy   = local.contract.origin.protocol
-      origin_ssl_protocols     = [local.contract.origin.tls]
-      origin_keepalive_timeout = local.contract.origin.keepalive_timeout_seconds
-      origin_read_timeout      = local.contract.origin.read_timeout_seconds
+  # One origin per door of this front: its Worker on its origin hostname.
+  dynamic "origin" {
+    for_each = { for name, door in local.doors : name => door if door.front == each.key }
+    content {
+      origin_id   = origin.key
+      domain_name = origin.value.origin_hostname
+      custom_origin_config {
+        http_port                = 80
+        https_port               = 443
+        origin_protocol_policy   = local.contract.origin.protocol
+        origin_ssl_protocols     = [local.contract.origin.tls]
+        origin_keepalive_timeout = local.contract.origin.keepalive_timeout_seconds
+        origin_read_timeout      = local.contract.origin.read_timeout_seconds
+      }
     }
   }
 
-  # Photos at the edge: the same host as a second origin that asks for every contract
-  # format (photos.tf photo_accept; CloudFront overwrites the viewer's Accept with it), used only by
-  # /cdn-cgi/image/* below, so the URL's format= decides and the cache key needs no Accept.
+  # Photos at the edge: a photo host's door again as a second origin that asks for every contract format
+  # (photos.tf photo_accept; CloudFront overwrites the viewer's Accept with it), used only by /cdn-cgi/image/*,
+  # so the URL's format= decides and the cache key needs no Accept.
   dynamic "origin" {
-    for_each = contains(local.photo_hosts, each.value.origin_hostname) ? ["cloudflare-photos"] : []
+    for_each = { for name, door in local.doors : "${name}-photos" => door if door.front == each.key && contains(local.photo_hosts, door.origin_hostname) }
     content {
-      origin_id   = origin.value
-      domain_name = each.value.origin_hostname
+      origin_id   = origin.key
+      domain_name = origin.value.origin_hostname
       custom_header {
         name  = "Accept"
         value = local.photo_accept
@@ -281,44 +330,33 @@ resource "aws_cloudfront_distribution" "door" {
     }
   }
 
+  # The default door answers every path no behaviour names (the API edge answers 404 to an unknown one).
   default_cache_behavior {
-    target_origin_id           = "cloudflare"
+    target_origin_id           = each.value.default_door
     viewer_protocol_policy     = "redirect-to-https"
     compress                   = true
-    allowed_methods            = each.value.caching == "origin" ? ["GET", "HEAD", "OPTIONS"] : local.every_method
-    cached_methods             = each.value.caching == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
-    cache_policy_id            = each.value.caching == "origin" ? aws_cloudfront_cache_policy.origin.id : data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id   = each.value.caching == "origin" ? aws_cloudfront_origin_request_policy.visitor.id : data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
+    allowed_methods            = local.doors[each.value.default_door].caching == "origin" ? ["GET", "HEAD", "OPTIONS"] : local.every_method
+    cached_methods             = local.doors[each.value.default_door].caching == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
+    cache_policy_id            = local.doors[each.value.default_door].caching == "origin" ? aws_cloudfront_cache_policy.origin.id : data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id   = local.doors[each.value.default_door].caching == "origin" ? aws_cloudfront_origin_request_policy.visitor.id : data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.timing.id
   }
 
-  # A customer's listing photo, original and display sizes, is never kept here: Cloudflare keeps it and its purge
-  # removes it when no published listing names it any longer (aws-platform listing_api.photo_purge). Before
-  # /cdn-cgi/image/*, as CloudFront takes the first behaviour that matches.
+  # cache none: a customer's listing photo, original and display sizes, is never kept here: Cloudflare keeps it
+  # and its purge removes it when no published listing names it any longer (aws-platform listing_api.photo_purge).
+  # cache origin: the origin's Cache-Control decides (the files). pass-through: every method, header and query
+  # reaches the Worker and nothing is kept (the edit store).
   dynamic "ordered_cache_behavior" {
-    for_each = contains(local.photo_hosts, each.value.origin_hostname) ? local.marked_photo_paths : {}
+    for_each = local.behaviours[each.key]
     content {
-      path_pattern               = ordered_cache_behavior.key
-      target_origin_id           = ordered_cache_behavior.value
+      path_pattern               = ordered_cache_behavior.value.path
+      target_origin_id           = ordered_cache_behavior.value.origin
       viewer_protocol_policy     = "redirect-to-https"
       compress                   = true
-      allowed_methods            = ["GET", "HEAD"]
-      cached_methods             = ["GET", "HEAD"]
-      cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
-      response_headers_policy_id = aws_cloudfront_response_headers_policy.timing.id
-    }
-  }
-
-  dynamic "ordered_cache_behavior" {
-    for_each = contains(local.photo_hosts, each.value.origin_hostname) ? [local.photo_path_pattern] : []
-    content {
-      path_pattern               = ordered_cache_behavior.value
-      target_origin_id           = "cloudflare-photos"
-      viewer_protocol_policy     = "redirect-to-https"
-      compress                   = true
-      allowed_methods            = ["GET", "HEAD"]
-      cached_methods             = ["GET", "HEAD"]
-      cache_policy_id            = aws_cloudfront_cache_policy.origin.id
+      allowed_methods            = ordered_cache_behavior.value.cache == "pass-through" ? local.every_method : ordered_cache_behavior.value.cache == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
+      cached_methods             = ordered_cache_behavior.value.cache == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
+      cache_policy_id            = ordered_cache_behavior.value.cache == "origin" ? aws_cloudfront_cache_policy.origin.id : data.aws_cloudfront_cache_policy.disabled.id
+      origin_request_policy_id   = ordered_cache_behavior.value.cache == "origin" ? aws_cloudfront_origin_request_policy.visitor.id : ordered_cache_behavior.value.cache == "pass-through" ? data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id : null
       response_headers_policy_id = aws_cloudfront_response_headers_policy.timing.id
     }
   }
@@ -330,38 +368,40 @@ resource "aws_cloudfront_distribution" "door" {
   }
 
   viewer_certificate {
-    acm_certificate_arn      = aws_acm_certificate_validation.door[each.key].certificate_arn
+    acm_certificate_arn      = aws_acm_certificate_validation.front[each.key].certificate_arn
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
   }
 
   lifecycle {
     precondition {
-      condition     = contains(["cloudflare", "cloudfront"], each.value.answered_by) && contains(["origin", "pass-through"], each.value.caching)
-      error_message = "answered_by is cloudflare or cloudfront, caching is origin or pass-through (config/cdn-front-door.contract.json)."
+      condition     = alltrue([for door in local.doors : contains(keys(local.fronts), door.front) && contains(["origin", "pass-through"], door.caching)])
+      error_message = "Every door names a front of the contract, and its caching is origin or pass-through (config/cdn-front-door.contract.json)."
     }
     precondition {
       condition     = endswith(each.value.public_hostname, ".${each.value.zone}")
-      error_message = "A door's public hostname is in its zone (the door's zone, else the contract's)."
+      error_message = "A front's hostname is in its zone (the front's zone, else the contract's)."
     }
     precondition {
-      condition     = each.value.origin_hostname != each.value.public_hostname
-      error_message = "A door's origin is its public hostname: once switched, CloudFront would ask itself."
+      condition     = alltrue([for door in local.doors : door.origin_hostname != each.value.public_hostname])
+      error_message = "A door's origin is the front's own hostname: CloudFront would ask itself."
+    }
+    precondition {
+      condition     = local.doors[each.value.default_door].front == each.key && length(local.doors[each.value.default_door].paths) == 0
+      error_message = "A front's default door is one of its doors and names no paths of its own (it answers every other path)."
     }
   }
 }
 
-# The switch (contract answered_by = cloudfront). Rollback: set it back to cloudflare; the Worker deploy
-# takes the hostname back as a custom domain first and this record leaves the state.
-resource "cloudflare_dns_record" "door" {
-  for_each = local.switched
-  zone_id  = data.cloudflare_zone.door[each.value.zone].zone_id
+resource "cloudflare_dns_record" "front" {
+  for_each = local.fronts
+  zone_id  = data.cloudflare_zone.served[each.value.zone].zone_id
   name     = each.value.public_hostname
   type     = "CNAME"
-  content  = aws_cloudfront_distribution.door[each.key].domain_name
+  content  = aws_cloudfront_distribution.front[each.key].domain_name
   proxied  = false
   ttl      = 60
-  comment  = "${each.key} front door: CloudFront"
+  comment  = "${each.key} front: CloudFront"
 }
 
 resource "aws_budgets_budget" "free_tier" {
@@ -396,5 +436,5 @@ resource "aws_budgets_budget" "free_tier" {
 
 # Names only, no secret: aws-stack.py keeps outputs out of the log, and the verification connects to them by name.
 output "distributions" {
-  value = { for name, distribution in aws_cloudfront_distribution.door : name => distribution.domain_name }
+  value = { for name, distribution in aws_cloudfront_distribution.front : name => distribution.domain_name }
 }

@@ -17,7 +17,7 @@ export type FactoryRecord = Factories["records"][number];
 export async function fetchFactories(pnu: string, signal?: AbortSignal): Promise<Factories | null> {
   PnuSchema.parse(pnu);
   const base = env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/parcels/factories/by-pnu/${pnu}`, {
+  const response = await fetch(`${base}/v1/parcels/factories/by-pnu/${pnu}`, {
     signal,
     headers: { accept: "application/json" },
   });

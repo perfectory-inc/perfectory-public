@@ -196,19 +196,13 @@ async fn preflight(
     )
     .await
     .context("refused: Workers analytics (Account Analytics: Read) cannot be read")?;
-    let responses = analytics::responses_by_status(
-        client,
-        analytics,
-        zone_id,
-        &policy.public_hostname,
-        from,
-        to,
-    )
-    .await
-    .context("refused: the zone's HTTP analytics (zone Analytics: Read) cannot be read")?;
+    let hostname = lane.worker_hostname()?;
+    let responses = analytics::responses_by_status(client, analytics, zone_id, hostname, from, to)
+        .await
+        .context("refused: the zone's HTTP analytics (zone Analytics: Read) cannot be read")?;
     Ok(Preflight {
         script: policy.worker_name.clone(),
-        hostname: policy.public_hostname.clone(),
+        hostname: hostname.to_owned(),
         invocations_counted: invocations.requests,
         responses_counted: responses.values().sum(),
     })
@@ -312,18 +306,20 @@ pub async fn check(
         }
         None => None,
     };
-    // Behind the Seoul front door the zone sees the public name until the switch
-    // and the origin name after it (CloudFront's fetches and the pinned reads land there), so both
-    // are counted.
+    // The zone sees the Worker only on its door's origin name (CloudFront's fetches and the
+    // pinned reads land there); the shared public name is CloudFront's, not the zone's.
     let mut host_statuses = BTreeMap::new();
-    let mut hosts = vec![policy.public_hostname.as_str(), lane.worker_hostname()?];
-    hosts.dedup();
-    for host in hosts {
-        for (status, count) in
-            analytics::responses_by_status(client, analytics, zone_id, host, from, to).await?
-        {
-            *host_statuses.entry(status).or_insert(0) += count;
-        }
+    for (status, count) in analytics::responses_by_status(
+        client,
+        analytics,
+        zone_id,
+        lane.worker_hostname()?,
+        from,
+        to,
+    )
+    .await?
+    {
+        *host_statuses.entry(status).or_insert(0) += count;
     }
     let breaches = breaches(
         &new,

@@ -30,10 +30,11 @@ locals {
   staff_identity_api = "http://127.0.0.1:${local.identity_service.api_port}"
   # The console's cutover (contract staff.console_cutover, W130c): the task joins the console tunnel and writes map edits
   # with its own token; the host's deploy stops its console in the same release.
-  staff_cutover         = local.staff_runs && local.staff.console_cutover
-  staff_map_edit_slot   = "FOUNDATION_PLATFORM_MAP_EDIT_STAFF_WRITE_TOKEN"
-  staff_map_edit_url    = "https://${jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).map_edit_gateway.public_hostname}"
-  staff_cutover_secrets = local.staff_cutover ? [data.aws_secretsmanager_secret.staff_tunnel.arn, aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn] : []
+  staff_cutover          = local.staff_runs && local.staff.console_cutover
+  staff_map_edit_slot    = "FOUNDATION_PLATFORM_MAP_EDIT_STAFF_WRITE_TOKEN"
+  staff_map_edit_gateway = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).map_edit_gateway
+  staff_map_edit_url     = "https://${local.staff_map_edit_gateway.public_hostname}${local.staff_map_edit_gateway.request_path.prefix}"
+  staff_cutover_secrets  = local.staff_cutover ? [data.aws_secretsmanager_secret.staff_tunnel.arn, aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn] : []
 }
 
 # The console tunnel's token: infra/identity-edge owns the secret and writes it.

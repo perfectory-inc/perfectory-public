@@ -38,7 +38,7 @@ describe("fetchDemolitions", () => {
     vi.stubGlobal("fetch", fetchMock);
     const demolitions = await fetchDemolitions(pnu);
     expect(fetchMock).toHaveBeenCalledWith(
-      `https://catalog.example.test/parcels/demolitions/by-pnu/${pnu}`,
+      `https://catalog.example.test/v1/parcels/demolitions/by-pnu/${pnu}`,
       expect.anything(),
     );
     expect(demolitions?.total).toBe(3);

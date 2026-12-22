@@ -28,7 +28,7 @@ export async function fetchUnitPrices(
   PnuSchema.parse(pnu);
   z.string().uuid().parse(buildingId);
   const base = env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/unit-prices/by-pnu/${pnu}/${buildingId}`, {
+  const response = await fetch(`${base}/v1/unit-prices/by-pnu/${pnu}/${buildingId}`, {
     signal,
     headers: { accept: "application/json" },
   });

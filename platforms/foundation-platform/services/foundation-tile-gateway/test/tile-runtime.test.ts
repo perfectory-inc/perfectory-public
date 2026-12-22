@@ -10,7 +10,7 @@ const policy = connectionContract.vector_tile_gateway;
 const SOURCE = "synthetic-00000000-0000-4000-8000-000000000002";
 const root = connectionContract.connections.tile_derivatives.expected_values.FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX;
 const KEY = `${root}/${SOURCE}${policy.object_key.suffix}`;
-const TILE_URL = `https://tiles.example.test/${SOURCE}/0/0/0`;
+const TILE_URL = `https://tiles.example.test${policy.request_path.prefix}/${SOURCE}/0/0/0`;
 
 describe("local workerd/R2/cache proof", () => {
   let runtime: Miniflare;
@@ -70,7 +70,7 @@ describe("local workerd/R2/cache proof", () => {
   it("caches empty tiles as 204 with immutable headers", async () => {
     const bucket = await runtime.getR2Bucket(policy.r2_binding);
     await bucket.put(KEY, syntheticArchive());
-    const url = `https://tiles.example.test/${SOURCE}/1/1/1`;
+    const url = `https://tiles.example.test${policy.request_path.prefix}/${SOURCE}/1/1/1`;
     const cold = await runtime.dispatchFetch(url);
     expect(cold.status).toBe(204);
     expect(await cold.text()).toBe("");

@@ -32,7 +32,7 @@ describe("fetchNearby", () => {
     vi.stubGlobal("fetch", fetchMock);
     const nearby = await fetchNearby(pnu);
     expect(fetchMock).toHaveBeenCalledWith(
-      `https://catalog.example.test/parcels/nearby/by-pnu/${pnu}`,
+      `https://catalog.example.test/v1/parcels/nearby/by-pnu/${pnu}`,
       expect.objectContaining({ headers: { accept: "application/json" } }),
     );
     expect(nearby?.airport?.distance_m).toBe(12_345);

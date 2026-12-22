@@ -24,7 +24,7 @@ export function outputUrl(lane) {
   return new URL(`../wrangler.${lane}.jsonc`, import.meta.url);
 }
 
-export function render(contract, lane, frontDoor = { doors: {} }) {
+export function render(contract, lane, frontDoor) {
   const block = contract.by_pnu_lanes?.[lane] === undefined ? `${lane}_by_pnu_gateway` : `by_pnu_lanes.${lane}`;
   const gateway = contract[`${lane}_by_pnu_gateway`] ?? contract.by_pnu_lanes?.[lane];
   if (gateway === undefined) throw new Error(`the contract has no ${block}`);
@@ -36,23 +36,19 @@ export function render(contract, lane, frontDoor = { doors: {} }) {
   if (typeof bucket !== "string" || bucket === "") {
     throw new Error("lakehouse expected bucket is missing from the R2 connection contract");
   }
-  // The public hostname lives in the contract, nowhere else: the deploy attaches exactly the
-  // domains the contract names, so moving the serving address is a one-line contract change.
-  // The Seoul front door: the Worker also answers the door's origin hostname, which
-  // CloudFront reads; once the door is switched to CloudFront the public hostname is its CNAME and no
-  // longer this Worker's custom domain (Wrangler drops a domain the config no longer names).
-  const door = Object.values(frontDoor.doors ?? {}).find((entry) => entry.gateway === block);
-  if (door !== undefined && (!["cloudflare", "cloudfront"].includes(door.answered_by) ||
-    typeof door.origin_hostname !== "string" || door.origin_hostname === gateway.public_hostname)) {
-    throw new Error(`the ${block} front door needs answered_by cloudflare|cloudfront and its own origin_hostname`);
+  // The Worker answers only its front door's origin hostname (config/cdn-front-door.contract.json): the
+  // public hostname is CloudFront's CNAME, and the deploy attaches exactly the domains this config names
+  // (Wrangler drops the rest).
+  const doors = Object.values(frontDoor.doors ?? {}).filter((entry) => entry.gateway === block);
+  const fronts = Object.values(frontDoor.fronts ?? {}).map((front) => front.public_hostname);
+  const origin = doors[0]?.origin_hostname;
+  if (doors.length !== 1 || typeof origin !== "string" || origin === "" ||
+    origin === gateway.public_hostname || fronts.includes(origin)) {
+    throw new Error(`${block} needs exactly one front door with its own origin_hostname`);
   }
-  const hostnames = [
-    ...(door?.answered_by === "cloudfront" ? [] : [gateway.public_hostname]),
-    ...(gateway.public_hostname_aliases ?? []),
-    ...(door === undefined ? [] : [door.origin_hostname]),
-  ];
+  const hostnames = [...(gateway.public_hostname_aliases ?? []), origin];
   if (hostnames.some((hostname) => typeof hostname !== "string" || hostname === "")) {
-    throw new Error(`${block}.public_hostname(_aliases) must be non-empty strings`);
+    throw new Error(`${block}.public_hostname_aliases must be non-empty strings`);
   }
   // An explicit CPU limit (Workers Paid): the contract's value, never the
   // plan's 30 s default, and inherited by the preview so the gate measures what the live Worker runs.

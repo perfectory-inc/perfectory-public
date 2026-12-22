@@ -188,7 +188,6 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
     def test_the_run_gets_both_pairs_with_their_renewal_the_gateways_and_the_actor(self):
         refresh = {role: f"renew {role}" for role in self.collect_lane.TILE_ROLES}
         env = self.collect_lane.tile_environment(self.lane, self.CREDENTIALS, refresh)
-        gateways = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
         self.assertEqual(env["FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET"], "foundation-platform-tile-derivatives-prod")
         self.assertEqual(env["FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX"], "gold/vector-tiles/releases")
         self.assertEqual(env["FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_ENDPOINT"], "https://acct.r2.cloudflarestorage.com")
@@ -198,14 +197,14 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
         self.assertEqual((env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_ACCESS_KEY_ID"],
                           env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_CREDENTIAL_PROCESS"]), ("r", "renew tile_reader"))
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_PUBLIC_TILES_BASE_URL"],
-                         f"https://{gateways['vector_tile_gateway']['public_hostname']}")
+                         "https://api.perfectory.io/v1/tiles")
         self.assertEqual(self.collect_lane.map_edit_environment(self.lane)["FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL"],
-                         f"https://{gateways['map_edit_gateway']['public_hostname']}")
+                         "https://api.perfectory.io/v1/map-edits")
         self.assertEqual(self.collect_lane.map_edit_environment({"secrets": []}), {})
         # The ledger lane holds the gateway's reader token, not its writer, and reads the edits there too.
         lanes = CONTRACT["collect"]["lanes"]
         self.assertEqual(self.collect_lane.map_edit_environment(lanes["map_edit_ledger"]),
-                         {"FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL": f"https://{gateways['map_edit_gateway']['public_hostname']}"})
+                         {"FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL": "https://api.perfectory.io/v1/map-edits"})
         self.assertEqual(self.collect_lane.map_edit_environment(lanes["map_edit_stale"]), {})
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_OPERATOR_STAFF_ID"],
                          CONTRACT["collect"]["tile_lane_actor_id"])

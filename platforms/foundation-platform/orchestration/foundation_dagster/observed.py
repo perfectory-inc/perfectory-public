@@ -74,7 +74,7 @@ def head(platform, entry, secrets, fetch=None, connect=None):
     fetch = fetch or read
 
     def seq(unit):
-        answer = fetch(f"https://{gateway['public_hostname']}{entry['path']}/{unit}", bearer)
+        answer = fetch(f"https://{gateway['public_hostname']}{gateway['request_path']['prefix']}{entry['path']}/{unit}", bearer)
         if answer.get("unit") != unit or not isinstance(answer.get("change_seq"), int):
             raise ValueError(f"{entry['gateway']}: the head of {unit} is not a change_seq: {sorted(answer)}")
         return answer["change_seq"]

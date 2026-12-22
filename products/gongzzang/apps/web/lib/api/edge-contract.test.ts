@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { env } from "@/lib/env";
-import { MAP_EDIT_OVERLAY_UNITS } from "@/lib/map/map-edit-overlay";
+import { MAP_EDIT_OVERLAY_UNITS, mapEditOverlayUrl } from "@/lib/map/map-edit-overlay";
 import {
   displayWidths,
   mediaFileSrc,
@@ -12,7 +12,7 @@ import {
   storedPhoto,
 } from "@/lib/media/photo-src";
 import { EdgeBuildingProfileSchema } from "./building-edge";
-import { COMPLEX_INDEX_PATH } from "./complexes";
+import { COMPLEX_INDEX_PATH, COMPLEX_KEY_ROOT, COMPLEX_REQUEST_PREFIX } from "./complexes";
 import { CourtAuctionDocumentSchema } from "./court-auction";
 import { PublicAuctionDocumentSchema } from "./public-auction";
 import { UnitPriceDocumentSchema } from "./unit-price-edge";
@@ -69,13 +69,32 @@ describe("the web reads what the foundation publishes", () => {
     );
   });
 
-  // The complex index is on the parcel edge, the host the web reads parcels from.
-  it("reads the industrial-complex index where the contract puts it, on the parcel edge", () => {
+  it("reads the industrial-complex documents where the contract puts them, on the profile edge", () => {
     const documents = connections.industrial_complex_documents;
     expect(COMPLEX_INDEX_PATH).toBe(documents.index_object);
-    expect(documents.lane).toBe("parcel");
+    expect(documents.gateway).toBe("profile_gateway");
+    expect(COMPLEX_KEY_ROOT).toBe(documents.key_root);
+    expect(COMPLEX_REQUEST_PREFIX).toBe(documents.request_prefix);
+    expect(new URL(env.NEXT_PUBLIC_PROFILE_EDGE_BASE_URL).host).toBe(
+      connections.profile_gateway.public_hostname,
+    );
+  });
+
+  it("reads each by-PNU edge, the edit overlay and the media on its gateway's host", () => {
     expect(new URL(env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL).host).toBe(
       connections.parcel_by_pnu_gateway.public_hostname,
+    );
+    expect(new URL(env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL).host).toBe(
+      connections.building_by_pnu_gateway.public_hostname,
+    );
+    expect(new URL(env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL).host).toBe(
+      connections.map_edit_gateway.public_hostname,
+    );
+    // The by-PNU readers write these prefixes, a kind inserted before by-pnu (by_pnu_lane_rule).
+    expect(connections.parcel_by_pnu_gateway.request_path.prefix).toBe("/v1/parcels/by-pnu/");
+    expect(connections.building_by_pnu_gateway.request_path.prefix).toBe("/v1/buildings/by-pnu/");
+    expect(mapEditOverlayUrl("https://edge.example", "complex")).toBe(
+      `https://edge.example${connections.map_edit_gateway.request_path.prefix}/overlay/complex`,
     );
   });
 

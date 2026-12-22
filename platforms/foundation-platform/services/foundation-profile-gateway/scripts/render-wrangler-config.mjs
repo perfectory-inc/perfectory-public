@@ -5,7 +5,7 @@ const contractUrl = new URL("../../../config/r2-connections.contract.json", impo
 const frontDoorUrl = new URL("../../../config/cdn-front-door.contract.json", import.meta.url);
 const outputUrl = new URL("../wrangler.jsonc", import.meta.url);
 
-export function render(contract, frontDoor = { doors: {} }) {
+export function render(contract, frontDoor) {
   const gateway = contract.profile_gateway;
   const connection = contract.connections[gateway.connection];
   if (connection === undefined) {
@@ -15,23 +15,19 @@ export function render(contract, frontDoor = { doors: {} }) {
   if (typeof bucket !== "string" || bucket === "") {
     throw new Error("lakehouse expected bucket is missing from the R2 connection contract");
   }
-  // The deploy attaches exactly the domains this config names and drops the rest (Wrangler's
-  // custom-domain publish replaces the Worker's set), so a hostname attached by hand in the
-  // dashboard, as profiles.gongzzang.app was, leaves at the first deploy with routes (W123i).
-  // Behind the Seoul front door the Worker answers the door's origin hostname, and
-  // the public hostname is CloudFront's CNAME, not this Worker's custom domain.
-  const door = Object.values(frontDoor.doors ?? {}).find((entry) => entry.gateway === "profile_gateway");
-  if (door !== undefined && (!["cloudflare", "cloudfront"].includes(door.answered_by) ||
-    typeof door.origin_hostname !== "string" || door.origin_hostname === gateway.public_hostname)) {
-    throw new Error("the profiles front door needs answered_by cloudflare|cloudfront and its own origin_hostname");
+  // The Worker answers only its front door's origin hostname (config/cdn-front-door.contract.json): the
+  // public hostname is CloudFront's CNAME, and the deploy attaches exactly the domains this config names
+  // (Wrangler drops the rest).
+  const doors = Object.values(frontDoor.doors ?? {}).filter((entry) => entry.gateway === "profile_gateway");
+  const fronts = Object.values(frontDoor.fronts ?? {}).map((front) => front.public_hostname);
+  const origin = doors[0]?.origin_hostname;
+  if (doors.length !== 1 || typeof origin !== "string" || origin === "" ||
+    origin === gateway.public_hostname || fronts.includes(origin)) {
+    throw new Error("profile_gateway needs exactly one front door with its own origin_hostname");
   }
-  const hostnames = [
-    ...(door?.answered_by === "cloudfront" ? [] : [gateway.public_hostname]),
-    ...(gateway.public_hostname_aliases ?? []),
-    ...(door === undefined ? [] : [door.origin_hostname]),
-  ];
+  const hostnames = [...(gateway.public_hostname_aliases ?? []), origin];
   if (hostnames.some((hostname) => typeof hostname !== "string" || hostname === "")) {
-    throw new Error("profile_gateway.public_hostname(_aliases) must be non-empty strings");
+    throw new Error("profile_gateway.public_hostname_aliases must be non-empty strings");
   }
   // The browser apps that may read this Worker (r2-connections browser_origins): set by the deploy, never by hand.
   const origins = contract.browser_origins?.origins;

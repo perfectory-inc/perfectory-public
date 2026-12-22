@@ -20,17 +20,21 @@ last_reviewed: 2026-09-28
 
 ## 경로
 
-- `GET|HEAD /overlay/{unit}` — 공개. 접히지 않은 편집의 feature 별 최신 상태를 돌려준다:
+모든 경로는 계약 `request_path.prefix`(`/v1/map-edits`) 아래다. 공개 주소는 `api.perfectory.io` 하나이고
+CloudFront 가 경로를 그대로 넘기며, Worker 는 서울 앞문(`config/cdn-front-door.contract.json` 의 `map_edits` 문)의
+원점 이름만 custom domain 으로 붙인다.
+
+- `GET|HEAD /v1/map-edits/overlay/{unit}` — 공개. 접히지 않은 편집의 feature 별 최신 상태를 돌려준다:
   `hidden_feature_ids`(upsert·delete 모두 — 웹이 기본판에서 가릴 id)와 `features`(upsert 만,
   GeoJSON FeatureCollection, 속성에 unit 의 id 속성 포함). ETag 는
   `{unit}-{folded_through_change_seq}-{latest_change_seq}` 이고 `If-None-Match` 가 맞으면 304 다.
   허용되지 않은 Origin 은 403, query 는 404.
-- `POST /rum` — 공개. 공짱 웹의 실사용자 시간 측정 beacon.
+- `POST /v1/map-edits/rum` — 공개. 공짱 웹의 실사용자 시간 측정 beacon.
   본문은 `{v: 1, m: [{n, l?, v}]}` 하나뿐이고, 지표 이름·레인 문법·크기 한도는 계약
   `map_edit_gateway.real_user_metrics` 가 정본이다. 항목 하나라도 어긋나면 beacon 전체를 400 으로
   버린다. 받은 값은 Workers Analytics Engine `gongzzang_web_rum` 에 (지표, 레인, 국가, 값)으로만 쓴다.
   국가는 Cloudflare 값(`request.cf.country`)이고, 없으면 `XX` 다.
-- `POST /edits/{unit}` — 신뢰된 작성자(foundation-api) 전용. `Authorization: Bearer` 가 쓰기 토큰
+- `POST /v1/map-edits/edits/{unit}` — 신뢰된 작성자(foundation-api) 전용. `Authorization: Bearer` 가 쓰기 토큰
   secret 과 같아야 하고 브라우저 Origin 이 붙으면 403 이다. 본문은
   `{feature_id, op: upsert|delete, geometry?, properties?, editor, idempotency_key, base_release_id?}`.
   `base_release_id` 는 편집을 저장할 때 그 유닛이 서빙하던 release 로, 작성자가 카탈로그에서 찍는다. 요청 digest 에 들지 않으므로, 승격 뒤의 재요청은 같은 편집으로 첫 행이 답한다. 구조 검사만
@@ -39,9 +43,9 @@ last_reviewed: 2026-09-28
   다른 내용이면 409 다. 대기 편집이 상한에 닿으면 409 `fold_required` 다. 계약이 `editable: false` 로
   적은 유닛(필지)의 편집은 본문을 읽기 전에 422 `unit_not_editable` 이고 아무것도
   저장하지 않는다. 그 유닛의 오버레이는 그대로 읽힌다.
-- `GET /edits/{unit}?after=&limit=` — 작성자 전용. 레이크하우스 편집 원장으로 내보낼 행을
+- `GET /v1/map-edits/edits/{unit}?after=&limit=` — 작성자 전용. 레이크하우스 편집 원장으로 내보낼 행을
   `change_seq` 순으로 준다.
-- `POST /folds/{unit}` — 작성자 전용. `{folded_through_change_seq, release_id}`. 새 타일이 승격된
+- `POST /v1/map-edits/folds/{unit}` — 작성자 전용. `{folded_through_change_seq, release_id}`. 새 타일이 승격된
   **뒤에** 부른다. 접기 기록과 그 순번 이하 행의 은퇴가 한 트랜잭션이다. 뒤로 가는 접기와 없는
   편집을 주장하는 접기는 409 이고, 같은 접기의 재기록은 무해하다.
 

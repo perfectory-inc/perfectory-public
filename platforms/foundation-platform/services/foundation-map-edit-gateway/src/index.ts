@@ -31,6 +31,8 @@ interface Env {
 // Workers Analytics Engine. The payload is a metric name, a lane and a number; nothing in it names a
 // parcel, a page or a person.
 const rum = policy.real_user_metrics;
+// Every route sits under this prefix: CloudFront hands api.perfectory.io's path on unchanged.
+const prefix = policy.request_path.prefix;
 const rumMetrics: ReadonlySet<string> = new Set(rum.metrics);
 const rumLanePattern = new RegExp(`^(?:${rum.lane_pattern})$`);
 const countryPattern = /^[A-Z]{2}$/;
@@ -446,7 +448,8 @@ async function recordRealUserMetrics(request: Request, env: Env): Promise<Respon
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === rum.path && url.search === "" && url.hash === "") return recordRealUserMetrics(request, env);
-  const [, resource, unitName, ...rest] = url.pathname.split("/");
+  if (!url.pathname.startsWith(`${prefix}/`)) return json(404, { error: "not_found" });
+  const [, resource, unitName, ...rest] = url.pathname.slice(prefix.length).split("/");
   const unit = unitOf(unitName);
   if (unit === null || rest.length !== 0 || url.hash !== "") return json(404, { error: "not_found" });
   const origin = request.headers.get("Origin");

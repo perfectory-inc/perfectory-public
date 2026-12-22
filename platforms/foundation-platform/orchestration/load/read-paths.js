@@ -29,20 +29,26 @@ const parcelGateway = connections.parcel_by_pnu_gateway;
 const buildingGateway = connections.building_by_pnu_gateway;
 
 // Each Worker's load-test token (aws-platform checks.load.load_tokens, W139b), which the runner read and put in the
-// environment: sent on that Worker's hosts so it does not count the run as visitors. The header and the hosts come
-// from r2-connections.contract.json (visitor_rate_limit, each gateway's public hostname and its front door's origin).
+// environment: sent on that Worker's requests so it does not count the run as visitors. Every gateway shares the
+// front's one hostname, so a token goes by path: its door's paths on its front's hostname, and every path on the
+// door's origin (cdn-front-door.contract.json); the header is r2-connections.contract.json's visitor_rate_limit.
 const tokens = JSON.parse(__ENV.LOAD_TOKENS || "{}");
-const tokenByHost = {};
+const tokenRoutes = [];
 for (const gateway of Object.keys(tokens)) {
-  const block = gateway.split(".").reduce((at, key) => (at === undefined ? at : at[key]), connections);
-  // A token of a gateway these contracts do not hold (the API edge, services.js's) is not this script's.
-  if (block === undefined) continue;
   const door = Object.values(doors.doors).find((entry) => entry.gateway === gateway);
-  for (const host of [block.public_hostname].concat(door ? [door.origin_hostname] : [])) tokenByHost[host] = tokens[gateway];
+  // A token of a gateway with no door here (the API edge, services.js's) is not this script's.
+  if (door === undefined) continue;
+  tokenRoutes.push({ host: door.origin_hostname, prefix: "/", token: tokens[gateway] });
+  for (const path of door.paths) {
+    tokenRoutes.push({ host: doors.fronts[door.front].public_hostname, prefix: path.replace(/\*$/, ""), token: tokens[gateway] });
+  }
 }
 
-function hostOf(url) {
-  return url.split("/")[2];
+function tokenOf(url) {
+  const [, , host, ...rest] = url.split("/");
+  const path = "/" + rest.join("/");
+  const route = tokenRoutes.find((entry) => entry.host === host && path.startsWith(entry.prefix));
+  return route === undefined ? undefined : route.token;
 }
 
 // A lane's path, as the gateway derives it: its kind before the last by-pnu segment (lane.ts withKind).
@@ -186,7 +192,7 @@ function count(response, kind) {
 function params(kind, binary, url) {
   const expected = kind === "sample" ? [200, 204] : load.slo.kinds[kind].expected_statuses;
   const headers = { "Accept-Encoding": "br, gzip", Accept: "*/*" };
-  const token = tokenByHost[hostOf(url)];
+  const token = tokenOf(url);
   if (token) headers[connections.visitor_rate_limit.load_token_header] = token;
   return {
     tags: { kind, name: kind },
@@ -279,7 +285,9 @@ export function setup() {
   const units = {};
   for (const [name, unit] of Object.entries(manifest.json().publication_units)) {
     const template = unit.source.tiles_url_template;
-    if (!template.startsWith("https://" + tilesHost + "/")) throw new Error("unit " + name + " is not on the tile host");
+    if (!template.startsWith("https://" + tilesHost + connections.vector_tile_gateway.request_path.prefix + "/")) {
+      throw new Error("unit " + name + " is not under the tile gateway's path");
+    }
     const layer = Object.values(unit.layers)[0];
     units[name] = { template, min: layer.tile_min_zoom, max: layer.tile_max_zoom };
   }

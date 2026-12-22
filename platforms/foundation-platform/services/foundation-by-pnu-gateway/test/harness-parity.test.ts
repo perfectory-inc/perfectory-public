@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { productionBindings, startGateway, TEST_WORKER_VERSION, wranglerConfig } from "./miniflare";
 
-// 2026-10-29: every cached onbid photo answered 500 on catalog.perfectory.io
+// 2026-10-29: every cached onbid photo answered 500 on the parcel Worker
 // ("Can't modify immutable headers" in withVersion). Production binds version metadata; every test
 // started Miniflare without it, so no test ever set the version header on a cache hit. A test now
 // starts the gateway only through startGateway, which binds what the Wrangler config declares.

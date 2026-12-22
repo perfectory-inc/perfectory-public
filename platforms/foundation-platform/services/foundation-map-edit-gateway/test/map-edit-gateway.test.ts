@@ -9,7 +9,8 @@ import worker from "../src/index";
 const policy = connectionContract.map_edit_gateway;
 const token = "synthetic-writer-token-0123456789abcdef";
 const origin = "https://app.example.test";
-const base = "https://map-edits.example.test";
+const host = "https://map-edits.example.test";
+const base = `${host}${policy.request_path.prefix}`;
 const featureA = "00000000-0000-5000-8000-000000000001";
 const featureB = "00000000-0000-5000-8000-000000000002";
 const releaseId = "00000000-0000-7000-8000-000000000001";
@@ -116,6 +117,9 @@ describe("overlay of unfolded edits", () => {
   it("refuses foreign origins, unknown units, queries and writes", async () => {
     expect((await call("/overlay/complex", { headers: { Origin: "https://evil.example.test" } })).status).toBe(403);
     expect((await call("/overlay/unknown")).status).toBe(404);
+    // Only under the contract's prefix: the bare path is no route.
+    expect((await worker.fetch(new Request(`${host}/overlay/complex`, { headers: { Origin: origin } }), env as never)).status)
+      .toBe(404);
     expect((await call("/overlay/complex?x=1")).status).toBe(404);
     expect((await call("/overlay/complex", { method: "POST" })).status).toBe(405);
   });
@@ -338,7 +342,7 @@ describe("real-user metrics", () => {
   });
 
   function beacon(body: unknown, country?: string): Promise<Response> {
-    const request = new Request(`${base}${rum.path}`, {
+    const request = new Request(`${host}${rum.path}`, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=UTF-8", Origin: origin },
       body: typeof body === "string" ? body : JSON.stringify(body),
@@ -388,7 +392,7 @@ describe("real-user metrics", () => {
   });
 
   it("takes beacons only by POST", async () => {
-    expect((await call(rum.path)).status).toBe(405);
+    expect((await worker.fetch(new Request(`${host}${rum.path}`), env as never)).status).toBe(405);
     expect(written).toEqual([]);
   });
 });
