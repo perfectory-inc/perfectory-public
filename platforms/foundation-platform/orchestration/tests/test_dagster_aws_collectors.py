@@ -623,6 +623,37 @@ class TheConditionStartsIt(unittest.TestCase):
         # 00:01 new; 00:06 and 00:11 wait for the tick; 00:17 the 00:15 tick; ready from 00:21: none again.
         self.assertEqual(self.requests(module, key, times, slot), [1, 0, 0, 1, 0, 0, 0, 0])
 
+    def test_a_lane_a_rollback_holds_is_started_once_by_its_release_though_its_input_changed_meanwhile(self):
+        # The hold ends its run held, its ready check passed: no tick starts it. An input's change starts one held run,
+        # which records the input's version, so only the release's failed ready check is left to ask for the bake, and
+        # the bake compares Gold with the manifest (section_packs/tests/rollback.rs), not with what a run recorded.
+        module, collect_lane = load()
+        key = dagster.AssetKey(["collect", "by_pnu_parcel_price_bake"])
+        gold = dagster.AssetKey(["iceberg", "gold", "parcel_price"])
+        self.assertIn(gold, module.defs.resolve_asset_graph().get(key).parent_keys)
+        start = datetime.datetime(2026, 11, 27, 0, 1 + waiting_minute(collect_lane), tzinfo=datetime.timezone.utc)
+        times = [start + datetime.timedelta(minutes=minutes) for minutes in (0, 5, 16, 20, 31, 46, 50, 61)]
+
+        def ready(instance, passed):
+            instance.report_runless_asset_event(dagster.AssetCheckEvaluation(asset_key=key, check_name=module.READY, passed=passed))
+
+        def changed(instance, asset, version, partition=None):
+            instance.report_runless_asset_event(dagster.AssetMaterialization(
+                asset, partition=partition, tags={"dagster/data_version": version}))
+
+        def happens(index, instance):
+            if index == 0:
+                changed(instance, gold, "as rolled back", "11")
+            if index in (1, 4):  # the runs asked at 00:01 and 00:21 end held
+                changed(instance, key, "before the rollback")
+                ready(instance, True)
+            elif index == 3:
+                changed(instance, gold, "changed while held", "11")
+            elif index == 6:  # the release
+                ready(instance, False)
+
+        self.assertEqual(self.requests(module, key, times, happens), [1, 0, 0, 1, 0, 0, 0, 1])
+
     def test_a_load_whose_run_failed_is_asked_again_at_each_waiting_tick_and_one_a_rule_stopped_is_not(self):
         # Coordinator 2026-12-10 (W134): the catalog's 503s failed the HUB family and RT on every run from 2026-12-09
         # 15Z, longer than the step's retry; after the fix their conditions never asked again, and W121g re-executed

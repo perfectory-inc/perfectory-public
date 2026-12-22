@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use anyhow::Context as _;
 
 use super::{
-    commit, document_schema_version, gold_table, read_existing, roll_back, RollbackConfig,
+    commit, document_schema_version, gold_table, keep_before_change, read_existing,
+    require_gateway_reads_packs, roll_back, RollbackConfig,
 };
 use crate::by_pnu_gateway_contract::{by_pnu_serving_patch_policy, section_pack_policy, ByPnuLane};
 use crate::by_pnu_serving_manifest::{PatchEntry, ServedManifest, ServingManifest};
@@ -94,6 +95,7 @@ impl Fixture {
             verified_rebase: None,
             reflected_gold_snapshot_tag: None,
             section_packs: None,
+            hold: None,
         })
     }
 
@@ -103,6 +105,7 @@ impl Fixture {
                 root: self.root.clone(),
             },
             target,
+            reason: "a bad publish".to_owned(),
             dry_run: false,
             // No packs, so nobody is asked.
             gateway_base_url: String::new(),
@@ -228,6 +231,7 @@ async fn a_publish_in_another_format_or_document_schema_keeps_the_state_before_i
         (state(format, schema, LATER_SNAPSHOT)?, Some(&other_schema)),
     ] {
         let live = read_existing(&fx.store).await?;
+        keep_before_change(&fx.store, &live, &body).await?;
         commit(&fx.store, Some(&live), &body).await?;
         match expected {
             None => assert!(!fx.store.exists(&kept).await?),
@@ -285,6 +289,7 @@ fn a_served_state_names_the_generations_and_the_newest_patch() -> anyhow::Result
             "newest_patch": 7,
             "documents": 100,
             "gold_snapshot": NEXT_SNAPSHOT,
+            "hold": null,
         })
     );
     Ok(())
@@ -382,6 +387,59 @@ async fn a_release_keeps_the_pin_of_a_publish_still_running() -> anyhow::Result<
         });
         roll_back(&fx.config(fx.history(1).await?), &store).await?;
         assert_eq!(fx.pinned()?, vec![NEXT_SNAPSHOT, LATER_SNAPSHOT]);
+    }
+    Ok(())
+}
+
+/// A lane steps back only to documents its gateway names: one that does not read them would go on
+/// answering from the state before the change, so the rollback would change nothing.
+#[tokio::test]
+async fn packs_of_documents_the_gateway_does_not_read_are_no_way_back() -> anyhow::Result<()> {
+    use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
+
+    let lane = ByPnuLane::from_unit("parcel-public-auction-by-pnu").context("the lane")?;
+    let policy = section_pack_policy()?;
+    let packs = serde_json::from_value(serde_json::json!({
+        "schema_version": policy.manifest_section_packs_schema_version,
+        "format_version": policy.format_version,
+        "unit_prefix_length": policy.unit_prefix_length,
+        "document_schema_version": "example.v1",
+        "gold_table": gold_table(lane).to_string(),
+        "reflected_gold_iceberg_snapshot_id": BASE_SNAPSHOT,
+        "document_count": 1,
+        "sections": [],
+        "patches": [],
+    }))?;
+    let gateway = MockServer::start().await;
+    for (reads, accepted) in [
+        (
+            serde_json::json!({"document_schema_versions": ["example.v1", "example.v2"]}),
+            true,
+        ),
+        (
+            serde_json::json!({"document_schema_versions": ["example.v2"]}),
+            false,
+        ),
+        // A lane the registry does not list, and a gateway from before it named them.
+        (serde_json::json!({"document_schema_versions": null}), true),
+        (serde_json::json!({}), false),
+    ] {
+        let mut answer = serde_json::json!({
+            "unit": lane.unit(),
+            "manifest_schema_versions": [2],
+            "pack_format_version": policy.format_version,
+        });
+        answer
+            .as_object_mut()
+            .context("an answer")?
+            .extend(reads.as_object().cloned().unwrap_or_default());
+        gateway.reset().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+            .mount(&gateway)
+            .await;
+        let asked = require_gateway_reads_packs(lane, &gateway.uri(), &packs).await;
+        assert_eq!(asked.is_ok(), accepted, "{reads}: {:?}", asked.err());
     }
     Ok(())
 }

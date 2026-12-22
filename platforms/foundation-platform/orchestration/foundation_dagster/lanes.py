@@ -1034,7 +1034,11 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         if word == HELD:
             # An input's current table is not built yet: shown as a hold, judged nothing and raising
             # no alarm, until the owner's approved national run builds it; it settles nothing (alerts.settled).
-            text = (result["report"].summary or {}).get(collect_lane.CURRENT_TABLE_UNBUILT) or "current-table-unbuilt"
+            # A by-PNU lane a rollback holds is the same, until a person releases it; it is behind meanwhile (alerts.waited).
+            held = result["report"].summary or {}
+            text = held.get(collect_lane.CURRENT_TABLE_UNBUILT) or held.get(by_pnu_rollback.ROLLED_BACK) or "current-table-unbuilt"
+            if by_pnu_rollback.ROLLED_BACK in held:
+                metadata[by_pnu_rollback.ROLLED_BACK] = text
             context.log.warning(f"{job_id}: held: {text}")
             done_result = AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
                                            metadata={**metadata, alerts.NOT_JUDGED: text, HELD: text})
@@ -1444,7 +1448,8 @@ def definitions():
     sensors.extend(operator_requests.sensors(jobs, platform))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
                              jobs=[*jobs, *rehearsal_lane.jobs(lanes, platform, job_list, pipes_launcher),
-                                   *by_pnu_rollback.jobs(lanes, platform, job_list, pipes_launcher)])
+                                   *by_pnu_rollback.jobs(lanes, platform, job_list, pipes_launcher,
+                                                         lambda job_id: AssetCheckKey(asset_key(job_id), READY))])
     # Each Lakekeeper table a lane here writes (its write grants: one writer each) is maintained the day
     # it changed, after the assets that materialize it. Read from the lanes' asset keys alone, the three tables of the
     # place-link lane, cut into slices, had no maintenance (W134 2026-12-10, retiring the host's lakehouse_maintenance).

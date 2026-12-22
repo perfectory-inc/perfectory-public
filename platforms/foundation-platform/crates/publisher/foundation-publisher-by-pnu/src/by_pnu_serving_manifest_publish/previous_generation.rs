@@ -76,16 +76,16 @@ pub async fn ensure_still_held(
     Ok(())
 }
 
-/// The manifest of the lane's previous pack state, with the same object patches as the live one: the
-/// newest the history holds of an older pack generation still held, or, when there is none, the newest
-/// of the live generation without its newest pack patches.
+/// The manifests of the lane's previous pack state, with the same object patches as the live one, the
+/// first to be preferred: the newest the history holds of an older pack generation still held, then the
+/// newest of the live generation without its newest pack patches.
 ///
 /// # Errors
 /// Returns an error when the live manifest serves no packs, or no such manifest is kept.
-pub async fn previous_pack_state_key(
+pub async fn previous_pack_state_keys(
     store: &ByPnuServingStore,
     served: &ServedManifest,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<Vec<String>> {
     let lane = store.lane();
     let live = served.section_packs.as_ref().context(
         "the live manifest serves no section packs, so it has no previous pack generation",
@@ -131,12 +131,13 @@ pub async fn previous_pack_state_key(
             fewer = Some((rank, key));
         }
     }
-    older.or(fewer).map(|(_, key)| key).with_context(|| {
-        format!(
-            "the {} manifest history holds no previous pack state: no older pack generation still \
+    let found: Vec<String> = older.into_iter().chain(fewer).map(|(_, key)| key).collect();
+    ensure!(
+        !found.is_empty(),
+        "the {} manifest history holds no previous pack state: no older pack generation still \
              kept and no state of the live generation before its newest patch; the \
              way back is a bake from Gold",
-            lane.noun()
-        )
-    })
+        lane.noun()
+    );
+    Ok(found)
 }

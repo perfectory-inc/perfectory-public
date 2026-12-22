@@ -123,7 +123,7 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
         heads_unwarmed: Some(0),
         ..pipes::Findings::default()
     };
-    let (mut takeover, mut rebuilt_under) = (None, None);
+    let (mut takeover, mut rebuilt_under, mut rolled_back) = (None, None, None);
     // An attended run that names a 시도 holds a sample of its Gold rows to what is served, the launch
     // check, and bakes nothing: a lane's first publish is the operator's cutover alone.
     let word = match settings::one(&format!("{PREFIX}_VERIFY_SIDO"))? {
@@ -131,7 +131,12 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
             findings.served_vs_gold = Some(bake.verify(&sido)?);
             "unchanged"
         }
-        None => bake.run(&mut findings, &mut takeover, &mut rebuilt_under)?,
+        None => bake.run(
+            &mut findings,
+            &mut takeover,
+            &mut rebuilt_under,
+            &mut rolled_back,
+        )?,
     };
     // The Gold head it read and what the served packs reflect at its end: the shared check
     // served_current fails when a run left them apart (orchestration/foundation_dagster/findings.py, W134).
@@ -139,6 +144,9 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
     let mut summary = serde_json::json!({ "findings": findings, "takeover": takeover });
     if let Some(version) = rebuilt_under {
         summary[code_change::REBUILT_UNDER] = version.into();
+    }
+    if let Some(why) = rolled_back {
+        summary["rolled_back"] = why.into();
     }
     pipes::outcome(word, Some(&summary));
     Ok(())
@@ -178,12 +186,14 @@ impl Lane {
 
     /// The run, to its word: `changed` when it published, `unchanged` when there was nothing to.
     /// `findings` gets the Gold head it read and the snapshot the served packs reflect at its end;
-    /// `rebuilt_under` the rebuild a lane not cut over yet read and had nothing to write for.
+    /// `rebuilt_under` the rebuild a lane not cut over yet read and had nothing to write for;
+    /// `rolled_back` why a lane a rollback holds did nothing (`held`).
     fn run(
         &self,
         findings: &mut pipes::Findings,
         takeover: &mut Option<Value>,
         rebuilt_under: &mut Option<String>,
+        rolled_back: &mut Option<String>,
     ) -> anyhow::Result<&'static str> {
         let state_path = self.work.join("state.json");
         self.step(
@@ -203,6 +213,13 @@ impl Lane {
             }
             LaneState::Serves(served) => *served,
         };
+        if let Some(why) = &served.held {
+            self.log(&format!("{why}; nothing was baked"));
+            // Not `waiting`, which the waiting tick would start again every quarter hour: a person lets the
+            // lane go, and the release starts the bake (by_pnu_rollback.py).
+            rolled_back.clone_from(&served.held);
+            return Ok("held");
+        }
         let Some(head) = served.gold.clone() else {
             self.log("nothing to do: the Gold table has no snapshot");
             return Ok("unchanged");

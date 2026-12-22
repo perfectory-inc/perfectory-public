@@ -84,9 +84,11 @@ describe("the public auction subject's majors come from the registry", () => {
     const pack = new Uint8Array(await readFile(new URL("g1-documents.pack", fixtures)));
     const readable = manifest(`${SUBJECT}.v1`);
     const unreadable = manifest(`${SUBJECT}.v2`, `${SUBJECT}.v3`);
+    const held = JSON.stringify({ ...JSON.parse(readable), hold: { reason: "a bad bake", since: "2026-01-02T00:00:00Z" } });
     for (const [name, live, before, status, outage] of [
       ["an alias", manifest(`${SUBJECT}.v2`), undefined, 200, null],
       ["its own major", manifest(`${SUBJECT}.v1`, `${SUBJECT}.v1`), undefined, 200, null],
+      ["a state a rollback holds", held, undefined, 200, null],
       // 2026-12-19: the 실거래 lane, published in the previous major, with nothing before it kept.
       ["another major alone", unreadable, undefined, 503, "manifest-invalid"],
       ["another major", unreadable, readable, 200, null],
@@ -108,5 +110,14 @@ describe("the public auction subject's majors come from the registry", () => {
       await runtime.dispose();
       runtime = undefined;
     }
+  });
+
+  it("names the documents it reads, which a rollback asks before it steps back to others", async () => {
+    runtime = await startGateway("parcel");
+    const answer = await runtime.dispatchFetch(`https://catalog.example.test${AUCTION!.capabilities}`);
+    expect(((await answer.json()) as { document_schema_versions: unknown }).document_schema_versions).toEqual([
+      `${SUBJECT}.v1`,
+      `${SUBJECT}.v2`,
+    ]);
   });
 });
