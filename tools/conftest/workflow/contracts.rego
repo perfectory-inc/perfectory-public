@@ -428,8 +428,7 @@ deny contains msg if {
 # --- continue-on-error, fake-pass fallbacks, defaults ---------------------------------------------
 
 # A command that swallows its own failure (`cmd || echo "not installed"`, `cmd || true`) turns a red
-# step green; the two Gongzzang hooks that carried it passed every push without running. The same
-# fallbacks are refused in lefthook.yml (tools/conftest/lefthook).
+# step green.
 fake_pass_fallbacks := ["|| true", "|| echo", "CI enforces"]
 
 deny contains msg if {
