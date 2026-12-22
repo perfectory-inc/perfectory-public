@@ -56,7 +56,7 @@ const TABLES: [&str; 4] = [
 
 /// The store's prefix, read through the pointer the intelligence contract names into foundation's
 /// (`platforms/foundation-platform/<file>#/<path>`).
-fn media_prefix(platform: &Path, extraction: &Value) -> anyhow::Result<String> {
+pub(crate) fn media_prefix(platform: &Path, extraction: &Value) -> anyhow::Result<String> {
     let pointer = extraction["inputs"]["media_store"]["object_prefix_from"]
         .as_str()
         .context("the extraction contract names no inputs.media_store.object_prefix_from")?;
@@ -101,16 +101,16 @@ fn table_columns(extraction: &Value, output: &str, table: &str) -> anyhow::Resul
     Ok(columns)
 }
 
-struct Lakehouse {
+pub(crate) struct Lakehouse {
     committer: LakehouseDataCommitter,
-    catalog: IcebergRestCatalog,
+    pub(crate) catalog: IcebergRestCatalog,
     /// Locked for each use and never held across an await: a `DuckDB` connection is not `Sync`.
     stage: Mutex<DuckDbParquetStage>,
 }
 
 impl Lakehouse {
     /// The tables are born on the first step that runs, as the Spark job made them.
-    async fn open(directory: &Path, tables: &[&str]) -> anyhow::Result<Self> {
+    pub(crate) async fn open(directory: &Path, tables: &[&str]) -> anyhow::Result<Self> {
         let committer = LakehouseDataCommitter::from_env().await?;
         for table in tables {
             committer.create_table_if_absent(contract(table)?).await?;
@@ -133,7 +133,7 @@ impl Lakehouse {
     }
 
     /// Appends the run's file of each `(table, output, file)` in order; returns the summary's tables.
-    async fn append_run(
+    pub(crate) async fn append_run(
         &self,
         extraction: Option<&Value>,
         outputs: &[(&str, &str, PathBuf)],

@@ -332,8 +332,10 @@ async fn export(
     for row in &rows {
         let complex_facts = facts_of(facts, row);
         document_facts_complex_count += u64::from(complex_facts.is_some());
-        let content =
-            complex_index::content_sha256(&document_facts::content_row(row, complex_facts))?;
+        let content = complex_index::content_sha256(&document_facts::content_row(
+            row,
+            complex_facts.as_ref(),
+        ))?;
         let complex_id = required_row_string(row, "complex_id")?;
         match served.get(complex_id.as_str()) {
             Some(entry) if entry.content_sha256 == content => {
@@ -447,10 +449,10 @@ async fn write_artifact(
     output: &ProfileOutput,
     provenance: &GoldSnapshotProvenance,
     row: &JsonMap<String, JsonValue>,
-    facts: Option<&DocumentFacts>,
+    facts: Option<DocumentFacts>,
     index: usize,
 ) -> anyhow::Result<(usize, ProfileExportEntry)> {
-    let artifact = profile_document::build_with_facts(provenance, row, facts)?;
+    let artifact = profile_document::build_with_facts(provenance, row, facts.as_ref())?;
     let created = write_artifact_create_only(output, &artifact).await?;
     let entry = export_entry(config, provenance, row, &artifact, created)?;
     Ok((index, entry))
@@ -492,14 +494,16 @@ fn export_entry(
     })
 }
 
-/// The admitted document facts of the complex a catalog row describes, by its official code.
-fn facts_of<'a>(
-    facts: &'a HashMap<String, DocumentFacts>,
+/// The admitted document facts of the complex a catalog row describes, by its official code, as
+/// they stand against that row.
+fn facts_of(
+    facts: &HashMap<String, DocumentFacts>,
     row: &JsonMap<String, JsonValue>,
-) -> Option<&'a DocumentFacts> {
+) -> Option<DocumentFacts> {
     row.get("official_complex_code")
         .and_then(JsonValue::as_str)
         .and_then(|code| facts.get(code))
+        .map(|facts| document_facts::against_register(facts.clone(), row))
 }
 
 fn required_row_string(row: &JsonMap<String, JsonValue>, name: &str) -> anyhow::Result<String> {

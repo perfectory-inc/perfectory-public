@@ -136,8 +136,10 @@ pub(super) fn compare(
     }) {
         found.compared += 1;
         let complex_id = required_row_string(row, "complex_id")?;
-        let content =
-            complex_index::content_sha256(&document_facts::content_row(row, facts_of(facts, row)))?;
+        let content = complex_index::content_sha256(&document_facts::content_row(
+            row,
+            facts_of(facts, row).as_ref(),
+        ))?;
         let same = match served.remove(complex_id.as_str()) {
             Some(entry) => {
                 complex_index::entry(row, entry.profile_object_key.clone(), content)? == *entry

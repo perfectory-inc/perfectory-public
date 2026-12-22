@@ -31,7 +31,7 @@
       "from": "gold-complex-document-facts",
       "to": "industrial-complex-edge-documents",
       "relation": "feeds",
-      "status": "partial",
+      "status": "implemented",
       "via": [
         "export-industrial-complex-gold-profiles"
       ],

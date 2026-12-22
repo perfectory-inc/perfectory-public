@@ -13,9 +13,8 @@ type Source = Kind["source"];
  * Where the value was read: the notice and the page, opening the document at that page.
  *
  * Not a data-source credit (those stay off the screens): it is the value's own
- * evidence, the way an appraisal report opens from the auction panel. Only a PDF is served by the
- * edge (`parcel_media.path_pattern`), so an HWP notice names its page without a link; its page
- * number is that of the printed PDF the text was read from.
+ * evidence, the way an appraisal report opens from the auction panel. Only a PDF opens at the page;
+ * an HWP file opens whole, and its page number is that of its printed PDF.
  */
 function SourceLine({ source, pages }: { source: Source; pages: number[] }) {
   const t = useTranslations("panels.complex.summary.documentFacts");
@@ -31,18 +30,14 @@ function SourceLine({ source, pages }: { source: Source; pages: number[] }) {
     .join(" · ");
   return (
     <p className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
-      {source.media_format === "pdf" && first !== undefined ? (
-        <a
-          className="underline"
-          href={`${mediaFileSrc(parcelMediaStore(), source)}#page=${first}`}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {t("original", { label })}
-        </a>
-      ) : (
-        t("original", { label })
-      )}
+      <a
+        className="underline"
+        href={`${mediaFileSrc(parcelMediaStore(), source)}${source.media_format === "pdf" && first !== undefined ? `#page=${first}` : ""}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {t("original", { label })}
+      </a>
     </p>
   );
 }
@@ -56,16 +51,42 @@ function Heading({ label }: { label: string }) {
   return (
     <h3 className="flex items-center gap-2 text-[length:var(--text-caption)] text-[var(--color-muted)]">
       {label}
-      <Badge>{t("aiExtracted")}</Badge>
+      <Badge>{t("extracted")}</Badge>
     </h3>
   );
 }
 
 /**
- * What the complex's notice attachments state, read by the local model platform and admitted by
- * foundation only for the fact kinds whose hand-checked precision passed its gate.
- * Each kind is one notice — the newest that states it — so two plans never show side by side.
- * Labelled "AI 추출" because no person typed these values: a reader should know to check the page.
+ * A notice dated after the official register changes the plan the register still holds: whose plan
+ * this is, and both total areas by name and date. It goes away by itself once the register follows.
+ */
+function AheadOfRegister({ kind }: { kind: Kind }) {
+  const t = useTranslations("panels.complex.summary.documentFacts");
+  if (kind.standing !== "newer_than_official" || !kind.register || kind.total_m2 == null) {
+    return null;
+  }
+  const notice = kind.source.notice_number ?? t("notice");
+  const date = kind.source.notice_date ?? "";
+  const area = (value: number) => t("areaM2", { value: value.toLocaleString("ko-KR") });
+  return (
+    <div className="flex flex-col gap-1 text-[length:var(--text-body-sm)] text-[var(--color-ink)]">
+      <p>{t("aheadOfRegister", { notice, date })}</p>
+      <dl className="grid grid-cols-[1fr_auto] gap-x-2 tabular-nums">
+        <dt>{t("noticeTotal", { date })}</dt>
+        <dd>{area(kind.total_m2)}</dd>
+        <dt>{t("registerTotal", { date: kind.register.as_of })}</dt>
+        <dd>{area(kind.register.area_m2)}</dd>
+      </dl>
+    </div>
+  );
+}
+
+/**
+ * What the complex's notice attachments state, admitted by foundation only for the fact kinds whose
+ * hand-checked precision passed its gate.
+ * Each kind is one notice — the newest that states it — so two plans never show side by side; a
+ * notice whose table could not be read says so and opens the original.
+ * Labelled "자동 추출" because no person typed these values: a reader should know to check the page.
  */
 export function ComplexDocumentFactsSection({
   facts,
@@ -75,12 +96,22 @@ export function ComplexDocumentFactsSection({
   const t = useTranslations("panels.complex.summary.documentFacts");
   const landUse = facts?.kinds.land_use_area;
   const industries = facts?.kinds.invited_industry;
-  if (!landUse?.facts.length && !industries?.facts.length) return null;
+  if (!landUse && !industries?.facts.length) return null;
   return (
     <>
+      {landUse && landUse.facts.length === 0 && (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+            {t("landUse")}
+          </h3>
+          <p className="text-[length:var(--text-body-sm)] text-[var(--color-ink)]">{t("unread")}</p>
+          <SourceLine source={landUse.source} pages={[]} />
+        </section>
+      )}
       {landUse && landUse.facts.length > 0 && (
         <section className="flex flex-col gap-2">
           <Heading label={t("landUse")} />
+          <AheadOfRegister kind={landUse} />
           <table className="w-full text-[length:var(--text-body-sm)] text-[var(--color-ink)]">
             <thead className="text-[var(--color-muted)]">
               <tr>

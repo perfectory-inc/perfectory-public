@@ -129,6 +129,8 @@ describe("ComplexSummaryCard document facts", () => {
     run_id: "20991231T000000Z",
     kinds: {
       land_use_area: {
+        standing: "official",
+        total_m2: 125801.5,
         source: source(media_format),
         facts: [
           fact({ label: "산업시설용지", area_m2: 123456, ratio_pct: 61.5 }, 4),
@@ -142,10 +144,10 @@ describe("ComplexSummaryCard document facts", () => {
     },
   });
 
-  it("labels what the notices state as AI 추출 and opens the PDF at the page it was read on", () => {
+  it("labels what the notices state as 자동 추출 and opens the PDF at the page it was read on", () => {
     renderCard(complexInfo({ document_facts: facts() }));
 
-    expect(screen.getAllByText("AI 추출")).toHaveLength(2);
+    expect(screen.getAllByText("자동 추출")).toHaveLength(2);
     expect(screen.getByText("산업시설용지")).toBeTruthy();
     expect(screen.getByText("공공시설용지 · 도로")).toBeTruthy();
     expect(screen.getByText("123,456 ㎡")).toBeTruthy();
@@ -159,18 +161,54 @@ describe("ComplexSummaryCard document facts", () => {
     );
   });
 
-  it("names an HWP notice's page without a link the edge does not serve", () => {
+  it("opens an HWP notice whole, naming its page", () => {
     renderCard(complexInfo({ document_facts: facts("hwp") }));
 
-    expect(screen.queryByRole("link")).toBeNull();
-    expect(screen.getByText("원문 합성시 고시 제2099-1호 · 2099-01-01 · 7쪽")).toBeTruthy();
+    const link = screen.getByRole("link", {
+      name: "원문 합성시 고시 제2099-1호 · 2099-01-01 · 7쪽",
+    });
+    expect(link.getAttribute("href")).toBe(
+      `https://catalog.example.test/media/display/sha256/${SHA}.hwp`,
+    );
+  });
+
+  it("names both total areas while a notice is ahead of the official register", () => {
+    const ahead = facts();
+    Object.assign(ahead.kinds.land_use_area, {
+      standing: "newer_than_official",
+      register: { area_m2: 120000, as_of: "2098-06-01" },
+    });
+    renderCard(complexInfo({ document_facts: ahead }));
+
+    const body = document.body.textContent ?? "";
+    expect(body).toContain("합성시 고시 제2099-1호(2099-01-01) 기준, 공식 장부 반영 전");
+    expect(body).toContain("고시 전체 면적 (2099-01-01)125,801.5 ㎡");
+    expect(body).toContain("공식 장부 전체 면적 (2098-06-01)120,000 ㎡");
+  });
+
+  it("says a notice whose table was not proven is unread and opens it", () => {
+    const { source } = facts().kinds.land_use_area;
+    renderCard(
+      complexInfo({
+        document_facts: {
+          ...facts(),
+          kinds: { land_use_area: { standing: "unread", source, facts: [] } },
+        },
+      }),
+    );
+
+    expect(screen.getByText("못 읽음")).toBeTruthy();
+    expect(screen.queryByText("자동 추출")).toBeNull();
+    expect(screen.getByRole("link").getAttribute("href")).toBe(
+      `https://catalog.example.test/media/display/sha256/${SHA}.pdf`,
+    );
   });
 
   it("shows nothing for a complex with no admitted facts or an older profile", () => {
     renderCard(complexInfo());
-    expect(screen.queryByText("AI 추출")).toBeNull();
+    expect(screen.queryByText("자동 추출")).toBeNull();
     renderCard(complexInfo({ document_facts: { ...facts(), kinds: {} } }));
-    expect(screen.queryByText("AI 추출")).toBeNull();
+    expect(screen.queryByText("자동 추출")).toBeNull();
   });
 });
 

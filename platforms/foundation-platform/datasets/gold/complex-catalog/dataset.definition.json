@@ -155,9 +155,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 3,
+        "revision": 4,
         "schema_version": "foundation-platform.industrial_complex_gold_profile.v1",
-        "reason": "attributes.hierarchy_level, attributes.parent_official_complex_code and attributes.parent_method, optional: the Gold row's place in ILIS's tree and how its parent is known (official, or inferred from the code scheme until ILIS states it)"
+        "reason": "document_facts.*.standing, total_m2 and register, optional: how the notice's table stands against the official register's area, or that no table of it could be proven"
       },
       "consumers": [
         {
@@ -291,6 +291,26 @@
             },
             {
               "path": "document_facts.kinds.land_use_area.facts",
+              "required": true
+            },
+            {
+              "path": "document_facts.kinds.land_use_area.standing",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.land_use_area.total_m2",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.land_use_area.register",
+              "required": false
+            },
+            {
+              "path": "document_facts.kinds.land_use_area.register.area_m2",
+              "required": true
+            },
+            {
+              "path": "document_facts.kinds.land_use_area.register.as_of",
               "required": true
             },
             {

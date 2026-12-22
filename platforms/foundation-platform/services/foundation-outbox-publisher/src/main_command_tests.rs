@@ -1101,6 +1101,16 @@ fn copy_customer_photos_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// What the complexes' notices state, the lane complex_document_facts.
+#[test]
+fn complex_document_facts_command_is_explicit() -> anyhow::Result<()> {
+    assert_eq!(
+        parse_command(["foundation-outbox-publisher", "run-complex-document-facts"])?,
+        Command::RunComplexDocumentFacts
+    );
+    Ok(())
+}
+
 /// The court auction list collector.
 #[test]
 fn courtauction_go_kr_collect_command_is_explicit() -> anyhow::Result<()> {
