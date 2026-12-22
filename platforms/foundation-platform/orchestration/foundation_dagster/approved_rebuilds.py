@@ -13,6 +13,8 @@ now (january_preview.plan, the plan the preview prices):
 - a lane is asked for once every lane of the plan it reads has a successful run of the plan (PLAN_TAG; a run retried
   from its failure keeps it), so it reads every rebuilt input in its one run; a lane cut into 시도 is asked for each
   partition, and counts as ended when every partition has;
+- a tile lane is asked for as its stages, each after the one before (tile_stages): its inputs observed, every prefix
+  baked, then the merge and the release;
 - the run is the lane job's, with its run tags (role, size, the approval's time ceiling: collect_lane.run_tags), as the
   console's requests run (operator_requests.py);
 - once the plan's runs have cost contract checks.code_changed.approved_stop_usd, no lane is asked for and the alarm
@@ -34,6 +36,7 @@ from foundation_dagster import collect_lane
 from foundation_dagster import instigators
 from foundation_dagster import january_preview
 from foundation_dagster import sido_partitions
+from foundation_dagster import tile_lane
 
 SENSOR = "approved_rebuilds"
 PLAN_TAG = collect_lane.PLAN_TAG
@@ -59,6 +62,17 @@ def keys(approvals, upstream, loads):
     return {lane: f"{lane}@" + hashlib.sha256(json.dumps(
                 sorted((each, approvals[each]) for each in ancestors(lane) if each in approvals)).encode()).hexdigest()[:16]
             for lane in steps}
+
+
+def tile_stages(tiles, above):
+    """The stages of each tile lane (`tiles` {lane: {name: job}} of its jobs, tile_lane.py) as the plan asks for them, first
+    to last: {lane: [(stage, its job, what it waits for)]}, the first for `above(lane)`, the last under the lane's name."""
+    stages = {}
+    for lane, jobs in tiles.items():
+        observed, baked = f"{lane}_inputs", f"{lane}_prefixes"
+        stages[lane] = [(observed, jobs[observed], set(above(lane))), (baked, jobs[baked], {observed}),
+                        (lane, jobs[f"{lane}_job"], {baked})]
+    return stages
 
 
 def started(instance, plan):
@@ -105,14 +119,16 @@ def stopped(cost, stop_usd, waiting):
 
 
 def definition(plan, upstream, partitions, jobs, hourly, stop_usd, interval, status):
-    """The sensor of `plan` ({lane: run key}); `partitions` {lane: its partition keys}, `jobs` {lane: its lane job},
+    """The sensor of `plan` ({lane: run key}); `partitions` {lane: its partition keys, or the name of its dynamic
+    partitions}, `jobs` {lane: its lane job},
     `hourly` {lane: its run's hourly price}, `stop_usd` the plan's stop, `status` its default (instigators.rebuilds_status)."""
     @sensor(name=SENSOR, jobs=list(jobs.values()), default_status=status,
             minimum_interval_seconds=interval,
             description="Asks once for each approved lane and each load below one, after the lanes of the plan it reads.")
     def ask(context):
         records = started(context.instance, plan)
-        left = owed(records, plan, partitions)
+        left = owed(records, plan, {lane: context.instance.get_dynamic_partitions(parts) if isinstance(parts, str) else parts
+                                    for lane, parts in partitions.items()})
         cost = spent(records, plan, hourly, time.time())
         waiting = sorted(lane for lane, parts in left.items() if parts)
         if waiting and cost >= stop_usd:
@@ -130,21 +146,32 @@ def definition(plan, upstream, partitions, jobs, hourly, stop_usd, interval, sta
     return ask
 
 
-def sensors(loads, assets, platform, job_list, declaration):
+def sensors(loads, assets, platform, job_list, declaration, tiles):
     """[the sensor of the owner's approved rebuilds], [] while no approval names a load's code version now; `loads` is
-    {job_id: its job}, `assets` the code location's (a lane's multi-asset is named for it)."""
+    {job_id: its job}, `assets` the code location's (a lane's multi-asset is named for it), `tiles` tile_stages'."""
+    def above(job_id):
+        return set(collect_lane.producers(job_id, platform, job_list, declaration))
+
     versions = {each.node_def.name: set(each.code_versions_by_key.values()) for each in assets
                 if getattr(each, "node_def", None) and each.node_def.name in loads}
+    versions |= {job_id: {collect_lane.files_version(tile_lane.PARTITION_SHAPE)} for job_id in tiles}
     approvals = approved(platform, versions)
     if not approvals:
         return []
-    upstream = {job_id: set(collect_lane.producers(job_id, platform, job_list, declaration)) for job_id in loads}
-    plan = keys(approvals, upstream, set(loads))
+    upstream = {job_id: above(job_id) for job_id in loads}
+    jobs, lane_of, partitions = dict(loads), {job_id: job_id for job_id in loads}, {}
+    for job_id, stages in tile_stages(tiles, above).items():
+        for stage, job, waits in stages:
+            jobs[stage], lane_of[stage], upstream[stage] = job, job_id, waits
+        partitions[stages[1][0]] = tile_lane.prefixes(job_id).name
+        if job_id in approvals:  # a changed recipe: every stage, from the first
+            approvals[stages[0][0]] = approvals.pop(job_id)
+    plan = keys(approvals, upstream, set(jobs))
     lanes = collect_lane.lanes_here(platform)
     parts = sido_partitions.definition(platform)
-    partitions = {job_id: parts.get_partition_keys() for job_id in plan
-                  if sido_partitions.partitioned(job_id, lanes[job_id], job_list)}
-    return [definition(plan, upstream, partitions, {job_id: loads[job_id] for job_id in plan},
-                       {job_id: collect_lane.hourly_usd(platform, job_id) for job_id in plan},
+    partitions |= {job_id: parts.get_partition_keys() for job_id in plan
+                   if job_id in loads and sido_partitions.partitioned(job_id, lanes[job_id], job_list)}
+    return [definition(plan, upstream, partitions, {stage: jobs[stage] for stage in plan},
+                       {stage: collect_lane.hourly_usd(platform, lane_of[stage]) for stage in plan},
                        platform["checks"]["code_changed"]["approved_stop_usd"],
                        platform["dagster"]["automation"]["minimum_interval_seconds"], instigators.rebuilds_status(platform))]
