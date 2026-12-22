@@ -269,6 +269,40 @@ async fn regions_list_children_and_follow_a_renumbered_parent() -> Outcome {
     Ok(())
 }
 
+/// 2026-12-22: 세종 has a 시군구 row alone, so the 시도 list left it out and its dongs could not be reached.
+#[tokio::test]
+async fn a_single_tier_city_is_a_sido_and_its_one_sigungu() -> Outcome {
+    let (app, _dir) = service_with(
+        "INSERT INTO regions VALUES ('9811000000', '나상시', '나상시', NULL, NULL), \
+           ('9811010100', '나동', '나상시 나동', NULL, NULL), \
+           ('9711000000', '다구', '다상도 다구', NULL, NULL);",
+    )?;
+    let codes = |answer: &serde_json::Value| -> Vec<String> {
+        answer["regions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|region| region["code"].as_str().map(str::to_owned))
+            .collect()
+    };
+    let (_, _, top) = get(&app, "/v1/regions").await?;
+    assert_eq!(
+        codes(&top),
+        ["98", "99"],
+        "97's 시군구 names a 시도 above it: a gap in the names, not a city"
+    );
+    assert_eq!(top["regions"][0]["level"], "sido");
+    let (_, _, city) = get(&app, "/v1/regions?parent=98").await?;
+    assert_eq!(codes(&city), ["98110"]);
+    let (_, _, dongs) = get(&app, "/v1/regions?parent=98110").await?;
+    assert_eq!(codes(&dongs), ["98110101"]);
+    assert_eq!(
+        get(&app, "/v1/regions?parent=97").await?.0,
+        StatusCode::NOT_FOUND
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn the_queryables_are_a_json_schema() -> Outcome {
     let (app, _dir) = service()?;

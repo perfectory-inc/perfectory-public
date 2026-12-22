@@ -123,6 +123,15 @@ impl Level {
     }
 }
 
+/// The one 시군구 of a 시도 with no row of its own, as SQL over the region table's `r`: a single-tier city (세종) has a
+/// 시군구 row alone, its name with nothing above it, and stands in the 시도 list too.
+fn single_tier(table: &str) -> String {
+    format!(
+        "substr(r.code, 6) = '00000' AND substr(r.code, 3, 3) <> '000' AND r.full_name = r.name \
+         AND NOT EXISTS (SELECT 1 FROM {table} s WHERE s.code = substr(r.code, 1, 2) || '00000000')"
+    )
+}
+
 /// The 10-digit code of a prefix: zeros after it.
 fn padded(prefix: &str) -> String {
     format!("{prefix:0<10}")
@@ -220,10 +229,12 @@ pub fn children(
             };
             let held: bool = connection.query_row(
                 &format!(
-                    "SELECT count(*) > 0 FROM {} WHERE code = ?",
-                    state.regions.table
+                    "SELECT count(*) > 0 FROM {table} r WHERE r.code = ? \
+                     OR (length(?) = 2 AND starts_with(r.code, ?) AND {single_tier})",
+                    table = state.regions.table,
+                    single_tier = single_tier(&state.regions.table),
                 ),
-                [padded(&prefix)],
+                [&padded(&prefix), &prefix, &prefix],
                 |row| row.get(0),
             )?;
             if !held {
@@ -235,11 +246,19 @@ pub fn children(
             (prefix, child, resolved)
         }
     };
+    let of_level = if child == Level::Sido {
+        format!(
+            "(({}) OR ({}))",
+            child.rows(),
+            single_tier(&state.regions.table)
+        )
+    } else {
+        child.rows().to_owned()
+    };
     let mut statement = connection.prepare(&format!(
-        "SELECT code, name, full_name, lat, lon FROM {} \
-         WHERE starts_with(code, ?) AND {} ORDER BY code",
+        "SELECT r.code, r.name, r.full_name, r.lat, r.lon FROM {} r \
+         WHERE starts_with(r.code, ?) AND {of_level} ORDER BY r.code",
         state.regions.table,
-        child.rows()
     ))?;
     let regions = statement
         .query_map([&prefix], |row| {
