@@ -86,6 +86,9 @@ pub mod json_lines_parquet;
 /// Shared FLOOR producer and native resource contract support.
 pub mod building_register_zip_lines;
 
+/// The Bronze zip and the handoff files of the building-register exports.
+pub mod register_handoff;
+
 /// Shared FLOOR producer and native resource contract support.
 pub mod building_register_snapshot;
 
