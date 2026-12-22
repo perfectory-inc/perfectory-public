@@ -273,7 +273,7 @@ pub(crate) const BOUNDARY_SERVED_BUILD: KindBuild = KindBuild {
 };
 
 /// Whether the run is a rehearsal: every row built, checked and compared with the head, and nothing
-/// committed (no table created, no tag moved). The lane's `rehearsal` job sets it (lanes.py).
+/// committed (no table created, no tag moved). The lane's `rehearsal` job sets it (rehearsal_lane.py).
 pub(crate) const REHEARSAL_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_REHEARSAL";
 
 /// The unit price Gold's versions table, the unit official price: built on AWS from its inputs' heads since B5 of the Basin move, the

@@ -966,7 +966,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             if "max_cost_usd" in entry or entry["scope"] == "whole":
                 self.assertLessEqual({"scope", "max_cost_usd", "approved"}, set(entry), lane)
                 self.assertLessEqual(set(entry), {"scope", "max_cost_usd", "approved", "job"}, lane)
-                # Another job of the lane: a tile lane's address (tile_lane.py), a versions build's rehearsal (lanes.py).
+                # Another job of the lane: a tile lane's address (tile_lane.py), a versions build's rehearsal (rehearsal_lane.py).
                 if "job" in entry:
                     self.assertIn(entry["job"], ("address", "rehearsal"), lane)
                     held = CONTRACT["collect"]["lanes"][lane]

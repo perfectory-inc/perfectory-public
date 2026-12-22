@@ -51,7 +51,7 @@ artifact, where a worker reads them with gh.
   writing nothing (collect_lane.VERIFY_SIDO_TAG, the served_matches_gold check). A verifying lane checks.launch.lanes
   does not name is launched as a whole run for the January launch check (contract checks.acceptance: its 시도 alone, at
   its cost) once the acceptance names the owner's approval. An entry's `job` launches that job of the lane: `address`
-  (tile_lane.py), or `rehearsal` (lanes.rehearsal_job: every row built and compared with the head, nothing committed). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY. A
+  (tile_lane.py), or `rehearsal` (rehearsal_lane.py: every row built and compared with the head, nothing committed). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY. A
   lane already queued or going is refused. Its one mutation (LAUNCH_MUTATION) is a launch: no national run of a 시도
   lane (owner 2026-12-17), no other write.
 - launch-training (coordinator 2026-12-19: the national training succeeds in one go on 2027-01-02): one Dagster
