@@ -9,7 +9,7 @@
 -- - A (management key, reference date)'s correction notices resolve to the newest notice, then the
 --   higher price (Spark's `ROW_NUMBER` over `notice_date DESC, price_won DESC`: nulls last).
 -- - A unit the exclusive units name no 동 or 호 for (null, empty or spaces) has a null name, not the
---   Spark job's empty string (W121g, coordinator 2026-12-11): an empty string is a value every reader
+--   Spark job's empty string: an empty string is a value every reader
 --   would have to know is none. Its other names are kept as written.
 --
 -- Input (`unit_official_price_stage::load`): price_source(mgmt_key, base_date, notice_date,

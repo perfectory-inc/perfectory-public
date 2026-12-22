@@ -16,10 +16,10 @@ use foundation_normalization_domain::{
     normalize_building_register_floor, resolve_building_floors, BuildingFloorCounts,
     FloorRowEvidence, NormalizedBuildingRegisterFloor, RawBuildingRegisterFloor,
 };
+use foundation_shared_kernel::Sha256Hex;
 use lakehouse_domain::{LakehouseTableContract, SILVER_BUILDING_REGISTER_FLOORS};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue};
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use columns::{building_register_floor_transport_columns, column_names};
@@ -501,7 +501,7 @@ fn floor_entity_context_pack_value(
         "schema_version": schema_version,
         "context_pack_id": format!(
             "floor-context-pack:{}",
-            sha256_hex(context_pack_seed.as_bytes())
+            Sha256Hex::of(context_pack_seed.as_bytes()).as_str()
         ),
         "source_system": "foundation-platform.silver.building_register_floors",
         "target": {
@@ -766,7 +766,7 @@ fn validate_handoff_row(
     if row.normalization_status == "proposal_required" {
         increment_metric(quality_metrics, "proposal_required_count");
     }
-    if !is_lowercase_sha256(&row.row_checksum_sha256) {
+    if Sha256Hex::parse(&row.row_checksum_sha256).is_err() {
         increment_metric(quality_metrics, "invalid_checksum_count");
     }
 }
@@ -883,7 +883,7 @@ fn row_checksum(
     if let JsonValue::Object(record) = &mut payload {
         record.remove("row_checksum_sha256");
     }
-    Ok(sha256_hex(compact_json_line(&payload)?.as_bytes()))
+    Ok(Sha256Hex::of(compact_json_line(&payload)?.as_bytes()).into())
 }
 
 fn optional_string_json(value: Option<&String>) -> JsonValue {
@@ -917,21 +917,4 @@ pub(crate) fn validate_lineage_part(
     Err(BuildingRegisterFloorSilverPlanError::InvalidInput(format!(
         "{label} must be non-empty text without surrounding whitespace"
     )))
-}
-
-fn is_lowercase_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut checksum, byte| {
-            use std::fmt::Write as _;
-            let _ = write!(&mut checksum, "{byte:02x}");
-            checksum
-        })
 }
