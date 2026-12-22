@@ -26,6 +26,14 @@ class IdentityOnAws(unittest.TestCase):
         for address in ("aws_ecs_service.identity", "terraform_data.identity_setup", "terraform_data.database_bootstrap"):
             self.assertFalse([name for name in references(body(address)) if "identity_masterkey" in name], address)
 
+    def test_a_line_of_the_contract_lets_a_staff_member_back_in_and_says_what_it_did(self) -> None:
+        """The line reaches the configuration run, names no one in this public repository, and its output is readable."""
+        self.assertIn("local.contract.identity.recoveries", text("local.identity_config_inputs"))
+        for line in aws_stack.contract()["identity"]["recoveries"]:
+            self.assertRegex(line["user"], r"^(owner|[0-9]{6,32})$")
+        provisioner = json.dumps(body("terraform_data.recovery", aws_stack.STACK.parent / "identity-zitadel")["provisioner"])
+        self.assertNotIn("var.admin_token", provisioner)  # a sensitive value there hides everything the run says
+
     def test_the_break_glass_account_is_made_with_its_second_factor_and_a_person_reading_it_is_an_alarm(self) -> None:
         # Scale-ledger S29: generated credentials, set as the user is made, renewed by a new generation.
         glass = aws_stack.contract()["identity"]["break_glass"]
