@@ -34,7 +34,7 @@ run_coordinator:
 # No tag limit: Dagster counts a run against its tag limits before it asks its pool, so a lane's
 # second run, which its pool holds back, would take a place of its kind from another lane. The lakehouse maintenance
 # is one at a time by its own pool, `lakehouse_maintenance` (aws/maintenance.py).
-# test_dagster_aws_collectors.py holds these numbers to the contract and runs the queue through Dagster's dequeue.
+# test_dagster_aws_run_queue.py holds these numbers to the contract and runs the queue through Dagster's dequeue.
 concurrency:
   pools:
     granularity: run
