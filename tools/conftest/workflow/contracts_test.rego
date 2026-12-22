@@ -298,15 +298,13 @@ test_packages_write_without_signing_is_refused if {
 	refused(array.concat(one(valid), named("foundation-release-build.yml", alone)))
 }
 
-test_actions_write_only_in_the_two_schedule_only_files if {
-	pruner := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "actions": "write"}}])
-	accepted(array.concat(one(valid), named("ci-cache-budget.yml", pruner)))
-	accepted(array.concat(one(valid), named("rerun-runner-failures.yml", pruner)))
+test_actions_write_only_in_the_re_run_file if {
+	rerunner := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "actions": "write"}}])
+	accepted(array.concat(one(valid), named("rerun-runner-failures.yml", rerunner)))
 	# W136: the re-run also runs after each release build of main.
-	accepted(array.concat(one(valid), named("rerun-runner-failures.yml", after_release(pruner))))
-	refused(array.concat(one(valid), named("ci-cache-budget.yml", after_release(pruner))))
-	refused(array.concat(one(valid), named("other.yml", pruner)))
-	refused(array.concat(one(valid), named("ci-cache-budget.yml", object.union(pruner, {"true": {"push": {"branches": ["main"]}}}))))
+	accepted(array.concat(one(valid), named("rerun-runner-failures.yml", after_release(rerunner))))
+	refused(array.concat(one(valid), named("other.yml", rerunner)))
+	refused(array.concat(one(valid), named("rerun-runner-failures.yml", object.union(rerunner, {"true": {"push": {"branches": ["main"]}}}))))
 }
 
 # W123: the CI-health alert jobs take the alarm role's token, by name, in their two schedule-only files only.
@@ -573,8 +571,8 @@ test_the_release_build_signing_job_refuses_each_widening if {
 
 # actions: write stays job-level, beside contents: read, in schedule-only files.
 test_actions_write_refuses_each_widening if {
-	pruner := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "actions": "write"}}])
-	refused(array.concat(one(valid), named("rerun-runner-failures.yml", json.patch(pruner, [{"op": "add", "path": "/true/push", "value": {"branches": ["main"]}}]))))
-	refused(array.concat(one(valid), named("ci-cache-budget.yml", json.patch(pruner, [{"op": "add", "path": "/permissions/actions", "value": "write"}]))))
-	refused(array.concat(one(valid), named("ci-cache-budget.yml", json.patch(pruner, [{"op": "replace", "path": "/jobs/issue/permissions/contents", "value": "write"}]))))
+	rerunner := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "actions": "write"}}])
+	refused(array.concat(one(valid), named("rerun-runner-failures.yml", json.patch(rerunner, [{"op": "add", "path": "/true/push", "value": {"branches": ["main"]}}]))))
+	refused(array.concat(one(valid), named("rerun-runner-failures.yml", json.patch(rerunner, [{"op": "add", "path": "/permissions/actions", "value": "write"}]))))
+	refused(array.concat(one(valid), named("rerun-runner-failures.yml", json.patch(rerunner, [{"op": "replace", "path": "/jobs/issue/permissions/contents", "value": "write"}]))))
 }

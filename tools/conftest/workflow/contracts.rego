@@ -240,7 +240,7 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 	file_name(path) == "foundation-release-build.yml"
 	release_trigger(document)
 } else := {"actions"} if {
-	file_name(path) in {"ci-cache-budget.yml", "rerun-runner-failures.yml"}
+	file_name(path) == "rerun-runner-failures.yml"
 	schedule_only(document)
 } else := {"actions"} if {
 	# W136 2026-12-11: the re-run also runs after each release build of main, so a build Sigstore's log failed is
