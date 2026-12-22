@@ -11,17 +11,13 @@
 //! - orphan: R2 holds a key no index row names (or a key that is no media key), older than
 //!   `orphan_min_age_hours`. A younger one's line may still be on its way to Silver: on 2026-10-26 a
 //!   collector stopped at its time limit after storing photos and before committing their lines.
-//!   With `media.reconcile.delete_orphans` the run deletes them, only when it read every index.
-//!
-//! - retired: a key whose object left this store for a store of `media.reconcile.retired_to` (the
-//!   old listing import's customer photos, item 12): a copy of the same name is there. The run
-//!   deletes it from this public store once no index names it (a content key may be an auction
-//!   photo's too); while an index is unread it keeps it and counts it as referenced.
+//!   The run deletes none: `kept_orphans` of them are known and kept (the contract says what they are), and only
+//!   what is past that number, `orphans_new`, fails its check.
 //!
 //! Every run reads the indexes at their heads (a few hundred thousand keys, one `DuckDB` query each)
 //! and lists the prefix (about one call per thousand objects; the keys are hashes, so the listing
-//! cannot be narrowed). It keeps nothing between runs and writes nothing but those deletes: the
-//! outcome is `unchanged` unless it deleted one, and the counts are the lane's summary checks.
+//! cannot be narrowed). It keeps nothing between runs and writes nothing: the outcome is always
+//! `unchanged`, and the counts are the lane's summary checks.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -49,9 +45,8 @@ struct Store {
     prefix: String,
     index_tables: Vec<String>,
     key_list_tables: BTreeMap<String, KeyList>,
-    retired_to: Vec<String>,
     orphan_min_age_hours: i64,
-    delete_orphans: bool,
+    kept_orphans: usize,
 }
 
 /// Where a table's rows list object keys: a JSON column and the path of the list in it.
@@ -128,11 +123,8 @@ fn store() -> anyhow::Result<Store> {
         index_tables: Vec<String>,
         #[serde(default)]
         key_list_tables: BTreeMap<String, KeyList>,
-        #[serde(default)]
-        retired_to: Vec<String>,
         orphan_min_age_hours: i64,
-        #[serde(default)]
-        delete_orphans: bool,
+        kept_orphans: usize,
     }
     let contract: Contract = serde_json::from_str(crate::data_go_kr_onbid_collect::CONTRACT_JSON)
         .context("data-go-kr-onbid.contract.json media does not parse")?;
@@ -148,9 +140,8 @@ fn store() -> anyhow::Result<Store> {
         ),
         index_tables: media.reconcile.index_tables,
         key_list_tables: media.reconcile.key_list_tables,
-        retired_to: media.reconcile.retired_to,
         orphan_min_age_hours: media.reconcile.orphan_min_age_hours,
-        delete_orphans: media.reconcile.delete_orphans,
+        kept_orphans: media.reconcile.kept_orphans,
     })
 }
 
@@ -180,36 +171,6 @@ fn listed_key(prefix: &str, key: &str) -> anyhow::Result<Option<String>> {
         .split_once('.')
         .with_context(|| format!("a listed key names no media key: {key:?}"))?;
     key_of(prefix, sha256, media_format).map(Some)
-}
-
-/// Of the listed keys of this store, the ones that left it: no index or key list names them and a
-/// copy of the same name is among `moved` (names, without their store's prefix), and R2 says it was
-/// written before `cutoff`: a younger one's line may still be on its way, and one with no time waits.
-fn retirable(
-    prefix: &str,
-    listed: &[R2InventoryObject],
-    referenced: &BTreeSet<String>,
-    moved: &BTreeSet<String>,
-    cutoff: DateTime<Utc>,
-) -> BTreeSet<String> {
-    listed
-        .iter()
-        .filter(|object| {
-            object
-                .last_modified
-                .as_deref()
-                .and_then(|time| DateTime::parse_from_rfc3339(time).ok())
-                .is_some_and(|modified| modified <= cutoff)
-        })
-        .map(|object| &object.key)
-        .filter(|key| {
-            !referenced.contains(*key)
-                && key
-                    .strip_prefix(prefix)
-                    .is_some_and(|name| moved.contains(name))
-        })
-        .cloned()
-        .collect()
 }
 
 /// What one listing says of the referenced keys.
@@ -292,7 +253,6 @@ pub async fn run() -> anyhow::Result<()> {
     let mut referenced = BTreeSet::new();
     let mut foreign = 0_usize;
     let mut tables = serde_json::Map::new();
-    let mut unread_indexes = 0_usize;
     let lists = store
         .key_list_tables
         .iter()
@@ -308,7 +268,6 @@ pub async fn run() -> anyhow::Result<()> {
             .await?
             .flatten()
         else {
-            unread_indexes += usize::from(list.is_none());
             tables.insert(table.clone(), json!({"snapshot_id": null, "keys": 0}));
             continue;
         };
@@ -354,51 +313,8 @@ pub async fn run() -> anyhow::Result<()> {
         .inventory_audit(R2InventoryRequest::new(Some(&store.prefix), Some(1000))?)
         .await
         .with_context(|| format!("failed to list {}", store.prefix))?;
-    let mut moved = BTreeSet::new();
-    for moved_to in &store.retired_to {
-        let copies = objects
-            .inventory_audit(R2InventoryRequest::new(Some(moved_to), Some(1000))?)
-            .await
-            .with_context(|| format!("failed to list {moved_to}"))?;
-        moved.extend(
-            copies
-                .objects()
-                .iter()
-                .filter_map(|object| object.key.strip_prefix(moved_to.as_str()))
-                .map(str::to_owned),
-        );
-    }
     let cutoff = Utc::now() - Duration::hours(store.orphan_min_age_hours);
-    let mut retire = retirable(
-        &store.prefix,
-        listing.objects(),
-        &referenced,
-        &moved,
-        cutoff,
-    );
-    // An index without a snapshot named nothing this run, so none of its keys may be retired.
-    let kept = if unread_indexes == 0 {
-        0
-    } else {
-        let kept = retire.len();
-        referenced.append(&mut retire);
-        kept
-    };
-    let (gone, present): (Vec<_>, Vec<_>) = listing
-        .objects()
-        .iter()
-        .cloned()
-        .partition(|object| retire.contains(&object.key));
-    // A retired key is deleted only here: no index named it when they were read, and its copy is kept.
-    let (retired, retire_failed) = delete(gone.into_iter().map(|object| object.key)).await?;
-    let verdict = compare(&referenced, &present, cutoff)?;
-    // An orphan goes only when every index was read: an unread one may name it.
-    let delete_orphans = store.delete_orphans && unread_indexes == 0;
-    let (orphans_deleted, orphan_delete_failed) = if delete_orphans {
-        delete(verdict.orphans.iter().cloned()).await?
-    } else {
-        (Vec::new(), Vec::new())
-    };
+    let verdict = compare(&referenced, listing.objects(), cutoff)?;
     let mut summary = json!({
         "prefix": store.prefix,
         "tables": tables,
@@ -407,57 +323,22 @@ pub async fn run() -> anyhow::Result<()> {
         "listed_objects": listing.objects().len(),
         "list_requests": listing.list_request_count(),
         "missing": verdict.missing.len(),
-        // What is left of them: the deleted ones are counted in orphans_deleted.
-        "orphans": verdict.orphans.len() - orphans_deleted.len(),
+        "orphans": verdict.orphans.len(),
+        "orphans_new": verdict.orphans.len().saturating_sub(store.kept_orphans),
         "orphan_bytes": verdict.orphan_bytes,
         "orphans_by_day": verdict.orphans_by_day,
         "orphan_sample_by_day": verdict.orphan_sample_by_day,
-        "delete_orphans": delete_orphans,
-        "orphans_deleted": orphans_deleted.len(),
-        "orphan_delete_failed": orphan_delete_failed.len(),
         "young_unreferenced": verdict.young_unreferenced,
         "orphan_min_age_hours": store.orphan_min_age_hours,
         "missing_sample": verdict.missing.iter().take(SAMPLE).collect::<Vec<_>>(),
         "orphan_sample": verdict.orphans.iter().take(SAMPLE).collect::<Vec<_>>(),
-        "retired": retired.len(),
-        "retire_failed": retire_failed.len(),
-        "retire_kept": kept,
-        "retired_to_listed": moved.len(),
-        "retired_sample": retired.iter().take(SAMPLE).collect::<Vec<_>>(),
-        "retire_failed_sample": retire_failed.iter().take(SAMPLE).collect::<Vec<_>>(),
     });
     if let (Some(version), JsonValue::Object(fields)) = (rebuild, &mut summary) {
         fields.insert(code_change::REBUILT_UNDER.to_owned(), json!(version));
     }
     println!("media-reconcile {summary}");
-    let outcome = if retired.is_empty() && orphans_deleted.is_empty() {
-        "unchanged"
-    } else {
-        "changed"
-    };
-    foundation_publisher_core::pipes::outcome(outcome, Some(&summary));
+    foundation_publisher_core::pipes::outcome("unchanged", Some(&summary));
     Ok(())
-}
-
-/// Deletes `keys` with the lane's write pair: those it deleted and those it could not.
-async fn delete(
-    keys: impl ExactSizeIterator<Item = String>,
-) -> anyhow::Result<(Vec<String>, Vec<String>)> {
-    let (mut deleted, mut failed) = (Vec::new(), Vec::new());
-    if keys.len() == 0 {
-        return Ok((deleted, failed));
-    }
-    let writer = R2ObjectStorage::from_env().context("deletes go with the lane's write pair")?;
-    for key in keys {
-        match writer.delete_object(&key).await {
-            Ok(()) => deleted.push(key),
-            Err(error) => {
-                eprintln!("media-reconcile: delete {key}: {error}");
-                failed.push(key);
-            }
-        }
-    }
-    Ok((deleted, failed))
 }
 
 #[cfg(test)]
@@ -487,36 +368,6 @@ mod tests {
             .index_tables
             .contains(&"silver.onbid_real_estate_item_photo".to_owned()));
         assert_eq!(store.orphan_min_age_hours, 48);
-        assert_eq!(store.retired_to, ["media/listing-photo/sha256/"]);
-        assert!(!store.delete_orphans);
-    }
-
-    #[test]
-    fn a_key_goes_only_when_no_index_names_it_and_its_copy_is_kept() {
-        let prefix = "media/display/sha256/";
-        let moved_one = key_of(prefix, &hash('a'), "jpg").unwrap();
-        let shared = key_of(prefix, &hash('b'), "jpg").unwrap();
-        let unmoved = key_of(prefix, &hash('c'), "jpg").unwrap();
-        let other_format = key_of(prefix, &hash('d'), "png").unwrap();
-        let young = key_of(prefix, &hash('e'), "jpg").unwrap();
-        let untimed = key_of(prefix, &hash('f'), "jpg").unwrap();
-        let old = Some("2026-12-01T00:00:00Z");
-        let mut listed: Vec<_> = [&moved_one, &shared, &unmoved, &other_format]
-            .into_iter()
-            .map(|key| object(key, old))
-            .collect();
-        listed.push(object(&young, Some("2026-12-18T00:00:00Z")));
-        listed.push(object(&untimed, None));
-        let referenced = BTreeSet::from([shared]);
-        let moved: BTreeSet<_> = ['a', 'b', 'd', 'e', 'f']
-            .into_iter()
-            .map(|c| format!("{}.jpg", hash(c)))
-            .collect();
-        let cutoff: DateTime<Utc> = "2026-12-17T00:00:00Z".parse().unwrap();
-        assert_eq!(
-            retirable(prefix, &listed, &referenced, &moved, cutoff),
-            BTreeSet::from([moved_one])
-        );
     }
 
     #[test]
