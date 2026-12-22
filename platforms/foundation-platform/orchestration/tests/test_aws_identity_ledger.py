@@ -221,7 +221,7 @@ class TheRestoreOnAws(unittest.TestCase):
         self.assertEqual(zitadel["data"]["zitadel_org"]["staff"]["id"], "${local.org_id}")
         exactly_one = "${length(local.owner_ids) == 1}"
         self.assertEqual(zitadel["output"]["results"]["precondition"][0]["condition"], exactly_one)
-        grant = zitadel["resource"]["zitadel_user_grant"]["access_owner"]
+        grant = zitadel["resource"]["zitadel_user_grant"]["staff"]
         self.assertEqual(grant["lifecycle"][0]["precondition"][0]["condition"], exactly_one)
         results = zitadel["output"]["results"]["value"]
         self.assertRegex(results, r"owner_subject +=  *one\(local\.owner_ids\)")

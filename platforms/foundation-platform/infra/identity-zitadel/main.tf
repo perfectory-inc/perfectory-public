@@ -107,6 +107,11 @@ variable "login_policy" {
   type        = string
 }
 
+variable "staff_grants" {
+  description = "platforms/identity-platform/config/staff-grants.v1.json, as read."
+  type        = string
+}
+
 variable "member_org_name" {
   description = "The organization members sign in to, apart from staff (the contract's identity.zitadel.member_org)."
   type        = string
@@ -381,19 +386,39 @@ resource "zitadel_application_oidc" "console" {
   }
 }
 
-# The owner holds the platform's Admin role and the office verifier role, so the first reviewer and verifier exist
-# without a hand step; other staff are given Operator or BrokerVerifier by a grant in Zitadel, as Access's are.
-resource "zitadel_user_grant" "platform_owner" {
+# What staff may do: the rows of staff-grants.v1.json that have not ended, one grant a person and project. The file is also
+# the record of who asked, who approved and why, so a right is given there and nowhere else. The owner holds the
+# platform's Admin role and the office verifier role, so the first reviewer and verifier exist without a hand step.
+locals {
+  staff_rights = [for grant in jsondecode(var.staff_grants).grants : grant if grant.ended == null]
+  staff_roles = {
+    platform = { for name, role in zitadel_project_role.member : name => role.role_key }
+    access   = { (local.access.role) = zitadel_project_role.access.role_key }
+  }
+}
+
+resource "zitadel_user_grant" "staff" {
+  for_each   = { for grant in local.staff_rights : "${grant.who}/${grant.project}" => grant... }
   org_id     = local.org_id
-  project_id = zitadel_project.platform.id
-  user_id    = one(local.owner_ids)
-  role_keys  = [zitadel_project_role.member["Admin"].role_key, zitadel_project_role.member["BrokerVerifier"].role_key]
+  project_id = { platform = zitadel_project.platform.id, access = zitadel_project.access.id }[each.value[0].project]
+  user_id    = each.value[0].who == "owner" ? one(local.owner_ids) : each.value[0].who
+  role_keys  = [for grant in each.value : local.staff_roles[grant.project][grant.role]]
   lifecycle {
     precondition {
       condition     = length(local.owner_ids) == 1
       error_message = local.owner_found
     }
   }
+}
+
+moved {
+  from = zitadel_user_grant.platform_owner
+  to   = zitadel_user_grant.staff["owner/platform"]
+}
+
+moved {
+  from = zitadel_user_grant.access_owner
+  to   = zitadel_user_grant.staff["owner/access"]
 }
 
 # A staff member who lost their authenticator or is locked, back in by a line of the contract (identity.recoveries_reason
@@ -591,19 +616,6 @@ resource "zitadel_project_role" "access" {
   project_id   = zitadel_project.access.id
   role_key     = local.access.role
   display_name = local.access.role
-}
-
-resource "zitadel_user_grant" "access_owner" {
-  org_id     = local.org_id
-  project_id = zitadel_project.access.id
-  user_id    = one(local.owner_ids)
-  role_keys  = [zitadel_project_role.access.role_key]
-  lifecycle {
-    precondition {
-      condition     = length(local.owner_ids) == 1
-      error_message = local.owner_found
-    }
-  }
 }
 
 # Access reads the address from the ID token (its generic OIDC connector), so the token carries the user info.

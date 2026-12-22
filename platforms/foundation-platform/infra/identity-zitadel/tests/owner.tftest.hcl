@@ -26,6 +26,7 @@ variables {
   console_applications  = file("../../../identity-platform/config/staff-console-applications.v1.json")
   member_applications   = file("../../../identity-platform/config/member-applications.v1.json")
   login_policy          = file("../../../identity-platform/config/staff-login-policy.v1.json")
+  staff_grants          = file("../../../identity-platform/config/staff-grants.v1.json")
   principal_policy      = file("../../../identity-platform/config/workload-principal-policy.v1.json")
   principal_kind_action = file("../../../identity-platform/infra/zitadel/actions/principal-kind.js")
   access                = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).staff.access)
@@ -109,11 +110,11 @@ run "the_owner_is_found_at_the_org_domain" {
     error_message = "the owner is the one user found at the org's domain"
   }
   assert {
-    condition     = zitadel_user_grant.access_owner.user_id == "999999999999999999"
+    condition     = zitadel_user_grant.staff["owner/access"].user_id == "999999999999999999"
     error_message = "the Access grant goes to the owner"
   }
   assert {
-    condition     = zitadel_user_grant.platform_owner.user_id == "999999999999999999" && contains(zitadel_user_grant.platform_owner.role_keys, "Admin") && contains(zitadel_user_grant.platform_owner.role_keys, "BrokerVerifier")
+    condition     = zitadel_user_grant.staff["owner/platform"].user_id == "999999999999999999" && contains(zitadel_user_grant.staff["owner/platform"].role_keys, "Admin") && contains(zitadel_user_grant.staff["owner/platform"].role_keys, "BrokerVerifier")
     error_message = "the owner holds the platform's Admin role and the office verifier role, the first listing reviewer and office verifier"
   }
   assert {
@@ -129,7 +130,7 @@ run "no_owner_stops_the_plan" {
     target = data.zitadel_human_users.owner_setup
     values = { user_ids = [] }
   }
-  expect_failures = [output.results, zitadel_user_grant.access_owner, zitadel_user_grant.platform_owner]
+  expect_failures = [output.results, zitadel_user_grant.staff]
 }
 
 # The members' organization: its own policy open to registration and the providers whose clients are put, alone.
@@ -220,7 +221,7 @@ run "a_renamed_owner_is_found_by_the_address" {
     values = { user_ids = ["999999999999999999"] }
   }
   assert {
-    condition     = terraform_data.owner_login == null && zitadel_user_grant.platform_owner.user_id == "999999999999999999"
+    condition     = terraform_data.owner_login == null && zitadel_user_grant.staff["owner/platform"].user_id == "999999999999999999"
     error_message = "a renamed owner keeps their grants and is not renamed again"
   }
   assert {
@@ -334,5 +335,25 @@ run "a_year_ends_inside_a_tokens_life" {
   assert {
     condition     = zitadel_personal_access_token.member_link["12167"].expiration_date == "2028-05-01T00:00:00Z"
     error_message = "a token made in November 2027 expires on the wrong day"
+  }
+}
+
+# A colleague is given one right, and one that ended is no grant; a role no project has stops the plan.
+run "a_right_is_a_row_that_has_not_ended" {
+  command = plan
+  override_data {
+    target = data.zitadel_human_users.owner_setup
+    values = { user_ids = ["999999999999999999"] }
+  }
+  variables {
+    staff_grants = jsonencode({ grants = [
+      { who = "999999999999999998", project = "platform", role = "Operator", ended = null },
+      { who = "999999999999999998", project = "platform", role = "Admin", ended = "2027-01-02" },
+      { who = "999999999999999998", project = "access", role = "staff", ended = "2027-01-02" },
+    ] })
+  }
+  assert {
+    condition     = keys(zitadel_user_grant.staff) == ["999999999999999998/platform"] && zitadel_user_grant.staff["999999999999999998/platform"].user_id == "999999999999999998" && zitadel_user_grant.staff["999999999999999998/platform"].role_keys == toset(["Operator"])
+    error_message = "a colleague holds what their open rows say, and nothing more"
   }
 }
