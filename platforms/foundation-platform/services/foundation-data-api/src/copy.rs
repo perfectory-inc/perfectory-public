@@ -16,7 +16,7 @@ use std::{
 
 use anyhow::Context as _;
 use foundation_outbox::object_storage::{
-    ServingFile, ServingFileKind, ServingFileStore, WorkStoreSettings,
+    write_record, ServingFile, ServingFileKind, ServingFileStore, WorkStoreSettings,
 };
 use foundation_publisher_silver::duckdb_parquet_stage::open_engine;
 use tokio::{
@@ -254,7 +254,6 @@ pub struct Source {
 /// opened is told and asked again; the one in service answers meanwhile.
 pub async fn follow(copy: Copy, source: Source, tables: Vec<String>) {
     let mut served = first_record(&source.first).map(|record| record.key);
-    let mut held = source.first.clone();
     let mut asked = tokio::time::interval(ASK_EVERY);
     asked.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -271,23 +270,23 @@ pub async fn follow(copy: Copy, source: Source, tables: Vec<String>) {
                 .await
                 .map_err(anyhow::Error::from)
                 .and_then(std::convert::identity);
-                let gone = match swapped {
+                match swapped {
                     Ok(()) => {
                         tracing::info!(copy = %record.key, about = ?record.about, "a newer copy is in service");
+                        if let Err(error) = keep(&record, &path, &source.first) {
+                            tracing::warn!(
+                                error = format!("{error:#}"),
+                                "the copy in service is not where a restart reads it"
+                            );
+                        }
                         served = Some(record.key);
-                        std::mem::replace(&mut held, path)
                     }
                     Err(error) => {
                         tracing::error!(copy = %record.key, error = format!("{error:#}"), "the newer copy was refused; the one in service stays");
-                        path
+                        if let Err(error) = std::fs::remove_file(&path) {
+                            tracing::warn!(path = %path.display(), %error, "a refused copy was not removed");
+                        }
                     }
-                };
-                // A request still on it keeps its open file; the volume holds two copies at most.
-                match std::fs::remove_file(&gone) {
-                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                        tracing::warn!(path = %gone.display(), %error, "a copy no longer served was not removed");
-                    }
-                    _ => {}
                 }
             }
             Err(error) => {
@@ -298,6 +297,16 @@ pub async fn follow(copy: Copy, source: Source, tables: Vec<String>) {
             }
         }
     }
+}
+
+/// Puts the copy now in service in the first one's place with its record: a container started again in its task reads
+/// it there, with no init before it, and the volume holds two copies at most while one is taken. A request still on the
+/// copy replaced keeps its open file.
+fn keep(record: &ServingFile<About>, taken: &Path, first: &Path) -> anyhow::Result<()> {
+    std::fs::rename(taken, first)
+        .with_context(|| format!("failed to move a copy to {}", first.display()))?;
+    write_record(record, &first.with_extension("json"))?;
+    Ok(())
 }
 
 /// The record of the copy the init left, beside it.
@@ -446,6 +455,33 @@ mod tests {
         assert_eq!(open()?, 1);
         let now = copy.now().context("no copy")?;
         assert_eq!(read(&now)?, 2);
+        Ok(())
+    }
+
+    /// 2026-12-22: ECS starts a stopped container again in its task, and the first copy was gone by then.
+    #[test]
+    fn a_container_started_again_finds_the_copy_it_served_last() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (first, taken) = (
+            dir.path().join("parcels.duckdb"),
+            dir.path().join("taken-b.duckdb"),
+        );
+        std::fs::write(&first, "a")?;
+        std::fs::write(&taken, "b")?;
+        let record = ServingFile {
+            key: "copies/99/parcels-b.duckdb".to_owned(),
+            sha256: "b".to_owned(),
+            bytes: 1,
+            previous: None,
+            about: About::new(),
+        };
+        keep(&record, &taken, &first)?;
+        assert_eq!(std::fs::read_to_string(&first)?, "b");
+        assert!(!taken.exists());
+        assert_eq!(
+            first_record(&first).map(|record| record.key).as_deref(),
+            Some("copies/99/parcels-b.duckdb")
+        );
         Ok(())
     }
 }
