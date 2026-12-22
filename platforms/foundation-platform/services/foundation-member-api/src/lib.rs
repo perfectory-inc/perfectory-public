@@ -18,12 +18,12 @@ use axum::{
 };
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use foundation_identity_token::{IdentityTokenVerificationError, IdentityTokenVerifier};
-use foundation_shared_kernel::{limits, settings::non_blank};
+use foundation_shared_kernel::{limits, panics::in_background, settings::non_blank};
 use roster::PgRealEstateBrokerRoster;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
-use tower_http::timeout::TimeoutLayer;
+use tower_http::{catch_panic::CatchPanicLayer, timeout::TimeoutLayer};
 use uuid::Uuid;
 
 pub mod business;
@@ -961,6 +961,7 @@ pub fn router(state: AppState) -> Router {
             StatusCode::GATEWAY_TIMEOUT,
             limits::LONG_REQUEST,
         ))
+        .layer(CatchPanicLayer::new())
         .with_state(state)
 }
 
@@ -1431,8 +1432,8 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     let broker =
         VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
     let agency = identity(settings)?;
-    tokio::spawn(inbox::tell_listing_news(pool.clone()));
-    tokio::spawn(business::decide_claims(pool.clone(), queries.clone()));
+    in_background(inbox::tell_listing_news(pool.clone()));
+    in_background(business::decide_claims(pool.clone(), queries.clone()));
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the member API listens");
     axum::serve(
