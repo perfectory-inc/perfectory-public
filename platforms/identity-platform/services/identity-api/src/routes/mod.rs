@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Serialize;
-use tower_http::timeout::TimeoutLayer;
+use tower_http::{catch_panic::CatchPanicLayer, timeout::TimeoutLayer};
 use utoipa::ToSchema;
 
 use crate::state::AppState;
@@ -44,6 +44,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             StatusCode::GATEWAY_TIMEOUT,
             REQUEST,
         ))
+        .layer(CatchPanicLayer::new())
         .with_state(state)
 }
 

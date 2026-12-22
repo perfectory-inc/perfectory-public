@@ -7,6 +7,7 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{middleware, Router};
 use product_identity_infrastructure::middleware::{auth_layer, signed_in_layer, AuthState};
+use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
@@ -80,7 +81,13 @@ async fn async_main() -> Result<(), StartupError> {
         .map_err(|source| StartupError::AuditMonths {
             source: Box::new(source),
         })?;
-    tokio::spawn(session_store::sweep_expired(pool.clone()));
+    let sweep = tokio::spawn(session_store::sweep_expired(pool.clone()));
+    // A sweep that panicked would leave a healthy service with nothing swept: end the process, and it starts again.
+    tokio::spawn(async move {
+        if sweep.await.is_err_and(|error| error.is_panic()) {
+            std::process::abort();
+        }
+    });
 
     let auth_state = AuthState {
         verifier,
@@ -383,6 +390,7 @@ async fn async_main() -> Result<(), StartupError> {
             StatusCode::GATEWAY_TIMEOUT,
             REQUEST,
         ))
+        .layer(CatchPanicLayer::new())
         .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn(http::request_id::request_id_layer));
 

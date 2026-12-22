@@ -89,7 +89,6 @@ uuid = { version = "1", features = ["serde"] }
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
-panic = "abort"
 
 [profile.dev]
 opt-level = 0
