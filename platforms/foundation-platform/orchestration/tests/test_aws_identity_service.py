@@ -34,36 +34,16 @@ class IdentityOnAws(unittest.TestCase):
         provisioner = json.dumps(body("terraform_data.recovery", aws_stack.STACK.parent / "identity-zitadel")["provisioner"])
         self.assertNotIn("var.admin_token", provisioner)  # a sensitive value there hides everything the run says
 
-    def test_the_break_glass_account_is_made_with_its_second_factor_and_a_person_reading_it_is_an_alarm(self) -> None:
-        # Scale-ledger S29: generated credentials, set as the user is made, renewed by a new generation.
-        glass = aws_stack.contract()["identity"]["break_glass"]
-        self.assertEqual(body("aws_secretsmanager_secret.identity_break_glass")["name"], "${local.identity.secrets.break_glass}")
-        version = body("aws_secretsmanager_secret_version.identity_break_glass")
-        self.assertEqual(version["secret_string_wo_version"], "${local.break_glass.generation}")
-        self.assertIsInstance(glass["generation"], int)
-        totp = body("ephemeral.aws_secretsmanager_random_password.identity_break_glass_totp")
-        self.assertEqual((totp["password_length"], totp["exclude_lowercase"], totp["exclude_punctuation"], totp["exclude_characters"]),
-                         (32, True, True, "0189"))
-        # Only the config task reads it, and a new generation is a new configuration.
-        self.assertIn("${aws_secretsmanager_secret.identity_break_glass.arn}", text("local.identity_execution_secrets"))
-        config = text("aws_ecs_task_definition.identity_config")
-        self.assertIn("TF_VAR_break_glass_credentials", config)
-        self.assertIn("generation = local.contract.identity.break_glass.generation", text("local.identity_config_inputs"))
-        # A person's read (root, an IAM user, an Identity Center role) goes to the alarms' topic; read-only calls need
-        # the rule state that asks for every management event.
-        rule = body("aws_cloudwatch_event_rule.break_glass_read")
+    def test_a_person_reading_the_administrator_token_is_an_alarm(self) -> None:
+        # Root, an IAM user or an Identity Center role; a task's or the deployment's role is none of them. Read-only calls
+        # need the rule state that asks for every management event.
+        rule = body("aws_cloudwatch_event_rule.identity_tokens_read")
         self.assertEqual(rule["state"], "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS")
         pattern = json.dumps(rule["event_pattern"])
-        for needle in ("GetSecretValue", "BatchGetSecretValue", "AWSReservedSSO_", "Root", "IAMUser", "secrets.break_glass"):
+        for needle in ("GetSecretValue", "BatchGetSecretValue", "AWSReservedSSO_", "Root", "IAMUser", "secrets.tokens"):
             self.assertIn(needle, pattern)
-        self.assertEqual(body("aws_cloudwatch_event_target.break_glass_read")["arn"], "${aws_sns_topic.alarms.arn}")
-        # In Zitadel: a staff user, an instance owner, its password and TOTP secret set at creation.
-        zitadel = aws_stack.STACK.parent / "identity-zitadel"
-        user = body("zitadel_human_user.break_glass", zitadel)
-        self.assertEqual((user["initial_password"], user["totp_secret"], user["org_id"]),
-                         ("${local.break_glass_credentials.password}", "${local.break_glass_credentials.totp_secret}", "${local.org_id}"))
-        self.assertEqual(body("zitadel_instance_member.break_glass", zitadel)["roles"], ["IAM_OWNER"])
-        self.assertIn("terraform_data.break_glass_generation", json.dumps(user["lifecycle"]))
+        self.assertNotIn("AssumedRole", pattern)
+        self.assertEqual(body("aws_cloudwatch_event_target.identity_tokens_read")["arn"], "${aws_sns_topic.alarms.arn}")
 
     def test_the_owner_signs_in_with_an_address_from_a_private_slot_and_staff_sign_in_in_their_organization(self) -> None:
         # The address is a person's: a slot this stack first writes empty and never the repository; only the config task
