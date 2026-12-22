@@ -1004,9 +1004,13 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
 
         finished = finished_keys(keys, context.selected_asset_keys, result["report"])
         if word == HELD:
-            # An input's current table is not built yet: shown as a hold and judged nothing; it settles nothing
-            # (alerts.settled), so a day of it is the lane's "behind its inputs" incident (alerts.waited).
-            text = (result["report"].summary or {}).get(collect_lane.CURRENT_TABLE_UNBUILT) or "current-table-unbuilt"
+            # An input's current table is not built yet, or a rollback holds a by-PNU lane until a person releases it:
+            # shown as a hold and judged nothing; it settles nothing (alerts.settled), so a day of it is the lane's
+            # "behind its inputs" incident (alerts.waited).
+            held = result["report"].summary or {}
+            text = held.get(collect_lane.CURRENT_TABLE_UNBUILT) or held.get(by_pnu_rollback.ROLLED_BACK) or "current-table-unbuilt"
+            if by_pnu_rollback.ROLLED_BACK in held:
+                metadata[by_pnu_rollback.ROLLED_BACK] = text
             context.log.warning(f"{job_id}: held: {text}")
             done_result = AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
                                            metadata={**metadata, alerts.NOT_JUDGED: text, HELD: text})
@@ -1422,7 +1426,8 @@ def definitions():
     sensors.extend(operator_requests.sensors(jobs, platform))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
                              jobs=[*jobs, *rehearsal_lane.jobs(lanes, platform, job_list, pipes_launcher),
-                                   *by_pnu_rollback.jobs(lanes, platform, job_list, pipes_launcher)])
+                                   *by_pnu_rollback.jobs(lanes, platform, job_list, pipes_launcher,
+                                                         lambda job_id: AssetCheckKey(asset_key(job_id), READY))])
     # Each Lakekeeper table a lane here writes (its write grants: one writer each) is maintained the day
     # it changed, after the asset that materializes it.
     tables = sorted({table for job_id in lanes for table in declaration["lanes"].get(job_id, {}).get("write", [])})
