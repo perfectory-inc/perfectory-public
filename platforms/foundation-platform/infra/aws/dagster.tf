@@ -545,6 +545,7 @@ moved {
   to   = aws_cloudwatch_metric_alarm.dagster_not_running["daemon"]
 }
 
+# ECS Exec stays off until someone needs in (platforms/identity-platform README.md): the task's role keeps its right to it.
 resource "aws_ecs_service" "dagster" {
   for_each                           = local.dagster.services
   name                               = each.value.name
@@ -553,7 +554,7 @@ resource "aws_ecs_service" "dagster" {
   desired_count                      = try(each.value.scaling.min_tasks, 1)
   launch_type                        = each.value.capacity_provider == "FARGATE" ? "FARGATE" : null
   platform_version                   = "LATEST"
-  enable_execute_command             = true
+  enable_execute_command             = false
   propagate_tags                     = "SERVICE"
   deployment_minimum_healthy_percent = local.dagster_processes[each.key].minimum_healthy_percent
   deployment_maximum_percent         = local.dagster_processes[each.key].maximum_percent

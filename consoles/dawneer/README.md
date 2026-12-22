@@ -2,7 +2,7 @@
 status: current
 owner: dawneer
 doc_type: README
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-23
 ---
 
 # 더니어 (Dawneer) — 직원 통합 콘솔
@@ -37,8 +37,8 @@ consoles/dawneer/
 
 ## 어디서 도나
 
-데이터 호스트(ai-server)에서 돈다.
-주소는 `https://console.perfectory.io` 하나이고 Cloudflare Access(메일 PIN) → Zitadel(비밀번호 + 2차 인증) 순서로 들어온다.
+AWS 에서 돈다.
+주소는 `https://console.perfectory.io` 하나이고 Cloudflare Access → Zitadel 순서로 들어온다. 둘 다 같은 직원 계정이고, 2차 인증은 켠 사람만 한다.
 
 | 무엇 | 어디 |
 |---|---|
@@ -49,6 +49,14 @@ consoles/dawneer/
 
 처음 한 번의 설정(Zero Trust·Access·터널 토큰·Zitadel)은 소유자가 한 번 하는 일이다. 노트북 실행은
 은퇴했다 — 노트북에 client secret 을 복사하지 않는다. 화면을 고칠 때는 `cd web && pnpm build` 뒤 `bff.rs` 의 가짜 issuer 로 시험한다.
+
+## 콘솔이 안 열릴 때
+
+컨테이너 안으로 들어가는 길(ECS Exec)은 꺼 두었다. 순서대로 한다.
+
+1. **로그:** CloudWatch 로그 그룹 `/perfectory-platform/staff`. 새 작업이 뜨지 못했으면 ECS 서비스 `perfectory-platform-staff` 의 멈춘 작업에서 `stoppedReason` 을 읽는다.
+2. **이전 판으로:** 새 작업이 건강해지지 못하면 ECS 가 스스로 앞 판으로 돌아간다. 뜨기는 했는데 고장이면 그 커밋을 `git revert` 해 main 에 올린다. 릴리스 빌드와 aws-apply 가 앞 상태로 되돌린다. 옛 aws-apply 실행을 다시 돌리지 않는다.
+3. **다시 배포:** 코드는 그대로 두고 작업만 새로 띄운다: `aws ecs update-service --region ap-northeast-2 --cluster perfectory-platform --service perfectory-platform-staff --force-new-deployment`
 
 ## 검증
 

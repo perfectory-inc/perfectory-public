@@ -9,7 +9,7 @@
 # It runs once the release carries both images and the issuer serves (contract identity.serving), a release after that
 # (contract staff.serving): Dawneer reads the issuer's discovery document when it starts and stops without it, and the
 # issuer's DNS is the cloudflare apply's, which may land after this apply. Until the window (W130 P3) nothing outside the VPC
-# reaches it: no tunnel, no port; staff reach it through ECS Exec port forwarding. The window adds the console tunnel,
+# reaches it: no tunnel, no port. The window adds the console tunnel,
 # the map-edit token and the operator switches' Dagster path, and moves the host's human-decision tables
 # (config/table-moves.contract.json).
 
@@ -69,7 +69,7 @@ resource "aws_security_group" "staff" {
 }
 
 # Execution: pull, write the logs, inject the secrets (the runtime role's, the session login's and identity-api's
-# passwords; the configuration's project id and the console's client). The task's own role opens ECS Exec, the way in until the window.
+# passwords; the configuration's project id and the console's client). The task's own role holds no right.
 resource "aws_iam_role" "staff_execution" {
   name                 = "${local.project}-staff-execution"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -117,29 +117,6 @@ resource "aws_iam_role" "staff" {
   }
 }
 
-data "aws_iam_policy_document" "staff" {
-  statement {
-    sid = "EcsExec"
-    actions = [
-      "ssmmessages:CreateControlChannel",
-      "ssmmessages:CreateDataChannel",
-      "ssmmessages:OpenControlChannel",
-      "ssmmessages:OpenDataChannel",
-    ]
-    resources = ["*"]
-  }
-}
-
-resource "aws_iam_role_policy" "staff" {
-  name   = "staff"
-  role   = aws_iam_role.staff.id
-  policy = data.aws_iam_policy_document.staff.json
-
-  lifecycle {
-    enabled = local.staff_runs
-  }
-}
-
 resource "aws_ecs_task_definition" "staff" {
   family                   = local.staff_service.name
   requires_compatibilities = ["FARGATE"]
@@ -172,9 +149,10 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:api::" },
         { name = "IDENTITY_API_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
       ]
-      linuxParameters  = { initProcessEnabled = true }
-      healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/identity-api", "--healthcheck"], startPeriod = 30 })
-      logConfiguration = local.staff_logs
+      linuxParameters        = { initProcessEnabled = true }
+      healthCheck            = merge(local.health_check, { command = ["CMD", "/usr/local/bin/identity-api", "--healthcheck"], startPeriod = 30 })
+      readonlyRootFilesystem = true
+      logConfiguration       = local.staff_logs
     },
     {
       # The host's foundation-api settings (docker-compose.yml), on the task's loopback: only the console calls it. Its
@@ -204,10 +182,11 @@ resource "aws_ecs_task_definition" "staff" {
         ], local.staff_cutover ? [
         { name = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN", valueFrom = aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn },
       ] : [])
-      dependsOn        = [{ containerName = "identity", condition = "HEALTHY" }]
-      linuxParameters  = { initProcessEnabled = true }
-      healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/foundation-api", "--healthcheck"], startPeriod = 30 })
-      logConfiguration = local.staff_logs
+      dependsOn              = [{ containerName = "identity", condition = "HEALTHY" }]
+      linuxParameters        = { initProcessEnabled = true }
+      healthCheck            = merge(local.health_check, { command = ["CMD", "/usr/local/bin/foundation-api", "--healthcheck"], startPeriod = 30 })
+      readonlyRootFilesystem = true
+      logConfiguration       = local.staff_logs
     },
     {
       # the settings the data host's console ran with until W130e. Its image has no probe of its own; it reads the issuer's discovery document
@@ -233,24 +212,26 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "OIDC_CLIENT_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${local.staff.console_name}_client_id::" },
         { name = "OIDC_CLIENT_SECRET", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${local.staff.console_name}_client_secret::" },
       ]
-      dependsOn        = [{ containerName = "api", condition = "HEALTHY" }]
-      linuxParameters  = { initProcessEnabled = true }
-      logConfiguration = local.staff_logs
+      dependsOn              = [{ containerName = "api", condition = "HEALTHY" }]
+      linuxParameters        = { initProcessEnabled = true }
+      readonlyRootFilesystem = true
+      logConfiguration       = local.staff_logs
     },
     ], local.staff_cutover ? [
     {
       # The console tunnel's second connector (infra/identity-edge routes console.perfectory.io to 127.0.0.1:3120, where this
       # task's Dawneer listens as the host's did); healthy only while a connection to the edge is registered.
-      name             = "cloudflared"
-      image            = local.identity_images.cloudflared
-      essential        = true
-      command          = ["tunnel", "--no-autoupdate", "run"]
-      environment      = local.tunnel_environment
-      secrets          = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.staff_tunnel.arn }]
+      name        = "cloudflared"
+      image       = local.identity_images.cloudflared
+      essential   = true
+      command     = ["tunnel", "--no-autoupdate", "run"]
+      environment = local.tunnel_environment
+      secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.staff_tunnel.arn }]
       # After the console it serves, which starts once the API is healthy: so ECS stops the tunnel first, then the console.
-      dependsOn        = [{ containerName = "console", condition = "START" }]
-      healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
-      logConfiguration = local.staff_logs
+      dependsOn              = [{ containerName = "console", condition = "START" }]
+      healthCheck            = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
+      readonlyRootFilesystem = true
+      logConfiguration       = local.staff_logs
     },
   ] : []))
 
@@ -266,7 +247,7 @@ resource "aws_ecs_service" "staff" {
   desired_count                      = 1
   launch_type                        = "FARGATE"
   platform_version                   = "LATEST"
-  enable_execute_command             = true
+  enable_execute_command             = false
   propagate_tags                     = "SERVICE"
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200

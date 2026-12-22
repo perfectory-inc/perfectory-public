@@ -17,7 +17,8 @@
 #   runtime grants and the role check, the host's steps (platforms/identity-platform/docker-compose.yml);
 # - the service: one task of Zitadel (`zitadel start`, plain HTTP: TLS ends at Cloudflare), Login V2 and cloudflared,
 #   which runs the tunnel infra/identity-edge made and reads its token from that stack's secret. Only the public paths
-#   reach the task (identity-edge's ingress); staff administer Zitadel through ECS Exec port forwarding.
+#   reach the task (identity-edge's ingress); staff administer Zitadel through ECS Exec port
+#   forwarding, opened when needed.
 #
 # - the identity config task (identity-config.tf): Zitadel's own configuration, infra/identity-zitadel, applied against
 #   the task's own Zitadel after the setup task and before the service.
@@ -235,7 +236,7 @@ data "aws_secretsmanager_secret" "identity_tunnel" {
 }
 
 # The roles of the identity tasks. Execution: pull, write their logs, inject their secrets. The setup task's own role
-# stores the first tokens; the service's own role opens ECS Exec (staff reach Zitadel's console and APIs through it).
+# stores the first tokens; the service's own role may open ECS Exec (staff reach Zitadel's console and APIs through it).
 locals {
   identity_execution_secrets = {
     setup   = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_owner.arn]
@@ -701,6 +702,7 @@ resource "aws_ecs_task_definition" "identity" {
   }
 }
 
+# ECS Exec stays off until someone needs in (platforms/identity-platform README.md): the task's role keeps its right to it.
 resource "aws_ecs_service" "identity" {
   name                               = local.identity_service.name
   cluster                            = aws_ecs_cluster.platform.id
@@ -708,7 +710,7 @@ resource "aws_ecs_service" "identity" {
   desired_count                      = local.identity_service.scaling.min_tasks
   launch_type                        = local.identity_service.capacity_provider == "FARGATE" ? "FARGATE" : null
   platform_version                   = "LATEST"
-  enable_execute_command             = true
+  enable_execute_command             = false
   propagate_tags                     = "SERVICE"
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200

@@ -2,7 +2,7 @@
 status: current
 owner: identity-platform
 doc_type: README
-last_reviewed: 2026-12-21
+last_reviewed: 2026-12-23
 ---
 
 # Identity Platform
@@ -69,11 +69,28 @@ bash scripts/compose-smoke.sh -- start-all
 
 1. AWS 에 로그인(IAM Identity Center)해 Secrets Manager 의 `perfectory-platform/identity-break-glass` 값을 봅니다. 이때 Slack 경보가 갑니다.
 2. 휴대폰 인증 앱에서 「키 직접 입력」으로 `totp_secret` 을 더합니다.
-3. 직원이 Zitadel 을 관리하는 길(ECS Exec 포트 포워딩)로 Zitadel 콘솔을 열고, `break-glass` 와 `password`, 인증 앱의 6자리로 로그인합니다.
+3. 아래 「닫아 둔 관리 문 열기」로 길을 연 뒤 Zitadel 콘솔을 열고, `break-glass` 와 `password`, 인증 앱의 6자리로 로그인합니다.
 4. 사용자 → 잠긴 계정 → 인증 수단에서 잃어버린 OTP·패스키를 지웁니다. 그 사람은 다음 로그인 때 새 2단계를 등록합니다.
 5. 끝나면 `identity.break_glass.generation` 을 1 올려 커밋합니다(읽힌 비밀번호와 TOTP 를 버림).
 
 2단계 수단을 둘 이상 두라는 안내는 지금 로그인 화면에도 정책에도 없습니다. Zitadel v4.21 로그인 정책은 수단의 개수를 요구하거나 권하는 설정이 없고, Login V2 는 수단이 하나도 없을 때만 등록 화면을 띄웁니다(`apps/login` 의 `choose-second-factor-to-setup`). 복구 코드는 API(`GenerateRecoveryCodes`)에만 있고 Login V2 로그인 화면에서는 쓸 수 없습니다.
+
+## 닫아 둔 관리 문 열기
+
+Zitadel 관리 화면과 Dagster 화면은 인터넷에 없습니다. 들어가는 길은 ECS Exec 하나이고, 평소에는 꺼 둡니다. 필요할 때 AWS 에 로그인한 사람이 켭니다.
+
+```bash
+aws ecs update-service --region ap-northeast-2 --cluster perfectory-platform --service perfectory-platform-identity --enable-execute-command --force-new-deployment
+```
+
+- Dagster 화면은 `--service dagster-webserver` 이고, 아래의 포트가 3000 입니다.
+- 새 작업이 뜬 뒤(몇 분) 그 작업에 포트 포워딩으로 붙고, 브라우저에서 `localhost:8080` 을 엽니다. AWS CLI 의 Session Manager 플러그인이 있어야 합니다. `<작업>` 은 `aws ecs list-tasks`, `<런타임>` 은 `aws ecs describe-tasks` 가 보여 주는 그 컨테이너의 `runtimeId` 입니다.
+
+```bash
+aws ssm start-session --region ap-northeast-2 --target "ecs:perfectory-platform_<작업>_<런타임>" --document-name AWS-StartPortForwardingSession --parameters portNumber=8080,localPortNumber=8080
+```
+
+- 다음 aws-apply 가 다시 끕니다. 바로 끄려면 같은 명령을 `--disable-execute-command` 로 부릅니다.
 
 ## 규칙
 

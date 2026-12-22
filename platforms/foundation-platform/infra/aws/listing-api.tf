@@ -192,6 +192,10 @@ resource "aws_ecs_task_definition" "listing_api" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
+  # DuckDB's scratch for the places it reads (src/lib.rs --copy-dir), at the path the image's user owns (data-api.tf).
+  volume {
+    name = "copy"
+  }
   container_definitions = jsonencode([
     {
       name      = "api"
@@ -205,6 +209,7 @@ resource "aws_ecs_task_definition" "listing_api" {
           { name = "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.listing_api.per_task) },
           { name = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value = "postgres://${local.foundation.listing_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=verify-full&application_name=foundation-listing-api" },
           local.database_roots,
+          { name = "FOUNDATION_PLATFORM_LISTING_API_COPY_DIR", value = local.data_api_serving },
           { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },
           # Writes: a member's token is verified against the public issuer, and the member API answers who they are and
           # which offices they hold, as the member task verifies (member-api.tf).
@@ -233,6 +238,7 @@ resource "aws_ecs_task_definition" "listing_api" {
           { name = "FOUNDATION_PLATFORM_EDGE_CACHE_WRITER_TOKEN", valueFrom = data.aws_secretsmanager_secret.listing_photo_purge.arn },
         ],
       )
+      mountPoints = [{ sourceVolume = "copy", containerPath = local.data_api_serving }]
       # The image has Python and no curl: the health route, which reads nothing.
       healthCheck            = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.listing_api_service.api_port}/healthz', timeout=4)"], startPeriod = 15 })
       readonlyRootFilesystem = true
