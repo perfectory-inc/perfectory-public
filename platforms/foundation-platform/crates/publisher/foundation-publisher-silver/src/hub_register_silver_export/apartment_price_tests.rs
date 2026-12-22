@@ -4,7 +4,7 @@ use std::io::Cursor;
 fn convert_fixture(zip: Vec<u8>, rows_per_part: u64) -> anyhow::Result<Value> {
     test_support::convert_fixture(
         zip,
-        crate::building_register_apartment_price_silver_export::layout()?,
+        crate::hub_register_lanes::APARTMENT_PRICE.layout()?,
         rows_per_part,
     )
 }
@@ -196,7 +196,7 @@ fn refuses_truncated_wrong_member_invalid_utf8_and_oversized_rows() -> anyhow::R
 
 #[test]
 fn the_vintage_is_the_provider_month_of_a_zip_of_this_source() -> anyhow::Result<()> {
-    let layout = crate::building_register_apartment_price_silver_export::layout()?;
+    let layout = crate::hub_register_lanes::APARTMENT_PRICE.layout()?;
     let key = |name: &str| format!("{}/{name}", layout.source);
     assert_eq!(
         layout.vintage_of(&key(test_support::SYNTHETIC_ZIP))?,
@@ -218,7 +218,7 @@ fn the_vintage_is_the_provider_month_of_a_zip_of_this_source() -> anyhow::Result
 
 #[test]
 fn layout_refuses_duplicate_or_missing_positions() -> anyhow::Result<()> {
-    let original = crate::building_register_apartment_price_silver_export::layout()?;
+    let original = crate::hub_register_lanes::APARTMENT_PRICE.layout()?;
     let mut duplicate = original.clone();
     duplicate
         .columns

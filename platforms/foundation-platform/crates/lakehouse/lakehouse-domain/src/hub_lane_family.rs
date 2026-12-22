@@ -19,11 +19,8 @@ use std::{collections::BTreeMap, sync::OnceLock};
 use serde::{de::IgnoredAny, Deserialize};
 use serde_json::{json, Map, Value};
 
-use crate::lakehouse::{
-    LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
-    LakehousePhysicalFormat, LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract,
-    LakehouseWriteDistribution,
-};
+use crate::hub_register_tables::{register_table, text, LINEAGE, REMOVAL};
+use crate::lakehouse::LakehouseTableContract;
 
 /// The family files, by name. A new lane is an entry in one of them; a new file is a new program.
 const FAMILY_FILES: [(&str, &str); 2] = [
@@ -39,18 +36,8 @@ const FAMILY_FILES: [(&str, &str); 2] = [
 
 /// The 지번 parts every family file names: a family lane composes its `pnu` from them.
 const PNU_INPUTS: [&str; 5] = ["sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"];
-/// The columns the export writes itself after the named ones, in table order.
-const LINEAGE: [(&str, &str, bool); 8] = [
-    ("pnu", "string", false),
-    ("raw_columns", "array<string>", true),
-    ("vintage", "string", true),
-    ("source_record_id", "string", true),
-    ("source_part_id", "string", true),
-    ("source_line_number", "long", true),
-    ("source_snapshot_id", "string", true),
-    ("ingested_at_utc", "timestamp", true),
-];
-const REMOVAL: &str = "row_state";
+/// The PNU the export composes, after the named columns.
+const PNU: &str = "pnu";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -246,7 +233,9 @@ fn checked_columns<'e>(id: &str, entry: &'e Entry) -> Result<Vec<&'e str>, Strin
     }
     let mut by_index = BTreeMap::new();
     for (column, (index, meaning)) in &entry.columns {
-        let generated = LINEAGE.iter().any(|(name, _, _)| name == column) || column == REMOVAL;
+        let generated = LINEAGE.iter().any(|written| written.name == column)
+            || column == PNU
+            || column == REMOVAL;
         if generated
             || column.is_empty()
             || !column
@@ -290,50 +279,18 @@ fn checked_columns<'e>(id: &str, entry: &'e Entry) -> Result<Vec<&'e str>, Strin
         .collect())
 }
 
-/// The Silver table: `mgmt_key`, the named columns, the lineage and the removal marker.
+/// The Silver table: `mgmt_key`, the named columns, the PNU, the lineage and the removal marker.
 fn table_contract(snake: &str, named: &[&str]) -> LakehouseTableContract {
-    let mut columns = vec![column("mgmt_key", "string", false)];
-    columns.extend(
-        named
-            .iter()
-            .map(|name| column(leak((*name).to_owned()), "string", false)),
-    );
-    columns.extend(
-        LINEAGE
-            .iter()
-            .map(|(name, kind, required)| column(name, kind, *required)),
-    );
-    columns.push(column(REMOVAL, "string", false));
-    LakehouseTableContract {
-        table_name: crate::TableName::new(leak(format!("silver.{snake}"))),
-        layer: LakehouseLayer::Silver,
-        physical_format: LakehousePhysicalFormat::Parquet,
-        serving_role: LakehouseServingRole::Canonical,
-        current_row_predicate: None,
-        // A monthly release appends only its changed keys and a removal marker per vanished
-        // key; a key's version is its newest vintage's rows.
-        row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-            key: &["mgmt_key"],
-            newest_first: &["vintage", "ingested_at_utc"],
-            removal_column: Some(REMOVAL),
-            keep_ties: true,
-        }),
-        columns: Box::leak(columns.into_boxed_slice()),
-        partition_spec: &["vintage"],
-        sort_order: &["pnu", "mgmt_key"],
-        write_distribution: LakehouseWriteDistribution::Hash,
-        quality_gates: &[
-            "append_only",
-            "raw_columns_not_null",
-            "vintage_not_null",
-            "source_part_id_not_null",
-        ],
-        load: LakehouseLoadUnit::Object {
-            column: "source_part_id",
-            object_prefix: None,
-            object_suffix_separator: None,
-        },
-    }
+    let mut columns = vec![text("mgmt_key")];
+    columns.extend(named.iter().map(|name| text(leak((*name).to_owned()))));
+    columns.push(text(PNU));
+    columns.extend(LINEAGE);
+    columns.push(text(REMOVAL));
+    register_table(
+        crate::TableName::new(leak(format!("silver.{snake}"))),
+        Box::leak(columns.into_boxed_slice()),
+        &["pnu", "mgmt_key"],
+    )
 }
 
 /// The lane's source contract in the schema of a hand lane's `hub-*-source-objects.json`.
@@ -389,14 +346,6 @@ fn source_document(
         document["joins_broken_lines"] = json!(true);
     }
     document
-}
-
-const fn column(name: &'static str, logical_type: &'static str, required: bool) -> LakehouseColumn {
-    LakehouseColumn {
-        name,
-        logical_type,
-        required,
-    }
 }
 
 #[cfg(test)]

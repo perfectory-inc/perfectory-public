@@ -22,63 +22,16 @@ pub mod vworld_parcel_editions;
 /// and the staged rows.
 pub mod administrative_boundary_stage;
 
-/// Headerless HUB apartment-price ZIP to partitioned Silver handoff.
-pub mod building_register_apartment_price_silver_export;
-
 /// VWorld cadastral zipped-shapefile to Silver JSONL handoff command.
 pub mod vworld_cadastral_shapefile_silver_export;
 
+/// The lanes of the HUB `|` bulk files that are named in code: what each one exports.
+pub mod hub_register_lanes;
+
 mod hub_register_silver_export;
 
-/// Headerless HUB exclusive-unit ZIP to partitioned Silver handoff.
-pub mod building_register_exclusive_unit_silver_export;
-
-/// Headerless HUB 건축인허가 기본개요 ZIP to partitioned Silver handoff.
-pub mod building_permit_basis_outline_silver_export;
-
-/// Headerless HUB 월별 건물 전기·가스 ZIPs to partitioned Silver handoffs.
-pub mod building_energy_monthly_silver_export;
-
-/// Headerless HUB 철거멸실관리대장 ZIP to partitioned Silver handoff, keyed by row.
-pub mod building_permit_demolition_loss_silver_export;
-
-/// Headerless HUB 건축인허가 주차장 ZIP to partitioned Silver handoff.
-pub mod building_permit_parking_silver_export;
-
-/// Headerless HUB 건축인허가 부설주차장 ZIP to partitioned Silver handoff, keyed by row.
-pub mod building_permit_annex_parking_silver_export;
-
-/// Headerless HUB 건축인허가 동별개요 ZIP to partitioned Silver handoff.
-pub mod building_permit_building_outline_silver_export;
-
-/// Headerless HUB 건축인허가 대수선 ZIP to partitioned Silver handoff, keyed by row.
-pub mod building_permit_major_repair_silver_export;
-
-/// Headerless HUB 공작물관리대장 ZIP to partitioned Silver handoff, keyed by row.
-pub mod building_permit_structure_ledger_silver_export;
-
-/// Headerless HUB 건축인허가 층별개요 ZIP to partitioned Silver handoff.
-pub mod building_permit_floor_overview_silver_export;
-
-/// Headerless HUB 건축인허가 가설건축물 ZIP to partitioned Silver handoff, keyed by row.
-pub mod building_permit_temporary_building_silver_export;
-
-/// Headerless HUB 건축인허가 대지위치 ZIP to partitioned Silver handoff.
-pub mod building_permit_site_location_silver_export;
-
-/// Headerless HUB 주택인허가 기본개요 ZIP to partitioned Silver handoff, keyed by 관리주택대장PK.
-pub mod housing_permit_basis_outline_silver_export;
 /// Every HUB family lane's headerless ZIP to partitioned Silver handoff.
 pub mod hub_family_silver_export;
-
-/// Headerless HUB 건축물 정기점검이력 ZIP to partitioned Silver handoff.
-pub mod building_maintenance_regular_inspection_history_silver_export;
-
-/// Headerless HUB 총괄표제부 ZIP to partitioned Silver handoff.
-pub mod building_register_master_silver_export;
-
-/// Headerless HUB 부속지번 ZIP to partitioned Silver handoff, two PNUs a row.
-pub mod building_register_sub_parcel_silver_export;
 
 /// Shared FLOOR producer and native resource contract support.
 pub mod building_register_floor_silver_export;

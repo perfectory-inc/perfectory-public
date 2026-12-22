@@ -6,7 +6,7 @@ fn row(seq: &str, bon: &str, usage: &str) -> String {
 }
 
 fn convert_text(text: &str, member: &str) -> anyhow::Result<Value> {
-    let layout = crate::building_energy_monthly_silver_export::electricity_layout()?;
+    let layout = crate::hub_register_lanes::ENERGY_ELECTRICITY.layout()?;
     let zip = test_support::fixture_named(text, member)?;
     test_support::convert_fixture(zip, layout, 2)
 }
@@ -36,15 +36,15 @@ fn a_parcels_rows_of_a_month_share_one_key_whatever_their_sequence() -> anyhow::
 
 #[test]
 fn the_member_is_named_by_its_usage_month() -> anyhow::Result<()> {
-    let layout = crate::building_energy_monthly_silver_export::electricity_layout()?;
+    let layout = crate::hub_register_lanes::ENERGY_ELECTRICITY.layout()?;
     assert!(layout.accepts_member("eais_elcty_202606.txt"));
     assert!(!layout.accepts_member("eais_elcty_20260.txt"));
     assert!(!layout.accepts_member("eais_gas_202606.txt"));
     assert!(!layout.accepts_member("eais_elcty_2026ab.txt"));
-    let gas = crate::building_energy_monthly_silver_export::gas_layout()?;
+    let gas = crate::hub_register_lanes::ENERGY_GAS.layout()?;
     assert!(gas.accepts_member("eais_gas_202606.txt"));
     // A fixed member name stays exact.
-    let master = crate::building_register_master_silver_export::layout()?;
+    let master = crate::hub_register_lanes::REGISTER_MASTER.layout()?;
     assert!(master.accepts_member("mart_djy_02.txt"));
     assert!(!master.accepts_member("mart_djy_02.txt.bak"));
     assert!(convert_text(&row("1", "0012", "1"), "eais_gas_209908.txt").is_err());

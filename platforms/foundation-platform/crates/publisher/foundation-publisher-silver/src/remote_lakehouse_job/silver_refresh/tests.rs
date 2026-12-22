@@ -247,11 +247,12 @@ fn an_object_lane_compares_only_the_buckets_its_release_holds() -> anyhow::Resul
     assert!(contract.releases_each_object && contract.compare_release_buckets_only);
     assert_eq!(contract.compare_bucket_prefix_length, 6);
     // Without the release scope every month the object lacks would read as removed.
-    let unscoped = crate::building_energy_monthly_silver_export::ELECTRICITY_CONTRACT_JSON
+    let unscoped = crate::hub_register_lanes::ENERGY_ELECTRICITY
+        .contract
         .replace(",\n      \"bucket_scope\": \"release\"", "");
     assert_ne!(
         unscoped,
-        crate::building_energy_monthly_silver_export::ELECTRICITY_CONTRACT_JSON
+        crate::hub_register_lanes::ENERGY_ELECTRICITY.contract
     );
     assert!(LaneContract::parse(
         Lane::named("building-energy-monthly-electricity"),
