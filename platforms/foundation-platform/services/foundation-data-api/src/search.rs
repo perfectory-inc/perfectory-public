@@ -2,6 +2,7 @@
 //! parcel copy, in one answer per keystroke (owner 2026-12-20: a road address is found as a lot
 //! number is).
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use axum::{
@@ -110,6 +111,9 @@ struct NameDocument {
     complex_id: Option<String>,
     #[serde(rename = "_geo")]
     geo: Option<Geo>,
+    /// The former names a region is found by.
+    #[serde(default)]
+    aliases: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -227,13 +231,15 @@ pub async fn search(
                 .collect(),
         })
         .collect();
-    let dongs = typed_parcel.and_then(|_| results.next());
-    let roads = typed_road.and_then(|_| results.next());
+    let dongs =
+        typed_parcel.and_then(|typed| Some(dongs_of(results.next()?, typed, &state.synonyms)));
+    let roads =
+        typed_road.and_then(|typed| Some(roads_of(results.next()?, typed, &state.synonyms)));
     let lots = lots(
         &state,
         typed_lot,
-        dongs.map(dongs_of).unwrap_or_default(),
-        roads.map(roads_of).unwrap_or_default(),
+        dongs.unwrap_or_default(),
+        roads.unwrap_or_default(),
         limit,
     )
     .await?;
@@ -287,11 +293,21 @@ async fn lots(
     })
 }
 
-/// The dongs a lot number may lie in: the region hits with a legal-dong code.
-fn dongs_of(found: SearchResults<NameDocument>) -> Vec<(String, String)> {
+/// The dongs a lot number may lie in: the region hits with a legal-dong code that `typed` names
+/// word for word (`lot::names`), never one the engine found near.
+fn dongs_of(
+    found: SearchResults<NameDocument>,
+    typed: &lot::Lot,
+    synonyms: &BTreeMap<String, Vec<String>>,
+) -> Vec<(String, String)> {
     found
         .hits
         .into_iter()
+        .filter(|hit| {
+            lot::region_names(&hit.result.display_name, &hit.result.aliases)
+                .iter()
+                .any(|name| lot::names(&typed.place, name, synonyms))
+        })
         .filter_map(|hit| {
             let code = hit.result.legal_dong_code?;
             lot::is_dong_code(&code).then_some((code, hit.result.display_name))
@@ -300,11 +316,18 @@ fn dongs_of(found: SearchResults<NameDocument>) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The roads a building number may stand on: the road hits with their sigungu.
-fn roads_of(found: SearchResults<NameDocument>) -> Vec<Road> {
+/// The roads a building number may stand on: the road hits with their sigungu that `typed` names
+/// word for word, its dong and ri words aside (`lot::road_words`).
+fn roads_of(
+    found: SearchResults<NameDocument>,
+    typed: &lot::Lot,
+    synonyms: &BTreeMap<String, Vec<String>>,
+) -> Vec<Road> {
+    let words = lot::road_words(&typed.place);
     found
         .hits
         .into_iter()
+        .filter(|hit| lot::names(&words, &hit.result.display_name, synonyms))
         .filter_map(|hit| {
             Some(Road {
                 sigungu: hit.result.sigungu?,

@@ -139,9 +139,126 @@ pub fn written(pnu: &str) -> Option<String> {
     })
 }
 
+/// The last characters a region's or road's word may be typed without (`안산` for `안산시`).
+const NAME_SUFFIXES: [char; 10] = ['도', '시', '군', '구', '읍', '면', '동', '리', '로', '길'];
+
+/// Whether `place`, the words typed before a number, names `full_name` word for word.
+///
+/// `full_name` is a region's or road's whole name (`가상도 나상시 다상읍 라상리`); `place` is its words typed in its order, spaces or none, each word
+/// its own, without its last [`NAME_SUFFIXES`] character, or a word `synonyms` gives for it, and any
+/// word left out. Nothing near is a match: an address is read, matched exactly, or not found
+/// (`라제리` never names `라문리`), so a lot number is never answered in another region.
+#[must_use]
+pub fn names(
+    place: &str,
+    full_name: &str,
+    synonyms: &std::collections::BTreeMap<String, Vec<String>>,
+) -> bool {
+    let typed: String = plain(place)
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let forms: Vec<Vec<String>> = full_name
+        .split_whitespace()
+        .map(|word| {
+            let mut forms = vec![word.to_owned()];
+            if let Some(stem) = word.strip_suffix(NAME_SUFFIXES) {
+                if stem.chars().count() >= 2 {
+                    forms.push(stem.to_owned());
+                }
+            }
+            forms.extend(
+                synonyms
+                    .iter()
+                    .filter(|(_, words)| words.iter().any(|named| named == word))
+                    .map(|(said, _)| said.clone()),
+            );
+            forms
+        })
+        .collect();
+    !typed.is_empty() && read_from(&typed, &forms)
+}
+
+/// A region's whole names: `display_name`, and it with each former name (`aliases`, a code that
+/// moved into it) for its last word.
+#[must_use]
+pub fn region_names(display_name: &str, aliases: &[String]) -> Vec<String> {
+    let above = display_name.rsplit_once(' ').map_or("", |(above, _)| above);
+    std::iter::once(display_name.to_owned())
+        .chain(
+            aliases
+                .iter()
+                .map(|alias| format!("{above} {alias}").trim().to_owned()),
+        )
+        .collect()
+}
+
+/// `place` without its words of a dong or ri (`다상읍`, `라상리`): a road's whole name stops at its
+/// 시군구, and a road name is one within it.
+#[must_use]
+pub fn road_words(place: &str) -> String {
+    plain(place)
+        .split_whitespace()
+        .filter(|word| !word.ends_with(['읍', '면', '동', '리']))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Whether all of `typed` is forms of `forms`' words, each once, in their order.
+fn read_from(typed: &str, forms: &[Vec<String>]) -> bool {
+    typed.is_empty()
+        || forms.iter().enumerate().any(|(at, word)| {
+            word.iter().any(|form| {
+                typed
+                    .strip_prefix(form.as_str())
+                    .is_some_and(|rest| read_from(rest, &forms[at + 1..]))
+            })
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_address_names_a_region_only_word_for_word() {
+        let synonyms =
+            std::collections::BTreeMap::from([("가상".to_owned(), vec!["가상도".to_owned()])]);
+        let region = "가상도 나상시 다상읍 라상리";
+        for typed in [
+            "라상리",
+            "다상읍 라상리",
+            "가상도 나상시 다상읍 라상리",
+            "가상 나상 라상리",
+            "나상시다상읍라상리",
+            "라상",
+        ] {
+            assert!(names(typed, region, &synonyms), "{typed}");
+        }
+        // One letter off is another ri: its same lot number is not this one (owner report 2026-12-22).
+        for typed in [
+            "라제리",
+            "다상읍 라제리",
+            "마상시 라상리",
+            "라상리 다상읍",
+            "라",
+            "",
+        ] {
+            assert!(!names(typed, region, &synonyms), "{typed}");
+        }
+        let former = region_names(region, &["옛라리".to_owned()]);
+        assert_eq!(former[1], "가상도 나상시 다상읍 옛라리");
+        assert!(former
+            .iter()
+            .any(|name| names("다상읍 옛라리", name, &synonyms)));
+        let road = "가상도 나상시 가나대로";
+        assert!(names(
+            &road_words("나상시 다상읍 가나대로"),
+            road,
+            &synonyms
+        ));
+        assert!(!names(&road_words("나상시 가다대로"), road, &synonyms));
+    }
 
     fn lot(place: &str, mountain: bool, main: u16, sub: Option<u16>) -> Lot {
         Lot {
