@@ -127,6 +127,11 @@ class IdentityOnAws(unittest.TestCase):
                 asked, given = (datetime.date.fromisoformat(grant[day]) for day in ("requested_on", "granted_on"))
                 self.assertLessEqual(asked, given)
                 self.assertTrue(grant["reason"].strip())
+                if "recorded_on" in grant:  # written after the fact: it says so, and whether its approver confirmed it
+                    self.assertLess(given, datetime.date.fromisoformat(grant["recorded_on"]))
+                    self.assertTrue(grant["recorded_from"].strip())
+                    if grant["confirmed_on"] is not None:
+                        self.assertLessEqual(grant["recorded_on"], grant["confirmed_on"])
                 if grant["ended"] is not None:
                     self.assertLessEqual(given, datetime.date.fromisoformat(grant["ended"]))
                     self.assertTrue(grant["ended_reason"].strip())
