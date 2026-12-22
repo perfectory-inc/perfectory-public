@@ -5,17 +5,14 @@ A definition file (a dataset folder's `platforms/foundation-platform/datasets/<l
 or `platforms/foundation-platform/jobs/<group>.definition.json` for a group that is not a dataset; schema
 `scripts/catalog/definition.v1.schema.json`) holds every fact of one group of datasets: its
 pipeline-graph nodes (the Dagster asset keys), the graph edges into them (their `deps`), the jobs that
-materialize them (the systemd unit Dagster launches), and its by-PNU lane, published schemas and host
-memory entries. `platform.definition.json` holds what no group owns: each artifact's prose and
-settings, and the order the artifacts listed their items in before the flip (`order`): those keep
+materialize them (`aws_jobs`), and its by-PNU lane and published schemas. `platform.definition.json` holds what no group owns: each artifact's prose and
+settings, and the order the artifacts list their items in (`order`): those keep
 their places and every later item follows sorted by id, so adding one never edits that file.
 
 The generated artifacts (GENERATED) are not committed: `generate` writes them into the
-tree where every reader has always found them. CI runs it after every checkout, the local hooks after
-every checkout and merge, and the host's admission computes them from the canonical commit with the
-control checkout's own renderers (`--renderers-root`). `check` holds that they generate and that git
-tracks none of them; `show` gives an artifact at any commit, for the readers of history. `split` is
-the bootstrap that made the definitions from the committed artifacts.
+tree where every reader has always found them. CI runs it after every checkout and the local hooks after
+every checkout and merge. `check` holds that they generate and that git tracks none of them; `show` gives
+an artifact at any commit, for the readers of history.
 
 Standard library only, as every guard here: definition files are JSON, the YAML 1.2 subset.
 """
@@ -201,112 +198,11 @@ def put(document, path, value):
     at(document, path[:-1])[path[-1]] = value
 
 
-# --- split: committed artifacts -> definitions -------------------------------------------------
-
-
-def items_of(documents, name):
-    path, shape, key = SLOTS[name][1], SLOTS[name][2], SLOTS[name][3]
-    # A list written before its slot existed has none of it (the AWS-only jobs).
-    found = at(documents[SLOTS[name][0]], path) if path[0] in documents[SLOTS[name][0]] else []
-    if shape == "list":
-        if not isinstance(found, list) or not all(isinstance(item, dict) and key in item for item in found):
-            raise DefinitionError(f"{SLOTS[name][0]} {'.'.join(path)}: a list of objects each with `{key}`")
-        ids = [item[key] for item in found]
-        return ids, dict(zip(ids, found, strict=True)), len(ids) != len(set(ids))
-    if not isinstance(found, dict):
-        raise DefinitionError(f"{SLOTS[name][0]} {'.'.join(path)}: an object keyed by name")
-    return list(found), dict(found), False
-
-
-def groups_of(documents):
-    """Group name per item, from what the items already say (the bootstrap grouping).
-
-    A by-PNU lane's group holds its lane line, its serving node, its Gold node and its published
-    schema. A job joins the group of the first node it writes that has one, else its own. A node is
-    in the group of the first job that writes it, else its own. An edge is in the group of the
-    first job that carries it, else the group of the node it ends at. A memory entry is its job's.
-    """
-    lanes, _, _ = items_of(documents, "by_pnu_lanes")
-    node_ids, nodes, _ = items_of(documents, "nodes")
-    edge_ids, edges, _ = items_of(documents, "edges")
-    job_ids, jobs, _ = items_of(documents, "jobs")
-    subject_ids, _, _ = items_of(documents, "subjects")
-    memory_ids, _, _ = items_of(documents, "host_memory")
-
-    node_group = {}
-    for lane in lanes:
-        for node_id in (f"{lane}-by-pnu-section-packs", f"gold-{lane}"):
-            if node_id in nodes:
-                node_group.setdefault(node_id, lane)
-    writes = {job_id: [edges[e]["to"] for e in jobs[job_id].get("pipeline_graph_edges", []) if e in edges]
-              for job_id in job_ids}
-    job_group = {}
-    for job_id in job_ids:
-        job_group[job_id] = next((node_group[n] for n in writes[job_id] if n in node_group), kebab(job_id))
-    for job_id in job_ids:
-        for node_id in writes[job_id]:
-            node_group.setdefault(node_id, job_group[job_id])
-    for node_id in node_ids:
-        node_group.setdefault(node_id, node_id)
-    edge_group = {}
-    for job_id in job_ids:
-        for e in jobs[job_id].get("pipeline_graph_edges", []):
-            if e in edges:
-                edge_group.setdefault(e, job_group[job_id])
-    for e in edge_ids:
-        edge_group.setdefault(e, node_group.get(edges[e]["to"], edges[e]["to"]))
-    by_subject = {f"foundation-platform.{lane.replace('-', '_')}_by_pnu": lane for lane in lanes}
-    return {
-        "jobs": job_group,
-        "nodes": node_group,
-        "edges": edge_group,
-        "by_pnu_lanes": {lane: lane for lane in lanes},
-        "host_memory": {job_id: job_group.get(job_id, kebab(job_id)) for job_id in memory_ids},
-        "subjects": {s: by_subject.get(s, s.removeprefix("foundation-platform.").replace("_", "-"))
-                     for s in subject_ids},
-    }
-
-
-def split(documents):
-    """The definitions that generate `documents` (artifact path -> parsed JSON)."""
-    groups = groups_of(documents)
-    definitions = {}
-    # The coordinates here are the artifacts' runtime extents, each with its `*_review` line; the file
-    # marker says so to scripts/guard/public-fixture-safety.py, whose line marker a JSON array splits.
-    platform = {"definition": DEFINITION,
-                "$comment": "public-repository-safety: reviewed-runtime-coordinate-inputs (the configured extents of the artifacts below, not places)",
-                "artifacts": {}, "order": {}}
-    for path in SOURCE_ARTIFACTS:
-        platform["artifacts"][path] = copy.deepcopy(documents[path])
-    for name, (path, where, shape, _key, section) in SLOTS.items():
-        ids, items, duplicated = items_of(documents, name)
-        if duplicated:
-            raise DefinitionError(f"{path} {'.'.join(where)}: an id is listed twice; one definition owns one id")
-        put(platform["artifacts"][path], where, None)
-        platform["order"][name] = ids
-        for item_id in ids:
-            item = copy.deepcopy(items[item_id])
-            if name == "edges":
-                if item["id"] != edge_id(item):
-                    raise DefinitionError(f"{path}: edge {item['id']} is not named `<from>-to-<to>` ({edge_id(item)})")
-                del item["id"]
-            if name == "nodes" and item.get("type") in TABLE_TYPES:
-                for field in TABLE_FIELDS:
-                    item.pop(field, None)
-            group = groups[name][item_id]
-            definition = definitions.setdefault(group, {"definition": DEFINITION, "group": group})
-            if shape == "list":
-                definition.setdefault(section, []).append(item)
-            else:
-                definition.setdefault(section, {})[item_id] = item
-    return platform, definitions
-
-
 # --- generate: definitions -> artifacts --------------------------------------------------------
 
 
-def generate(platform, definitions, ordered=True):
-    """Artifact path -> parsed JSON, from the definitions. Without `ordered`, items sort by id."""
+def generate(platform, definitions):
+    """Artifact path -> parsed JSON, from the definitions."""
     if platform.get("definition") != DEFINITION:
         raise DefinitionError(f"{PLATFORM_FILE}: definition must be {DEFINITION}")
     owner = {name: {} for name in SLOTS}
@@ -339,7 +235,7 @@ def generate(platform, definitions, ordered=True):
                 items[name][item_id] = item
     documents = copy.deepcopy(platform["artifacts"])
     for name, (path, where, shape, _key, _section) in SLOTS.items():
-        order = platform.get("order", {}).get(name, []) if ordered else []
+        order = platform.get("order", {}).get(name, [])
         stale = sorted(set(order) - set(items[name]))
         if stale:
             raise DefinitionError(f"{PLATFORM_FILE}: order.{name} lists {stale}, which no definition holds; remove them")
@@ -943,14 +839,6 @@ def public_services(hosts, deploys, aws):
 # --- files -------------------------------------------------------------------------------------
 
 
-def write_definitions(directory, platform, definitions):
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / PLATFORM_FILE).write_text(dump(platform), encoding="utf-8", newline="\n")
-    for group, definition in definitions.items():
-        (directory / f"{group}{SUFFIX}").write_text(
-            dump({"$schema": SCHEMA, **definition}), encoding="utf-8", newline="\n")
-
-
 def definition_files(root):
     """{group: path} of every group's definition file under `root`: `<group>.definition.json` in JOB_DEFINITIONS and each
     dataset folder's DATASET_FILE, named by its `group`."""
@@ -1176,18 +1064,14 @@ def reader_log_groups(aws, lakekeeper):
             "log_groups": sorted({f"/{lakekeeper}", f"/aws/rds/instance/{lakekeeper}/postgresql"} | {logs[name] for name in reads})}
 
 
-def committed(root):
-    return {path: read_json(root / path) for path in SOURCE_ARTIFACTS}
-
-
 GENERATED = (*SOURCE_ARTIFACTS, *PLATFORM_ARTIFACTS, *DERIVED_ARTIFACTS)
 
 
-def artifacts(root, renderers_root=None):
+def artifacts(root):
     """Path -> text of every generated artifact, from the definitions under `root`."""
     documents = generate(*read_definitions(root))
     files = {path: dump(document) for path, document in documents.items()}
-    files.update(derived(root, documents, renderers_root))
+    files.update(derived(root, documents))
     return {path: files[path] for path in GENERATED}
 
 
@@ -1309,53 +1193,27 @@ def show(root, rev, path):
         return derived(tree, documents, renderers_root=root)[path]
 
 
-def measure(root):
-    platform, definitions = read_definitions(root)
-    documents = generate(platform, definitions)
-    lanes = sorted(at(documents[R2], ("by_pnu_lanes",)))
-    return {
-        "definitions": len(definitions),
-        "items": {name: len(at(documents[SLOTS[name][0]], SLOTS[name][1])) for name in SLOTS},
-        "by_pnu_lanes": len(lanes),
-        # The definition files a lane's facts are in: one, so one edit adds a lane.
-        "files_one_lane_touches": {lane: sum(1 for d in definitions.values() if lane in d.get("by_pnu_lanes", {}))
-                                   for lane in lanes},
-    }
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=("generate", "check", "show", "split", "measure"))
+    parser.add_argument("command", choices=("generate", "check", "show"))
     parser.add_argument("--root", type=pathlib.Path, default=ROOT)
     parser.add_argument("--out", type=pathlib.Path, help="generate: write under this root instead of --root")
-    parser.add_argument("--renderers-root", type=pathlib.Path,
-                        help="generate: run the renderers of this tree (the host's control checkout)")
     parser.add_argument("--rev", help="show: the commit")
     parser.add_argument("--path", help="show: the generated artifact")
-    parser.add_argument("--definitions", type=pathlib.Path, help="split: write here")
     args = parser.parse_args(argv)
     root = args.root.resolve()
     try:
         if args.command == "generate":
-            renderers = args.renderers_root.resolve() if args.renderers_root else None
-            write_artifacts((args.out or root).resolve(), artifacts(root, renderers))
+            write_artifacts((args.out or root).resolve(), artifacts(root))
             return 0
         if args.command == "check":
             problems = check(root)
             for problem in problems:
                 print(f"FAIL declared-definitions: {problem}", file=sys.stderr)
             return 1 if problems else 0
-        if args.command == "show":
-            if not args.rev or args.path not in GENERATED:
-                parser.error(f"show needs --rev and --path, one of {GENERATED}")
-            sys.stdout.buffer.write(show(root, args.rev, args.path).encode("utf-8"))
-            return 0
-        if args.command == "measure":
-            print(json.dumps(measure(root), ensure_ascii=False, indent=2))
-            return 0
-        if args.definitions is None:
-            parser.error("split needs --definitions")
-        write_definitions(args.definitions, *split(committed(root)))
+        if not args.rev or args.path not in GENERATED:
+            parser.error(f"show needs --rev and --path, one of {GENERATED}")
+        sys.stdout.buffer.write(show(root, args.rev, args.path).encode("utf-8"))
         return 0
     except DefinitionError as error:
         print(f"FAIL declared-definitions: {error}", file=sys.stderr)

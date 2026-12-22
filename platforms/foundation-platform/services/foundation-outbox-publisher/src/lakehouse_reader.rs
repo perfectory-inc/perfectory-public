@@ -1,4 +1,4 @@
-//! The publisher's one way to read lakehouse rows without Trino: the
+//! The publisher's one way to read lakehouse rows: the
 //! catalog's REST history names `main`'s head, and the publisher's own `DuckDB`, attached with the
 //! read-only catalog token and the read-only key pair, reads the table at that snapshot. On the
 //! Lakekeeper catalog (a run that holds the lane's client) both go through that

@@ -23,7 +23,7 @@ rules:
         - /**/*.sql
       exclude:
         # The transactional outbox relays, by crate: the area list
-        # lives in tools/areas.contract.json alone (area-registry).
+        # lives in tools/areas.contract.json alone (area-list-has-one-home).
         - /**/crates/foundation-outbox/src/worker.rs
         - /**/services/identity-policy-worker/src/postgres_outbox.rs
         - /**/services/identity-policy-worker/tests/outbox_delivery.rs

@@ -142,7 +142,6 @@ mod place_id_versions_build;
 mod place_link_versions_build;
 use foundation_publisher_collection::provider_acquisition_import;
 use foundation_publisher_core::public_data_control_support;
-mod publish_lakehouse_lineage_event;
 mod publisher_runtime;
 use foundation_publisher_collection::rt_molit_real_transaction_collect;
 use foundation_publisher_core::r2_layout;
@@ -427,8 +426,6 @@ enum Command {
     InventoryVWorldDatasetFiles,
     #[command(name = "publish-industrial-complex-gold-pointer")]
     PublishIndustrialComplexGoldPointer,
-    #[command(name = "publish-lakehouse-lineage-event")]
-    PublishLakehouseLineageEvent,
     #[command(name = "show-parcel-by-pnu-serving-state")]
     ShowParcelByPnuServingState,
     #[command(name = "show-building-by-pnu-serving-state")]
@@ -880,7 +877,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::PublishIndustrialComplexGoldPointer => {
             Box::pin(industrial_complex_gold_pointer_publish::run())
         }
-        Command::PublishLakehouseLineageEvent => Box::pin(publish_lakehouse_lineage_event::run()),
         Command::PublishOutboxOnce => Box::pin(run_publisher_once()),
         Command::IngestVWorldDatasetFiles => Box::pin(vworld_dataset_file_ingest::run()),
         Command::InventoryVWorldDatasetFiles => Box::pin(vworld_dataset_file_inventory::run()),
