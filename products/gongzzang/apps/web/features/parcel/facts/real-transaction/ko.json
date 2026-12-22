@@ -9,7 +9,6 @@
   "median": "법정동 대지 ㎡당 중앙값 {price} (최근 12개월 {count}건)",
   "lot": "지번 {jibun}",
   "cancelled": "해제 {date}",
-  "share": "지분",
   "inferred": "추정",
   "inferredAccuracy": "추정 · 정확도 {percent}%",
   "candidate": "후보",

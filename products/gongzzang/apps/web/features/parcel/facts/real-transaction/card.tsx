@@ -11,7 +11,6 @@ import {
   formatManwon,
   industrialRegion,
   isInferred,
-  isShareDeal,
   LINKED_TIER,
   lotOfPnu,
   type RealTransaction,
@@ -59,7 +58,8 @@ export function ParcelRealTransactionsCard({ data }: { data: RealTransaction }) 
             rows={dealRows(t, deal)}
             badges={[
               deal.cancelled ? t("cancelled", { date: deal.cancel_date ?? "" }) : null,
-              isShareDeal(deal) ? t("share") : null,
+              // The provider's own word (지분구분): with it the areas are the share's.
+              deal.share_dealing_type ?? null,
               inferredBadge(t, deal),
               deal.place_lots && deal.place_lots.length > 1
                 ? t("bundleLots", { lots: deal.place_lots.map(lotOfPnu).join(", ") })
