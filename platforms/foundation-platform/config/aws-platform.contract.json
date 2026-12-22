@@ -1451,11 +1451,11 @@
         }
       },
       "search_name_index_sync": {
-        "$comment": "the Dagster asset search/name_index — the publisher's sync-search-names moves the names gold.search_name appended since the index's own record into Meilisearch, the same subcommand the data API task's init runs on an empty engine (infra/aws data-api.tf), so the index has one writer path. environment.URL is the one statement of the engine's address: data-api.tf takes its Cloud Map name and port from it. An attended run narrows to one 시도 with its run config (sido, sido_partitions.RunScope). Its scope is the data API task's (environment SIDO), so the index the lane keeps is the one the task serves; it also leaves the task's DuckDB copy of that scope in the work store (data_api.copy_prefix), and when it left a new one Dagster starts the data API service's new deployment (redeploys), whose init takes it. medium: the copy's build, which the task's init held in the same 4 GB.",
+        "$comment": "the Dagster asset search/name_index — the publisher's sync-search-names moves the names gold.search_name appended since the index's own record into Meilisearch, the same subcommand the data API task's init runs on an empty engine (infra/aws data-api.tf), so the index has one writer path. environment.URL is the one statement of the engine's address: data-api.tf takes its Cloud Map name and port from it. An attended run narrows to one 시도 with its run config (sido, sido_partitions.RunScope). Its scope is the data API task's (environment SIDO), so the index the lane keeps is the one the task serves; it also leaves the task's DuckDB copy of that scope in the work store (data_api.copy_prefix), and when it left a new one Dagster starts the data API service's new deployment (redeploys), whose init takes it. xlarge: the copy's place_of_code holds every 시도's parcel code, and its one-rule window (a row_number per code over the whole bridge) ran out of medium's 5.8 GiB DuckDB memory (run 5ec36462, 2026-12-22).",
         "role": "search-name-index",
         "command": "sync-search-names",
         "redeploys": { "service": "@config/aws-platform.contract.json#/data_api/service/name", "on": "copy" },
-        "size": "medium",
+        "size": "xlarge",
         "handover": "none",
         "state": "table",
         "secrets": ["FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY"],
