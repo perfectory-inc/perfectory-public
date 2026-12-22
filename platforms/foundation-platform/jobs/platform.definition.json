@@ -594,6 +594,8 @@
         "request_path": {
           "prefix": "/v1/tiles"
         },
+        "proof_tile": "14/13967/6349",
+        "proof_tile_reason": "The tile everyone who judges the tile edge reads of each unit (orchestration/foundation_dagster/tile_edge.py: the manifest asset's check, the Worker's deploy, the edge probe; and tile_lane.py's address step, which compares it before and after a readdress): a non-empty tile of every unit, at zoom 14 in each layer's tile zooms (admin 5-16, complex 6-17, parcels 14-17, zoning 10-17), over 서울디지털산업단지 in 구로, where admin, a complex, parcels and zones all have features (measured 2026-12-22: 1,650, 459, 603,158 and 17,970 bytes).",
         "connection": "tile_derivatives",
         "r2_binding": "FOUNDATION_PLATFORM_TILE_DERIVATIVES",
         "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
@@ -618,7 +620,7 @@
           "copies_prefix": "gold/vector-tiles/manifests/",
           "content_type": "application/json",
           "cache_control": "no-cache",
-          "reason": "The active v2 runtime manifest the map reads first, served from the pointer object every tile lane's release writes after its run (lakehouse_tile_bake_assets.rs release, foundation-outbox publish_active_runtime_manifest), beside its immutable copy under copies_prefix. object_key and copies_prefix are foundation-shared-kernel VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY and vector_tile_runtime_manifest_object_key, and every tile lane's credentials reach both (infra/aws collect.tf). It moves with every publication, so a client asks again each time and an unchanged manifest is a 304 by its ETag; the Workers Paid plan (2026-10-06) prices the map's 4-second poll that was left open."
+          "reason": "The active v2 runtime manifest the map reads first, served from the pointer object the Dagster asset tiles/manifest writes from Catalog's active one after every step that moves a unit's release (tile_manifest.py, foundation-outbox publish_active_runtime_manifest), beside its immutable copy under copies_prefix. object_key and copies_prefix are foundation-shared-kernel VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY and vector_tile_runtime_manifest_object_key, and every tile lane's credentials reach both (infra/aws collect.tf). It moves with every publication, so a client asks again each time and an unchanged manifest is a 304 by its ETag; the Workers Paid plan (2026-10-06) prices the map's 4-second poll that was left open."
         },
         "cors": {
           "grammar": "comma-separated-serialized-http-origins-v1",

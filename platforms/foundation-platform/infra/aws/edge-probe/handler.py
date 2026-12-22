@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import math
 import os
 import pathlib
 import tempfile
@@ -92,7 +91,11 @@ def sign_in(issuer: str, app: dict, within: float, opener=None, clock=time.monot
 
 
 def load_probe():
-    spec = importlib.util.spec_from_file_location("by_pnu_edge_probe", ROOT / "scripts/ops/by-pnu-edge-probe.py")
+    return load_module("by_pnu_edge_probe", ROOT / "scripts/ops/by-pnu-edge-probe.py")
+
+
+def load_module(name: str, path: pathlib.Path):
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -182,40 +185,23 @@ def probe_sampled(one, prefix: str, sample: list[str]) -> None:
     one.fail(f"GET {prefix}<a sampled PNU> answered 404 for each of {len(scanned)}")
 
 
-def tile_of(lon: float, lat: float, z: int) -> tuple[int, int]:
-    """The web-mercator tile under a point (the load test's tileOf)."""
-
-    scale = 2 ** z
-    return int((lon + 180) / 360 * scale), int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * scale)
-
-
 def probe_tiles(probe) -> list[str]:
-    """The tile gateway's current tiles: the host, its path prefix and the manifest's path come from the connection contract, the box
-    from the load test's."""
+    """The tile gateway's current tiles, as the web app reads them: the served manifest's units and each one's proof tile
+    (tile_edge.py, the one rule), on the public address."""
 
+    # Beside the probe, in the package as in the tree.
+    tile_edge = load_module("tile_edge", probe.PLATFORM / "orchestration/foundation_dagster/tile_edge.py")
     contract = probe.load(probe.CONTRACT)
-    load = probe.load(probe.PLATFORM / "config/load-test.contract.json")
     gateway = contract[TILE_GATEWAY]
     host = f"https://{gateway['public_hostname']}"
     tiles = probe.Probe(contract, host)
     status, _, body = tiles.get(gateway["runtime_manifest"]["path"])
-    try:
-        units = json.loads(body)["publication_units"] if status == 200 else None
-    except (ValueError, KeyError):
-        units = None
-    if not units:
-        tiles.fail(f"the runtime manifest answered {status or body.decode(errors='replace')} without publication units")
-        return tiles.failures
-    west, south, east, north = load["sampling"]["bbox"]
-    for name, unit in sorted(units.items()):
-        template = unit["source"]["tiles_url_template"]
-        if not template.startswith(f"{host}{gateway['request_path']['prefix']}/"):
-            tiles.fail(f"unit {name}'s tiles are not under the tile gateway's {host}{gateway['request_path']['prefix']}/: {template}")
-            continue
-        z = next(iter(unit["layers"].values()))["tile_min_zoom"]
-        x, y = tile_of((west + east) / 2, (south + north) / 2, z)
-        path = template.removeprefix(host).replace("{z}", str(z)).replace("{x}", str(x)).replace("{y}", str(y))
-        tiles.hold(path, gateway["content_type"], lambda answer: None if answer[2] else "an empty body")
+    urls, failures = tile_edge.tiles(gateway, tile_edge.document(body) if status == 200 else None,
+                                     read_on=gateway["public_hostname"])
+    for failure in failures:
+        tiles.fail(f"{failure} (the manifest answered {status or body.decode(errors='replace')})")
+    for url in urls.values():
+        tiles.hold(url.removeprefix(host), gateway["content_type"], lambda answer: None if answer[2] else "an empty body")
     return tiles.failures
 
 

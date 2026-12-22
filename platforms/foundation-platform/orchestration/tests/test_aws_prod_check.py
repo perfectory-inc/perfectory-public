@@ -934,11 +934,16 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
 
     def test_an_entry_s_job_launches_that_job_of_the_lane(self):
         platform = json.loads(json.dumps(CONTRACT))
-        platform["checks"]["launch"]["lanes"]["legal_dong_code_current"]["job"] = "address"
+        platform["checks"]["launch"]["lanes"]["legal_dong_code_current"]["jobs"] = ["address", "manifest"]
         code, _, sent = self.launch({"lane": "legal_dong_code_current", "reason": "readdress"}, platform=platform)
         self.assertEqual(sent[0]["variables"]["filter"]["pipelineName"], "legal_dong_code_current_address")
         self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent], "the stub lists no such job")
         self.assertNotEqual(code, 0)
+        _, _, sent = self.launch({"lane": "legal_dong_code_current", "job": "manifest", "reason": "publish"}, platform=platform)
+        self.assertEqual(sent[0]["variables"]["filter"]["pipelineName"], "legal_dong_code_current_manifest")
+        for job in ("release", 1, None):
+            code, lines, sent = self.launch({"lane": "legal_dong_code_current", "job": job, "reason": "x"}, platform=platform)
+            self.assertEqual((code, sent), (prod_check.REFUSED, []), job)
 
     def test_a_failed_whole_run_is_retried_and_the_fourth_failure_is_refused(self):
         # Coordinator 2026-12-18: the day counts the runs that succeeded; a failed one does not spend it.
@@ -965,13 +970,14 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 self.assertEqual(CONTRACT["collect"]["lanes"][lane]["command"], "run-gold-versions", lane)
             if "max_cost_usd" in entry or entry["scope"] == "whole":
                 self.assertLessEqual({"scope", "max_cost_usd", "approved"}, set(entry), lane)
-                self.assertLessEqual(set(entry), {"scope", "max_cost_usd", "approved", "job"}, lane)
-                # Another job of the lane: a tile lane's address (tile_lane.py), a versions build's rehearsal (rehearsal_lane.py).
-                if "job" in entry:
-                    self.assertIn(entry["job"], ("address", "rehearsal"), lane)
+                self.assertLessEqual(set(entry), {"scope", "max_cost_usd", "approved", "jobs"}, lane)
+                # Other jobs of the lane: a tile lane's address and the one manifest (tile_lane.py, tile_manifest.py), a
+                # versions build's rehearsal (rehearsal_lane.py).
+                if "jobs" in entry:
                     held = CONTRACT["collect"]["lanes"][lane]
-                    self.assertTrue("tiles" in held if entry["job"] == "address"
-                                    else held["command"] == "run-gold-versions", lane)
+                    self.assertTrue(entry["jobs"], lane)
+                    self.assertLessEqual(set(entry["jobs"]), {"address", "manifest"} if "tiles" in held else {"rehearsal"}, lane)
+                    self.assertTrue("tiles" in held or held["command"] == "run-gold-versions", lane)
                 self.assertGreater(entry["max_cost_usd"], 0, lane)
                 self.assertTrue(entry["approved"].strip(), lane)
                 self.assertGreater(prod_check.whole_run_seconds(lane, entry, CONTRACT), 60, lane)

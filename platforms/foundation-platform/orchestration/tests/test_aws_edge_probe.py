@@ -182,49 +182,40 @@ class TileProbe:
 
 
 class TheTileLane(unittest.TestCase):
+    """The rule itself is tile_edge.py's (test_tile_edge.py); here, that the probe reads what it names."""
+
     def setUp(self):
-        load = TileProbe.load(PLATFORM / "config/load-test.contract.json")
         gateway = TileProbe.load(TileProbe.CONTRACT)["vector_tile_gateway"]
         host = f"https://{gateway['public_hostname']}"
         self.tiles = host + gateway["request_path"]["prefix"]
-        self.manifest = host + gateway["runtime_manifest"]["path"]
+        self.manifest, self.proof_tile = host + gateway["runtime_manifest"]["path"], gateway["proof_tile"]
         self.content_type = gateway["content_type"]
-        west, south, east, north = load["sampling"]["bbox"]
-        self.middle = ((west + east) / 2, (south + north) / 2)
 
-    def manifest_of(self, **zooms):
+    def manifest_of(self, *names):
         return json.dumps({"publication_units": {name: {
-            "source": {"tiles_url_template": f"{self.tiles}/{name}-release-1/{{z}}/{{x}}/{{y}}"},
-            "layers": {name: {"tile_min_zoom": z}}} for name, z in zooms.items()}}).encode()
+            "source": {"tiles_url_template": f"{self.tiles}/{name}-release-1/{{z}}/{{x}}/{{y}}"}} for name in names}}).encode()
 
-    def tile(self, name, z):
-        x, y = handler.tile_of(*self.middle, z)
-        return f"{self.tiles}/{name}-release-1/{z}/{x}/{y}"
+    def tile(self, name):
+        return f"{self.tiles}/{name}-release-1/{self.proof_tile}"
 
-    def test_each_unit_s_current_release_is_read_on_the_tile_host_at_its_lowest_zoom(self):
-        probe = TileProbe({self.manifest: (200, {}, self.manifest_of(admin=5, parcels=14)),
-                           self.tile("admin", 5): (200, {"content-type": self.content_type}, b"mvt"),
-                           self.tile("parcels", 14): (200, {"content-type": self.content_type}, b"mvt")})
+    def test_each_unit_s_current_release_is_read_on_the_tile_host(self):
+        probe = TileProbe({self.manifest: (200, {}, self.manifest_of("admin", "parcels")),
+                           self.tile("admin"): (200, {"content-type": self.content_type}, b"mvt"),
+                           self.tile("parcels"): (200, {"content-type": self.content_type}, b"mvt")})
         self.assertEqual(handler.probe_tiles(probe), [])
-        self.assertEqual(probe.asked, [self.manifest, self.tile("admin", 5), self.tile("parcels", 14)])
+        self.assertEqual(probe.asked, [self.manifest, self.tile("admin"), self.tile("parcels")])
 
     def test_an_empty_or_missing_tile_fails_the_lane(self):
-        probe = TileProbe({self.manifest: (200, {}, self.manifest_of(admin=5, parcels=14)),
-                           self.tile("admin", 5): (204, {}, b""),
-                           self.tile("parcels", 14): (200, {"content-type": self.content_type}, b"")})
+        probe = TileProbe({self.manifest: (200, {}, self.manifest_of("admin", "parcels")),
+                           self.tile("admin"): (204, {}, b""),
+                           self.tile("parcels"): (200, {"content-type": self.content_type}, b"")})
         self.assertEqual(len(handler.probe_tiles(probe)), 2)
 
-    def test_a_unit_whose_tiles_are_not_under_the_tile_prefix_fails_the_lane(self):
-        outside = self.manifest_of(admin=5).replace(self.tiles.encode(), self.tiles.rsplit("/", 1)[0].encode())
-        self.assertEqual(len(handler.probe_tiles(TileProbe({self.manifest: (200, {}, outside)}))), 1)
-
-    def test_a_manifest_without_units_fails_the_lane(self):
-        self.assertEqual(len(handler.probe_tiles(TileProbe({self.manifest: (200, {}, b"<html>")}))), 1)
-        self.assertEqual(len(handler.probe_tiles(TileProbe({}))), 1)
-
-    def test_the_middle_of_the_box_is_the_web_mercator_tile_under_it(self):
-        self.assertEqual(handler.tile_of(0.0, 0.0, 1), (1, 1))
-        self.assertEqual(handler.tile_of(-180.0, 85.0, 3), (0, 0))
+    def test_a_unit_named_elsewhere_or_no_manifest_fails_the_lane(self):
+        outside = self.manifest_of("admin").replace(self.tiles.encode(), b"https://gone.example.test")
+        for answers in ({self.manifest: (200, {}, outside)}, {self.manifest: (200, {}, b"<html>")}, {}):
+            with self.subTest(answers=answers):
+                self.assertEqual(len(handler.probe_tiles(TileProbe(answers))), 1)
 
 
 spec = importlib.util.spec_from_file_location("declared_definitions_for_edge_probe",
@@ -281,7 +272,7 @@ class TheStack(unittest.TestCase):
             self.assertIn(relative, probe)
         self.assertIn('"scripts/ops/by-pnu-edge-probe.py"', text)
         reads = (STACK / "edge-probe/handler.py").read_text(encoding="utf-8")
-        for relative in ("config/load-test.contract.json", "config/public-services.v1.json"):
+        for relative in ("orchestration/foundation_dagster/tile_edge.py", "config/public-services.v1.json"):
             self.assertIn(f'"{relative}"', text)
             self.assertIn(relative, reads)
 

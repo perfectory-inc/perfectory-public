@@ -62,7 +62,7 @@ class TheFourAssets(unittest.TestCase):
         self.assertEqual(address.code_version, "https://api.perfectory.io/v1/tiles")
         self.assertEqual(address.automation_condition.get_label(), "new_or_address_changed")
         self.assertIn("code_changed", {child.get_label() for child in address.automation_condition.children})
-        z, x, y = (int(part) for part in CONTRACT["collect"]["tile_address_proof_tile"].split("/"))
+        z, x, y = (int(part) for part in self.tile_lane.gateway()["proof_tile"].split("/"))
         self.assertTrue(z <= 30 and x < 2 ** z and y < 2 ** z)
         env = self.tile_lane.step_environment(self.lane, "address", "run", tile="14/1/2")
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP_TILE"], "14/1/2")

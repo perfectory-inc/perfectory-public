@@ -1,8 +1,9 @@
 //! Writing the active v2 runtime manifest for the tile edge.
 //!
-//! Its writers are the runs that promote a manifest, a tile release and a readdress (addendum
-//! 2026-12-16): [`publish_active_runtime_manifest`] after each, under one lock, so the
-//! objects always hold the manifest Catalog marks active, never an older one written late.
+//! Catalog is the source and these objects its one derived copy: one Dagster asset
+//! (`tiles/manifest`), below every step that promotes a manifest, runs
+//! [`publish_active_runtime_manifest`], under one lock, so the objects always hold the manifest
+//! Catalog marks active, never an older one written late.
 
 use catalog_application::ports::CatalogRepository;
 use catalog_infrastructure::PgCatalogRepository;
@@ -42,8 +43,7 @@ pub struct WrittenRuntimeManifest {
 /// Writes the manifest Catalog marks active to `storage`.
 ///
 /// It holds [`WRITE_LOCK`] from before it reads the manifest until both objects are written.
-/// `None` when no manifest is active yet. A run again writes the same bytes, so a release that
-/// failed after its promotion and before this write repairs the objects when it runs again.
+/// `None` when no manifest is active yet. A run again writes the same bytes.
 ///
 /// # Errors
 ///

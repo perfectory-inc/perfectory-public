@@ -43,17 +43,14 @@ artifact, where a worker reads them with gh.
   its run config names (sido_partitions.RunScope) and a `partition` lane, partitioned by 시도, runs that 시도's partition
   (`dagster/partition`): each takes one, two digits. A `whole` lane is small, its run cost approved
   (`max_cost_usd`, `approved`): it takes no 시도, succeeds at most once a day from here under each code version of its
-  job (CODE_VERSION_TAG: a new version is built the day it lands, the same one not twice; a failed run is retried, up to
-  checks.launch.whole_per_day), never retries and is failed at the
-  time its cost allows (`dagster/max_runtime`). `verify_sido` (a 시도's two digits, or one 시군구's five: a smaller check
-  that fits a small cost) asks a by-PNU bake to hold that area's Gold sample to what it serves, baking nothing, the only
+  job (CODE_VERSION_TAG: a new version is built the day it lands; a failed run is retried, checks.launch.whole_per_day)
+  and is failed at the time its cost allows (`dagster/max_runtime`). `verify_sido` (a 시도's or one 시군구's digits) asks a by-PNU bake to hold that area's Gold sample to what it serves, baking nothing, the only
   run of a bake launched here, and the industrial-complex profile export to hold that area's served documents to Gold,
   writing nothing (collect_lane.VERIFY_SIDO_TAG, the served_matches_gold check). A verifying lane checks.launch.lanes
-  does not name is launched as a whole run for the January launch check (contract checks.acceptance: its 시도 alone, at
-  its cost) once the acceptance names the owner's approval. An entry's `job` launches that job of the lane: `address`
-  (tile_lane.py), or `rehearsal` (rehearsal_lane.py: every row built and compared with the head, nothing committed). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY. A
-  lane already queued or going is refused. Its one mutation (LAUNCH_MUTATION) is a launch: no national run of a 시도
-  lane (owner 2026-12-17), no other write.
+  does not name is launched as a whole run for the January launch check (checks.acceptance: its 시도 alone, at its cost)
+  once the acceptance names the owner's approval. An entry's `jobs` (a tile lane's `address` and `manifest`, a versions
+  build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
+  or going is refused. Its one mutation (LAUNCH_MUTATION) is a launch: no national run of a 시도 lane, no other write.
 - launch-training (coordinator 2026-12-19: the national training succeeds in one go on 2027-01-02): one Dagster
   backfill of the masked-lot training's three assets, every 시도 (matching.py: each 시도's fit, then each 시도's bands
   under the national weights, then the nation's models), with `reason`; or, with `retry` (a backfill's id), that
@@ -748,7 +745,10 @@ def launch_run(args, context):
     if context.contract["collect"]["lanes"][lane]["command"] == collect_lane.BAKE_COMMAND and verify is None:
         raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing: a by-PNU "
                       "lane's first publish is the operator's cutover")
-    job = f"{lane}_{entry.get('job', 'job')}"
+    jobs = {name: f"{lane}_{name}" for name in entry.get("jobs", ["job"])}
+    job = jobs.get(args.get("job", next(iter(jobs))) if isinstance(args.get("job", ""), str) else None)
+    if job is None:
+        raise Refused(f"job is one of {list(jobs)}")
     url = webserver(context)
     going = runs_of(context, {"pipelineName": job, "statuses": GOING}, 1, url)
     if going:
@@ -1409,7 +1409,7 @@ CHECKS = {
     "cost": (cost, ("days",)),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "code-changed-lanes": (code_changed_lanes, ()),
-    "launch-run": (launch_run, ("lane", "sido", "reason", "approved", "verify_sido")),
+    "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido")),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
     "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators), ()),

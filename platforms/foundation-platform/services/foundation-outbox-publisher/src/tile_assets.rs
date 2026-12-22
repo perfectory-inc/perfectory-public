@@ -22,6 +22,8 @@
 //! - `release`: publishes the merge whose evidence `STEP_EVIDENCE_KEY` names.
 //! - `address`: readdresses the active release under the lane's public tile address when it names
 //!   another (`static_release_readdress::address`), proved on the tile `STEP_TILE` names.
+//! - `manifest`: writes the runtime manifest Catalog marks active, every unit's, for the tile edge:
+//!   the one writer of it, whatever step moved an active release.
 //!
 //! Each reports its outcome as every lane command does (`pipes::outcome`): `changed` with what it
 //! made, `unchanged` when the cache or the active release already held it.
@@ -72,6 +74,7 @@ pub(crate) async fn run_step() -> anyhow::Result<()> {
         "merge" => merge_partitions().await,
         "release" => release().await,
         "address" => address().await,
+        "manifest" => manifest().await,
         other => anyhow::bail!("{ENV}STEP {other:?} is not a tile step"),
     }
 }
@@ -256,6 +259,19 @@ async fn address() -> anyhow::Result<()> {
     )
     .await?;
     pipes::outcome(if moved { "changed" } else { "unchanged" }, None);
+    Ok(())
+}
+
+/// The `manifest` step.
+async fn manifest() -> anyhow::Result<()> {
+    let written = assets::publish_manifest().await?;
+    let summary = serde_json::json!({
+        "manifest_id": written.manifest_id,
+        "generation": written.manifest_generation,
+        "sha256": written.sha256,
+    });
+    println!("tile-manifest-json {summary}");
+    pipes::outcome("changed", Some(&summary));
     Ok(())
 }
 

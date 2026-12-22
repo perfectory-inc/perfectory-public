@@ -106,7 +106,7 @@ from foundation_dagster import restored_database  # noqa: E402
 from foundation_dagster import sido_partitions  # noqa: E402
 from foundation_dagster import source_read_checks  # noqa: E402
 from foundation_dagster import task_lane  # noqa: E402
-from foundation_dagster import tile_lane  # noqa: E402
+from foundation_dagster import tile_lane, tile_manifest  # noqa: E402
 from foundation_dagster import acceptance_gates  # noqa: E402
 
 GROUP = "collect"
@@ -1493,8 +1493,7 @@ def definitions():
                                 if not collect_lane.started_by_inputs(lane) or collect_lane.emits_events(job_id)],
                                inputs_changed(), platform)
     # The audit chain's import and witness, defined once the contract's audit.enabled is on.
-    # W135: the stores outside the catalog that a lane observes (observed.py).
     return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables, materialized_by=materialized_by), relay,
                              audit.definitions(platform), observed.definitions(observed.observed_by(lanes), platform),
                              matching.definitions(platform), privacy.definitions(platform),
-                             member_standing.definitions(platform))
+                             member_standing.definitions(platform), tile_manifest.definitions(lanes, platform, job_list))
