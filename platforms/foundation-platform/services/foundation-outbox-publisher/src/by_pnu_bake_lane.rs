@@ -332,7 +332,7 @@ impl Lane {
             return Ok("changed");
         }
 
-        let (target, fresh) = plan::target(earlier.as_ref(), &gold, mode, &served);
+        let target = plan::target(earlier.as_ref(), &gold, mode, &served);
         let progress = Progress {
             gold_iceberg_snapshot_id: gold.clone(),
             mode: mode.word().to_owned(),
@@ -362,7 +362,6 @@ impl Lane {
                 gold.clone().into(),
             ),
             (self.env("MAX_CONCURRENCY"), MAX_CONCURRENCY.into()),
-            (self.env("RESUME_FROM_LISTING"), "true".into()),
             (self.env("PACK_PROGRESS_DIR"), run.join("dongs").into()),
             (self.env("PACK_PROGRESS_BUILD"), own_build()?.into()),
         ];
@@ -402,7 +401,7 @@ impl Lane {
             }
         };
         self.log(&format!(
-            "baking Gold snapshot {gold} into section packs {} (highest generation holding packs: {}; new: {fresh})",
+            "baking Gold snapshot {gold} into section packs {} (highest generation holding packs: {})",
             if mode == Mode::Full { format!("generation {target}") } else { format!("patch {target}") },
             served.highest_listed
         ));
@@ -421,7 +420,7 @@ impl Lane {
                     return Ok(Shard::Baked);
                 }
                 let shard =
-                    self.export_shard(&run, prefix, &summary, &export_env, fresh, &progress_path)?;
+                    self.export_shard(&run, prefix, &summary, &export_env, &progress_path)?;
                 self.log(&match &shard {
                     Shard::Baked => format!("shard {prefix} baked"),
                     Shard::Split(children) => format!(
@@ -715,20 +714,15 @@ impl Lane {
         prefix: &str,
         summary: &Path,
         export_env: &[(String, OsString)],
-        fresh: bool,
         progress: &Path,
     ) -> anyhow::Result<Shard> {
         let partial = summary.with_extension("json.partial");
-        let checked = run.join(format!("shard-{prefix}.fresh-checked"));
         for attempt in 1..=ATTEMPTS {
             let log = run.join(format!("shard-{prefix}.attempt-{attempt}.log"));
             let mut env = export_env.to_vec();
             if prefix != "all" {
                 env.push((self.env("PNU_PREFIX"), prefix.into()));
             }
-            let shard_fresh = fresh && !checked.metadata().is_ok_and(|meta| meta.len() > 0);
-            env.push((self.env("FRESH_GENERATION"), shard_fresh.to_string().into()));
-            env.push((self.env("FRESH_CHECK_MARKER_PATH"), checked.clone().into()));
             env.push((self.env("PACK_SUMMARY_PATH"), partial.clone().into()));
             let code = self.child(
                 &format!("export-{}-by-pnu-section-packs", self.lane.name()),
@@ -745,7 +739,6 @@ impl Lane {
             for (marker, why) in [
                 ("no longer holds snapshot", "Gold no longer holds the snapshot this bake is pinned to (expired); the next run starts over from the current snapshot"),
                 ("holds packs of Gold snapshot", "the target already holds packs of another Gold snapshot; the next run starts above it"),
-                ("this run did not start", "the target already holds objects this run did not write; the next run starts above it"),
             ] {
                 if text.contains(marker) {
                     std::fs::remove_file(progress).ok();
