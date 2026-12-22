@@ -10,22 +10,14 @@ use foundation_normalization_domain::{
 };
 
 use crate::building_register_basis::{BuildingRegisterBasisIndex, BuildingRegisterUnitParent};
+use crate::building_register_line::{RegisterLine, MGM_BLDRGST_PK_INDEX};
 use crate::building_register_title::BuildingTitleKeyIndex;
+use crate::silver_row_json::{row_checksum, row_to_jsonl};
 use chrono::{DateTime, Utc};
-use foundation_shared_kernel::pnu::{
-    hub_register_parcel_key, standard_pnu_from_hub_register_codes_via, SigunguCrosswalk,
-};
-use serde_json::{Map as JsonMap, Value as JsonValue};
-use sha2::{Digest, Sha256};
+use foundation_shared_kernel::pnu::SigunguCrosswalk;
 use thiserror::Error;
 
 /// Column layout of a hub.go.kr 전유부 (`mart_djy_09`) TXT line (27 columns).
-const MGM_BLDRGST_PK_INDEX: usize = 0;
-const SIGUNGU_CODE_INDEX: usize = 8;
-const BEOPJEONGDONG_CODE_INDEX: usize = 9;
-const DAEJI_KIND_INDEX: usize = 10;
-const BONBEON_INDEX: usize = 11;
-const BUBEON_INDEX: usize = 12;
 const DONG_NAME_INDEX: usize = 21;
 const UNIT_NAME_INDEX: usize = 22;
 const FLOOR_TYPE_CODE_INDEX: usize = 23;
@@ -145,8 +137,10 @@ pub struct BuildingRegisterUnitSilverRow {
     /// 1-based source line number inside the Bronze object when available.
     pub source_line_number: Option<u64>,
     /// UTC timestamp from which this fact is valid.
+    #[serde(serialize_with = "crate::silver_row_json::utc_seconds")]
     pub valid_from_utc: DateTime<Utc>,
     /// UTC timestamp when this row entered the lakehouse flow.
+    #[serde(serialize_with = "crate::silver_row_json::utc_seconds")]
     pub ingested_at_utc: DateTime<Utc>,
     /// Lowercase SHA-256 checksum of the row payload excluding this checksum field.
     pub row_checksum_sha256: String,
@@ -158,24 +152,6 @@ pub enum BuildingRegisterUnitSilverPlanError {
     /// Input data cannot be represented as a Silver building-register unit row.
     #[error("invalid building-register unit Silver input: {0}")]
     InvalidInput(String),
-}
-
-/// Parses one hub.go.kr 전유부 TXT line into a Silver source row.
-///
-/// # Errors
-/// Returns `BuildingRegisterUnitSilverPlanError` when lineage is invalid, the line has fewer
-/// fields than the official 전유부 columns require, or the management key is empty.
-pub fn parse_building_register_unit_source_row_from_hub_bulk_text_line(
-    line: &str,
-    bronze_object_key: &str,
-    one_based_line_number: u64,
-) -> Result<BuildingRegisterUnitSourceRow, BuildingRegisterUnitSilverPlanError> {
-    parse_building_register_unit_source_row_from_hub_bulk_text_line_via(
-        &SigunguCrosswalk::identity(),
-        line,
-        bronze_object_key,
-        one_based_line_number,
-    )
 }
 
 /// Parses one hub.go.kr 전유부 TXT line with 시군구 crosswalk normalization.
@@ -193,61 +169,28 @@ pub fn parse_building_register_unit_source_row_from_hub_bulk_text_line_via(
     bronze_object_key: &str,
     one_based_line_number: u64,
 ) -> Result<BuildingRegisterUnitSourceRow, BuildingRegisterUnitSilverPlanError> {
-    if bronze_object_key.trim().is_empty() {
-        return Err(BuildingRegisterUnitSilverPlanError::InvalidInput(
-            "bronze_object_key must not be empty".to_owned(),
-        ));
-    }
-    if one_based_line_number == 0 {
-        return Err(BuildingRegisterUnitSilverPlanError::InvalidInput(
-            "source line number must be 1-based".to_owned(),
-        ));
-    }
-
-    let fields = line.split('|').collect::<Vec<_>>();
-    if fields.len() < MIN_FIELD_COUNT {
-        return Err(BuildingRegisterUnitSilverPlanError::InvalidInput(format!(
-            "hub.go.kr 전유부 line {one_based_line_number} has {} fields, expected at least {MIN_FIELD_COUNT}",
-            fields.len()
-        )));
-    }
-
-    let mgm_bldrgst_pk = fields[MGM_BLDRGST_PK_INDEX].trim();
-    if mgm_bldrgst_pk.is_empty() {
-        return Err(BuildingRegisterUnitSilverPlanError::InvalidInput(
-            "hub.go.kr 전유부 management key must not be empty".to_owned(),
-        ));
-    }
+    let fields = RegisterLine::read(
+        "전유부",
+        MIN_FIELD_COUNT,
+        line,
+        bronze_object_key,
+        one_based_line_number,
+    )
+    .map_err(BuildingRegisterUnitSilverPlanError::InvalidInput)?;
 
     Ok(BuildingRegisterUnitSourceRow {
         source_record_id: bronze_object_key.to_owned(),
-        mgm_bldrgst_pk: mgm_bldrgst_pk.to_owned(),
-        pnu: standard_pnu_from_hub_register_codes_via(
-            sigungu_crosswalk,
-            fields[SIGUNGU_CODE_INDEX],
-            fields[BEOPJEONGDONG_CODE_INDEX],
-            fields[DAEJI_KIND_INDEX],
-            fields[BONBEON_INDEX],
-            fields[BUBEON_INDEX],
-        )
-        .map_err(|error| {
-            BuildingRegisterUnitSilverPlanError::InvalidInput(format!(
-                "line {one_based_line_number}: {error}"
-            ))
-        })?,
-        sigungu_is_placeholder: sigungu_crosswalk.is_placeholder(fields[SIGUNGU_CODE_INDEX]),
-        register_parcel_key: hub_register_parcel_key(
-            fields[SIGUNGU_CODE_INDEX],
-            fields[BEOPJEONGDONG_CODE_INDEX],
-            fields[DAEJI_KIND_INDEX],
-            fields[BONBEON_INDEX],
-            fields[BUBEON_INDEX],
-        ),
-        dong_name_raw: fields[DONG_NAME_INDEX].trim().to_owned(),
-        unit_name_raw: fields[UNIT_NAME_INDEX].trim().to_owned(),
-        floor_type_code_raw: fields[FLOOR_TYPE_CODE_INDEX].trim().to_owned(),
-        floor_type_name_raw: fields[FLOOR_TYPE_NAME_INDEX].trim().to_owned(),
-        floor_number_raw: fields[FLOOR_NUMBER_INDEX].trim().to_owned(),
+        mgm_bldrgst_pk: fields.text(MGM_BLDRGST_PK_INDEX),
+        pnu: fields
+            .pnu(sigungu_crosswalk)
+            .map_err(BuildingRegisterUnitSilverPlanError::InvalidInput)?,
+        sigungu_is_placeholder: fields.sigungu_is_placeholder(sigungu_crosswalk),
+        register_parcel_key: fields.parcel_key(),
+        dong_name_raw: fields.text(DONG_NAME_INDEX),
+        unit_name_raw: fields.text(UNIT_NAME_INDEX),
+        floor_type_code_raw: fields.text(FLOOR_TYPE_CODE_INDEX),
+        floor_type_name_raw: fields.text(FLOOR_TYPE_NAME_INDEX),
+        floor_number_raw: fields.text(FLOOR_NUMBER_INDEX),
         source_line_number: Some(one_based_line_number),
         key_occurrence: None,
     })
@@ -349,7 +292,8 @@ pub fn normalize_building_register_unit_silver_rows_with_parent_keys(
         }
     }
     for row in &mut rows {
-        row.row_checksum_sha256 = row_checksum(row)?;
+        row.row_checksum_sha256 =
+            row_checksum(row).map_err(BuildingRegisterUnitSilverPlanError::InvalidInput)?;
     }
     Ok(rows)
 }
@@ -412,7 +356,8 @@ fn build_silver_row(
         &row.register_parcel_key,
         record.sigungu_is_placeholder,
     )?;
-    row.row_checksum_sha256 = row_checksum(&row)?;
+    row.row_checksum_sha256 =
+        row_checksum(&row).map_err(BuildingRegisterUnitSilverPlanError::InvalidInput)?;
     Ok(row)
 }
 
@@ -439,121 +384,6 @@ fn unit_reason_wire(normalized: &NormalizedBuildingRegisterUnit) -> String {
     normalized.reason.wire_name().to_owned()
 }
 
-fn row_to_json_value(row: &BuildingRegisterUnitSilverRow) -> JsonValue {
-    let mut record = JsonMap::new();
-    insert_string(&mut record, "unit_row_id", &row.unit_row_id);
-    insert_string(&mut record, "mgm_bldrgst_pk", &row.mgm_bldrgst_pk);
-    insert_optional_string(&mut record, "pnu", row.pnu.as_deref());
-    insert_string(&mut record, "register_parcel_key", &row.register_parcel_key);
-    insert_optional_string(&mut record, "dong_join_name", row.dong_join_name.as_deref());
-    insert_string(&mut record, "dong_name_raw", &row.dong_name_raw);
-    insert_string(&mut record, "unit_name_raw", &row.unit_name_raw);
-    insert_optional_number(&mut record, "unit_number", row.unit_number);
-    insert_optional_string(&mut record, "unit_label_ko", row.unit_label_ko.as_deref());
-    insert_optional_string(
-        &mut record,
-        "unit_designation",
-        row.unit_designation.as_deref(),
-    );
-    insert_optional_string(
-        &mut record,
-        "unit_designation_normalized",
-        row.unit_designation_normalized.as_deref(),
-    );
-    insert_string(&mut record, "floor_kind", &row.floor_kind);
-    insert_optional_number(&mut record, "floor_index", row.floor_index);
-    insert_optional_number(&mut record, "floor_number", row.floor_number);
-    insert_optional_string(
-        &mut record,
-        "building_mgm_bldrgst_pk",
-        row.building_mgm_bldrgst_pk.as_deref(),
-    );
-    insert_string(
-        &mut record,
-        "building_link_method",
-        &row.building_link_method,
-    );
-    insert_optional_string(
-        &mut record,
-        "building_link_source_record_id",
-        row.building_link_source_record_id.as_deref(),
-    );
-    insert_optional_string(
-        &mut record,
-        "building_link_input_sha256",
-        row.building_link_input_sha256.as_deref(),
-    );
-    insert_optional_string(
-        &mut record,
-        "building_link_reason",
-        row.building_link_reason.as_deref(),
-    );
-    insert_optional_string(
-        &mut record,
-        "building_main_or_annex",
-        row.building_main_or_annex.as_deref(),
-    );
-    insert_optional_number(
-        &mut record,
-        "building_title_unit_count",
-        row.building_title_unit_count,
-    );
-    insert_string(
-        &mut record,
-        "normalization_status",
-        &row.normalization_status,
-    );
-    insert_string(
-        &mut record,
-        "normalization_reason",
-        &row.normalization_reason,
-    );
-    insert_optional_string(
-        &mut record,
-        "normalization_application_id",
-        row.normalization_application_id.as_deref(),
-    );
-    insert_string(&mut record, "source_record_id", &row.source_record_id);
-    insert_string(&mut record, "source_snapshot_id", &row.source_snapshot_id);
-    insert_string(&mut record, "bronze_object_key", &row.bronze_object_key);
-    insert_optional_number(&mut record, "source_line_number", row.source_line_number);
-    insert_string(
-        &mut record,
-        "valid_from_utc",
-        &row.valid_from_utc
-            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-    );
-    insert_string(
-        &mut record,
-        "ingested_at_utc",
-        &row.ingested_at_utc
-            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-    );
-    insert_string(&mut record, "row_checksum_sha256", &row.row_checksum_sha256);
-    JsonValue::Object(record)
-}
-
-fn insert_string(record: &mut JsonMap<String, JsonValue>, key: &str, value: &str) {
-    record.insert(key.to_owned(), JsonValue::String(value.to_owned()));
-}
-
-fn insert_optional_string(record: &mut JsonMap<String, JsonValue>, key: &str, value: Option<&str>) {
-    record.insert(
-        key.to_owned(),
-        value.map_or(JsonValue::Null, |value| JsonValue::String(value.to_owned())),
-    );
-}
-
-fn insert_optional_number<T>(record: &mut JsonMap<String, JsonValue>, key: &str, value: Option<T>)
-where
-    JsonValue: From<T>,
-{
-    record.insert(
-        key.to_owned(),
-        value.map_or(JsonValue::Null, JsonValue::from),
-    );
-}
-
 /// Serializes a Silver unit row to one compact JSON line.
 ///
 /// # Errors
@@ -561,32 +391,30 @@ where
 pub fn building_register_unit_silver_row_to_jsonl(
     row: &BuildingRegisterUnitSilverRow,
 ) -> Result<String, BuildingRegisterUnitSilverPlanError> {
-    serde_json::to_string(&row_to_json_value(row))
-        .map_err(|error| BuildingRegisterUnitSilverPlanError::InvalidInput(error.to_string()))
-}
-
-fn row_checksum(
-    row: &BuildingRegisterUnitSilverRow,
-) -> Result<String, BuildingRegisterUnitSilverPlanError> {
-    let mut payload = row_to_json_value(row);
-    if let JsonValue::Object(record) = &mut payload {
-        record.remove("row_checksum_sha256");
-    }
-    let line = serde_json::to_string(&payload)
-        .map_err(|error| BuildingRegisterUnitSilverPlanError::InvalidInput(error.to_string()))?;
-    Ok(Sha256::digest(line.as_bytes()).iter().fold(
-        String::with_capacity(64),
-        |mut checksum, byte| {
-            use std::fmt::Write as _;
-            let _ = write!(&mut checksum, "{byte:02x}");
-            checksum
-        },
-    ))
+    row_to_jsonl(row).map_err(BuildingRegisterUnitSilverPlanError::InvalidInput)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::building_register_line::{
+        BEOPJEONGDONG_CODE_INDEX, BONBEON_INDEX, BUBEON_INDEX, DAEJI_KIND_INDEX, SIGUNGU_CODE_INDEX,
+    };
+    use serde_json::{Map as JsonMap, Value as JsonValue};
+    use sha2::{Digest as _, Sha256};
+
+    fn parse_building_register_unit_source_row_from_hub_bulk_text_line(
+        line: &str,
+        bronze_object_key: &str,
+        one_based_line_number: u64,
+    ) -> Result<BuildingRegisterUnitSourceRow, BuildingRegisterUnitSilverPlanError> {
+        parse_building_register_unit_source_row_from_hub_bulk_text_line_via(
+            &SigunguCrosswalk::identity(),
+            line,
+            bronze_object_key,
+            one_based_line_number,
+        )
+    }
 
     fn line(dong: &str, unit: &str, floor_code: &str, floor_name: &str, floor_no: &str) -> String {
         let mut fields = vec![String::new(); MIN_FIELD_COUNT];
@@ -956,7 +784,7 @@ mod tests {
                 assert_eq!(row.ingested_at_utc, ingested_at_utc);
                 assert_eq!(row.unit_number, Some(624));
                 assert_eq!(row.floor_index, Some(6));
-                let json = row_to_json_value(row);
+                let json: JsonValue = serde_json::from_str(&row_to_jsonl(row)?)?;
                 assert_eq!(json["building_mgm_bldrgst_pk"], JsonValue::Null);
                 assert_eq!(json["building_link_method"], "unresolved");
             }
