@@ -108,7 +108,8 @@ resource "aws_ecs_task_definition" "authz_migrate" {
     image            = local.authz_image
     essential        = true
     command          = ["migrate"]
-    environment      = local.authz_database_environment
+    # The login's 5 minutes a statement (database-bootstrap.sql) are for serving: an index may build for longer.
+    environment      = concat(local.authz_database_environment, [{ name = "PGOPTIONS", value = "-cstatement_timeout=0" }])
     secrets          = local.authz_database_secrets
     logConfiguration = local.logs["authz-migrate"]
   }])
