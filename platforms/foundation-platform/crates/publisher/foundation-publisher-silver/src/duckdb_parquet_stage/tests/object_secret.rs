@@ -15,6 +15,7 @@ fn objects(credential_process: Option<&str>) -> R2ObjectStorageConfig {
         secret_access_key: "listed-secret".to_owned(),
         session_token: Some("listed-token".to_owned()),
         credential_process: credential_process.map(str::to_owned),
+        credential_profile: None,
         namespace: R2KeyNamespace::Production,
     }
 }
@@ -37,6 +38,23 @@ fn a_lane_with_a_credential_command_reads_with_the_keys_it_prints_now() -> anyho
     assert!(statements.contains("KEY_ID 'fresh-key'"));
     assert!(!statements.contains("listed-key"));
     assert!(fresh_credentials("exit 3").is_err());
+    Ok(())
+}
+
+/// The keys last an hour and a statement may run longer: `DuckDB` renews them itself, by the profile's command.
+#[test]
+fn a_lane_with_a_profile_leaves_the_keys_to_duckdb() -> anyhow::Result<()> {
+    let lane = R2ObjectStorageConfig {
+        credential_profile: Some("lakehouse-reader".to_owned()),
+        ..objects(Some("exit 3"))
+    };
+    let statements = object_secret(&lane)?;
+    assert!(statements.contains(
+        "PROVIDER credential_chain, CHAIN 'process', PROFILE 'lakehouse-reader', REFRESH auto, "
+    ));
+    assert!(statements.contains("ENDPOINT 'synthetic.example'"));
+    assert!(statements.contains("SCOPE 's3://synthetic-bucket/work'"));
+    assert!(!statements.contains("KEY_ID"), "no key is in the statement");
     Ok(())
 }
 
