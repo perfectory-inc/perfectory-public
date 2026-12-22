@@ -234,7 +234,7 @@ pub mod place_identity_stage;
 #[cfg(test)]
 mod shared_read_parts;
 
-/// Where an auction's rows are served (공매, 경매).
+/// What the 경매 and the 공매 documents share.
 pub mod auction_placement_stage;
 /// The 경매 kind's Gold in `DuckDB`.
 pub mod court_kind_stage;
