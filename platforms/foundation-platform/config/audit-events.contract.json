@@ -48,6 +48,7 @@
     { "action": "customer.read", "source": "member" },
     { "action": "staff.sign_in", "source": "member" },
     { "action": "staff.sign_out", "source": "member" },
+    { "action": "staff.sign_out_idle", "source": "member" },
     { "action": "staff.member_read", "source": "member" },
     { "action": "staff.business_requests_read", "source": "member" },
     { "action": "member.withdraw", "source": "member" },

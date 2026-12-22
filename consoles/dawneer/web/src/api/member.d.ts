@@ -1691,10 +1691,10 @@ export interface components {
         /** @description 직원 콘솔이 알리는 직원의 로그인이나 로그아웃. 누구인지는 토큰이 말한다. */
         StaffSession: {
             /**
-             * @description sign_in 로그인, sign_out 스스로 누른 로그아웃. 쓰지 않아 끊긴 것은 남지 않는다.
+             * @description sign_in 로그인, sign_out 스스로 누른 로그아웃, sign_out_idle 30분 동안 쓰지 않아 끊김. 끊긴 것은 그 브라우저가 다음에 콘솔을 부를 때 알게 되므로, 화면을 닫아 두었으면 끊긴 때보다 늦게 남거나 남지 않는다.
              * @enum {unknown}
              */
-            event: "sign_in" | "sign_out";
+            event: "sign_in" | "sign_out" | "sign_out_idle";
         };
         /** @description 등기부에서 읽은 소재지와 소유자, 그 대조. 소유자 이름은 남기지 않고 키 해시로만 맞춘다(본인인증 실명, 사업자의 국세청 확인 대표). 소재지는 장소로 놓여(place_id) 매물의 장소와 맞춘다. */
         StaffTitleDeed: {
@@ -4746,7 +4746,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description event 가 sign_in 이나 sign_out 이 아니다. */
+            /** @description event 가 아는 값이 아니다. */
             422: {
                 headers: {
                     [name: string]: unknown;
