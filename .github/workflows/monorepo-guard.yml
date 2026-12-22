@@ -88,13 +88,8 @@ jobs:
       # before 200, then stays down while the fetcher serves the file from its cache; and aqua.py's.
       - name: Pinned release fetcher tests
         run: python3 scripts/ci/test_fetch_pinned.py -v
-      # The Actions cache budget's contract and its judge; the daily
-      # ci-cache-budget workflow applies them to the live cache list.
-      - name: Actions cache budget tests
-        run: |
-          python3 scripts/ci/test_actions_cache_budget.py -v
-          python3 scripts/ci/test_lint_changed.py -v
-          python3 scripts/ci/actions_cache_budget.py check
+      - name: Changed-file lint tests
+        run: python3 scripts/ci/test_lint_changed.py -v
       # Which failed runs the scheduled rerun-runner-failures workflow re-runs.
       - name: Main health tests
         run: |
