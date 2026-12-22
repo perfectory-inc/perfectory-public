@@ -404,6 +404,23 @@ resource "cloudflare_dns_record" "front" {
   comment  = "${each.key} front: CloudFront"
 }
 
+# Visitors meet errors (contract errors_alarm). No action of its own: the account's one rule tells every alarm.
+resource "aws_cloudwatch_metric_alarm" "front_errors" {
+  for_each            = local.fronts
+  alarm_name          = "perfectory-front-${each.key}-errors"
+  alarm_description   = "More than ${local.contract.errors_alarm.over_percent}% of what ${each.value.public_hostname} answered was a 5xx, ${local.contract.errors_alarm.minutes} minutes running. The edge probe's alarms and the Workers' logs name the service."
+  namespace           = "AWS/CloudFront"
+  metric_name         = "5xxErrorRate"
+  dimensions          = { DistributionId = aws_cloudfront_distribution.front[each.key].id, Region = "Global" }
+  statistic           = "Average"
+  period              = 60
+  evaluation_periods  = local.contract.errors_alarm.minutes
+  datapoints_to_alarm = local.contract.errors_alarm.minutes
+  threshold           = local.contract.errors_alarm.over_percent
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+}
+
 resource "aws_budgets_budget" "free_tier" {
   name         = local.contract.budget.name
   budget_type  = "COST"

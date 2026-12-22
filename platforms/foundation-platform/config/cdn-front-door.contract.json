@@ -96,6 +96,11 @@
       "caching_reason": "The edit store: writes (POST) with a bearer token, GET /edits with after and limit, and an overlay the Worker keeps fresh itself; CloudFront passes it all and stores nothing."
     }
   },
+  "errors_alarm": {
+    "over_percent": 5,
+    "minutes": 5,
+    "reason": "A public address that answers 5xx is told in five minutes, not at the next quarter-hour probe, and by what visitors met rather than what the probe asked (scale-ledger S62). CloudFront's own 5xxErrorRate of each front, over five one-minute periods running (AWS's recommended alarm; it leaves the percentage to us). A minute with no request has no datapoint and breaks the run, so with few visitors a single failed read never alarms: it takes a failure in each of five minutes. No burn rate against an SLO: one copy of each service cannot hold 99.9%. The metric is free, in us-east-1 alone, and the alarm is 0.10 USD a front a month; infra/aws dagster.tf alarm_state_global carries it to the account's one way to Slack."
+  },
   "budget": {
     "name": "perfectory-cdn-free-tier",
     "limit_usd": "1.00",

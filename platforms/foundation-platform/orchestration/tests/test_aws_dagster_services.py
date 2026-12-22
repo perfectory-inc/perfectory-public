@@ -129,7 +129,7 @@ class EveryAlarmTakesOneWayToTheChannel(unittest.TestCase):
     # 2026-12-22: an alarm's own action reached the topic in CloudWatch's format and never the channel; custom
     # notifications did (contract alarms.route_reason).
     def test_no_alarm_of_either_stack_has_an_action_of_its_own(self):
-        for directory in (aws_stack.STACK, aws_stack.PLATFORM / "infra" / "aws-lakekeeper"):
+        for directory in (aws_stack.STACK, aws_stack.PLATFORM / "infra" / "aws-lakekeeper", aws_stack.PLATFORM / "infra" / "cdn"):
             alarms = [(address, value) for address, value in aws_stack.blocks(directory)
                       if address.startswith(("aws_cloudwatch_metric_alarm.", "aws_cloudwatch_composite_alarm."))]
             self.assertTrue(alarms, directory)
