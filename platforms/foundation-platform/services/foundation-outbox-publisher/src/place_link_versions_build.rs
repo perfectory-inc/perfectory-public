@@ -184,6 +184,7 @@ impl Table {
             version_seq: self.version_seq(),
             source_snapshot_id: String::new(),
             published_at_utc: published_at_utc.to_owned(),
+            appended_columns: None,
         }
     }
 

@@ -297,8 +297,33 @@ pub struct BatchInput {
     pub choose: fn(&Connection, &Source<'_>, &IngestCommitLog) -> anyhow::Result<String>,
 }
 
+/// Columns of a row that follow from its others and cost too much to work out for every row a run
+/// reads.
+///
+/// `built` holds them as null and the diff fills them in on the rows it appends: a new or changed
+/// row, and one whose `rule` is not the build's. An unchanged row keeps what the head holds. They
+/// are no part of the row's digest.
+#[derive(Clone, Copy, Debug)]
+pub struct AppendedColumns {
+    /// The column of the rule they were worked out by, which `built` holds on every row.
+    pub rule: &'static str,
+    /// Each column, and its SQL over the row `b` of `built`.
+    pub values: &'static [(&'static str, &'static str)],
+}
+
 /// One parcel kind's Gold in `DuckDB`.
 pub trait KindVersionsStage: Sync {
+    /// The columns worked out only for the rows a commit appends ([`AppendedColumns`]). None by
+    /// default.
+    fn appended_columns(&self) -> Option<AppendedColumns> {
+        None
+    }
+    /// The table that commits a 시도 at a time whose rows this one's are of, digest for digest: a
+    /// 시도 the two built from the same parcels holds the same digests. The run reports whether it
+    /// does. None by default.
+    fn same_rows_as(&self) -> Option<&'static str> {
+        None
+    }
     /// The column that holds the document.
     fn section_column(&self) -> &'static str;
     /// The fields of the document (a JSON object in [`Self::section_column`]) a renumbering

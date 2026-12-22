@@ -4,7 +4,7 @@
   "$id": "https://api.perfectory.io/schemas/listing.v1.json",
   "x-listing": {
     "place_registry": "gold.place_id_registry",
-    "place_boundaries": "gold.parcel_boundary",
+    "place_markers": "gold.parcel_marker",
     "place_attributes": "gold.place_filter_attribute",
     "transitions": [
       { "action": "create", "from": null, "to": "draft", "by": ["owner"] },

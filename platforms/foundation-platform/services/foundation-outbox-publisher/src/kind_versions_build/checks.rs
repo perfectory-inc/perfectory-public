@@ -22,6 +22,9 @@ pub(crate) const ROWS_AND_KEYS_CHECK: &str = "rows_and_keys";
 /// The check every lane's changed documents get: rendered by the lane's renderer and held to its
 /// schema-registry revision.
 pub(crate) const DOCUMENTS_CHECK: &str = "changed_documents_hold_their_schema";
+/// The check of a table whose rows are another's
+/// ([`KindVersionsStage::same_rows_as`](foundation_publisher_silver::kind_versions_stage::KindVersionsStage::same_rows_as)).
+pub(crate) const SAME_ROWS_CHECK: &str = "rows_are_the_other_table_s";
 /// What a check's line starts with until the message goes out bare (the module's note).
 pub(crate) const CHECK_LINE_PREFIX: &str = "gold-versions-check ";
 
@@ -48,6 +51,15 @@ pub(crate) fn declared(kind: &KindBuild) -> anyhow::Result<Vec<DeclaredCheck>> {
     {
         found.push(DeclaredCheck {
             name: DOCUMENTS_CHECK,
+            blocking: true,
+        });
+    }
+    if kind
+        .sido_stage()
+        .is_some_and(|stage| stage.same_rows_as().is_some())
+    {
+        found.push(DeclaredCheck {
+            name: SAME_ROWS_CHECK,
             blocking: true,
         });
     }

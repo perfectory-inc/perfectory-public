@@ -444,6 +444,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         version_seq,
         source_snapshot_id: String::new(),
         published_at_utc: published_at_utc.clone(),
+        appended_columns: None,
     };
     let range = format!("({})", ranges.join(" OR "));
     let diff = versions::diff(connection, &commit, &range)?;

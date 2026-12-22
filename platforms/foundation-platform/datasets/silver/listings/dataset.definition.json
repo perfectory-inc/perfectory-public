@@ -22,7 +22,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "title": "매물 목록·개수 API",
-      "description": "GET /v1/listings 가 게시된 매물을 id 가 새것부터 쪽마다, 개수와 함께 낸다. 매물 저장소에서 공개 규칙(foundation-listing-api shown, 하나 읽기와 같은 문장)으로 바로 읽어 쓰기 직후 보인다. filter(CQL2-JSON)는 계약의 x-listing.filter 속성만 말하고(GET /v1/listings/queryables), 서비스가 판정한다. bbox·f=geojson·장소 필터는 매물의 place_id 로 대표 장소의 현재 번호(장소 등록부)와 그 필지 경계의 중심점, 장소 속성 행을 레이크하우스에서 붙인다(장소마다 기억, 머리는 30초마다 확인). 레이크하우스가 늦거나 없으면 점만 비고 목록은 그대로다.",
+      "description": "GET /v1/listings 가 게시된 매물을 id 가 새것부터 쪽마다, 개수와 함께 낸다. 매물 저장소에서 공개 규칙(foundation-listing-api shown, 하나 읽기와 같은 문장)으로 바로 읽어 쓰기 직후 보인다. filter(CQL2-JSON)는 계약의 x-listing.filter 속성만 말하고(GET /v1/listings/queryables), 서비스가 판정한다. bbox·f=geojson·장소 필터는 매물의 place_id 로 대표 장소의 현재 번호(장소 등록부)와 그 필지의 마커 점(gold.parcel_marker), 장소 속성 행을 레이크하우스에서 붙인다(배경이 30초마다 읽어 기억). 레이크하우스가 늦거나 없으면 점만 비고 목록은 그대로다.",
       "evidence_refs": [
         "platforms/foundation-platform/services/foundation-listing-api/src/lib.rs",
         "platforms/foundation-platform/services/foundation-listing-api/src/places.rs",

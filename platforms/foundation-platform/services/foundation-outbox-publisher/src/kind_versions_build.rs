@@ -46,6 +46,7 @@ use foundation_publisher_silver::{
     },
     onbid_kind_stage::PUBLIC_AUCTION,
     parcel_boundary_served_stage::SERVED_BOUNDARIES,
+    parcel_marker_stage,
     parcel_nearby_stage::{NearbyPins, Source, NEARBY},
     parcel_panel_stage::PANEL,
     place_filter_attribute_stage, process_memory,
@@ -79,6 +80,7 @@ mod kinds;
 mod plan;
 pub(crate) use plan::{part_ranges, requested_partitions, sido_range};
 mod replaced;
+mod same_rows;
 mod whole;
 
 pub(crate) use kinds::*;
@@ -86,6 +88,7 @@ pub(crate) use kinds::*;
 pub(crate) use checks::{declared, report};
 use checks::{explaining, run_national_checks, run_result_checks, DOCUMENTS_CHECK};
 use replaced::{replaced_as_of, replaced_edition};
+use same_rows::same_rows;
 
 pub(crate) const SUMMARY_ENV: &str =
     foundation_shared_kernel::settings::names::GOLD_VERSIONS_SUMMARY;
@@ -358,11 +361,12 @@ async fn run_by_sido(
     if let (true, Some(committer)) = (unchanged, &committer) {
         // A run whose commit stood but whose current table did not follow it: this one brings it.
         committer.follow_current_of(versions_contract).await?;
+        let same_rows = same_rows(&catalog, table.as_str(), stage, &states, &declared).await?;
         write_summary(
             &summary_path,
             &json!({
                 "job": kind.job, "engine": "duckdb", "table": table, "outcome": "unchanged",
-                "pins": pins, "served_edition": edition, "shadow_of": shadow_build,
+                "checks": same_rows, "pins": pins, "served_edition": edition, "shadow_of": shadow_build,
                 "seconds": started.elapsed().as_secs_f64(),
             }),
         )?;
@@ -552,6 +556,7 @@ async fn run_by_sido(
         version_seq,
         source_snapshot_id: source_snapshot.clone(),
         published_at_utc: stamp.clone(),
+        appended_columns: stage.appended_columns(),
     };
     let run = versions::run_id(table, &pins, &code, &edition);
     let (mut diff, mut digests, mut files) = (Diff::default(), Digests::default(), Vec::new());
@@ -983,6 +988,7 @@ async fn run_by_sido(
             );
         }
         drop(duck);
+        checks.extend(same_rows(&catalog, table.as_str(), stage, &states, &declared).await?);
         let tags = match newest {
             Some(snapshot) => Some(versions::pin(&catalog, table, snapshot, &pins).await?),
             None => None,

@@ -149,7 +149,6 @@ pub mod legal_dong_code_change_stage;
 pub mod legal_dong_code_snapshot_stage;
 /// What every polygon unit's served edition shares: the judgment of the ledgered edits.
 pub mod map_edit_fold_stage;
-pub mod marker_point;
 
 /// The building energy kind's Gold in `DuckDB`.
 pub mod building_energy_stage;
@@ -180,6 +179,8 @@ pub mod land_transfer_relation_stage;
 pub mod legal_dong_pairing_rules;
 pub mod legal_dong_pairing_stage;
 pub mod parcel_boundaries_stage;
+/// The parcels' marker points in `DuckDB`.
+pub mod parcel_marker_stage;
 /// The parcel nearby kind's Gold in `DuckDB`.
 pub mod parcel_nearby_stage;
 /// The parcel panel's Gold in `DuckDB`.
