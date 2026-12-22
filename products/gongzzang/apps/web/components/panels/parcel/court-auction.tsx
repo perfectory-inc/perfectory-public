@@ -1,7 +1,7 @@
 // apps/web/components/panels/parcel/court-auction.tsx
 "use client";
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { PhotoGrid } from "@/components/media/photo-grid";
 import type {
   CourtAuction,
@@ -76,6 +76,7 @@ function ItemList({ t, items }: { t: Translate; items: Item[] }) {
               </span>
             )}
           </div>
+          <CaseLookup t={t} named={r} />
           <Rows rows={rows} />
           {detail && <RoundDetail t={t} detail={detail} />}
           {/* 경매 photos are in the 공매 store, resized at the edge the same way. */}
@@ -90,6 +91,41 @@ function ItemList({ t, items }: { t: Translate; items: Item[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The court's site opens no item by its address and its 감정평가서 viewer refuses a direct visit (2026-12-22), so a
+ * visitor looks the case up there by the court and the number copied here. */
+const COURT_AUCTION_SITE = "https://www.courtauction.go.kr/";
+
+function CaseLookup({ t, named }: { t: Translate; named: Named }) {
+  const [copied, setCopied] = useState(false);
+  const caseNo = named.user_case_no ?? named.case_no;
+  if (!named.court_name || !caseNo) return null;
+  const text = `${named.court_name} ${caseNo}`;
+  return (
+    <p className="mt-1 flex flex-wrap items-center gap-2 text-[length:var(--text-caption)] text-[var(--color-muted)]">
+      <button
+        type="button"
+        onClick={() => {
+          navigator.clipboard
+            ?.writeText(text)
+            .then(() => setCopied(true))
+            .catch(() => undefined);
+        }}
+        className="rounded border border-[var(--color-hairline)] px-1.5 hover:bg-[var(--color-surface-cream-strong)]"
+      >
+        {copied ? t("caseCopied") : t("copyCase")}
+      </button>
+      <a
+        href={COURT_AUCTION_SITE}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-[var(--color-accent)]"
+      >
+        {t("courtSite")}
+      </a>
+    </p>
   );
 }
 
