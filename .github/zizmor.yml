@@ -18,10 +18,12 @@ rules:
   # deciding from main_health.py's reading of GitHub's API, never from the triggering run.
   # rerun-runner-failures.yml runs after it too (W136): it re-runs a release build Sigstore's log failed, reading only
   # GitHub's API (actions: write, the one job that may re-run).
+  # edge-probe-after-deploy.yml runs after the two applies and reads only the run's name, start and address, by env.
   dangerous-triggers:
     ignore:
       - aws-apply.yml
       - cloudflare-apply.yml
+      - edge-probe-after-deploy.yml
       - main-health.yml
       - rerun-runner-failures.yml
       - security-alerts.yml

@@ -12,7 +12,7 @@ CHAT_REGION = "us-east-1"
 CHAT_METRICS = ("EventsProcessed", "EventsThrottled", "UnsupportedEvents", "MessageDeliverySuccess", "MessageDeliveryFailure")
 # The one alarm the drill may set (its role's SetAlarmState names it too, infra/aws check.tf): it watches the edge probe
 # itself, no service, and CloudWatch sets it back at its next evaluation.
-DRILL_ALARM = "perfectory-platform-edge-probe-silent"
+DRILL_ALARM = "perfectory-platform-edge-probe-not-running"
 
 
 def history(days, context):

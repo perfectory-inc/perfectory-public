@@ -177,7 +177,7 @@ resource "aws_cloudwatch_metric_alarm" "edge_probe_service" {
 # The probe ran in each of the last heartbeat_periods periods (a service that serves is read on every run); a run that
 # failed puts nothing.
 resource "aws_cloudwatch_metric_alarm" "edge_probe_silent" {
-  alarm_name          = "${local.edge_probe_name}-silent"
+  alarm_name          = "${local.edge_probe_name}-not-running"
   alarm_description   = "The edge probe read no service for ${local.edge_probe.heartbeat_periods} runs: it fails or does not run. Log group ${aws_cloudwatch_log_group.edge_probe.name}."
   namespace           = local.edge_probe.namespace
   metric_name         = "ServicesProbed"

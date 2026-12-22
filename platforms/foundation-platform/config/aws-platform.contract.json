@@ -284,7 +284,7 @@
       "role": "perfectory-ci-alarm",
       "environment": "ci-alarm",
       "session_minutes": 60,
-      "reason": "The scheduled CI-health workflows (main-health.yml, dependency-advisories.yml; W123; security-alerts.yml, W123o; read-only-access.yml) of GitHub environment ci-alarm (main only) tell the platform's alarm topic, which AWS Chatbot carries to Slack, and nothing else."
+      "reason": "The scheduled CI-health workflows (main-health.yml, dependency-advisories.yml; W123; security-alerts.yml, W123o; read-only-access.yml) of GitHub environment ci-alarm (main only) tell the platform's alarm topic, which AWS Chatbot carries to Slack; edge-probe-after-deploy.yml also runs the edge probe's Lambda once after each deploy and reads the alarms' state; nothing else."
     },
     "audit": {
       "role": "perfectory-ci-audit",

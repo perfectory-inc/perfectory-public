@@ -176,6 +176,12 @@ main_health_trigger(document) if {
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
+# edge-probe-after-deploy.yml reads the public services once either deploy of main has finished. The deploys run on no
+# pull request, and it takes none of their artifacts.
+after_deploy_trigger(document) if {
+	triggers(document) == {"workflow_run": {"workflows": ["aws-apply", "cloudflare-apply"], "types": ["completed"], "branches": ["main"]}}
+}
+
 # The jobs of the AWS workflows that may take an OIDC token, by file, the edge stacks' jobs and
 # the Workers' deploy (perfectory-ci-cloudflare, environment cloudflare-prod, main only), and the
 # CI-health workflows' alert jobs (W123): they assume perfectory-ci-alarm (environment ci-alarm, main only), which may
@@ -192,6 +198,9 @@ aws_oidc_jobs(path) := {"plan"} if {
 	file_name(path) == "dependency-advisories.yml"
 } else := {"alert"} if {
 	file_name(path) == "security-alerts.yml"
+} else := {"probe"} if {
+	# The read after a deploy, as perfectory-ci-alarm.
+	file_name(path) == "edge-probe-after-deploy.yml"
 } else := {"write"} if {
 	# The audit events' writer assumes its own role (perfectory-ci-audit, environment audit-events,
 	# main only) to add GitHub's merged pull requests and applies to the audit bucket.
@@ -275,6 +284,9 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 } else := {"id-token"} if {
 	file_name(path) == "cloudflare-apply.yml"
 	after_release_trigger(document)
+} else := {"id-token"} if {
+	file_name(path) == "edge-probe-after-deploy.yml"
+	after_deploy_trigger(document)
 } else := set()
 
 release_signer(path, document) if {
@@ -314,6 +326,11 @@ scheduled(path, document) if {
 scheduled(path, document) if {
 	file_name(path) == "main-health.yml"
 	main_health_trigger(document)
+}
+
+scheduled(path, document) if {
+	file_name(path) == "edge-probe-after-deploy.yml"
+	after_deploy_trigger(document)
 }
 
 # --- permissions ----------------------------------------------------------------------------------
