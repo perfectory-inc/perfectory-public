@@ -109,6 +109,35 @@ class TheOneClassification(unittest.TestCase):
                                       tags={self.collect_lane.PLAN_TAG: "lane@0"})
             self.assertEqual(instance.get_run_by_id(result.run_id).tags["dagster/will_retry"], "true")
 
+    def test_a_run_stopped_at_its_approved_cost_is_not_run_again(self):
+        from dagster import DagsterRunStatus, Failure
+        from dagster._core.storage.tags import MAX_RUNTIME_SECONDS_TAG, RETRY_NUMBER_TAG
+        from dagster._core.test_utils import create_run_for_test
+        from foundation_dagster import code_change
+
+        ceiling = {MAX_RUNTIME_SECONDS_TAG: "3600"}
+        with dagster.instance_for_test(overrides={"run_retries": {"enabled": True, "max_retries": 2}}) as instance:
+            # What run monitoring does at the ceiling: the run fails with no reason, and Dagster retries it although the
+            # tag that keeps its run retries off a failed step is set.
+            stopped = create_run_for_test(instance, status=DagsterRunStatus.STARTED,
+                                          tags={**ceiling, **self.collect_lane.NO_RUN_RETRY})
+            instance.report_run_failed(stopped, "Exceeded maximum runtime of 3600 seconds.")
+            self.assertEqual(instance.get_run_by_id(stopped.run_id).tags["dagster/will_retry"], "true")
+        for ran, tags, ends in ((3601, {**ceiling, RETRY_NUMBER_TAG: "1"}, True),  # stopped at its cost
+                                (3000, {**ceiling, RETRY_NUMBER_TAG: "1"}, False),  # its worker was lost before
+                                (3601, ceiling, False),  # a person's re-execution
+                                (3601, {RETRY_NUMBER_TAG: "1"}, False)):  # no approved cost
+            with self.subTest(ran=ran, tags=tags):
+                context = mock.Mock()
+                context.run.tags = tags
+                context.instance.get_run_record_by_id.return_value = mock.Mock(start_time=100.0, end_time=100.0 + ran)
+                if not ends:
+                    code_change.refuse_past_cost(context)
+                    continue
+                with self.assertRaises(Failure):
+                    code_change.refuse_past_cost(context)
+                self.assertEqual(context.instance.add_run_tags.call_args.args[1], self.collect_lane.NO_RUN_RETRY)
+
     def test_the_run_tag_is_the_one_dagster_reads(self):
         from dagster._core.storage.tags import RETRY_ON_ASSET_OR_OP_FAILURE_TAG
 
