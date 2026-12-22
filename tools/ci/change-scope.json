@@ -446,39 +446,6 @@
         "paths": []
       },
       {
-        "name": "r2-env-namespace-consistency",
-        "paths": [
-          "platforms/**",
-          "scripts/**",
-          "docs/**",
-          "tools/**",
-          ".github/**"
-        ]
-      },
-      {
-        "name": "r2-env-namespace-consistency-self-test",
-        "paths": [
-          "platforms/foundation-platform/config/**",
-          "platforms/foundation-platform/.env.example"
-        ]
-      },
-      {
-        "name": "environment-variable-naming-self-test",
-        "paths": [
-          "platforms/foundation-platform/config/**"
-        ]
-      },
-      {
-        "name": "environment-variable-naming",
-        "paths": [
-          "platforms/foundation-platform/**",
-          "scripts/**",
-          ".github/**",
-          "tools/**",
-          "docs/**"
-        ]
-      },
-      {
         "name": "migration-naming-self-test",
         "paths": []
       },

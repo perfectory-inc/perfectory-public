@@ -8,35 +8,6 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 checker="$(pwd -P)/scripts/catalog/declared_definitions.py"
-definitions="platforms/foundation-platform/jobs"
-inputs=(
-  "scripts/catalog/declared_definitions.py"
-  "scripts/catalog/definition.v1.schema.json"
-  "scripts/catalog/render-pipeline-map.py"
-  "scripts/catalog/pipeline_graph.py"
-  "platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json"
-  # The naming registry's consumers G1 holds to its areas.
-  "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
-  "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
-  "platforms/foundation-platform/config/aws-platform.contract.json"
-  # The public services: each Worker's smoke and each door's health (PUBLIC_SERVICES).
-  "platforms/foundation-platform/config/worker-deploys.contract.json"
-  "platforms/foundation-platform/config/cdn-front-door.contract.json"
-  "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-  "platforms/foundation-platform/config/listing.contract.json"
-  # The place attributes the listing filters take (LISTING_FILTERS) and the 지목 table their chips name.
-  "platforms/foundation-platform/config/filter-catalog.contract.json"
-  "platforms/foundation-platform/config/land-categories.contract.json"
-  # Where a runtime spells a bucket (BUCKET_SPELLINGS, SSOT item 40).
-  "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/lakehouse_registry.rs"
-  "platforms/foundation-platform/config/lakekeeper-prod.contract.json"
-  "platforms/foundation-platform/config/lakekeeper-canary.contract.json"
-  "platforms/foundation-platform/.env.example"
-  "platforms/foundation-platform/.env.local.example"
-  "products/gongzzang/contracts/platform-integration/lakehouse-registry-policy.v1.json"
-)
-wranglers=(platforms/foundation-platform/services/*/wrangler*.jsonc)
-inputs+=("${wranglers[@]}")
 test_root="$(mktemp -d)"
 # Git Bash on Windows: one spelling of the path that bash and Python both read the same way.
 if command -v cygpath >/dev/null 2>&1; then test_root="$(cygpath -m "$test_root")"; fi
@@ -50,32 +21,20 @@ trap cleanup EXIT
 
 py() { if command -v python3 >/dev/null 2>&1 && python3 -c '' >/dev/null 2>&1; then python3 "$@"; else python "$@"; fi; }
 
-# A git repository holding the definitions and what generating reads, with one edit. The edited item
-# is picked by what it is, never by name.
-fixture() {
-  local name="$1" edit="$2"
-  local root="$test_root/$name" path
-  for path in "${inputs[@]}"; do
-    mkdir -p "$root/$(dirname "$path")"
-    cp "$path" "$root/$path"
-  done
-  mkdir -p "$root/$definitions" "$root/platforms/foundation-platform/generated/data-contracts"
-  cp "$definitions"/*.json "$root/$definitions/"
-  # A dataset is a folder (repo overhaul v3): its definition and the contracts it holds.
-  git ls-files 'platforms/foundation-platform/datasets/*.json' | while IFS= read -r path; do
-    mkdir -p "$root/$(dirname "$path")"
-    cp "$path" "$root/$path"
-  done
-  # The HUB family files hold definitions of their own, and every source contract's silver_refresh
-  # block gives its Silver refresh lane's prefixes (SSOT 35).
-  mkdir -p "$root/platforms/foundation-platform/contracts/lakehouse"
-  cp platforms/foundation-platform/contracts/lakehouse/*.json "$root/platforms/foundation-platform/contracts/lakehouse/"
-  # The generator reads the data contracts a definition names (reads_data_contracts).
-  cp platforms/foundation-platform/generated/data-contracts/*.odcs.yaml "$root/platforms/foundation-platform/generated/data-contracts/"
-  git -C "$root" init -q
-  git -C "$root" -c user.name=t -c user.email=t@example.invalid add -A
-  git -C "$root" -c user.name=t -c user.email=t@example.invalid commit -qm fixture
-  py scripts/catalog/declared_definitions.py generate --root "$root"
+# One git repository holding every file the generator can read, as the tree has them: by kind, so a new input needs no
+# line here.
+root="$test_root/real"
+mkdir -p "$root"
+{ git ls-files -z -- '*.json' '*.jsonc' '*.env.example' '*.env.local.example' 'scripts/catalog/*' '*/lakehouse_registry.rs'
+  printf '%s\0' platforms/foundation-platform/generated/data-contracts/*.odcs.yaml; } | tar --null -T - -cf - | tar -xf - -C "$root"
+git -C "$root" init -q
+git -C "$root" add -A
+git -C "$root" -c user.name=t -c user.email=t@example.invalid commit -qm fixture
+py scripts/catalog/declared_definitions.py generate --root "$root"
+
+# One edit of it. The edited item is picked by what it is, never by name.
+edit_fixture() {
+  local edit="$1"
   py - "$root" "$edit" <<'PY'
 import json, pathlib, subprocess, sys
 root, edit = pathlib.Path(sys.argv[1]), sys.argv[2]
@@ -111,19 +70,29 @@ elif edit == "hand-edit":
 elif edit == "tracked":
     subprocess.run(["git", "-C", str(root), "add", "-f", "platforms/foundation-platform/orchestration/jobs.v1.json"], check=True)
 PY
-  printf '%s' "$root"
 }
 
 fail() { echo "FAIL declared-definitions-reproduce-artifacts-self-test: $1" >&2; exit 1; }
 
-real="$(fixture real none)"
-if ! py "$checker" check --root "$real" >/dev/null 2>&1; then
+if ! py "$checker" check --root "$root" >/dev/null 2>&1; then
   fail "the real definitions are refused"
 fi
-for edit in tracked hand-edit edge-id twice stale-order foreign-check undeclared-bucket; do
-  edited="$(fixture "$edit" "$edit")"
-  if py "$checker" check --root "$edited" >/dev/null 2>&1; then
+# Each edit, and what its refusal has to say: a refusal for another reason proves nothing.
+while IFS='|' read -r edit says; do
+  edit_fixture "$edit"
+  if out="$(py "$checker" check --root "$root" 2>&1)"; then
     fail "a fixture with edit '$edit' passed"
   fi
-done
+  grep -Fq -- "$says" <<<"$out" || fail "edit '$edit' was refused without saying '$says': $out"
+  git -C "$root" reset -q --hard
+  py scripts/catalog/declared_definitions.py generate --root "$root"
+done <<'EDITS'
+tracked|orchestration/jobs.v1.json: generated from the definitions
+hand-edit|orchestration/jobs.v1.json
+edge-id|an edge's id is
+twice|: in both
+stale-order|which no definition holds
+foreign-check|not an asset of this group
+undeclared-bucket|bucket undeclared-
+EDITS
 echo "declared-definitions-reproduce-artifacts-self-test: ok"
