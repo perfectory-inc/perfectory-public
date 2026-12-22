@@ -1,4 +1,5 @@
-export const PNU_PATTERN = /^\d{19}$/;
+/** A canonical PNU: the pattern of the foundation's pnu.contract.json (edge-contract.test.ts holds them equal). */
+export const PNU_PATTERN = /^[0-9]{10}[1289][0-9]{8}$/;
 /** The platform's listing id: a lowercase hyphenated UUIDv7, the panel's `listing:` entry. */
 export const LISTING_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

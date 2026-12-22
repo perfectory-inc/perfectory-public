@@ -7,6 +7,7 @@
  */
 
 import { z } from "zod";
+import { PNU_PATTERN } from "@/lib/identity/patterns";
 import type { Listing } from "@/lib/listings/platform";
 
 export const CATEGORIES = ["factory", "warehouse", "land"] as const satisfies readonly NonNullable<
@@ -41,7 +42,7 @@ const amount = z.number().int().positive("listingForm.errors.amountMin").nullabl
 
 export const createListingSchema = z
   .object({
-    pnu: z.string().regex(/^\d{19}$/, "listingForm.errors.pnuFormat"),
+    pnu: z.string().regex(PNU_PATTERN, "listingForm.errors.pnuFormat"),
     category: z.enum(CATEGORIES, { error: "listingForm.errors.required" }),
     asset_type: z.enum(ASSET_TYPES, { error: "listingForm.errors.required" }),
     deal_type: z.enum(DEAL_TYPES, { error: "listingForm.errors.required" }),

@@ -333,12 +333,12 @@ fn points(
     let codes: Vec<(String, String)> = statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    // Constants, so the scan reads only the row groups (sorted by pnu) that hold them; a PNU is 19
-    // digits, and nothing else goes into the statement.
+    // Constants, so the scan reads only the row groups (sorted by pnu) that hold them; only a
+    // canonical PNU (digits alone) goes into the statement.
     let pnus: BTreeSet<&str> = codes
         .iter()
         .map(|(_, code)| code.as_str())
-        .filter(|code| code.len() == 19 && code.bytes().all(|byte| byte.is_ascii_digit()))
+        .filter(|code| foundation_shared_kernel::pnu::is_pnu(code))
         .collect();
     if pnus.is_empty() {
         return Ok(BTreeMap::new());

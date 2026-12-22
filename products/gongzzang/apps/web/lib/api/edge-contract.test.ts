@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { env } from "@/lib/env";
+import { PNU_PATTERN } from "@/lib/identity/patterns";
 import { MAP_EDIT_OVERLAY_UNITS, mapEditOverlayUrl } from "@/lib/map/map-edit-overlay";
 import {
   displayWidths,
@@ -58,6 +59,13 @@ const buildingVersion = readFileSync(
 ).match(/pub const BUILDING_DOCUMENT_SCHEMA_VERSION: &str = "([^"]+)";/)?.[1];
 
 describe("the web reads what the foundation publishes", () => {
+  it("checks a PNU with the foundation's one pattern", () => {
+    const contract = JSON.parse(
+      readFileSync(resolve(FOUNDATION, "contracts/lakehouse/pnu.contract.json"), "utf8"),
+    );
+    expect(PNU_PATTERN.source).toBe(`^${contract.pattern}$`);
+  });
+
   // The map polls the edit overlay of every unit staff can edit, and only those
   // (parcel geometry takes none).
   it("polls the edit overlay of exactly the units the edit store takes edits for", () => {

@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { env } from "@/lib/env";
+import { PNU_PATTERN } from "@/lib/identity/patterns";
 
 // Published foundation-contracts building_panel / UnitResponse wire shapes.
-export const PnuSchema = z.string().regex(/^[0-9]{10}[1289][0-9]{8}$/);
+export const PnuSchema = z.string().regex(PNU_PATTERN);
 export const OfficialPriceHistorySchema = z.array(
   z.object({
     base_date: z.string().regex(/^[0-9]{8}$/),

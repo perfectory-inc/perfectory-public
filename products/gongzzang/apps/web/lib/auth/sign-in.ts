@@ -3,6 +3,7 @@
  * 으로 부르고, 공짱 API 가 회원 서비스(Zitadel 의 로그인 클라이언트를 쥔 곳)에 옮겨요. server-only (BFF).
  */
 
+import { createServerApi } from "@/lib/api";
 import { env } from "@/lib/env";
 import { ROUTES } from "@/lib/routes";
 
@@ -23,11 +24,11 @@ export async function signInStep(
   step: SignInStep,
   body: Record<string, string>,
 ): Promise<SignInAnswer> {
-  const res = await fetch(`${env.GONGZZANG_API_URL}/internal/sign-in/${step}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-internal-auth": env.INTERNAL_AUTH_SECRET },
-    body: JSON.stringify(body),
+  const res = await createServerApi().post(`internal/sign-in/${step}`, {
+    headers: { "x-internal-auth": env.INTERNAL_AUTH_SECRET },
+    json: body,
     cache: "no-store",
+    throwHttpErrors: false,
   });
   const json = (await res.json().catch(() => ({}))) as SignInAnswer["body"];
   return { status: res.status, body: json };

@@ -10,6 +10,7 @@
  * - server-only (BFF). client bundle 미포함.
  */
 
+import { createServerApi } from "@/lib/api";
 import { env } from "@/lib/env";
 
 export async function emitAuthEvent(
@@ -17,13 +18,10 @@ export async function emitAuthEvent(
   payload: Record<string, unknown>,
 ): Promise<void> {
   try {
-    const res = await fetch(`${env.GONGZZANG_API_URL}/internal/auth/event`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-internal-auth": env.INTERNAL_AUTH_SECRET,
-      },
-      body: JSON.stringify({ event, payload }),
+    const res = await createServerApi().post("internal/auth/event", {
+      headers: { "x-internal-auth": env.INTERNAL_AUTH_SECRET },
+      json: { event, payload },
+      throwHttpErrors: false,
     });
     if (!res.ok) {
       console.warn("[emitAuthEvent] HTTP %d for event=%s", res.status, event);

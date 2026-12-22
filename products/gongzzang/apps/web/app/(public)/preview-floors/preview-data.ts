@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { PNU_PATTERN } from "@/lib/identity/patterns";
 
 const PreviewParcelsSchema = z.array(
   z
     .object({
-      pnu: z.string().regex(/^\d{19}$/),
+      pnu: z.string().regex(PNU_PATTERN),
       address: z.string().trim().min(1),
     })
     .strict(),

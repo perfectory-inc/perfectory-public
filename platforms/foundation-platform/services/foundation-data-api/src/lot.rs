@@ -126,7 +126,7 @@ pub fn prefix(code: &str, lot: &Lot) -> String {
 /// The lot number of `pnu` as a person writes it after the dong's name (`산 12-3`, `45`).
 #[must_use]
 pub fn written(pnu: &str) -> Option<String> {
-    if pnu.len() != 19 || !pnu.bytes().all(|byte| byte.is_ascii_digit()) {
+    if !foundation_shared_kernel::pnu::is_pnu(pnu) {
         return None;
     }
     let mountain = if &pnu[10..11] == "2" { "산 " } else { "" };

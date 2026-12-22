@@ -72,15 +72,18 @@ impl ResiliencePolicy {
 
 /// Resilience policy for data.go.kr JSON service APIs (spec §3.1 provider `const` SSOT).
 ///
-/// Values preserve the defaults of the deleted `data.go.kr` service API client (3 attempts, 30s per-attempt
-/// timeout, 250ms exponential backoff, default breaker). The legacy client bounded the
-/// whole attempt with one 30s `.timeout()`, so connect/read carry the same bound here —
-/// identical effective behavior. Full jitter is newly applied per spec §5 (thundering-herd
-/// avoidance); it only de-correlates delays already capped by `max_backoff`.
+/// 3 attempts, 250ms exponential backoff, default breaker, as the deleted `data.go.kr` service API
+/// client had. Full jitter is applied per spec §5 (thundering-herd avoidance); it only
+/// de-correlates delays already capped by `max_backoff`.
 ///
 /// The cap is 60 s: three attempts never reach it, but a run of
 /// lost answers under [`execute_paced`] does, so a network fault of a minute or two is waited out
 /// before the API is unreachable for the run.
+///
+/// Its timeouts bound no data.go.kr call: the collectors share one call (`call_gateway` in
+/// foundation-outbox-publisher) and each builds its client from its source contract's
+/// `request_timeout_seconds`, the one bound of that API, so only the attempts, backoff and
+/// breaker here apply. Do not build a data.go.kr client with [`shared_http_client`] from this.
 pub const DATA_GO_KR: ResiliencePolicy = ResiliencePolicy {
     connect_timeout: Duration::from_secs(30),
     read_timeout: Duration::from_secs(30),
