@@ -1,8 +1,13 @@
-//! The build of one 시도, one 시군구 at a time: the memory chunk of every Gold
-//! versions lane, here once.
+//! The build of one 시도, one part at a time: the memory chunk of every Gold versions lane, here
+//! once.
 //!
 //! The driver loads a 시도's tables; [`build_in_parts`] shows the stage's build one part of them at
-//! a time under the same names, so no lane splits its own input and no statement holds a 시도.
+//! a time under the same names, so no lane splits its own input and no statement holds a 시도. A
+//! part is a 시군구, cut further by its 법정동 codes when it holds more than [`PART_ROWS`] rows.
+//!
+//! `DuckDB` spills a join, a sort, a window and a plain aggregate, so a read needs no part. A
+//! document is `list(… ORDER BY …)`, which does not spill (v2.0 "How to Tune Workloads",
+//! §Limitations): that is what the parts are for, and all they are for.
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
@@ -12,14 +17,33 @@ use crate::kind_versions_stage::{is_plain, KindVersionsStage, PLACE_IDS};
 /// The leading digits of a PNU one part of a 시도's build shares: its 시군구.
 pub const PART_DIGITS: usize = 5;
 
+/// The leading digits a 시군구 past [`PART_ROWS`] is cut by: its 법정동 code (읍면동 and 리).
+const CUT_DIGITS: usize = 10;
+
+/// About how many rows, over every table a build reads, one part holds.
+///
+/// The largest 시군구 measured (1,299,963 owner rows and their parcels, 2026-11-24) builds inside a
+/// gibibyte (`the_largest_sigungu_builds_inside_a_gibibyte`). 시도 differ 28 times in size and 시군구
+/// as much, so a part is held by its rows, not by its code alone. A part passes this by at most the
+/// rows of one 법정동, which is not cut.
+const PART_ROWS: u64 = 1_500_000;
+
 /// `build_part(part)`: the one part a build is shown, for a stage that must keep its documents to
 /// the part ([`KindVersionsStage::part_tables`]); it is there only while [`build_in_parts`] builds.
 pub const BUILD_PART: &str = "build_part";
 
+/// How a build is cut: the digits of a part, and the rows past which a part is cut further.
+pub(crate) struct Cut {
+    /// The leading digits the rows of a part share (a test's PNUs share their first five).
+    pub digits: usize,
+    /// The rows of [`PART_ROWS`].
+    pub rows: u64,
+}
+
 /// The suffix a 시도's table carries while a view of one part has its name.
 const WHOLE_REGION: &str = "__region";
 
-/// [`KindVersionsStage::build`] over the loaded 시도, one 시군구 at a time; returns the parts built.
+/// [`KindVersionsStage::build`] over the loaded 시도, one part at a time; returns the parts built.
 ///
 /// A statement over a whole 시도 holds what does not spill (an ordered aggregate, a list) in
 /// memory at once: on 2026-11-23 the ownership shadow passed its 4.3 GiB four times out of four
@@ -35,59 +59,95 @@ pub fn build_in_parts(
     source_snapshot_id: &str,
     published_at_utc: &str,
 ) -> anyhow::Result<u64> {
-    build_by_prefix(
+    build_cut(
         stage,
         connection,
         all,
         source_snapshot_id,
         published_at_utc,
-        PART_DIGITS,
+        &Cut {
+            digits: PART_DIGITS,
+            rows: PART_ROWS,
+        },
     )
 }
 
-/// [`build_in_parts`] with parts of `digits` leading digits (a test's PNUs share their first five).
+/// [`build_in_parts`] with its parts cut by `cut`.
 ///
 /// The stage reads the same names: each table of the 시도 that has a `pnu` column (the served
 /// parcels, the row sets, what `load_more` left, the place ids) is renamed aside and a view of one
 /// part's rows takes its name, then the tables take their names back, also when a part fails.
 /// A partial run builds only the parts `targets` names.
-pub(crate) fn build_by_prefix(
+pub(crate) fn build_cut(
     stage: &dyn KindVersionsStage,
     connection: &Connection,
     all: bool,
     source_snapshot_id: &str,
     published_at_utc: &str,
-    digits: usize,
+    cut: &Cut,
 ) -> anyhow::Result<u64> {
-    let parts = build_parts(
-        stage,
-        connection,
-        all,
-        source_snapshot_id,
-        published_at_utc,
-        digits,
-    )?;
+    let tables = tables(stage, connection)?;
+    let (parts, digits) = parts(connection, &tables, all, cut)?;
+    for table in &tables {
+        connection.execute_batch(&format!(
+            "ALTER TABLE {name} RENAME TO {name}{WHOLE_REGION};",
+            name = table.name
+        ))?;
+    }
+    let built = parts.iter().enumerate().try_for_each(|(index, part)| {
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE TABLE {BUILD_PART} AS SELECT {} AS part;",
+            part.part.as_deref().map_or_else(|| "NULL::VARCHAR".to_owned(), text)
+        ))?;
+        for table in &tables {
+            connection.execute_batch(&format!(
+                "CREATE OR REPLACE VIEW {name} AS SELECT * FROM {name}{WHOLE_REGION} WHERE {} BETWEEN {} AND {};",
+                table.code(digits),
+                text(&part.first),
+                text(&part.last),
+                name = table.name
+            ))?;
+        }
+        stage
+            .build(connection, all, source_snapshot_id, published_at_utc)
+            .with_context(|| format!("part {} of {} of the 시도", index + 1, parts.len()))
+    });
+    for table in &tables {
+        connection.execute_batch(&format!(
+            "DROP VIEW IF EXISTS {name}; ALTER TABLE {name}{WHOLE_REGION} RENAME TO {name};",
+            name = table.name
+        ))?;
+    }
+    connection.execute_batch(&format!("DROP TABLE IF EXISTS {BUILD_PART};"))?;
+    built?;
     // The resolver gives each built row its place's unit once the stage built them (PR 6): no
     // stage sets it.
     if stage.carries_place_id() {
         crate::place_id_join::fill_place_units(connection, PLACE_IDS)?;
     }
-    Ok(parts)
+    Ok(u64::try_from(parts.len())?)
 }
 
-/// [`build_by_prefix`]'s parts, each built by the stage.
-fn build_parts(
-    stage: &dyn KindVersionsStage,
-    connection: &Connection,
-    all: bool,
-    source_snapshot_id: &str,
-    published_at_utc: &str,
-    digits: usize,
-) -> anyhow::Result<u64> {
-    if stage.whole_region_reason().is_some() {
-        stage.build(connection, all, source_snapshot_id, published_at_utc)?;
-        return Ok(1);
+/// A table of the 시도 the build is shown a part of, and the code a row of it lies under.
+struct Table {
+    name: String,
+    /// Its rows carry their part in a `part` column ([`KindVersionsStage::part_tables`]).
+    by_part: bool,
+}
+
+impl Table {
+    /// The code of a row, by `digits` of its PNU; empty for a row with none.
+    fn code(&self, digits: usize) -> String {
+        if self.by_part {
+            "coalesce(part, '')".to_owned()
+        } else {
+            format!("coalesce(substr(pnu, 1, {digits}), '')")
+        }
     }
+}
+
+/// The tables of the loaded 시도 that carry a part or a PNU.
+fn tables(stage: &dyn KindVersionsStage, connection: &Connection) -> anyhow::Result<Vec<Table>> {
     let mut names = vec!["served".to_owned()];
     names.extend(stage.row_sets().iter().map(|set| set.name.to_owned()));
     names.extend(stage.pnu_spools().iter().map(|name| (*name).to_owned()));
@@ -96,10 +156,7 @@ fn build_parts(
     names.push(PLACE_IDS.to_owned());
     names.sort();
     names.dedup();
-    // Each table with the expression of the part a row of it belongs to: its `part` column when it
-    // has one, the first digits of its PNU otherwise.
-    let pnu_part = format!("substr(pnu, 1, {digits})");
-    let mut tables: Vec<(String, &str)> = Vec::new();
+    let mut tables = Vec::new();
     for name in names {
         ensure!(is_plain(&name), "{name:?} is not a plain table name");
         let columns = |column: &str| -> anyhow::Result<bool> {
@@ -113,60 +170,79 @@ fn build_parts(
             )?;
             Ok(held == 1)
         };
-        let (by_part, by_pnu) = (columns("part")?, columns("pnu")?);
-        if by_part {
-            tables.push((name, "part"));
-        } else if by_pnu {
-            tables.push((name, pnu_part.as_str()));
+        let by_part = columns("part")?;
+        if by_part || columns("pnu")? {
+            tables.push(Table { name, by_part });
         }
     }
-    let prefixes = tables
-        .iter()
-        .map(|(name, part)| format!("SELECT {part} AS part FROM {name}"))
-        .collect::<Vec<_>>()
-        .join(" UNION ");
-    let targeted = if all {
-        String::new()
+    Ok(tables)
+}
+
+/// One part of a 시도: its 시군구 (`None`: the rows with no code) and the codes it holds.
+struct Part {
+    part: Option<String>,
+    first: String,
+    last: String,
+}
+
+/// The parts `tables` are built in, in code order, and the digits their codes have.
+///
+/// Each 시군구 is one, or, past `cut.rows` rows, one for each time the running rows of its 법정동
+/// codes pass that. A 시군구 is not cut when a table carries its part
+/// ([`KindVersionsStage::part_tables`]): those rows were spooled for the whole 시군구 that reads them.
+fn parts(
+    connection: &Connection,
+    tables: &[Table],
+    all: bool,
+    cut: &Cut,
+) -> anyhow::Result<(Vec<Part>, usize)> {
+    let digits = cut.digits;
+    let code_digits = if tables.iter().any(|table| table.by_part) {
+        digits
     } else {
-        format!(" WHERE part IN (SELECT substr(pnu, 1, {digits}) FROM targets)")
+        CUT_DIGITS.max(digits)
     };
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE build_parts AS \
-         SELECT part, row_number() OVER (ORDER BY part NULLS FIRST) AS part_no \
-         FROM (SELECT DISTINCT part FROM ({prefixes})){targeted};"
-    ))?;
-    let parts: i64 =
-        connection.query_row("SELECT count(*) FROM build_parts", [], |row| row.get(0))?;
-    for (name, _) in &tables {
-        connection.execute_batch(&format!(
-            "ALTER TABLE {name} RENAME TO {name}{WHOLE_REGION};"
-        ))?;
-    }
-    let built = (1..=parts).try_for_each(|number| {
-        connection.execute_batch(&format!(
-            "CREATE OR REPLACE TABLE {BUILD_PART} AS \
-             SELECT part FROM build_parts WHERE part_no = {number};"
-        ))?;
-        for (name, part) in &tables {
-            connection.execute_batch(&format!(
-                "CREATE OR REPLACE VIEW {name} AS SELECT * FROM {name}{WHOLE_REGION} \
-                 WHERE {part} IS NOT DISTINCT FROM (SELECT part FROM {BUILD_PART});"
-            ))?;
-        }
-        stage
-            .build(connection, all, source_snapshot_id, published_at_utc)
-            .with_context(|| format!("part {number} of {parts} of the 시도"))
-    });
-    for (name, _) in &tables {
-        connection.execute_batch(&format!(
-            "DROP VIEW IF EXISTS {name}; ALTER TABLE {name}{WHOLE_REGION} RENAME TO {name};"
-        ))?;
-    }
-    connection.execute_batch(&format!(
-        "DROP TABLE build_parts; DROP TABLE IF EXISTS {BUILD_PART};"
-    ))?;
-    built?;
-    Ok(u64::try_from(parts)?)
+    let codes = tables
+        .iter()
+        .map(|table| {
+            format!(
+                "SELECT {} AS code FROM {}",
+                table.code(code_digits),
+                table.name
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" UNION ALL ");
+    // A partial run builds the parts that hold a changed key.
+    let wanted = if all {
+        "true".to_owned()
+    } else {
+        format!("code IN (SELECT substr(pnu, 1, {code_digits}) FROM targets)")
+    };
+    let found = connection
+        .prepare(&format!(
+            "WITH codes AS (SELECT code, substr(code, 1, {digits}) AS part, count(*) AS n, \
+               {wanted} AS wanted FROM ({codes}) GROUP BY code), \
+             runs AS (SELECT *, (sum(n) OVER (PARTITION BY part ORDER BY code) - 1) // {rows} AS run \
+               FROM codes) \
+             SELECT nullif(part, ''), min(code), max(code) FROM runs GROUP BY part, run \
+             HAVING bool_or(wanted) ORDER BY min(code)",
+            rows = cut.rows
+        ))?
+        .query_map([], |row| {
+            Ok(Part {
+                part: row.get(0)?,
+                first: row.get(1)?,
+                last: row.get(2)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((found, code_digits))
+}
+
+/// `value` as a SQL text literal.
+fn text(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
 }
 
 #[cfg(test)]
@@ -231,13 +307,14 @@ mod part_table_tests {
                ('99999101', '99999103', '{here}'), ('99999103', '99999103', '{there}');"
         ))?;
         Deals.create_built(&connection)?;
-        let parts = build_by_prefix(
+        // One row a part at most, and still a part's rows are never cut.
+        let parts = build_cut(
             &Deals,
             &connection,
             true,
             "999990000000000001",
             "2099-03-01T00:00:00Z",
-            8,
+            &Cut { digits: 8, rows: 1 },
         )?;
         assert_eq!(parts, 2);
         let built = connection
@@ -254,9 +331,7 @@ mod part_table_tests {
             ]
         );
         let left: i64 = connection.query_row(
-            &format!(
-                "SELECT count(*) FROM duckdb_tables() WHERE table_name IN ('{BUILD_PART}', 'build_parts')"
-            ),
+            &format!("SELECT count(*) FROM duckdb_tables() WHERE table_name = '{BUILD_PART}'"),
             [],
             |row| row.get(0),
         )?;

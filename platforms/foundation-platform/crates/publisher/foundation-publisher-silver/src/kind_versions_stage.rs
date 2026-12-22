@@ -436,15 +436,6 @@ pub trait KindVersionsStage: Sync {
     fn replaced_edition_sql(&self) -> Option<&'static str> {
         None
     }
-    /// Why the kind's documents cannot be built one 시군구 at a time, when they cannot.
-    ///
-    /// [`build_in_parts`] shows [`Self::build`] one 시군구 of the loaded 시도 at a time, which holds
-    /// when a PNU's document reads only rows under PNUs of its own 시군구 (its own rows, as a rule).
-    /// A kind whose document reads another 시군구's rows names the rows here and is built a 시도 at
-    /// once. `None` by default.
-    fn whole_region_reason(&self) -> Option<&'static str> {
-        None
-    }
     /// Leaves an empty `built`, the table [`Self::build`] inserts into.
     ///
     /// # Errors

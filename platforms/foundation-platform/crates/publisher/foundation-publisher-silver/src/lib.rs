@@ -163,7 +163,7 @@ pub mod connected_groups;
 /// The registered-factory kind's Gold in `DuckDB`.
 pub mod factory_kind_stage;
 pub mod intelligence_documents_stage;
-/// The build of one 시도 a 시군구 at a time, for every such kind.
+/// The build of one 시도 in parts held by their rows, for every such kind.
 pub mod kind_versions_parts;
 /// A versions build's spool kept in the work store for a restarted run (W129).
 pub mod kind_versions_spool_store;

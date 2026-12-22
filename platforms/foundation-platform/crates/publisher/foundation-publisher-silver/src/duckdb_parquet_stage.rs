@@ -63,6 +63,16 @@ pub const DISK_SHARE: (u64, u64) = (1, 3);
 /// 매각공고 object (2026-11-26 21:35Z) that one thread reads at that limit.
 pub const MEMORY_PER_THREAD: u64 = 1_000_000_000;
 
+/// The rows a thread gathers a directory of a `COPY … PARTITION_BY` before it writes them out: half a
+/// Parquet row group, so a flush writes about one row group a directory.
+///
+/// `DuckDB` flushes once the rows held pass twice this for every directory (v2.0.1
+/// `PartitionedCopyState::ShouldInitiateFlush`). Its default, 524,288, held about 18 million rows of
+/// a spool by 시도 before the first write, beside the joins that make them: on 2026-12-12 nine runs
+/// of the building profile ran out of 9.4 GiB so (a tenth of it, 2026-12-22: out of memory at the
+/// default, 0.9 GB held at this).
+const PARTITION_FLUSH_ROWS: &str = "61440";
+
 /// About how many bytes one staged file holds: a load's rows past it go to more files (the commit
 /// reads a file whole into memory to upload it).
 pub const STAGED_FILE_BYTES: u64 = 256 * 1024 * 1024;
@@ -291,7 +301,8 @@ fn directory_bytes(directory: &Path) -> std::io::Result<u64> {
 fn engine_config(spill: Option<&Path>) -> anyhow::Result<Config> {
     let mut config = Config::default()
         .with("autoload_known_extensions", "false")?
-        .with("autoinstall_known_extensions", "false")?;
+        .with("autoinstall_known_extensions", "false")?
+        .with("partitioned_write_flush_threshold", PARTITION_FLUSH_ROWS)?;
     if let Some(bytes) = memory_limit(crate::process_memory::available_bytes()) {
         config = config.max_memory(&format!("{bytes}B"))?;
     }
