@@ -124,6 +124,10 @@ def version_environment(lane):
     return [{"name": collect_lane.CODE_VERSION_ENV, "value": collect_lane.code_version(lane)}]
 
 
+# The Report's fields of what the command used (run_usage.measured), as a task's message carries them.
+USED = ("peak_rss_kib", "cpu_seconds", "peak_disk_mib", "disk_mib")
+
+
 def answer(job_id, messages, memory=None):
     """collect_lane.collect's answer from the task's custom messages (its last), or its NotReady or RunFailed; its
     report holds the command's peak memory and the task's `memory` (MiB), which collect_lane.memory_facts compares."""
@@ -132,8 +136,7 @@ def answer(job_id, messages, memory=None):
     message = messages[-1]
     report = collect_lane.Report(outcome=message.get("outcome"), waiting=message.get("waiting"),
                                  failed=message.get("failed"), summary=message.get("summary"), code=message.get("code"),
-                                 peak_rss_kib=message.get("peak_rss_kib"), cpu_seconds=message.get("cpu_seconds"),
-                                 memory_mib=memory)
+                                 memory_mib=memory, **{name: message.get(name) for name in USED})
     ran = report if message.get("ran") else None
     if message.get("failed"):
         raise collect_lane.RunFailed(message["failed"], ran)
@@ -153,9 +156,10 @@ def merged(answers, prefix):
             measured[name] = measured.get(name, 0) + value
     word = collect_lane.MATERIALIZES if any(each["outcome"] == collect_lane.MATERIALIZES for each in answers) \
         else answers[-1]["outcome"]
-    peaks = [each["report"].peak_rss_kib for each in answers if each["report"].peak_rss_kib is not None]
+    most = {name: max((getattr(each["report"], name) for each in answers if getattr(each["report"], name) is not None), default=None)
+            for name in USED if name != "cpu_seconds"}
     report = collect_lane.Report(outcome=word, waiting=None, failed=None, summary={"files": files, "measured": measured},
-                                 peak_rss_kib=max(peaks) if peaks else None, memory_mib=answers[-1]["report"].memory_mib,
+                                 memory_mib=answers[-1]["report"].memory_mib, **most,
                                  cpu_seconds=sum(each["report"].cpu_seconds or 0 for each in answers))
     return {"outcome": word, "seconds": sum(each["seconds"] or 0 for each in answers), "report": report}
 
@@ -274,15 +278,13 @@ def main(argv):
                                           files=releases, task=True)
             message = {"outcome": result["outcome"], "seconds": result["seconds"], "ran": True,
                        "state_read": result["state_read"], "state_written": result["state_written"],
-                       "summary": result["report"].summary, "peak_rss_kib": result["report"].peak_rss_kib,
-                       "cpu_seconds": result["report"].cpu_seconds}
+                       "summary": result["report"].summary, **{name: getattr(result["report"], name) for name in USED}}
         except (collect_lane.NotReady, collect_lane.RunFailed) as stopped:
             said = stopped.report
             key = "waiting" if isinstance(stopped, collect_lane.NotReady) else "failed"
             message = {key: str(stopped), "ran": said is not None, "summary": None if said is None else said.summary,
                        "code": None if said is None else said.code,
-                       "peak_rss_kib": None if said is None else said.peak_rss_kib,
-                       "cpu_seconds": None if said is None else said.cpu_seconds}
+                       **{name: getattr(said, name, None) for name in USED}}
         pipes.report_custom_message(message)
 
 

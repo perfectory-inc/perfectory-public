@@ -75,6 +75,7 @@ from redact import redact  # noqa: E402
 # Each lane's Rust version, beside this file.
 from foundation_dagster import catalog_tokens  # noqa: E402
 from foundation_dagster import code_versions  # noqa: E402
+from foundation_dagster import run_usage  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 ENV_NAMING = PLATFORM_ROOT / "config" / "environment-variable-naming.contract.json"
@@ -815,10 +816,12 @@ class Report(typing.NamedTuple):
     # How the command exited when it failed: its exit code, negative for the signal that ended it; None when it exited
     # 0 or did not run (retried_in_run).
     code: int | None = None
-    # The command's peak resident memory in KiB, as the kernel counted it for the run's reaped commands (getrusage
-    # RUSAGE_CHILDREN, command_usage()), and its CPU seconds; None when it did not run.
+    # What the command used of its task (run_usage.measured): its peak resident memory in KiB, its CPU seconds, the most
+    # the task's disk held and that disk's size; None when it did not run.
     peak_rss_kib: int | None = None
     cpu_seconds: float | None = None
+    peak_disk_mib: int | None = None
+    disk_mib: int | None = None
     # The memory in MiB of the ECS task the command ran in when that is a task of the lane's own (task_lane: its
     # `task` or `files.task`); None for the run's own task, whose memory is the lane's size class.
     memory_mib: int | None = None
@@ -828,20 +831,8 @@ class Report(typing.NamedTuple):
 NEAR_LIMIT_SHARE = 0.8
 
 
-def command_usage():
-    """What the commands this process ran and reaped used, as the kernel counted it (getrusage RUSAGE_CHILDREN): the peak
-    resident memory in KiB and the CPU seconds. collect reads it once its launcher has returned, whichever launcher it was
-    handed (definitions.pipes_launcher, task_lane.session_launch in a task of its own, tile_lane.plain_launch)."""
-    try:
-        import resource
-    except ImportError:  # Unix only: the run's container has it; a Windows laptop running the tests has no count.
-        return {}
-    used = resource.getrusage(resource.RUSAGE_CHILDREN)
-    return {"peak_rss_kib": used.ru_maxrss, "cpu_seconds": round(used.ru_utime + used.ru_stime, 1)}
-
-
 def memory_facts(platform, lane, report, warn=None, job_id=None):
-    """The run's memory beside its task's: the command's peak resident memory and the memory of
+    """What the run used beside what its task has: the command's peak resident memory and the memory of
     the task it ran in (`report.memory_mib`, else the lane's size class), in MiB, and whether the peak is near that
     limit. Every AWS run records them, so a lane's size is read from its runs (Dagster's metadata plots per asset)
     rather than set by hand, and a lane near its limit is named (`warn`, a run's log) before it fails. Empty when the
@@ -855,7 +846,8 @@ def memory_facts(platform, lane, report, warn=None, job_id=None):
         warn(f"{job_id}: its command peaked at {peak} MiB of its task's {memory} MiB, near its limit: "
              "its size is set from its runs' peak_rss_mib")
     # Its CPU seconds over its wall seconds are the vCPUs it used: a smaller size saves nothing on a run that used them all.
-    return {"peak_rss_mib": peak, "task_memory_mib": memory, "near_memory_limit": near, "cpu_seconds": report.cpu_seconds}
+    return {"peak_rss_mib": peak, "task_memory_mib": memory, "near_memory_limit": near, "cpu_seconds": report.cpu_seconds,
+            "peak_disk_mib": report.peak_disk_mib, "task_disk_mib": report.disk_mib}
 
 
 class RunFailed(Exception):
@@ -1297,9 +1289,11 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
             if task:
                 env.update({f"{lane['env_prefix']}_{name}": value
                             for name, value in task_of(lane).get("environment", {}).items()})
-            # The command's peak memory is read here, beside the one launch every launcher is called from, so no
-            # launcher measures it or can leave it out.
-            report = launch(command(lane, program, files, task), unblank(env))._replace(**command_usage())
+            # What the command used is read here, beside the one launch every launcher is called from, so no launcher
+            # measures it or can leave it out.
+            with run_usage.measured(work) as used:
+                report = launch(command(lane, program, files, task), unblank(env))
+            report = report._replace(**used)
         finally:
             written = None
             if keeps_state and (digest(work / "state") != before or side == "host"):
