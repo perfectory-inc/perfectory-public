@@ -119,23 +119,24 @@ compute_logs:
   module: dagster._core.storage.noop_compute_log_manager
   class: NoOpComputeLogManager
 
-# Ticks of the start conditions and sensors are kept 90 days, a tick that did nothing a week, so they do not
-# fill the database (Dagster keeps every one but the skipped sensor ticks by default).
+# A tick is kept 30 days, a failed one 90, one that did nothing a week, so they do not fill the database: at 90 they
+# were its largest table (695 MB, 2026-12-22). Dagster reads the newest tick alone, and a schedule's last evaluation from
+# its own state, so a monthly one does not start twice.
 retention:
   schedule:
     purge_after_days:
       skipped: 7
-      success: 90
+      success: 30
       failure: 90
   sensor:
     purge_after_days:
       skipped: 7
-      success: 90
+      success: 30
       failure: 90
   auto_materialize:
     purge_after_days:
       skipped: 7
-      success: 90
+      success: 30
       failure: 90
 
 telemetry:
