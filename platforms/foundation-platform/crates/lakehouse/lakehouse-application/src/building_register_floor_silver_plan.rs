@@ -17,13 +17,17 @@ use foundation_normalization_domain::{
     FloorRowEvidence, NormalizedBuildingRegisterFloor, RawBuildingRegisterFloor,
 };
 use foundation_shared_kernel::Sha256Hex;
-use lakehouse_domain::{LakehouseTableContract, SILVER_BUILDING_REGISTER_FLOORS};
+use lakehouse_domain::SILVER_BUILDING_REGISTER_FLOORS;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use thiserror::Error;
 
+use crate::silver_quality::{
+    column_names, increment_metric, record_required_string_quality, required_quality_metrics,
+    timestamp_json, validate_lineage_part,
+};
 use crate::silver_row_json::{row_checksum, row_to_jsonl};
-use columns::{building_register_floor_transport_columns, column_names};
+use columns::building_register_floor_transport_columns;
 use foundation_normalization_domain::detect_entity_impacts;
 pub use hub_bulk::parse_building_register_floor_source_row_from_hub_bulk_text_line;
 pub use public_data::parse_building_register_floor_source_rows_from_public_data_json;
@@ -240,16 +244,20 @@ pub fn normalize_building_register_floor_silver_rows_with_title_counts<
     input: &BuildingRegisterFloorSilverRowsInput<'_>,
     title_floor_counts: &HashMap<String, BuildingFloorCounts, S>,
 ) -> Result<Vec<BuildingRegisterFloorSilverRow>, BuildingRegisterFloorSilverPlanError> {
-    validate_lineage_part("source_snapshot_id", input.source_snapshot_id)?;
-    validate_lineage_part("bronze_object_key", input.bronze_object_key)?;
+    validate_lineage_part("source_snapshot_id", input.source_snapshot_id)
+        .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
+    validate_lineage_part("bronze_object_key", input.bronze_object_key)
+        .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
 
     // Pass 1: per-row deterministic normalization plus the two witness numbers.
     let mut normalized: Vec<NormalizedBuildingRegisterFloor> =
         Vec::with_capacity(input.records.len());
     let mut evidence: Vec<FloorRowEvidence> = Vec::with_capacity(input.records.len());
     for record in input.records {
-        validate_lineage_part("source_record_id", &record.source_record_id)?;
-        validate_lineage_part("mgm_bldrgst_pk", &record.mgm_bldrgst_pk)?;
+        validate_lineage_part("source_record_id", &record.source_record_id)
+            .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
+        validate_lineage_part("mgm_bldrgst_pk", &record.mgm_bldrgst_pk)
+            .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
         let raw = raw_floor(record);
         let per_row = normalize_building_register_floor(raw);
         let (provider_number, label_number) = building_register_floor_evidence_numbers(raw);
@@ -765,45 +773,4 @@ fn validate_handoff_row(
     if Sha256Hex::parse(&row.row_checksum_sha256).is_err() {
         increment_metric(quality_metrics, "invalid_checksum_count");
     }
-}
-
-fn required_quality_metrics(contract: &LakehouseTableContract) -> BTreeMap<String, u64> {
-    let mut metrics = BTreeMap::from([("row_count".to_owned(), 0)]);
-    for column in contract.columns.iter().filter(|column| column.required) {
-        metrics.insert(format!("{}__null_count", column.name), 0);
-        if column.logical_type == "string" {
-            metrics.insert(format!("{}__empty_count", column.name), 0);
-        }
-    }
-    metrics
-}
-
-fn record_required_string_quality(
-    name: &'static str,
-    value: &str,
-    quality_metrics: &mut BTreeMap<String, u64>,
-) {
-    if value.is_empty() {
-        increment_metric(quality_metrics, &format!("{name}__empty_count"));
-    }
-}
-
-fn increment_metric(metrics: &mut BTreeMap<String, u64>, name: &str) {
-    *metrics.entry(name.to_owned()).or_insert(0) += 1;
-}
-
-fn timestamp_json(value: DateTime<Utc>) -> String {
-    value.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-}
-
-pub(crate) fn validate_lineage_part(
-    label: &'static str,
-    value: &str,
-) -> Result<(), BuildingRegisterFloorSilverPlanError> {
-    if value.trim() == value && !value.is_empty() {
-        return Ok(());
-    }
-    Err(BuildingRegisterFloorSilverPlanError::InvalidInput(format!(
-        "{label} must be non-empty text without surrounding whitespace"
-    )))
 }

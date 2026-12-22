@@ -54,6 +54,7 @@ pub mod record_lakehouse_batch_run;
 /// Governed Registry artifact registration.
 pub mod register_lakehouse_object_artifact;
 
+mod silver_quality;
 mod silver_row_json;
 
 /// Silver normalization helpers for `VWorld` cadastral parcel-boundary rows.

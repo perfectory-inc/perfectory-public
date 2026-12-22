@@ -17,17 +17,21 @@
 //! What travels instead is `official_complex_code`, which is what the boundary source does say and
 //! what the join is on.
 
-use std::{collections::BTreeMap, fmt::Write as _};
+use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::Sha256Hex;
-use lakehouse_domain::{LakehouseTableContract, SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES};
+use lakehouse_domain::SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use thiserror::Error;
 
 use crate::polygonal_geometry::{
     geometry_area, geometry_bounding_box, geometry_centroid, geometry_to_wkb, GeoPoint,
     GeometryBoundingBox, ParsedPolygonalGeometry, PolygonalGeometryError,
+};
+use crate::silver_quality::{
+    column_names, hex_lower, increment_metric, json_lines, record_required_string_quality,
+    required_quality_metrics, timestamp_json, validate_lineage_part,
 };
 
 /// Spatial reference id the industrial-complex boundary source publishes.
@@ -142,8 +146,10 @@ impl From<PolygonalGeometryError> for IndustrialComplexBoundarySilverPlanError {
 pub fn normalize_industrial_complex_boundary_silver_rows(
     input: &IndustrialComplexBoundarySilverRowsInput<'_>,
 ) -> Result<Vec<IndustrialComplexBoundarySilverRow>, IndustrialComplexBoundarySilverPlanError> {
-    validate_lineage_part("source_record_id", input.source_record_id)?;
-    validate_lineage_part("source_snapshot_id", input.source_snapshot_id)?;
+    validate_lineage_part("source_record_id", input.source_record_id)
+        .map_err(IndustrialComplexBoundarySilverPlanError::InvalidInput)?;
+    validate_lineage_part("source_snapshot_id", input.source_snapshot_id)
+        .map_err(IndustrialComplexBoundarySilverPlanError::InvalidInput)?;
 
     input
         .boundaries
@@ -191,16 +197,7 @@ pub fn build_industrial_complex_boundary_silver_handoff(
     }
 
     source_snapshot_ids.sort();
-    let jsonl = records
-        .iter()
-        .map(compact_json_line)
-        .collect::<Result<Vec<_>, _>>()?
-        .join("\n");
-    let jsonl = if jsonl.is_empty() {
-        String::new()
-    } else {
-        format!("{jsonl}\n")
-    };
+    let jsonl = json_lines(&records);
 
     Ok(IndustrialComplexBoundarySilverHandoff {
         contract_table_name: SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES.table_name.as_str(),
@@ -301,7 +298,7 @@ fn validate_handoff_row(
         increment_metric(quality_metrics, "geometry_wkb__null_count");
         increment_metric(quality_metrics, "invalid_geometry_wkb_count");
     }
-    if !valid_bbox(row.bbox) {
+    if !row.bbox.is_valid() {
         increment_metric(quality_metrics, "invalid_bbox_count");
     }
     if !centroid_inside_bbox(row.centroid, row.bbox) {
@@ -313,31 +310,6 @@ fn validate_handoff_row(
     if Sha256Hex::parse(&row.geometry_checksum_sha256).is_err() {
         increment_metric(quality_metrics, "invalid_checksum_count");
     }
-}
-
-fn required_quality_metrics(contract: &LakehouseTableContract) -> BTreeMap<String, u64> {
-    let mut metrics = BTreeMap::from([("row_count".to_owned(), 0)]);
-    for column in contract.columns.iter().filter(|column| column.required) {
-        metrics.insert(format!("{}__null_count", column.name), 0);
-        if column.logical_type == "string" {
-            metrics.insert(format!("{}__empty_count", column.name), 0);
-        }
-    }
-    metrics
-}
-
-fn record_required_string_quality(
-    name: &'static str,
-    value: &str,
-    quality_metrics: &mut BTreeMap<String, u64>,
-) {
-    if value.is_empty() {
-        increment_metric(quality_metrics, &format!("{name}__empty_count"));
-    }
-}
-
-fn increment_metric(metrics: &mut BTreeMap<String, u64>, name: &str) {
-    *metrics.entry(name.to_owned()).or_insert(0) += 1;
 }
 
 fn row_to_json_value(row: &IndustrialComplexBoundarySilverRow) -> JsonValue {
@@ -404,58 +376,9 @@ fn row_to_json_value(row: &IndustrialComplexBoundarySilverRow) -> JsonValue {
     JsonValue::Object(record)
 }
 
-fn timestamp_json(value: DateTime<Utc>) -> String {
-    value.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-}
-
-fn compact_json_line(
-    value: &JsonValue,
-) -> Result<String, IndustrialComplexBoundarySilverPlanError> {
-    serde_json::to_string(value)
-        .map_err(|error| IndustrialComplexBoundarySilverPlanError::InvalidInput(error.to_string()))
-}
-
-fn column_names(contract: &LakehouseTableContract) -> Vec<String> {
-    contract
-        .columns
-        .iter()
-        .map(|column| column.name.to_owned())
-        .collect()
-}
-
-const fn valid_bbox(bbox: GeometryBoundingBox) -> bool {
-    bbox.min_x.is_finite()
-        && bbox.min_y.is_finite()
-        && bbox.max_x.is_finite()
-        && bbox.max_y.is_finite()
-        && bbox.max_x >= bbox.min_x
-        && bbox.max_y >= bbox.min_y
-}
-
 const fn centroid_inside_bbox(centroid: GeoPoint, bbox: GeometryBoundingBox) -> bool {
     centroid.x >= bbox.min_x
         && centroid.x <= bbox.max_x
         && centroid.y >= bbox.min_y
         && centroid.y <= bbox.max_y
-}
-
-fn validate_lineage_part(
-    label: &'static str,
-    value: &str,
-) -> Result<(), IndustrialComplexBoundarySilverPlanError> {
-    if value.trim() == value && !value.is_empty() {
-        return Ok(());
-    }
-    Err(IndustrialComplexBoundarySilverPlanError::InvalidInput(
-        format!("{label} must be non-empty text without surrounding whitespace"),
-    ))
-}
-
-fn hex_lower(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut hex, byte| {
-            let _ = write!(&mut hex, "{byte:02x}");
-            hex
-        })
 }

@@ -1,17 +1,22 @@
 //! Silver normalization helpers for `VWorld` cadastral parcel-boundary rows.
 
-use std::{collections::BTreeMap, fmt::Write as _};
+use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use collection_domain::VWorldCadastralDedupedFeature;
 use foundation_shared_kernel::{Pnu, Sha256Hex};
-use lakehouse_domain::{LakehouseTableContract, SILVER_PARCEL_BOUNDARIES};
+use lakehouse_domain::SILVER_PARCEL_BOUNDARIES;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use thiserror::Error;
 
 use crate::polygonal_geometry::{
     geometry_bounding_box, geometry_to_wkb, GeoPoint, GeometryBoundingBox, LinearRing,
     ParsedPolygonalGeometry, PolygonRings, PolygonalGeometryError,
+};
+use crate::silver_quality::{
+    column_names, hex_lower, increment_metric, json_lines, optional_string_json,
+    record_required_string_quality, required_quality_metrics, timestamp_json,
+    validate_lineage_part,
 };
 
 const GEOMETRY_SRID: i32 = 4326;
@@ -119,8 +124,10 @@ impl From<PolygonalGeometryError> for VWorldCadastralSilverPlanError {
 pub fn normalize_vworld_cadastral_silver_parcel_boundary_rows(
     input: &VWorldCadastralSilverParcelBoundaryRowsInput<'_>,
 ) -> Result<Vec<VWorldCadastralSilverParcelBoundaryRow>, VWorldCadastralSilverPlanError> {
-    validate_lineage_part("source_record_id", input.source_record_id)?;
-    validate_lineage_part("source_snapshot_id", input.source_snapshot_id)?;
+    validate_lineage_part("source_record_id", input.source_record_id)
+        .map_err(VWorldCadastralSilverPlanError::InvalidInput)?;
+    validate_lineage_part("source_snapshot_id", input.source_snapshot_id)
+        .map_err(VWorldCadastralSilverPlanError::InvalidInput)?;
 
     input
         .records
@@ -162,16 +169,7 @@ pub fn build_vworld_cadastral_silver_parcel_boundary_handoff(
     }
 
     source_snapshot_ids.sort();
-    let jsonl = records
-        .iter()
-        .map(compact_json_line)
-        .collect::<Result<Vec<_>, _>>()?
-        .join("\n");
-    let jsonl = if jsonl.is_empty() {
-        String::new()
-    } else {
-        format!("{jsonl}\n")
-    };
+    let jsonl = json_lines(&records);
 
     Ok(VWorldCadastralSilverParcelBoundaryHandoff {
         contract_table_name: SILVER_PARCEL_BOUNDARIES.table_name.as_str(),
@@ -249,32 +247,11 @@ fn validate_handoff_row(
     if row.geometry_wkb.is_empty() {
         increment_metric(quality_metrics, "invalid_geometry_wkb_count");
     }
-    if !valid_bbox(row.bbox) {
+    if !row.bbox.is_valid() {
         increment_metric(quality_metrics, "invalid_bbox_count");
     }
     if Sha256Hex::parse(&row.geometry_checksum_sha256).is_err() {
         increment_metric(quality_metrics, "invalid_checksum_count");
-    }
-}
-
-fn required_quality_metrics(contract: &LakehouseTableContract) -> BTreeMap<String, u64> {
-    let mut metrics = BTreeMap::from([("row_count".to_owned(), 0)]);
-    for column in contract.columns.iter().filter(|column| column.required) {
-        metrics.insert(format!("{}__null_count", column.name), 0);
-        if column.logical_type == "string" {
-            metrics.insert(format!("{}__empty_count", column.name), 0);
-        }
-    }
-    metrics
-}
-
-fn record_required_string_quality(
-    name: &'static str,
-    value: &str,
-    quality_metrics: &mut BTreeMap<String, u64>,
-) {
-    if value.is_empty() {
-        increment_metric(quality_metrics, &format!("{name}__empty_count"));
     }
 }
 
@@ -296,10 +273,6 @@ fn record_required_f64_quality(
     if !value.is_finite() {
         increment_metric(quality_metrics, &format!("{name}__null_count"));
     }
-}
-
-fn increment_metric(metrics: &mut BTreeMap<String, u64>, name: &str) {
-    *metrics.entry(name.to_owned()).or_insert(0) += 1;
 }
 
 fn row_to_json_value(row: &VWorldCadastralSilverParcelBoundaryRow) -> JsonValue {
@@ -368,27 +341,6 @@ fn row_to_json_value(row: &VWorldCadastralSilverParcelBoundaryRow) -> JsonValue 
     JsonValue::Object(record)
 }
 
-fn optional_string_json(value: Option<&String>) -> JsonValue {
-    value.map_or(JsonValue::Null, |value| JsonValue::String(value.clone()))
-}
-
-fn timestamp_json(value: DateTime<Utc>) -> String {
-    value.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-}
-
-fn compact_json_line(value: &JsonValue) -> Result<String, VWorldCadastralSilverPlanError> {
-    serde_json::to_string(value)
-        .map_err(|error| VWorldCadastralSilverPlanError::InvalidInput(error.to_string()))
-}
-
-fn column_names(contract: &LakehouseTableContract) -> Vec<String> {
-    contract
-        .columns
-        .iter()
-        .map(|column| column.name.to_owned())
-        .collect()
-}
-
 fn vworld_cadastral_parcel_boundary_transport_columns() -> Vec<String> {
     [
         "boundary_id",
@@ -417,27 +369,6 @@ fn vworld_cadastral_parcel_boundary_transport_columns() -> Vec<String> {
     .into_iter()
     .map(str::to_owned)
     .collect()
-}
-
-fn valid_bbox(bbox: GeometryBoundingBox) -> bool {
-    bbox.min_x.is_finite()
-        && bbox.min_y.is_finite()
-        && bbox.max_x.is_finite()
-        && bbox.max_y.is_finite()
-        && bbox.max_x >= bbox.min_x
-        && bbox.max_y >= bbox.min_y
-}
-
-fn validate_lineage_part(
-    label: &'static str,
-    value: &str,
-) -> Result<(), VWorldCadastralSilverPlanError> {
-    if value.trim() == value && !value.is_empty() {
-        return Ok(());
-    }
-    Err(VWorldCadastralSilverPlanError::InvalidInput(format!(
-        "{label} must be non-empty text without surrounding whitespace"
-    )))
 }
 
 fn optional_property_string(
@@ -573,15 +504,6 @@ fn coordinate_number(
     }
     let reason = format!("coordinate {label} must be finite");
     Err(invalid_geometry(pnu, &reason))
-}
-
-fn hex_lower(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut hex, byte| {
-            let _ = write!(&mut hex, "{byte:02x}");
-            hex
-        })
 }
 
 fn invalid_geometry(pnu: &str, reason: &str) -> VWorldCadastralSilverPlanError {

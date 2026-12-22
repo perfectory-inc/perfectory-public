@@ -49,6 +49,19 @@ pub struct GeometryBoundingBox {
     pub max_y: f64,
 }
 
+impl GeometryBoundingBox {
+    /// Whether every side is a finite number and no maximum is below its minimum.
+    #[must_use]
+    pub const fn is_valid(self) -> bool {
+        self.min_x.is_finite()
+            && self.min_y.is_finite()
+            && self.max_x.is_finite()
+            && self.max_y.is_finite()
+            && self.max_x >= self.min_x
+            && self.max_y >= self.min_y
+    }
+}
+
 /// Error returned while deriving values from polygonal geometry.
 #[derive(Clone, Debug, Eq, Error, PartialEq)]
 pub enum PolygonalGeometryError {

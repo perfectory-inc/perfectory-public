@@ -5,9 +5,15 @@ use std::collections::BTreeMap;
 use catalog_domain::IndustrialComplex;
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::Sha256Hex;
-use lakehouse_domain::{LakehouseTableContract, SILVER_INDUSTRIAL_COMPLEXES};
+use lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use thiserror::Error;
+
+use crate::silver_quality::{
+    column_names, increment_metric, json_lines, optional_string_json,
+    record_required_string_quality, required_quality_metrics, timestamp_json,
+    validate_lineage_part,
+};
 
 const DEFAULT_COMPLEX_STATUS: &str = "unknown";
 
@@ -139,7 +145,8 @@ pub enum IndustrialComplexSilverPlanError {
 pub fn normalize_industrial_complex_silver_rows(
     input: &IndustrialComplexSilverRowsInput<'_>,
 ) -> Result<Vec<IndustrialComplexSilverRow>, IndustrialComplexSilverPlanError> {
-    validate_lineage_part("source_snapshot_id", input.source_snapshot_id)?;
+    validate_lineage_part("source_snapshot_id", input.source_snapshot_id)
+        .map_err(IndustrialComplexSilverPlanError::InvalidInput)?;
 
     input
         .complexes
@@ -180,16 +187,7 @@ pub fn build_industrial_complex_silver_handoff(
     }
 
     source_snapshot_ids.sort();
-    let jsonl = records
-        .iter()
-        .map(compact_json_line)
-        .collect::<Result<Vec<_>, _>>()?
-        .join("\n");
-    let jsonl = if jsonl.is_empty() {
-        String::new()
-    } else {
-        format!("{jsonl}\n")
-    };
+    let jsonl = json_lines(&records);
 
     Ok(IndustrialComplexSilverHandoff {
         contract_table_name: SILVER_INDUSTRIAL_COMPLEXES.table_name.as_str(),
@@ -277,7 +275,7 @@ fn normalize_complex(
         ingested_at_utc: input.ingested_at_utc,
         row_checksum_sha256: String::new(),
     };
-    row.row_checksum_sha256 = row_checksum(&row)?;
+    row.row_checksum_sha256 = row_checksum(&row);
     Ok(row)
 }
 
@@ -320,27 +318,6 @@ fn validate_handoff_row(
     }
 }
 
-fn required_quality_metrics(contract: &LakehouseTableContract) -> BTreeMap<String, u64> {
-    let mut metrics = BTreeMap::from([("row_count".to_owned(), 0)]);
-    for column in contract.columns.iter().filter(|column| column.required) {
-        metrics.insert(format!("{}__null_count", column.name), 0);
-        if column.logical_type == "string" {
-            metrics.insert(format!("{}__empty_count", column.name), 0);
-        }
-    }
-    metrics
-}
-
-fn record_required_string_quality(
-    name: &'static str,
-    value: &str,
-    quality_metrics: &mut BTreeMap<String, u64>,
-) {
-    if value.is_empty() {
-        increment_metric(quality_metrics, &format!("{name}__empty_count"));
-    }
-}
-
 /// Counts an optional string column that is present but blank.
 ///
 /// Absent is legal for these columns and empty is not: every string column of the contract must be
@@ -354,10 +331,6 @@ fn record_optional_string_quality(
     if value.is_some_and(str::is_empty) {
         increment_metric(quality_metrics, &format!("{name}__empty_count"));
     }
-}
-
-fn increment_metric(metrics: &mut BTreeMap<String, u64>, name: &str) {
-    *metrics.entry(name.to_owned()).or_insert(0) += 1;
 }
 
 /// The columns the handoff always leaves null: the row is current, and the Catalog aggregate holds
@@ -478,37 +451,12 @@ fn row_to_json_value(row: &IndustrialComplexSilverRow) -> JsonValue {
     )
 }
 
-fn row_checksum(
-    row: &IndustrialComplexSilverRow,
-) -> Result<String, IndustrialComplexSilverPlanError> {
+fn row_checksum(row: &IndustrialComplexSilverRow) -> String {
     let mut payload = row_to_json_value(row);
     if let JsonValue::Object(record) = &mut payload {
         record.remove("row_checksum_sha256");
     }
-    Ok(String::from(Sha256Hex::of(
-        compact_json_line(&payload)?.as_bytes(),
-    )))
-}
-
-fn optional_string_json(value: Option<&String>) -> JsonValue {
-    value.map_or(JsonValue::Null, |value| JsonValue::String(value.clone()))
-}
-
-fn timestamp_json(value: DateTime<Utc>) -> String {
-    value.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-}
-
-fn compact_json_line(value: &JsonValue) -> Result<String, IndustrialComplexSilverPlanError> {
-    serde_json::to_string(value)
-        .map_err(|error| IndustrialComplexSilverPlanError::InvalidInput(error.to_string()))
-}
-
-fn column_names(contract: &LakehouseTableContract) -> Vec<String> {
-    contract
-        .columns
-        .iter()
-        .map(|column| column.name.to_owned())
-        .collect()
+    String::from(Sha256Hex::of(payload.to_string().as_bytes()))
 }
 
 /// Contract columns this handoff supplies: everything except the two the writer derives.
@@ -527,18 +475,6 @@ fn industrial_complex_transport_columns() -> Vec<String> {
         .filter(|name| !HANDOFF_WRITER_DERIVED_COLUMNS.contains(name))
         .map(str::to_owned)
         .collect()
-}
-
-fn validate_lineage_part(
-    label: &'static str,
-    value: &str,
-) -> Result<(), IndustrialComplexSilverPlanError> {
-    if value.trim() == value && !value.is_empty() {
-        return Ok(());
-    }
-    Err(IndustrialComplexSilverPlanError::InvalidInput(format!(
-        "{label} must be non-empty text without surrounding whitespace"
-    )))
 }
 
 fn require_clean_text(
