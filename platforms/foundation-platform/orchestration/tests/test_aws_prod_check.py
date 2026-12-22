@@ -1000,7 +1000,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
 
         def price(runs, partitions):
             with mock.patch.object(prod_check, "runs_of", return_value=runs), \
-                    mock.patch.object(prod_check, "peak_rss_mib", return_value=None):
+                    mock.patch.object(prod_check, "usage", return_value=[]):
                 row = prod_check.lane_price(context, lane, [], "u", partitions)
             return row["longest_run_hours"], row.get("per_sido")
 
@@ -1046,10 +1046,11 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                     {"assetKey": {"path": ["other"]}, "jobNames": ["no_lane_job"], "staleCauses": [own]}]}}).encode())
             if payload["query"] == prod_check.PEAK_QUERY:
                 # The national run's peak and a held run's few MiB: the highest sizes the lane.
-                peaks = {"t": [700, 12], "n": [None]}.get(payload["variables"]["key"]["path"][-1], [])
+                peaks = {"t": [(700, 7000.0), (12, 20.0)], "n": [(None, 1.0)]}.get(payload["variables"]["key"]["path"][-1], [])
                 return Answer(json.dumps({"data": {"assetNodeOrError": {"assetMaterializations": [
-                    {"metadataEntries": [{"label": "peak_rss_mib", "intValue": peak}, {"label": "outcome", "text": "x"}]}
-                    for peak in peaks]}}}).encode())
+                    {"metadataEntries": [{"label": "peak_rss_mib", "intValue": peak}, {"label": "outcome", "text": "x"},
+                                         {"label": "seconds", "floatValue": seconds}, {"label": "cpu_seconds", "floatValue": 700.0}]}
+                    for peak, seconds in peaks]}}}).encode())
             # A held run of seconds after the national one: the longest prices it.
             return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": [
                 {"runId": "h", "jobName": f"{lane}_job", "status": "SUCCESS", "startTime": 9000.0, "endTime": 9030.0,
@@ -1061,12 +1062,12 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(code, 0)
         price = CHECKS["code_changed"]
         usd = round(2 * (size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
-        fits = prod_check.fitting_size(CONTRACT["collect"]["size_classes"], 700)
-        at_fits = prod_check.run_usd(CONTRACT["collect"]["size_classes"][fits], 2.0, price)
+        fits = prod_check.january_preview.fitting_size(CONTRACT["collect"]["size_classes"], 700)
+        at_fits = prod_check.january_preview.run_usd(CONTRACT["collect"]["size_classes"][fits], 2.0, price)
         self.assertEqual(lines[0], {"lane": lane, "assets": ["iceberg/n", "iceberg/p", "iceberg/t"], "version": "v9",
                                     "longest_run_hours": 2.0, "cpu": size["cpu"],
                                     "memory": size["memory"], "usd_estimate": usd, "size": lanes[lane]["size"],
-                                    "peak_rss_mib": 700, "fits": fits, "usd_at_fits": at_fits,
+                                    "peak_rss_mib": 700, "peak_run_hours": 1.94, "vcpus_used": 0.1, "fits": fits, "usd_at_fits": at_fits,
                                     "plan": {"step": 0, "runs": 1}})
         self.assertEqual(lines[1], {"lanes": 1, "total_usd_estimate": usd, "unpriced": [],
                                     "plan": {"runs": 1, "usd": usd, "usd_at_fits": at_fits, "hours": 2.0,
@@ -1093,14 +1094,6 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertTrue(prod_check.STALE_QUERY.startswith("query "))
         self.assertNotRegex(prod_check.STALE_QUERY.lower(), r"mutation|subscription")
         self.assertNotRegex(prod_check.PEAK_QUERY.lower(), r"mutation|subscription")
-
-    def test_the_fitting_size_holds_one_and_a_half_times_the_peak_in_the_least_memory(self):
-        classes = {"small": {"cpu": 256, "memory": 1024}, "medium": {"cpu": 512, "memory": 4096},
-                   "big": {"cpu": 4096, "memory": 16384}}
-        self.assertEqual(prod_check.fitting_size(classes, 682), "small")
-        self.assertEqual(prod_check.fitting_size(classes, 683), "medium")
-        self.assertEqual(prod_check.fitting_size(classes, 20000), None)
-        self.assertEqual(prod_check.fitting_size(classes, None), None)
 
     def test_a_check_that_cannot_finish_says_so_and_fails(self):
         code, lines = run(["dagster-runs", "{}"], clients={"ecs": Ecs(webserver=False)})

@@ -480,34 +480,19 @@ PRICED_RUNS = 30
 # materializations: the size a lane needs is read from its runs, a held run's few MiB beside the national one's.
 PEAK_QUERY = """query Peak($key: AssetKeyInput!, $limit: Int!) {
   assetNodeOrError(assetKey: $key) { ... on AssetNode { assetMaterializations(limit: $limit) {
-    metadataEntries { label ... on IntMetadataEntry { intValue } } } } }
+    metadataEntries { label ... on IntMetadataEntry { intValue } ... on FloatMetadataEntry { floatValue } } } } }
 }"""
-# A task's memory holds 1.5 times its runs' measured peak, the rule the contract's size_reason sizes by.
-SIZE_MARGIN = 1.5
 
-
-def peak_rss_mib(context, paths, url):
-    """The highest peak_rss_mib the latest materializations of the assets at `paths` record; None when none does."""
-    peaks = []
+def usage(context, paths, url):
+    """What the latest materializations of the assets at `paths` record their command used: seconds, peak, CPU seconds."""
+    used = []
     for path in paths:
         node = graphql(context, PEAK_QUERY, {"key": {"path": path}, "limit": PRICED_RUNS}, url).get("assetNodeOrError") or {}
         for event in node.get("assetMaterializations") or []:
-            peaks += [entry["intValue"] for entry in event.get("metadataEntries") or []
-                      if entry.get("label") == "peak_rss_mib" and entry.get("intValue") is not None]
-    return max(peaks, default=None)
-
-
-def fitting_size(classes, peak):
-    """The size class of least memory that holds SIZE_MARGIN times `peak`; None without a peak or a class that holds it."""
-    if peak is None:
-        return None
-    fits = [(size["memory"], size["cpu"], name) for name, size in classes.items() if size["memory"] >= SIZE_MARGIN * peak]
-    return min(fits)[2] if fits else None
-
-
-def run_usd(size, hours, price):
-    """A run's on-demand Fargate price: `hours` at a size class (cpu units, memory MiB) and the contract's prices."""
-    return round(hours * (size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
+            facts = {entry.get("label"): entry.get("intValue", entry.get("floatValue")) for entry in event.get("metadataEntries") or []}
+            if facts.get("peak_rss_mib") is not None:
+                used.append((facts.get("seconds") or 0.0, facts["peak_rss_mib"], facts.get("cpu_seconds")))
+    return used
 
 
 def lane_price(context, lane_id, assets, url, partitions=1):
@@ -532,13 +517,10 @@ def lane_price(context, lane_id, assets, url, partitions=1):
         basis = {"per_sido": f"median of {len(spans[True])} 시도 runs"}
     else:
         hours = None
-    peak = peak_rss_mib(context, [asset.split("/") for asset in assets], url)
-    fits = fitting_size(classes, peak)
     return {"longest_run_hours": None if hours is None else round(hours, 2), "cpu": classes[size_name]["cpu"],
-            "memory": classes[size_name]["memory"],
-            "usd_estimate": None if hours is None else run_usd(classes[size_name], hours, price), "size": size_name,
-            "peak_rss_mib": peak, "fits": fits,
-            "usd_at_fits": None if hours is None or fits is None else run_usd(classes[fits], hours, price), **basis}
+            "memory": classes[size_name]["memory"], "size": size_name,
+            "usd_estimate": None if hours is None else january_preview.run_usd(classes[size_name], hours, price),
+            **january_preview.fit(classes, size_name, hours, price, usage(context, [a.split("/") for a in assets], url)), **basis}
 
 
 def estimate(rows, lanes, price, classes):
@@ -554,7 +536,7 @@ def estimate(rows, lanes, price, classes):
             peers = sorted(other["longest_run_hours"] for other in priced if lanes[other["lane"]].get(field) == lane.get(field))
             if peers:
                 hours = peers[len(peers) // 2]
-                row.update(longest_run_hours=hours, usd_estimate=run_usd(classes[row["size"]], hours, price),
+                row.update(longest_run_hours=hours, usd_estimate=january_preview.run_usd(classes[row["size"]], hours, price),
                            usd_at_fits=None, estimated_from=f"{field} {lane.get(field)} median of {len(peers)}")
                 break
 
@@ -651,7 +633,7 @@ def acceptance_plan(context, url):
         spans = [(run["endTime"] - run["startTime"]) / 3600 for run in runs
                  if run.get("endTime") and run.get("startTime") is not None]
         if spans:
-            hours, usd = round(max(spans), 2), run_usd(classes[lane["size"]], max(spans), price)
+            hours, usd = round(max(spans), 2), january_preview.run_usd(classes[lane["size"]], max(spans), price)
         else:
             hours = round(collect_lane.run_seconds(context.contract, lane_id, acceptance["max_cost_usd"]) / 3600, 2)
             usd = acceptance["max_cost_usd"]

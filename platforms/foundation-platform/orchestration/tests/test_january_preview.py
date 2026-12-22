@@ -43,6 +43,31 @@ class ThePlan(unittest.TestCase):
         self.assertEqual((steps, hours), ({"a": 0, "b": 1}, 0.0))
 
 
+class TheSize(unittest.TestCase):
+    CLASSES = {"small": {"cpu": 256, "memory": 1024}, "medium": {"cpu": 512, "memory": 4096},
+               "big": {"cpu": 4096, "memory": 16384}}
+    PRICE = {"vcpu_hour_usd": 0.04, "gb_hour_usd": 0.004}
+
+    def test_the_fitting_size_holds_one_and_a_half_times_the_peak_in_the_least_memory(self):
+        self.assertEqual([january_preview.fitting_size(self.CLASSES, peak) for peak in (682, 683, 20000, None)],
+                         ["small", "medium", None, None])
+
+    def fit(self, hours, *used):
+        found = january_preview.fit(self.CLASSES, "big", hours, self.PRICE, list(used))
+        return found["fits"], found["vcpus_used"], found["usd_at_fits"]
+
+    def test_a_held_run_s_peak_sizes_no_lane(self):
+        self.assertEqual(self.fit(12.0, (20.0, 252, 5.0)), (None, 0.25, None))
+        self.assertEqual(self.fit(12.0), (None, None, None))
+
+    def test_a_run_that_used_more_vcpus_than_the_size_has_takes_as_much_longer_there(self):
+        # 10 hours at 2 vCPUs are 40 at medium's half: 40 x (0.5 x 0.04 + 4 x 0.004).
+        self.assertEqual(self.fit(10.0, (36000.0, 2000, 72000.0), (20.0, 252, 5.0)), ("medium", 2.0, 1.44))
+        self.assertEqual(self.fit(10.0, (36000.0, 2000, 3600.0)), ("medium", 0.1, 0.36))
+        # Not counted: as if it used all four.
+        self.assertEqual(self.fit(10.0, (36000.0, 2000, None)), ("medium", None, 2.88))
+
+
 class TheSensors(unittest.TestCase):
     def test_a_new_name_that_defaults_to_running_and_a_lost_name_are_shown(self):
         deployed = [{"kind": "sensor", "name": "a_sensor", "status": "STOPPED", "default": "STOPPED", "runs": True},

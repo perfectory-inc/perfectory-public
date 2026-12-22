@@ -27,6 +27,41 @@ import json
 import sys
 
 
+# A task's memory holds 1.5 times its runs' measured peak, the rule the contract's size_reason sizes by.
+SIZE_MARGIN = 1.5
+
+
+def fitting_size(classes, peak):
+    """The size class of least memory that holds SIZE_MARGIN times `peak`; None without a peak or a class that holds it."""
+    if peak is None:
+        return None
+    fits = [(size["memory"], size["cpu"], name) for name, size in classes.items() if size["memory"] >= SIZE_MARGIN * peak]
+    return min(fits)[2] if fits else None
+
+
+def run_usd(size, hours, price):
+    """A run's on-demand Fargate price: `hours` at a size class (cpu units, memory MiB) and the contract's prices."""
+    return round(hours * (size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
+
+
+def fit(classes, size_name, hours, price, used):
+    """The size a lane's runs need and its price there. `used` is each run's (seconds, peak MiB, CPU seconds or None).
+    A size is read only from runs that did the lane's work: with none at least half the priced `hours` long, the peak
+    is a held run's (a national load of 12.6 hours beside held runs of 252 MiB) and `fits` is None. Fewer vCPUs than
+    the longest run used make it as much longer; a run with no CPU count is taken to have used all it had."""
+    seconds, _, cpu_seconds = max(used, default=(0.0, None, None), key=lambda run: run[0])
+    peak = max((run[1] for run in used), default=None)
+    measured = hours is not None and seconds >= hours * 3600 / 2
+    fits = fitting_size(classes, peak) if measured else None
+    vcpus = round(cpu_seconds / seconds, 2) if cpu_seconds is not None and seconds else None
+    at_fits = None
+    if fits is not None:
+        busy = classes[size_name]["cpu"] / 1024 if vcpus is None else vcpus
+        at_fits = run_usd(classes[fits], hours * max(1.0, busy / (classes[fits]["cpu"] / 1024)), price)
+    return {"peak_rss_mib": peak, "peak_run_hours": round(seconds / 3600, 2), "vcpus_used": vcpus, "fits": fits,
+            "usd_at_fits": at_fits}
+
+
 def lane_graph(nodes, lanes):
     """{lane: the other lanes whose assets its assets read}, from Dagster's asset nodes (assetKey, jobNames,
     dependencyKeys); an asset belongs to the lane whose `<lane>_job` holds it."""
