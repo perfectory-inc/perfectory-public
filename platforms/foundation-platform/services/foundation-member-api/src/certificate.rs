@@ -298,7 +298,7 @@ fn labelled(line: &str, label: &str) -> Option<String> {
 
 /// The value of the first line led by one of `labels`, or of the line after it when it holds none, and the line it is
 /// on; `None` past `longest` characters (no certificate's value is that long: a misread).
-fn field(lines: &[impl AsRef<str>], labels: &[&str], longest: usize) -> Option<(String, usize)> {
+fn field(lines: &[Line], labels: &[&str], longest: usize) -> Option<(String, usize)> {
     let (value, at) = lines.iter().enumerate().find_map(|(at, line)| {
         let value = labels
             .iter()
@@ -312,11 +312,67 @@ fn field(lines: &[impl AsRef<str>], labels: &[&str], longest: usize) -> Option<(
     (!value.is_empty() && value.chars().count() <= longest).then_some((value, at))
 }
 
+/// The most characters a certificate's address has; past it, a misread.
+const LONGEST_ADDRESS: usize = 300;
+
+/// The labels a certificate leads a line with: such a line goes on with no value above it.
+const LABELS: [&str; 15] = [
+    "등록번호",
+    "상호",
+    "법인명",
+    "대표자",
+    "개업연월일",
+    "생년월일",
+    "법인등록번호",
+    "사업장소재지",
+    "본점소재지",
+    "사업의종류",
+    "업태",
+    "종목",
+    "발급사유",
+    "공동사업자",
+    "사업자단위",
+];
+
+/// The lines the value on line `at` wraps onto, by where they are on the photo.
+///
+/// Each is on the next row, starts under the value (past the label, when the line above holds one) and leads with no
+/// label. None for a reader that gives no boxes.
+fn wrapped(lines: &[Line], at: usize) -> Vec<usize> {
+    let labels = |line: &Line| {
+        LABELS
+            .iter()
+            .any(|label| labelled(&line.text, label).is_some())
+    };
+    let mut found = Vec::new();
+    let Some(mut above) = lines.get(at) else {
+        return found;
+    };
+    for (next, line) in lines.iter().enumerate().skip(at + 1) {
+        let (over, under) = (&above.frame, &line.frame);
+        let indent = if labels(above) {
+            over.height
+        } else {
+            -over.height
+        };
+        let down = under.top - over.top;
+        if line.page == above.page
+            && down > over.height / 2.0
+            && down < over.height * 2.5
+            && under.left > over.left + indent
+            && under.left < over.left + over.width
+            && !labels(line)
+        {
+            found.push(next);
+            above = line;
+        }
+    }
+    found
+}
+
 /// What `lines`, a certificate's text top to bottom, say.
-// shortcut: an 업태·종목 or an address that wraps onto an unlabelled line keeps its first line only, until a photo
-// shows one that matters (staff see the photo).
 #[must_use]
-pub fn read(lines: &[impl AsRef<str>]) -> Reading {
+pub fn read(lines: &[Line]) -> Reading {
     // Literal patterns, which the tests below compile.
     let (Ok(number), Ok(date), Ok(sector), Ok(item)) = (
         Regex::new(r"(\d{3})\s*-\s*(\d{2})\s*-\s*(\d{5})"),
@@ -348,7 +404,21 @@ pub fn read(lines: &[impl AsRef<str>]) -> Reading {
         )?;
         Some((date, at))
     });
-    let address = field(lines, &["사업장소재지"], 300);
+    let address = field(lines, &["사업장소재지"], LONGEST_ADDRESS).map(|(first, at)| {
+        let (mut address, mut doubtful) = (first, at);
+        for next in wrapped(lines, at) {
+            let longer = format!("{address} {}", lines[next].text.trim());
+            if longer.chars().count() > LONGEST_ADDRESS {
+                break;
+            }
+            address = longer;
+            // Traced to its least sure line, which the member is asked to check.
+            if lines[next].confidence < lines[doubtful].confidence {
+                doubtful = next;
+            }
+        }
+        (address, doubtful)
+    });
     for (name, value) in [
         ("business_no", &business_no),
         ("trade_name", &trade_name),
@@ -363,22 +433,37 @@ pub fn read(lines: &[impl AsRef<str>]) -> Reading {
     }
     let (mut sectors, mut items) = (Vec::new(), Vec::new());
     for (at, line) in lines.iter().enumerate() {
-        let mut kind = |field, kinds: &mut Vec<String>, value: &str| {
-            let value = value.trim();
-            if !value.is_empty() {
-                trace(field, at, value);
-                kinds.push(value.to_owned());
+        let mut kind = |field, kinds: &mut Vec<String>, value: &str, wraps: bool| {
+            let below = if wraps {
+                wrapped(lines, at)
+            } else {
+                Vec::new()
+            };
+            let below = below
+                .into_iter()
+                .map(|next| (next, lines[next].text.trim()));
+            for (at, value) in std::iter::once((at, value.trim())).chain(below) {
+                if !value.is_empty() {
+                    trace(field, at, value);
+                    kinds.push(value.to_owned());
+                }
             }
         };
         if let Some(found) = sector.captures(line.as_ref()) {
+            // A line that holds both does not say which of them a line below it goes on with.
             if let Some(value) = found.get(1) {
-                kind("sectors", &mut sectors, value.as_str());
+                kind(
+                    "sectors",
+                    &mut sectors,
+                    value.as_str(),
+                    found.get(2).is_none(),
+                );
             }
             if let Some(value) = found.get(2) {
-                kind("items", &mut items, value.as_str());
+                kind("items", &mut items, value.as_str(), false);
             }
         } else if let Some(found) = item.captures(line.as_ref()) {
-            kind("items", &mut items, &found[1]);
+            kind("items", &mut items, &found[1], true);
         }
     }
     Reading {
@@ -438,7 +523,7 @@ pub fn unsure(lines: &[Line], reading: &Reading, floor: f32) -> Vec<&'static str
 
 /// The 대표 names the certificate writes, each without spaces (Textract may space a name's letters; `외 1명` left
 /// out): only compared with the member's verified name, never kept.
-fn representatives(lines: &[impl AsRef<str>]) -> Vec<String> {
+fn representatives(lines: &[Line]) -> Vec<String> {
     let Some((value, _)) = field(lines, &["대표자"], 40) else {
         return Vec::new();
     };
@@ -988,8 +1073,10 @@ async fn verified_name(
     let Some((contact_id, Some(sealed), true)) = contact else {
         return Ok(None);
     };
-    let name = vault.open(member_id, "name", contact_id, &sealed).await?;
-    Ok(Some(name.trim().to_owned()))
+    let [name, _, _] = vault
+        .open(member_id, contact_id, [Some(&sealed), None, None])
+        .await?;
+    Ok(name.map(|name| name.trim().to_owned()))
 }
 
 #[cfg(test)]
@@ -1001,8 +1088,61 @@ mod tests {
         Traced,
     };
 
-    fn lines(text: &str) -> Vec<String> {
-        text.lines().map(str::to_owned).collect()
+    fn lines(text: &str) -> Vec<Line> {
+        text.lines()
+            .map(|text| Line {
+                text: text.to_owned(),
+                ..Line::default()
+            })
+            .collect()
+    }
+
+    /// A line 0.02 high at `left`, `top`, `width` wide.
+    fn placed(text: &str, (left, top, width): (f32, f32, f32), confidence: f32) -> Line {
+        Line {
+            text: text.to_owned(),
+            confidence,
+            frame: Frame {
+                left,
+                top,
+                width,
+                height: 0.02,
+            },
+            page: 1,
+        }
+    }
+
+    #[test]
+    fn a_value_goes_on_with_the_lines_right_under_it_alone() {
+        let lines = [
+            placed(
+                "사업장 소재지 : 예시도 예시시 예시구 예시대로 100,",
+                (0.1, 0.40, 0.7),
+                99.0,
+            ),
+            placed("5층 501호(예시동, 예시빌딩)", (0.28, 0.43, 0.4), 80.0),
+            placed(
+                "본 점 소 재 지 : 예시도 예시시 예시로 1",
+                (0.1, 0.46, 0.6),
+                99.0,
+            ),
+            placed("사업의 종류 :", (0.1, 0.49, 0.1), 99.0),
+            placed("업태 제조업", (0.28, 0.49, 0.2), 99.0),
+            placed("종목 금속가공", (0.55, 0.49, 0.2), 99.0),
+            placed("도매 및 소매업", (0.32, 0.52, 0.15), 99.0),
+            placed("기계부품", (0.60, 0.52, 0.1), 99.0),
+            placed("발 급 사 유 : 정정", (0.1, 0.58, 0.3), 99.0),
+            placed("2020 년 01 월 09 일", (0.35, 0.70, 0.3), 99.0),
+        ];
+        let reading = read(&lines);
+        assert_eq!(
+            reading.address.as_deref(),
+            Some("예시도 예시시 예시구 예시대로 100, 5층 501호(예시동, 예시빌딩)")
+        );
+        assert_eq!(reading.sectors, ["제조업", "도매 및 소매업"]);
+        assert_eq!(reading.items, ["금속가공", "기계부품"]);
+        // The wrapped line's doubt is the address's.
+        assert_eq!(unsure(&lines, &reading, 90.0), ["address"]);
     }
 
     #[test]
@@ -1130,7 +1270,7 @@ mod tests {
 
     #[test]
     fn a_photo_without_a_number_says_why() {
-        let none: Vec<String> = Vec::new();
+        let none: Vec<Line> = Vec::new();
         assert_eq!(unread_reason(&none, &read(&none)), Some("no_text"));
         let menu = lines("오늘의 메뉴\n김치찌개 8,000원");
         assert_eq!(unread_reason(&menu, &read(&menu)), Some("no_number"));

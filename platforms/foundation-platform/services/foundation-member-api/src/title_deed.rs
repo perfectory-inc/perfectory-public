@@ -83,14 +83,56 @@ fn compact(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
+/// The owners the 갑구's last ownership entry names: its one 소유자, or each of its 공유자, one a share, up to the next
+/// entry or section.
+// shortcut: a later transfer of one share names its new holder alone, so the other holders are missed; staff read the
+// deed itself.
+fn ledger_owners<L: AsRef<str>>(lines: &[L]) -> Vec<Owner> {
+    // Literal patterns, which the tests below compile.
+    let (Ok(entry), Ok(holder), Ok(next)) = (
+        Regex::new(r"(소유자|공유자)(\s|$)"),
+        Regex::new(
+            r"(?:^|\s)(?:지분\s+(?:\d+\s*분의\s*\d+\s+)?)?([^\d\s][^\d]*?)\s+(\d{6})\s*-\s*([0-9*]{7})",
+        ),
+        Regex::new(
+            r"^\s*(【|을\s*구|\d+(-\d+)?\s*(소유권|가압류|압류|가처분|가등기|임의경매|강제경매|공매|\d+번))|채권자|권리자",
+        ),
+    ) else {
+        return Vec::new();
+    };
+    let last = lines.iter().enumerate().rev().find_map(|(at, line)| {
+        let found = entry.captures(line.as_ref())?;
+        Some((at, found.get(0)?.end(), &found[1] == "공유자"))
+    });
+    let Some((first, after, shared)) = last else {
+        return Vec::new();
+    };
+    lines
+        .iter()
+        .enumerate()
+        .skip(first)
+        .map(|(at, line)| (at, &line.as_ref()[if at == first { after } else { 0 }..]))
+        .take_while(|(at, line)| *at == first || !next.is_match(line))
+        .filter_map(|(at, line)| {
+            let found = holder.captures(line)?;
+            let name = compact(&found[1]);
+            Some(Owner {
+                corp_no: whole(&name, &found[2], &found[3]),
+                name,
+                line: at,
+            })
+        })
+        .take(if shared { usize::MAX } else { 1 })
+        .collect()
+}
+
 /// What `lines` say, top to bottom.
 #[must_use]
 pub fn read<L: AsRef<str>>(lines: &[L]) -> DeedReading {
     // Literal patterns, which the tests below compile.
-    let (Ok(location), Ok(summary_owner), Ok(ledger_owner), Ok(number)) = (
+    let (Ok(location), Ok(summary_owner), Ok(number)) = (
         Regex::new(r"^\s*\[\s*(토\s*지|건\s*물|집\s*합\s*건\s*물)\s*\]\s*(.+?)\s*(고유번호.*)?$"),
         Regex::new(r"^\s*(.+?)\s*\(\s*(소유자|공유자)\s*\)"),
-        Regex::new(r"(소유자|공유자)\s+(\D+?)\s+(\d{6})\s*-\s*([0-9*]{7})"),
         Regex::new(r"(\d{6})\s*-\s*([0-9*]{7})"),
     ) else {
         return DeedReading::default();
@@ -117,17 +159,7 @@ pub fn read<L: AsRef<str>>(lines: &[L]) -> DeedReading {
         })
         .collect();
     if owners.is_empty() {
-        // shortcut: without the summary only the 갑구's last 소유자 is taken, a co-owned deed's others missed; staff
-        // read the photo.
-        owners.extend(lines.iter().enumerate().rev().find_map(|(at, line)| {
-            let found = ledger_owner.captures(line.as_ref())?;
-            let name = compact(&found[2]);
-            Some(Owner {
-                corp_no: whole(&name, &found[3], &found[4]),
-                name,
-                line: at,
-            })
-        }));
+        owners = ledger_owners(lines);
     }
     DeedReading { address, owners }
 }
@@ -492,6 +524,36 @@ mod tests {
                 corp_no: Some("1101117654323".to_owned()),
                 line: 2
             }]
+        );
+    }
+
+    #[test]
+    fn without_a_summary_each_holder_of_the_last_entry_is_taken_and_no_creditor() {
+        let lines = [
+            "1 소유권보존 소유자 합성 옛주인 600101-******* 예시도",
+            "2 소유권이전 2020년3월2일 제1234호 2020년2월1일 매매 공유자",
+            "지분 2분의 1",
+            "합성 주인 700101-*******",
+            "[토지] 예시도 예시시 예시읍 예시리 123-4 고유번호 1234-2010-001234",
+            "지분 2분의 1 주식회사 합성 110111-1234569",
+            "3 가압류 2021년1월2일 제5호 채권자 합성은행 110111-7654323",
+            "【 을 구 】 ( 소유권 이외의 권리에 관한 사항 )",
+            "1 근저당권설정 채무자 합성 남 710101-*******",
+        ];
+        assert_eq!(
+            read(&lines).owners,
+            [
+                Owner {
+                    name: "합성주인".to_owned(),
+                    corp_no: None,
+                    line: 3
+                },
+                Owner {
+                    name: "주식회사합성".to_owned(),
+                    corp_no: Some("1101111234569".to_owned()),
+                    line: 5
+                },
+            ]
         );
     }
 
