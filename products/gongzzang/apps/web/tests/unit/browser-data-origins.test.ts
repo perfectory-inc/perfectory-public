@@ -1,19 +1,18 @@
 // @vitest-environment node
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/ratelimit", () => ({ checkRate: vi.fn() }));
 vi.mock("@/lib/session/store", () => ({ getSession: vi.fn() }));
+// Before the imports: lib/env.ts reads the environment once, when it is first imported.
+vi.stubEnv("NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL", "https://foundation.example.test");
 
 const { proxy } = await import("@/proxy");
 const { preconnectDataOrigins } = await import("@/lib/browser-data-origins");
 
 describe("preconnect hints", () => {
-  beforeEach(() => {
-    vi.stubEnv("NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL", "https://foundation.example.test");
-  });
-  afterEach(() => {
+  afterAll(() => {
     vi.unstubAllEnvs();
   });
 
