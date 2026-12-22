@@ -130,7 +130,10 @@ TF_VAR_admin_token="$(tr -d '\n' <"$RUN/tokens/admin")"
   TF_VAR_owner_username="$(contract .identity.zitadel.owner_username)"
   TF_VAR_member_org_name="$(contract .identity.zitadel.member_org)"
   TF_VAR_member_project_name="$(contract .identity.zitadel.member_project)"
-  TF_VAR_member_link="$(contract '.identity.zitadel | {username: .member_link_username, token_expires: .member_link_token_expires} | tojson')"
+  TF_VAR_member_link="$(contract '.identity.zitadel | {username: .member_link_username} | tojson')"
+  # The machine users' tokens of a period far ahead, as setup's own above.
+  TF_VAR_tokens='{"period":12594,"months":2}'
+  TF_VAR_administrators="$(contract '.identity.zitadel | {org: .admin_org, configuration: .configuration_username, login_pages: .login_pages_username} | tojson')"
   TF_VAR_member_import="$(contract '.member_import.active | tostring')"
   TF_VAR_access="$(contract '.staff.access | tojson')"
   TF_VAR_smtp="$(contract '.identity.smtp | tojson')"
