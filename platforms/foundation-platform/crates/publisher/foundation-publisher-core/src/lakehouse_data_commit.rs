@@ -743,7 +743,11 @@ impl LakehouseDataCommitter {
             .current_snapshot()
             .with_context(|| format!("{table_name} has no current snapshot after the append"))?;
         commit_line::report(table_name.as_str(), snapshot, added_records);
-        row_account::record(table_name.as_str(), account, parent_snapshot_id.is_none())?;
+        row_account::record(
+            table_name.as_str(),
+            account,
+            current_table::row_snapshots(table.metadata()),
+        )?;
         self.follow_append(
             request.contract,
             snapshot.snapshot_id(),

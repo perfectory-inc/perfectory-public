@@ -2,8 +2,8 @@ use serde_json::json;
 
 use super::{
     asset_check, asset_key, child_of_the_run, decode_param, done_check, gate_check,
-    materialization, record, recorded, relayed, Judgment, Session, Severity, BOOTSTRAP_ENV,
-    GATE_RELAY_ENV,
+    materialization, record, recorded, relayed, relayed_record, Judgment, Session, Severity,
+    BOOTSTRAP_ENV, GATE_RELAY_ENV,
 };
 
 #[test]
@@ -200,8 +200,8 @@ fn a_gate_judged_once_reports_its_verdict_as_it_was() -> anyhow::Result<()> {
 }
 
 #[test]
-fn a_child_of_the_run_has_no_session_and_hands_its_gate_verdicts_to_the_run() -> anyhow::Result<()>
-{
+fn a_child_of_the_run_has_no_session_and_hands_what_it_judged_and_measured_to_the_run(
+) -> anyhow::Result<()> {
     // 2026-12-10: run-gold-versions runs the build as its child, without the session, and every
     // gate the build judged showed on Dagster as not judged (W129).
     let mut command = std::process::Command::new("true");
@@ -222,32 +222,40 @@ fn a_child_of_the_run_has_no_session_and_hands_its_gate_verdicts_to_the_run() ->
         Some(&Some(relay.path().as_os_str().to_owned()))
     );
     assert!(
-        relay.verdicts()?.is_empty(),
-        "a child that judged nothing hands nothing"
+        relay.lines()?.is_empty(),
+        "a child that judged and measured nothing hands nothing"
     );
     let held = judged(false, json!({"sido": "98", "changed_key_share": 1.006}));
+    // 2026-12-22: a build's commit was recorded in the child alone, so the step took the table for
+    // unchanged: its contract checks were skipped and its data version stood still.
+    let measured =
+        |snapshot: &str| serde_json::Map::from_iter([("snapshot_id".to_owned(), json!(snapshot))]);
     std::fs::write(
         relay.path(),
         format!(
-            "{}\n",
+            "{}\n{}\n{}\n",
             relayed(
                 "gold_versions_changed_key_share",
                 "gold.parcel_ownership",
                 &held
-            )
+            ),
+            relayed_record("gold.example_a_child_committed", &measured("1")),
+            relayed_record("gold.example_a_child_committed", &measured("2")),
         ),
     )?;
-    assert_eq!(
-        relay.verdicts()?,
-        vec![(
-            "gold_versions_changed_key_share".to_owned(),
-            "gold.parcel_ownership".to_owned(),
-            held,
-        )]
-    );
     let path = relay.path().to_owned();
     relay.take()?;
     assert!(!path.exists(), "the relay file goes with the relay");
+    assert_eq!(
+        recorded(&asset_key("gold.example_a_child_committed")),
+        [("snapshot_id".to_owned(), json!("2"))],
+        "the run reports the child's last commit of the table"
+    );
+
+    let mut command = std::process::Command::new("true");
+    let relay = child_of_the_run(&mut command);
+    std::fs::write(relay.path(), "{\"table\": \"gold.parcel_ownership\"}\n")?;
+    assert!(relay.take().is_err(), "a line that is neither is refused");
     Ok(())
 }
 

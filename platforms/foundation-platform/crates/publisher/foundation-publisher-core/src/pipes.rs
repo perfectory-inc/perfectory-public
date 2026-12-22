@@ -46,11 +46,12 @@ const CONTEXT_ENV: &str = "DAGSTER_PIPES_CONTEXT";
 /// The bootstrap variables, which a run's child command must not see.
 ///
 /// Only the run reports: a child's outcome would close the run's session
-/// (`lineage_stewardship_lane`). What a child judges of an acceptance gate goes to the run by
-/// [`GATE_RELAY_ENV`] instead ([`child_of_the_run`]).
+/// (`lineage_stewardship_lane`). What a child judges of an acceptance gate and measures of a table
+/// goes to the run by [`GATE_RELAY_ENV`] instead ([`child_of_the_run`]).
 pub const BOOTSTRAP_ENV: [&str; 2] = [MESSAGES_ENV, CONTEXT_ENV];
-/// The variable naming the file a run's child appends its acceptance gates' verdicts to, one JSON
-/// line each, for the run to report ([`GateRelay`]): a child has no session (`BOOTSTRAP_ENV`).
+/// The variable naming the file a run's child appends its acceptance gates' verdicts and what it
+/// measured of its tables ([`record`]) to, one JSON line each, for the run to report
+/// ([`GateRelay`]): a child has no session (`BOOTSTRAP_ENV`).
 pub const GATE_RELAY_ENV: &str = "FOUNDATION_PIPES_GATE_RELAY";
 
 /// The outcome words that read the source or load to the end (the host's `job_specs.job_outcome`):
@@ -185,12 +186,8 @@ pub fn gate_verdict(
     let judged = Judgment { passed, entries };
     if let Some(session) = session() {
         session.gate((gate.to_owned(), table.to_owned()), judged);
-    } else if let Some(relay) = settings::one(GATE_RELAY_ENV).ok().flatten() {
-        // As a session's write: a failed write is not the command's failure; the code location
-        // then says the check was not judged.
-        if let Ok(mut file) = OpenOptions::new().append(true).create(true).open(relay) {
-            let _ = writeln!(file, "{}", relayed(gate, table, &judged));
-        }
+    } else {
+        relay(&relayed(gate, table, &judged));
     }
     Ok(())
 }
@@ -209,11 +206,28 @@ pub fn drop_refusals(gate: &str, table: &str) {
     }
 }
 
+/// Hands `line` to the run this process is a child of ([`GATE_RELAY_ENV`]); nothing without one. As
+/// a session's write, a failed write is not the command's failure: the code location then says the
+/// check was not judged.
+fn relay(line: &Value) {
+    let Some(path) = settings::one(GATE_RELAY_ENV).ok().flatten() else {
+        return;
+    };
+    if let Ok(mut file) = OpenOptions::new().append(true).create(true).open(path) {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
 /// One verdict of a gate on a table ([`gate_verdict`]).
 #[derive(Debug, Clone, PartialEq)]
 struct Judgment {
     passed: bool,
     entries: Map<String, Value>,
+}
+
+/// The relay line of what a run's child measured of `table` ([`record`]).
+fn relayed_record(table: &str, entries: &Map<String, Value>) -> Value {
+    json!({"table": table, "recorded": entries})
 }
 
 /// The relay line of a verdict a run's child gave ([`GATE_RELAY_ENV`]).
@@ -245,8 +259,9 @@ fn gate_result(gate: &str, table: &str, judgments: &[Judgment]) -> Option<Value>
 }
 
 /// Readies `command`, a child of this run, to run without the run's session ([`BOOTSTRAP_ENV`])
-/// and to hand the acceptance gates it judges to the run ([`GATE_RELAY_ENV`]): once the child has
-/// ended, passed or failed, [`GateRelay::take`] records them as this run's own.
+/// and to hand the acceptance gates it judges and what it measures of its tables to the run
+/// ([`GATE_RELAY_ENV`]): once the child has ended, passed or failed, [`GateRelay::take`] records
+/// them as this run's own.
 #[must_use]
 pub fn child_of_the_run(command: &mut Command) -> GateRelay {
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -263,7 +278,7 @@ pub fn child_of_the_run(command: &mut Command) -> GateRelay {
     GateRelay { path }
 }
 
-/// The file a child of the run hands its acceptance gates' verdicts to ([`child_of_the_run`]).
+/// The file a child of the run hands what it judged and measured to ([`child_of_the_run`]).
 #[derive(Debug)]
 pub struct GateRelay {
     path: PathBuf,
@@ -276,51 +291,47 @@ impl GateRelay {
         &self.path
     }
 
-    /// Records what the child judged as this run's verdicts ([`gate_verdict`]); nothing for a
-    /// child that judged nothing.
+    /// Records what the child judged as this run's verdicts ([`gate_verdict`]) and what it measured
+    /// of a table as this run's ([`record`]), in the child's order; nothing for a child that did
+    /// neither.
     ///
     /// # Errors
-    /// The file is unreadable or holds a line that is no verdict, or a verdict names a gate the
-    /// list does not name for its table.
+    /// The file is unreadable or holds a line that is neither, or a verdict names a gate the list
+    /// does not name for its table.
     pub fn take(self) -> anyhow::Result<()> {
-        for (gate, table, judged) in self.verdicts()? {
-            gate_verdict(&gate, &table, judged.passed, judged.entries)?;
+        for line in self.lines()? {
+            let table = line["table"].as_str();
+            if let (Some(table), Some(entries)) = (table, line["recorded"].as_object()) {
+                record(table, entries.clone());
+            } else if let (Some(gate), Some(table), Some(passed), Some(entries)) = (
+                line["gate"].as_str(),
+                table,
+                line["passed"].as_bool(),
+                line["entries"].as_object(),
+            ) {
+                gate_verdict(gate, table, passed, entries.clone())?;
+            } else {
+                anyhow::bail!(
+                    "{} holds a line that is no gate verdict and no table's record: {line}",
+                    self.path.display()
+                );
+            }
         }
         Ok(())
     }
 
-    /// The verdicts the child handed over, in its order.
-    fn verdicts(&self) -> anyhow::Result<Vec<(String, String, Judgment)>> {
+    /// The lines the child handed over, in its order.
+    fn lines(&self) -> anyhow::Result<Vec<Value>> {
         let text = match std::fs::read_to_string(&self.path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.into()),
         };
-        text.lines()
+        Ok(text
+            .lines()
             .filter(|line| !line.trim().is_empty())
-            .map(|line| {
-                let relayed: Value = serde_json::from_str(line)?;
-                match (
-                    relayed["gate"].as_str(),
-                    relayed["table"].as_str(),
-                    relayed["passed"].as_bool(),
-                    relayed["entries"].as_object(),
-                ) {
-                    (Some(gate), Some(table), Some(passed), Some(entries)) => Ok((
-                        gate.to_owned(),
-                        table.to_owned(),
-                        Judgment {
-                            passed,
-                            entries: entries.clone(),
-                        },
-                    )),
-                    _ => anyhow::bail!(
-                        "{} holds a line that is no gate verdict: {line}",
-                        self.path.display()
-                    ),
-                }
-            })
-            .collect()
+            .map(serde_json::from_str)
+            .collect::<Result<_, _>>()?)
     }
 }
 
@@ -336,9 +347,15 @@ static RECORDED: Mutex<BTreeMap<String, Map<String, Value>>> = Mutex::new(BTreeM
 /// Records `entries` of the Iceberg table `table` (`silver.x`) for its materialization: the run's
 /// outcome reports them on that table's asset, a later entry of a name replacing an earlier one,
 /// so a run that commits a table twice reports its last commit. Nothing is written here: a run
-/// without a session, or one that does not materialize the table, reports none of it. The shared
-/// data commit records each table's `current_records` (`lakehouse_data_commit`, W121g).
+/// without a session, or one that does not materialize the table, reports none of it. A run's child
+/// ([`child_of_the_run`]) hands it to the run too: the step reads there which tables the run changed
+/// (their contract checks and data versions). The shared data commit records each table's
+/// `current_records` (`lakehouse_data_commit`, W121g).
 pub fn record(table: &str, entries: impl IntoIterator<Item = (String, Value)>) {
+    let entries: Map<String, Value> = entries.into_iter().collect();
+    if session().is_none() {
+        relay(&relayed_record(table, &entries));
+    }
     RECORDED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
