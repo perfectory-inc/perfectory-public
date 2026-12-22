@@ -23,6 +23,7 @@ RUN NEXT_TELEMETRY_DISABLED=1 \
     ZITADEL_ORGANIZATION_ID=image-build-organization \
     ZITADEL_REDIRECT_URI=https://gongzzang.invalid/api/auth/callback \
     DATABASE_URL=postgres://gongzzang@db.gongzzang.invalid:5432/gongzzang?sslmode=require \
+    DB_POOL_MAX=2 \
     SESSION_SECRET=image-build-session-secret-32-bytes-ok \
     INTERNAL_AUTH_SECRET=image-build-internal-auth-secret-32-ok \
     pnpm --filter @gongzzang/web build

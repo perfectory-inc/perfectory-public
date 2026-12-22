@@ -3,7 +3,10 @@
 use axum_client_ip::ClientIpSource;
 use product_identity_infrastructure::verifier::Verifier;
 
-use super::{build_verifier, client_ip_source_from, required_setting, StartupError};
+use super::{
+    build_verifier, client_ip_source_from, db_max_connections, required_setting, StartupError,
+    DEV_DB_MAX_CONNECTIONS,
+};
 
 #[test]
 fn required_setting_returns_typed_error_when_missing_or_blank() {
@@ -63,4 +66,25 @@ fn client_ip_source_names_the_front_door() {
 
     assert_eq!(source, ClientIpSource::CfConnectingIp);
     assert!(client_ip_source_from(false, Some("LeftmostXForwardedFor")).is_err());
+}
+
+#[test]
+fn the_pool_size_is_the_tasks_and_production_requires_it() {
+    assert_eq!(db_max_connections(Some("3".into()), true).ok(), Some(3));
+    assert!(matches!(
+        db_max_connections(None, true),
+        Err(StartupError::MissingEnv {
+            name: "DB_MAX_CONNECTIONS"
+        })
+    ));
+    assert_eq!(
+        db_max_connections(Some(" ".into()), false).ok(),
+        Some(DEV_DB_MAX_CONNECTIONS)
+    );
+    for wrong in ["0", "-1", "many"] {
+        assert!(
+            db_max_connections(Some(wrong.into()), true).is_err(),
+            "{wrong}"
+        );
+    }
 }

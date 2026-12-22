@@ -1319,8 +1319,18 @@ class ARunThatLeftANewCopyRedeploysItsService(unittest.TestCase):
         self.assertEqual(self.calls, [{"cluster": self.platform["ecs"]["cluster"], "service": service,
                                        "forceNewDeployment": True}])
 
+    def test_changed_names_restart_every_task_too(self):
+        # Each task holds its own engine and the lane's URL reaches one (coordinator 2026-12-22: the data API scales
+        # out), so a run that changed names restarts them all, and each init indexes every name again.
+        for summary in ({"copy": None, "upserted": 3, "deleted": 0}, {"copy": None, "upserted": 0, "deleted": 1}):
+            self.calls.clear()
+            report = collect_lane.Report(outcome="changed", summary=summary)
+            self.assertEqual(service_redeploy.after(self.platform, self.lane, report, self.ecs),
+                             self.platform["data_api"]["service"]["name"], summary)
+            self.assertEqual(len(self.calls), 1, summary)
+
     def test_no_new_copy_or_no_redeploy_asks_nothing(self):
-        unchanged = collect_lane.Report(outcome="changed", summary={"copy": None})
+        unchanged = collect_lane.Report(outcome="unchanged", summary={"copy": None, "upserted": 0, "deleted": 0})
         self.assertIsNone(service_redeploy.after(self.platform, self.lane, unchanged, self.ecs))
         other = self.platform["collect"]["lanes"]["legal_dong_code_current"]
         copied = collect_lane.Report(outcome="changed", summary={"copy": "x"})

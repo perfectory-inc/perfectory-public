@@ -920,10 +920,15 @@ def platform_hosts(documents, front_door, aws):
         "origin": dict(sorted((door["gateway"], door["origin_hostname"]) for door in doors.values()
                               if "gateway" in door and "origin_hostname" in door)),
         # Whether the data API's task runs, so a product hides what it serves until it does.
-        "serving": {"data_api": aws.get("data_api", {}).get("service", {}).get("desired_count", 0) > 0},
+        "serving": {"data_api": runs(aws.get("data_api", {}).get("service", {}))},
         "vector_tile_runtime_manifest": "https://{}{}".format(
             r2["vector_tile_gateway"]["public_hostname"], r2["vector_tile_gateway"]["runtime_manifest"]["path"]),
     }
+
+
+def runs(service):
+    """Whether a contract service runs: its scaling's minimum, or its fixed desired_count, above 0."""
+    return service.get("scaling", {}).get("min_tasks", service.get("desired_count", 0)) > 0
 
 
 def public_services(hosts, deploys, aws):
@@ -945,7 +950,7 @@ def public_services(hosts, deploys, aws):
         if name == "api_edge":
             for api in aws["api_edge"]["apis"]:
                 services[f"api_edge.{api}"] = {"hostname": hostname, "health": declared(aws[api].get("health"), f"{AWS} {api}"),
-                                               "enabled": aws[api]["service"]["desired_count"] > 0}
+                                               "enabled": runs(aws[api]["service"])}
             continue
         if name not in smoke:
             raise DefinitionError(f"{name} serves {hostname}, but no Worker deploy of {DEPLOYS} declares its smoke: every "

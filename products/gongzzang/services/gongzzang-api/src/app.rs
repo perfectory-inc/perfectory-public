@@ -15,7 +15,7 @@ use crate::route_policy::RoutePolicies;
 use crate::settings::Settings;
 use crate::startup::{
     build_client_ip_source, build_internal_auth_secret, build_verifier, connect_postgres,
-    is_production_env, required_setting, StartupError,
+    db_max_connections, is_production_env, required_setting, StartupError,
 };
 use crate::{http, routes, session_store, startup, traffic_auth_policy};
 
@@ -36,7 +36,11 @@ async fn async_main() -> Result<(), StartupError> {
     let dev_mode = settings.auth_dev_mode.as_deref() == Some("true");
     let is_production = is_production_env();
 
-    let pool = connect_postgres(&database_url).await?;
+    let pool = connect_postgres(
+        &database_url,
+        db_max_connections(settings.db_max_connections, is_production)?,
+    )
+    .await?;
 
     let (members, member_directory) = startup::build_members(dev_mode)?;
     let listings_state = routes::listings::ListingsState {

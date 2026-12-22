@@ -10,11 +10,13 @@
 #   api          foundation-data-api on the loopback (api_port), once the init succeeded.
 #   cloudflared  the tunnel infra/identity-edge makes (data-api-edge.tf), healthy only while connected.
 # Dagster runs of the index lane reach the engine by Cloud Map at the lane's URL, the only inbound the task takes.
-# The count is the contract's (desired_count: 0 in December, owner 2026-12-17).
+# It runs while its scaling's minimum is above 0 and Application Auto Scaling sets the count within the contract's bounds
+# (autoscaling.tf); each task holds its own engine, so the lane restarts them all after a run that changed names.
 
 locals {
   data_api              = local.contract.data_api
   data_api_service      = local.data_api.service
+  data_api_running      = local.data_api_service.scaling.min_tasks > 0
   data_api_engine_image = "${local.contract.images.repository}@${local.versions.container_images[local.data_api.engine_image]}"
   # The shared volume: the code-location image makes the directory its user owns and declares it a VOLUME
   # (orchestration/deploy/Dockerfile.aws), so ECS copies that owner into the task's volume.
@@ -258,7 +260,7 @@ data "aws_iam_policy_document" "data_api_copy_writer" {
   statement {
     sid       = "RedeployTheService"
     actions   = ["ecs:UpdateService"]
-    resources = [aws_ecs_service.data_api.id]
+    resources = ["arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:service/${aws_ecs_cluster.platform.name}/${local.data_api_service.name}"]
   }
 }
 
@@ -297,7 +299,7 @@ resource "aws_ecs_service" "data_api" {
   name             = local.data_api_service.name
   cluster          = aws_ecs_cluster.platform.id
   task_definition  = aws_ecs_task_definition.data_api.arn
-  desired_count    = local.data_api_service.desired_count
+  desired_count    = local.data_api_service.scaling.min_tasks
   launch_type      = "FARGATE"
   platform_version = "LATEST"
   propagate_tags   = "SERVICE"
@@ -320,4 +322,9 @@ resource "aws_ecs_service" "data_api" {
   }
   wait_for_steady_state = true
   depends_on            = [aws_iam_role_policy.data_api_execution, aws_secretsmanager_secret_version.data_api_engine_key]
+  # Only while it is to run, as identity's; then Application Auto Scaling owns the count (autoscaling.tf).
+  lifecycle {
+    enabled        = local.data_api_running
+    ignore_changes = [desired_count]
+  }
 }

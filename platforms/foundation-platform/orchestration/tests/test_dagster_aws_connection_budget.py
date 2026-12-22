@@ -59,7 +59,7 @@ class EveryLoginInOneBudget(unittest.TestCase):
         limit = aws_concurrency()["runs"]["max_concurrent_runs"]
         self.assertLessEqual(sum(worst[:limit]), budget, "the limit's worst case fits")
         self.assertGreater(sum(worst[:limit + 1]), budget, "one run more would not: the limit is the most that fits")
-        self.assertEqual((limit, budget, sum(worst[:limit])), (10, 67, 67))
+        self.assertEqual((limit, budget, sum(worst[:limit])), (8, 62, 59))
 
     def test_each_pool_in_the_budget_is_where_its_code_or_task_sets_it(self):
         # A pool grown where it is set, without its share here, would pass the budget unseen.
@@ -73,8 +73,6 @@ class EveryLoginInOneBudget(unittest.TestCase):
             return (root / areas[area] / path).read_text(encoding="utf-8")
 
         pinned = {
-            "gongzzang_api": (r"\.max_connections\((\d+)\)", "gongzzang", "services/gongzzang-api/src/startup.rs"),
-            "gongzzang_web": (r"DB_POOL_MAX = (\d+);", "gongzzang", "apps/web/lib/session/db.ts"),
             "staff_identity_api": (r"\.max_connections\((\d+)\)\s*\.connect_lazy", "identity",
                                    "services/identity-api/src/state.rs"),
             "staff_dawneer": (r"\.max_connections\((\d+)\)", "dawneer", "server/src/main.rs"),
@@ -87,13 +85,19 @@ class EveryLoginInOneBudget(unittest.TestCase):
             self.assertEqual(re.findall(pattern, text(area, path)), [str(clients[name]["per_task"])], name)
         # The services whose pool their task sets read the budget itself.
         for name, variable, stack in (("zitadel", "ZITADEL_DATABASE_POSTGRES_MAXOPENCONNS", "identity.tf"),
-                                      ("staff_foundation_api", "FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS", "staff.tf")):
+                                      ("staff_foundation_api", "FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS", "staff.tf"),
+                                      ("gongzzang_api", "DB_MAX_CONNECTIONS", "gongzzang.tf"),
+                                      ("gongzzang_web", "DB_POOL_MAX", "gongzzang.tf")):
             self.assertIn(f'{{ name = "{variable}", value = tostring(local.contract.database.connection_budget.clients.'
                           f'{name}.per_task) }}', (PLATFORM / "infra" / "aws" / stack).read_text(encoding="utf-8"), name)
         # A client counted at one task runs as one: no autoscaling entry gives it more.
         platform = load()[1].contract()
-        for name in ("listing_api", "member_api", "gongzzang_app", "staff"):
+        for name in ("listing_api", "member_api", "staff"):
             self.assertNotIn("scaling", platform[name].get("service", {}), name)
+        # A client that scales is counted at its scaling's most.
+        clients = platform["database"]["connection_budget"]["clients"]
+        for name in ("gongzzang_api", "gongzzang_web"):
+            self.assertEqual(clients[name]["tasks"], "gongzzang_app.service.scaling.max_tasks", name)
 
 
 if __name__ == "__main__":

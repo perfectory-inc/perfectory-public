@@ -75,9 +75,31 @@ pub fn init_tracing() {
     let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
 }
 
-pub async fn connect_postgres(database_url: &str) -> Result<sqlx::PgPool, StartupError> {
+/// The pool's size outside production when `DB_MAX_CONNECTIONS` is unset; a deployed task always gets its own.
+pub const DEV_DB_MAX_CONNECTIONS: u32 = 2;
+
+/// The pool's size: `DB_MAX_CONNECTIONS` (the platform's database budget sets it on the task, so a wider scale-out or
+/// pool moves the budget), required in production, a positive whole number.
+pub fn db_max_connections(value: Option<String>, is_production: bool) -> Result<u32, StartupError> {
+    let name = "DB_MAX_CONNECTIONS";
+    match optional_setting(value) {
+        None if is_production => Err(StartupError::MissingEnv { name }),
+        None => Ok(DEV_DB_MAX_CONNECTIONS),
+        Some(value) => match value.parse::<u32>() {
+            Ok(size) if size > 0 => Ok(size),
+            _ => Err(production_config_error(format!(
+                "{name} must be a positive whole number, not {value:?}"
+            ))),
+        },
+    }
+}
+
+pub async fn connect_postgres(
+    database_url: &str,
+    max_connections: u32,
+) -> Result<sqlx::PgPool, StartupError> {
     PgPoolOptions::new()
-        .max_connections(5)
+        .max_connections(max_connections)
         .connect(database_url)
         .await
         .map_err(|source| StartupError::PostgresConnect {
