@@ -135,12 +135,15 @@ def account_verdict(now, before, account, prop):
     return not unexplained, findings
 
 
-def rows_verdict(now, previous, renumbered, account=None, prop=None):
+def rows_verdict(now, previous, renumbered, account=None, prop=None, counted_at=None):
     """(passed, findings) of the rows per group `now` against `previous` (None at the first evaluation): a group that
     lost more rows than the gate admits fails. A 시도 that is gone now and that the code change table moved to one new
     one (`renumbered`) counts under the new one. With `account` (a Lakekeeper table's load, from the Dagster
     instance), every group is also held to it exactly (`account_verdict`), from the second evaluation on, or from the
-    first when the load replaced the whole table or started from an empty one (its rows before are then none)."""
+    first when the load replaced the whole table or started from an empty one (its rows before are then none).
+    `counted_at` is the snapshot `previous` counted: one the account's `from_snapshots` do not name is not the rows the
+    load started from (a load between them was not judged), so this evaluation is the baseline again and the lost rows
+    are still held to the gate."""
     findings = {"rows": sum(now.values()), "groups": len(now), "rows_by_group": json.dumps(now, sort_keys=True)}
     held = True
     if account is not None and previous is None and not (account.get("whole") or account.get("from_empty")):
@@ -148,6 +151,11 @@ def rows_verdict(now, previous, renumbered, account=None, prop=None):
         # the baseline the next load is held to (2026-12-18: silver.industrial_complex, first judged after a load that
         # replaced 1,436 of 1,442 rows, failed every 시도 against a before of nothing).
         findings["account_not_held"] = "first evaluation: no rows before the load to hold its account to"
+    elif (account and account.get("from_snapshots") and not account.get("whole")
+            and counted_at not in account["from_snapshots"]):
+        # 2026-12-22: no check followed the Gold versions builds' commits since 12-18 (their child told the run nothing
+        # of them), so the last evaluation of each such table counts rows from before loads nobody judged.
+        findings["account_not_held"] = f"the last evaluation counted snapshot {counted_at}, not what the load started from"
     elif account is not None:
         held, found = account_verdict(now, renumber(previous, now, renumbered), account, prop)
         findings.update(found)

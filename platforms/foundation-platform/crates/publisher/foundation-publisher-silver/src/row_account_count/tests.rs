@@ -66,7 +66,7 @@ fn a_release_s_account_reads_its_rows_drops_the_ones_another_row_of_the_key_beat
     let whole = release_account(&connection, contract, "release_rows", Replaces::All)?;
     assert_eq!(
         whole.to_json(),
-        serde_json::json!({"unit": "rows", "property": "pnu", "whole": true, "from_empty": false, "groups": {
+        serde_json::json!({"unit": "rows", "property": "pnu", "whole": true, "from_empty": false, "from_snapshots": null, "groups": {
             "99": {"read": 4, "dropped": {"duplicate_key": 1}, "replaced": 0}}})
     );
 
