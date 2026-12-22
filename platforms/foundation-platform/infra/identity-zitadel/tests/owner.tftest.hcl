@@ -73,6 +73,14 @@ run "the_owner_is_found_at_the_org_domain" {
     error_message = "staff may sign in with their mail address"
   }
   assert {
+    condition     = zitadel_login_policy.staff.default_redirect_uri == "https://console.perfectory.io/" && zitadel_login_policy.members.default_redirect_uri == "https://next.gongzzang.app/"
+    error_message = "who finishes a mail link away from the sign-in it came from ends in their own app"
+  }
+  assert {
+    condition     = zitadel_instance_restrictions.instance.disallow_public_org_registration && zitadel_default_domain_policy.instance.validate_org_domains
+    error_message = "nobody outside makes an organization, and none takes a domain it has not proven"
+  }
+  assert {
     condition     = zitadel_email_provider_smtp.ses.host == "email-smtp.ap-northeast-2.amazonaws.com:587" && zitadel_email_provider_smtp.ses.tls && zitadel_email_provider_smtp.ses.sender_address == "no-reply@perfectory.io"
     error_message = "Zitadel's mail goes to SES's SMTP endpoint on 587 with STARTTLS, as the contract's sender"
   }

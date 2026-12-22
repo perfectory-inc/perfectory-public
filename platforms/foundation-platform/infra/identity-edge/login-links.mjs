@@ -2,7 +2,7 @@
 //
 // Zitadel writes the address of its old login page (/ui/login, closed at the edge) into the mails an administrator sends
 // from its console, unless the whole instance is set to Login V2, which would take the member app off its own pages
-// (login_v2.required replaces every app's login address: zitadel v4.21.0 internal/query/oidc_client.go). The one-time code
+// (login_v2.required replaces every app's login address: zitadel v4.23.2 internal/query/oidc_client.go). The one-time code
 // in the link is the same for both pages, so only the address changes here. Any other old path stays closed.
 
 const LINKS = {

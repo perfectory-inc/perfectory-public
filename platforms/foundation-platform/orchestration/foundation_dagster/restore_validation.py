@@ -32,7 +32,7 @@ SECRET_STAGES = ("AWSCURRENT", "AWSPREVIOUS")
 # The image's member API (orchestration/deploy/Dockerfile.aws); its keys are the task's environment (restore-validation.tf).
 CHECK_CANARY = ("/opt/foundation-platform/release/foundation-member-api", "check-canary")
 CANARY_OPENED = {"canary": "opened"}
-# Zitadel's newest token signing key, encrypted with one of its own keys, which the master key encrypts (v4.21.0
+# Zitadel's newest token signing key, encrypted with one of its own keys, which the master key encrypts (v4.23.2
 # internal/crypto aes.go and database/database.go: AES-256-CFB, the IV first).
 SIGNING_KEY = """
 SELECT k.key, w.private_key->>'Crypted'
