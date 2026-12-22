@@ -23,7 +23,8 @@ INQUIRY_STACK = PLATFORM / "infra/aws/inquiries.tf"
 # store is the wording's one source).
 PRIVACY_POLICY_DRAFT = [PLATFORM / "migrations/20261223090000_terms_versions_are_drafted_and_approved_in_the_console.sql",
                         PLATFORM / "migrations/20261226160000_a_closed_listings_papers_go_and_the_privacy_policy_says_when.sql",
-                        PLATFORM / "migrations/20261226170000_a_decided_claims_agent_papers_go_and_the_privacy_policy_says_when.sql"]
+                        PLATFORM / "migrations/20261226170000_a_decided_claims_agent_papers_go_and_the_privacy_policy_says_when.sql",
+                        PLATFORM / "migrations/20261227093100_the_privacy_policy_keeps_the_access_record_two_years.sql"]
 
 
 def text(path):
@@ -171,7 +172,13 @@ class RetentionContract(unittest.TestCase):
         """Each kind's row in the draft (marked <!-- kind -->) says this list's period; the backup sentence is verbatim.
         The draft's rows of the kinds a leaving erases still say 지체 없이, not after_leave_days: the rewritten policy
         states it, and this test then reads it."""
-        policy = "\n".join(text(path) for path in PRIVACY_POLICY_DRAFT)
+        policy = ""
+        for path in PRIVACY_POLICY_DRAFT:
+            sql = text(path)
+            for old, new in re.findall(r"replace\(body ->> 'body', '([^']+)', '([^']+)'\)", sql):
+                self.assertIn(old, policy, path.name)
+                policy = policy.replace(old, new)
+            policy += "\n" + sql
 
         def period(days):
             if days % 365 == 0:
