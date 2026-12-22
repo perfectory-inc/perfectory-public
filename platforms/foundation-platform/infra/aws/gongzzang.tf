@@ -285,7 +285,14 @@ resource "aws_ecs_task_definition" "gongzzang_migrate" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
-  container_definitions = jsonencode([for index, step in local.gongzzang_steps : merge({
+  volume {
+    name = module.database_trust.volume
+  }
+  container_definitions = jsonencode(concat([merge(module.database_trust.container, {
+    logConfiguration = merge(local.one_off_logs, {
+      options = merge(local.one_off_logs.options, { awslogs-stream-prefix = "database-gongzzang" })
+    })
+    })], [for index, step in local.gongzzang_steps : {
     name       = step.name
     image      = local.postgres_image
     essential  = index == length(local.gongzzang_steps) - 1
@@ -303,7 +310,9 @@ resource "aws_ecs_task_definition" "gongzzang_migrate" {
     logConfiguration = merge(local.one_off_logs, {
       options = merge(local.one_off_logs.options, { awslogs-stream-prefix = "database-gongzzang" })
     })
-  }, index == 0 ? {} : { dependsOn = [{ containerName = local.gongzzang_steps[index - 1].name, condition = "SUCCESS" }] })])
+    dependsOn   = [index == 0 ? module.database_trust.after : { containerName = local.gongzzang_steps[index - 1].name, condition = "SUCCESS" }]
+    mountPoints = [module.database_trust.mount]
+  }]))
   depends_on = [aws_secretsmanager_secret_version.gongzzang]
 }
 

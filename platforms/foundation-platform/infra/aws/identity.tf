@@ -480,7 +480,10 @@ resource "aws_ecs_task_definition" "identity_migrate" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
-  container_definitions = jsonencode([for index, step in local.identity_migrate_steps : merge({
+  volume {
+    name = module.database_trust.volume
+  }
+  container_definitions = jsonencode(concat([merge(module.database_trust.container, { logConfiguration = local.identity_logs })], [for index, step in local.identity_migrate_steps : {
     name       = step.name
     image      = step.sql == null ? var.identity_image : local.postgres_image
     essential  = index == length(local.identity_migrate_steps) - 1
@@ -488,7 +491,7 @@ resource "aws_ecs_task_definition" "identity_migrate" {
     # The migrator reads one database URL (platforms/identity-platform/tools/identity-database-migrator); its password
     # is alphanumeric, so it stands in the URL as it is.
     command = [step.sql == null
-      ? "export IDENTITY_MIGRATOR_DATABASE_URL=\"postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE?sslmode=require\" && exec /usr/local/bin/identity-database-migrator"
+      ? "export IDENTITY_MIGRATOR_DATABASE_URL=\"postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE?sslmode=verify-full\" && exec /usr/local/bin/identity-database-migrator"
     : "printf '%s' \"$STEP_SQL\" | psql --no-psqlrc --set ON_ERROR_STOP=1 ${step.args} --file -"]
     environment = concat(local.database_address, [
       { name = "PGUSER", value = step.user },
@@ -498,7 +501,9 @@ resource "aws_ecs_task_definition" "identity_migrate" {
       { name = "PGPASSWORD", valueFrom = step.user == local.database.master_username ? local.master_password : "${data.aws_secretsmanager_secret.identity_database.arn}:migrator::" },
     ]
     logConfiguration = local.identity_logs
-  }, index == 0 ? {} : { dependsOn = [{ containerName = local.identity_migrate_steps[index - 1].name, condition = "SUCCESS" }] })])
+    dependsOn        = [index == 0 ? module.database_trust.after : { containerName = local.identity_migrate_steps[index - 1].name, condition = "SUCCESS" }]
+    mountPoints      = [module.database_trust.mount]
+  }]))
 
   lifecycle {
     enabled = local.identity_runs
