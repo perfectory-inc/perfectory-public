@@ -23,18 +23,15 @@
 //! The publisher appends only the PNUs whose digest changed.
 
 use std::collections::BTreeMap;
-use std::time::Instant;
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
-use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
 
-use crate::auction_placement_stage as placement;
-use crate::duckdb_parquet_stage::with_contract_columns;
+use crate::auction_placement_stage::{self as placement, column_type, shape, value, ENTRIES};
 use crate::kind_versions_stage::{
-    elapsed, fill, input_pnus_check, is_plain, KindVersionsStage, ResultCheck, RowSet,
-    CODE_CHANGE_SOURCE, PARCEL_SOURCE, PLACE_IDS, SPOOL_SQL,
+    fill, input_pnus_check, KindVersionsStage, ResultCheck, RowSet, CODE_CHANGE_SOURCE,
+    PARCEL_SOURCE, SPOOL_SQL,
 };
 use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
@@ -63,11 +60,6 @@ pub const ANNOUNCEMENT_RESULT_SOURCE: lakehouse_domain::TableName =
 /// Their detail.
 pub const ANNOUNCEMENT_DETAIL_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_ONBID_ANNOUNCEMENT_DETAIL.table_name;
-/// The parcel lineage a round on a retired PNU is carried by.
-pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_stage::LINEAGE_TABLE;
-/// The lineage's run markers, read with it (`current_lineage`).
-pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
-    crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// What the rules are; part of the build's code version.
 pub const RULES_VERSION: &str = "parcel-public-auction-duckdb-v1";
 /// The registry's current revision of the document (`schema_registry` holds it current).
@@ -77,10 +69,6 @@ pub const SCHEMA: &str = include_str!(
 /// The Onbid source contract: which media kinds are a thumbnail's full-size original.
 const SOURCE_CONTRACT: &str =
     include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json");
-/// One document's ceiling and the envelope it keeps for the rest.
-pub const DOCUMENT_BYTE_LIMIT: u64 = 256 * 1024;
-/// What the document keeps of its ceiling for its envelope.
-pub const DOCUMENT_ENVELOPE_BYTES: u64 = 1024;
 /// The detail of each announcement round: of its revisions' current rows, the revision the
 /// round's list row names, else the newest by snapshot, then by revision.
 const ONE_DETAIL_PER_ROUND: &str = "\
@@ -115,19 +103,15 @@ const ANNOUNCEMENT_KEY: [&str; 2] = ["onbid_pbanc_no", "pbct_no"];
 /// The stored-file facts a media list's element carries in our keys.
 const STORED_FILE: [&str; 3] = ["sha256", "media_format", "size_bytes"];
 
-/// The kind's spool: one row per served round and PNU, with its rendered parts.
-const ENTRIES: &str = "entries";
-
-/// `built` of the PNUs of `@targets@`, from `entries`: the rounds kept under the ceiling, the
+/// `documents` from `entries`: the rounds kept under the ceiling, the
 /// blocks the first round naming them carries, and the place id.
 const DOCUMENT_SQL: &str = "\
-INSERT INTO built \
-WITH e AS ( \
+e AS ( \
   SELECT *, \
     row_number() OVER (PARTITION BY pnu, cltr_mng_no ORDER BY ends_us, cltr_mng_no, pbct_cdtn_no) = 1 AS first_item, \
     row_number() OVER (PARTITION BY pnu, onbid_pbanc_no, pbct_no ORDER BY ends_us, cltr_mng_no, pbct_cdtn_no) = 1 \
       AS first_announcement \
-  FROM entries WHERE @targets@), \
+  FROM entries), \
 sized AS ( \
   SELECT *, length(entry_json) + 1 \
     + CASE WHEN first_item AND item_json IS NOT NULL THEN length(item_json) + 1 ELSE 0 END \
@@ -148,20 +132,7 @@ documents AS ( \
          FILTER (WHERE first_announcement AND announcement_json IS NOT NULL), '') \
     || '],\"source_datasets\":@datasets@}' AS public_auction_json, \
     CASE WHEN bool_or(attached_via IS NULL) THEN NULL ELSE min(attached_via) END AS attached_via \
-  FROM kept GROUP BY pnu) \
-SELECT d.pnu, d.public_auction_json, d.attached_via, p.place_id, \
-  sha256('{\"pnu\":' || to_json(d.pnu)::VARCHAR \
-    || ',\"public_auction_json\":' || to_json(d.public_auction_json)::VARCHAR \
-    || CASE WHEN d.attached_via IS NULL THEN '' ELSE ',\"attached_via\":' || to_json(d.attached_via)::VARCHAR END \
-    || CASE WHEN p.place_id IS NULL THEN '' ELSE ',\"place_id\":' || to_json(p.place_id)::VARCHAR END || '}') \
-    AS row_digest, \
-  '@source_snapshot_id@' AS source_snapshot_id, '@published_at_utc@' AS published_at_utc \
-FROM documents d LEFT JOIN @place_ids@ p USING (pnu)";
-
-const BUILT_TABLE: &str =
-    "CREATE OR REPLACE TABLE built (pnu VARCHAR, public_auction_json VARCHAR, \
-    attached_via VARCHAR, place_id VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
-    published_at_utc VARCHAR);";
+  FROM kept GROUP BY pnu)";
 
 /// The 공매 kind.
 #[derive(Clone, Copy, Debug)]
@@ -169,30 +140,6 @@ pub struct PublicAuctionKind;
 
 /// The one 공매 kind.
 pub const PUBLIC_AUCTION: PublicAuctionKind = PublicAuctionKind;
-
-pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
-    lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(table)
-        .with_context(|| format!("no lakehouse contract for {table}"))
-}
-
-/// The logical type of `column` of `table`, if the table has it.
-pub(crate) fn column_type(table: &str, column: &str) -> anyhow::Result<Option<&'static str>> {
-    Ok(contract(table)?
-        .columns
-        .iter()
-        .find(|candidate| candidate.name == column)
-        .map(|candidate| candidate.logical_type))
-}
-
-/// The SQL value of `alias.column` as the document writes it: an instant as `YYYY-MM-DDTHH:MM:SSZ`
-/// (whatever the session's time zone), every other type as `DuckDB`'s `to_json` writes it.
-pub(crate) fn value(alias: &str, column: &str, logical_type: &str) -> String {
-    if logical_type == "timestamp" {
-        format!("strftime(make_timestamp(epoch_us({alias}.{column})), '%Y-%m-%dT%H:%M:%SZ')")
-    } else {
-        format!("{alias}.{column}")
-    }
-}
 
 /// A provider key of a served key (`onbid_public_auction_document.provider_key`): the stored
 /// file's facts are ours, every other key the provider's camel case.
@@ -282,25 +229,6 @@ fn object(table: &str, alias: &str, properties: &Value) -> anyhow::Result<String
     Ok(format!("{{{}}}", fields.join(", ")))
 }
 
-/// The registry's properties at `path` (each step a property, `[]` an array's items).
-fn shape(path: &[&str]) -> anyhow::Result<Value> {
-    let schema: Value = serde_json::from_str(SCHEMA)?;
-    let mut at = &schema;
-    for step in path {
-        at = if *step == "[]" {
-            &at["items"]
-        } else {
-            &at["properties"][*step]
-        };
-    }
-    ensure!(
-        !at.is_null(),
-        "the registry's document has no {}",
-        path.join(".")
-    );
-    Ok(at.clone())
-}
-
 /// The media kind of each thumbnail list's full-size originals → the kind of the thumbnails they
 /// belong to (`onbid_public_auction_document.original_kinds`).
 fn original_kinds() -> anyhow::Result<Vec<(String, String)>> {
@@ -329,44 +257,9 @@ fn quoted_list(values: &[&str]) -> String {
         .join(", ")
 }
 
-/// The current rows of `table` at `source` into the temporary table `into` (the contract's one
-/// rendering): every column of its contract.
-pub(crate) fn load_current(
-    connection: &Connection,
-    source: &Source<'_>,
-    table: &str,
-    into: &str,
-) -> anyhow::Result<u64> {
-    let at = Instant::now();
-    let contract = contract(table)?;
-    let latest = contract
-        .current_row_latest()
-        .with_context(|| format!("{table} keeps no versions per key"))?;
-    let read = with_contract_columns(connection, contract, &source.current(table)?)?;
-    let columns: Vec<&str> = contract.columns.iter().map(|column| column.name).collect();
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE {into} AS {}",
-        latest.current_rows_sql(&read, &columns, "TRUE")
-    ))?;
-    if !latest.keep_ties {
-        let key = latest.key.join(", ");
-        let (rows, keys): (i64, i64) = connection.query_row(
-            &format!("SELECT count(*), count(DISTINCT ({key})) FROM {into}"),
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
-        ensure!(
-            rows == keys,
-            "{table} holds {} current rows tied on their version order",
-            rows - keys
-        );
-    }
-    Ok(elapsed(at))
-}
-
 /// The round's entry as a struct expression over `s` (a servable placed round with `photos`).
 fn entry() -> anyhow::Result<String> {
-    let rounds = shape(&["public_auction", "rounds", "[]"])?;
+    let rounds = shape(SCHEMA, &["public_auction", "rounds", "[]"])?;
     let fields = rounds["properties"]
         .as_object()
         .context("a round names its properties")?
@@ -400,7 +293,7 @@ fn entry() -> anyhow::Result<String> {
 
 /// The statements that leave `item_blocks(cltr_mng_no, item_json)` of the items `servable` names.
 fn item_blocks() -> anyhow::Result<String> {
-    let item = shape(&["public_auction", "items", "[]"])?;
+    let item = shape(SCHEMA, &["public_auction", "items", "[]"])?;
     let detail = object(
         DETAIL_SOURCE.as_str(),
         "d",
@@ -466,7 +359,7 @@ fn item_blocks() -> anyhow::Result<String> {
 /// details, each of their served rounds was repeated as often (246 repeats in 45 parcels), and
 /// which revision's fields a parcel showed was an accident of the engine.
 fn announcement_blocks() -> anyhow::Result<String> {
-    let announcement = shape(&["public_auction", "announcements", "[]"])?;
+    let announcement = shape(SCHEMA, &["public_auction", "announcements", "[]"])?;
     let tables = [
         ("l", ANNOUNCEMENT_SOURCE),
         ("r", ANNOUNCEMENT_RESULT_SOURCE),
@@ -637,8 +530,8 @@ impl KindVersionsStage for PublicAuctionKind {
             ANNOUNCEMENT_RESULT_SOURCE.as_str(),
             ANNOUNCEMENT_DETAIL_SOURCE.as_str(),
             PHOTO_SOURCE.as_str(),
-            LINEAGE_SOURCE.as_str(),
-            LINEAGE_RUN_SOURCE.as_str(),
+            placement::LINEAGE_SOURCE.as_str(),
+            placement::LINEAGE_RUN_SOURCE.as_str(),
             BRIDGE_SOURCE.as_str(),
         ]
     }
@@ -684,7 +577,7 @@ impl KindVersionsStage for PublicAuctionKind {
         ] {
             read_millis.insert(
                 table.to_string(),
-                load_current(connection, source, table.as_str(), into)?,
+                placement::load_current(connection, source, table.as_str(), into)?,
             );
         }
         // The rounds open as of the build's instant (a round without a close time is never served).
@@ -692,33 +585,16 @@ impl KindVersionsStage for PublicAuctionKind {
             "CREATE OR REPLACE TEMP TABLE open_rounds AS SELECT * FROM item_versions_current \
              WHERE bid_ends_at IS NOT NULL AND epoch_us(bid_ends_at) > (SELECT instant_us FROM as_of);",
         )?;
-        placement::crosswalk(
-            connection,
-            &source.of(placement::CODE_CURRENT_SOURCE.as_str())?,
-        )?;
-        placement::locate(connection, "open_rounds", "pnu", "ltno_pnu_raw")?;
-        let at = Instant::now();
-        connection.execute_batch(&format!(
-            "CREATE OR REPLACE TABLE lineage AS SELECT predecessor_pnu, successor_pnu, relation, grade, \
-               evidence_kind, evidence_ref FROM {lineage}; \
-             CREATE OR REPLACE TEMP TABLE carry_sources AS SELECT DISTINCT source_pnu AS pnu FROM located \
-               WHERE source_pnu IS NOT NULL AND source_pnu NOT IN ( \
-                 SELECT pnu FROM read_parquet('{dir_text}/served{suffix}/*/*.parquet'));",
-            lineage = crate::parcel_lineage_stage::current_lineage(
-                &source.of(LINEAGE_SOURCE.as_str())?,
-                Some(&source.of(LINEAGE_RUN_SOURCE.as_str())?)
-            )
-        ))?;
-        read_millis.insert(LINEAGE_SOURCE.to_string(), elapsed(at));
-        crate::lineage_carry_stage::carry_tables(connection)?;
-        placement::place(
-            connection,
-            &format!("read_parquet('{dir_text}/served{suffix}/*/*.parquet')"),
-        )?;
-        connection.execute_batch(&format!(
-            "CREATE OR REPLACE TEMP TABLE servable AS {};",
-            placement::SERVABLE_SQL
-        ))?;
+        read_millis.insert(
+            placement::LINEAGE_SOURCE.to_string(),
+            placement::place_rows(
+                connection,
+                source,
+                "open_rounds",
+                "ltno_pnu_raw",
+                &format!("read_parquet('{dir_text}/served{suffix}/*/*.parquet')"),
+            )?,
+        );
         connection.execute_batch(&round_photos()?)?;
         connection.execute_batch(&item_blocks()?)?;
         connection.execute_batch(&announcement_blocks()?)?;
@@ -755,30 +631,20 @@ impl KindVersionsStage for PublicAuctionKind {
         read: &dyn Fn(&str) -> Option<String>,
         suffix: &str,
     ) -> anyhow::Result<u64> {
-        let name = format!("{ENTRIES}{suffix}");
-        let body = read(&name).map_or_else(
-            || {
-                "SELECT CAST(NULL AS VARCHAR) AS pnu, CAST(NULL AS BIGINT) AS ends_us, \
-                 CAST(NULL AS VARCHAR) AS cltr_mng_no, CAST(NULL AS BIGINT) AS pbct_cdtn_no, \
-                 CAST(NULL AS BIGINT) AS onbid_pbanc_no, CAST(NULL AS BIGINT) AS pbct_no, \
-                 CAST(NULL AS VARCHAR) AS attached_via, CAST(NULL AS VARCHAR) AS entry_json, \
-                 CAST(NULL AS VARCHAR) AS item_json, CAST(NULL AS VARCHAR) AS announcement_json WHERE FALSE"
-                    .to_owned()
-            },
-            // The 시도 is the spool's directory, not a column of its files.
-            |read| format!("SELECT * FROM {read}"),
-        );
-        connection.execute_batch(&format!(
-            "CREATE OR REPLACE TABLE entries AS {body} WHERE pnu IN (SELECT pnu FROM served{suffix});"
-        ))?;
-        let rows: i64 =
-            connection.query_row("SELECT count(*) FROM entries", [], |row| row.get(0))?;
-        Ok(u64::try_from(rows)?)
+        placement::load_entries(
+            connection,
+            read,
+            suffix,
+            "SELECT CAST(NULL AS VARCHAR) AS pnu, CAST(NULL AS BIGINT) AS ends_us, \
+             CAST(NULL AS VARCHAR) AS cltr_mng_no, CAST(NULL AS BIGINT) AS pbct_cdtn_no, \
+             CAST(NULL AS BIGINT) AS onbid_pbanc_no, CAST(NULL AS BIGINT) AS pbct_no, \
+             CAST(NULL AS VARCHAR) AS attached_via, CAST(NULL AS VARCHAR) AS entry_json, \
+             CAST(NULL AS VARCHAR) AS item_json, CAST(NULL AS VARCHAR) AS announcement_json WHERE FALSE",
+        )
     }
 
     fn create_built(&self, connection: &Connection) -> anyhow::Result<()> {
-        connection.execute_batch(BUILT_TABLE)?;
-        Ok(())
+        placement::create_built(connection, self.section_column())
     }
 
     fn build(
@@ -788,40 +654,15 @@ impl KindVersionsStage for PublicAuctionKind {
         source_snapshot_id: &str,
         published_at_utc: &str,
     ) -> anyhow::Result<()> {
-        ensure!(
-            is_plain(source_snapshot_id) && is_plain(published_at_utc),
-            "the stamps {source_snapshot_id:?} and {published_at_utc:?} are not plain ids"
-        );
         ensure!(all, "the 공매 kind is built whole on every run");
-        let datasets = format!(
-            "[{}]",
-            SOURCE_DATASETS
-                .iter()
-                .map(|dataset| format!("\"{dataset}\""))
-                .collect::<Vec<_>>()
-                .join(",")
-        );
-        let limit = (DOCUMENT_BYTE_LIMIT - DOCUMENT_ENVELOPE_BYTES).to_string();
-        let at = Instant::now();
-        connection
-            .execute_batch(&fill(
-                DOCUMENT_SQL,
-                &[
-                    ("targets", "TRUE"),
-                    ("limit", &limit),
-                    ("datasets", &datasets),
-                    ("place_ids", PLACE_IDS),
-                    ("source_snapshot_id", source_snapshot_id),
-                    ("published_at_utc", published_at_utc),
-                ],
-            ))
-            .map_err(|error| {
-                anyhow::anyhow!(
-                    "DuckDB refused the public-auction document statement after {} ms: {error}",
-                    elapsed(at)
-                )
-            })?;
-        Ok(())
+        placement::build(
+            connection,
+            self.section_column(),
+            DOCUMENT_SQL,
+            &[("limit", &placement::ITEMS_BYTES.to_string())],
+            &SOURCE_DATASETS,
+            [source_snapshot_id, published_at_utc],
+        )
     }
 }
 

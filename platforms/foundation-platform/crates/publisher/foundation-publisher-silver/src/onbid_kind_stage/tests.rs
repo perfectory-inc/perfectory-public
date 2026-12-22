@@ -9,6 +9,7 @@ use duckdb::Connection;
 use serde_json::Value;
 
 use super::*;
+use crate::auction_placement_stage::contract;
 use crate::kind_versions_stage::read_for_test;
 
 const EDITION: &str = "synthetic__parcel-209906";
@@ -395,6 +396,26 @@ fn schema_paths(schema: &Value, at: &str, paths: &mut BTreeSet<String>) {
     if let Some(items) = schema.get("items") {
         schema_paths(items, &format!("{at}[]"), paths);
     }
+}
+
+/// The digest of every built row: shared code that changes a document shows here.
+#[test]
+fn the_documents_are_the_ones_they_were() -> anyhow::Result<()> {
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
+    setup(&connection, &rounds())?;
+    read_for_test(&PUBLIC_AUCTION, &connection, EDITION, "")?;
+    build(&connection)?;
+    let digests: String = connection.query_row(
+        "SELECT string_agg(concat_ws('|', pnu, row_digest, attached_via, place_id), ' ' ORDER BY pnu) \
+         FROM built",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(
+        digests,
+        "9999910100100010000|e198dc2b001ff5555197115983fab01ee2a661d2a054af4a97c7368f48021e60|P-1"
+    );
+    Ok(())
 }
 
 #[test]

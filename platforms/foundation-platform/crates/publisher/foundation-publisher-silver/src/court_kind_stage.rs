@@ -27,12 +27,13 @@ use anyhow::{ensure, Context};
 use duckdb::Connection;
 use serde_json::Value;
 
-use crate::auction_placement_stage as placement;
+use crate::auction_placement_stage::{
+    self as placement, column_type, contract, load_current, shape, value, ENTRIES,
+};
 use crate::kind_versions_stage::{
     elapsed, fill, input_pnus_check, is_plain, KindVersionsStage, ResultCheck, RowSet,
-    CODE_CHANGE_SOURCE, PARCEL_SOURCE, PLACE_IDS, SPOOL_SQL,
+    CODE_CHANGE_SOURCE, PARCEL_SOURCE, SPOOL_SQL,
 };
-use crate::onbid_kind_stage::{column_type, contract, load_current, value};
 use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
 
@@ -48,11 +49,6 @@ pub const PHOTO_SOURCE: lakehouse_domain::TableName =
 /// The site's 공통코드.
 pub const CODE_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_COURT_AUCTION_CODE.table_name;
-/// The parcel lineage an item on a retired PNU is carried by.
-pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_stage::LINEAGE_TABLE;
-/// The lineage's run markers, read with it (`current_lineage`).
-pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
-    crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// What the rules are; part of the build's code version.
 pub const RULES_VERSION: &str = "parcel-court-auction-duckdb-v1";
 /// The registry's current revision of the document.
@@ -63,10 +59,6 @@ pub const SCHEMA: &str = include_str!(
 const SOURCE_CONTRACT: &str = include_str!(
     "../../../../datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
 );
-/// One document's ceiling and the envelope it keeps for the rest.
-pub const DOCUMENT_BYTE_LIMIT: u64 = 256 * 1024;
-/// What the document keeps of its ceiling for its envelope.
-pub const DOCUMENT_ENVELOPE_BYTES: u64 = 1024;
 /// The share of the ceiling the sale results may take; the items in progress get the rest.
 pub const SALE_RESULT_BYTES: u64 = 64 * 1024;
 /// At most this many sale results per document.
@@ -77,9 +69,6 @@ pub const SOURCE_DATASETS: [&str; 1] = ["courtauction.go.kr"];
 pub const SOURCE_ATTRIBUTION: &str = "대한민국법원 법원경매정보";
 /// The site's in-progress flag of an item served.
 const IN_PROGRESS: &str = "Y";
-
-/// The kind's spool: one row per served item or sale result and PNU, with its entry.
-const ENTRIES: &str = "entries";
 
 /// Each document table of a round's `detail`, by the registry's name, and the key it is read by:
 /// the case's (court office, case) or the property's (and its sequence).
@@ -127,15 +116,14 @@ fn rows_of(table: &str) -> anyhow::Result<&'static str> {
         .with_context(|| format!("{table} is no input of the 경매 kind"))
 }
 
-/// `built` of the PNUs of `@targets@`, from `entries`: the items in progress under their share of
+/// `documents` from `entries`: the items in progress under their share of
 /// the ceiling, the sale results under theirs and their bound, their total, and the place id.
 const DOCUMENT_SQL: &str = "\
-INSERT INTO built \
-WITH r AS ( \
+r AS ( \
   SELECT *, sum(length(entry_json) + 1) OVER (PARTITION BY pnu \
     ORDER BY sale_date, court_office_code, case_no, property_seq, item_seq \
     ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running \
-  FROM entries WHERE kind = 'round' AND @targets@), \
+  FROM entries WHERE kind = 'round'), \
 rk AS ( \
   SELECT pnu, '[' || coalesce(string_agg(entry_json, ',' \
       ORDER BY sale_date, court_office_code, case_no, property_seq, item_seq) \
@@ -144,7 +132,7 @@ rk AS ( \
   FROM r GROUP BY pnu), \
 s AS ( \
   SELECT *, sum(length(entry_json) + 1) OVER w AS running, row_number() OVER w AS n \
-  FROM entries WHERE kind = 'sale' AND @targets@ \
+  FROM entries WHERE kind = 'sale' \
   WINDOW w AS (PARTITION BY pnu \
     ORDER BY sale_date DESC NULLS LAST, court_office_code, case_no, property_seq, item_seq \
     ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)), \
@@ -161,20 +149,7 @@ documents AS ( \
     || ',\"source_attribution\":@attribution@}' AS court_auction_json, \
     CASE WHEN coalesce(rk.own, false) OR coalesce(sk.own, false) THEN NULL \
          ELSE least(rk.via, sk.via) END AS attached_via \
-  FROM rk FULL OUTER JOIN sk USING (pnu)) \
-SELECT d.pnu, d.court_auction_json, d.attached_via, p.place_id, \
-  sha256('{\"pnu\":' || to_json(d.pnu)::VARCHAR \
-    || ',\"court_auction_json\":' || to_json(d.court_auction_json)::VARCHAR \
-    || CASE WHEN d.attached_via IS NULL THEN '' ELSE ',\"attached_via\":' || to_json(d.attached_via)::VARCHAR END \
-    || CASE WHEN p.place_id IS NULL THEN '' ELSE ',\"place_id\":' || to_json(p.place_id)::VARCHAR END || '}') \
-    AS row_digest, \
-  '@source_snapshot_id@' AS source_snapshot_id, '@published_at_utc@' AS published_at_utc \
-FROM documents d LEFT JOIN @place_ids@ p USING (pnu)";
-
-const BUILT_TABLE: &str =
-    "CREATE OR REPLACE TABLE built (pnu VARCHAR, court_auction_json VARCHAR, \
-    attached_via VARCHAR, place_id VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
-    published_at_utc VARCHAR);";
+  FROM rk FULL OUTER JOIN sk USING (pnu))";
 
 /// The 경매 kind.
 #[derive(Clone, Copy, Debug)]
@@ -182,25 +157,6 @@ pub struct CourtAuctionKind;
 
 /// The one 경매 kind.
 pub const COURT_AUCTION: CourtAuctionKind = CourtAuctionKind;
-
-/// The registry's properties at `path` (each step a property, `[]` an array's items).
-fn shape(path: &[&str]) -> anyhow::Result<Value> {
-    let schema: Value = serde_json::from_str(SCHEMA)?;
-    let mut at = &schema;
-    for step in path {
-        at = if *step == "[]" {
-            &at["items"]
-        } else {
-            &at["properties"][*step]
-        };
-    }
-    ensure!(
-        !at.is_null(),
-        "the registry's document has no {}",
-        path.join(".")
-    );
-    Ok(at.clone())
-}
 
 /// The property names of a registry object, or of a list's element, in order.
 fn names(field: &Value) -> anyhow::Result<Vec<String>> {
@@ -341,7 +297,7 @@ fn struct_of(
 /// object per key, or a list per key in the site's order (`court_auction_silver_to_gold.detail_parts`).
 #[allow(clippy::too_many_lines)]
 fn blocks() -> anyhow::Result<String> {
-    let detail = shape(&["court_auction", "rounds", "[]", "detail"])?;
+    let detail = shape(SCHEMA, &["court_auction", "rounds", "[]", "detail"])?;
     let part = |name: &str| -> anyhow::Result<Vec<String>> { names(&detail["properties"][name]) };
     let object = |name: &str, key: &str, from: &str, table: &str| -> anyhow::Result<String> {
         Ok(format!(
@@ -534,7 +490,7 @@ fn block_key(name: &str) -> &'static str {
 /// The statement that leaves `round_detail(court_office_code, case_no, property_seq, detail)` of the
 /// properties `servable` names: null for one whose 물건상세 was never read (no case and no spec).
 fn round_detail() -> anyhow::Result<String> {
-    let detail = shape(&["court_auction", "rounds", "[]", "detail"])?;
+    let detail = shape(SCHEMA, &["court_auction", "rounds", "[]", "detail"])?;
     let parts = names(&detail)?;
     let fields = parts
         .iter()
@@ -564,7 +520,10 @@ fn round_detail() -> anyhow::Result<String> {
 /// The statement that leaves `case_photos(court_office_code, case_no, photos)`: each case's
 /// photos, by the site's kind then its order.
 fn case_photos() -> anyhow::Result<String> {
-    let fields = names(&shape(&["court_auction", "rounds", "[]", "photos"])?)?;
+    let fields = names(&shape(
+        SCHEMA,
+        &["court_auction", "rounds", "[]", "photos"],
+    )?)?;
     let parts = fields
         .iter()
         .map(|name| {
@@ -592,7 +551,7 @@ fn case_photos() -> anyhow::Result<String> {
 
 /// An entry of `kind` (`rounds` or `sale_results`) as a struct over `s` (a servable placed row).
 fn entry(kind: &str, table: &str) -> anyhow::Result<String> {
-    let fields = names(&shape(&["court_auction", kind])?)?;
+    let fields = names(&shape(SCHEMA, &["court_auction", kind])?)?;
     let parts = fields
         .iter()
         .map(|name| {
@@ -659,8 +618,8 @@ impl KindVersionsStage for CourtAuctionKind {
         ];
         inputs.extend(DOCUMENTS.iter().map(|(table, _)| *table));
         inputs.extend([
-            LINEAGE_SOURCE.as_str(),
-            LINEAGE_RUN_SOURCE.as_str(),
+            placement::LINEAGE_SOURCE.as_str(),
+            placement::LINEAGE_RUN_SOURCE.as_str(),
             BRIDGE_SOURCE.as_str(),
         ]);
         inputs
@@ -729,33 +688,16 @@ impl KindVersionsStage for CourtAuctionKind {
              UNION ALL BY NAME \
                SELECT *, 'sale' AS _kind, CAST(NULL AS VARCHAR) AS source_code_pnu_raw FROM sale_rows;"
         ))?;
-        placement::crosswalk(
-            connection,
-            &source.of(placement::CODE_CURRENT_SOURCE.as_str())?,
-        )?;
-        placement::locate(connection, "auction_rows", "pnu", "source_code_pnu_raw")?;
-        let at = Instant::now();
-        connection.execute_batch(&format!(
-            "CREATE OR REPLACE TABLE lineage AS SELECT predecessor_pnu, successor_pnu, relation, grade, \
-               evidence_kind, evidence_ref FROM {lineage}; \
-             CREATE OR REPLACE TEMP TABLE carry_sources AS SELECT DISTINCT source_pnu AS pnu FROM located \
-               WHERE source_pnu IS NOT NULL AND source_pnu NOT IN ( \
-                 SELECT pnu FROM read_parquet('{dir_text}/served{suffix}/*/*.parquet'));",
-            lineage = crate::parcel_lineage_stage::current_lineage(
-                &source.of(LINEAGE_SOURCE.as_str())?,
-                Some(&source.of(LINEAGE_RUN_SOURCE.as_str())?)
-            )
-        ))?;
-        read_millis.insert(LINEAGE_SOURCE.to_string(), elapsed(at));
-        crate::lineage_carry_stage::carry_tables(connection)?;
-        placement::place(
-            connection,
-            &format!("read_parquet('{dir_text}/served{suffix}/*/*.parquet')"),
-        )?;
-        connection.execute_batch(&format!(
-            "CREATE OR REPLACE TEMP TABLE servable AS {};",
-            placement::SERVABLE_SQL
-        ))?;
+        read_millis.insert(
+            placement::LINEAGE_SOURCE.to_string(),
+            placement::place_rows(
+                connection,
+                source,
+                "auction_rows",
+                "source_code_pnu_raw",
+                &format!("read_parquet('{dir_text}/served{suffix}/*/*.parquet')"),
+            )?,
+        );
         connection.execute_batch(&blocks()?)?;
         connection.execute_batch(&round_detail()?)?;
         connection.execute_batch(&case_photos()?)?;
@@ -791,30 +733,20 @@ impl KindVersionsStage for CourtAuctionKind {
         read: &dyn Fn(&str) -> Option<String>,
         suffix: &str,
     ) -> anyhow::Result<u64> {
-        let name = format!("{ENTRIES}{suffix}");
-        let body = read(&name).map_or_else(
-            || {
-                "SELECT CAST(NULL AS VARCHAR) AS pnu, CAST(NULL AS VARCHAR) AS kind, \
-                 CAST(NULL AS DATE) AS sale_date, CAST(NULL AS VARCHAR) AS court_office_code, \
-                 CAST(NULL AS VARCHAR) AS case_no, CAST(NULL AS INTEGER) AS property_seq, \
-                 CAST(NULL AS INTEGER) AS item_seq, CAST(NULL AS VARCHAR) AS attached_via, \
-                 CAST(NULL AS VARCHAR) AS entry_json WHERE FALSE"
-                    .to_owned()
-            },
-            // The 시도 is the spool's directory, not a column of its files.
-            |read| format!("SELECT * FROM {read}"),
-        );
-        connection.execute_batch(&format!(
-            "CREATE OR REPLACE TABLE entries AS {body} WHERE pnu IN (SELECT pnu FROM served{suffix});"
-        ))?;
-        let rows: i64 =
-            connection.query_row("SELECT count(*) FROM entries", [], |row| row.get(0))?;
-        Ok(u64::try_from(rows)?)
+        placement::load_entries(
+            connection,
+            read,
+            suffix,
+            "SELECT CAST(NULL AS VARCHAR) AS pnu, CAST(NULL AS VARCHAR) AS kind, \
+             CAST(NULL AS DATE) AS sale_date, CAST(NULL AS VARCHAR) AS court_office_code, \
+             CAST(NULL AS VARCHAR) AS case_no, CAST(NULL AS INTEGER) AS property_seq, \
+             CAST(NULL AS INTEGER) AS item_seq, CAST(NULL AS VARCHAR) AS attached_via, \
+             CAST(NULL AS VARCHAR) AS entry_json WHERE FALSE",
+        )
     }
 
     fn create_built(&self, connection: &Connection) -> anyhow::Result<()> {
-        connection.execute_batch(BUILT_TABLE)?;
-        Ok(())
+        placement::create_built(connection, self.section_column())
     }
 
     fn build(
@@ -824,44 +756,23 @@ impl KindVersionsStage for CourtAuctionKind {
         source_snapshot_id: &str,
         published_at_utc: &str,
     ) -> anyhow::Result<()> {
-        ensure!(
-            is_plain(source_snapshot_id) && is_plain(published_at_utc),
-            "the stamps {source_snapshot_id:?} and {published_at_utc:?} are not plain ids"
-        );
         ensure!(all, "the 경매 kind is built whole on every run");
-        let datasets = format!(
-            "[{}]",
-            SOURCE_DATASETS
-                .iter()
-                .map(|dataset| format!("\"{dataset}\""))
-                .collect::<Vec<_>>()
-                .join(",")
-        );
-        let round_limit =
-            (DOCUMENT_BYTE_LIMIT - DOCUMENT_ENVELOPE_BYTES - SALE_RESULT_BYTES).to_string();
-        let at = Instant::now();
-        connection
-            .execute_batch(&fill(
-                DOCUMENT_SQL,
-                &[
-                    ("targets", "TRUE"),
-                    ("round_limit", &round_limit),
-                    ("sale_limit", &SALE_RESULT_BYTES.to_string()),
-                    ("sale_bound", &SALE_RESULT_BOUND.to_string()),
-                    ("datasets", &datasets),
-                    ("attribution", &format!("\"{SOURCE_ATTRIBUTION}\"")),
-                    ("place_ids", PLACE_IDS),
-                    ("source_snapshot_id", source_snapshot_id),
-                    ("published_at_utc", published_at_utc),
-                ],
-            ))
-            .map_err(|error| {
-                anyhow::anyhow!(
-                    "DuckDB refused the court-auction document statement after {} ms: {error}",
-                    elapsed(at)
-                )
-            })?;
-        Ok(())
+        placement::build(
+            connection,
+            self.section_column(),
+            DOCUMENT_SQL,
+            &[
+                (
+                    "round_limit",
+                    &(placement::ITEMS_BYTES - SALE_RESULT_BYTES).to_string(),
+                ),
+                ("sale_limit", &SALE_RESULT_BYTES.to_string()),
+                ("sale_bound", &SALE_RESULT_BOUND.to_string()),
+                ("attribution", &format!("\"{SOURCE_ATTRIBUTION}\"")),
+            ],
+            &SOURCE_DATASETS,
+            [source_snapshot_id, published_at_utc],
+        )
     }
 }
 
