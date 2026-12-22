@@ -645,9 +645,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CollectBuildingHubBulk => Box::pin(building_hub_bulk_collect::run()),
         Command::CollectBuildingHubFiles => Box::pin(building_hub_bulk_collect::run_files()),
         Command::LoadDataGoKrOnbidSilver => Box::pin(onbid_silver_load::run()),
-        Command::LoadDataGoKrFileDataSilver => {
-            Box::pin(data_go_kr_file_data_silver_load::run())
-        }
+        Command::LoadDataGoKrFileDataSilver => Box::pin(data_go_kr_file_data_silver_load::run()),
         Command::ExportLegalDongPairingInputs => Box::pin(legal_dong_pairing_load::export()),
         Command::AppendLegalDongCodeChanges => Box::pin(legal_dong_pairing_load::append_changes()),
         Command::IntelligenceDocuments => Box::pin(intelligence_documents_load::run()),
@@ -897,7 +895,9 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::VerifyLakehouseRegistry => Box::pin(lakehouse_registry_control::verify()),
         Command::CheckLakehouseCatalogWrites => Box::pin(lakehouse_catalog_writes_check::run()),
         Command::ReconcileLakehouseCatalog => Box::pin(lakehouse_catalog_reconcile::run()),
-        Command::RunDataGoKrFileDataSilver => Box::pin(data_go_kr_file_data_silver_load::run_lane()),
+        Command::RunDataGoKrFileDataSilver => {
+            Box::pin(data_go_kr_file_data_silver_load::run_lane())
+        }
         Command::RunLegalDongCodeSnapshotSilver => {
             Box::pin(legal_dong_code_snapshot_load::run_lane())
         }
