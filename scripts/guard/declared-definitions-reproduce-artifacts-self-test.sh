@@ -117,8 +117,8 @@ PY
 fail() { echo "FAIL declared-definitions-reproduce-artifacts-self-test: $1" >&2; exit 1; }
 
 real="$(fixture real none)"
-if ! py "$checker" check --root "$real" >/dev/null 2>&1; then
-  fail "the real definitions are refused"
+if ! refusal="$(py "$checker" check --root "$real" 2>&1)"; then
+  fail "the real definitions are refused: $refusal"
 fi
 for edit in tracked hand-edit edge-id twice stale-order foreign-check undeclared-bucket; do
   edited="$(fixture "$edit" "$edit")"
