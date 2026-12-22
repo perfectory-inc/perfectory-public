@@ -5,10 +5,10 @@ kind: "DataContract"
 id: "gold.complex_document_facts"
 name: "산업단지 고시에서 읽은 사실(패널용)"
 version: "1.0.0"
-status: "draft"
+status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "단지마다 패널이 말해도 되는 사실: 손 확인 정밀도 관문을 넘은 사실 종류만, 종류마다 그것을 말하는 가장 새 고시의 첨부 하나에서, 읽은 쪽과 함께. 사실 작업의 접기 단계가 그 run 에 사실이 쌓인 첨부의 단지만 한 줄씩 쌓고, 단지마다 가장 새 줄이 현재다. 관문이나 사실 판이 바뀌면 전부 다시 접는다(선언된 예외). 첫 run 전이라 아직 흐르지 않는다."
+  purpose: "단지마다 가장 새 고시부터 열어 처음으로 스스로 맞는 용지별 면적표(행의 합이 합계와 같다) 하나와 그 고시·쪽을 적는다. 표를 못 찾은 단지는 고시만 적고 \"못 읽음\"이다. 새 고시가 오거나 공식 면적이나 읽는 규칙이 바뀐 단지만 다시 읽어 한 줄 쌓고, 단지마다 가장 새 줄이 현재다. 공식 장부와의 관계는 내보낼 때마다 다시 정한다."
 team:
   name: "foundation-platform"
 servers:
@@ -76,7 +76,7 @@ customProperties:
   - property: "pipelineGraphNode"
     value: "gold-complex-document-facts"
   - property: "declaredStatus"
-    value: "contract_only"
+    value: "implemented"
   - property: "servingRole"
     value: "Projection"
   - property: "physicalFormat"
@@ -86,7 +86,7 @@ customProperties:
       - "official_complex_code"
   - property: "upstreamDatasets"
     value:
-      - "intelligence.document_fact"
+      - "gold.industrial_complex_profile"
       - "silver.industrial_complex_notice_attachment"
       - "silver.industrial_complex_notice_detail"
   - property: "currentRowsSql"

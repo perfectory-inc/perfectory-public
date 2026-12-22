@@ -12,7 +12,7 @@ use anyhow::{ensure, Context};
 use lakehouse_domain::GOLD_COMPLEX_DOCUMENT_FACTS;
 use lakehouse_infrastructure::IcebergSnapshotManifestList;
 use serde::Serialize;
-use serde_json::{Map as JsonMap, Value as JsonValue};
+use serde_json::{json, Map as JsonMap, Value as JsonValue};
 
 use foundation_publisher_silver::duckdb_parquet_stage::rows_at;
 
@@ -104,6 +104,78 @@ pub(super) fn content_row(
     content
 }
 
+/// The kind whose table is held to the official register's area.
+const LAND_USE: &str = "land_use_area";
+/// The register keeps whole m2.
+const SAME_M2: f64 = 1.0;
+
+/// `facts` as they stand against the register's own row of the complex, said again at every export,
+/// so what a notice was ahead of becomes the ordinary table once the register caught up.
+///
+/// A land use table is stated only when its total is the register's area (`official`), or when it
+/// changes a plan of that very area and its notice is dated after the register's
+/// (`newer_than_official`, with both areas and the register's date). Otherwise it is `unread`: the
+/// notice is named and no figure is.
+pub(super) fn against_register(
+    mut facts: DocumentFacts,
+    row: &JsonMap<String, JsonValue>,
+) -> DocumentFacts {
+    let Some(land_use) = facts
+        .kinds
+        .get_mut(LAND_USE)
+        .and_then(JsonValue::as_object_mut)
+    else {
+        return facts;
+    };
+    let register = row
+        .get("official_area_sqm")
+        .and_then(JsonValue::as_str)
+        .and_then(|area| area.parse::<f64>().ok())
+        .zip(register_date(row));
+    let replaced = land_use.remove("replaced_m2");
+    let total = land_use.get("total_m2").and_then(JsonValue::as_f64);
+    let is = |found: f64, area: f64| (found - area).abs() <= SAME_M2;
+    let standing = match (total, &register) {
+        (Some(total), Some((area, _))) if is(total, *area) => "official",
+        (Some(_), Some((area, as_of)))
+            if replaced
+                .iter()
+                .filter_map(JsonValue::as_array)
+                .flatten()
+                .filter_map(JsonValue::as_f64)
+                .any(|before| is(before, *area))
+                && land_use["source"]["notice_date"]
+                    .as_str()
+                    .is_some_and(|date| date > as_of.as_str()) =>
+        {
+            land_use.insert(
+                "register".to_owned(),
+                json!({ "area_m2": area, "as_of": as_of }),
+            );
+            "newer_than_official"
+        }
+        _ => {
+            land_use.remove("total_m2");
+            land_use.insert("facts".to_owned(), json!([]));
+            "unread"
+        }
+    };
+    land_use.insert("standing".to_owned(), json!(standing));
+    facts
+}
+
+/// The first day of the month the register's snapshot is of (`<source>-YYYYMM`): the date its rows
+/// were written, as the workbook says itself.
+fn register_date(row: &JsonMap<String, JsonValue>) -> Option<String> {
+    let month = row
+        .get("source_snapshot_id")?
+        .as_str()?
+        .rsplit('-')
+        .next()?;
+    (month.len() == 6 && month.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| format!("{}-{}-01", &month[..4], &month[4..]))
+}
+
 fn text<'a>(row: &'a JsonMap<String, JsonValue>, name: &str) -> anyhow::Result<&'a str> {
     row.get(name)
         .and_then(JsonValue::as_str)
@@ -114,7 +186,7 @@ fn text<'a>(row: &'a JsonMap<String, JsonValue>, name: &str) -> anyhow::Result<&
 mod tests {
     use serde_json::{json, Map as JsonMap, Value as JsonValue};
 
-    use super::{content_row, newest_per_complex};
+    use super::{against_register, content_row, newest_per_complex};
 
     fn row(code: &str, run_id: &str, kinds: &JsonValue) -> JsonMap<String, JsonValue> {
         let JsonValue::Object(row) = json!({
@@ -182,6 +254,44 @@ mod tests {
             content_row(&catalog, first.get("999990")),
             content_row(&catalog, None)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_land_use_table_is_stated_only_as_it_stands_against_the_register() -> anyhow::Result<()> {
+        let kinds = json!({"land_use_area": {
+            "source": {"notice_date": "2099-06-19"}, "total_m2": 1100.0, "replaced_m2": [1000.4],
+            "facts": [1],
+        }});
+        let held = newest_per_complex(&[row("999990", "20990101T000000Z", &kinds)], "t", "7")?;
+        let seen = |area: &str, snapshot: &str| {
+            let mut catalog = row("999990", "x", &json!({}));
+            catalog.insert("official_area_sqm".to_owned(), json!(area));
+            catalog.insert("source_snapshot_id".to_owned(), json!(snapshot));
+            against_register(held["999990"].clone(), &catalog).kinds["land_use_area"].clone()
+        };
+        let newer = seen("1000.00", "vworldkr__industrial_complex_profile-209906");
+        assert_eq!(newer["standing"], "newer_than_official");
+        assert_eq!(
+            newer["register"],
+            json!({"area_m2": 1000.0, "as_of": "2099-06-01"})
+        );
+        assert_eq!(newer["facts"], json!([1]));
+        // The register caught up: the ordinary table, by itself.
+        let caught_up = seen("1100.00", "vworldkr__industrial_complex_profile-210001");
+        assert_eq!(caught_up["standing"], "official");
+        assert!(caught_up.get("register").is_none());
+        // Of a register dated after the notice, of one that does not say its date, or of another area.
+        for (area, snapshot) in [
+            ("1000.00", "p-209907"),
+            ("1000.00", "p"),
+            ("900.00", "p-209906"),
+        ] {
+            let unread = seen(area, snapshot);
+            assert_eq!(unread["standing"], "unread", "{area} {snapshot}");
+            assert_eq!(unread["facts"], json!([]));
+            assert!(unread.get("total_m2").is_none() && unread.get("replaced_m2").is_none());
+        }
         Ok(())
     }
 }

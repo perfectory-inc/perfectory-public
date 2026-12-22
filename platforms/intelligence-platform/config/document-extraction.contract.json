@@ -68,8 +68,8 @@
           }
         },
         "measured": [
-          {"fact_kind": "land_use_area", "method": "rule", "page_method": "text_layer", "checked": 30, "correct": 21, "measured_on": "2026-11-13",
-           "note": "운영 표에서 새로 뽑은 표본(사실 141 개·문서 11 건 중 30 개, 2026-11-13 run). 값을 쪽 텍스트의 표와 대조했다(쪽 그림 대조가 아니다). 틀린 9 개는 문서 2 건에 몰려 있다: (1) 단계별 토지이용계획 표(합계·1단계·2단계 열)에서 단지 전체가 아니라 단계 열을 읽었고 기정 표의 값도 섞였다, (2) 공원 세부시설 조서(시설명·부호·부지면적)를 토지이용계획 표로 읽었다. 두 표 모두 자기 합계로는 닫혀서 table_total 검산을 지난다. 그 두 문서의 사실은 전체 141 개 중 36 개다. 2026-11-11 의 30/30 은 표본 97 문서(노트북)에서 잰 값이었다. 규칙을 고친 뒤 새 표본으로 다시 잰다."},
+          {"fact_kind": "land_use_area", "method": "rule", "page_method": "text_layer", "extractor_version": "land-use-area.v1", "checked": 30, "correct": 30, "measured_on": "2026-12-23",
+           "note": "고시문의 토지이용계획 표를 단지마다 하나 읽는 규칙(jobs/document_text/area_table.py). 한 건은 표 하나이고, 모든 줄의 이름·면적·구성비·상하위를 쪽 그림과 대조해 전부 맞아야 맞은 것으로 센다. 표본은 전국 1,405 단지를 읽은 결과에서 전에 본 적 없는, 묶음 이름이 있는 표 30 개다. 그 뒤 비율을 옛 계획 열에서 고르던 것을 고쳤는데 전국에서 표 3 개의 비율만 바뀌었고(표본에는 없다) 3 개도 대조해 맞는다. 쪽을 넘는 표는 전국 19 개를 모두 따로 대조했다: 1 개가 틀려 규칙을 고쳤고 고친 뒤 19 개가 모두 맞는다. 규칙을 고치면 새 표본으로 다시 잰다."},
           {"fact_kind": "invited_industry", "method": "rule", "page_method": "text_layer", "checked": 30, "correct": 30, "measured_on": "2026-11-11"},
           {"fact_kind": "parcel_lot", "method": "rule", "page_method": "text_layer", "checked": 30, "correct": 30, "measured_on": "2026-11-11"}
         ]

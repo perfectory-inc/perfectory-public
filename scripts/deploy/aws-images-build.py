@@ -25,6 +25,10 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
   is built for linux/arm64 only on the pinned GDAL image, with tippecanoe built for this platform
   from infra/tiles/tippecanoe/Dockerfile and the publisher of this run: <commit>-aws-tiles. Before anything is
   pushed both tools answer with the tile-bake contract's banners, with no network;
+- the documents task (orchestration/deploy/Dockerfile.aws-documents: the lane that reads the complexes' notices runs its
+  command in it) is built for linux/arm64 only on the intelligence platform's reader image of this run, with the
+  publisher and the lane runner: <commit>-aws-documents. Before anything is pushed the reader and the publisher start
+  and LibreOffice lists the HWP filter, with no network;
 - the Dagster image (orchestration/deploy/Dockerfile.aws-dagster: the webserver and the daemon, no
   location's code) is tagged aws-dagster-<hash of its inputs> and built only when that tag is not in the
   package yet, so its digest, and the Dagster service, stay put across code releases.
@@ -118,6 +122,9 @@ RAON_DOCKERFILE = "orchestration/deploy/Dockerfile.aws-raon"
 # the host (foundation-release-admission.py), with the release build contract's make_jobs.
 TILES_DOCKERFILE = "orchestration/deploy/Dockerfile.aws-tiles"
 TIPPECANOE_DOCKERFILE, TIPPECANOE_CONTEXT = "infra/tiles/tippecanoe/Dockerfile", "infra/tiles/tippecanoe"
+# The documents task: the intelligence platform's notice reader (its own Dockerfile) with the publisher and the lane runner.
+DOCUMENTS_DOCKERFILE = "orchestration/deploy/Dockerfile.aws-documents"
+READER_DOCKERFILE, READER_CONTEXT = "../intelligence-platform/jobs/document_text/Dockerfile", ".."
 TILE_BAKE_CONTRACT = PLATFORM_TREE / "config" / "tile-bake-containers.contract.json"
 RELEASE_BUILD_CONTRACT = ROOT / "tools" / "release-build.contract.json"
 # The one AWS image off Graviton (config/aws-platform.contract.json collect.lanes.vworld_dataset_sweep.files.task).
@@ -265,6 +272,8 @@ def image_inputs(publisher: tuple, runtime: tuple, services: dict | None = None)
                               EXTENSIONS_CONTRACT.relative_to(ROOT).as_posix(), *COSIGN_PINS],
             "maintenance": dockerfile_inputs(MAINTENANCE_DOCKERFILE, "."),
             "matching": dockerfile_inputs(MATCHING_DOCKERFILE, "."),
+            "documents": [*dockerfile_inputs(DOCUMENTS_DOCKERFILE, "."), *dockerfile_inputs(READER_DOCKERFILE, READER_CONTEXT),
+                          EXTENSIONS_CONTRACT.relative_to(ROOT).as_posix()],
             "tiles": [*dockerfile_inputs(TILES_DOCKERFILE, "."),
                       *dockerfile_inputs(TIPPECANOE_DOCKERFILE, TIPPECANOE_CONTEXT),
                       EXTENSIONS_CONTRACT.relative_to(ROOT).as_posix(), RELEASE_BUILD_CONTRACT.relative_to(ROOT).as_posix()]}
@@ -306,8 +315,8 @@ def newest_record(base: str, work: Path, verified: bool) -> dict | None:
 
 def reusable(base: str | None, inputs: dict[str, list[str]], work: Path, verified: bool = False) -> dict[str, dict]:
     """name -> the entry of the newest release record on `base`'s line, for each image whose inputs nothing touched
-    since that release; each entry keeps the commit it was signed for. The code location and the tiles task are taken only
-    with the publisher they carry."""
+    since that release; each entry keeps the commit it was signed for. The code location, the tiles and the documents
+    tasks are taken only with the publisher they carry."""
     if not base:
         return {}
     record = newest_record(base, work, verified)
@@ -320,6 +329,7 @@ def reusable(base: str | None, inputs: dict[str, list[str]], work: Path, verifie
     if "publisher" not in untouched:
         untouched.discard("code-location")
         untouched.discard("tiles")
+        untouched.discard("documents")
     if untouched:
         print(f"aws-images: nothing touched {', '.join(sorted(untouched))} since release "
               f"{record['source_commit'][:12]}; taking them from it", flush=True)
@@ -479,7 +489,7 @@ sys.path.insert(0, "/opt/foundation-platform/current/orchestration")
 import boto3, dagster_pipes
 from foundation_dagster import collect_lane, task_lane
 for job_id, lane in task_lane.task_lanes(collect_lane.contract()).items():
-    if "task" in lane:
+    if lane.get("task", {}).get("image") == "tiles":
         assert lane["task"]["python"] == sys.executable, (job_id, sys.executable)
 images = json.load(open("/opt/foundation-platform/current/config/tile-bake-containers.contract.json"))["images"]
 for program, image in (("ogr2ogr", "gdal"), ("tippecanoe", "tippecanoe")):
@@ -497,6 +507,33 @@ def tiles_loads(archive: Path, config: str) -> None:
     if (match.group(1) if match else None) != config:
         raise SystemExit(f"FAIL aws-images: the loaded tiles image is not {config}: {loaded.strip()}")
     run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "/usr/bin/python3", config, "-c", TILES_CHECK)
+
+
+# The documents task in its image, with no network: the reader loads and prints an HWP's filter, the publisher starts, and
+# the lane runner's Python has its packages.
+DOCUMENTS_CHECK = """
+import json, subprocess, sys
+sys.path.insert(0, "/opt/foundation-platform/current/orchestration")
+import boto3, dagster_pipes
+from foundation_dagster import collect_lane, task_lane
+lane = collect_lane.contract()["collect"]["lanes"]["complex_document_facts"]
+assert lane["task"]["python"] == lane["environment"]["PYTHON"] == sys.executable, sys.executable
+json.load(open(lane["environment"]["EXTRACTION"]))
+subprocess.run([sys.executable, "-m", "document_text.area_run", "--help"], capture_output=True, check=True,
+               env={"PATH": "/usr/bin", "PYTHONPATH": lane["environment"]["READER_DIR"]})
+assert "H2Orestart" in subprocess.run(["unopkg", "list", "--shared"], capture_output=True, text=True, check=True).stdout
+subprocess.run(["foundation-outbox-publisher", "--help"], capture_output=True, check=True)
+print("aws-images: the documents task holds the reader, the publisher and the lane runner", boto3.__version__)
+"""
+
+
+def documents_loads(archive: Path, config: str) -> None:
+    """The documents task's image holds the reader the lane starts."""
+    loaded = run("docker", "load", "--input", str(archive), capture=True)
+    match = re.search(r"Loaded image ID: (sha256:[0-9a-f]{64})", loaded)
+    if (match.group(1) if match else None) != config:
+        raise SystemExit(f"FAIL aws-images: the loaded documents image is not {config}: {loaded.strip()}")
+    run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "/usr/local/bin/python", config, "-c", DOCUMENTS_CHECK)
 
 
 def tippecanoe_build_args() -> dict[str, str]:
@@ -521,7 +558,7 @@ sys.path.insert(0, "/opt/foundation-platform/current/orchestration")
 import boto3, dagster_pipes
 from foundation_dagster import collect_lane, task_lane
 
-# The RAON task is a files task; a lane whose whole run is a task (the tile bakes) runs in the tiles image (TILES_CHECK).
+# The RAON task is a files task; a lane whose whole run is a task runs in the image it names (TILES_CHECK, DOCUMENTS_CHECK).
 for job_id, lane in task_lane.task_lanes(collect_lane.contract()).items():
     if "task" not in lane.get("files", {}):
         continue
@@ -833,6 +870,15 @@ def main() -> int:
                 contexts={"foundation-outbox-publisher:local": publisher_context,
                           "foundation-engine-extensions:local": str(extensions),
                           "foundation-tippecanoe:local": f"oci-layout://{work / 'tippecanoe-arm64.oci'}@{tippecanoe['oci_manifest']}"})
+        if "documents" not in reused:
+            reader, measured["reader-arm64"] = build.build_image(
+                release, "reader-arm64", READER_DOCKERFILE, READER_CONTEXT, {}, work, blobs, repository,
+                cache_read_only, platform=TARGET, cache_subjects=out / "buildcache.sha256")
+            images["documents-arm64"], measured["documents-arm64"] = build.build_image(
+                release, "documents-arm64", DOCUMENTS_DOCKERFILE, ".", {}, work, blobs, platform=TARGET,
+                contexts={"foundation-outbox-publisher:local": publisher_context,
+                          "foundation-engine-extensions:local": str(extensions),
+                          "intelligence-document-text:local": f"oci-layout://{work / 'reader-arm64.oci'}@{reader['oci_manifest']}"})
         # Its own BuildKit cache in the release package: the Iceberg jars' layers are keyed by their checksums, so a
         # release that built them once takes them from there, not from Maven Central (which refused the runners on
         # 2026-11-19).
@@ -877,6 +923,8 @@ def main() -> int:
             loads_offline(work / "code-location-arm64.oci.tar", images["code-location-arm64"]["config"])
         if "tiles-arm64" in images:
             tiles_loads(work / "tiles-arm64.oci.tar", images["tiles-arm64"]["config"])
+        if "documents-arm64" in images:
+            documents_loads(work / "documents-arm64.oci.tar", images["documents-arm64"]["config"])
         if "maintenance-arm64" in images:
             maintenance_loads(work / "maintenance-arm64.oci.tar", images["maintenance-arm64"]["config"])
         if "matching-arm64" in images:
@@ -908,7 +956,7 @@ def main() -> int:
     for name, image in images.items():
         push(out, name, image["oci_manifest"], f"{repository}:{commit}-aws-{name}")
     entries = {name: entry for name, entry in reused.items() if name != "publisher"}
-    for name in ("code-location", "maintenance", "matching", "tiles", "runtime", *SERVICE_IMAGES, CONFIG_IMAGE):
+    for name in ("code-location", "maintenance", "matching", "tiles", "documents", "runtime", *SERVICE_IMAGES, CONFIG_IMAGE):
         if name not in reused:
             tag = f"{repository}:{commit}-aws-{name}"
             entries[name] = {"tag": tag, "digest": tag_index(tag, f"{repository}@{images[f'{name}-arm64']['oci_manifest']}"), "platforms": [TARGET],

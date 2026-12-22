@@ -67,13 +67,14 @@ class OnlyTheNamedLaneLeavesGraviton(unittest.TestCase):
                 self.assertIn(collect_lane.task_of(lane)["cpu_architecture"], ("ARM64", "X86_64"))
                 self.assertGreater(len(collect_lane.task_of(lane)["architecture_reason"]), 80)
 
-    def test_a_lane_s_own_task_is_the_tiles_image_s_on_graviton(self):
+    def test_a_lane_s_own_task_is_a_tool_image_s_on_graviton(self):
         # W135 (coordinator 2026-12-09): a lane's whole run goes to a task of its own only for tools no lane image may
-        # carry, the map tile bakes' GDAL and tippecanoe; its files' task stays the one step off Graviton.
+        # carry, the map tile bakes' GDAL and tippecanoe and the notices' PDF and HWP readers; its files' task stays the one step off Graviton.
         for job_id, lane in CONTRACT["collect"]["lanes"].items():
             if "task" in lane:
                 with self.subTest(lane=job_id):
-                    self.assertEqual((lane["task"]["image"], lane["task"]["cpu_architecture"]), ("tiles", "ARM64"))
+                    self.assertIn(lane["task"]["image"], ("tiles", "documents"))
+                    self.assertEqual(lane["task"]["cpu_architecture"], "ARM64")
                     self.assertNotIn("task", lane.get("files", {}), "one task a lane")
 
     def test_each_task_lane_s_image_is_a_release_variable_of_the_stack(self):

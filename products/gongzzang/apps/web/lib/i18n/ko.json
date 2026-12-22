@@ -1096,7 +1096,12 @@
         "developmentPurpose": "조성 목적",
         "invitedIndustries": "유치 업종",
         "documentFacts": {
-          "aiExtracted": "AI 추출",
+          "extracted": "자동 추출",
+          "notice": "고시",
+          "aheadOfRegister": "{notice}({date}) 기준, 공식 장부 반영 전",
+          "noticeTotal": "고시 전체 면적 ({date})",
+          "registerTotal": "공식 장부 전체 면적 ({date})",
+          "unread": "못 읽음",
           "landUse": "토지이용계획",
           "landUseLabel": "용지",
           "landUseArea": "면적",

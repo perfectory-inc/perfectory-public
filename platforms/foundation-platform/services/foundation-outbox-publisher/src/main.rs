@@ -188,6 +188,7 @@ use foundation_publisher_tiles::tile_derivative_object_storage;
 mod audit_digest;
 mod audit_import;
 mod audit_import_file;
+mod complex_document_facts_lane;
 mod gongzzang_listing_import;
 mod gongzzang_member_import;
 mod intelligence_documents_load;
@@ -279,6 +280,9 @@ enum Command {
     ReconcileMedia,
     #[command(name = "copy-customer-photos")]
     CopyCustomerPhotos,
+    /// Reads each complex's 용지별 면적 from its newest notices.
+    #[command(name = "run-complex-document-facts")]
+    RunComplexDocumentFacts,
     #[command(name = "merge-pmtiles-archives")]
     MergePmtilesArchives,
     #[command(name = "collect-industrial-complex-address-source")]
@@ -830,6 +834,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::PlanSilverLoadObjects => Box::pin(silver_load_objects::run()),
         Command::ReconcileMedia => Box::pin(media_reconcile::run()),
         Command::CopyCustomerPhotos => Box::pin(customer_photo_copy::run()),
+        Command::RunComplexDocumentFacts => Box::pin(complex_document_facts_lane::run()),
         Command::MergePmtilesArchives => Box::pin(async { merge_pmtiles_archives() }),
         Command::CollectIndustrialComplexAddressSource => {
             Box::pin(industrial_complex_address_source_collect::run())
