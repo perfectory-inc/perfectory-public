@@ -177,6 +177,38 @@ fn a_csv_edition_is_keyed_by_its_provider_key_and_keeps_every_cell() -> anyhow::
 }
 
 #[test]
+fn a_column_an_edition_may_leave_out_reads_as_an_empty_cell() -> anyhow::Result<()> {
+    let (directory, stage) = stage()?;
+    let mut file = station();
+    file.entry["header"] = json!(["입력일", "역이름", "주소", "비고"]);
+    file.entry["optional_header"] = json!(["입력일", "비고"]);
+    let path = write_cp949(directory.path(), "역이름,주소\r\n가상역,합성도\r\n")?;
+    assert_eq!(read_file(&stage, &file, &path)?.rows, 1);
+    keyed(&stage, &file)?;
+    let fields: String =
+        stage
+            .connection()
+            .query_row("SELECT provider_fields_json FROM file_keyed", [], |row| {
+                row.get(0)
+            })?;
+    assert_eq!(
+        fields,
+        r#"{"입력일":"","역이름":"가상역","주소":"합성도","비고":""}"#
+    );
+    // Any other column left out, and a new one, is still another header, named.
+    let wrong = write_cp949(directory.path(), "역이름,소재지\r\n가상역,합성도\r\n")?;
+    let Err(refused) = read_file(&stage, &file, &wrong) else {
+        anyhow::bail!("another header was read");
+    };
+    let refused = refused.to_string();
+    assert!(
+        refused.contains("주소") && refused.contains("소재지"),
+        "{refused}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_row_without_a_provider_key_is_keyed_by_its_sha256() -> anyhow::Result<()> {
     let (directory, stage) = stage()?;
     let file = entry(

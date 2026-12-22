@@ -2,7 +2,7 @@
 //! commits on, read once, the rows its objects add, and one commit per table per pass that records every object of
 //! the pass and, for an index table, the media keys its rows name), and the lane's one command on AWS: the plan
 //! (`plan-silver-load-objects`' own code) and the load in passes of the contract's `max_objects` until nothing is
-//! owed, then the late check and the outcome line.
+//! owed, then the outcome line with what a person must see.
 //!
 //! A run does all its work and then ends: on AWS no schedule comes back for what
 //! one pass left, only a collector's next change, so a first fill (a switch's rebuild from Bronze) would otherwise
@@ -10,7 +10,7 @@
 //! The industrial land sale notices (W109e) and the ILIS industrial-complex notices (W109f) run through it.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     future::Future,
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard},
@@ -366,53 +366,87 @@ pub(crate) struct LanePlan<'a> {
     pub(crate) always_load: bool,
 }
 
-/// A pass that loaded and committed its objects and found what a person must see (an export
-/// whose unmasked lots link below the contract's bound): the run goes on with its next passes and fails after the
-/// last, as a late object does. W121g, 2026-12-08: the 실거래 catch-up stopped at the first such pass and left
-/// 4,720 objects owed until its inputs next changed.
-#[derive(Debug)]
-pub(crate) struct LoadedButSeen(pub(crate) String);
+/// The objects of a run no pass could load, by key: the run goes on without them, and ends failed naming them.
+pub(crate) type Held = BTreeMap<String, HeldObject>;
 
-impl std::fmt::Display for LoadedButSeen {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
+/// Why an object is held, and the name a person knows it by (its file's slug).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct HeldObject {
+    pub(crate) name: String,
+    pub(crate) why: String,
+}
+
+/// What a pass did.
+#[derive(Debug, Default)]
+pub(crate) struct Pass {
+    /// Whether it changed a table.
+    pub(crate) changed: bool,
+    /// The run's held objects after it: those given to it, less the ones a later edition took the place of, and its
+    /// own.
+    pub(crate) held: Held,
+    /// What a person must see of what it loaded and committed, by a short name (an export whose unmasked lots link
+    /// below the contract's bound).
+    pub(crate) seen: Vec<(String, String)>,
+}
+
+/// A pass of a lane that holds nothing.
+impl From<bool> for Pass {
+    fn from(changed: bool) -> Self {
+        Self {
+            changed,
+            ..Self::default()
+        }
     }
 }
 
-impl std::error::Error for LoadedButSeen {}
-
-/// A pass's answer, folded into the run: whether it changed a table, a [`LoadedButSeen`] kept for the run to fail
-/// with after its last pass (its objects are committed, so it changed one), any other error the run's.
-fn fold_pass(answer: anyhow::Result<bool>, seen: &mut Vec<String>) -> anyhow::Result<bool> {
-    match answer {
-        Ok(changed) => Ok(changed),
-        Err(error) => match error.downcast::<LoadedButSeen>() {
-            Ok(found) => {
-                seen.push(found.0);
-                Ok(true)
-            }
-            Err(error) => Err(error),
-        },
+/// What the run found that a person must see, by name: its held objects, what its passes saw, and the objects that
+/// waited past their window (a held one is named by its own reason only).
+fn to_see(
+    held: &Held,
+    seen: Vec<(String, String)>,
+    late: &BTreeSet<String>,
+) -> BTreeMap<String, Vec<String>> {
+    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (object, reason) in held {
+        found
+            .entry(reason.name.clone())
+            .or_default()
+            .push(format!("{object}: not loaded: {}", reason.why));
     }
+    for (name, why) in seen {
+        found.entry(name).or_default().push(why);
+    }
+    for object in late.iter().filter(|object| !held.contains_key(*object)) {
+        found.entry("late".to_owned()).or_default().push(format!(
+            "{object}: waited more than its window unloaded while the table was there; loaded now"
+        ));
+    }
+    found
 }
 
-/// The lane's command: `load(work)` after each plan, in passes until nothing is owed, then the late check and the
-/// outcome line (`<name>-passes`, `foundation-job-outcome`). The load answers whether it changed a table.
+/// The lane's command: `load(work, held)` after each plan, in passes until nothing is owed, then the outcome line
+/// (`<name>-passes`, `foundation-job-outcome`).
+///
+/// Each object loads or is held on its own: a held one is left out of the run's next plans, so the others, a newer
+/// edition of its table among them, still load. What a person must see ([`to_see`]) goes out with the outcome
+/// (`findings.to_see`), whose blocking check `load_clean` (`orchestration/foundation_dagster/findings.py`) fails the
+/// run once the tables it did load are recorded: a run that ended on an error instead recorded none of them, so
+/// what reads them never started.
 ///
 /// # Errors
 /// As the plan and the load; a pass whose plan owes the very objects the pass before loaded (their commits did not
-/// record them); and after loading them, the objects that waited longer than their window fail the run, so a gap
-/// is seen (the host scripts' rule), as do the passes that loaded and asked to be seen ([`LoadedButSeen`]).
+/// record them).
 pub(crate) async fn run_passes<F, Fut>(lane: &LanePlan<'_>, mut load: F) -> anyhow::Result<()>
 where
-    F: FnMut(PathBuf) -> Fut,
-    Fut: Future<Output = anyhow::Result<bool>>,
+    F: FnMut(PathBuf, Held) -> Fut,
+    Fut: Future<Output = anyhow::Result<Pass>>,
 {
-    let (mut passes, mut loaded, mut late, mut changed) = (0_usize, 0_usize, 0_usize, false);
+    let (mut passes, mut loaded, mut changed) = (0_usize, 0_usize, false);
     let mut previous: Option<Vec<String>> = None;
-    let mut seen = Vec::new();
+    let (mut held, mut seen, mut late) = (Held::new(), Vec::new(), BTreeSet::new());
     loop {
         clear(&lane.work)?;
+        let left_out = held.keys().cloned().collect::<BTreeSet<_>>();
         let (mut owed, mut keys) = (0_usize, Vec::new());
         for source in &lane.sources {
             let output_dir = if lane.sources.len() == 1 {
@@ -427,41 +461,48 @@ where
                     window_days: source.window_days,
                     max_objects: source.max_objects,
                     output_dir: &output_dir,
+                    held: &left_out,
                 })
                 .await?;
             owed += planned.owed;
-            late += planned.late;
+            late.extend(planned.late);
             keys.extend(planned.keys);
         }
-        if owed == 0 {
-            if passes == 0 && lane.always_load {
-                changed |= fold_pass(load(lane.work.clone()).await, &mut seen)?;
-            }
+        if owed == 0 && (passes > 0 || !lane.always_load) {
             break;
         }
         anyhow::ensure!(
-            previous.as_ref() != Some(&keys),
+            owed == 0 || previous.as_ref() != Some(&keys),
             "the plan owes the {owed} object(s) the pass before loaded: their commits did not record them, so this run stops instead of loading them again"
         );
-        changed |= fold_pass(load(lane.work.clone()).await, &mut seen)?;
+        let pass = load(lane.work.clone(), held).await?;
+        changed |= pass.changed;
+        held = pass.held;
+        seen.extend(pass.seen);
+        if owed == 0 {
+            break;
+        }
         passes += 1;
         loaded += owed;
         previous = Some(keys);
     }
     println!(
-        "{}-passes passes={passes} objects={loaded} late={late}",
-        lane.name
+        "{}-passes passes={passes} objects={} held={} late={}",
+        lane.name,
+        loaded.saturating_sub(held.len()),
+        held.len(),
+        late.len()
     );
-    if !changed {
-        foundation_publisher_core::pipes::outcome("unchanged", None);
-        return Ok(());
+    let found = to_see(&held, seen, &late);
+    for (name, reasons) in &found {
+        for why in reasons {
+            eprintln!("{}: {name}: {why}", lane.name);
+        }
     }
-    anyhow::ensure!(
-        late == 0,
-        "{late} Bronze object(s) waited more than their window unloaded while the table was there; they are loaded now, and this run fails so the gap is seen"
+    foundation_publisher_core::pipes::outcome(
+        if changed { "changed" } else { "unchanged" },
+        Some(&serde_json::json!({"findings": {"to_see": found}})),
     );
-    anyhow::ensure!(seen.is_empty(), "{}", seen.join("; "));
-    foundation_publisher_core::pipes::outcome("changed", None);
     Ok(())
 }
 

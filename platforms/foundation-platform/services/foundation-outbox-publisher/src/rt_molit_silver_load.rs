@@ -47,7 +47,7 @@ use serde_json::{json, Value};
 
 use crate::courtauction_silver_load::TableChecks;
 use crate::onbid_silver_load::{contract, locked, pinned, seconds, served_snapshot_id};
-use crate::silver_load_lane::{LanePlan, PlanSource, TablePass};
+use crate::silver_load_lane::{LanePlan, Pass, PlanSource, TablePass};
 use foundation_shared_kernel::settings;
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_RT_MOLIT_PLAN_ROOT";
@@ -195,14 +195,14 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         always_load: false,
     };
     // A pass that loaded objects changed the table (their commits record them).
-    crate::silver_load_lane::run_passes(&lane, |plan_root| async move { load(&plan_root).await })
+    crate::silver_load_lane::run_passes(&lane, |plan_root, _| async move { load(&plan_root).await })
         .await
 }
 
 /// Loads every object the plan under `plan_root` fetched and prints the summary line; whether it loaded an object
 /// (an object the time budget left is the next pass's).
 #[allow(clippy::too_many_lines)] // the run in its order: stage, read parcels, load, report
-async fn load(plan_root: &Path) -> anyhow::Result<bool> {
+async fn load(plan_root: &Path) -> anyhow::Result<Pass> {
     let started = Instant::now();
     let source = RtMolitSource::compiled()?;
     // One export per (dataset, month) a pass: each is compared with its month at the pass's head, so a later
@@ -355,16 +355,23 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
             quarantined.join(", ")
         );
     }
-    if !below_bound.is_empty() {
-        // Committed: the run's next passes go on, and it fails after the last (silver_load_lane::run_passes).
-        return Err(crate::silver_load_lane::LoadedButSeen(format!(
-            "{} object(s) linked fewer unmasked lots than the contract's bound; loaded, failing so it is seen: {}",
-            below_bound.len(),
-            below_bound.join(", ")
-        ))
-        .into());
-    }
-    Ok(!loaded.is_empty())
+    // Committed: the run's next passes go on, and it ends failed for it (silver_load_lane::run_passes).
+    let seen = below_bound
+        .iter()
+        .map(|object| {
+            (
+                "link_rate_below_bound".to_owned(),
+                format!(
+                    "{object}: loaded, and linked fewer unmasked lots than the contract's bound"
+                ),
+            )
+        })
+        .collect();
+    Ok(Pass {
+        changed: !loaded.is_empty(),
+        seen,
+        ..Pass::default()
+    })
 }
 
 #[cfg(test)]

@@ -463,7 +463,9 @@ class WhatARunReports(unittest.TestCase):
         # Not cut off by a time limit: a waiting load is asked again by the waiting cron, not by cut_off (W121g).
         self.assertEqual(self.checks(result),
                          {"ready": False, "loaded": False, "within_time_limit": True, "not_stopped": True,
-                          "within_retry_budget": True})
+                          "within_retry_budget": True, "load_clean": False})
+        clean = next(each for each in result.get_asset_check_evaluations() if each.check_name == "load_clean")
+        self.assertIn("not run", clean.metadata)  # a waiting load read nothing: no alarm
         self.assertEqual(self.materialized(result), set())
 
     def test_a_failed_load_records_whether_a_rule_stopped_it(self):

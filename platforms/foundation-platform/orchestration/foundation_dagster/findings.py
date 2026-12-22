@@ -38,6 +38,13 @@ packs or on the live hostname, or none to compare. The bake reports `served_vs_g
 complex of the 시도 in the served index with its Gold row's content, and a sample of its profiles live), none from a run
 that names no 시도.
 
+load_clean: ERROR, blocking, when a load in passes (LOAD_COMMANDS) could not take an object it owed (a file whose header
+or rows its contract refuses, or that shrank past its bound), loaded one a person must look at (an export whose lots
+link below its bound), or loaded one that had waited past its window. Every other object of the run is loaded, and its
+tables are materialized before the check fails the run, so what reads them starts (coordinator 2026-12-22: one bad file
+stopped every file of its lane). The load reports `to_see` in its findings, {} from a clean run: each name (a file's
+slug) is in the alarm, sent again when another joins (alerts.NAMES), and its reasons stand here.
+
 Only the bake's command reports served_current, heads_warm and first_sido_held (COMMAND), the bake's and the profile
 export's served_matches_gold (VERIFYING_COMMANDS), only the versions command
 base_pins_held (VERSIONS_COMMAND) and only the edition collector served_edition_current (EDITION_COMMAND), so only their
@@ -51,7 +58,7 @@ did not materialize (every collector's freshness, definitions.freshness_policy),
 (alerts.judge_behind) and a sensor whose stored state a hand set against its code (alerts.judge_drift).
 """
 
-from dagster import AssetCheckResult, AssetCheckSeverity, AssetCheckSpec
+from dagster import AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, MetadataValue
 
 from foundation_dagster import collect_lane
 
@@ -61,7 +68,9 @@ HEADS_WARM = "heads_warm"
 FIRST_SIDO_HELD = "first_sido_held"
 SERVED_EDITION_CURRENT = "served_edition_current"
 SERVED_MATCHES_GOLD = "served_matches_gold"
-CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM, FIRST_SIDO_HELD, SERVED_EDITION_CURRENT, SERVED_MATCHES_GOLD)
+LOAD_CLEAN = "load_clean"
+CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM, FIRST_SIDO_HELD, SERVED_EDITION_CURRENT, SERVED_MATCHES_GOLD,
+          LOAD_CLEAN)
 # The summary's entry a command reports them in.
 SUMMARY_KEY = "findings"
 # The command that reports them: the by-PNU bake's (by_pnu_bake_lane.rs, foundation_publisher_core::pipes::Findings).
@@ -74,12 +83,17 @@ EDITION_COMMAND = "collect-vworld-parcel-edition"
 # (industrial_complex_gold_profile_export/verify.rs).
 VERIFYING_COMMANDS = collect_lane.VERIFYING_COMMANDS
 PROFILE_COMMAND = VERIFYING_COMMANDS[1]
+# The commands that report load_clean: every load of Bronze objects in passes (silver_load_lane.rs run_passes).
+LOAD_COMMANDS = ("run-court-auction-silver", "run-data-go-kr-file-data-silver", "run-legal-dong-code-snapshot-silver",
+                 "run-onbid-public-auction-silver", "run-rt-molit-real-transaction-silver")
+# The metadata key of the things a failed check found bad, by name (alerts.py reads it).
+NAMES = "names"
 
 
 def specs(key, command):
     """The check of a lane's own asset `key` when the lane's `command` reports it: not blocking, as the packs it speaks
     of are already served, and a build that lost a pin built every key; first_sido_held blocking, as nothing is
-    served yet."""
+    served yet, and load_clean, as a run that left a file out did not do its work."""
     return [AssetCheckSpec(SERVED_CURRENT, asset=key, description=(
         "At the end of a serving run the served packs reflect the Gold head it read (findings.py).")),
         AssetCheckSpec(HEADS_WARM, asset=key, description=(
@@ -96,7 +110,10 @@ def specs(key, command):
         command == VERSIONS_COMMAND) + [
         AssetCheckSpec(SERVED_EDITION_CURRENT, asset=key, description=(
             "The newest parcel edition has not waited unserved longer than the source contract allows "
-            "(findings.py)."))] * (command == EDITION_COMMAND)
+            "(findings.py)."))] * (command == EDITION_COMMAND) + [
+        AssetCheckSpec(LOAD_CLEAN, asset=key, blocking=True, description=(
+            "Every object the load owed is loaded, in time, and none needs a person's look (findings.py)."))] * (
+        command in LOAD_COMMANDS)
 
 
 def results(key, summary):
@@ -143,6 +160,11 @@ def results(key, summary):
                       "live drifted": int(verified.get("live_drifted") or 0),
                       "live failed": int(verified.get("live_failed") or 0),
                       "differing": ", ".join(verified.get("differing") or []) or "none"}))
+    to_see = found.get("to_see")
+    if isinstance(to_see, dict):
+        results.append(AssetCheckResult(
+            check_name=LOAD_CLEAN, asset_key=key, passed=not to_see, severity=AssetCheckSeverity.ERROR,
+            metadata={NAMES: ", ".join(sorted(to_see)), "reasons": MetadataValue.json(to_see)} if to_see else {}))
     lost = found.get("lost_base_pins")
     if isinstance(lost, dict):
         results.append(AssetCheckResult(check_name=BASE_PINS_HELD, asset_key=key, passed=not lost,

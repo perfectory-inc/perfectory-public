@@ -89,6 +89,10 @@ fn find_retain_days(value: &JsonValue) -> Option<i64> {
 /// Unrecorded objects inside the horizon, oldest first, at most `max_objects` of them; those older
 /// than the window whose window ran out after the table's first snapshot (`born_at`) are also named
 /// late.
+///
+/// A source's newest object is owed past the horizon too while the table still records an older one of the source:
+/// records expire oldest first, so its own would be there. A file no load could take (`silver_load_lane`'s held) so
+/// stays owed, and seen, until it loads or a later one takes its place.
 pub(crate) fn select(
     listed: &[LedgerObject],
     recorded: &BTreeSet<String>,
@@ -100,13 +104,35 @@ pub(crate) fn select(
 ) -> Selection {
     let late_before = now - Duration::days(window_days);
     let horizon = now - Duration::days(horizon_days);
+    let mut newest: BTreeMap<&str, &LedgerObject> = BTreeMap::new();
+    let mut oldest_recorded: BTreeMap<&str, DateTime<Utc>> = BTreeMap::new();
+    for object in listed {
+        let slug = object.source_slug.as_str();
+        let held = newest.entry(slug).or_insert(object);
+        if (object.landed_at, &object.key) > (held.landed_at, &held.key) {
+            *held = object;
+        }
+        if !object.is_owed(recorded, None) {
+            let oldest = oldest_recorded.entry(slug).or_insert(object.landed_at);
+            *oldest = object.landed_at.min(*oldest);
+        }
+    }
+    let told = |object: &LedgerObject| {
+        let slug = object.source_slug.as_str();
+        newest
+            .get(slug)
+            .is_some_and(|newest| newest.key == object.key)
+            && oldest_recorded
+                .get(slug)
+                .is_some_and(|oldest| *oldest < object.landed_at)
+    };
     let mut owed = Vec::new();
     let mut selection = Selection {
         listed: listed.len(),
         ..Selection::default()
     };
     for object in listed {
-        if object.landed_at < horizon {
+        if object.landed_at < horizon && !told(object) {
             selection.beyond_horizon += 1;
         } else if !object.is_owed(recorded, None) {
             selection.recorded += 1;
@@ -237,12 +263,14 @@ pub(crate) struct PlanRequest<'a> {
     pub(crate) window_days: i64,
     pub(crate) max_objects: usize,
     pub(crate) output_dir: &'a Path,
+    /// The objects the run could not load: not planned again in it.
+    pub(crate) held: &'a BTreeSet<String>,
 }
 
 /// What a plan owes: the objects fetched (and their keys), and those of them that are late.
 pub(crate) struct Planned {
     pub(crate) owed: usize,
-    pub(crate) late: usize,
+    pub(crate) late: Vec<String>,
     pub(crate) keys: Vec<String>,
 }
 
@@ -276,6 +304,7 @@ pub async fn run() -> anyhow::Result<()> {
         window_days,
         max_objects,
         output_dir: &output_dir,
+        held: &BTreeSet::new(),
     })
     .await
     .map(|_| ())
@@ -310,6 +339,7 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
         window_days,
         max_objects,
         output_dir,
+        held,
     } = *request;
     let horizon_days = snapshot_retain_days()? - HORIZON_MARGIN_DAYS;
     if window_days < 1 || window_days >= horizon_days {
@@ -323,7 +353,8 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
             .context("a Silver load plan reads R2 with the lakehouse reader key")?,
     );
     let ledger = ledger_from_env().await?;
-    let listed = objects_of(&ledger, slugs).await?;
+    let mut listed = objects_of(&ledger, slugs).await?;
+    listed.retain(|object| !held.contains(&object.key));
     ledger.close().await;
     // The catalog the environment names: the current one, or Lakekeeper with the lane's client.
     let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
@@ -428,7 +459,7 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
     );
     Ok(Planned {
         owed: objects.len(),
-        late: selection.late.len(),
+        late: selection.late,
         keys: selection.owed.clone(),
     })
 }
@@ -556,6 +587,26 @@ mod tests {
         );
         assert!(selection.owed.is_empty(), "{:?}", selection.owed);
         assert_eq!((selection.recorded, selection.beyond_horizon), (1, 1));
+    }
+
+    /// A held file (`silver_load_lane`) went out of every plan at the horizon, and its run then passed as if it had
+    /// loaded.
+    #[test]
+    fn a_source_s_newest_object_stays_owed_past_the_horizon_while_an_older_one_is_recorded() {
+        let listed = [
+            object("loaded.gz", "2098-06-01T00:00:00Z"),
+            object("held.gz", "2098-11-01T00:00:00Z"),
+        ];
+        let owed = |recorded: &BTreeSet<String>| {
+            let now = at("2099-01-10T06:00:00Z");
+            select(&listed, recorded, now, 7, 28, 10, None).owed
+        };
+        let recorded = BTreeSet::from([listed[0].key.clone()]);
+        assert_eq!(owed(&recorded), [listed[1].key.clone()]);
+        assert!(
+            owed(&BTreeSet::new()).is_empty(),
+            "no record reaches that far back: its own may have expired"
+        );
     }
 
     #[test]

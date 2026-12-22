@@ -195,6 +195,20 @@ pub fn gate_verdict(
     Ok(())
 }
 
+/// Drops the refusals of `gate` on `table` the run recorded ([`gate_verdict`]): what they refused has given way to
+/// a later file the gate passed, so the run ends on that one's verdict.
+pub fn drop_refusals(gate: &str, table: &str) {
+    if let Some(session) = session() {
+        let mut verdicts = session.gates.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(judged) = verdicts
+            .judged
+            .get_mut(&(gate.to_owned(), table.to_owned()))
+        {
+            judged.retain(|verdict| verdict.passed);
+        }
+    }
+}
+
 /// One verdict of a gate on a table ([`gate_verdict`]).
 #[derive(Debug, Clone, PartialEq)]
 struct Judgment {

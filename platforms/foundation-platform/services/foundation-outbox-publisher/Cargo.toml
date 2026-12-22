@@ -78,6 +78,7 @@ collection-infrastructure = { workspace = true, features = ["court-auction-brows
 rustix = { workspace = true }
 
 [dev-dependencies]
+encoding_rs = { workspace = true }
 lakehouse-domain = { workspace = true, features = ["fixtures"] }
 image = { workspace = true }
 foundation-publisher-collection = { workspace = true, features = ["test-fixtures"] }

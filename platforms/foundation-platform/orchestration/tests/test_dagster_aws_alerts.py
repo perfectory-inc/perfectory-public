@@ -467,6 +467,41 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.assertIn("Lane recovered", self.texts()[-1])
         self.assertIn("`x_collect_automation`", self.texts()[-1])
 
+    def test_a_file_that_joins_the_held_ones_is_sent_though_the_lane_already_fails(self):
+        from dagster import AssetKey, AssetSpec, Definitions, MaterializeResult, multi_asset
+
+        findings, key = self.alerts.findings, AssetKey(["iceberg", "silver", "x"])
+        held = {}
+
+        @multi_asset(specs=[AssetSpec(key)], check_specs=findings.specs(key, findings.LOAD_COMMANDS[0]))
+        def load():
+            yield MaterializeResult(asset_key=key)
+            yield from findings.results(key, {findings.SUMMARY_KEY: {"to_see": dict(held)}})
+
+        repository = Definitions(assets=[load]).get_repository_def()
+
+        def run_and_tick(cursor):
+            self.launch(load, "x_silver")
+            before = len(self.topic.messages)
+            cursor = self.tick(repository, cursor)
+            return cursor, self.texts()[before:]
+
+        cursor, sent = run_and_tick(self.tick(repository))
+        self.assertEqual(sent, [])
+        held["railway_station"] = ["not loaded"]
+        cursor, sent = run_and_tick(cursor)
+        self.assertIn("`railway_station`", sent[-1])
+        cursor, sent = run_and_tick(cursor)
+        self.assertEqual(sent, [], "the same file held again is not news")
+        held["port"] = ["not loaded"]
+        cursor, sent = run_and_tick(cursor)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("`port`", sent[0])
+        self.assertNotIn("`railway_station`", sent[0])
+        held.clear()
+        cursor, sent = run_and_tick(cursor)
+        self.assertIn("Lane recovered", sent[-1])
+
     def test_a_service_left_behind_its_gold_is_its_lanes_incident_until_a_run_serves_the_gold_head(self):
         from dagster import AssetKey, AssetSpec, Definitions, MaterializeResult, multi_asset
 

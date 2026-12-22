@@ -255,6 +255,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
         edition = command_source(findings.EDITION_COMMAND).read_text(encoding="utf-8")
         profiles = (PUBLISHER / "industrial_complex_gold_profile_export.rs").read_text(encoding="utf-8")
         builds = (PUBLISHER / "kind_versions_build.rs").read_text(encoding="utf-8")
+        passes = (PUBLISHER / "silver_load_lane.rs").read_text(encoding="utf-8")
         self.assertRegex(NATIONAL_CHECKS.read_text(encoding="utf-8"),
                          r"if let Some\(gate\) = check\.bound \{[^}]*gate_verdict\(\s*gate,")
         declared, unreported = set(), set()
@@ -276,6 +277,9 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                     continue
                 elif spec.name == findings.HEADS_WARM and lane["command"] == findings.COMMAND \
                         and "heads_unwarmed" in bake:
+                    continue
+                elif spec.name == findings.LOAD_CLEAN and lane["command"] in findings.LOAD_COMMANDS \
+                        and '"to_see": found' in passes:
                     continue
                 elif spec.name == findings.FIRST_SIDO_HELD and lane["command"] == findings.COMMAND \
                         and "findings.first_sido = Some(" in bake:

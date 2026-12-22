@@ -8,7 +8,9 @@ use anyhow::{bail, ensure, Context};
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
 
-use super::{edition_id, file_rows::RowSink, literal, text, FileEntry, FileRows, PlannedFile};
+use super::{
+    current, edition_id, file_rows::RowSink, literal, text, texts, FileEntry, FileRows, PlannedFile,
+};
 use crate::{
     duckdb_parquet_stage::{clone_engine, DuckDbParquetStage},
     provider_csv,
@@ -41,15 +43,47 @@ pub fn decode(bytes: &[u8], encoding: &str) -> anyhow::Result<String> {
     }
 }
 
+impl FileEntry {
+    /// The header columns an edition may come without (`optional_header`: no table column, screen or calculation
+    /// reads them); its rows then hold an empty cell there.
+    fn optional_header(&self) -> anyhow::Result<Vec<String>> {
+        self.spec()?
+            .get("optional_header")
+            .map_or_else(|| Ok(Vec::new()), |names| texts(names, "optional_header"))
+    }
+}
+
+/// How many rows the newest period of the table has, for a file that is one period each: what a new period's shrink
+/// is judged from, since none of its own rows is there yet. 0 for any other file.
+///
+/// It makes `file_current` anew: read it before the edition's own [`current`].
+///
+/// # Errors
+/// As [`current`].
+pub fn newest_period_rows(
+    stage: &DuckDbParquetStage,
+    file: &FileEntry,
+    contract: &LakehouseTableContract,
+    compared_with: &str,
+) -> anyhow::Result<u64> {
+    let Some(period) = file.period_column() else {
+        return Ok(0);
+    };
+    let period = file.cell(period)?;
+    let newest = format!("{period} = (SELECT max({period}) FROM {compared_with})");
+    current(stage, file, contract, compared_with, &newest)
+}
+
 /// One data part, `text` decoded, read by `DuckDB`'s CSV reader (`provider_csv`): refused unless its
-/// header is `header` exactly and every row has the header's width (or less, when `short_as_empty`:
-/// the missing cells are then empty). A row's line number is its record's place in the part (the
+/// header is `header` exactly, but for `optional` columns it may leave out, and every row has its
+/// width (or less, when `short_as_empty`: the missing cells are then empty). A row's cell of a
+/// column left out is empty. A row's line number is its record's place in the part (the
 /// header is record 1); a row of blank cells is left out and still counted.
 fn push_csv(
     stage: &DuckDbParquetStage,
     sink: &mut RowSink<'_>,
     text: &str,
-    header: &[String],
+    (header, optional): (&[String], &[String]),
     name: &str,
     short_as_empty: bool,
 ) -> anyhow::Result<()> {
@@ -57,11 +91,32 @@ fn push_csv(
     // The appender holds the stage's connection; the records stream on a second one.
     let reader = clone_engine(stage.connection())?;
     let mut header_read = false;
+    let mut left_out = Vec::new();
     // One cell more than the header: a longer row then shows as one.
     provider_csv::for_each_record(&reader, &part, b',', header.len() + 1, |record, mut row| {
         if record == 1 {
             let found = row.iter().map(|cell| py_strip(cell)).collect::<Vec<_>>();
-            ensure!(found == header, "{name}: the header is not the contract's");
+            left_out = (0..header.len())
+                .filter(|&at| {
+                    optional.contains(&header[at]) && !found.contains(&header[at].as_str())
+                })
+                .collect();
+            ensure!(
+                found.iter().copied().eq(header
+                    .iter()
+                    .enumerate()
+                    .filter(|(at, _)| !left_out.contains(at))
+                    .map(|(_, title)| title.as_str())),
+                "{name}: the header is not the contract's: missing {:?}, new {:?}",
+                header
+                    .iter()
+                    .filter(|title| !found.contains(&title.as_str()))
+                    .collect::<Vec<_>>(),
+                found
+                    .iter()
+                    .filter(|title| !header.iter().any(|known| known == *title))
+                    .collect::<Vec<_>>()
+            );
             header_read = true;
             return Ok(());
         }
@@ -69,12 +124,15 @@ fn push_csv(
             sink.blank += 1;
             return Ok(());
         }
+        let width = header.len() - left_out.len();
         ensure!(
-            row.len() == header.len() || (short_as_empty && row.len() < header.len()),
-            "{name}: row {record} does not have the header's {} cells",
-            header.len()
+            row.len() == width || (short_as_empty && row.len() < width),
+            "{name}: row {record} does not have the header's {width} cells"
         );
-        row.resize(header.len(), String::new());
+        row.resize(width, String::new());
+        for &at in &left_out {
+            row.insert(at, String::new());
+        }
         sink.push(usize::try_from(record)?, &row)
     })?;
     ensure!(header_read, "{name}: the header is not the contract's");
@@ -234,6 +292,7 @@ pub fn read_file(
     path: &Path,
 ) -> anyhow::Result<FileRows> {
     let header = file.header()?;
+    let optional = file.optional_header()?;
     let short_as_empty = file.short_rows_read_as_empty()?;
     let connection = stage.connection();
     connection.execute_batch(
@@ -252,7 +311,14 @@ pub fn read_file(
         "csv" => {
             let encoding = text(&file.entry["encoding"], "encoding")?;
             let text = decode(&std::fs::read(path)?, encoding).with_context(|| slug.clone())?;
-            push_csv(stage, &mut sink, &text, &header, slug, short_as_empty)?;
+            push_csv(
+                stage,
+                &mut sink,
+                &text,
+                (&header, &optional),
+                slug,
+                short_as_empty,
+            )?;
         }
         "zip" => {
             let member = &file.entry["member"];
@@ -281,7 +347,14 @@ pub fn read_file(
                 let part = format!("{slug} {name}");
                 match file.split_by()? {
                     Some(delimiter) => push_split(&mut sink, &text, &header, &delimiter, &part)?,
-                    None => push_csv(stage, &mut sink, &text, &header, &part, short_as_empty)?,
+                    None => push_csv(
+                        stage,
+                        &mut sink,
+                        &text,
+                        (&header, &optional),
+                        &part,
+                        short_as_empty,
+                    )?,
                 }
                 connection.execute_batch(&format!(
                     "CREATE OR REPLACE TEMP MACRO member_name() AS {}; \
