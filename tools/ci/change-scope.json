@@ -564,22 +564,6 @@
         ]
       },
       {
-        "name": "npm-security-overrides-self-test",
-        "paths": [
-          "tools/npm/**"
-        ]
-      },
-      {
-        "name": "npm-security-overrides",
-        "paths": [
-          "tools/npm/**",
-          "tools/technology-versions.contract.json",
-          "**/package.json",
-          "**/pnpm-lock.yaml",
-          "**/pnpm-workspace.yaml"
-        ]
-      },
-      {
         "name": "foundation-ci-scope-self-test",
         "paths": [
           "scripts/ci/**",

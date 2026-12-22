@@ -84,10 +84,11 @@ class Sync:
         self.rewrite(
             self.matching(lambda p: p.name == "package.json" and str(p).startswith(PACKAGE_JSON_ROOTS)), manifest
         )
-        # A pnpm workspace's catalog: the versions its members' package.json name as `catalog:`, quoted as JSON.
+        # A pnpm workspace's catalog (the versions its members' package.json name as `catalog:`) and the overrides that
+        # name a pinned package whole, both quoted as JSON.
         self.rewrite(
             self.matching(lambda p: p.name == "pnpm-workspace.yaml"),
-            lambda name, text: re.sub(r"^catalog:\n(?:[ \t]+.*\n)*", lambda block: manifest(name, block[0]), text, flags=re.M),
+            lambda name, text: re.sub(r"^(?:catalog|overrides):\n(?:[ \t]+.*\n)*", lambda block: manifest(name, block[0]), text, flags=re.M),
         )
 
         def workflow(_: str, text: str) -> str:

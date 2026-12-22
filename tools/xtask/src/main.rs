@@ -9,7 +9,6 @@
 //!   cargo xtask verify <area|all>   # area slugs: tools/areas.contract.json, plus `tooling`
 //!   cargo xtask verify <area> --affected   # a pull request: only the crates it reaches
 //!   cargo xtask docs   # monorepo-wide lychee internal-link check (offline)
-//!   cargo xtask npm <command>   # npm overrides, lockfiles and advisory patches (src/npm.rs)
 //!   cargo xtask ci <command>    # CI steps: install-cargo-deny, osv-gate, cargo-deny (src/ci.rs)
 
 use std::path::{Path, PathBuf};
@@ -19,7 +18,6 @@ mod cargo_verify;
 mod ci;
 mod coverage;
 mod live;
-mod npm;
 mod process;
 mod python_node;
 mod selection;
@@ -695,13 +693,7 @@ fn main() {
                 exit(1);
             }
         }
-        Some("npm") => {
-            if let Err(message) = npm::run(&repo_root(), &args[1..]) {
-                eprintln!("xtask npm: {message}");
-                exit(1);
-            }
-        }
-        _ => fail_usage("usage: cargo xtask <verify <area|all> | integration <area|all> | docs | live r2-lakehouse | npm <command> | ci <command>>"),
+        _ => fail_usage("usage: cargo xtask <verify <area|all> | integration <area|all> | docs | live r2-lakehouse | ci <command>>"),
     }
 }
 
@@ -712,25 +704,6 @@ fn docs() {
     let mut command = Command::new("bash");
     command.current_dir(&root).arg("scripts/ci/lychee-docs.sh");
     run(&mut command);
-}
-
-/// Read one immutable image reference from the repository-wide image SSOT.
-fn container_image(root: &Path, key: &str) -> String {
-    let path = root.join("tools/container-images.env");
-    let contents = std::fs::read_to_string(&path).unwrap_or_else(|error| {
-        eprintln!("xtask: cannot read {}: {error}", path.display());
-        exit(1);
-    });
-    let prefix = format!("{key}=");
-    contents
-        .lines()
-        .find_map(|line| line.strip_prefix(&prefix))
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| {
-            eprintln!("xtask: {key} is missing from {}", path.display());
-            exit(1);
-        })
 }
 
 /// Canonical verification for one area — the single policy.
