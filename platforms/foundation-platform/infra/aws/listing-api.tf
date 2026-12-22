@@ -16,20 +16,20 @@ locals {
   listing_photo_marker_prefix = local.listing_photo_heads.listing_photo_public
   listing_photo_purge         = local.listing_api.photo_purge
   # What a photo's key is purged at: each display size of a listing photo (r2-connections parcel_media.marked, the
-  # gateway's sizedPhoto) and the file of a photo the shared store had, on each photo host as the front door names them
-  # (infra/cdn photos.tf photo_hosts); a URL is a prefix and the key.
+  # gateway's sizedPhoto) on each photo host as the front door names them (infra/cdn photos.tf photo_hosts); a URL is
+  # a prefix and the key.
   listing_photo_media = jsondecode(file("${path.module}/../../config/r2-connections.contract.json"))
   listing_photo_hosts = sort(distinct([
     jsondecode(file("${path.module}/../../config/cdn-front-door.contract.json")).doors.catalog.origin_hostname,
     local.listing_photo_media.parcel_by_pnu_gateway.section_packs.preview_worker.public_hostname,
   ]))
-  listing_photo_purge_prefixes = flatten([for host in local.listing_photo_hosts : concat(["https://${host}/"], flatten([
+  listing_photo_purge_prefixes = flatten([for host in local.listing_photo_hosts : [
     for format in local.listing_photo_media.parcel_media.display.formats : [
       for width in local.listing_photo_media.parcel_media.display.widths :
       "https://${host}/${local.listing_photo_media.parcel_media.marked.sized_prefix}width=${width},fit=${local.listing_photo_media.parcel_media.display.fit},format=${format.format},metadata=${local.listing_photo_media.parcel_media.display.metadata}/"
       if width <= try(format.max_width, width)
     ]
-  ]))])
+  ]])
   listing_api_logs = {
     logDriver = "awslogs"
     options = {
@@ -200,29 +200,25 @@ resource "aws_ecs_task_definition" "listing_api" {
       essential = true
       command   = ["/opt/foundation-platform/release/foundation-listing-api"]
       # The password reaches sqlx as PGPASSWORD (the URL names none), as the staff task's (staff.tf).
-      environment = concat(
-        [
-          { name = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value = "127.0.0.1:${local.listing_api_service.api_port}" },
-          { name = "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.listing_api.per_task) },
-          { name = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value = "postgres://${local.foundation.listing_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-listing-api" },
-          { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },
-          # Writes: a member's token is verified against the public issuer, and the member API answers who they are and
-          # which offices they hold, as the member task verifies (member-api.tf).
-          { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
-          { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value = local.member_internal_url },
-          # Places: each listing's PNUs asked of the data API's place lookup through the API edge, as the products read it.
-          { name = "FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL", value = "https://${local.contract.api_edge.hostname}" },
-          # Photo uploads: the vendor's keys through the task's own alias.
-          { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR", value = aws_lambda_function.r2_vend.function_name },
-          { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS", value = aws_lambda_alias.listing_photos.name },
-          # Photo purges: the queue, the zone and the URL prefixes of a key.
-          { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_QUEUE", value = aws_sqs_queue.listing_photo_purge.url },
-          { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_ZONE", value = local.contract.ci.cloudflare.zones["perfectory.io"] },
-          { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_PREFIXES", value = jsonencode(local.listing_photo_purge_prefixes) },
-        ],
-        # One-off (item 12): the old listings' public photos moved to the private form at the start (src/rehome.rs).
-        [for mode in compact([try(local.listing_api.rehome_photos, "")]) : { name = "FOUNDATION_PLATFORM_LISTING_API_REHOME_PHOTOS", value = mode }],
-      )
+      environment = [
+        { name = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value = "127.0.0.1:${local.listing_api_service.api_port}" },
+        { name = "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.listing_api.per_task) },
+        { name = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value = "postgres://${local.foundation.listing_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-listing-api" },
+        { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },
+        # Writes: a member's token is verified against the public issuer, and the member API answers who they are and
+        # which offices they hold, as the member task verifies (member-api.tf).
+        { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
+        { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value = local.member_internal_url },
+        # Places: each listing's PNUs asked of the data API's place lookup through the API edge, as the products read it.
+        { name = "FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL", value = "https://${local.contract.api_edge.hostname}" },
+        # Photo uploads: the vendor's keys through the task's own alias.
+        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR", value = aws_lambda_function.r2_vend.function_name },
+        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS", value = aws_lambda_alias.listing_photos.name },
+        # Photo purges: the queue, the zone and the URL prefixes of a key.
+        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_QUEUE", value = aws_sqs_queue.listing_photo_purge.url },
+        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_ZONE", value = local.contract.ci.cloudflare.zones["perfectory.io"] },
+        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_PREFIXES", value = jsonencode(local.listing_photo_purge_prefixes) },
+      ]
       secrets = concat(
         [{ name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_listing.arn}:password::" }],
         [for name, parameter in local.listing_api_catalog : { name = name, valueFrom = parameter }],
