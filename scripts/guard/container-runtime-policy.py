@@ -50,7 +50,8 @@ def main() -> int:
     compose_model.conftest_binary()
     compose_model.compose_binary()
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-        found = [(name, message) for name, messages in zip(names, pool.map(lambda name: judge(root, name), names))
+        found = [(name, message) for name, messages in zip(names, pool.map(lambda name: judge(root, name), names),
+                                                        strict=True)
                  for message in messages]
     for name, message in found:
         print(f"FAIL container-runtime-policy: {name}: {message}", file=sys.stderr)
