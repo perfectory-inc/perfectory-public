@@ -8,7 +8,7 @@
 //!
 //! - **The snapshot is pinned or singular, never sorted-first.** Monthly zips accumulate, and a
 //!   silently chosen first month would load an unverified snapshot into canonical
-//!   (`locate_zip_object`, shared with the unit export rather than copied from it).
+//!   (`locate_zip_object`).
 //! - **The summary counts what was left behind.** Reason counts are written even when a reason
 //!   never fired — a metric that appears only on failure cannot be told apart from one nobody
 //!   collected.
@@ -18,13 +18,15 @@
 
 use std::{
     collections::BTreeMap,
-    fs::{self, File},
-    io::{BufWriter, Write as _},
     path::{Path, PathBuf},
 };
 
 use anyhow::{bail, Context};
 use chrono::{DateTime, Utc};
+use foundation_publisher_silver::building_register_zip_lines::decode_zip_lines;
+use foundation_publisher_silver::register_handoff::{
+    bronze_object_key, locate_zip_object, utc_from_env, write_file, JsonlWriter,
+};
 use foundation_publisher_silver::sigungu_crosswalk::{hub_sido_tally, hub_sigungu_crosswalk};
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
 use lakehouse_application::building_register_title_silver_plan::{
@@ -33,9 +35,6 @@ use lakehouse_application::building_register_title_silver_plan::{
     BuildingRegisterTitleSilverRowsInput,
 };
 
-use crate::building_register_unit_silver_export::{
-    bronze_object_key, decode_zip_lines, locate_zip_object,
-};
 use crate::hub_provider_release::{ProviderMonth, ProviderRelease};
 use foundation_shared_kernel::settings;
 
@@ -65,7 +64,7 @@ impl TitleExportConfig {
             output_path: PathBuf::from(settings::required(&env_name("OUTPUT_PATH"))?),
             summary_path: settings::one(&env_name("SUMMARY_PATH"))?.map(PathBuf::from),
             source_snapshot_id: settings::required(&env_name("SOURCE_SNAPSHOT_ID"))?,
-            valid_from_utc: parse_valid_from_env()?,
+            valid_from_utc: utc_from_env(&env_name("VALID_FROM_UTC"))?,
             max_rows: settings::one_parsed::<usize>(&env_name("MAX_ROWS"))?,
         })
     }
@@ -109,14 +108,7 @@ fn export_handoff_via(
     )?;
     let bronze_object_key = bronze_object_key(&config.bronze_local_object_root, &object_path)?;
 
-    if let Some(parent) = config.output_path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create output directory {}", parent.display()))?;
-    }
-    let output = File::create(&config.output_path)
-        .with_context(|| format!("failed to create {}", config.output_path.display()))?;
-    let mut writer = BufWriter::new(output);
-
+    let mut writer = JsonlWriter::new(&config.output_path, None)?;
     let ingested_at_utc = Utc::now();
     let mut row_count = 0usize;
     let mut kind_counts = BTreeMap::<String, u64>::new();
@@ -148,8 +140,7 @@ fn export_handoff_via(
             let jsonl = building_register_title_silver_row_to_jsonl(row)
                 .context("failed to serialize building-register title Silver row")?;
             writer
-                .write_all(jsonl.as_bytes())
-                .and_then(|()| writer.write_all(b"\n"))
+                .write_line(&jsonl)
                 .context("failed to write building-register title Silver handoff")?;
             row_count += 1;
             *kind_counts
@@ -234,25 +225,17 @@ fn write_summary(
         "sigungu_sido": sido,
     });
     let bytes = serde_json::to_vec(&summary).context("failed to serialize the title summary")?;
-    if let Some(parent) = summary_path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create directory {}", parent.display()))?;
-    }
-    fs::write(summary_path, bytes)
-        .with_context(|| format!("failed to write {}", summary_path.display()))?;
-    Ok(())
-}
-
-fn parse_valid_from_env() -> anyhow::Result<DateTime<Utc>> {
-    let raw = settings::required(&env_name("VALID_FROM_UTC"))?;
-    Ok(DateTime::parse_from_rfc3339(&raw)
-        .with_context(|| format!("invalid valid_from_utc: {raw}"))?
-        .to_utc())
+    write_file(summary_path, &bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        fs::{self, File},
+        io::Write as _,
+    };
+
     use zip::write::SimpleFileOptions;
 
     /// The export under the seed's own pairs; the real `export_handoff` needs a projection file.

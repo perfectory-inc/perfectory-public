@@ -3,8 +3,6 @@
 use foundation_shared_kernel::settings;
 use std::{
     collections::BTreeMap,
-    fs::{self, File},
-    io::{BufRead, BufReader, BufWriter, Write as _},
     path::{Path, PathBuf},
 };
 
@@ -16,17 +14,20 @@ mod parent_key_tests;
 use anyhow::{bail, Context};
 use chrono::{DateTime, Utc};
 use foundation_publisher_silver::{
-    json_lines_parquet::JsonLinesParquet, sigungu_crosswalk::hub_sigungu_crosswalk,
+    building_register_zip_lines::decode_zip_lines,
+    register_handoff::{
+        bronze_object_key, locate_zip_object, utc_from_env, write_file, HandoffWriter, OutputFormat,
+    },
+    sigungu_crosswalk::hub_sigungu_crosswalk,
 };
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
 use lakehouse_application::{
     building_register_unit_silver_row_to_jsonl,
     normalize_building_register_unit_silver_rows_with_parent_keys,
     parse_building_register_unit_source_row_from_hub_bulk_text_line_via,
-    parse_building_title_building_link_from_hub_bulk_text_line, BuildingRegisterUnitSilverRow,
+    parse_building_title_building_link_from_hub_bulk_text_line,
     BuildingRegisterUnitSilverRowsInput, BuildingTitleKeyIndex,
 };
-use zip::ZipArchive;
 
 const DEFAULT_SOURCE_SLUG: &str = "hubgokr__building_register_exclusive_unit";
 const DEFAULT_BASIS_SOURCE_SLUG: &str = "hubgokr__building_register_basis_outline";
@@ -65,12 +66,6 @@ struct LinkExportCounts {
     null_pnu_rows: u64,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum OutputFormat {
-    Jsonl,
-    Parquet,
-}
-
 /// Runs the local building-register unit Bronze-to-Silver normalization export.
 pub async fn run() -> anyhow::Result<()> {
     let config = UnitExportConfig::from_env()?;
@@ -97,8 +92,12 @@ fn export_handoff_via(
     let building_keys = &inputs.titles;
     inputs.verify_unchanged()?;
 
-    let mut output_writer =
-        SilverRowWriter::new(&config.output_path, config.chunk_rows, config.output_format)?;
+    let mut output_writer = HandoffWriter::new(
+        &lakehouse_domain::SILVER_BUILDING_REGISTER_UNITS,
+        &config.output_path,
+        config.chunk_rows,
+        config.output_format,
+    )?;
     let ingested_at_utc = Utc::now();
     let mut row_count = 0usize;
     let mut accepted_count = 0u64;
@@ -134,8 +133,11 @@ fn export_handoff_via(
             &inputs.basis,
         )
         .context("failed to build building-register unit Silver row")?;
-        output_writer.write_rows(&rows)?;
         for row in &rows {
+            output_writer.write_line(
+                &building_register_unit_silver_row_to_jsonl(row)
+                    .context("failed to serialize building-register unit Silver row")?,
+            )?;
             row_count += 1;
             if row.normalization_status == "accepted" {
                 accepted_count += 1;
@@ -221,152 +223,19 @@ impl UnitExportConfig {
             source_snapshot_id: settings::required(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_SOURCE_SNAPSHOT_ID",
             )?,
-            valid_from_utc: parse_valid_from_env()?,
+            valid_from_utc: utc_from_env(
+                "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_VALID_FROM_UTC",
+            )?,
             max_rows: settings::one_parsed::<usize>(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_MAX_ROWS",
             )?,
-            output_format: OutputFormat::from_env()?,
+            output_format: OutputFormat::from_env(
+                "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_OUTPUT_FORMAT",
+            )?,
             chunk_rows: settings::one_parsed::<usize>(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_CHUNK_ROWS",
             )?,
         })
-    }
-}
-
-impl OutputFormat {
-    fn from_env() -> anyhow::Result<Self> {
-        let Some(raw) = settings::one(
-            "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_OUTPUT_FORMAT",
-        )?
-        else {
-            return Ok(Self::Jsonl);
-        };
-        match raw.as_str() {
-            "jsonl" => Ok(Self::Jsonl),
-            "parquet" => Ok(Self::Parquet),
-            _ => bail!(
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_OUTPUT_FORMAT must be one of jsonl, parquet"
-            ),
-        }
-    }
-}
-
-/// Chooses one zip from a prefix that may accumulate monthly snapshots.
-/// A pin selects its exact object; without a pin, only a single zip is accepted.
-/// Multiple unpinned zips fail loudly instead of silently selecting the first month.
-pub(crate) fn locate_zip_object(
-    root: &Path,
-    slug: &str,
-    pinned_object: Option<&str>,
-    label: &str,
-) -> anyhow::Result<PathBuf> {
-    let source_root = root.join("bronze").join(format!("source={slug}"));
-    if !source_root.is_dir() {
-        bail!(
-            "{label} Bronze source directory not found: {}",
-            source_root.display()
-        );
-    }
-    if let Some(object) = pinned_object {
-        let pinned = source_root.join(object);
-        if !pinned.is_file() {
-            bail!(
-                "pinned {label} Bronze object not found: {}",
-                pinned.display()
-            );
-        }
-        return Ok(pinned);
-    }
-    let mut zips = Vec::new();
-    for entry in fs::read_dir(&source_root)
-        .with_context(|| format!("failed to read {}", source_root.display()))?
-    {
-        let path = entry
-            .with_context(|| format!("failed to read entry in {}", source_root.display()))?
-            .path();
-        if path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
-        {
-            zips.push(path);
-        }
-    }
-    zips.sort();
-    if zips.len() > 1 {
-        bail!(
-            concat!(
-                "{} Bronze source {} holds {} zips; monthly snapshots are ambiguous; ",
-                "set the source_object pin to the exact zip to export"
-            ),
-            label,
-            source_root.display(),
-            zips.len()
-        );
-    }
-    zips.into_iter()
-        .next()
-        .with_context(|| format!("no {label} Bronze zip found in {}", source_root.display()))
-}
-
-pub(crate) fn decode_zip_lines(
-    object_path: &Path,
-    max_rows: Option<usize>,
-    mut on_line: impl FnMut(&str, u64) -> anyhow::Result<()>,
-) -> anyhow::Result<()> {
-    let file = File::open(object_path).with_context(|| {
-        format!(
-            "failed to open building-register unit Bronze zip {}",
-            object_path.display()
-        )
-    })?;
-    let mut archive = ZipArchive::new(file).with_context(|| {
-        format!(
-            "failed to read building-register unit Bronze zip {}",
-            object_path.display()
-        )
-    })?;
-    let entry_index = single_file_entry_index(&mut archive)?;
-    let entry = archive
-        .by_index(entry_index)
-        .with_context(|| format!("failed to open zip entry {entry_index}"))?;
-    let reader = BufReader::new(entry);
-
-    let mut decoded = 0usize;
-    for (line_index, line_result) in reader.lines().enumerate() {
-        if matches!(max_rows, Some(limit) if decoded >= limit) {
-            break;
-        }
-        let line =
-            line_result.with_context(|| format!("failed to read line {}", line_index + 1))?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        let line_number = u64::try_from(line_index + 1).context("line number exceeded u64")?;
-        on_line(line.as_str(), line_number)?;
-        decoded += 1;
-    }
-    Ok(())
-}
-
-fn single_file_entry_index<R: std::io::Read + std::io::Seek>(
-    archive: &mut ZipArchive<R>,
-) -> anyhow::Result<usize> {
-    let mut file_indexes = Vec::new();
-    for index in 0..archive.len() {
-        let entry = archive
-            .by_index_raw(index)
-            .with_context(|| format!("failed to inspect zip entry {index}"))?;
-        if !entry.is_dir() {
-            file_indexes.push(index);
-        }
-    }
-    match file_indexes.as_slice() {
-        [index] => Ok(*index),
-        [] => bail!("building-register unit Bronze zip must contain one TXT file, found none"),
-        indexes => bail!(
-            "building-register unit Bronze zip must contain one TXT file, found {}",
-            indexes.len()
-        ),
     }
 }
 
@@ -431,195 +300,13 @@ fn write_summary(
     write_file(summary_path, &payload)
 }
 
-pub(crate) fn bronze_object_key(root: &Path, object_path: &Path) -> anyhow::Result<String> {
-    let relative = object_path.strip_prefix(root).with_context(|| {
-        format!(
-            "object {} is not under root {}",
-            object_path.display(),
-            root.display()
-        )
-    })?;
-    Ok(relative.to_string_lossy().replace('\\', "/"))
-}
-
-fn create_file_writer(path: &Path) -> anyhow::Result<BufWriter<File>> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create output directory {}", parent.display()))?;
-    }
-    let file =
-        File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
-    Ok(BufWriter::new(file))
-}
-
-fn prepare_clean_output_dir(path: &Path, label: &str) -> anyhow::Result<()> {
-    if path.exists() {
-        if !path.is_dir() {
-            bail!(
-                "{} output path is not a directory: {}",
-                label,
-                path.display()
-            );
-        }
-        fs::remove_dir_all(path)
-            .with_context(|| format!("failed to clear {} directory {}", label, path.display()))?;
-    }
-    fs::create_dir_all(path)
-        .with_context(|| format!("failed to create {} directory {}", label, path.display()))
-}
-
-fn write_file(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create directory {}", parent.display()))?;
-    }
-    fs::write(path, bytes).with_context(|| format!("failed to write {}", path.display()))
-}
-
-fn parse_valid_from_env() -> anyhow::Result<DateTime<Utc>> {
-    let raw = settings::required(
-        "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_VALID_FROM_UTC",
-    )?;
-    Ok(DateTime::parse_from_rfc3339(&raw)
-        .with_context(|| format!("invalid valid_from_utc: {raw}"))?
-        .to_utc())
-}
-
-enum SilverRowWriter {
-    Jsonl(JsonlRowWriter),
-    Parquet(Box<JsonLinesParquet>),
-}
-
-impl SilverRowWriter {
-    fn new(
-        path: &Path,
-        chunk_rows: Option<usize>,
-        output_format: OutputFormat,
-    ) -> anyhow::Result<Self> {
-        match output_format {
-            OutputFormat::Jsonl => Ok(Self::Jsonl(JsonlRowWriter::new(path, chunk_rows)?)),
-            OutputFormat::Parquet => Ok(Self::Parquet(Box::new(JsonLinesParquet::new(
-                &lakehouse_domain::SILVER_BUILDING_REGISTER_UNITS,
-                path.to_path_buf(),
-                chunk_rows,
-            )?))),
-        }
-    }
-
-    fn write_rows(&mut self, rows: &[BuildingRegisterUnitSilverRow]) -> anyhow::Result<()> {
-        for row in rows {
-            let line = building_register_unit_silver_row_to_jsonl(row)
-                .context("failed to serialize building-register unit Silver row")?;
-            match self {
-                Self::Jsonl(writer) => writer.write_line(&line)?,
-                Self::Parquet(writer) => writer.write_line(&line)?,
-            }
-        }
-        Ok(())
-    }
-
-    fn flush(&mut self) -> anyhow::Result<()> {
-        match self {
-            Self::Jsonl(writer) => writer.flush(),
-            Self::Parquet(writer) => writer.flush(),
-        }
-    }
-}
-
-enum JsonlRowWriter {
-    Single(BufWriter<File>),
-    Chunked(ChunkedJsonlRowWriter),
-}
-
-impl JsonlRowWriter {
-    fn new(path: &Path, chunk_rows: Option<usize>) -> anyhow::Result<Self> {
-        match chunk_rows {
-            Some(chunk_rows) => Ok(Self::Chunked(ChunkedJsonlRowWriter::new(
-                path.to_path_buf(),
-                chunk_rows,
-            )?)),
-            None => Ok(Self::Single(create_file_writer(path)?)),
-        }
-    }
-
-    fn write_line(&mut self, line: &str) -> anyhow::Result<()> {
-        match self {
-            Self::Single(writer) => {
-                writer.write_all(line.as_bytes())?;
-                writer.write_all(b"\n")?;
-            }
-            Self::Chunked(writer) => writer.write_line(line)?,
-        }
-        Ok(())
-    }
-
-    fn flush(&mut self) -> anyhow::Result<()> {
-        match self {
-            Self::Single(writer) => writer.flush()?,
-            Self::Chunked(writer) => writer.flush()?,
-        }
-        Ok(())
-    }
-}
-
-struct ChunkedJsonlRowWriter {
-    root: PathBuf,
-    chunk_rows: usize,
-    current_row_count: usize,
-    chunk_count: usize,
-    current_writer: Option<BufWriter<File>>,
-}
-
-impl ChunkedJsonlRowWriter {
-    fn new(root: PathBuf, chunk_rows: usize) -> anyhow::Result<Self> {
-        prepare_clean_output_dir(&root, "chunked JSONL")?;
-        Ok(Self {
-            root,
-            chunk_rows,
-            current_row_count: 0,
-            chunk_count: 0,
-            current_writer: None,
-        })
-    }
-
-    fn write_line(&mut self, line: &str) -> anyhow::Result<()> {
-        if self.current_writer.is_none() || self.current_row_count >= self.chunk_rows {
-            self.open_next_chunk()?;
-        }
-        let writer = self
-            .current_writer
-            .as_mut()
-            .context("chunked JSONL writer missing current file")?;
-        writer.write_all(line.as_bytes())?;
-        writer.write_all(b"\n")?;
-        self.current_row_count += 1;
-        Ok(())
-    }
-
-    fn open_next_chunk(&mut self) -> anyhow::Result<()> {
-        if let Some(writer) = self.current_writer.as_mut() {
-            writer.flush()?;
-        }
-        self.chunk_count += 1;
-        self.current_row_count = 0;
-        let path = self
-            .root
-            .join(format!("part-{:06}.jsonl", self.chunk_count));
-        self.current_writer = Some(create_file_writer(&path)?);
-        Ok(())
-    }
-
-    fn flush(&mut self) -> anyhow::Result<()> {
-        if let Some(writer) = self.current_writer.as_mut() {
-            writer.flush()?;
-        }
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        fs::{self, File},
+        io::Write as _,
+    };
 
     use arrow_array::{Array, RecordBatch};
     use uuid::Uuid;
