@@ -70,6 +70,8 @@ locals {
     { name = "ZITADEL_EXTERNALPORT", value = "443" },
     { name = "ZITADEL_EXTERNALSECURE", value = "true" },
     { name = "ZITADEL_TLS_ENABLED", value = "false" },
+    # On by default, it sends zitadel.com our instance's domains and its counts of users and organizations every day.
+    { name = "ZITADEL_SERVICEPING_ENABLED", value = "false" },
     { name = "ZITADEL_DATABASE_POSTGRES_HOST", value = aws_db_instance.platform.address },
     { name = "ZITADEL_DATABASE_POSTGRES_PORT", value = tostring(aws_db_instance.platform.port) },
     # Its pool, from the instance's one connection budget (contract database.connection_budget).
