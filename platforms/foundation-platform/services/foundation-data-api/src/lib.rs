@@ -43,6 +43,13 @@ struct IndexContract {
     places: PlaceCopy,
     regions: RegionCopy,
     roads: RoadCopy,
+    settings: IndexSettings,
+}
+
+/// The engine's settings this service reads: the words said for a region's (`경북` for `경상북도`).
+#[derive(Debug, Deserialize)]
+struct IndexSettings {
+    synonyms: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 /// The roads the index names and the copy's table of their building numbers.
@@ -134,6 +141,7 @@ pub struct AppState {
     regions: Arc<RegionCopy>,
     document_base: Arc<str>,
     queryables: Arc<[u8]>,
+    synonyms: Arc<std::collections::BTreeMap<String, Vec<String>>>,
 }
 
 impl AppState {
@@ -194,6 +202,7 @@ impl AppState {
             )
             .into(),
             queryables: queryables::document()?,
+            synonyms: Arc::new(contract.settings.synonyms),
         })
     }
 }
