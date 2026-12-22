@@ -6,7 +6,8 @@
 // load test's token and the header it comes in (a request carrying it is not counted, as at the by-PNU Workers'
 // edge-worker); ALLOWED_ORIGINS, the browser apps that may read it (r2-connections browser_origins, comma-joined);
 // VIEWER_ADDRESS_HEADER and VIEWER_ADDRESS_ASN, where the Seoul front door names the visitor (r2-connections
-// visitor_rate_limit); RETRY_AFTER_SECONDS, the allowance's period, sent with a 429.
+// visitor_rate_limit); SERVER_ADDRESS, the platform's one outbound address (network.egress.address), from which a
+// product's API asks for its signed-in members; RETRY_AFTER_SECONDS, the allowance's period, sent with a 429.
 // No path is written here.
 //
 // Each GET's body is kept in this data centre's cache (Cloudflare's Cache API) under the service URL and asked again
@@ -60,7 +61,7 @@ async function served(request, env, send, store, later) {
   const route = matching.find((r) => r.methods.includes(request.method));
   if (!route) return problem(405, "Method Not Allowed", `This path takes ${allow}.`, { allow });
   if (!(await loadTest(request, env))) {
-    const { success } = await env.VISITOR_RATE_LIMIT.limit({ key: visitorAddress(request, env) });
+    const { success } = await env.VISITOR_RATE_LIMIT.limit({ key: await allowanceKey(request, env) });
     if (!success) {
       return problem(429, "Too Many Requests", "This address has asked too often; wait a few seconds.", {
         "retry-after": env.RETRY_AFTER_SECONDS ?? "10",
@@ -103,6 +104,16 @@ async function served(request, env, send, store, later) {
   }
   response.headers.delete("set-cookie");
   return response;
+}
+
+/** Whose allowance `request` counts on: the member whose token our own server passes on (many members, one address),
+ * else the visitor's address. A token from anywhere else is only what its sender wrote, and so earns no allowance. */
+async function allowanceKey(request, env) {
+  const address = visitorAddress(request, env);
+  const token = request.headers.get("authorization");
+  if (token === null || address !== env.SERVER_ADDRESS) return address;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return `member:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
 /** The visitor's address: the one CloudFront names (ip:port) when the request came from Amazon's network

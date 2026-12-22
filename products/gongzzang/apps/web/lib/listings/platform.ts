@@ -3,43 +3,33 @@ import { apiProxyClient } from "@/lib/api/api-proxy-client.generated";
 import type { components, operations } from "@/lib/api/foundation-listing.generated";
 import { env } from "@/lib/env";
 import { type ListingFilters, toCql2 } from "@/lib/listings/filters";
+import { API } from "@/lib/routes";
 import { isSignedIn } from "@/lib/session/signed-in";
 
 // The platform's listings, typed from its OpenAPI document (pnpm api:generate).
 export type Listing = components["schemas"]["Listing"];
 export type ListingPage = components["schemas"]["ListingPage"];
-export type ListingFeatureCollection = components["schemas"]["ListingFeatureCollection"];
 
 const PAGE_SIZE = 20;
-/** The most a page holds (the list's `limit` maximum). */
-const MAP_PAGE_SIZE = 100;
 
-/** The list's query: the filters as its CQL2 `filter`. */
-function listQuery(
+/**
+ * One page of the published listings the filters keep, newest first, after the listing id `after`. Anyone reads the
+ * platform itself, which shows them the listings whose visibility is public; a signed-in member reads through
+ * Gongzzang's API with their token, and the platform shows them what their visibility allows (a verified business
+ * also the listings for verified businesses).
+ */
+export async function fetchListingPage(
   filters: ListingFilters,
-  limit: number,
   after: string | undefined,
-): URLSearchParams {
-  const query = new URLSearchParams({ limit: String(limit) });
+  signal?: AbortSignal,
+): Promise<ListingPage> {
+  const query = new URLSearchParams({ limit: String(PAGE_SIZE) });
   if (after) query.set("after", after);
   const filter = toCql2(filters);
   if (filter) query.set("filter", filter);
-  return query;
-}
-
-/**
- * A page of the list, in the form `accept` asks for. Anyone reads the platform itself, which shows them the listings
- * whose visibility is public; a signed-in member reads through Gongzzang's API with their token, and the platform
- * shows them what their visibility allows (a verified business also the listings for verified businesses).
- */
-async function listPage<T>(
-  query: URLSearchParams,
-  accept: string,
-  signal?: AbortSignal,
-): Promise<T> {
-  const headers = { accept };
+  const headers = { accept: "application/json" };
   if (isSignedIn()) {
-    return apiProxyClient.listingsCollectionRead.getJson<T>({
+    return apiProxyClient.listingsCollectionRead.getJson<ListingPage>({
       searchParams: query,
       headers,
       signal,
@@ -48,39 +38,20 @@ async function listPage<T>(
   const url = `${env.NEXT_PUBLIC_PLATFORM_API_BASE_URL}/v1/listings?${query}`;
   const response = await fetch(url, { signal, headers });
   if (!response.ok) throw new Error(`listing list failed: ${response.status}`);
-  return (await response.json()) as T;
-}
-
-/** One page of the published listings the filters keep, newest first, after the listing id `after`. */
-export function fetchListingPage(
-  filters: ListingFilters,
-  after: string | undefined,
-  signal?: AbortSignal,
-): Promise<ListingPage> {
-  return listPage(listQuery(filters, PAGE_SIZE, after), "application/json", signal);
+  return (await response.json()) as ListingPage;
 }
 
 /**
- * The map's listings: the same list, as GeoJSON, in the box `[west, south, east, north]`, every page of it.
- * shortcut: [scale-ledger S37] every page in the box, while listings are few; when they grow the platform serves the same filter as
- * tiles (coordinator decision A) and this becomes a tile source.
+ * The address of the map's listing tiles: the listings the list shows this reader under the same filters, a member's
+ * through Gongzzang's API as well. Absolute, since the map asks for them from a worker.
  */
-export async function fetchListingFeatures(
-  filters: ListingFilters,
-  box: readonly [number, number, number, number],
-  signal?: AbortSignal,
-): Promise<ListingFeatureCollection> {
-  const features: ListingFeatureCollection["features"] = [];
-  let after: string | undefined;
-  for (;;) {
-    const query = listQuery(filters, MAP_PAGE_SIZE, after);
-    query.set("f", "geojson");
-    query.set("bbox", box.join(","));
-    const page = await listPage<ListingFeatureCollection>(query, "application/geo+json", signal);
-    features.push(...page.features);
-    if (!page.next) return { ...page, features, numberReturned: features.length };
-    after = page.next;
-  }
+export function listingTilesUrl(filters: ListingFilters): string {
+  const filter = toCql2(filters);
+  const query = filter ? `?${new URLSearchParams({ filter })}` : "";
+  const base = isSignedIn()
+    ? `${window.location.origin}${API.proxy.listings}`
+    : `${env.NEXT_PUBLIC_PLATFORM_API_BASE_URL}/v1/listings`;
+  return `${base}/tiles/{z}/{x}/{y}${query}`;
 }
 
 /**

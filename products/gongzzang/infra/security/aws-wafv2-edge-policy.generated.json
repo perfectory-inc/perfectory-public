@@ -123,6 +123,10 @@
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {
+      "source_policy_id": "gongzzang.api_proxy.listing_tile",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
       "source_policy_id": "gongzzang.api_proxy.listing_read",
       "reason": "key_strategy_not_representable_in_wafv2"
     },

@@ -11,12 +11,7 @@ import {
   refreshFoundationVectorSources,
   startFoundationVectorManifestPolling,
 } from "@/lib/map/foundation-vector-source-refresh";
-import {
-  LISTING_POINT_LAYER,
-  LISTING_POINT_LAYER_ID,
-  LISTING_POINT_SOURCE,
-  LISTING_POINT_SOURCE_ID,
-} from "@/lib/map/listing-points";
+import { LISTING_POINT_LAYER_ID } from "@/lib/map/listing-points";
 import {
   applyMapEditOverlay,
   fetchMapEditOverlay,
@@ -46,6 +41,13 @@ export type MapboxGLLike = {
   ) => readonly unknown[];
 };
 
+/** What a point of the listings stands for: one listing, or several on one parcel, or neither (a cell of several). */
+export type ListingPoint = {
+  listingId?: string;
+  pnu?: string;
+  at?: { lng: number; lat: number };
+};
+
 type MapboxLayerApi = MapboxGLLike & {
   addSource: NonNullable<MapboxGLLike["addSource"]>;
   addLayer: NonNullable<MapboxGLLike["addLayer"]>;
@@ -60,7 +62,7 @@ export async function setupMapboxRuntime(
   cleanups: Array<() => void>,
   isCancelled: () => boolean,
   onParcelClick: (pnu: string) => void,
-  onListingClick: (listingId: string) => void,
+  onListingClick: (point: ListingPoint) => void,
   onMapboxReady: (mb: MapboxGLLike) => void,
   onComplexClick: (lakehouseComplexId: string) => void,
 ): Promise<void> {
@@ -76,7 +78,8 @@ export async function setupMapboxRuntime(
   // The runtime manifest (v2) is the one answer to what the map draws.
   const runtimeManifest = await loadFoundationPlatformVectorTileRuntimeManifest();
   setupPolygonLayers(mb, onParcelClick, runtimeManifest, onComplexClick);
-  setupListingPointLayer(mb, onListingClick);
+  // The listing map draws the points themselves (components/listings/listing-map.tsx).
+  registerListingClick(mb, onListingClick);
   if (isCancelled()) return;
   for (const unit of MAP_EDIT_OVERLAY_UNITS) {
     const stopMapEditOverlay = startMapEditOverlay(mb, unit);
@@ -215,7 +218,8 @@ function setupParcelLayers(
 function registerRuntimeParcelClick(mb: MapboxGLLike, onParcelClick: (pnu: string) => void): void {
   if (typeof mb.on !== "function") return;
   const handler = (e: unknown) => {
-    const evt = e as { features?: Array<{ properties?: { pnu?: string } }> };
+    const evt = e as { point?: unknown; features?: Array<{ properties?: { pnu?: string } }> };
+    if (aMoreSpecificLayerOwnsTheClick(mb, evt.point, [LISTING_POINT_LAYER_ID])) return;
     const pnu = evt.features?.[0]?.properties?.pnu;
     if (typeof pnu === "string" && pnu.length > 0) onParcelClick(pnu);
   };
@@ -295,7 +299,13 @@ export function registerComplexClick(
       point?: unknown;
       features?: Array<{ id?: string | number; properties?: { complex_id?: string } }>;
     };
-    if (aMoreSpecificLayerOwnsTheClick(mb, evt.point)) return;
+    const owners = [
+      ...COMPLEX_CLICK_YIELDS_TO_UNITS.flatMap((unit) =>
+        foundationVectorUnitLayerIds(mb, unit, "fill"),
+      ),
+      ...COMPLEX_CLICK_YIELDS_TO_LAYER_IDS,
+    ];
+    if (aMoreSpecificLayerOwnsTheClick(mb, evt.point, owners)) return;
     const feature = evt.features?.[0];
     // `properties.complex_id` first and `feature.id` as the fallback: `promoteId` is what puts the
     // value on `feature.id`, and a source registered without one carries no
@@ -355,46 +365,37 @@ export function startMapEditOverlay(
   });
 }
 
-function aMoreSpecificLayerOwnsTheClick(mb: MapboxGLLike, point: unknown): boolean {
+function aMoreSpecificLayerOwnsTheClick(
+  mb: MapboxGLLike,
+  point: unknown,
+  layerIds: readonly string[],
+): boolean {
   // No query API means no way to tell. Opening the panel is the failure that leaves the feature
   // working; staying silent is the one that looks like the layer is not clickable at all.
   if (typeof mb.queryRenderedFeatures !== "function" || point === undefined) return false;
-  const present = [
-    ...COMPLEX_CLICK_YIELDS_TO_UNITS.flatMap((unit) =>
-      foundationVectorUnitLayerIds(mb, unit, "fill"),
-    ),
-    ...COMPLEX_CLICK_YIELDS_TO_LAYER_IDS.filter((layerId) => mb.getLayer?.(layerId)),
-  ];
+  const present = layerIds.filter((layerId) => mb.getLayer?.(layerId));
   if (present.length === 0) return false;
   try {
     return mb.queryRenderedFeatures(point, { layers: present }).length > 0;
   } catch (err) {
-    logMapLayerFailure("complex-click-precedence", err, { kind: "optional", source: "complex" });
+    logMapLayerFailure("click-precedence", err, { kind: "optional", source: "listing" });
     return false;
   }
 }
 
-function setupListingPointLayer(
+/** Hands on what a click on a point of the listings hit. */
+export function registerListingClick(
   mb: MapboxGLLike,
-  onListingClick: (listingId: string) => void,
+  onListingClick: (point: ListingPoint) => void,
 ): void {
-  if (typeof mb.addSource !== "function" || typeof mb.addLayer !== "function") {
-    console.warn("[ListingMap] mapbox addSource/addLayer unavailable; listing points skipped");
-    return;
-  }
-  try {
-    // The listing map fills the source (components/listings/listing-map.tsx).
-    if (!mb.getSource?.(LISTING_POINT_SOURCE_ID))
-      mb.addSource(LISTING_POINT_SOURCE_ID, LISTING_POINT_SOURCE);
-    if (!mb.getLayer?.(LISTING_POINT_LAYER_ID)) mb.addLayer(LISTING_POINT_LAYER);
-    mb.on?.("click", LISTING_POINT_LAYER_ID, (e: unknown) => {
-      const listingId = (e as { features?: Array<{ properties?: Record<string, unknown> }> })
-        .features?.[0]?.properties?.listing_id;
-      if (typeof listingId === "string" && listingId.length > 0) onListingClick(listingId);
-    });
-  } catch (err) {
-    logMapLayerFailure("listing-points", err, { kind: "core", source: "listing" });
-  }
+  mb.on?.("click", LISTING_POINT_LAYER_ID, (e: unknown) => {
+    const { features, lngLat } = e as {
+      features?: Array<{ properties?: { listing_id?: string; pnu?: string } }>;
+      lngLat?: { lng: number; lat: number };
+    };
+    const hit = features?.[0]?.properties;
+    if (hit) onListingClick({ listingId: hit.listing_id, pnu: hit.pnu, at: lngLat });
+  });
 }
 
 function setupWebGlRecovery(mb: MapboxGLLike): (() => void) | undefined {

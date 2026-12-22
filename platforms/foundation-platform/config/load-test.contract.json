@@ -121,16 +121,16 @@
       "service": "listing_api",
       "kind": "listing",
       "page_limit": 20,
-      "bbox_degrees": 0.25,
-      "details_per_list": 2,
+      "tile_zooms": [6, 14],
+      "details_per_list": 1,
       "setup_requests": 0,
       "max_requests_per_iteration": 3,
       "mean_requests_per_iteration": 3,
       "steps": {
-        "list": "listing list (bbox)",
+        "list": "listing list and map tile",
         "detail": "listing details"
       },
-      "reason": "Round 2 (coordinator 2026-12-19: listings are read only here; their writes are the listing API's own functional test, thread 3 slice 4). A look lists the published listings in a box of bbox_degrees a side drawn inside the country's sampling box (load.sampling.bbox), page_limit a page, then opens up to details_per_list of the listings it got, through the API edge (aws-platform api_edge) with the load test's token, so the edge does not count the run. Nothing is written here: the box is drawn at run time and the ids are the answer's. A bound of 1 + details_per_list; the mean is the bound (an empty box asks less)."
+      "reason": "Round 2 (coordinator 2026-12-19: listings are read only here; their writes are the listing API's own functional test, thread 3 slice 4). A look lists the newest published listings, page_limit a page, and asks at once for one tile of the map's listings at a zoom of tile_zooms (the site's map asks for none deeper) over a point drawn inside the country's sampling box (load.sampling.bbox), then opens up to details_per_list of the listings it got, through the API edge (aws-platform api_edge) with the load test's token, so the edge does not count the run. Nothing is written here: the point is drawn at run time and the ids are the answer's. A bound of 2 + details_per_list; the mean is the bound."
     },
     "data_read": {
       "script": "services.js",

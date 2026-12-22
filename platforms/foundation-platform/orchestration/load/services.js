@@ -209,10 +209,16 @@ function signInMember(member, answers) {
 export function listing_read() {
   begin();
   const [west, south, east, north] = load.sampling.bbox;
-  const x = between(west, east - flow.bbox_degrees);
-  const y = between(south, north - flow.bbox_degrees);
-  const box = [x, y, x + flow.bbox_degrees, y + flow.bbox_degrees].map((value) => value.toFixed(4)).join(",");
-  const [page] = step(flow.steps.list, [request(api + "/v1/listings?bbox=" + box + "&limit=" + flow.page_limit, apiHeaders, "listings", true)]);
+  const [shallowest, deepest] = flow.tile_zooms;
+  const zoom = Math.floor(between(shallowest, deepest + 1));
+  // The Web Mercator tile over the point.
+  const latitude = (between(south, north) * Math.PI) / 180;
+  const x = Math.floor(((between(west, east) + 180) / 360) * 2 ** zoom);
+  const y = Math.floor(((1 - Math.asinh(Math.tan(latitude)) / Math.PI) / 2) * 2 ** zoom);
+  const [page] = step(flow.steps.list, [
+    request(api + "/v1/listings?limit=" + flow.page_limit, apiHeaders, "listings", true),
+    request(api + "/v1/listings/tiles/" + [zoom, x, y].join("/"), apiHeaders, "listing tile"),
+  ]);
   const listings = (json(page) || { listings: [] }).listings;
   const chosen = pick(listings, flow.details_per_list);
   if (chosen.length === 0) return;

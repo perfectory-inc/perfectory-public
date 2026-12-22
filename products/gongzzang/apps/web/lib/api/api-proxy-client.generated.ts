@@ -48,6 +48,11 @@ export const API_PROXY_CLIENT_OPERATIONS = {
     targetPath: "listings",
     methods: ["GET"],
   },
+  listingTile: {
+    sourcePolicyId: "gongzzang.api_proxy.listing_tile",
+    targetPath: "listings/tiles/:z/:x/:y",
+    methods: ["GET"],
+  },
   listingRead: {
     sourcePolicyId: "gongzzang.api_proxy.listing_read",
     targetPath: "listings/:id",
@@ -232,6 +237,26 @@ export const apiProxyClient = {
   listingsCollectionRead: {
     get: (options?: ApiProxyRequestOptions) => api.get("listings", options),
     getJson: <T>(options?: ApiProxyRequestOptions) => api.get("listings", options).json<T>(),
+  },
+  listingTile: {
+    get: (
+      params: { readonly z: string; readonly x: string; readonly y: string },
+      options?: ApiProxyRequestOptions,
+    ) =>
+      api.get(
+        `listings/tiles/${encodePathParam(params.z)}/${encodePathParam(params.x)}/${encodePathParam(params.y)}`,
+        options,
+      ),
+    getJson: <T>(
+      params: { readonly z: string; readonly x: string; readonly y: string },
+      options?: ApiProxyRequestOptions,
+    ) =>
+      api
+        .get(
+          `listings/tiles/${encodePathParam(params.z)}/${encodePathParam(params.x)}/${encodePathParam(params.y)}`,
+          options,
+        )
+        .json<T>(),
   },
   listingRead: {
     get: (params: { readonly id: string }, options?: ApiProxyRequestOptions) =>
