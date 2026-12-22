@@ -41,7 +41,6 @@ SUFFIX = ".definition.json"
 JOBS = "platforms/foundation-platform/orchestration/jobs.v1.json"
 GRAPH = "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json"
 R2 = "platforms/foundation-platform/config/r2-connections.contract.json"
-MEMORY = "tools/host-memory-budget.contract.json"
 REGISTRY = "platforms/foundation-platform/contracts/schema-registry/registry.json"
 MAP = "docs/data-pipeline-map.md"
 ENDPOINTS = "platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json"
@@ -127,7 +126,7 @@ DERIVED_ARTIFACTS = (EXAMPLE, MAP, LANE_INDEX, LAKEKEEPER, JOB_TABLES, PLATFORM_
                      LISTING_REPORT_WEB, LISTING_REPORT_CONSOLE, COLLECT_PREFIXES, READER_LOG_GROUPS)
 # Artifacts no definition section fills: the platform definition holds them whole. The naming registry
 # is the one home of every kind of data name.
-PLATFORM_ARTIFACTS = (NAMING, MEMORY)
+PLATFORM_ARTIFACTS = (NAMING,)
 
 
 class DefinitionError(Exception):

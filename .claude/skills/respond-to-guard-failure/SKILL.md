@@ -55,16 +55,7 @@ that fail most often.
   The main auto-revert also refuses a commit that touches a migration: it alerts and the
   thread fixes forward.
 
-### 4. unique-package-names
-
-- Failing means: two workspaces declare the same `[package] name` (observed:
-  `outbox-publisher`, `normalization-domain` duplicated — blocks workspace
-  unification/publishing).
-- Fix: rename the generic crate with an `<area>-` prefix (e.g.,
-  `foundation-outbox-publisher`), update all dependents and any docs/commands
-  that name the old crate.
-
-### 5. public-repository-safety: sibling or workstation paths
+### 4. public-repository-safety: sibling or workstation paths
 
 - Failing means: a tracked file references pre-merge sibling paths
   (`../<area>-platform` sibling-repo forms) or a workstation absolute path
@@ -79,7 +70,7 @@ that fail most often.
   `../../platforms/...`). There is no history exclusion: private history is not
   tracked in the public tree.
 
-### 6. semgrep-rules (e.g. `health-routes-are-healthz-and-readyz`)
+### 5. semgrep-rules (e.g. `health-routes-are-healthz-and-readyz`)
 
 - Failing means: a code-pattern rule under `tools/semgrep/rules/` matched; the
   finding names the rule. Each rule file states the incident it prevents. For
@@ -91,7 +82,7 @@ that fail most often.
 - Fix: liveness `/healthz`, readiness `/readyz`, metrics `/metrics`;
   dependency-specific diagnostics nest under `/readyz/<dep>`.
 
-### 7. semgrep-rules `workflows-run-cargo-through-xtask` / `scripts-run-cargo-test-through-xtask`
+### 6. semgrep-rules `workflows-run-cargo-through-xtask` / `scripts-run-cargo-test-through-xtask`
 
 - Failing means: a `.github/workflows/` step runs a raw `cargo clippy`,
   `cargo fmt` or `cargo test`, or a `scripts/` shell script runs a raw

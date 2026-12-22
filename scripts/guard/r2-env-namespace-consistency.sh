@@ -10,8 +10,7 @@ fail=0
 foundation_env="platforms/foundation-platform/.env.example"
 contract="platforms/foundation-platform/config/r2-connections.contract.json"
 
-# Connection settings only. Credentials are named after their Cloudflare tokens and checked by
-# `runtime_secrets.py credentials` (scripts/guard/credential-names.sh), not listed here.
+# Connection settings only. Credentials are named after their Cloudflare tokens, not listed here.
 canonical_keys=(
   FOUNDATION_PLATFORM_R2_LAKEHOUSE_ACCOUNT_ID
   FOUNDATION_PLATFORM_R2_LAKEHOUSE_ENDPOINT
@@ -237,7 +236,7 @@ while IFS= read -r name; do
   # (`FOUNDATION_PLATFORM_R2_LAKEHOUSE_`), not an environment name.
   case "$name" in
     *_) continue ;;
-    # A credential is named after its Cloudflare token; credential-names.sh owns that rule.
+    # A credential is named after its Cloudflare token.
     *_ACCESS_KEY_ID|*_SECRET_ACCESS_KEY|*_TOKEN) continue ;;
   esac
   if in_list "$name" "${canonical_keys[@]}"; then

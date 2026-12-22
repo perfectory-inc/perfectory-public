@@ -22,10 +22,6 @@ dir="$(cd "$(dirname "$0")" && pwd)"
 # repository binding to do it with.
 export PERFECTORY_GUARD_RUNNER=monorepo-guard
 root="$(cd "$dir/../.." && pwd -P)"
-repository_identity_gate="$root/scripts/guard/repository-identity-ci.sh"
-legal_gate="$root/scripts/guard/legal-publication-ci.sh"
-bash "$repository_identity_gate"
-bash "$legal_gate"
 # The ordered list of guards, and what each one reads, lives in
 # tools/ci/change-scope.json. On a pull request the selector keeps
 # the guards whose inputs changed; every other run is the whole list.

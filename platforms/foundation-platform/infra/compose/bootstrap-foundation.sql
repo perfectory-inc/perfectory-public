@@ -29,9 +29,8 @@ ALTER ROLE foundation_audit_importer WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREAT
 -- owns one schema and its one table, and nothing else. The store's `migrate()` would run
 -- `CREATE SCHEMA IF NOT EXISTS`, which Postgres refuses without CREATE on the database even when the
 -- schema exists (measured on postgres:17, 2026-11-19), so the table is made here in the store's
--- shape and the console never migrates. Its password is generated on the host by the release
--- (runtime-secrets contract `generated`); where it is not set (the staging smoke) the role cannot
--- log in.
+-- shape and the console never migrates. Its password comes from the
+-- environment; where it is not set (the staging smoke) the role cannot log in.
 SELECT 'CREATE ROLE dawneer_session'
 WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'dawneer_session')
 \gexec

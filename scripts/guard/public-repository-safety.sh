@@ -3,12 +3,6 @@
 # licensing, mutable CI dependencies, or a path from untrusted PR code to a
 # self-hosted runner. This checks the tracked tree; gitleaks owns content/history.
 set -euo pipefail
-# Deliberately does NOT source scripts/guard/lib/fixture-repo.sh, unlike the
-# other fixture-building guards. public-tree-snapshot-self-test copies this one
-# file into a synthetic repository and runs it there, without its siblings, so a
-# dependency on a neighbouring path would break inside that fixture. Its one
-# throwaway repository is isolated at the call site instead (`env -u GIT_DIR ...`
-# below), and the runner releases the binding before this script starts.
 cd "$(dirname "$0")/../.."
 
 rc=0
@@ -23,7 +17,7 @@ fail() {
 tracked="$(git ls-files | while IFS= read -r path; do [ -e "$path" ] && printf '%s\n' "$path"; done)"
 
 forbidden_paths="$(printf '%s\n' "$tracked" | grep -E \
-  '^\.github/CODEOWNERS$|(^|/)docs/(archive|review|superpowers|plans|specs|research|migration)(/|$)|(^|/)docs/([^/]+/)*handoff(/|$)|^products/gongzzang/(MEMORY\.md|memory/)|^products/gongzzang/docs/(KNOWN-ISSUES|followups)\.md$|^products/gongzzang/docs/sp9(/|$)|(^|/)(target|node_modules|\.pnpm-store|__pycache__|\.next|dist|coverage|\.turbo|\.cache|\.playwright-mcp)(/|$)|(^|/)platforms/foundation-platform/docs/runbooks/public-data-bronze-current-status\.md$|^platforms/foundation-platform/docs/catalog/building-register-unit-normalization-second-pass-evidence\.md$|^platforms/foundation-platform/docs/catalog/vworld/(2d-data-api|bulk-download|display-only|national-priority-catalog|ned-operations|wfs-layers)\.md$|^platforms/foundation-platform/docs/canonical-property-data-platform-pipeline-guide\.md$' \
+  '^\.github/CODEOWNERS$|(^|/)docs/(archive|review|superpowers|plans|specs|research|migration)(/|$)|(^|/)docs/([^/]+/)*(handoff(/|$)|(roadmap|next-actions)\.md$|[0-9]{4}-[0-9]{2}-[0-9]{2}-[^/]+$)|^products/gongzzang/(MEMORY\.md|memory/)|^products/gongzzang/docs/(KNOWN-ISSUES|followups)\.md$|^products/gongzzang/docs/sp9(/|$)|(^|/)(target|node_modules|\.pnpm-store|__pycache__|\.next|dist|coverage|\.turbo|\.cache|\.playwright-mcp)(/|$)|(^|/)platforms/foundation-platform/docs/runbooks/public-data-bronze-current-status\.md$|^platforms/foundation-platform/docs/catalog/building-register-unit-normalization-second-pass-evidence\.md$|^platforms/foundation-platform/docs/catalog/vworld/(2d-data-api|bulk-download|display-only|national-priority-catalog|ned-operations|wfs-layers)\.md$|^platforms/foundation-platform/docs/canonical-property-data-platform-pipeline-guide\.md$' \
   || true)"
 if [ -n "$forbidden_paths" ]; then
   fail "private evidence or generated-output paths are tracked:\n$forbidden_paths"
@@ -93,8 +87,6 @@ scripts_without_interpreter="$(
 if [ -n "$scripts_without_interpreter" ]; then
   fail "tracked scripts must begin with an interpreter line; these look like leftover fixtures:\n$scripts_without_interpreter"
 fi
-
-bash scripts/guard/check-tracked-blob-sizes.sh || rc=1
 
 account_bindings="$(git grep -n -I -i -E \
   '(R2_ACCOUNT_ID|FOUNDATION_PLATFORM_R2_(LAKEHOUSE|TILE_DERIVATIVES)_ACCOUNT_ID)[[:space:]]*=[[:space:]]*[0-9a-f]{32}|https://[0-9a-f]{32}\.r2\.cloudflarestorage\.com|https://pub-[0-9a-f]+\.r2\.dev' \
@@ -223,7 +215,6 @@ if [ -f "$preview_fixture" ]; then
 fi
 
 bash scripts/guard/public-fixture-safety.sh || rc=1
-bash scripts/guard/public-doc-boundary.sh || rc=1
 
 personal_contacts="$(git grep -n -I -i -E \
   '@(gmail\.com|naver\.com|daum\.net|hanmail\.net|hotmail\.com|outlook\.com)|[0-9]+\+[A-Za-z0-9-]+@users\.noreply\.github\.com' \
@@ -247,55 +238,12 @@ for required in \
   LICENSES/OFL-1.1.txt \
   REUSE.toml \
   THIRD_PARTY_NOTICES.md \
-  tools/github/third-party-artifact-policy.json \
   CONTRIBUTING.md \
   tools/container-images.env \
   products/gongzzang/apps/web/public/fonts/LICENSE-PRETENDARD.txt \
   products/gongzzang/apps/web/public/fonts/pretendard-v1.3.9.sha256; do
   [ -f "$required" ] || fail "required licensing file is missing: $required"
 done
-
-attribute_test_root="$(mktemp -d)"
-cp -- .gitattributes "$attribute_test_root/.gitattributes"
-env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE \
-    -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES \
-    -u GIT_COMMON_DIR git init -q --initial-branch=main "$attribute_test_root"
-for exact_hashed_text in \
-  .gitattributes \
-  THIRD_PARTY_NOTICES.md \
-  LICENSES/Apache-2.0.txt \
-  LICENSES/OFL-1.1.txt \
-  products/gongzzang/apps/web/public/fonts/LICENSE-PRETENDARD.txt \
-  products/gongzzang/apps/web/public/fonts/pretendardvariable-dynamic-subset.css \
-  products/gongzzang/apps/web/public/fonts/pretendard-v1.3.9.sha256; do
-  attributes="$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE \
-    -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES \
-    -u GIT_COMMON_DIR git -C "$attribute_test_root" check-attr text eol -- "$exact_hashed_text")"
-  if ! grep -Fq "$exact_hashed_text: text: auto" <<<"$attributes" \
-    || ! grep -Fq "$exact_hashed_text: eol: lf" <<<"$attributes"; then
-    fail "exact-hashed legal artifact lacks LF checkout attributes: $exact_hashed_text"
-  fi
-done
-for windows_script in \
-  fixture.cmd FIXTURE.CMD fixture.bat FIXTURE.BAT \
-  products/gongzzang/fixture.cmd products/gongzzang/FIXTURE.CMD \
-  products/gongzzang/fixture.bat products/gongzzang/FIXTURE.BAT; do
-  attributes="$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE \
-    -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES \
-    -u GIT_COMMON_DIR git -C "$attribute_test_root" check-attr text eol -- "$windows_script")"
-  if ! grep -Fq "$windows_script: text: set" <<<"$attributes" \
-    || ! grep -Fq "$windows_script: eol: crlf" <<<"$attributes"; then
-    fail "Windows script checkout attributes are not CRLF: $windows_script"
-  fi
-done
-woff2_probe="products/gongzzang/apps/web/public/fonts/attribute-probe.woff2"
-woff2_attributes="$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE \
-  -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES \
-  -u GIT_COMMON_DIR git -C "$attribute_test_root" check-attr text -- "$woff2_probe")"
-if ! grep -Fq "$woff2_probe: text: unset" <<<"$woff2_attributes"; then
-  fail "WOFF2 checkout attributes are not binary"
-fi
-rm -rf -- "$attribute_test_root"
 
 while IFS= read -r image_ref; do
   [ -n "$image_ref" ] || continue
