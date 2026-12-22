@@ -183,6 +183,13 @@ def migration_tables(root: Path) -> set[str]:
     return tables
 
 
+def service_tables(root: Path) -> set[str]:
+    """Tables made in a service's own schema. Most hold what people wrote, so only the graph can say which one a lane fills."""
+    create = re.compile(r"^\s*CREATE\s+TABLE\s+(listing|member)\.([a-z_0-9]+)", re.I | re.M)
+    return {".".join(found).lower() for path in (root / FOUNDATION / "migrations").glob("*.sql")
+            for found in create.findall(path.read_text(encoding="utf-8-sig"))}
+
+
 def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
     graph = load_json(root / GRAPH) if graph is None else graph
     endpoint_doc = load_json(root / ENDPOINTS)
@@ -217,7 +224,8 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
     compare("edge IDs", [e["id"] for e in edges], {e["id"] for e in edges})
     compare("source groups", [n.get("endpoint_catalog_group", "") for n in nodes if n["type"] == "source_group"], expected_groups)
     compare("lakehouse tables", [n.get("table_name", "") for n in nodes if n["type"] in TABLE_TYPES], expected_contracts)
-    compare("serving tables", [t for n in nodes if n["type"] == "serving_group" for t in n["tables"]], expected_serving)
+    served = [t for n in nodes if n["type"] == "serving_group" for t in n["tables"]]
+    compare("serving tables", served, expected_serving | (service_tables(root) & set(served)))
     by_id = {n["id"]: n for n in nodes}
     if any("silver" in e for e in endpoints):
         problems.append("endpoint silver duplicates the graph edges")

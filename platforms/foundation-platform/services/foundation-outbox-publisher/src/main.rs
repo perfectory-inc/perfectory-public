@@ -192,6 +192,7 @@ mod intelligence_documents_load;
 mod legal_dong_code_snapshot_load;
 mod legal_dong_pairing_load;
 mod lineage_stewardship_lane;
+mod listing_place_load;
 mod parcel_boundaries_silver_load;
 mod parcel_registry_load;
 mod real_estate_broker_lookup_load;
@@ -419,6 +420,9 @@ enum Command {
     LoadUnitOfficialPriceProjection,
     #[command(name = "load-real-estate-broker-lookup")]
     LoadRealEstateBrokerLookup,
+    /// The listing store's row of each parcel a listing names (`listing_place_load`).
+    #[command(name = "load-listing-places")]
+    LoadListingPlaces,
     /// One-off: the old Gongzzang's published listings into the listing store.
     #[command(name = "import-gongzzang-listings")]
     ImportGongzzangListings,
@@ -1016,6 +1020,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(unit_official_price_projection_load::run())
         }
         Command::LoadRealEstateBrokerLookup => Box::pin(real_estate_broker_lookup_load::run()),
+        Command::LoadListingPlaces => Box::pin(listing_place_load::run()),
         Command::ImportGongzzangListings => Box::pin(gongzzang_listing_import::run()),
         Command::ImportGongzzangMembers => Box::pin(gongzzang_member_import::run()),
         Command::ImportAuditEvents => Box::pin(audit_import::run()),

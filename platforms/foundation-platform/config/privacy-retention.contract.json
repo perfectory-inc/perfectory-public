@@ -106,6 +106,9 @@
     "member.consent_terms_decision": "A staff member's approval or withdrawal of a terms draft: the staff account id, never a member's.",
     "member.consent_terms_draft": "A terms draft's revisions as staff wrote them: the wording and the staff account id, never a member's.",
     "listing.audit_writer": "Which database role writes which audit source.",
+    "listing.shown_listing": "The shown version's fields a filter compares, no name or contact: a row leaves the moment its listing is paused or closed, and with its version.",
+    "listing.listing_place": "Where a parcel a listing names is and what the public registers say of it: the land's, never a person's. A row leaves when no listing names the parcel.",
+    "listing.listing_place_read": "The lakehouse snapshots the parcels' rows were last read at.",
     "member.audit_writer": "Which database role writes which audit source."
   },
   "backup": {

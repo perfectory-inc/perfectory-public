@@ -993,6 +993,12 @@
         "interval_seconds": 300,
         "interval_reason": "A version reaches the lakehouse within minutes, while the listing API's own reads serve it at once; several writes in one interval start one run of the load, not one each."
       },
+      "listing_places": {
+        "$comment": "The parcels the listings name (listing.listing_place): a sensor in the code server executes database_head, how many the store holds and when the newest was first named, as the operator requests role, which may execute that function and read no listing (infra/aws/foundation-runtime-grants-aws.sql), and records an observation of asset observed/listing_places only when it moved. listing_place_load observes it, so a listing that names a parcel no listing named before has its point and filter attributes within minutes. An edit, a review or a close of a listing on the same parcel moves nothing and starts no run.",
+        "database_head": "listing.listing_place_head",
+        "interval_seconds": 60,
+        "interval_reason": "A broker's listing is shown as soon as it is posted and a direct one after its review: a minute's tick and the lane's task start put its point on the map about three minutes after it was first saved (coordinator 2026-12-22). Several new parcels in one interval, or while a run is on, start one run."
+      },
       "business_claims": {
         "$comment": "The member service's business claims (config/member.contract.json x-member.broker_office): a sensor in the code server executes database_head, the claims' count and newest time, as the operator requests role, which may execute that function and read no claim (infra/aws/foundation-runtime-grants-aws.sql), and records an observation of asset observed/business_claims only when it moved. real_estate_broker_lookup_load observes it: each of its runs first places the claims that wait for a place through the same resolver as the roster's offices, and the member service decides each placed claim against the roster within seconds. No run while nobody claims.",
         "database_head": "member.business_claim_head",
@@ -1027,6 +1033,7 @@
       "import-gongzzang-listings": "FOUNDATION_PLATFORM_GONGZZANG_LISTING_IMPORT",
       "import-gongzzang-members": "FOUNDATION_PLATFORM_GONGZZANG_MEMBER_IMPORT",
       "load-industrial-complex-canonical": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_CANONICAL_LOAD",
+      "load-listing-places": "FOUNDATION_PLATFORM_LISTING_PLACE",
       "load-real-estate-broker-lookup": "FOUNDATION_PLATFORM_REAL_ESTATE_BROKER_LOOKUP",
       "run-administrative-boundary": "FOUNDATION_PLATFORM_ADMIN_BOUNDARY_RELEASE",
       "run-by-pnu-bake": "FOUNDATION_PLATFORM_BY_PNU_BAKE",
@@ -2066,6 +2073,24 @@
           "CONFIRM": "true"
         },
         "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": []
+      },
+      "listing_place_load": {
+        "$comment": "The listing store's row of each parcel a listing names (listing.listing_place): its current PNU and place by gold.place_id_bridge, its marker point by gold.parcel_marker and the filter attributes by gold.place_filter_attribute, each at the snapshot the run pinned, through its Lakekeeper client and the read credential the catalog vends (the publisher's DuckDB, LakehouseReader). It observes listing_places, so a listing that names a new parcel starts it, and a commit to one of the three tables does; a run while the tables stand reads the new parcels alone, and one after they moved reads every parcel the listings name and writes the rows that differ. The rows of parcels no listing names any more leave. The listing API's list, count and map tiles read these rows and no lakehouse. medium: the bridge's and the two current tables' national columns are scanned for the listed parcels in DuckDB, not measured yet; the run's own measure sets it.",
+        "role": "listing-place",
+        "command": "load-listing-places",
+        "observes": [
+          "listing_places"
+        ],
+        "size": "medium",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [
+          "WORK"
+        ],
         "write_prefixes": [],
         "read_prefixes": []
       },
@@ -3624,6 +3649,7 @@
         "gold_place_id_versions_build": { "scope": "whole", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-20: the January readiness check, one run of the new code before the freeze — its last run failed (2026-12-16) and six Gold builds read the place it writes" },
         "gold_search_name_versions_build": { "scope": "whole", "max_cost_usd": 0.1, "approved": "owner 2026-12-21 (사장 12-21, 12월 500 초과 인지 후 승인), coordinator 2026-12-21: one build of the names the address search (road and lot numbers) serves under the new code before the freeze (thread 4), then search_name_index_sync for 인천 and GET /v1/search on an address sample" },
         "silver_refresh_juso_road_address": { "scope": "whole", "max_cost_usd": 0.4, "approved": "owner 2026-12-21 (사장 12-21, 12월 500 초과 인지 후 승인): the first fill of the road addresses (silver.juso_road_address) from the 주소 전자지도 editions, which the text search index copies road addresses from; about 0.25 USD at xlarge, then gold_search_name_versions_build and search_name_index_sync for 인천 bring the address search back" },
+        "listing_place_load": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-22 (the listing places design, small whole lanes up to 0.10 USD pre-approved 2026-12-18): the first load of the parcels the listings name while the automation is paused, and one after each listing or table change that has to be seen before January (medium, about 0.01 USD, not measured)" },
         "real_estate_broker_lookup_load": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-21: one load filling the broker roster copy's new columns (representative, address, place) before the freeze (thread 4): the old members' import and broker verification read it" }
       },
       "reason": "Coordinator 2026-12-18: a run the owner or the coordinator approved starts without the owner's SSO, from perfectory-ops' prod-check (check launch-run) through the check task, which reaches the Dagster webserver already; the role the private repository assumes gains nothing (it starts the launcher as before). Every lane a person may launch is here, with its scope. `sido`: until January an AWS run a person starts covers one 시도 (owner 2026-12-17), so a lane is one only when its command narrows to the 시도 its run config names (sido_partitions.RunScope, as <env_prefix>_SIDO): the 법정동 pairing's parcels phase (lineage_stewardship_lane.rs), the place link build (place_link_versions_build.rs) and the text search index (search_name_index_sync.rs); any other lane ignores the setting and would run the whole country, and test_aws_prod_check reads each sido lane's command for the setting. `partition`: a lane partitioned by 시도 (sido_partitions.partitioned) runs the one partition its run names (dagster/partition). `whole`: a small lane whose whole run the coordinator or the owner approved at a cost (`max_cost_usd`, on-demand Fargate at its size class, checks.code_changed; `approved`: who, when, why). Its run is failed when that cost is spent (dagster/max_runtime), never retried, and launched from here once a day at most."

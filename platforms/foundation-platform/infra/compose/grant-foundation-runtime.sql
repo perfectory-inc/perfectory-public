@@ -73,6 +73,12 @@ GRANT EXECUTE ON FUNCTION audit.make_digest(), audit.witness_digest(bigint, json
 GRANT USAGE ON SCHEMA listing TO foundation_api;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_api;
 GRANT SELECT ON TABLE listing.listing_current TO foundation_api;
+-- The listings' parcels: the lane listing_place_load, which runs as the runtime role, reads the PNUs the listings name and
+-- keeps each one's row (its place, point and filter attributes) and what it read them at; it removes the row no listing
+-- names any more. What is shown moves with a version by its trigger alone.
+GRANT SELECT ON TABLE listing.shown_listing TO foundation_api;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE listing.listing_place TO foundation_api;
+GRANT SELECT, INSERT, UPDATE ON TABLE listing.listing_place_read TO foundation_api;
 -- The listing service's own outbox: the relay leases and marks its rows, and the listing version load reads them.
 GRANT SELECT, UPDATE ON TABLE listing.outbox_event TO foundation_api;
 -- The broker roster is the member service's copy (config/member.contract.json x-member.roster), loaded by the roster

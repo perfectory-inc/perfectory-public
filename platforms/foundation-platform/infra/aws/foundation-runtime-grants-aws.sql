@@ -24,6 +24,8 @@ GRANT SELECT ON TABLE catalog.operator_action TO foundation_operator_requests;
 -- executes the function that gives the store's head, and reads no listing.
 GRANT USAGE ON SCHEMA listing TO foundation_operator_requests;
 GRANT EXECUTE ON FUNCTION listing.listing_version_head() TO foundation_operator_requests;
+-- And of the parcels the listings name (collect.observed_sources listing_places): their head, no listing.
+GRANT EXECUTE ON FUNCTION listing.listing_place_head() TO foundation_operator_requests;
 -- And of the business claims (collect.observed_sources business_claims): their head, no claim.
 GRANT USAGE ON SCHEMA member TO foundation_operator_requests;
 GRANT EXECUTE ON FUNCTION member.business_claim_head() TO foundation_operator_requests;
@@ -34,6 +36,8 @@ GRANT EXECUTE ON FUNCTION member.business_claim_head() TO foundation_operator_re
 -- its door listing.audit (listing.audit_writer names this role that source's writer); the audit importer chains it.
 GRANT USAGE ON SCHEMA listing TO foundation_listing;
 GRANT SELECT ON TABLE listing.listing_version, listing.listing_current TO foundation_listing;
+-- What the list, the count and the map read: the shown listings and where each one's parcel is (listing.listed).
+GRANT SELECT ON TABLE listing.shown_listing, listing.listing_place TO foundation_listing;
 -- Why review rejected a listing, for its owner: the reviewer's reason, read from its own audit events through this view.
 GRANT SELECT ON TABLE listing.rejection_reason TO foundation_listing;
 GRANT INSERT ON TABLE listing.listing_version, listing.outbox_event TO foundation_listing;
