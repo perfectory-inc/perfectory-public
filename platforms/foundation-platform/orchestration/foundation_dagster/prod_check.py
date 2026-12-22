@@ -1057,7 +1057,8 @@ def moment(milliseconds):
     return datetime.datetime.fromtimestamp(milliseconds / 1000, tz=datetime.UTC).isoformat()
 
 
-METRIC_NAME = re.compile(r"^[A-Za-z0-9/_.#:-]{1,255}$")
+# A few of AWS's own names end in % (EBSIOBalance%).
+METRIC_NAME = re.compile(r"^[A-Za-z0-9/_.#:%-]{1,255}$")
 METRIC_STATISTICS = ("Average", "Sum", "SampleCount", "Minimum", "Maximum")
 METRIC_PERCENTILE = re.compile(r"^p(?:[0-9]{1,2}(?:\.[0-9]{1,2})?|100)$")
 
@@ -1066,7 +1067,7 @@ def metric_stats(args, context):
     namespace, metric = args.get("namespace"), args.get("metric")
     for key, value in (("namespace", namespace), ("metric", metric)):
         if not isinstance(value, str) or not METRIC_NAME.match(value):
-            raise Refused(f"{key} is a CloudWatch name of 1 to 255 letters, digits and / _ . # : -")
+            raise Refused(f"{key} is a CloudWatch name of 1 to 255 letters, digits and / _ . # : % -")
     dimensions = args.get("dimensions", {})
     if not (isinstance(dimensions, dict) and len(dimensions) <= 30
             and all(isinstance(name, str) and METRIC_NAME.match(name) and isinstance(value, str) and LITERAL.match(value)
