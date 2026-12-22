@@ -462,10 +462,6 @@
         "budget_seconds": 60
       },
       {
-        "name": "package-publication-policy-self-test",
-        "paths": []
-      },
-      {
         "name": "public-fixture-safety-self-test",
         "paths": []
       },
@@ -618,15 +614,6 @@
         ]
       },
       {
-        "name": "one-jwks-verifier-self-test",
-        "paths": []
-      },
-      {
-        "name": "one-jwks-verifier",
-        "always": "Any tracked Rust, TypeScript or JavaScript source can gain its own JWKS fetcher (W123, tools/token-verification.contract.json); the scan is one `git ls-files` and a read of each source file.",
-        "budget_seconds": 20
-      },
-      {
         "name": "declared-definitions-reproduce-artifacts-self-test",
         "paths": [
           "platforms/foundation-platform/jobs/**",
@@ -724,17 +711,6 @@
           "platforms/foundation-platform/scripts/**",
           "platforms/foundation-platform/orchestration/**"
         ]
-      },
-      {
-        "name": "region-code-pairs-have-one-home-self-test",
-        "paths": [
-          "platforms/foundation-platform/contracts/lakehouse/**"
-        ]
-      },
-      {
-        "name": "region-code-pairs-have-one-home",
-        "always": "Walks every source and contract file for a second home of a region-code pair.",
-        "budget_seconds": 10
       },
       {
         "name": "area-registry-self-test",

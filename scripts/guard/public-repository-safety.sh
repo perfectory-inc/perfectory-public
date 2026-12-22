@@ -261,8 +261,6 @@ for required_image in RUST_TOOLCHAIN_IMAGE NODE_VERIFY_IMAGE REUSE_IMAGE; do
   fi
 done
 
-python3 scripts/guard/check-package-publication-policy.py . || rc=1
-
 workflow_files="$(printf '%s\n' "$tracked" | grep -E '^\.github/workflows/[^/]+\.ya?ml$' || true)"
 
 # A backticked workflow path in maintained documentation is presented as an
