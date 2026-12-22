@@ -36,8 +36,9 @@ GRANT EXECUTE ON FUNCTION member.business_claim_head() TO foundation_operator_re
 -- its door listing.audit (listing.audit_writer names this role that source's writer); the audit importer chains it.
 GRANT USAGE ON SCHEMA listing TO foundation_listing;
 GRANT SELECT ON TABLE listing.listing_version, listing.listing_current TO foundation_listing;
--- What the list, the count and the map read: the shown listings and where each one's parcel is (listing.listed).
-GRANT SELECT ON TABLE listing.shown_listing, listing.listing_place TO foundation_listing;
+-- What the list, the count and the map read: the shown listings and where each one's parcel is (listing.listed), and how
+-- often those changed, their answers' tag.
+GRANT SELECT ON TABLE listing.shown_listing, listing.listing_place, listing.shown_change TO foundation_listing;
 -- Why review rejected a listing, for its owner: the reviewer's reason, read from its own audit events through this view.
 GRANT SELECT ON TABLE listing.rejection_reason TO foundation_listing;
 GRANT INSERT ON TABLE listing.listing_version, listing.outbox_event TO foundation_listing;

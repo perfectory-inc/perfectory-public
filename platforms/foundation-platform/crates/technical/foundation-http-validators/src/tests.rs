@@ -1,17 +1,25 @@
 use axum::{
     body::{to_bytes, Body},
-    http::{header, Request, StatusCode},
+    http::{header, HeaderMap, Request, StatusCode},
     middleware::from_fn,
+    response::IntoResponse,
     routing::get,
     Router,
 };
 use tower::ServiceExt;
 
-use super::validate;
+use super::{unchanged, validate};
 
 fn app() -> Router {
     Router::new()
         .route("/page", get(|| async { "{\"listings\":[]}" }))
+        .route(
+            "/named",
+            get(|headers: HeaderMap| async move {
+                unchanged(&headers, "\"7\"")
+                    .unwrap_or_else(|| ([(header::ETAG, "\"7\"")], "computed").into_response())
+            }),
+        )
         .route("/gone", get(|| async { StatusCode::SERVICE_UNAVAILABLE }))
         .layer(from_fn(validate))
 }
@@ -47,6 +55,18 @@ async fn a_page_carries_its_tag_and_the_same_tag_asked_again_is_a_bodiless_304(
         ask("/page", Some("\"stale\"")).await?.status(),
         StatusCode::OK
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_answer_whose_tag_its_handler_names_keeps_it() -> anyhow::Result<()> {
+    let first = ask("/named", None).await?;
+    assert_eq!(first.headers()[header::ETAG], "\"7\"");
+    assert_eq!(first.headers()[header::CACHE_CONTROL], "no-cache");
+    let again = ask("/named", Some("W/\"7\"")).await?;
+    assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+    assert_eq!(again.headers()[header::CACHE_CONTROL], "no-cache");
+    assert_eq!(ask("/named", Some("\"6\"")).await?.status(), StatusCode::OK);
     Ok(())
 }
 

@@ -189,6 +189,8 @@ resource "aws_ecs_task_definition" "listing_api" {
       environment = concat(
         [
           { name = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value = "127.0.0.1:${local.listing_api_service.api_port}" },
+          # A new release's answers are tagged anew (src/lib.rs shown_tag).
+          { name = "FOUNDATION_PLATFORM_LISTING_API_RELEASE", value = var.dagster_image },
           { name = "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.listing_api.per_task) },
           { name = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value = "postgres://${local.foundation.listing_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-listing-api" },
           # Writes: a member's token is verified against the public issuer, and the member API answers who they are and

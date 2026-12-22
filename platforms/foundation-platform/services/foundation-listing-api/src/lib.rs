@@ -388,6 +388,35 @@ pub struct AppState {
     pub writes: Option<Arc<write::Writes>>,
     /// The photo store; `None` answers every photo upload `503`.
     pub photos: Option<Arc<photo::Photos>>,
+    /// The release that answers: with the count of changes, the tag of what anyone is shown. `None` tags each answer by
+    /// its body alone.
+    pub release: Option<Arc<str>>,
+}
+
+/// The tag of every answer of what `audience` is shown, whatever the question, when it is what anyone is: the edge keeps
+/// those, each under its own address. It moves with a change (`listing.shown_change`) and with a release, whose
+/// answers may be shaped otherwise. Asked before the answer is read, so an answer is never older than its tag.
+async fn shown_tag(state: &AppState, audience: Audience) -> Option<String> {
+    let release = state.release.as_deref()?;
+    if !matches!(audience, Audience::Anyone) {
+        return None;
+    }
+    let change: i64 = sqlx::query_scalar("SELECT number FROM listing.shown_change")
+        .fetch_one(&state.pool)
+        .await
+        .inspect_err(|error| tracing::warn!(%error, "the listings' count of changes was not read"))
+        .ok()?;
+    Some(foundation_http_validators::tag(
+        format!("{release} {change}").as_bytes(),
+    ))
+}
+
+/// `response`, tagged `tag` when there is one (the validator tags the rest by their body).
+fn tagged(mut response: Response, tag: Option<&str>) -> Response {
+    if let Some(tag) = tag.and_then(|tag| HeaderValue::from_str(tag).ok()) {
+        response.headers_mut().insert(header::ETAG, tag);
+    }
+    response
 }
 
 /// The routes.
@@ -523,6 +552,13 @@ async fn listings(
         Ok(audience) => audience,
         Err(refusal) => return refusal,
     };
+    let tag = shown_tag(&state, audience).await;
+    if let Some(unchanged) = tag
+        .as_deref()
+        .and_then(|tag| foundation_http_validators::unchanged(&headers, tag))
+    {
+        return unchanged;
+    }
     match page(
         &state.pool,
         audience,
@@ -542,15 +578,16 @@ async fn listings(
                 .filter(|_| listings.len() == limit as usize)
                 .map_or(Value::Null, |last| last.document["listing_id"].clone());
             if geojson {
-                return (
+                let features = (
                     [(header::CONTENT_TYPE, "application/geo+json")],
                     Json(feature_collection(&listings, number_matched, &next)),
-                )
-                    .into_response();
+                );
+                return tagged(features.into_response(), tag.as_deref());
             }
             let documents: Vec<&Value> = listings.iter().map(|listed| &listed.document).collect();
-            Json(json!({ "listings": documents, "number_matched": number_matched, "next": next }))
-                .into_response()
+            let body =
+                json!({ "listings": documents, "number_matched": number_matched, "next": next });
+            tagged(Json(body).into_response(), tag.as_deref())
         }
         Err(error) => {
             tracing::error!(
@@ -589,12 +626,21 @@ async fn listing_tile(
         Ok(audience) => audience,
         Err(refusal) => return refusal,
     };
+    let tag = shown_tag(&state, audience).await;
+    if let Some(unchanged) = tag
+        .as_deref()
+        .and_then(|tag| foundation_http_validators::unchanged(&headers, tag))
+    {
+        return unchanged;
+    }
     match tile(&state.pool, audience, filter.as_ref(), (z, x, y)).await {
-        Ok(tile) => (
-            [(header::CONTENT_TYPE, "application/vnd.mapbox-vector-tile")],
-            tile,
-        )
-            .into_response(),
+        Ok(tile) => {
+            let body = (
+                [(header::CONTENT_TYPE, "application/vnd.mapbox-vector-tile")],
+                tile,
+            );
+            tagged(body.into_response(), tag.as_deref())
+        }
         Err(error) => {
             tracing::error!(
                 error = format!("{error:#}"),
@@ -829,6 +875,9 @@ pub struct ListingApiSettings {
     /// Where the service listens.
     #[arg(long = "listen", env = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value_parser = non_blank, default_value = "127.0.0.1:8080")]
     pub listen: String,
+    /// The release this is (its image): a new one's answers are tagged anew.
+    #[arg(long = "release", env = "FOUNDATION_PLATFORM_LISTING_API_RELEASE", value_parser = non_blank)]
+    pub release: Option<String>,
     /// The `foundation` database, whose `listing` schema is the store.
     #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::LISTING_API_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
@@ -1021,6 +1070,7 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
             queryables,
             writes,
             photos,
+            release: settings.release.as_deref().map(Into::into),
         }),
     )
     .with_graceful_shutdown(foundation_shared_kernel::stop::stopped())
