@@ -12,7 +12,6 @@ workspace = true
 [dependencies]
 chrono.workspace = true
 clap.workspace = true
-intelligence-contracts = { path = "../../crates/intelligence-contracts" }
 knowledge-application = { path = "../../crates/knowledge/knowledge-application" }
 knowledge-infrastructure = { path = "../../crates/knowledge/knowledge-infrastructure" }
 metrics.workspace = true
@@ -28,4 +27,4 @@ intelligence-workspace-hack.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true
-axum.workspace = true
+intelligence-contracts = { path = "../../crates/intelligence-contracts" }

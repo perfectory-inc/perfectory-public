@@ -33,7 +33,6 @@ staff-identity-application = { workspace = true }
 staff-identity-domain = { workspace = true }
 staff-identity-infrastructure = { workspace = true }
 tokio = { workspace = true }
-tower = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 utoipa = { workspace = true }
@@ -44,3 +43,4 @@ identity-workspace-hack.workspace = true
 identity-oidc-keys = { workspace = true, features = ["test-support"] }
 jsonwebtoken = { workspace = true }
 wiremock = { workspace = true }
+tower = { workspace = true }
