@@ -32,3 +32,8 @@ reason = "rsa 0.9: Marvin 공격(개인 키 연산의 시간 부채널). 다섯 
 id = "RUSTSEC-2026-0543"
 effectiveUntil = 2027-02-16
 reason = "chrono: 취약점이 아니라 '관리 중단' 권고이고 모든 판이 해당한다 — 올릴 수정판이 없다(2026-11-18 crates.io 최신 0.4.45). 다섯 Rust lockfile(foundation·identity·intelligence·gongzzang·dawneer — dawneer 는 openidconnect 4.1 이 끌어온다)의 직접 의존 63개 Cargo.toml 에 더해 sqlx-core·arrow·parquet·iceberg·calamine·croner·serde_with 가 끌어오므로 우리 쪽만 jiff/time 으로 옮겨서는 lockfile 에서 빠지지 않는다. 부모들이 옮기는 동안 열어 두고, 우리 직접 의존의 이전은 별도 작업으로 다룬다. 각 deny.toml 의 ignore 도 같은 이유다."
+
+[[IgnoredVulns]]
+id = "CVE-2026-137940"
+effectiveUntil = 2027-01-31
+reason = "pillow: ImageMath 의 정수 나눗셈·나머지가 INT32_MIN / -1 에서 프로세스를 죽인다. 고친 판이 아직 없다(2026-12-22 최신 13.0.0 도 해당, 수정 python-pillow/Pillow#10641 은 11-27 병합, 릴리스 전). 문서 글자 뽑기(jobs/document_text)만 pdfplumber 0.11.10 을 거쳐 들이고, 그 코드도 우리 코드도 ImageMath 를 부르지 않는다(pdfplumber 는 Image·ImageDraw 만). 고친 판이 나오면 올리고 지운다."

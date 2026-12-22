@@ -1016,6 +1016,11 @@ async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restrict
             ask(&app, Method::POST, &reports, reporter_t, None, Some(&json!({ "reason": "nope" }))).await?.0,
             StatusCode::UNPROCESSABLE_ENTITY
         );
+        // A field the contract has not is refused, not dropped.
+        assert_eq!(
+            ask(&app, Method::POST, &reports, reporter_t, None, Some(&json!({ "reason": "other", "x": 1 }))).await?.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
         let (filed, _, first) = ask(&app, Method::POST, &reports, reporter_t, None, Some(&fake)).await?;
         assert_eq!(filed, StatusCode::CREATED);
         let first = first["report_id"].as_str().ok_or("no report id")?.to_owned();
@@ -1030,10 +1035,16 @@ async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restrict
 
         // A decision other than dismiss gives its note; take_down closes the published listing; a second decision is refused.
         let decide = format!("/v1/review/reports/{first}:decide");
-        assert_eq!(
-            ask(&app, Method::POST, &decide, reviewer_t, None, Some(&json!({ "decision": "take_down" }))).await?.0,
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
+        for refused in [
+            json!({ "decision": "take_down" }),
+            json!({ "decision": "take_down", "note": "가".repeat(2001) }),
+            json!({ "decision": "take_down", "note": "확인", "x": 1 }),
+        ] {
+            assert_eq!(
+                ask(&app, Method::POST, &decide, reviewer_t, None, Some(&refused)).await?.0,
+                StatusCode::UNPROCESSABLE_ENTITY
+            );
+        }
         let (decided, _, taken) = ask(&app, Method::POST, &decide, reviewer_t, None,
             Some(&json!({ "decision": "take_down", "note": "현장 확인: 없는 매물" }))).await?;
         assert_eq!((decided, taken["report"]["decision"]["decision"].as_str()), (StatusCode::OK, Some("take_down")));
