@@ -30,7 +30,7 @@ use lakehouse_domain::{ComputedCurrentTable, LakehouseTableContract};
 
 use crate::chosen_rows::{count, sql_path, ChosenRows, ROWS_AT_ONCE};
 use crate::duckdb_parquet_stage::{
-    appended_rows, create_contract_table, table_at, DuckDbParquetStage, LakehouseRead,
+    appended_rows, create_contract_table, sql_columns, table_at, DuckDbParquetStage, LakehouseRead,
     LAKEHOUSE_CATALOG,
 };
 
@@ -240,7 +240,8 @@ fn follow(
         &LakehouseRead::from_env()?,
     )?;
     let connection = stage.connection();
-    let columns: Vec<&str> = parent.columns.iter().map(|column| column.name).collect();
+    let names = sql_columns(parent);
+    let columns: Vec<&str> = names.iter().map(String::as_str).collect();
     let target = format!("{LAKEHOUSE_CATALOG}.{}", current.table_name);
     let history = table_at(
         parent.table_name.as_str(),
@@ -344,6 +345,44 @@ fn parquet_list(files: &[PathBuf]) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::duckdb_parquet_stage::duckdb_type;
+
+    /// Whatever a table's columns are named: `intelligence.document_fact` holds `check`, a word SQL keeps.
+    #[test]
+    fn every_current_table_takes_the_rows_chosen() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let connection = Connection::open_in_memory()?;
+        for parent in lakehouse_domain::industrial_complex_lakehouse_contracts() {
+            let Some(latest) = parent.current_row_latest() else {
+                continue;
+            };
+            // No test table holds a list column.
+            if parent
+                .columns
+                .iter()
+                .any(|column| duckdb_type(column.logical_type).is_none())
+            {
+                continue;
+            }
+            create_contract_table(&connection, parent, "held")?;
+            create_contract_table(&connection, parent, "added")?;
+            let names = sql_columns(parent);
+            let columns: Vec<&str> = names.iter().map(String::as_str).collect();
+            let table = parent.table_name.as_str();
+            let chosen = ChosenRows::choose(
+                &connection,
+                &latest,
+                &columns,
+                (Some("held"), "added"),
+                dir.path(),
+                ROWS_AT_ONCE,
+            )
+            .context(table)?;
+            count(&connection, &chosen.all(&columns, Some("held"))).context(table)?;
+            replace(&connection, "held", &chosen, &columns).context(table)?;
+        }
+        Ok(())
+    }
 
     #[test]
     fn a_history_the_disk_cannot_hold_twice_is_refused() -> anyhow::Result<()> {

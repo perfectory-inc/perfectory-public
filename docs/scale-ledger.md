@@ -124,7 +124,7 @@ last_reviewed: 2026-12-22
 | S102 | DuckDB 가 같은 표를 다시 읽을 때마다 카탈로그에 묻는다 | `MAX_TABLE_STALENESS`(읽기 단계만. 방금 커밋한 판을 못 볼 수 있다) | 카탈로그 요청과 DB 부하를 잰 뒤 많으면 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs` |
 | S103 | 카탈로그 토큰 갱신이 손 코드다. iceberg-rust 0.11.0 에 없다 | 라이브러리의 갱신과 표마다 받는 자격 | 새 판이 나올 때 손 코드를 지울 수 있는지 본다 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/lakehouse_rest_catalog.rs` |
 | S49 | **끝남 2026-12-22**: 시작 조건이 읽는 검사 넷(준비·시간 상한·규칙 멈춤·재시도 예산)은 시도 파티션별이다. 예전에는 다른 시도가 마지막에 끝나면 멈춘 시도의 검사가 읽히지 않아 15분마다 다시 요청될 수 있었다 | 파티션별 검사 | 끝남 | 0 | `platforms/foundation-platform/orchestration/foundation_dagster/lanes.py` |
-| S50 | 일부 적재는 표마다 한 번 커밋하는 길에 아직 없다 | 모두 그 길로 | 출시 전: 남은 둘은 실거래와 인텔리전스 문서 | 0 | `tools/semgrep/rules/one-commit-per-table-per-pass.yml` |
+| S50 | **끝남 2026-12-28**: Silver 적재는 모두 실행마다 표 하나에 한 번만 커밋한다. 마지막 둘(실거래, 인텔리전스 문서)도 `silver_load_lane::TablePass` 를 지나고, 규칙에 예외가 없다 | 없음 | 없음 | 0 | `tools/semgrep/rules/one-commit-per-table-per-pass.yml` |
 | S51 | 공고 수집은 글자·OCR 추출을 하지 않는다 | 인텔리전스 노드의 문서 추출 | 출시 전. AI 노드가 새 배포 길에 오른 뒤 | AI 노드 안 | `platforms/foundation-platform/crates/collect/src/mode/posts.rs` |
 | S52 | 이벤트 버스가 없다. 한 영역의 일을 다른 영역이 알아야 하면 공개 HTTP 계약으로 읽는다 | 관리형 이벤트 버스(EventBridge·MSK)나 CDC | 한 이벤트를 받는 곳이 생길 때. 지금은 받는 곳이 없어 하지 않는다 | 미정 | `ARCHITECTURE.md` |
 | S53 | Iceberg 스냅샷 30일, 지운 표 7일 복구. 고아 파일 정리는 정비 단계(`remove_orphan_files`, 안전 기간 3일)가 표가 바뀐 날마다 하지만 운영에서 지운 결과를 아직 읽지 않았다(12월은 자동 실행이 멈춰 있다) | 정기 고아 정리, 긴 창 | 전국 실행이 끝나고 사흘 안: 첫 정비 run 의 결과를 읽고 닫는다 | R2 바이트 | `platforms/foundation-platform/contracts/lakehouse/lakehouse-maintenance.contract.json`, `platforms/foundation-platform/config/lakekeeper-prod.contract.json` |

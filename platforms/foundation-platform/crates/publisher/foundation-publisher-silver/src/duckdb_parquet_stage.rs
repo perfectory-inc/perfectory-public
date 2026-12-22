@@ -1387,7 +1387,7 @@ pub fn with_contract_columns(
                 column.logical_type
             );
         };
-        added.push(format!("CAST(NULL AS {sql_type}) AS {}", column.name));
+        added.push(format!("CAST(NULL AS {sql_type}) AS \"{}\"", column.name));
     }
     if added.is_empty() {
         return Ok(source.to_owned());
@@ -1411,6 +1411,15 @@ pub(crate) fn duckdb_type(logical_type: &str) -> Option<&str> {
     })
 }
 
+/// The columns of `contract` as SQL names them: quoted, for one may be a word SQL keeps (`check`).
+pub(crate) fn sql_columns(contract: &LakehouseTableContract) -> Vec<String> {
+    contract
+        .columns
+        .iter()
+        .map(|column| format!("\"{}\"", column.name))
+        .collect()
+}
+
 /// An empty table `name` in the stage with exactly the columns of `contract`, each of its type.
 ///
 /// The shape a load holds a lakehouse table's rows in (`silver_load_pass`), and a test's stand-in
@@ -1429,7 +1438,8 @@ pub fn create_contract_table(
         .map(|column| {
             let sql_type = duckdb_type(column.logical_type)
                 .with_context(|| format!("a {} column has no reader", column.logical_type))?;
-            Ok(format!("{} {sql_type}", column.name))
+            // Quoted: a column may be a word SQL keeps (`check`).
+            Ok(format!("\"{}\" {sql_type}", column.name))
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
     connection.execute_batch(&format!(
