@@ -545,6 +545,194 @@ fn a_moved_store_reaches_the_parcels_near_it_and_no_other() -> anyhow::Result<()
     Ok(())
 }
 
+/// The parcel of the grid's column `i` and row `j`; the rows alternate between two 시군구.
+fn grid_pnu(i: u32, j: u32) -> String {
+    let sigungu = if j.is_multiple_of(2) {
+        "99999"
+    } else {
+        "99998"
+    };
+    format!("{sigungu}101001{:04}0000", i * 16 + j + 1)
+}
+
+/// [`load`] with 16 x 16 parcels about 1.3 km apart and one the code table renumbers, 16 railway
+/// stations about 5 km apart, a second subway station among them and five 대학.
+fn load_grid(connection: &Connection) -> anyhow::Result<()> {
+    load(connection)?;
+    let (lon, lat) = (127.1235, 36.0);
+    let mut parcels = vec![parcel("9999910300100010000", lon + 0.1106, lat + 0.1048)];
+    for i in 0..16 {
+        for j in 0..16 {
+            parcels.push(parcel(
+                &grid_pnu(i, j),
+                0.0137f64.mul_add(f64::from(i), lon),
+                0.0131f64.mul_add(f64::from(j), lat),
+            ));
+        }
+    }
+    let mut stations = Vec::new();
+    for a in 0..4 {
+        for b in 0..4 {
+            stations.push(station(
+                &format!("p{a}{b}"),
+                0.052f64.mul_add(f64::from(b), 0.004f64.mul_add(f64::from(a), lat)),
+                0.055f64.mul_add(f64::from(a), 0.003f64.mul_add(f64::from(b), lon)),
+                "2099-01-01",
+            ));
+        }
+    }
+    let universities = [(2, 2), (2, 13), (13, 2), (13, 13)].map(|(i, j)| {
+        format!(
+            "('v{i}{j}', '{{\"SCHL_NM\": \"V{i}{j}\"}}', '{}', TIMESTAMP '2099-01-01', NULL)",
+            grid_pnu(i, j)
+        )
+    });
+    connection.execute_batch(&format!(
+        "DELETE FROM silver_parcel_boundary; \
+         INSERT INTO silver_parcel_boundary VALUES {}; \
+         DELETE FROM silver_railway_station; \
+         INSERT INTO silver_railway_station VALUES {}; \
+         INSERT INTO silver_university VALUES {}; \
+         INSERT INTO silver_subway_station VALUES {};",
+        parcels.join(", "),
+        stations.join(", "),
+        universities.join(", "),
+        point(
+            "s2",
+            r#"{"LATITUDE": "36.1", "LONGITUDE": "127.1235", "STATN_NM": "S2"}"#,
+            "2099-01-01",
+        ),
+    ))?;
+    Ok(())
+}
+
+/// A railway station's row.
+fn station(row_key: &str, lat: f64, lon: f64, ingested: &str) -> String {
+    point(
+        row_key,
+        &format!(r#"{{"위도좌표": "{lat}", "경도좌표": "{lon}", "역이름": "{row_key}"}}"#),
+        ingested,
+    )
+}
+
+/// The rows `built` holds, by PNU: the document and the digest.
+fn built_rows(connection: &Connection) -> anyhow::Result<BTreeMap<String, (String, String)>> {
+    Ok(connection
+        .prepare("SELECT pnu, nearby_json, row_digest FROM built")?
+        .query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?
+        .collect::<Result<BTreeMap<_, _>, _>>()?)
+}
+
+/// Every parcel's row, built whole from the inputs as they stand.
+fn whole_rows(connection: &Connection) -> anyhow::Result<BTreeMap<String, (String, String)>> {
+    crate::kind_versions_stage::read_for_test(&NEARBY, connection, EDITION, "")?;
+    build(connection, true, "123", "2099-01-01T00:00:00Z")?;
+    built_rows(connection)
+}
+
+/// A partial run after one facility came, moved, closed or was renamed leaves the rows a whole
+/// build writes: it builds every parcel whose document differs, and those as the whole build does.
+fn assert_partial_is_whole(case: &str, table: &str, change: &str) -> anyhow::Result<()> {
+    let connection = connection()?;
+    load_grid(&connection)?;
+    let local = table.replace('.', "_");
+    connection.execute_batch(&format!(
+        "CREATE TABLE side_before AS SELECT * FROM {local}; {change}; \
+         CREATE TABLE side_after AS SELECT * FROM {local};"
+    ))?;
+    let stand = |side: &str| -> anyhow::Result<()> {
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE TABLE {local} AS SELECT * FROM {side};"
+        ))?;
+        Ok(())
+    };
+    partial_for_test(
+        &NEARBY,
+        &connection,
+        EDITION,
+        &[table],
+        &|| stand("side_before"),
+        &|| stand("side_after"),
+    )?;
+    build(&connection, false, "123", "2099-01-01T00:00:00Z")?;
+    let partial = built_rows(&connection)?;
+    stand("side_before")?;
+    let before = whole_rows(&connection)?;
+    stand("side_after")?;
+    let after = whole_rows(&connection)?;
+    assert_eq!((before.len(), after.len()), (257, 257), "{case}");
+    let differing = after
+        .iter()
+        .filter(|(pnu, row)| before.get(*pnu) != Some(*row))
+        .count();
+    assert!(differing > 0, "{case}: the change moved no document");
+    // The head's rows with the partial run's over them.
+    let mut merged = before;
+    merged.extend(partial.clone());
+    assert_eq!(merged, after, "{case}");
+    assert!(
+        differing == after.len() || partial.len() < after.len(),
+        "{case}: {} parcels built for {differing} that differ",
+        partial.len()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_partial_run_after_a_facility_moved_leaves_what_a_whole_build_writes() -> anyhow::Result<()> {
+    let railway = "silver.railway_station";
+    let came = format!(
+        "INSERT INTO silver_railway_station VALUES {}",
+        station("p99", 36.03, 127.1235 + 0.03, "2099-01-01")
+    );
+    assert_partial_is_whole("a station came", railway, &came)?;
+    assert_partial_is_whole(
+        "a station closed",
+        railway,
+        "DELETE FROM silver_railway_station WHERE row_key = 'p11'",
+    )?;
+    // Its newer version stands at another corner: the parcels of both places are built.
+    let moved = format!(
+        "INSERT INTO silver_railway_station VALUES {}",
+        station("p22", 36.02, 127.1235 + 0.02, "2099-01-02")
+    );
+    assert_partial_is_whole("a station moved", railway, &moved)?;
+    assert_partial_is_whole(
+        "a station was renamed",
+        railway,
+        "UPDATE silver_railway_station SET provider_fields_json = \
+         replace(provider_fields_json, '\"p33\"', '\"renamed\"') WHERE row_key = 'p33'",
+    )?;
+    // The next nearest is over 100 km away: a search within a distance of the closed one, or of the
+    // parcel, would name none for it.
+    assert_partial_is_whole(
+        "the only subway station around closed",
+        "silver.subway_station",
+        "DELETE FROM silver_subway_station WHERE row_key = 's2'",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn a_partial_run_after_a_university_or_an_access_point_moved_is_the_whole_build(
+) -> anyhow::Result<()> {
+    assert_partial_is_whole(
+        "a university stands at another parcel",
+        UNIVERSITY_SOURCE.as_str(),
+        &format!(
+            "UPDATE silver_university SET pnu = '{}' WHERE row_key = 'u1'",
+            grid_pnu(0, 15)
+        ),
+    )?;
+    assert_partial_is_whole(
+        "an access point came to one 시군구",
+        HIGHWAY_SOURCE.as_str(),
+        "INSERT INTO silver_highway_access_point VALUES ('h5', \
+         '{\"노선명\": \"N3\", \"출입시설\": \"IC5\"}', '9999810100', TIMESTAMP '2099-01-01', NULL)",
+    )?;
+    Ok(())
+}
+
 const HEAD: &str = r#"{"airport":{"name":"A","distance_m":9000},"commercial_store_count":3}"#;
 const COUNT_ONLY: &str = r#"{"airport":{"name":"A","distance_m":9000},"commercial_store_count":5}"#;
 const LOSS: f64 = 0.1;

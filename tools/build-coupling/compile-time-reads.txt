@@ -102,7 +102,7 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/o
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage.rs:3
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage/reader_tests.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_stage/tests.rs:3
-platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs:2
+platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage.rs:4
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_nearby_stage/tests.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage/tests.rs:1

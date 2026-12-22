@@ -18,9 +18,12 @@
 //! parcels at their centroids, spooled by 시도 by the shared split ([`KindVersionsStage::spool_more`]);
 //! and its build, which the shared build shows one 시군구 at a time: a parcel's nearest facility is
 //! searched over the national facilities, so a part needs no other part's rows. A partial run
-//! rebuilds the parcels whose centroid or place id changed (the shared comparison of the two reads)
-//! and those near a cell whose store count moved ([`KindVersionsStage::changed_keys_sql`]); a commit
-//! that only store counts changed is recorded as such ([`KindVersionsStage::change_explanation`]).
+//! rebuilds the parcels whose centroid or place id changed (the shared comparison of the two reads),
+//! those of a cell where a facility that came, went or moved may be the nearest ([`moved_facilities`]),
+//! those of a 시군구 whose highway list changed and those near a cell whose store count moved
+//! ([`KindVersionsStage::changed_keys_sql`]); a commit that only store counts changed is recorded as
+//! such ([`KindVersionsStage::change_explanation`]). When none of the parcels and the place ids moved,
+//! the base side is the moved files alone ([`KindVersionsStage::prepare_base`]).
 //! Nationally 39,861,511 parcels took 445.6 s with a 5.01 GiB peak a 시도 at a time (W81b, 2026-11-13,
 //! 4 threads, a 5 GB `DuckDB` limit).
 
@@ -44,6 +47,8 @@ use crate::kind_versions_stage::{
 /// lane's fixture output without raising it.
 pub const CODE_VERSION: &str = "1";
 
+const COARSE_CANDIDATES_SQL: &str = include_str!("parcel_nearby_stage/coarse_candidates.sql");
+const FINE_CANDIDATES_SQL: &str = include_str!("parcel_nearby_stage/fine_candidates.sql");
 const NEAREST_SQL: &str = include_str!("parcel_nearby_stage/nearest.sql");
 const DOCUMENT_SQL: &str = include_str!("parcel_nearby_stage/document.sql");
 
@@ -138,8 +143,8 @@ pub const STORE_COUNT_FIELD: &str = "commercial_store_count";
 pub const KOREA_LATITUDE: (f64, f64) = (32.5, 39.0); // public-repository-safety: reviewed-runtime-coordinate
 /// See [`KOREA_LATITUDE`].
 pub const KOREA_LONGITUDE: (f64, f64) = (124.0, 132.0); // public-repository-safety: reviewed-runtime-coordinate
-/// The coarse and fine candidate cells, in degrees (`nearest.sql`); the fine ones also bucket the
-/// parcels a partial run looks up near a moved store.
+/// The coarse and fine candidate cells, in degrees (`coarse_candidates.sql`); the fine ones also bucket
+/// the parcels a partial run looks up near a moved store or facility.
 const COARSE_DEGREES: f64 = 0.05;
 const FINE_DEGREES: f64 = 0.005;
 
@@ -158,18 +163,24 @@ const STORE_RINGS: &str = "nearby_store_rings";
 const LOCATED_STORES: &str = "nearby_located_stores";
 /// The cells whose ring count differs between the two reads of a partial run.
 const MOVED_CELLS: &str = "nearby_store_cells_moved";
-/// The fine buckets ([`FINE_DEGREES`]) those cells cover, with a bucket of margin.
-const MOVED_BUCKETS: &str = "nearby_store_buckets_moved";
+/// The fine buckets ([`FINE_DEGREES`]) whose parcels a partial run rebuilds: those the [`MOVED_CELLS`]
+/// cover, with a bucket of margin, and those a moved facility reaches ([`moved_facilities`]).
+const MOVED_BUCKETS: &str = "nearby_buckets_moved";
+/// The 시군구 whose highway list differs between the two reads of a partial run.
+const MOVED_HIGHWAYS: &str = "nearby_highways_moved";
+/// The cells the served parcels lie in, `(cx, cy, fx, fy)`.
+const SERVED_CELLS: &str = "nearby_served_cells";
 /// Each built parcel's stores within the rings of its cell: the cells (counted in the publisher)
 /// joined to the ring counts.
 const RING_SQL: &str = "CREATE OR REPLACE TABLE ring AS \
     SELECT c.pnu, r.store_count FROM nearby_parcel_cells c JOIN nearby_store_rings r USING (cell);";
-/// The parcels a partial run rebuilds near a cell whose store count moved: every parcel of a fine
-/// bucket over such a cell (a parcel named for nothing builds the document it had).
-const NEAR_MOVED_STORES_SQL: &str = "SELECT p.pnu \
+/// The parcels a partial run rebuilds for what moved around them: every parcel of a moved bucket or
+/// 시군구 (a parcel named for nothing builds the document it had).
+const NEAR_MOVED_SQL: &str = "SELECT p.pnu \
     FROM read_parquet('@dir@/parcels/*/*.parquet', hive_partitioning = false) p \
-    JOIN nearby_store_buckets_moved b \
-      ON CAST(floor(p.lon / {fine}) AS BIGINT) = b.fx AND CAST(floor(p.lat / {fine}) AS BIGINT) = b.fy";
+    WHERE (CAST(floor(p.lon / {fine}) AS BIGINT), CAST(floor(p.lat / {fine}) AS BIGINT)) IN \
+            (SELECT (fx, fy) FROM nearby_buckets_moved) \
+       OR substr(p.pnu, 1, 5) IN (SELECT sigungu FROM nearby_highways_moved)";
 /// What a store-only commit gathers of each 시도: its changed rows that differ from
 /// the head's in more than [`STORE_COUNT_FIELD`], and the points of its changed parcels.
 const STORE_ONLY_SETUP_SQL: &str = "\
@@ -202,17 +213,20 @@ pub fn inputs() -> Vec<&'static str> {
 
 /// The inputs whose change may move any parcel's document.
 ///
-/// A facility file (any parcel's nearest point), the highway file and the code change table. A
-/// change of the parcels, the stores or the place ids moves only the parcels it touches.
+/// The code change table. A change of any other input moves only the parcels it touches.
 #[must_use]
 pub fn whole_table_inputs() -> Vec<&'static str> {
-    let mut tables: Vec<&'static str> = POINT_FILES.iter().map(|file| file.table).collect();
-    tables.extend([
-        UNIVERSITY_SOURCE.as_str(),
-        HIGHWAY_SOURCE.as_str(),
+    vec![CODE_CHANGE_SOURCE.as_str()]
+}
+
+/// Whether `table` is read by [`read_inputs`] alone, beside no parcel and no place id.
+fn is_prepared(table: &str) -> bool {
+    ![
+        PARCEL_SOURCE.as_str(),
         CODE_CHANGE_SOURCE.as_str(),
-    ]);
-    tables
+        BRIDGE_SOURCE.as_str(),
+    ]
+    .contains(&table)
 }
 
 /// The snapshot each input is read at, by table name.
@@ -539,15 +553,18 @@ fn points(connection: &Connection, query: &str) -> anyhow::Result<Vec<(f64, f64)
         .context("DuckDB failed to read the points")
 }
 
-/// Reads the facility files and the 대학's rows into `f_<key>` (the 대학's placed in
-/// [`place_universities`], once the parcels are spooled) and the highway list into `highway`;
-/// returns each input's read time.
-fn read_facilities(
+/// Reads each input `wanted` names but the parcels and the place ids: the facility files into
+/// `f_<key><suffix>`, the 대학's rows into `current_university<suffix>` ([`place_universities`] places
+/// them, once the parcels are spooled), the highway list into `highway<suffix>` and the stores
+/// ([`read_stores`]); returns each one's read time.
+fn read_inputs(
     connection: &Connection,
     source: &Source<'_>,
+    suffix: &str,
+    wanted: &dyn Fn(&str) -> bool,
 ) -> anyhow::Result<BTreeMap<String, u64>> {
     let mut read_millis = BTreeMap::new();
-    for file in &POINT_FILES {
+    for file in POINT_FILES.iter().filter(|file| wanted(file.table)) {
         let mut columns = vec![
             "row_key".to_owned(),
             format!("TRY_CAST(trim({}) AS DOUBLE) AS lat", field(file.latitude)?),
@@ -566,15 +583,42 @@ fn read_facilities(
             source,
             file.table,
             &columns,
-            &format!("current_{}", file.key),
+            &format!("current_{}{suffix}", file.key),
         )?;
         read_millis.insert(file.table.to_owned(), elapsed(at));
         connection.execute_batch(&format!(
-            "CREATE OR REPLACE TABLE f_{key} AS SELECT * FROM ({rows}) WHERE {inside};",
+            "CREATE OR REPLACE TABLE f_{key}{suffix} AS SELECT * FROM ({rows}) WHERE {inside};",
             key = file.key,
             inside = inside("lat", "lon")
         ))?;
     }
+    if wanted(UNIVERSITY_SOURCE.as_str()) {
+        read_millis.insert(
+            UNIVERSITY_SOURCE.to_string(),
+            read_universities(connection, source, suffix)?,
+        );
+    }
+    if wanted(HIGHWAY_SOURCE.as_str()) {
+        read_millis.insert(
+            HIGHWAY_SOURCE.to_string(),
+            read_highways(connection, source, suffix)?,
+        );
+    }
+    if wanted(STORE_SOURCE.as_str()) {
+        read_millis.insert(
+            STORE_SOURCE.to_string(),
+            read_stores(connection, source, suffix)?,
+        );
+    }
+    Ok(read_millis)
+}
+
+/// Reads the 대학's rows into `current_university<suffix>`; returns the read time.
+fn read_universities(
+    connection: &Connection,
+    source: &Source<'_>,
+    suffix: &str,
+) -> anyhow::Result<u64> {
     let (_, university_fields) = UNIVERSITY;
     let mut columns = vec!["row_key".to_owned(), "pnu".to_owned()];
     for (name, header) in university_fields {
@@ -587,10 +631,17 @@ fn read_facilities(
         source,
         UNIVERSITY_SOURCE.as_str(),
         &columns,
-        "current_university",
+        &format!("current_university{suffix}"),
     )?;
-    read_millis.insert(UNIVERSITY_SOURCE.to_string(), elapsed(at));
+    Ok(elapsed(at))
+}
 
+/// Reads each 시군구's highway list into `highway<suffix>`; returns the read time.
+fn read_highways(
+    connection: &Connection,
+    source: &Source<'_>,
+    suffix: &str,
+) -> anyhow::Result<u64> {
     let mut highway_columns = vec!["legal_dong_code".to_owned()];
     for (name, header) in HIGHWAY_FIELDS {
         highway_columns.push(format!("{} AS {name}", field(header)?));
@@ -605,9 +656,9 @@ fn read_facilities(
         source,
         HIGHWAY_SOURCE.as_str(),
         &highway_columns,
-        "current_highway",
+        &format!("current_highway{suffix}"),
     )?;
-    read_millis.insert(HIGHWAY_SOURCE.to_string(), elapsed(at));
+    let read = elapsed(at);
     let record = HIGHWAY_FIELDS
         .iter()
         .map(|(name, _)| format!("'{name}': {name}"))
@@ -619,7 +670,7 @@ fn read_facilities(
         .collect::<Vec<_>>()
         .join(", ");
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE highway AS \
+        "CREATE OR REPLACE TABLE highway{suffix} AS \
          WITH k AS (SELECT DISTINCT substr(coalesce(n.dst, h.legal_dong_code), 1, 5) AS sigungu, {distinct} \
                     FROM ({rows}) h LEFT JOIN renumbering n ON h.legal_dong_code = n.src \
                     WHERE h.legal_dong_code IS NOT NULL) \
@@ -627,12 +678,17 @@ fn read_facilities(
                            'records': list_slice(list_sort(list({{{record}}})), 1, {RECORD_BOUND})}} AS highway_access_points \
          FROM k GROUP BY sigungu;"
     ))?;
-    Ok(read_millis)
+    Ok(read)
 }
 
-/// Places each 대학 at the centroid of its (renumbered) parcel, read from the parcels spooled under
-/// `dir_text`, as `f_university`, and refuses a build with no located facility of a kind.
-fn place_universities(connection: &Connection, dir_text: &str) -> anyhow::Result<()> {
+/// Places each 대학 of a read at the centroid of its (renumbered) parcel, read from the spool
+/// `parcels` under `dir_text`, as `f_university<suffix>`.
+fn place_universities(
+    connection: &Connection,
+    dir_text: &str,
+    parcels: &str,
+    suffix: &str,
+) -> anyhow::Result<()> {
     let (university_key, university_fields) = UNIVERSITY;
     let picked = university_fields
         .iter()
@@ -640,20 +696,21 @@ fn place_universities(connection: &Connection, dir_text: &str) -> anyhow::Result
         .collect::<Vec<_>>()
         .join(", ");
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE f_{university_key} AS \
+        "CREATE OR REPLACE TABLE f_{university_key}{suffix} AS \
          SELECT u.row_key, p.lat, p.lon, {picked} FROM ( \
            SELECT r.* EXCLUDE (pnu), coalesce(n.dst || substr(r.pnu, 11, 9), r.pnu) AS pnu \
-           FROM current_university r LEFT JOIN renumbering n ON substr(r.pnu, 1, 10) = n.src \
+           FROM current_university{suffix} r LEFT JOIN renumbering{suffix} n ON substr(r.pnu, 1, 10) = n.src \
            WHERE r.pnu IS NOT NULL \
-         ) u JOIN read_parquet('{dir_text}/{PARCELS}/*/*.parquet', hive_partitioning = false) p \
+         ) u JOIN read_parquet('{dir_text}/{parcels}/*/*.parquet', hive_partitioning = false) p \
            USING (pnu) WHERE {inside};",
         inside = inside("p.lat", "p.lon")
     ))?;
-    for key in POINT_FILES
-        .iter()
-        .map(|file| file.key)
-        .chain([university_key])
-    {
+    Ok(())
+}
+
+/// Refuses a build with no located facility of a kind.
+fn ensure_every_kind_located(connection: &Connection) -> anyhow::Result<()> {
+    for (key, _) in nearest_kinds() {
         ensure!(
             count(connection, &format!("SELECT count(*) FROM f_{key}"))? > 0,
             "no located {key}: the build would name none"
@@ -704,15 +761,24 @@ fn read_stores(connection: &Connection, source: &Source<'_>, suffix: &str) -> an
     Ok(read)
 }
 
-/// Leaves the cells whose ring count differs between the new read and the base's (`suffix`) as
-/// [`MOVED_CELLS`] and the fine buckets over them as [`MOVED_BUCKETS`].
-fn moved_store_cells(connection: &Connection, suffix: &str) -> anyhow::Result<()> {
+/// Whether the connection holds the table `name`: a side's table of an input it did not read again is
+/// absent.
+fn holds(connection: &Connection, name: &str) -> anyhow::Result<bool> {
+    Ok(connection.query_row(
+        "SELECT count(*) > 0 FROM duckdb_tables() WHERE table_name = ?",
+        [name],
+        |row| row.get(0),
+    )?)
+}
+
+/// Leaves the cells whose ring count differs between the new read and the base's as [`MOVED_CELLS`]
+/// and adds the fine buckets over them to [`MOVED_BUCKETS`].
+fn moved_store_cells(connection: &Connection) -> anyhow::Result<()> {
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE {MOVED_CELLS} AS \
          SELECT coalesce(n.cell, o.cell) AS cell FROM {STORE_RINGS} n \
-         FULL JOIN {STORE_RINGS}{suffix} o ON n.cell = o.cell \
-         WHERE n.store_count IS DISTINCT FROM o.store_count; \
-         CREATE OR REPLACE TABLE {MOVED_BUCKETS} (fx BIGINT, fy BIGINT);"
+         FULL JOIN {STORE_RINGS}{BASE_SUFFIX} o ON n.cell = o.cell \
+         WHERE n.store_count IS DISTINCT FROM o.store_count;"
     ))?;
     let cells = connection
         .prepare(&format!("SELECT cell FROM {MOVED_CELLS}"))?
@@ -723,6 +789,57 @@ fn moved_store_cells(connection: &Connection, suffix: &str) -> anyhow::Result<()
         appender.append_row(duckdb::params![fx, fy])?;
     }
     appender.flush()?;
+    Ok(())
+}
+
+/// Adds to [`MOVED_BUCKETS`] the fine cells of [`SERVED_CELLS`] where the nearest `kind` of a parcel may
+/// differ between the base's facilities (`f_<kind>_old`) and this run's (`f_<kind>`).
+///
+/// A parcel's nearest differs only when the base's was a facility whose rows changed or this run's is
+/// one: were both unchanged, each would stand on both sides, and the nearest of either side would be
+/// the nearest of the other. Every facility that can be nearest in a cell is among the cell's
+/// candidates, however far it lies (`coarse_candidates.sql`), so the cells with a changed facility among
+/// either side's candidates hold every parcel that differs. No radius bounds the search: one would
+/// miss the parcels of a facility closed in the country, whose next nearest is any distance away.
+fn moved_facilities(connection: &Connection, kind: &str) -> anyhow::Result<()> {
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE nearby_moved_{kind} AS {};",
+        crate::row_fold::changed_keys_sql(
+            &["row_key"],
+            &format!("f_{kind}"),
+            &format!("f_{kind}{BASE_SUFFIX}")
+        )
+    ))?;
+    if count(
+        connection,
+        &format!("SELECT count(*) FROM nearby_moved_{kind}"),
+    )? == 0
+    {
+        return Ok(());
+    }
+    for facilities in [kind.to_owned(), format!("{kind}{BASE_SUFFIX}")] {
+        connection
+            .execute_batch(&candidates_sql(
+                COARSE_CANDIDATES_SQL,
+                &facilities,
+                SERVED_CELLS,
+            ))
+            .with_context(|| format!("the cells near a moved {facilities}"))?;
+        // A fine cell's candidates are among its coarse cell's: only those with a moved one go on.
+        connection.execute_batch(&format!(
+            "DELETE FROM ccand_{facilities} WHERE (cx, cy) NOT IN \
+             (SELECT (cx, cy) FROM ccand_{facilities} JOIN nearby_moved_{kind} USING (row_key));"
+        ))?;
+        connection.execute_batch(&candidates_sql(
+            FINE_CANDIDATES_SQL,
+            &facilities,
+            SERVED_CELLS,
+        ))?;
+        connection.execute_batch(&format!(
+            "INSERT INTO {MOVED_BUCKETS} SELECT DISTINCT CAST(fx AS BIGINT), CAST(fy AS BIGINT) \
+             FROM fcand_{facilities} JOIN nearby_moved_{kind} USING (row_key);"
+        ))?;
+    }
     Ok(())
 }
 
@@ -826,6 +943,27 @@ fn nearest_kinds() -> Vec<(&'static str, &'static [(&'static str, &'static str)]
         .collect()
 }
 
+/// The candidate cells of a point, as columns.
+fn cell_columns() -> String {
+    format!(
+        "floor(lon / {COARSE_DEGREES}) AS cx, floor(lat / {COARSE_DEGREES}) AS cy, \
+         floor(lon / {FINE_DEGREES}) AS fx, floor(lat / {FINE_DEGREES}) AS fy"
+    )
+}
+
+/// `template` (a candidates rule) over the facilities `f_<facilities>` and the cells of `cells`.
+fn candidates_sql(template: &str, facilities: &str, cells: &str) -> String {
+    fill(
+        template,
+        &[
+            ("facilities", facilities),
+            ("cells", cells),
+            ("coarse", &COARSE_DEGREES.to_string()),
+            ("fine", &FINE_DEGREES.to_string()),
+        ],
+    )
+}
+
 /// Whether `sido` is a 시도 prefix (two digits).
 #[must_use]
 pub fn is_sido(sido: &str) -> bool {
@@ -857,9 +995,8 @@ pub fn build(
     };
     // Tables live in the stage's database file: a temporary table stays in memory and cannot spill.
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE sp AS SELECT *, floor(lon / {COARSE_DEGREES}) AS cx, floor(lat / {COARSE_DEGREES}) AS cy, \
-         floor(lon / {FINE_DEGREES}) AS fx, floor(lat / {FINE_DEGREES}) AS fy \
-         FROM {PARCELS}{targeted};"
+        "CREATE OR REPLACE TABLE sp AS SELECT *, {} FROM {PARCELS}{targeted};",
+        cell_columns()
     ))?;
     let mut joins = Vec::new();
     let mut document = Vec::new();
@@ -880,13 +1017,15 @@ pub fn build(
             .map(|name| format!("{name} NULLS FIRST"))
             .collect::<Vec<_>>()
             .join(", ");
-        let (coarse, fine) = (COARSE_DEGREES.to_string(), FINE_DEGREES.to_string());
+        for candidates in [COARSE_CANDIDATES_SQL, FINE_CANDIDATES_SQL] {
+            connection
+                .execute_batch(&candidates_sql(candidates, kind, "sp"))
+                .with_context(|| format!("DuckDB failed to find the {kind} near each cell"))?;
+        }
         let sql = fill(
             NEAREST_SQL,
             &[
                 ("kind", kind),
-                ("coarse", &coarse),
-                ("fine", &fine),
                 ("fields_of_f", &fields_of_f),
                 ("struct_fields", &struct_fields),
                 ("fields_order", &fields_order),
@@ -970,27 +1109,72 @@ impl KindVersionsStage for ParcelNearby {
     }
 
     // Small and national: the facilities (thousands of points a kind), the highway list (one row a
-    // 시군구) and the stores' ring counts (at most 19 rows a store cell). The base side of a partial
-    // run reads only the stores, to find the cells whose count moved.
+    // 시군구) and the stores' ring counts (at most 19 rows a store cell).
     fn prepare(
         &self,
         connection: &Connection,
         source: &Source<'_>,
         suffix: &str,
     ) -> anyhow::Result<BTreeMap<String, u64>> {
-        let mut read_millis = BTreeMap::new();
         if suffix.is_empty() {
             define_spheroid(connection)?;
-            read_millis.extend(read_facilities(connection, source)?);
         }
-        read_millis.insert(
-            STORE_SOURCE.to_string(),
-            read_stores(connection, source, suffix)?,
-        );
-        if !suffix.is_empty() {
-            moved_store_cells(connection, suffix)?;
+        read_inputs(connection, source, suffix, &|_| true)
+    }
+
+    fn prepare_base(
+        &self,
+        connection: &Connection,
+        source: &Source<'_>,
+        moved: &BTreeSet<String>,
+    ) -> anyhow::Result<Option<BTreeMap<String, u64>>> {
+        if !moved.iter().all(|table| is_prepared(table)) {
+            return Ok(None);
         }
-        Ok(read_millis)
+        read_inputs(connection, source, BASE_SUFFIX, &|table| {
+            moved.contains(table)
+        })
+        .map(Some)
+    }
+
+    // An input the base side did not read again holds the same rows on both.
+    fn compare_sides(&self, connection: &Connection, dir_text: &str) -> anyhow::Result<()> {
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE TABLE {MOVED_BUCKETS} (fx BIGINT, fy BIGINT); \
+             CREATE OR REPLACE TABLE {MOVED_HIGHWAYS} (sigungu VARCHAR); \
+             CREATE OR REPLACE TABLE {SERVED_CELLS} AS SELECT DISTINCT {} \
+             FROM read_parquet('{dir_text}/{PARCELS}/*/*.parquet', hive_partitioning = false);",
+            cell_columns()
+        ))?;
+        if holds(connection, &format!("{STORE_RINGS}{BASE_SUFFIX}"))? {
+            moved_store_cells(connection)?;
+        }
+        if holds(connection, &format!("highway{BASE_SUFFIX}"))? {
+            connection.execute_batch(&format!(
+                "INSERT INTO {MOVED_HIGHWAYS} {};",
+                crate::row_fold::changed_keys_sql(
+                    &["sigungu"],
+                    "highway",
+                    &format!("highway{BASE_SUFFIX}")
+                )
+            ))?;
+        }
+        if holds(connection, &format!("current_university{BASE_SUFFIX}"))? {
+            // The base's parcels, when that side read them again.
+            let base = format!("{PARCELS}{BASE_SUFFIX}");
+            let parcels = if std::path::Path::new(dir_text).join(&base).is_dir() {
+                base.as_str()
+            } else {
+                PARCELS
+            };
+            place_universities(connection, dir_text, parcels, BASE_SUFFIX)?;
+        }
+        for (kind, _) in nearest_kinds() {
+            if holds(connection, &format!("f_{kind}{BASE_SUFFIX}"))? {
+                moved_facilities(connection, kind)?;
+            }
+        }
+        Ok(())
     }
 
     // The served parcels at their centroids, once, split by the shared spool; then the 대학 at
@@ -1043,7 +1227,8 @@ impl KindVersionsStage for ParcelNearby {
             rows - keys
         );
         if suffix.is_empty() {
-            place_universities(connection, dir_text)?;
+            place_universities(connection, dir_text, PARCELS, "")?;
+            ensure_every_kind_located(connection)?;
         }
         Ok(BTreeMap::from([(PARCEL_SOURCE.to_string(), read)]))
     }
@@ -1071,13 +1256,10 @@ impl KindVersionsStage for ParcelNearby {
         vec![PARCELS]
     }
 
-    // The parcels and the place ids are compared by the shared rule; a store's move reaches the
-    // parcels near the cells whose count it moved.
+    // The parcels and the place ids are compared by the shared rule; what moved around a parcel
+    // reaches it by [`KindVersionsStage::compare_sides`].
     fn changed_keys_sql(&self) -> Option<String> {
-        Some(fill(
-            NEAR_MOVED_STORES_SQL,
-            &[("fine", &FINE_DEGREES.to_string())],
-        ))
+        Some(fill(NEAR_MOVED_SQL, &[("fine", &FINE_DEGREES.to_string())]))
     }
 
     fn change_explanation(&self) -> Option<ChangeExplanation> {

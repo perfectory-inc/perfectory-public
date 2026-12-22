@@ -373,6 +373,30 @@ pub trait KindVersionsStage: Sync {
         let _ = (connection, source, suffix);
         Ok(BTreeMap::new())
     }
+    /// The base side of a partial run in which only `moved` moved, when the stage reads each of them
+    /// in [`Self::prepare`] alone: leaves what `prepare` leaves of them under [`BASE_SUFFIX`], at the
+    /// base's pins (`source`), and returns each one's read time. The parcels, the place ids and
+    /// every other input stand as the new side read them and are not read again. `None` (the
+    /// default) reads the whole base side.
+    ///
+    /// # Errors
+    /// As [`Self::prepare`].
+    fn prepare_base(
+        &self,
+        _connection: &Connection,
+        _source: &Source<'_>,
+        _moved: &BTreeSet<String>,
+    ) -> anyhow::Result<Option<BTreeMap<String, u64>>> {
+        Ok(None)
+    }
+    /// Leaves what [`Self::changed_keys_sql`] reads of the two sides, once both are read and before it
+    /// runs. Nothing by default.
+    ///
+    /// # Errors
+    /// Returns an error when `DuckDB` refuses a statement.
+    fn compare_sides(&self, _connection: &Connection, _dir_text: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
     /// Whether the kind's documents depend on the instant they are built as of, not only on its
     /// inputs: an auction serves the rounds still open then, so a round leaves its
     /// document when it closes with no input moving. The build then stamps `published_at_utc` with
@@ -470,8 +494,8 @@ pub trait KindVersionsStage: Sync {
     /// of a row set or the served parcels that differ between the two reads): one `SELECT` of a
     /// `pnu` column, repeats allowed. `@dir@` in it is the spool directory; it reads the spools of
     /// both sides (`<name>` and `<name>_old`) nationally and the tables [`Self::prepare`] left for
-    /// both. A stage that gives one has its whole base side read again ([`spool_base`]). `None` by
-    /// default.
+    /// both. A stage that gives one has its whole base side read again ([`spool_base`]), but for
+    /// what [`Self::prepare_base`] reads alone. `None` by default.
     fn changed_keys_sql(&self) -> Option<String> {
         None
     }
@@ -745,7 +769,9 @@ const RENUMBERING_OF_READ: &str = "renumbering@suffix@";
 /// Only what can differ is read again. When every input in `moved` is the Silver of a row set, and
 /// no row set reads what the stage prepared, only those row sets are spooled at `source` (the
 /// base's pins, as `<name>_old`): the served parcels, the code change table and so the renumbering
-/// are the new side's, and a row set whose Silver did not move holds the same rows. Any other move
+/// are the new side's, and a row set whose Silver did not move holds the same rows. When the stage
+/// reads every input in `moved` in its `prepare` alone, it reads those and no spool is written
+/// ([`KindVersionsStage::prepare_base`]). Any other move
 /// (the parcels, a table the stage prepares from, a stage whose `pnu_spools` names a spool that is
 /// no row set) reads the whole base side, as [`spool`] does.
 ///
@@ -782,6 +808,18 @@ pub fn spool_base(
         && moved
             .iter()
             .all(|input| sets.iter().any(|set| set.source == input.as_str()));
+    if !narrow && !moved.is_empty() {
+        keep_renumbering_as_base(connection)?;
+        let prepared = crate::duckdb_parquet_stage::in_any_order(connection, || {
+            stage.prepare_base(connection, source, moved)
+        })?;
+        if let Some(read_millis) = prepared {
+            return Ok(BaseSpool {
+                read_millis,
+                ..BaseSpool::default()
+            });
+        }
+    }
     if !narrow {
         let read = spool(stage, connection, source, edition, BASE_SUFFIX, dir)?;
         return Ok(BaseSpool {
@@ -791,10 +829,7 @@ pub fn spool_base(
         });
     }
     let dir_text = sql_dir(dir)?;
-    // The parcels and the code change table stand where the new side read them.
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE renumbering{BASE_SUFFIX} AS SELECT src, dst FROM renumbering;"
-    ))?;
+    keep_renumbering_as_base(connection)?;
     let mut base = BaseSpool::default();
     crate::duckdb_parquet_stage::in_any_order(connection, || {
         for set in sets.iter().filter(|set| moved.contains(set.source)) {
@@ -806,6 +841,15 @@ pub fn spool_base(
         Ok(())
     })?;
     Ok(base)
+}
+
+/// The base side's renumbering when the parcels and the code change table stand where the new side
+/// read them.
+fn keep_renumbering_as_base(connection: &Connection) -> anyhow::Result<()> {
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE renumbering{BASE_SUFFIX} AS SELECT src, dst FROM renumbering;"
+    ))?;
+    Ok(())
 }
 
 /// Every spool a read of `stage` may write: the served parcels, the row sets, the stage's own
@@ -894,6 +938,7 @@ pub fn targets_from_spools(
         }
     }
     if let Some(more) = stage.changed_keys_sql() {
+        stage.compare_sides(connection, &dir_text)?;
         connection
             .execute_batch(&format!(
                 "INSERT INTO changed_row_pnus SELECT DISTINCT pnu FROM ({});",
