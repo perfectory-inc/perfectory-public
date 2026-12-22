@@ -441,36 +441,6 @@ fn settle<'a>(
     (kept, merged, dropped)
 }
 
-async fn seal(
-    vault: &dyn Vault,
-    member_id: Uuid,
-    column: &str,
-    contact_id: Uuid,
-    value: Option<&String>,
-) -> anyhow::Result<Option<Vec<u8>>> {
-    match value {
-        Some(value) => Ok(Some(
-            vault.seal(member_id, column, contact_id, value).await?,
-        )),
-        None => Ok(None),
-    }
-}
-
-async fn open(
-    vault: &dyn Vault,
-    member_id: Uuid,
-    column: &str,
-    contact_id: Uuid,
-    sealed: Option<Vec<u8>>,
-) -> anyhow::Result<Option<String>> {
-    match sealed {
-        Some(sealed) => Ok(Some(
-            vault.open(member_id, column, contact_id, &sealed).await?,
-        )),
-        None => Ok(None),
-    }
-}
-
 /// Appends version `version` of `contact_id` for `member_id` with `contact`'s values.
 async fn write_contact(
     tx: &mut PgConnection,
@@ -484,6 +454,8 @@ async fn write_contact(
         Some(phone) => Some(vault.lookup(phone).await?),
         None => None,
     };
+    let values = [&contact.name, &contact.email, &contact.phone].map(|value| value.as_deref());
+    let [name, email, phone] = vault.seal(member_id, contact_id, values).await?;
     sqlx::query(
         "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, phone_lookup) \
          VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -491,9 +463,9 @@ async fn write_contact(
     .bind(contact_id)
     .bind(version)
     .bind(member_id)
-    .bind(seal(vault, member_id, "name", contact_id, contact.name.as_ref()).await?)
-    .bind(seal(vault, member_id, "email", contact_id, contact.email.as_ref()).await?)
-    .bind(seal(vault, member_id, "phone", contact_id, contact.phone.as_ref()).await?)
+    .bind(name)
+    .bind(email)
+    .bind(phone)
     .bind(lookup)
     .execute(&mut *tx)
     .await?;
@@ -519,11 +491,9 @@ async fn current_contact(
     let Some((contact_id, version, name, email, phone)) = row else {
         return Ok(None);
     };
-    let contact = Contact {
-        name: open(vault, member_id, "name", contact_id, name).await?,
-        email: open(vault, member_id, "email", contact_id, email).await?,
-        phone: open(vault, member_id, "phone", contact_id, phone).await?,
-    };
+    let sealed = [&name, &email, &phone].map(|sealed| sealed.as_deref());
+    let [name, email, phone] = vault.open(member_id, contact_id, sealed).await?;
+    let contact = Contact { name, email, phone };
     Ok(Some((contact_id, version, contact)))
 }
 

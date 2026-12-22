@@ -15,11 +15,12 @@ use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::link::Logins;
 use foundation_member_api::roster::PgRealEstateBrokerRoster;
 use foundation_member_api::staff::StaffBrokeragePlacement;
+use foundation_member_api::SEALED_COLUMNS;
 use foundation_member_api::{
     canary, erasure,
     identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson},
     schema, tell_reviewed_listings,
-    vault::{phone_digits, MemberKeys, Vault},
+    vault::{phone_digits, Columns, MemberKeys, Vault},
     Changed, Claim, Consented, Invited, MemberKind, NewConsent, NewContact, NewMember,
     PersonalReadError, Proof, Queries, Refusal, SignUp,
 };
@@ -45,25 +46,31 @@ impl Vault for TestVault {
     async fn seal(
         &self,
         member_id: Uuid,
-        column: &str,
         contact_id: Uuid,
-        value: &str,
-    ) -> anyhow::Result<Vec<u8>> {
-        Ok(sealed(member_id, column, contact_id, value))
+        values: Columns<&str>,
+    ) -> anyhow::Result<Columns<Vec<u8>>> {
+        let mut all = Columns::default();
+        for ((column, value), out) in SEALED_COLUMNS.into_iter().zip(values).zip(&mut all) {
+            *out = value.map(|value| sealed(member_id, column, contact_id, value));
+        }
+        Ok(all)
     }
 
     async fn open(
         &self,
         member_id: Uuid,
-        column: &str,
         contact_id: Uuid,
-        sealed: &[u8],
-    ) -> anyhow::Result<String> {
-        let to = format!("{column}:{contact_id}:{member_id}:");
-        let value = sealed
-            .strip_prefix(to.as_bytes())
-            .ok_or_else(|| anyhow::anyhow!("sealed to another member, column or contact"))?;
-        Ok(String::from_utf8(value.iter().map(|byte| !byte).collect())?)
+        sealed: Columns<&[u8]>,
+    ) -> anyhow::Result<Columns<String>> {
+        let mut all = Columns::default();
+        for ((column, sealed), out) in SEALED_COLUMNS.into_iter().zip(sealed).zip(&mut all) {
+            let Some(sealed) = sealed else { continue };
+            let value = sealed
+                .strip_prefix(format!("{column}:{contact_id}:{member_id}:").as_bytes())
+                .ok_or_else(|| anyhow::anyhow!("sealed to another member, column or contact"))?;
+            *out = Some(String::from_utf8(value.iter().map(|byte| !byte).collect())?);
+        }
+        Ok(all)
     }
 
     async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>> {
