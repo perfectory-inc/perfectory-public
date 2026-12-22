@@ -263,7 +263,12 @@ async fn a_key_that_holds_other_bytes_is_refused_and_left_as_it_is() -> anyhow::
     );
     assert_eq!(std::fs::read(&held)?, b"other bytes");
     assert!(uow.objects()?.is_empty());
-    assert!(uow.completions()?.is_empty(), "the run did not succeed");
+    let completions = uow.completions()?;
+    assert_eq!(completions.len(), 1);
+    assert_eq!(
+        completions[0].status,
+        collection_domain::IngestionRunStatus::Failed
+    );
     std::fs::remove_dir_all(&root)?;
     Ok(())
 }

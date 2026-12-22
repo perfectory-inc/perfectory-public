@@ -69,7 +69,8 @@ pub struct Landed {
     pub new: bool,
 }
 
-/// Lands one file in an ingestion run of its own. The plan is made for the run's id.
+/// Lands one file in an ingestion run of its own. The plan is made for the run's id. A refused
+/// landing ends the run as failed, with the reason.
 ///
 /// # Errors
 /// Fails when the ledger or the store refuses, or Bronze holds different bytes at the key.
@@ -94,67 +95,64 @@ where
         at,
     )
     .await?;
-    let plan = plan(run.id)?;
-    let key = plan.object_key.as_str().to_owned();
-    let checksum_sha256 = plan.checksum_sha256.clone();
-    let size_bytes = plan.size_bytes;
-    let (provider_file_id, provider_file_name) = landing
-        .provider_file
-        .map_or((None, None), |file| (Some(file.id), Some(file.name)));
-    let record = BronzeObject {
-        id: BronzeObjectId::new(Uuid::new_v4()),
-        source_catalog_id: source.id,
-        ingestion_run_id: run.id,
-        source_record_id: None,
-        source_partition_key: Some(plan.source_partition_key),
-        source_identity_key: plan.source_identity_key,
-        dedupe_key: plan.dedupe_key,
-        request_params: plan.request_params,
-        object_key: plan.object_key,
-        checksum_sha256: plan.checksum_sha256,
-        content_type: plan.content_type.clone(),
-        size_bytes,
-        logical_record_count: landing.records,
-        collected_at: at,
-        snapshot_period: plan.snapshot_period,
-        snapshot_date: plan.snapshot_date,
-        snapshot_granularity: plan.snapshot_granularity,
-        snapshot_basis: plan.snapshot_basis,
-        provider_file_id,
-        provider_file_name,
-        provider_updated_at: None,
-        effective_date: None,
-        created_at: at,
-    };
-    let outcome = BRONZE_COMMITTER
-        .commit(
-            &writer,
-            uow,
-            PlannedBronzeObject {
-                object_key: key.clone(),
-                payload: BronzePayload::InMemory(plan.raw_payload),
-                content_type: plan.content_type,
-                cache_control: BRONZE_CACHE_CONTROL.to_owned(),
-                checksum_sha256: checksum_sha256.clone(),
-                record,
-            },
-        )
-        .await
-        .with_context(|| format!("failed to commit {key}"))?;
-    ensure!(
-        outcome.checksum_sha256 == checksum_sha256,
-        "Bronze holds different bytes at {key}"
-    );
-    uow.complete_ingestion_run(CompleteIngestionRunCommand {
-        id: run.id,
-        status: IngestionRunStatus::Succeeded,
-        finished_at: Utc::now(),
-        logical_records_seen: landing.records.unwrap_or(1),
-        objects_written: 1,
-        error_message: None,
-    })
-    .await
-    .with_context(|| format!("failed to complete the {} run", source.slug))?;
+    let records = landing.records;
+    let committed = async {
+        let plan = plan(run.id)?;
+        let key = plan.object_key.as_str().to_owned();
+        let checksum_sha256 = plan.checksum_sha256.clone();
+        let size_bytes = plan.size_bytes;
+        let (provider_file_id, provider_file_name) = landing
+            .provider_file
+            .map_or((None, None), |file| (Some(file.id), Some(file.name)));
+        let record = BronzeObject {
+            id: BronzeObjectId::new(Uuid::new_v4()),
+            source_catalog_id: source.id,
+            ingestion_run_id: run.id,
+            source_record_id: None,
+            source_partition_key: Some(plan.source_partition_key),
+            source_identity_key: plan.source_identity_key,
+            dedupe_key: plan.dedupe_key,
+            request_params: plan.request_params,
+            object_key: plan.object_key,
+            checksum_sha256: plan.checksum_sha256,
+            content_type: plan.content_type.clone(),
+            size_bytes,
+            logical_record_count: records,
+            collected_at: at,
+            snapshot_period: plan.snapshot_period,
+            snapshot_date: plan.snapshot_date,
+            snapshot_granularity: plan.snapshot_granularity,
+            snapshot_basis: plan.snapshot_basis,
+            provider_file_id,
+            provider_file_name,
+            provider_updated_at: None,
+            effective_date: None,
+            created_at: at,
+        };
+        let outcome = BRONZE_COMMITTER
+            .commit(
+                &writer,
+                uow,
+                PlannedBronzeObject {
+                    object_key: key.clone(),
+                    payload: BronzePayload::InMemory(plan.raw_payload),
+                    content_type: plan.content_type,
+                    cache_control: BRONZE_CACHE_CONTROL.to_owned(),
+                    checksum_sha256: checksum_sha256.clone(),
+                    record,
+                },
+            )
+            .await
+            .with_context(|| format!("failed to commit {key}"))?;
+        ensure!(
+            outcome.checksum_sha256 == checksum_sha256,
+            "Bronze holds different bytes at {key}"
+        );
+        anyhow::Ok((key, checksum_sha256, size_bytes))
+    }
+    .await;
+    let (key, checksum_sha256, size_bytes) =
+        end_run(uow, &source.slug, run.id, records.unwrap_or(1), committed).await?;
     let row = uow
         .find_bronze_object_by_object_key(source.id, &key)
         .await
@@ -306,30 +304,7 @@ where
             )),
             _ => Ok(outcome),
         });
-    let ended = uow
-        .complete_ingestion_run(CompleteIngestionRunCommand {
-            id: run.id,
-            status: if committed.is_ok() {
-                IngestionRunStatus::Succeeded
-            } else {
-                IngestionRunStatus::Failed
-            },
-            finished_at: Utc::now(),
-            logical_records_seen: 0,
-            objects_written: u64::from(committed.is_ok()),
-            error_message: committed.as_ref().err().map(failure_message),
-        })
-        .await;
-    match (committed, ended) {
-        (Ok(outcome), Ok(_)) => Ok(outcome),
-        (Ok(_), Err(error)) => Err(anyhow::Error::from(error)
-            .context(format!("failed to complete the {} run", source.slug))),
-        (Err(error), Ok(_)) => Err(error),
-        (Err(error), Err(unmarked)) => Err(error.context(format!(
-            "also failed to mark the {} run {} as failed: {unmarked}",
-            source.slug, run.id
-        ))),
-    }
+    end_run(uow, &source.slug, run.id, 0, committed).await
 }
 
 /// The error as a run row or an evidence file keeps it: the whole chain, cut to a bounded length.
@@ -382,6 +357,44 @@ where
     Ok((source, run))
 }
 
+/// Ends the run of one landing by what became of it: succeeded with `records` seen and the one
+/// object, or failed with the reason. The landing's own error is returned either way, also when the
+/// ledger refuses to end the run.
+async fn end_run<Uow, T>(
+    uow: &Uow,
+    slug: &str,
+    id: IngestionRunId,
+    records: u64,
+    landed: anyhow::Result<T>,
+) -> anyhow::Result<T>
+where
+    Uow: BronzeIngestUnitOfWork + ?Sized,
+{
+    let (status, logical_records_seen, objects_written) = match &landed {
+        Ok(_) => (IngestionRunStatus::Succeeded, records, 1),
+        Err(_) => (IngestionRunStatus::Failed, 0, 0),
+    };
+    let ended = uow
+        .complete_ingestion_run(CompleteIngestionRunCommand {
+            id,
+            status,
+            finished_at: Utc::now(),
+            logical_records_seen,
+            objects_written,
+            error_message: landed.as_ref().err().map(failure_message),
+        })
+        .await;
+    match (landed, ended) {
+        (landed, Ok(_)) => landed,
+        (Ok(_), Err(error)) => {
+            Err(anyhow::Error::from(error).context(format!("failed to complete the {slug} run")))
+        }
+        (Err(error), Err(unmarked)) => Err(error.context(format!(
+            "also failed to mark the {slug} run {id} as failed: {unmarked}"
+        ))),
+    }
+}
+
 /// Writes `plan`'s bytes under `objects/` of `output_dir`; returns the path relative to it.
 ///
 /// # Errors
@@ -404,3 +417,6 @@ pub fn write_local_copy(
         .with_context(|| format!("failed to write {}", path.display()))?;
     Ok(relative)
 }
+
+#[cfg(test)]
+mod tests;

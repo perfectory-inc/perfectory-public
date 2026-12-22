@@ -20,9 +20,19 @@ pub struct RecordingLedger {
     runs: Mutex<Vec<IngestionRun>>,
     completions: Mutex<Vec<CompleteIngestionRunCommand>>,
     objects: Mutex<Vec<BronzeObject>>,
+    refuses_to_end_runs: bool,
 }
 
 impl RecordingLedger {
+    /// A ledger that keeps every row but refuses to end a run.
+    #[must_use]
+    pub fn refusing_to_end_runs() -> Self {
+        Self {
+            refuses_to_end_runs: true,
+            ..Self::default()
+        }
+    }
+
     /// The sources registered, with the id the ledger gave each.
     ///
     /// # Errors
@@ -138,6 +148,11 @@ impl BronzeIngestUnitOfWork for RecordingLedger {
         &self,
         command: CompleteIngestionRunCommand,
     ) -> Result<IngestionRun, CollectionError> {
+        if self.refuses_to_end_runs {
+            return Err(CollectionError::Infrastructure(
+                "synthetic ledger outage".to_owned(),
+            ));
+        }
         let mut run = self
             .runs()?
             .into_iter()
