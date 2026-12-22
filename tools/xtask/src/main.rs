@@ -7,7 +7,7 @@
 //!   cargo xtask verify <area|all>   # area slugs: tools/areas.contract.json, plus `tooling`
 //!   cargo xtask verify <area> --affected   # a pull request: only the crates it reaches
 //!   cargo xtask docs   # monorepo-wide lychee internal-link check (offline)
-//!   cargo xtask ci <command>    # CI steps: install-cargo-deny, osv-gate, cargo-deny (src/ci.rs)
+//!   cargo xtask ci <command>    # CI steps: install-cargo-deny, cargo-deny (src/ci.rs)
 
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};

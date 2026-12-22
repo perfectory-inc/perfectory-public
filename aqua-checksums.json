@@ -71,16 +71,6 @@
       "algorithm": "sha256"
     },
     {
-      "id": "github_release/github.com/google/osv-scanner/v2.7.1/osv-scanner_linux_amd64",
-      "checksum": "FB7DAB19A8BD9BBE5C3189F09D4B7EE1820C9553A23BAC202648A56EFD2F6EE8",
-      "algorithm": "sha256"
-    },
-    {
-      "id": "github_release/github.com/google/osv-scanner/v2.7.1/osv-scanner_windows_amd64.exe",
-      "checksum": "7121DCF420AEFBBF89A7F0050C4D3094E079FF93AFD334DFC96F16B02EC85800",
-      "algorithm": "sha256"
-    },
-    {
       "id": "github_release/github.com/guppy-rs/guppy/cargo-hakari-0.9.39/cargo-hakari-0.9.39-x86_64-pc-windows-msvc.zip",
       "checksum": "D0A87CF9083C3C956DE0BBAE2E1FBEE4B30AD7F53C81EE7032E21EC3B6B7D3F3",
       "algorithm": "sha256"

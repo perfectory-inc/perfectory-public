@@ -20,7 +20,6 @@ registries:
 packages:
   - name: rhysd/actionlint@v1.7.12
   - name: gitleaks/gitleaks@v8.30.1
-  - name: google/osv-scanner@v2.7.1
   - name: opengrep/opengrep@v1.33.1
   - name: docker/compose@v5.1.0
   - name: open-policy-agent/conftest@v0.71.1

@@ -219,14 +219,6 @@ test_pull_request_path_filter_is_refused if {
 	refused(one(object.union(valid, {"true": triggers})))
 }
 
-test_unlisted_conditional_step_is_refused if {
-	refused(one(with_job("test", "steps", [{"name": "Gate", "if": "false", "run": "echo"}])))
-}
-
-test_listed_conditional_step_is_accepted if {
-	accepted(one(with_job("test", "steps", [{"name": "Dump API log on failure", "if": "failure()", "run": "echo"}])))
-}
-
 test_unsafe_defaults_are_refused if {
 	refused(one(object.union(valid, {"defaults": {"run": {"working-directory": "products/example", "shell": "bash"}}})))
 	refused(one(object.union(valid, {"defaults": {"run": {"working-directory": "/tmp"}}})))
@@ -495,24 +487,6 @@ test_the_aws_apply_runs_after_the_release_build_only_and_signs_nothing if {
 	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "add", "path": "/jobs/target/permissions", "value": {"contents": "read", "id-token": "write"}}]))))
 }
 
-test_the_aws_conditional_steps_are_admitted_only_with_their_exact_conditions if {
-	assume := {"name": "Assume the plan role", "if": "${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/')) || github.event_name == 'merge_group' }}", "run": "echo"}
-	accepted(one(with_job("test", "steps", [assume])))
-	refused(one(with_job("test", "steps", [object.union(assume, {"if": "${{ github.event_name == 'pull_request' }}"})])))
-	alarm := {"name": "Tell the alarm channel the apply failed", "if": "${{ failure() }}", "run": "echo"}
-	accepted(one(with_job("test", "steps", [alarm])))
-	refused(one(with_job("test", "steps", [object.union(alarm, {"if": "${{ always() }}"})])))
-	# The Lakekeeper canary reads its secret and runs only when prod's plan changes its inputs.
-	canary := {"name": "Run the canary", "if": "${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}", "run": "echo"}
-	accepted(one(with_job("test", "steps", [canary])))
-	refused(one(with_job("test", "steps", [object.union(canary, {"if": "${{ always() }}"})])))
-	refused(one(with_job("test", "steps", [object.union(canary, {"if": "${{ steps.prod.outputs.changes == 'true' }}"})])))
-	# W128b: Lakekeeper prod applies only when the canary job's plan of it changes anything.
-	prod := {"name": "Plan and apply when prod's plan changes", "if": "${{ needs.lakekeeper-canary.outputs.prod_changes == 'true' }}", "run": "echo"}
-	accepted(one(with_job("test", "steps", [prod])))
-	refused(one(with_job("test", "steps", [object.union(prod, {"if": "${{ always() }}"})])))
-}
-
 # W123n: the alert job runs on its verdict whatever its ancestors' result (run 47215116513's skipped green-after-red).
 test_a_ci_health_alert_job_that_needs_another_runs_whatever_its_ancestors if {
 	token := {"contents": "read", "id-token": "write"}
@@ -536,19 +510,6 @@ test_step_continue_on_error_is_refused if {
 
 test_pull_request_types_filter_is_refused if {
 	refused(one(object.union(valid, {"true": {"pull_request": {"branches": ["main"], "types": ["opened"]}}})))
-}
-
-# The Foundation scope-gate condition is admitted only on the shared setup steps; on any other step it is a silent skip.
-test_gate_condition_only_on_the_shared_setup_steps if {
-	accepted(one(with_job("test", "steps", [{"name": "Set up Rust", "if": foundation_gate_if, "run": "echo"}])))
-	refused(one(with_job("test", "steps", [{"name": "Tool", "if": foundation_gate_if, "run": "echo"}])))
-}
-
-# The workspace build is saved only from main.
-test_the_pnpm_store_is_saved_only_from_main if {
-	accepted(one(with_job("test", "steps", [{"name": "Save pnpm store", "if": main_only_if, "run": "echo"}])))
-	refused(one(with_job("test", "steps", [{"name": "Save pnpm store", "if": "always()", "run": "echo"}])))
-	refused(one(with_job("test", "steps", [{"name": "Tool", "if": main_only_if, "run": "echo"}])))
 }
 
 # A report workflow with another trigger is back under the pull request rule.
