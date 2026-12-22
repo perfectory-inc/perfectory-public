@@ -680,7 +680,7 @@ resource "aws_ecs_task_definition" "identity" {
       secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.identity_tunnel.arn }]
       dependsOn   = [{ containerName = "sign-in-proof", condition = "SUCCESS" }]
       # Healthy only while the tunnel holds a connection to Cloudflare's edge: `cloudflared tunnel ready` asks the metrics
-      # listener's /ready, which answers 200 once a connection is registered (cloudflared 2026.10.7
+      # listener's /ready, which answers 200 once a connection is registered (cloudflared 2026.12.2
       # cmd/cloudflared/tunnel/subcommands.go readyCommand). Without it the service was 1/1 with the tunnel unproven
       # (2026-12-08: the task ran for hours while cloudflared could not reach the edge), so the apply's steady state now
       # means the tunnel is up. The image is distroless: the binary by its path (the image's Dockerfile).
