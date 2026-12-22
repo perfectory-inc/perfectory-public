@@ -57,7 +57,7 @@ pub use inbox::{tell_decided_reports, tell_reviewed_listings, UNREAD_COUNT_CAP};
 pub use office::{
     BrokerageClaim, BrokerageJoin, BrokerageRoleChange, Changed, Claim, Invited, Refusal,
 };
-use vault::{phone_digits, Vault};
+use vault::{phone_digits, Columns, Vault};
 
 /// The one definition of the domain's resources.
 pub const CONTRACT: &str = include_str!("../../../config/member.contract.json");
@@ -66,7 +66,7 @@ pub const CONTRACT: &str = include_str!("../../../config/member.contract.json");
 /// from. The contract test holds the two equal: the only resource with personal values.
 pub const CONTACT_COLUMNS: [&str; 5] = ["contact_id", "member_id", "name", "email", "phone"];
 
-/// The contact columns that hold a person's values, sealed by the vault.
+/// The contact columns that hold a person's values, sealed by the vault, in [`vault::Columns`]' order.
 pub const SEALED_COLUMNS: [&str; 3] = ["name", "email", "phone"];
 
 /// The roster holds the office `o` as 휴업: the membership answer's `suspended`, and a stopped office to the listings.
@@ -380,18 +380,11 @@ impl Queries {
                 .filter(|value| !value.is_empty())
                 .map(str::to_owned)
         };
-        // shortcut: a phone with no digit is dropped as no phone, until sign-up answers 422 for a malformed contact.
-        let phone = given(&new.contact.phone).filter(|phone| !phone_digits(phone).is_empty());
-        let seal = |column: &'static str, value: Option<String>| async move {
-            match value {
-                Some(value) => vault
-                    .seal(member_id, column, contact_id, &value)
-                    .await
-                    .map(Some)
-                    .map_err(PersonalReadError::Vault),
-                None => Ok(None),
-            }
-        };
+        let (name, email, phone) = (
+            given(&new.contact.name),
+            given(&new.contact.email),
+            given(&new.contact.phone),
+        );
         let lookup = match &phone {
             Some(phone) => Some(
                 vault
@@ -401,9 +394,14 @@ impl Queries {
             ),
             None => None,
         };
-        let name = seal("name", given(&new.contact.name)).await?;
-        let email = seal("email", given(&new.contact.email)).await?;
-        let phone = seal("phone", phone).await?;
+        let [name, email, phone] = vault
+            .seal(
+                member_id,
+                contact_id,
+                [name.as_deref(), email.as_deref(), phone.as_deref()],
+            )
+            .await
+            .map_err(PersonalReadError::Vault)?;
         sqlx::query(
             "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, phone_lookup) \
              VALUES ($1, 1, $2, $3, $4, $5, $6)",
@@ -751,15 +749,23 @@ async fn open_contact(vault: &dyn Vault, contact: &mut Value) -> anyhow::Result<
         .as_str()
         .and_then(|id| Uuid::parse_str(id).ok())
         .context("a contact without its member, whose key sealed it")?;
-    for column in SEALED_COLUMNS {
-        if let Some(sealed) = contact[column].as_str() {
+    let mut sealed = Columns::default();
+    for (column, sealed) in SEALED_COLUMNS.into_iter().zip(&mut sealed) {
+        if let Some(value) = contact[column].as_str() {
             // Postgres's base64 breaks a line every 76 characters.
-            let sealed: String = sealed.split_whitespace().collect();
-            let sealed = base64::engine::general_purpose::STANDARD
-                .decode(sealed)
-                .with_context(|| format!("a contact's sealed {column} is not base64"))?;
-            contact[column] =
-                Value::from(vault.open(member_id, column, contact_id, &sealed).await?);
+            let value: String = value.split_whitespace().collect();
+            *sealed = Some(
+                base64::engine::general_purpose::STANDARD
+                    .decode(value)
+                    .with_context(|| format!("a contact's sealed {column} is not base64"))?,
+            );
+        }
+    }
+    let sealed = sealed.each_ref().map(Option::as_deref);
+    let opened = vault.open(member_id, contact_id, sealed).await?;
+    for (column, value) in SEALED_COLUMNS.into_iter().zip(opened) {
+        if let Some(value) = value {
+            contact[column] = Value::from(value);
         }
     }
     Ok(())
@@ -1061,7 +1067,8 @@ async fn me_id(State(state): State<AppState>, headers: HeaderMap) -> Response {
 /// `POST /v1/members/me`: signs the sign-in token's person up by their identity verification; `409` when they already
 /// are a member. One person is one member: `409` `{"result":"linked"}` when a member holds the verification (the
 /// sign-in's logins are theirs now, and it signs in again), `{"result":"leaving"}` while the one who held it is being
-/// erased, `422` `{"result":"identity_refused"}` for a token the agency refused, `503` with no agency configured. The
+/// erased, `422` `{"result":"identity_refused"}` for a token the agency refused or `{"result":"invalid"}` for a phone
+/// with no digit, `503` with no agency configured. The
 /// consents are checked first (`consent::sign_up_consents`) and recorded with the new member.
 async fn sign_up(
     State(state): State<AppState>,
@@ -1076,6 +1083,14 @@ async fn sign_up(
     else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
+    let phone = new.contact.phone.as_deref().map_or("", str::trim);
+    if !phone.is_empty() && phone_digits(phone).is_empty() {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({ "result": "invalid" })),
+        )
+            .into_response();
+    }
     if let Some(refused) = consent::sign_up_consents(&state, &new.consents).await {
         return refused;
     }

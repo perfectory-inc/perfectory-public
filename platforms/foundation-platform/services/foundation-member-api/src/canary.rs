@@ -48,12 +48,9 @@ pub async fn make(pool: &PgPool, vault: &dyn Vault) -> anyhow::Result<()> {
         return Ok(());
     }
     let contact_id = Uuid::now_v7();
-    let mut sealed = Vec::with_capacity(CONTACT.len());
-    for (column, value) in CONTACT {
-        sealed.push(vault.seal(member_id, column, contact_id, value).await?);
-    }
-    let [name, email, phone] = <[Vec<u8>; 3]>::try_from(sealed)
-        .map_err(|_| anyhow::anyhow!("the canary's contact is three values"))?;
+    let [name, email, phone] = vault
+        .seal(member_id, contact_id, CONTACT.map(|(_, value)| Some(value)))
+        .await?;
     sqlx::query(
         "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, phone_lookup) \
          VALUES ($1, 1, $2, $3, $4, $5, $6)",
@@ -95,9 +92,10 @@ pub async fn check(pool: &PgPool, vault: &dyn Vault) -> anyhow::Result<()> {
     .fetch_optional(pool)
     .await?
     .context("the store has no canary member")?;
-    for ((column, want), sealed) in CONTACT.into_iter().zip([name, email, phone]) {
-        let sealed = sealed.with_context(|| format!("the canary has no {column}"))?;
-        let opened = vault.open(member_id, column, contact_id, &sealed).await?;
+    let sealed = [&name, &email, &phone].map(|sealed| sealed.as_deref());
+    let opened = vault.open(member_id, contact_id, sealed).await?;
+    for ((column, want), opened) in CONTACT.into_iter().zip(opened) {
+        let opened = opened.with_context(|| format!("the canary has no {column}"))?;
         ensure!(
             opened == want,
             "the canary's {column} opened to another value"
