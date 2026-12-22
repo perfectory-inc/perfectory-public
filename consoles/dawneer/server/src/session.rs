@@ -26,6 +26,11 @@ use crate::oidc::{Identity, Tokens};
 pub const PENDING_TTL: Duration = Duration::from_mins(10);
 /// The longest a session lives, however active (a working day with margin).
 pub const SESSION_TTL: Duration = Duration::from_hours(12);
+/// How long a session lives after the person last did something (안전성 확보조치 기준 제6조 4항).
+///
+/// The law leaves the time to us and its guide (2026-11, p.74) names none. Signing in again asks for the person's
+/// credentials when they last gave them longer ago than this.
+pub const IDLE_TTL: Duration = Duration::from_mins(30);
 /// The one key a record's data holds.
 const VALUE: &str = "v";
 
@@ -36,6 +41,9 @@ pub struct PendingLogin {
     pub verifier: String,
     /// The nonce the ID token must carry.
     pub nonce: String,
+    /// Whether the issuer was told to ask for the credentials again (`prompt=login`).
+    #[serde(default)]
+    pub asked: bool,
     /// SHA-256 of the login cookie set on the browser that began the sign-in. The callback must
     /// bring the same cookie, so a code and state carried to another browser sign nobody in
     /// (login CSRF; security audit run-1 §5.1).
@@ -144,6 +152,7 @@ impl SessionStore {
         state: &str,
         verifier: String,
         nonce: String,
+        asked: bool,
         login_cookie: &str,
     ) -> Result<(), StoreError> {
         let browser = Sha256::digest(login_cookie.as_bytes()).into();
@@ -152,6 +161,7 @@ impl SessionStore {
             &PendingLogin {
                 verifier,
                 nonce,
+                asked,
                 browser,
             },
             SystemTime::now() + PENDING_TTL,
@@ -166,18 +176,42 @@ impl SessionStore {
         pending
     }
 
-    /// Stores a session under `id` (the cookie's value) until it ends.
+    /// Stores a session under `id` (the cookie's value), used now, until it ends.
     ///
     /// # Errors
     ///
     /// The store could not be written; the browser must not get a cookie for it.
     pub async fn insert(&self, id: &str, session: &Session) -> Result<(), StoreError> {
+        self.keep(id, session).await?;
+        self.touch(id).await
+    }
+
+    async fn keep(&self, id: &str, session: &Session) -> Result<(), StoreError> {
         self.put(id, session, session.created + SESSION_TTL).await
     }
 
-    /// The live session for `id`.
-    pub async fn get(&self, id: &str) -> Option<Session> {
-        self.read(id).await
+    /// Notes that the person behind `id` did something now. Its own record, so it and a token refresh of the same
+    /// moment never overwrite each other.
+    ///
+    /// # Errors
+    ///
+    /// The store could not be written; the session ends as if nothing was done.
+    pub async fn touch(&self, id: &str) -> Result<(), StoreError> {
+        let until = SystemTime::now() + IDLE_TTL;
+        self.put(&used_key(id), &until, until).await
+    }
+
+    /// The live session for `id` and how long it lives if the person does nothing more. One left unused ends here.
+    pub async fn get(&self, id: &str) -> Option<(Session, Duration)> {
+        let session: Session = self.read(id).await?;
+        let Some(until) = self.read::<SystemTime>(&used_key(id)).await else {
+            tracing::info!(sub = %session.identity.sub, "a session left unused ended");
+            self.forget(id).await;
+            return None;
+        };
+        let until = until.min(session.created + SESSION_TTL);
+        let left = until.duration_since(SystemTime::now()).unwrap_or_default();
+        Some((session, left))
     }
 
     /// Replaces the tokens of a live session after a refresh.
@@ -196,7 +230,7 @@ impl SessionStore {
             session.refresh_token = refresh_token;
         }
         session.access_expires = SystemTime::now() + expires_in;
-        if let Err(error) = self.insert(id, &session).await {
+        if let Err(error) = self.keep(id, &session).await {
             tracing::error!(%error, "refreshed tokens were not stored");
         }
     }
@@ -205,6 +239,7 @@ impl SessionStore {
     pub async fn remove(&self, id: &str) -> Option<Session> {
         let session = self.read(id).await;
         self.forget(id).await;
+        self.forget(&used_key(id)).await;
         session
     }
 
@@ -245,6 +280,11 @@ impl SessionStore {
     }
 }
 
+/// The key of when the session `id` was last used.
+fn used_key(id: &str) -> String {
+    format!("used:{id}")
+}
+
 /// The record key for a browser-held value: the first 128 bits of its SHA-256.
 fn record_id(key: &str) -> Id {
     let digest = Sha256::digest(key.as_bytes());
@@ -277,7 +317,13 @@ mod tests {
     async fn a_sign_in_is_taken_once() -> Result<(), StoreError> {
         let store = SessionStore::default();
         store
-            .begin("state-1", "v".to_owned(), "n".to_owned(), "browser-1")
+            .begin(
+                "state-1",
+                "v".to_owned(),
+                "n".to_owned(),
+                false,
+                "browser-1",
+            )
             .await?;
         assert!(store.finish("state-1").await.is_some());
         assert!(
@@ -292,7 +338,13 @@ mod tests {
     async fn a_sign_in_belongs_to_the_browser_that_began_it() -> Result<(), StoreError> {
         let store = SessionStore::default();
         store
-            .begin("state-1", "v".to_owned(), "n".to_owned(), "browser-1")
+            .begin(
+                "state-1",
+                "v".to_owned(),
+                "n".to_owned(),
+                false,
+                "browser-1",
+            )
             .await?;
         let pending = store
             .finish("state-1")
@@ -313,10 +365,29 @@ mod tests {
         store
             .update_tokens("cookie-1", "at2".to_owned(), None, Duration::from_mins(5))
             .await;
-        let read = store.get("cookie-1").await;
+        let read = store.get("cookie-1").await.map(|(session, _)| session);
         assert_eq!(read.as_ref().map(|s| s.access_token.as_str()), Some("at2"));
         assert_eq!(read.and_then(|s| s.refresh_token).as_deref(), Some("rt"));
         assert!(store.remove("cookie-1").await.is_some());
+        assert!(store.get("cookie-1").await.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_session_left_unused_ends_and_a_token_refresh_is_no_use() -> Result<(), StoreError> {
+        let store = SessionStore::default();
+        store
+            .insert("cookie-1", &session(SystemTime::now()))
+            .await?;
+        // Last used just over the limit ago.
+        let past = SystemTime::now() - Duration::from_secs(1);
+        store.put(&used_key("cookie-1"), &past, past).await?;
+        store
+            .update_tokens("cookie-1", "at2".to_owned(), None, Duration::from_mins(5))
+            .await;
+        assert!(store.get("cookie-1").await.is_none());
+        // Nor does a use that comes too late bring it back.
+        store.touch("cookie-1").await?;
         assert!(store.get("cookie-1").await.is_none());
         Ok(())
     }
