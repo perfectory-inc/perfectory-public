@@ -180,6 +180,34 @@ async fn assert_name_order_is_total_across_pages(
 }
 
 /// One search at the default order.
+/// The planner reads this small table whole, so the scan is turned off to see that the index can
+/// answer the search's own condition, both columns at once.
+#[tokio::test]
+#[ignore = "live:postgres: requires local docker stack"]
+async fn part_of_a_name_or_code_is_answered_by_the_trigram_index() {
+    let mut transaction = pool().await.begin().await.expect("begin");
+    sqlx::query("SET LOCAL enable_seqscan = off")
+        .execute(&mut *transaction)
+        .await
+        .expect("turn the scan off");
+    let plan: Vec<String> = sqlx::query_scalar(
+        r"EXPLAIN SELECT id FROM catalog.industrial_complex
+          WHERE archived_at IS NULL
+            AND (name ILIKE '%synthetic%' ESCAPE '\'
+                 OR official_complex_code ILIKE '%synthetic%' ESCAPE '\')",
+    )
+    .fetch_all(&mut *transaction)
+    .await
+    .expect("explain the search");
+    let plan = plan.join("\n");
+    assert_eq!(
+        plan.matches("Bitmap Index Scan on industrial_complex_active_text_idx")
+            .count(),
+        2,
+        "{plan}"
+    );
+}
+
 fn search(text: Option<&str>, size: u32) -> ComplexSearchQuery {
     ComplexSearchQuery {
         text: text.map(|value| ComplexSearchText::try_new(value).expect("a word")),
