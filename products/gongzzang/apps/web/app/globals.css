@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "@gongzzang/ui/tokens";
 
+/* Tailwind reads class names from the folder the build runs in, this app: the shared components sit outside it. */
+@source "../../../packages/ui";
+
 /*
  * Tailwind v4 @theme — CSS 변수를 Tailwind utility (bg-canvas, text-ink 등) 로
  * 노출. 디자인 시스템 토큰이 SSOT, Tailwind 는 그 위의 사용 layer.
