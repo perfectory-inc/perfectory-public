@@ -216,6 +216,23 @@ describe("api proxy route", () => {
     expect(apiMock).toHaveBeenCalledWith("me/bookmarks", expect.anything());
   });
 
+  it("passes a saved write's empty answer on, not as an unreachable API", async () => {
+    getSessionMock.mockResolvedValueOnce(session());
+    apiMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const response = await POST(
+      new NextRequest("http://localhost:3000/api/proxy/me/consents", {
+        method: "POST",
+        headers: { cookie: "sid=sid_1", "content-type": "application/json" },
+        body: JSON.stringify({ answers: [] }),
+      }),
+      { params: Promise.resolve({ path: ["me", "consents"] }) },
+    );
+
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
+  });
+
   it("rejects authenticated proxy paths without a valid session", async () => {
     const response = await GET(new NextRequest("http://localhost:3000/api/proxy/me/bookmarks"), {
       params: Promise.resolve({
