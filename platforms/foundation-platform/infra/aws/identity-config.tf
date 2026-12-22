@@ -40,8 +40,10 @@ locals {
     { name = "TF_VAR_login_policy", value = file("${local.identity_platform}/config/staff-login-policy.v1.json") },
     { name = "TF_VAR_principal_policy", value = file("${local.identity_platform}/config/workload-principal-policy.v1.json") },
     { name = "TF_VAR_member_import", value = tostring(local.contract.member_import.active) },
-    # Its expiry renews the token: a new date is a new configuration, which writes the new token.
-    { name = "TF_VAR_member_link", value = jsonencode({ username = local.zitadel.member_link_username, token_expires = local.zitadel.member_link_token_expires }) },
+    { name = "TF_VAR_member_link", value = jsonencode({ username = local.zitadel.member_link_username }) },
+    # A new period is a new configuration, which makes the new tokens; the services that hold one redeploy on it.
+    { name = "TF_VAR_tokens", value = jsonencode({ period = local.identity_token_period, months = local.zitadel.token_months }) },
+    { name = "TF_VAR_administrators", value = jsonencode({ org = local.zitadel.admin_org, configuration = local.zitadel.configuration_username, login_pages = local.zitadel.login_pages_username, setup_users = local.zitadel.setup_users_gone ? { admin = local.zitadel.machine_username, login = local.zitadel.login_client_username } : {} }) },
     { name = "TF_VAR_principal_kind_action", value = file("${local.identity_platform}/infra/zitadel/actions/principal-kind.js") },
     { name = "TF_VAR_access", value = jsonencode(local.contract.staff.access) },
     { name = "TF_VAR_smtp", value = jsonencode(local.contract.identity.smtp) },
@@ -56,6 +58,9 @@ locals {
   # The SMTP credentials the fixed layer keeps (infra/aws-ci-root smtp.tf), by name: this stack never makes or reads it.
   identity_smtp_secret   = "arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${local.contract.identity.smtp.secret}"
   identity_configuration = sha256(jsonencode(local.identity_config_inputs))
+  # How many times token_months have passed since year 0: the daily apply (aws-apply.yml) meets each new one. A leaked
+  # token goes after two raises of token_early, a deployment each: the first replaces it, the second deletes it.
+  identity_token_period = floor((tonumber(formatdate("YYYY", plantimestamp())) * 12 + tonumber(formatdate("M", plantimestamp())) - 1) / local.zitadel.token_months) + local.zitadel.token_early
 }
 
 resource "aws_secretsmanager_secret" "identity_config" {
@@ -238,10 +243,10 @@ resource "aws_iam_role" "identity_config" {
 
 data "aws_iam_policy_document" "identity_config" {
   statement {
-    sid       = "StoreTheResults"
-    actions   = ["secretsmanager:PutSecretValue"]
+    sid     = "StoreTheResults"
+    actions = ["secretsmanager:PutSecretValue"]
     resources = [aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.access_client.arn, aws_secretsmanager_secret.identity_load_clients.arn, aws_secretsmanager_secret.identity_member_import.arn,
-    aws_secretsmanager_secret.identity_member_link.arn]
+    aws_secretsmanager_secret.identity_member_link.arn, aws_secretsmanager_secret.identity_tokens.arn]
   }
   statement {
     sid       = "StoreTheSignInProbe"
@@ -318,7 +323,7 @@ resource "aws_ecs_task_definition" "identity_config" {
         "tofu apply -input=false -no-color -auto-approve -exclude=terraform_data.console_sign_in_proof;",
         "tofu output -json results > /results/results.json; tofu output -json access > /results/access.json;",
         "tofu output -json load_clients > /results/load.json; tofu output -json member_import > /results/member_import.json;",
-        "tofu output -json member_link > /results/member_link.json; tofu output -json sign_in_probe > /results/sign_in_probe.json",
+        "tofu output -json member_link > /results/member_link.json; tofu output -json sign_in_probe > /results/sign_in_probe.json; tofu output -json tokens > /results/tokens.json",
       ])]
       # The owner-put slots' current versions too: a put makes a new revision, and so a new run, and no service reads it.
       environment = concat(local.identity_config_inputs, [
@@ -354,15 +359,16 @@ resource "aws_ecs_task_definition" "identity_config" {
       essential  = true
       entryPoint = ["/bin/sh", "-c"]
       command = [join(" ", [
-        "set -eu; if [ \"$PROOF_ONLY\" = 1 ]; then echo 'identity sign-in proof: every web app reached the login page'; exit 0; fi; test -s /results/results.json; test -s /results/access.json; test -s /results/load.json; test -s /results/member_import.json; test -s /results/member_link.json; test -s /results/sign_in_probe.json;",
+        "set -eu; if [ \"$PROOF_ONLY\" = 1 ]; then echo 'identity sign-in proof: every web app reached the login page'; exit 0; fi; test -s /results/results.json; test -s /results/access.json; test -s /results/load.json; test -s /results/member_import.json; test -s /results/member_link.json; test -s /results/sign_in_probe.json; test -s /results/tokens.json;",
         "grep -Eq '\"owner_subject\": *\"[0-9]{6,32}\"' /results/results.json || { echo 'identity config: the results name no owner subject (a Zitadel user id); stored nothing'; exit 1; };",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$RESULTS_SECRET\" --secret-string file:///results/results.json --query VersionId --output text > /dev/null;",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$ACCESS_SECRET\" --secret-string file:///results/access.json --query VersionId --output text > /dev/null;",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$LOAD_SECRET\" --secret-string file:///results/load.json --query VersionId --output text > /dev/null;",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$MEMBER_IMPORT_SECRET\" --secret-string file:///results/member_import.json --query VersionId --output text > /dev/null;",
         "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$MEMBER_LINK_SECRET\" --secret-string file:///results/member_link.json --query VersionId --output text > /dev/null;",
+        "aws secretsmanager put-secret-value --region \"$REGION\" --secret-id \"$TOKENS_SECRET\" --secret-string file:///results/tokens.json --query VersionId --output text > /dev/null;",
         "aws ssm put-parameter --region \"$REGION\" --name \"$SIGN_IN_PARAMETER\" --type String --overwrite --value file:///results/sign_in_probe.json > /dev/null;",
-        "rm -f /results/results.json /results/access.json /results/load.json /results/member_import.json /results/member_link.json /results/sign_in_probe.json; echo 'identity config: stored the results, the Access client, the load clients, the member import and member link tokens and the sign-in probe'",
+        "rm -f /results/results.json /results/access.json /results/load.json /results/member_import.json /results/member_link.json /results/sign_in_probe.json /results/tokens.json; echo 'identity config: stored the results, the Access client, the load clients, the member import, member link, configuration and login page tokens and the sign-in probe'",
       ])]
       environment = [
         { name = "PROOF_ONLY", value = "0" },
@@ -373,6 +379,7 @@ resource "aws_ecs_task_definition" "identity_config" {
         { name = "LOAD_SECRET", value = aws_secretsmanager_secret.identity_load_clients.arn },
         { name = "MEMBER_IMPORT_SECRET", value = aws_secretsmanager_secret.identity_member_import.arn },
         { name = "MEMBER_LINK_SECRET", value = aws_secretsmanager_secret.identity_member_link.arn },
+        { name = "TOKENS_SECRET", value = aws_secretsmanager_secret.identity_tokens.arn },
       ]
       dependsOn        = [{ containerName = "apply", condition = "SUCCESS" }]
       mountPoints      = [{ sourceVolume = "results", containerPath = "/results" }]

@@ -32,7 +32,9 @@ variables {
   smtp                  = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.smtp)
   load_test             = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.load_test)
   member_import         = jsondecode(file("../../config/aws-platform.contract.json")).member_import.active
-  member_link           = { username = jsondecode(file("../../config/aws-platform.contract.json")).identity.zitadel.member_link_username, token_expires = jsondecode(file("../../config/aws-platform.contract.json")).identity.zitadel.member_link_token_expires }
+  member_link           = { username = jsondecode(file("../../config/aws-platform.contract.json")).identity.zitadel.member_link_username }
+  tokens                = { period = 12162, months = 2 }
+  administrators        = { org = "Administrators", configuration = "configuration", login_pages = "login-pages" }
   recoveries            = []
   smtp_user             = "synthetic"
   smtp_password         = "synthetic" # gitleaks:allow (a synthetic test value, not a credential)
@@ -293,4 +295,40 @@ run "a_day_to_come_is_no_recovery" {
     values = { user_ids = ["999999999999999999"] }
   }
   expect_failures = [var.recoveries]
+}
+
+# Period 12162 of two months starts in January 2027: its token outlives it by two periods, and the last one stays.
+run "a_machine_users_tokens_overlap" {
+  command = plan
+  override_data {
+    target = data.zitadel_human_users.owner_setup
+    values = { user_ids = ["999999999999999999"] }
+  }
+  assert {
+    condition     = { for key, token in zitadel_personal_access_token.member_link : key => token.expiration_date } == { "12161" = "2027-05-01T00:00:00Z", "12162" = "2027-07-01T00:00:00Z" }
+    error_message = "a member link token does not outlive its period by two"
+  }
+  assert {
+    condition     = toset(keys(zitadel_personal_access_token.instance)) == toset(["admin-12161", "admin-12162", "login-12161", "login-12162"])
+    error_message = "the configuration's and the login page's tokens do not overlap"
+  }
+  assert {
+    condition     = length(terraform_data.setup_user_gone) == 0
+    error_message = "setup's machine users are deleted before anyone asked"
+  }
+}
+
+run "a_year_ends_inside_a_tokens_life" {
+  command = plan
+  variables {
+    tokens = { period = 12167, months = 2 }
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_setup
+    values = { user_ids = ["999999999999999999"] }
+  }
+  assert {
+    condition     = zitadel_personal_access_token.member_link["12167"].expiration_date == "2028-05-01T00:00:00Z"
+    error_message = "a token made in November 2027 expires on the wrong day"
+  }
 }

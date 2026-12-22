@@ -223,11 +223,30 @@ resource "aws_secretsmanager_secret_version" "identity_owner" {
   secret_string_wo_version = 1
 }
 
-# The tokens setup writes on the instance's first run: `admin` (the Terraform zitadel provider's machine user) and
-# `login` (Login V2's client). Only the setup task writes it; this stack keeps no value of it.
+# `admin` (the Terraform zitadel provider's machine user) and `login` (Login V2's client): setup writes the first two on
+# the instance's first run, and each configuration run the current ones (infra/identity-zitadel, tokens). This stack
+# keeps no value of it.
 resource "aws_secretsmanager_secret" "identity_tokens" {
   name        = local.identity.secrets.tokens
-  description = "Zitadel's first tokens (admin: the Terraform provider's machine user; login: Login V2's client), written by the identity setup task."
+  description = "Zitadel's first tokens (admin: the Terraform provider's machine user; login: Login V2's client), written by the identity setup task, then by each configuration run."
+}
+
+# What signs the login page's session cookies. Without it the page signs with its token, and each new token would sign
+# every browser out (v4.23.2 apps/login session-cookie-signature.ts).
+resource "aws_secretsmanager_secret" "identity_login_cookie" {
+  name        = local.identity.secrets.login_cookie
+  description = "The key of the login page's session cookies. A new one: raise the version; every browser signs in again."
+}
+
+ephemeral "aws_secretsmanager_random_password" "identity_login_cookie" {
+  password_length     = 48
+  exclude_punctuation = true
+}
+
+resource "aws_secretsmanager_secret_version" "identity_login_cookie" {
+  secret_id                = aws_secretsmanager_secret.identity_login_cookie.id
+  secret_string_wo         = ephemeral.aws_secretsmanager_random_password.identity_login_cookie.random_password
+  secret_string_wo_version = 1
 }
 
 # The tunnel's token: infra/identity-edge owns the secret and writes it.
@@ -241,7 +260,7 @@ locals {
   identity_execution_secrets = {
     setup   = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_owner.arn]
     migrate = [aws_db_instance.platform.master_user_secret[0].secret_arn, aws_secretsmanager_secret.identity_database.arn]
-    service = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, data.aws_secretsmanager_secret.identity_tunnel.arn]
+    service = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_login_cookie.arn, data.aws_secretsmanager_secret.identity_tunnel.arn]
     config  = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_config.arn, "${local.identity_smtp_secret}-*", aws_secretsmanager_secret.identity_member_idps.arn, aws_secretsmanager_secret.identity_staff_owner.arn, aws_secretsmanager_secret.identity_synthetic["load_members"].arn, aws_secretsmanager_secret.identity_synthetic["owner_trial"].arn]
     ledger  = [aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_results.arn]
     # The owner's password's move's gate (owner-password.tf): its Zitadel's, the admin token and the owner's id.
@@ -646,7 +665,10 @@ resource "aws_ecs_task_definition" "identity" {
         { name = "LOG_LEVEL", value = "warn" },
         { name = "NODE_OPTIONS", value = "--import=data:text/javascript,console.log=()=>{}" },
       ]
-      secrets          = [{ name = "ZITADEL_SERVICE_USER_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:login::" }]
+      secrets = [
+        { name = "ZITADEL_SERVICE_USER_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:login::" },
+        { name = "ZITADEL_SESSION_COOKIE_SECRET", valueFrom = aws_secretsmanager_secret.identity_login_cookie.arn },
+      ]
       dependsOn        = [{ containerName = "zitadel", condition = "HEALTHY" }]
       linuxParameters  = { initProcessEnabled = true }
       healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/node", "/app/healthcheck.mjs", "${local.identity_service.login_path}/ready"], startPeriod = 30 })
@@ -734,7 +756,7 @@ resource "aws_ecs_service" "identity" {
     database_password = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
     configuration     = local.identity_configuration
   }
-  depends_on = [terraform_data.identity_setup, terraform_data.identity_migrate, terraform_data.identity_config, aws_iam_role_policy.identity_service]
+  depends_on = [terraform_data.identity_setup, terraform_data.identity_migrate, terraform_data.identity_config, aws_iam_role_policy.identity_service, aws_secretsmanager_secret_version.identity_login_cookie]
   # It starts at its scaling's minimum; then Application Auto Scaling sets the count within the contract's bounds
   # (autoscaling.tf), so no apply resets it.
   lifecycle {
