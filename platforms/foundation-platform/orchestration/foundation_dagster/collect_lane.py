@@ -772,15 +772,14 @@ def retried_in_run(load, report):
 
 def step_failure(context, job_id, step, error, load, metadata=None):
     """The Failure a lane's step raises for `error` (NotReady, RunFailed): every step's one route into Dagster's
-    RetryPolicy (W145). A failed run is retried in the run only as retried_in_run classifies it (`load`: whether the
-    step is a load's); a lane that is not ready is not, since its inputs do not change in minutes. One that is not is a
-    deterministic_failure. `metadata`: what the Failure carries (a run's memory facts, collect_lane.memory_facts)."""
+    RetryPolicy (W145). A failed run is retried in the run only as retried_in_run classifies it (`load`: a load's step);
+    a lane that is not ready is not. `metadata`: what the Failure carries (a run's memory facts, memory_facts)."""
     from dagster import Failure
 
     report = getattr(error, "report", None)
     if isinstance(error, RunFailed) and retried_in_run(load, report):
         return Failure(f"{job_id} {step}: {error}", allow_retries=True, metadata=metadata)
-    return deterministic_failure(context, f"{job_id} {step}: {error}", metadata)
+    return deterministic_failure(context, f"{job_id} {step}: {error}", metadata, report)
 
 
 # Dagster's run tag that keeps its run retries (dagster.yaml run_retries) off a run whose step failed: read when the run
@@ -794,14 +793,15 @@ def no_run_retry(context):
     context.instance.add_run_tags(context.run.run_id, NO_RUN_RETRY)
 
 
-def deterministic_failure(context, message, metadata=None):
+def deterministic_failure(context, message, metadata=None, report=None):
     """The Failure of a step that would meet the same stop again: its command broke its contract with the step (a report
     without what it owes, of another partition), or what it waits for does not come in minutes. Retried neither in the
-    run (W145) nor by Dagster's run retries (no_run_retry, SSOT item 23, 2026-12-16): the lanes' one decision that a
-    failure does not pass. A transient one does run again: in its run (step_retry), then as a new run."""
+    run (W145) nor by Dagster's run retries (no_run_retry). failed_again asks for a load whose exit may pass (`report`);
+    it is stopped while the approved plan runs, so there (PLAN_TAG) the run retries take it (approved_rebuilds.py)."""
     from dagster import Failure
 
-    no_run_retry(context)
+    if report is None or PLAN_TAG not in context.run.tags or not retried_in_run(False, report):
+        no_run_retry(context)
     return Failure(message, allow_retries=False, metadata=metadata)
 
 
@@ -1099,6 +1099,7 @@ BAKE_PREFIXES_TAG = "perfectory-platform/bake-prefixes"
 # The 시도 an attended run verifies (two digits), and the commands whose runs do it (served_matches_gold, findings.py).
 VERIFY_SIDO_TAG = "perfectory-platform/verify-sido"
 VERIFYING_COMMANDS = (BAKE_COMMAND, "export-industrial-complex-gold-profiles")
+PLAN_TAG = "perfectory-platform/approved-rebuild"  # a run of the approved plan (approved_rebuilds.py)
 APPROVED_TAG = "perfectory-platform/approved-national"  # the owner's approval of a held load's run (code_change.held)
 
 

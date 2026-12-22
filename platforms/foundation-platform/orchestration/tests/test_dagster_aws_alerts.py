@@ -84,11 +84,11 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
 
         return table, state
 
-    def launch(self, table, lane):
+    def launch(self, table, lane, **tags):
         from dagster import materialize
 
         return materialize([table], instance=self.instance, raise_on_error=False,
-                           tags={self.alerts.collect_lane.LANE_TAG: lane})
+                           tags={self.alerts.collect_lane.LANE_TAG: lane, **tags})
 
     def test_the_first_tick_starts_at_the_newest_change_and_sends_nothing(self):
         from dagster import Definitions
@@ -174,6 +174,18 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         repository = Definitions(assets=[table]).get_repository_def()
         cursor = self.tick(repository)
         self.launch(table, "x_load")
+        self.tick(repository, cursor)
+        [text] = self.texts()
+        self.assertIn("not asked again", text)
+
+    def test_a_load_of_the_approved_plan_is_an_incident_at_once(self):
+        # The plan asks for it once (approved_rebuilds), so no waiting tick starts it again.
+        from dagster import Definitions
+
+        table, _ = self.lane_asset("x_load")
+        repository = Definitions(assets=[table]).get_repository_def()
+        cursor = self.tick(repository)
+        self.launch(table, "x_load", **{self.alerts.collect_lane.PLAN_TAG: "x_load@0"})
         self.tick(repository, cursor)
         [text] = self.texts()
         self.assertIn("not asked again", text)

@@ -53,9 +53,10 @@ class TheOneClassification(unittest.TestCase):
         self.assertTrue(self.collect_lane.retried_in_run(True, None))
         self.assertFalse(self.collect_lane.retried_in_run(False, self.report(self.collect_lane.REFUSED_EXIT)))
 
-    def failure(self, make, *args, **kwargs):
+    def failure(self, make, *args, run_tags=(), **kwargs):
         """The Failure `make` returns and the run tags it set (a stand-in for the step's context)."""
         context = mock.Mock()
+        context.run.tags = dict(run_tags)
         context.run.run_id = "run-1"
         failure = make(context, *args, **kwargs)
         tags = {}
@@ -80,6 +81,33 @@ class TheOneClassification(unittest.TestCase):
                 failure, tags = self.failure(make, *args, **kwargs)
                 self.assertEqual(failure.allow_retries, passing)
                 self.assertEqual(tags, {} if passing else self.collect_lane.NO_RUN_RETRY)
+
+    def test_a_load_of_the_approved_plan_is_left_to_dagster_s_run_retries(self):
+        # The plan asks for each lane once and failed_again is stopped meanwhile (approved_rebuilds.py): one passing
+        # refusal of the catalog (exit 1) would end the lane and every lane that waits for it.
+        plan = {self.collect_lane.PLAN_TAG: "lane@0"}
+        for code, tags, passing in ((1, plan, True), (1, {}, False), (137, plan, False),
+                                    (self.collect_lane.REFUSED_EXIT, plan, False)):
+            with self.subTest(code=code, tags=tags):
+                failure, set_tags = self.failure(self.collect_lane.step_failure, "lane", "commit",
+                                                 self.collect_lane.RunFailed("boom", self.report(code)), load=True, run_tags=tags)
+                self.assertFalse(failure.allow_retries)
+                self.assertEqual(set_tags, {} if passing else self.collect_lane.NO_RUN_RETRY)
+        _, set_tags = self.failure(self.collect_lane.deterministic_failure, "reported another edition", run_tags=plan)
+        self.assertEqual(set_tags, self.collect_lane.NO_RUN_RETRY)
+
+    def test_the_run_of_a_failed_lane_of_the_plan_is_retried(self):
+        from test_dagster_aws_collectors import RETRY_AT_ONCE, WhatARunReports
+
+        def failed(*args, **kwargs):
+            raise self.collect_lane.RunFailed("boom", self.report(1))
+
+        lane = WhatARunReports()
+        lane.JOB = "industrial_land_sale_notice_silver"
+        with dagster.instance_for_test(overrides={"run_retries": {"enabled": True, "max_retries": 2}}) as instance:
+            result, _ = lane.run_lane(failed, instance=instance, step_retry=RETRY_AT_ONCE,
+                                      tags={self.collect_lane.PLAN_TAG: "lane@0"})
+            self.assertEqual(instance.get_run_by_id(result.run_id).tags["dagster/will_retry"], "true")
 
     def test_the_run_tag_is_the_one_dagster_reads(self):
         from dagster._core.storage.tags import RETRY_ON_ASSET_OR_OP_FAILURE_TAG

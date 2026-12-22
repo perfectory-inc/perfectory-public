@@ -10,7 +10,8 @@ that is not fresh:
   unchanged stops as a rule's, definitions.FAILED_RUNS). A collector waits for its beat and a run of no lane for a
   person, so their failure is one. A load whose runs keep failing though asked again is one once its streak has used
   that budget (contract `collect.step_retry` `max_retries` runs after the first), which also covers a failure the step
-  did not judge (its NOT_STOPPED unreported);
+  did not judge (its NOT_STOPPED unreported). A run of the approved plan is asked for once (approved_rebuilds.py), so
+  its failure is one as soon as Dagster will not retry it;
 - an asset whose freshness state turned FAIL (every collector's `FreshnessPolicy`, by its source contract's days or its
   beat, definitions.freshness_policy; `get_freshness_state_records`);
 - a load behind its inputs for a day (Dagster's stale status, the UI's "Unsynced": an input's data version moved past
@@ -259,7 +260,7 @@ def incident(instance, run):
     lane = lane_of(run.tags.get(collect_lane.LANE_TAG, ""))
     if lane is None or not collect_lane.started_by_inputs(lane):
         return "failed"
-    if not asked_again(instance, run):
+    if collect_lane.PLAN_TAG in run.tags or not asked_again(instance, run):
         return "not asked again"
     if failed_streak(instance, run) > retry_budget():
         return "still failing when asked again"

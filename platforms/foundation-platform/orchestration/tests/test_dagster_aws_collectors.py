@@ -317,12 +317,12 @@ def ran(word, state_read=None, state_written=None, committed=(), snapshot="7"):
 class WhatARunReports(unittest.TestCase):
     JOB = "onbid_public_auction_collect"
 
-    def run_lane(self, collect, instance=None, step_retry=ONE_ATTEMPT):
+    def run_lane(self, collect, instance=None, step_retry=ONE_ATTEMPT, tags=None):
         module, collect_lane = load(step_retry=step_retry)
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                      and definition.node_def.name == self.JOB)
         with mock.patch.object(collect_lane, "collect", collect), fake_boto3():
-            return dagster.materialize([asset], instance=instance, raise_on_error=False), collect_lane
+            return dagster.materialize([asset], instance=instance, raise_on_error=False, tags=tags), collect_lane
 
     def versions(self, result):
         return {event.asset_key.to_user_string(): (event.materialization.tags or {}).get("dagster/data_version")
