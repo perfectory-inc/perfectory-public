@@ -5,6 +5,7 @@
 //! everything else is the built screens. The browser signs in at the issuer's own pages (root
 //! The issuer is public on AWS).
 
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -38,6 +39,11 @@ pub const LOGIN_COOKIE_PLAIN: &str = "dawneer_login";
 const CALLBACK_PATH: &str = "/auth/callback";
 /// The header every state-changing request echoes the session's CSRF value in.
 pub const CSRF_HEADER: &str = "x-dawneer-csrf";
+/// The browser's address: Cloudflare writes this header over whatever was sent, and its tunnel is the one way in.
+const BROWSER_ADDRESS: &str = "cf-connecting-ip";
+/// The header the services take that address in, for a staff member's audit events (foundation-shared-kernel
+/// `staff_address.rs`).
+const STAFF_ADDRESS: &str = "x-staff-address";
 /// Refresh the access token when it has less than this left.
 const REFRESH_MARGIN: Duration = Duration::from_mins(1);
 /// How long an access token is taken to live when the issuer does not say.
@@ -197,6 +203,7 @@ struct CallbackQuery {
 async fn callback(
     State(state): State<Arc<AppState>>,
     jar: CookieJar,
+    headers: HeaderMap,
     Query(query): Query<CallbackQuery>,
 ) -> Response {
     let clear = login_cookie(&state, String::new());
@@ -204,15 +211,47 @@ async fn callback(
     let jar = jar.remove(clear);
     (
         jar,
-        finish_sign_in(&state, query, presented.as_deref()).await,
+        finish_sign_in(&state, query, presented.as_deref(), &headers).await,
     )
         .into_response()
+}
+
+/// The browser's address, when it is one.
+fn address(headers: &HeaderMap) -> Option<String> {
+    let sent = headers.get(BROWSER_ADDRESS)?.to_str().ok()?;
+    sent.parse().ok().map(|address: IpAddr| address.to_string())
+}
+
+/// Has the member API put `event` (`sign_in`, `sign_out`) of `token`'s staff member in the audit record. The person does
+/// not wait for it; one that is not written is an error in the log, and the issuer's own events still hold the sign-in.
+fn note(state: &AppState, token: String, event: &'static str, headers: &HeaderMap) {
+    let Ok(target) = state.config.listing_base.join("v1/staff/sessions") else {
+        return;
+    };
+    let mut request = state
+        .http
+        .post(target)
+        .bearer_auth(token)
+        .json(&serde_json::json!({ "event": event }));
+    if let Some(address) = address(headers) {
+        request = request.header(STAFF_ADDRESS, address);
+    }
+    tokio::spawn(async move {
+        if let Err(error) = request
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+        {
+            tracing::error!(%error, event, "a staff session was not put on record");
+        }
+    });
 }
 
 async fn finish_sign_in(
     state: &AppState,
     query: CallbackQuery,
     presented: Option<&str>,
+    headers: &HeaderMap,
 ) -> Response {
     if let Some(error) = query.error {
         tracing::warn!(%error, "issuer returned an error to the callback");
@@ -265,6 +304,7 @@ async fn finish_sign_in(
             "sign-in is unavailable; try again",
         );
     }
+    note(state, session.access_token, "sign_in", headers);
     let mut cookie = session_cookie(id);
     cookie.set_max_age(SESSION_COOKIE_LIFETIME);
     let jar = CookieJar::new().add(cookie);
@@ -320,6 +360,9 @@ async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Respo
     };
     if !csrf_ok(&state, &headers, &session) {
         return plain(StatusCode::FORBIDDEN, "missing or wrong CSRF token");
+    }
+    if let Some(token) = access_token(&state, &id, &session).await {
+        note(&state, token, "sign_out", &headers);
     }
     {
         // Not while a refresh is storing its tokens, which would bring the session back.
@@ -605,6 +648,9 @@ async fn relay(
         .request(method, target)
         .bearer_auth(token)
         .body(body.to_vec());
+    if let Some(address) = address(&headers) {
+        request = request.header(STAFF_ADDRESS, address);
+    }
     // If-Match carries the listing version a transition applies to (412 when it moved).
     for name in [header::CONTENT_TYPE.as_str(), "idempotency-key", "if-match"] {
         if let Some(value) = headers.get(name) {

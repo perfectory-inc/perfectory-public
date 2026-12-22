@@ -470,7 +470,8 @@ impl Queries {
         .execute(&mut *tx)
         .await?;
         let written = draft(&mut tx, draft_id).await?.unwrap_or_default();
-        audit(&mut tx, action, writer, &draft_id.to_string(), &written).await?;
+        let writer = format!("staff:{writer}");
+        audit(&mut tx, action, &writer, &draft_id.to_string(), &written).await?;
         tx.commit().await?;
         Ok(Drafted::Written(written))
     }
@@ -554,7 +555,8 @@ impl Queries {
         } else {
             "terms.withdraw"
         };
-        audit(&mut tx, action, decider, &draft_id.to_string(), &after).await?;
+        let decider = format!("staff:{decider}");
+        audit(&mut tx, action, &decider, &draft_id.to_string(), &after).await?;
         tx.commit().await?;
         Ok(Decided::Recorded(after))
     }

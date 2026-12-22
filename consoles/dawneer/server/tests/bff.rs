@@ -341,7 +341,23 @@ async fn foundation(method: Method, Path(path): Path<String>, headers: HeaderMap
         "authorization": header("authorization"),
         "idempotency_key": header("idempotency-key"),
         "if_match": header("if-match"),
+        "staff_address": header("x-staff-address"),
     }))
+}
+
+/// What the member API was told of staff sessions: the token, the address and the event.
+type Noted = Arc<Mutex<Vec<(String, String, Value)>>>;
+
+async fn note_session(State(noted): State<Noted>, headers: HeaderMap, Json(event): Json<Value>) {
+    let header = |name: &str| {
+        let value = headers.get(name).and_then(|v| v.to_str().ok());
+        value.unwrap_or_default().to_owned()
+    };
+    noted.lock().await.push((
+        header("authorization"),
+        header("x-staff-address"),
+        event["event"].clone(),
+    ));
 }
 
 async fn serve(app: Router) -> Result<String, std::io::Error> {
@@ -356,6 +372,7 @@ async fn serve(app: Router) -> Result<String, std::io::Error> {
 struct Harness {
     app: Router,
     issuer: Arc<Issuer>,
+    noted: Noted,
 }
 
 async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> {
@@ -375,7 +392,14 @@ async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> 
     *issuer.roles.lock().await = vec!["Admin"];
     let foundation_base =
         serve(Router::new().route("/catalog/v1/{*path}", any(foundation))).await?;
-    let listing_base = serve(Router::new().route("/v1/{*path}", any(foundation))).await?;
+    let noted = Noted::default();
+    let listing_base = serve(
+        Router::new()
+            .route("/v1/staff/sessions", post(note_session))
+            .with_state(noted.clone())
+            .route("/v1/{*path}", any(foundation)),
+    )
+    .await?;
     let web_dir = std::env::temp_dir().join(format!("dawneer-web-{}", std::process::id()));
     std::fs::create_dir_all(&web_dir)?;
     std::fs::write(
@@ -407,6 +431,7 @@ async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> 
             SessionStore::default(),
         ))),
         issuer,
+        noted,
     })
 }
 
@@ -639,6 +664,8 @@ async fn a_signed_in_steward_reaches_only_the_listed_routes_with_their_token() -
         .oneshot(
             Request::get("/api/foundation/lineage-review/items?limit=5")
                 .header(header::COOKIE, &cookie)
+                .header("cf-connecting-ip", "192.0.2.7")
+                .header("x-staff-address", "198.51.100.9")
                 .body(Body::empty())?,
         )
         .await?;
@@ -647,6 +674,10 @@ async fn a_signed_in_steward_reaches_only_the_listed_routes_with_their_token() -
     assert!(
         carries(&echoed["authorization"], "access-1"),
         "the server attaches the session's token"
+    );
+    assert_eq!(
+        echoed["staff_address"], "192.0.2.7",
+        "the address is Cloudflare's word, not the browser's"
     );
 
     let other = h
@@ -868,6 +899,7 @@ async fn signing_out_ends_the_session() -> TestResult {
             Request::post("/auth/logout")
                 .header(header::COOKIE, &cookie)
                 .header(CSRF_HEADER, &csrf)
+                .header("cf-connecting-ip", "192.0.2.7")
                 .body(Body::empty())?,
         )
         .await?;
@@ -892,6 +924,26 @@ async fn signing_out_ends_the_session() -> TestResult {
         )
         .await?;
     assert_eq!(after.status(), StatusCode::UNAUTHORIZED);
+
+    // Both are on the member API's record, soon after.
+    for _ in 0..100 {
+        if h.noted.lock().await.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let noted = std::mem::take(&mut *h.noted.lock().await);
+    assert!(noted
+        .iter()
+        .all(|(bearer, _, _)| carries(&json!(bearer), "access-1")));
+    let noted: Vec<_> = noted
+        .iter()
+        .map(|(_, address, event)| (address.as_str(), event))
+        .collect();
+    assert_eq!(
+        noted,
+        [("", &json!("sign_in")), ("192.0.2.7", &json!("sign_out")),]
+    );
     Ok(())
 }
 

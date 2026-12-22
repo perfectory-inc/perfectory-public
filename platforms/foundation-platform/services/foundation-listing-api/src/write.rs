@@ -24,9 +24,10 @@ use foundation_identity_token::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::audit::{audit, looked, Actor};
 use crate::{
     append_in, held, in_review, members_listings,
     posting::{posting_refused, refused_for, taken_down_refused},
@@ -582,9 +583,10 @@ pub async fn review_queue(
     headers: HeaderMap,
     Query(page): Query<ReviewPage>,
 ) -> Response {
-    if let Err(refusal) = reviewer(&state, &headers).await {
-        return refusal;
-    }
+    let staff = match reviewer(&state, &headers).await {
+        Ok(staff) => staff,
+        Err(refusal) => return refusal,
+    };
     let limit = page.limit.unwrap_or(REVIEW_LIMIT.1);
     if !(1..=REVIEW_LIMIT.0).contains(&limit) {
         return status(StatusCode::BAD_REQUEST, "limit is 1 to 200");
@@ -601,8 +603,10 @@ pub async fn review_queue(
             let next_cursor = more
                 .then(|| rows.last().map(|(_, waited, id)| format!("{waited}.{id}")))
                 .flatten();
+            let ids: Vec<Uuid> = rows.iter().map(|(_, _, id)| *id).collect();
             let listings: Vec<Value> = rows.into_iter().map(|(document, _, _)| document).collect();
-            Json(json!({ "listings": listings, "next_cursor": next_cursor })).into_response()
+            let answer = Json(json!({ "listings": listings, "next_cursor": next_cursor }));
+            looked(&state, &staff, "listing.review_read", &ids, answer).await
         }
         Err(error) => {
             tracing::error!(error = format!("{error:#}"), "the review list read failed");
@@ -617,12 +621,14 @@ pub async fn review_one(
     headers: HeaderMap,
     Path(listing_id): Path<Uuid>,
 ) -> Response {
-    if let Err(refusal) = reviewer(&state, &headers).await {
-        return refusal;
-    }
+    let staff = match reviewer(&state, &headers).await {
+        Ok(staff) => staff,
+        Err(refusal) => return refusal,
+    };
     match held(&state.pool, listing_id).await {
         Ok(Some(held)) => {
-            Json(json!({ "listing": held.document, "business_id": held.business })).into_response()
+            let answer = Json(json!({ "listing": held.document, "business_id": held.business }));
+            looked(&state, &staff, "listing.review_read", &[listing_id], answer).await
         }
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
@@ -736,11 +742,11 @@ pub async fn newest_one(
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
-    match parties(writes, &caller, held.owner, held.brokerage, held.business).await {
+    let part = match parties(writes, &caller, held.owner, held.brokerage, held.business).await {
         Ok((parties, _)) if parties.is_empty() => return StatusCode::NOT_FOUND.into_response(),
-        Ok(_) => {}
+        Ok((_, part)) => part,
         Err(refusal) => return refusal,
-    }
+    };
     let (photos, expires_at) = match signed_photos(&state, &held.document).await {
         Ok(signed) => signed,
         Err(refusal) => return refusal,
@@ -752,13 +758,18 @@ pub async fn newest_one(
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
-    Json(json!({
+    let answer = Json(json!({
         "listing": held.document,
         "photos": photos,
         "expires_at": expires_at,
         "rejection_reason": rejection_reason,
-    }))
-    .into_response()
+    }));
+    if part.is_some() {
+        return answer.into_response();
+    }
+    // Only a reviewer: a staff member's look.
+    let action = "listing.review_read";
+    looked(&state, &caller.subject, action, &[listing_id], answer).await
 }
 
 /// The tag of `version`.
@@ -780,85 +791,6 @@ fn fields(body: &[u8]) -> Result<serde_json::Map<String, Value>, Refusal> {
             "the body is a JSON object of the listing's fields",
         )),
     }
-}
-
-/// Who makes a write, as its audit event names it.
-#[derive(Clone, Copy)]
-pub(crate) enum Actor<'a> {
-    /// A member, by the token's subject: source `listing`, the actor verified.
-    Member(&'a str),
-    /// The erasure run: source `erasure`, its own, so it never writes an event that reads as the listing service's.
-    Erasure,
-    /// The daily standing run (`hold`): source `standing`, its own, a system's change, no person's.
-    Standing,
-    /// The service itself (`placing::reask`): source `listing`, a system's change, no person's.
-    System,
-}
-
-/// One audit event of `actor`'s source in `tx` for the listing `listing_id`, its action `listing.<action>`.
-#[allow(clippy::too_many_arguments)]
-async fn audit(
-    tx: &mut PgConnection,
-    action: &str,
-    actor: Actor<'_>,
-    listing_id: Uuid,
-    before: Option<&Value>,
-    after: &Value,
-    reason: Option<&str>,
-) -> Result<(), sqlx::Error> {
-    audit_object(
-        tx,
-        "listing",
-        &format!("listing.{action}"),
-        actor,
-        &listing_id.to_string(),
-        before,
-        after,
-        reason,
-    )
-    .await
-}
-
-/// One audit event of `actor`'s source in `tx`: `action` on the object `object_type` `object_id`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn audit_object(
-    tx: &mut PgConnection,
-    object_type: &str,
-    action: &str,
-    actor: Actor<'_>,
-    object_id: &str,
-    before: Option<&Value>,
-    after: &Value,
-    reason: Option<&str>,
-) -> Result<(), sqlx::Error> {
-    let event_id = Uuid::now_v7();
-    let operation = if before.is_none() { "create" } else { "modify" };
-    let (source, kind, subject, verified) = match actor {
-        Actor::Member(subject) => ("listing", "unlinked", subject, true),
-        Actor::Erasure => ("erasure", "system", "erase-owner", false),
-        Actor::Standing => ("standing", "system", "hold", false),
-        Actor::System => ("listing", "system", "place", false),
-    };
-    sqlx::query(
-        "SELECT listing.audit($1, now(), $10, $2, $3, $4, $11, NULL, $5, NULL, \
-         $12, NULL, $13, $6, $7, $8, $9, NULL, NULL, 'succeeded', NULL, NULL)",
-    )
-    .bind(event_id)
-    .bind(event_id.to_string())
-    .bind(action)
-    .bind(operation)
-    .bind(subject)
-    .bind(object_id)
-    .bind(before)
-    .bind(after)
-    .bind(reason)
-    .bind(source)
-    .bind(kind)
-    .bind(verified)
-    .bind(object_type)
-    .execute(&mut *tx)
-    .await
-    .map(|_| ())
 }
 
 /// What one write appends.
@@ -1373,7 +1305,11 @@ async fn transition(
         writes,
         Write {
             action,
-            actor: Actor::Member(&caller.subject),
+            actor: if part.is_some() {
+                Actor::Member(&caller.subject)
+            } else {
+                Actor::Staff(&caller.subject)
+            },
             // A party of its office or business writes as their part; one who is only a reviewer, as staff.
             member: part.as_ref().and(caller.member),
             part: part.as_deref().unwrap_or("staff"),

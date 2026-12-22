@@ -491,6 +491,16 @@
         "office_name": { "description": "명부의 사무소 이름(법정 게시 정보). 명부에 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } }
       }
     },
+    "StaffSession": {
+      "description": "직원 콘솔이 알리는 직원의 로그인이나 로그아웃. 누구인지는 토큰이 말한다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event"],
+      "x-member": { "request": true },
+      "properties": {
+        "event": { "description": "sign_in 로그인, sign_out 스스로 누른 로그아웃. 쓰지 않아 끊긴 것은 남지 않는다.", "enum": ["sign_in", "sign_out"], "x-member": { "pii": "none" } }
+      }
+    },
     "StaffMemberLookup": {
       "description": "직원이 서류의 휴대폰 번호로 회원을 찾는다(본인인증이 안 되거나 명부에 늦게 오르는 사무소의 수동 확인). 번호는 키 해시로만 찾고 남기지 않는다.",
       "type": "object",
