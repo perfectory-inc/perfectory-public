@@ -1137,7 +1137,10 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 {"runId": "r", "jobName": f"{lane}_job", "status": "SUCCESS", "startTime": 0.0, "endTime": 7200.0,
                  "tags": []}]}}}).encode())
 
-        code, lines = run(["code-changed-lanes", "{}"], clients={"ecs": Ecs()}, urlopen=urlopen)
+        # What the plan's lanes read is asked of the catalog; here it holds nothing.
+        with mock.patch.object(prod_check, "catalog_tables", return_value=lambda table: None):
+            code, lines = run(["code-changed-lanes", "{}"], clients={"ecs": Ecs()}, urlopen=urlopen)
+        self.assertEqual(lines[4], {"current_tables": {"read": 0, "built": 0, "held": []}})
         self.assertEqual(code, 0)
         price = CHECKS["code_changed"]
         usd = round(2 * (size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]), 2)

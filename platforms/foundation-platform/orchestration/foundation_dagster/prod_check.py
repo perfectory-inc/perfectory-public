@@ -73,7 +73,8 @@ artifact, where a worker reads them with gh.
   estimated from its longest recent successful run (the owner's January list, 2026-12-17), and the preview of approving
   them all (coordinator 2026-12-19): the loads downstream of them, each lane's runs in Dagster's order, the totals and
   the deployment's sensors and schedules, then the launch check that follows the plan (contract checks.acceptance:
-  each verifying lane once for one 시도, priced from its runs that verified it, else at its cost); january_preview.py
+  each verifying lane once for one 시도, priced from its runs that verified it, else at its cost); january_preview.py;
+  then the plan's lanes that would be held for an input's current table (current_tables.py)
   renders it beside the code that will run. No arguments.
 - logs-query: the newest lines of one of the reader's log groups (config/reader-log-groups.v1.json, generated from contract reader.reads, by exact name) that
   contain a text (`log_group`, `contains`, `stream`: a text the line's stream name contains, `minutes` 1-1440,
@@ -133,6 +134,7 @@ from redact import redact  # noqa: E402
 # The lanes' Lakekeeper client names (parameters, the declaration), the same text the catalog's stack writes.
 from foundation_dagster import code_change  # noqa: E402
 from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import current_tables  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
 from foundation_dagster import alarm_checks, lanes_unproven, log_groups, refetch, secret_reads, token_requests  # noqa: E402
@@ -610,6 +612,7 @@ def code_changed_lanes(args, context):
                            for kind, name, _, _, status, default, runs in
                            sorted(instigator_states(context, url), key=lambda state: state[:2])]}
     yield {"acceptance": acceptance_plan(context, url)}
+    yield {"current_tables": current_tables.check(catalog_tables(context, missing_ok=True), set(steps), upstream, set(changed))}
 
 
 def acceptance_plan(context, url):
@@ -1112,6 +1115,24 @@ def metric_stats(args, context):
             return
 
 
+def catalog_tables(context, missing_ok=False):
+    """table -> its catalog metadata, as the check task's reader principal reads it; None of one not there if `missing_ok`."""
+    uri, warehouse, token = catalog_token(context)
+    config = catalog_get(context, token, f"{uri}/v1/config?{urllib.parse.urlencode({'warehouse': warehouse})}", "the catalog's config")
+    prefix = (config.get("overrides") or {}).get("prefix") or (config.get("defaults") or {}).get("prefix")
+
+    def load(table):
+        namespace, name = table.split(".", 1)
+        path = "/".join(urllib.parse.quote(part, safe="") for part in filter(None, (prefix, "namespaces", namespace, "tables", name)))
+        try:
+            return catalog_get(context, token, f"{uri}/v1/{path}", f"the catalog's {table}")["metadata"]
+        except Unfinished as error:
+            if missing_ok and str(error).endswith(" answered 404"):
+                return None
+            raise
+    return load
+
+
 def lake_snapshot(args, context):
     table = args.get("table")
     if table not in collect_lane.lakekeeper_declaration()["tables"]:
@@ -1120,12 +1141,7 @@ def lake_snapshot(args, context):
     wanted = named(args, "property")
     if not isinstance(held := args.get("held", False), bool):
         raise Refused("held is true or false")
-    uri, warehouse, token = catalog_token(context)
-    config = catalog_get(context, token, f"{uri}/v1/config?{urllib.parse.urlencode({'warehouse': warehouse})}", "the catalog's config")
-    prefix = (config.get("overrides") or {}).get("prefix") or (config.get("defaults") or {}).get("prefix")
-    namespace, name = table.split(".", 1)
-    path = "/".join(urllib.parse.quote(part, safe="") for part in filter(None, (prefix, "namespaces", namespace, "tables", name)))
-    metadata = catalog_get(context, token, f"{uri}/v1/{path}", f"the catalog's {table}")["metadata"]
+    metadata = catalog_tables(context)(table)
     current = metadata.get("current-snapshot-id")
     schema = next((schema for schema in metadata.get("schemas", []) if schema.get("schema-id") == metadata.get("current-schema-id")), {})
     snapshots = sorted(metadata.get("snapshots", []), key=lambda snapshot: snapshot["timestamp-ms"], reverse=True)
