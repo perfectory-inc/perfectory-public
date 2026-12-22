@@ -166,7 +166,7 @@ locals {
   # (at launch), every zone.
   service_subnets = local.databases.instance.multi_az ? local.subnets : local.egress_subnets
   # Every container logs to the rig's group under its own prefix.
-  logs = { for prefix in ["database-bootstrap", "authz-migrate", "authz", "catalog-migrate", "catalog", "reconciler", "probe"] : prefix => {
+  logs = { for prefix in ["database-bootstrap", "authz-migrate", "authz", "catalog-migrate", "catalog", "metrics", "reconciler", "probe"] : prefix => {
     logDriver = "awslogs"
     options = {
       awslogs-group         = aws_cloudwatch_log_group.lakekeeper.name

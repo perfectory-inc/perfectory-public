@@ -190,6 +190,7 @@ resource "aws_vpc_security_group_egress_rule" "catalog" {
     https    = { port = 443, cidr = "0.0.0.0/0", group = null }
     database = { port = 5432, cidr = null, group = local.database.security_group }
     authz    = { port = local.authz.grpc_port, cidr = null, group = aws_security_group.authz.id }
+    metrics  = { port = 2112, cidr = null, group = aws_security_group.authz.id } # OpenFGA's metrics (metrics.tf)
   }
   security_group_id            = aws_security_group.catalog.id
   ip_protocol                  = "tcp"
@@ -309,7 +310,7 @@ resource "aws_ecs_task_definition" "catalog" {
       startPeriod = 30
     }
     logConfiguration = local.logs["catalog"]
-  }])
+  }, local.collector])
   depends_on = [aws_secretsmanager_secret_version.database, aws_secretsmanager_secret_version.catalog_encryption_key]
   lifecycle {
     precondition {

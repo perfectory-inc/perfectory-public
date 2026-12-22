@@ -117,6 +117,8 @@
     "window_minutes": 5,
     "database_connections_percent": 80,
     "freeable_memory_floor_mb": 256,
+    "requests": { "slow_seconds": 2, "faults": 5, "period_seconds": 300, "periods": 3 },
+    "requests_reason": "The catalog's own request metrics (infra/aws-lakekeeper metrics.tf): the average request at slow_seconds or longer, or faults or more answers of 5xx, in each of periods in a row. The average, because the collector's histogram carries only a sum and a count to CloudWatch. OpenFGA's latency and its database queries a request are measured beside them and alarm on nothing: they say which of the two is slow. First numbers, judged again after the January run. A month: four metrics 1.20 and two alarms 0.20 USD.",
     "reason": "On the platform's alarm topic (Slack). Any pool timeout or authorization error alarms at once. The database alarms at 80 % of its 150 connections or below 256 MB freeable memory, five minutes running."
   },
   "reason": "Named prod everywhere, in its own state and its own ECS cluster, in the platform's VPC (read by name). The internal endpoint is private DNS (Cloud Map), the way the Dagster code servers are reached: no load balancer."
