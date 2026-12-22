@@ -202,7 +202,8 @@ async fn a_publish_in_another_pack_format_keeps_the_last_state_of_the_replaced_o
             }],
             "patches": [],
         }))?);
-        manifest.to_bytes()
+        // Not `to_bytes`: it writes the contract's own format and sections only.
+        Ok(serde_json::to_vec(&manifest)?)
     };
     let kept = by_pnu::manifest_format_state_key(fx.lane, format + 1)?;
     let replaced = state(format + 1, NEXT_SNAPSHOT)?;
