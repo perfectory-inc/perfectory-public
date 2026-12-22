@@ -7,10 +7,11 @@ use collection_domain::{
     build_bronze_content_object_key, build_bronze_object_key, BronzeObjectKeyError,
     BronzeObjectKeyParts, SnapshotBasis, SnapshotGranularity,
 };
-use foundation_shared_kernel::ObjectKey;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
+
+use crate::public_data_bulk_plan::PublicDataBulkFilePlan;
 
 /// Scope selected on the `rt.molit.go.kr` condition-based export form.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -130,35 +131,6 @@ pub struct RtMolitRealTransactionExportPlanInput<'a> {
     pub raw_payload: Vec<u8>,
 }
 
-/// Planned metadata and bytes for one immutable `rt.molit.go.kr` CSV export.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RtMolitRealTransactionExportPlan {
-    /// Provider-neutral object key for the raw Bronze payload.
-    pub object_key: ObjectKey,
-    /// Canonical source coverage identity for skip / coverage / dedupe.
-    pub source_identity_key: String,
-    /// Provider partition represented by the export.
-    pub source_partition_key: String,
-    /// Idempotency key scoped to the source catalog entry.
-    pub dedupe_key: String,
-    /// Lowercase SHA-256 checksum of the raw payload.
-    pub checksum_sha256: String,
-    /// Raw payload size in bytes.
-    pub size_bytes: u64,
-    /// Request parameters stored with the Bronze object metadata.
-    pub request_params: JsonValue,
-    /// Human-readable source period bucket, when the request is a full month.
-    pub snapshot_period: Option<String>,
-    /// Canonical source as-of date.
-    pub snapshot_date: NaiveDate,
-    /// Granularity of [`snapshot_date`](Self::snapshot_date).
-    pub snapshot_granularity: SnapshotGranularity,
-    /// Provenance of [`snapshot_date`](Self::snapshot_date).
-    pub snapshot_basis: SnapshotBasis,
-    /// Raw provider CSV bytes to write to object storage.
-    pub raw_payload: Vec<u8>,
-}
-
 /// Error returned while planning an `rt.molit.go.kr` CSV export.
 #[derive(Debug, Error)]
 pub enum RtMolitRealTransactionExportPlanError {
@@ -178,7 +150,7 @@ pub enum RtMolitRealTransactionExportPlanError {
 /// in the canonical Bronze object layout.
 pub fn plan_rt_molit_real_transaction_export(
     input: RtMolitRealTransactionExportPlanInput<'_>,
-) -> Result<RtMolitRealTransactionExportPlan, RtMolitRealTransactionExportPlanError> {
+) -> Result<PublicDataBulkFilePlan, RtMolitRealTransactionExportPlanError> {
     validate_request(&input.request)?;
 
     let (partition_path, snapshot_period, snapshot_date, snapshot_granularity) =
@@ -197,13 +169,14 @@ pub fn plan_rt_molit_real_transaction_export(
         input.source_slug, source_identity_key, checksum_sha256
     );
 
-    Ok(RtMolitRealTransactionExportPlan {
+    Ok(PublicDataBulkFilePlan {
         object_key,
         source_identity_key,
         source_partition_key,
         dedupe_key,
         checksum_sha256,
         size_bytes: input.raw_payload.len() as u64,
+        content_type: "text/csv".to_owned(),
         request_params: request_params_json(&input.request),
         snapshot_period,
         snapshot_date,
@@ -223,7 +196,7 @@ pub fn plan_rt_molit_real_transaction_export(
 /// As [`plan_rt_molit_real_transaction_export`].
 pub fn plan_rt_molit_real_transaction_export_content_addressed(
     input: RtMolitRealTransactionExportPlanInput<'_>,
-) -> Result<RtMolitRealTransactionExportPlan, RtMolitRealTransactionExportPlanError> {
+) -> Result<PublicDataBulkFilePlan, RtMolitRealTransactionExportPlanError> {
     let mut plan = plan_rt_molit_real_transaction_export(input)?;
     plan.object_key = build_bronze_content_object_key(&plan.object_key, &plan.checksum_sha256)?;
     Ok(plan)

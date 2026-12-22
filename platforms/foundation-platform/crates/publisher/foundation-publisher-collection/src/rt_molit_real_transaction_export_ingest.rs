@@ -2,29 +2,27 @@
 
 use anyhow::{bail, Context};
 use chrono::{DateTime, NaiveDate, Utc};
-use collection_application::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
+use collection_application::ports::BronzeIngestUnitOfWork;
 use collection_application::{
-    plan_rt_molit_real_transaction_export, BronzeCommitter, BronzePayload, PlannedBronzeObject,
-    RtMolitExportScope, RtMolitRealTransactionExportPlan, RtMolitRealTransactionExportPlanInput,
-    RtMolitRealTransactionExportRequest,
+    plan_rt_molit_real_transaction_export, PublicDataBulkFilePlan, RtMolitExportScope,
+    RtMolitRealTransactionExportPlanInput, RtMolitRealTransactionExportRequest,
 };
 use collection_domain::{
-    BronzeObject, IngestionRun, IngestionRunStatus, IngestionTrigger, SourceAuthKind,
-    SourceCatalogEntry, SourcePayloadFormat,
+    IngestionTrigger, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat,
 };
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::ledger_pool::{self, LedgerDatabase};
-use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
+use foundation_shared_kernel::ids::SourceCatalogId;
 use foundation_shared_kernel::settings::{self, non_blank};
 use outbound_http_infrastructure::{record_response, ProviderRate};
 use reqwest::header::{ACCEPT, CONTENT_TYPE, COOKIE, REFERER, SET_COOKIE, USER_AGENT};
 use serde_json::{json, Value as JsonValue};
 use uuid::Uuid;
 
+use crate::bronze_file_landing::{land_file, Landing};
 use crate::bronze_object_storage::{
     live_write_bronze_object_storage_from_env, live_write_target_preflight,
-    BronzeObjectStorageWriter,
 };
 
 const PROVIDER: &str = "rt.molit.go.kr";
@@ -32,10 +30,7 @@ const DEFAULT_BASE_URI: &str = "https://rt.molit.go.kr";
 const DEFAULT_THING_CODE: &str = "A";
 const DEFAULT_DEAL_TYPE_CODE: &str = "1";
 const DEFAULT_USER_AGENT: &str = "foundation-platform-rt-molit-real-transaction-export/1.0";
-const BRONZE_CONTENT_TYPE: &str = "text/csv";
-const BRONZE_CACHE_CONTROL: &str = "no-store, max-age=0";
 const TERMS_URL: &str = "https://rt.molit.go.kr/pt/xls/xls.do?mobileAt=";
-const BRONZE_COMMITTER: BronzeCommitter = BronzeCommitter::new();
 
 /// Runs one `rt.molit.go.kr` real-transaction CSV export Bronze ingestion.
 pub async fn run() -> anyhow::Result<()> {
@@ -416,7 +411,7 @@ pub(crate) struct RtMolitFetchedExport {
 pub(crate) async fn persist_plan(
     config: &RtMolitExportIngestConfig,
     provider_count: u64,
-    plan: RtMolitRealTransactionExportPlan,
+    plan: PublicDataBulkFilePlan,
 ) -> anyhow::Result<()> {
     let database: LedgerDatabase = settings::load()?;
     let pool = ledger_pool::connect(database.url()?)
@@ -440,7 +435,7 @@ pub(crate) async fn persist_plan(
 async fn persist_plan_with<Uow, Storage>(
     config: &RtMolitExportIngestConfig,
     provider_count: u64,
-    plan: RtMolitRealTransactionExportPlan,
+    plan: PublicDataBulkFilePlan,
     started_at: DateTime<Utc>,
     uow: &Uow,
     storage: &Storage,
@@ -449,92 +444,22 @@ where
     Uow: BronzeIngestUnitOfWork + ?Sized,
     Storage: ObjectStorageService + ?Sized,
 {
-    let run_id = IngestionRunId::new(Uuid::new_v4());
-    let source = uow
-        .upsert_source_catalog_entry(&source_catalog_entry(config, started_at))
-        .await
-        .context("failed to upsert rt.molit.go.kr source catalog entry")?;
-    let run = uow
-        .create_ingestion_run(&ingestion_run(
-            source.id,
-            run_id,
-            started_at,
-            run_request_params(config, provider_count),
-        ))
-        .await
-        .context("failed to create rt.molit.go.kr export ingestion run")?;
-    let writer = BronzeObjectStorageWriter::new(storage);
-    let record = bronze_object_record(&source, &run, started_at, provider_count, &plan);
-    let outcome = BRONZE_COMMITTER
-        .commit(
-            &writer,
-            uow,
-            PlannedBronzeObject {
-                object_key: plan.object_key.as_str().to_owned(),
-                payload: BronzePayload::InMemory(plan.raw_payload),
-                content_type: BRONZE_CONTENT_TYPE.to_owned(),
-                cache_control: BRONZE_CACHE_CONTROL.to_owned(),
-                checksum_sha256: plan.checksum_sha256.clone(),
-                record,
-            },
-        )
-        .await
-        .context("failed to commit rt.molit.go.kr real-transaction export Bronze object")?;
-
-    let completed = uow
-        .complete_ingestion_run(CompleteIngestionRunCommand {
-            id: run.id,
-            status: IngestionRunStatus::Succeeded,
-            finished_at: Utc::now(),
-            logical_records_seen: provider_count,
-            objects_written: 1,
-            error_message: None,
-        })
-        .await
-        .context("failed to complete rt.molit.go.kr export ingestion run")?;
-
+    let landing = Landing {
+        source: &source_catalog_entry(config, started_at),
+        trigger: IngestionTrigger::Manual,
+        run_params: run_request_params(config, provider_count),
+        records: Some(provider_count),
+        provider_file: None,
+        at: started_at,
+    };
+    let landed = land_file(uow, storage, landing, |_| Ok(plan)).await?;
     tracing::info!(
-        run_id = %completed.id,
-        object_key = %outcome.object_key,
-        checksum_sha256 = %outcome.checksum_sha256,
+        object_key = %landed.object_key,
+        checksum_sha256 = %landed.checksum_sha256,
         provider_count,
         "rt.molit.go.kr real-transaction CSV export live write succeeded"
     );
     Ok(())
-}
-
-fn bronze_object_record(
-    source: &SourceCatalogEntry,
-    run: &IngestionRun,
-    collected_at: chrono::DateTime<Utc>,
-    provider_count: u64,
-    plan: &RtMolitRealTransactionExportPlan,
-) -> BronzeObject {
-    BronzeObject {
-        id: BronzeObjectId::new(Uuid::new_v4()),
-        source_catalog_id: source.id,
-        ingestion_run_id: run.id,
-        source_record_id: None,
-        source_partition_key: Some(plan.source_partition_key.clone()),
-        source_identity_key: plan.source_identity_key.clone(),
-        dedupe_key: plan.dedupe_key.clone(),
-        request_params: plan.request_params.clone(),
-        object_key: plan.object_key.clone(),
-        checksum_sha256: plan.checksum_sha256.clone(),
-        content_type: BRONZE_CONTENT_TYPE.to_owned(),
-        size_bytes: plan.size_bytes,
-        logical_record_count: Some(provider_count),
-        collected_at,
-        snapshot_period: plan.snapshot_period.clone(),
-        snapshot_date: plan.snapshot_date,
-        snapshot_granularity: plan.snapshot_granularity,
-        snapshot_basis: plan.snapshot_basis,
-        provider_file_id: None,
-        provider_file_name: None,
-        provider_updated_at: None,
-        effective_date: None,
-        created_at: collected_at,
-    }
 }
 
 fn source_catalog_entry(
@@ -555,29 +480,6 @@ fn source_catalog_entry(
         terms_url: Some(TERMS_URL.to_owned()),
         collection_frequency: None,
         is_active: true,
-        created_at: now,
-        updated_at: now,
-        version: 1,
-    }
-}
-
-const fn ingestion_run(
-    source_catalog_id: SourceCatalogId,
-    run_id: IngestionRunId,
-    now: chrono::DateTime<Utc>,
-    request_params: JsonValue,
-) -> IngestionRun {
-    IngestionRun {
-        id: run_id,
-        source_catalog_id,
-        trigger: IngestionTrigger::Manual,
-        status: IngestionRunStatus::Running,
-        request_params,
-        started_at: now,
-        finished_at: None,
-        logical_records_seen: 0,
-        objects_written: 0,
-        error_message: None,
         created_at: now,
         updated_at: now,
         version: 1,
