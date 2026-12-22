@@ -322,6 +322,44 @@ class NoDeleteOfWhatRunningTasksHold(unittest.TestCase):
         self.assertLess(source.index("still_held(plan)"), source.index("changes(plan)"))
 
 
+class ATaskItsRoleCannotStartIsRefused(unittest.TestCase):
+    """aws-apply 51086197158 (2026-12-22): a container whose log stream its execution role did not name."""
+
+    ROLE = "arn:aws:iam::000000000000:role/synthetic-execution"
+    SECRET = "arn:aws:secretsmanager:ap-northeast-2:000000000000:secret:synthetic"
+
+    def plan(self, resources: list[str], prefix: str = "metrics", policies: bool = True, actions=("delete", "create")) -> dict:
+        document = json.dumps({"Statement": [
+            {"Effect": "Allow", "Action": ["logs:CreateLogStream", "logs:PutLogEvents"], "Resource": resources},
+            {"Effect": "Allow", "Action": "secretsmanager:GetSecretValue", "Resource": self.SECRET}]})
+        logs = {"logDriver": "awslogs", "options": {"awslogs-group": "/synthetic", "awslogs-region": "ap-northeast-2", "awslogs-stream-prefix": prefix}}
+        containers = [{"name": "collector", "logConfiguration": logs, "secrets": [{"name": "PASSWORD", "valueFrom": f"{self.SECRET}:password::"}]}]
+        return {"resource_changes": [
+            {"address": "aws_ecs_task_definition.catalog", "type": "aws_ecs_task_definition", "change": {"actions": list(actions), "after": {
+                "execution_role_arn": self.ROLE, "container_definitions": json.dumps(containers)}}},
+            policy_change("aws_iam_role_policy.catalog", "policy", document if policies else None, actions=("no-op",), role="synthetic-execution")]}
+
+    def test_a_log_stream_the_role_does_not_name_is_found_and_one_it_names_passes(self) -> None:
+        module, group = load(), "arn:aws:logs:ap-northeast-2:000000000000:log-group:/synthetic:log-stream:"
+        self.assertEqual(module.unstartable(self.plan([f"{group}catalog*"])), [
+            "aws_ecs_task_definition.catalog collector: logs:CreateLogStream on metrics/",
+            "aws_ecs_task_definition.catalog collector: logs:PutLogEvents on metrics/"])
+        self.assertEqual(module.unstartable(self.plan([f"{group}catalog*", f"{group}metrics/*"])), [])
+        self.assertEqual(module.unstartable(self.plan(["*"])), [])
+
+    def test_a_secret_the_role_may_not_read_is_found_by_its_variable_never_its_name(self) -> None:
+        module, plan = load(), self.plan(["*"])
+        plan["resource_changes"][1]["change"]["after"]["policy"] = json.dumps({"Statement": {"Effect": "Allow", "Action": "logs:*", "Resource": "*"}})
+        self.assertEqual(module.unstartable(plan), ["aws_ecs_task_definition.catalog collector: secretsmanager:GetSecretValue for PASSWORD"])
+
+    def test_what_the_plan_cannot_know_or_does_not_make_is_not_judged_and_every_plan_is_held_to_it(self) -> None:
+        module = load()
+        self.assertEqual(module.unstartable(self.plan(["none"], policies=False)), [])
+        self.assertEqual(module.unstartable(self.plan(["none"], actions=("no-op",))), [])
+        source = inspect.getsource(module.run)
+        self.assertLess(source.index("unstartable(plan)"), source.index("changes(plan)"))
+
+
 class IamValidatesWhatThePlanSends(unittest.TestCase):
     """W131: every plan sends each policy document it creates or updates to IAM's own validator (Access Analyzer
     ValidatePolicy) and stops on an ERROR, the one generic check that replaces a guard per incident."""

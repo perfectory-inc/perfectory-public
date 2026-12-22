@@ -75,6 +75,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import datetime
+import fnmatch
 import importlib.util
 import io
 import json
@@ -677,6 +678,52 @@ def invalid(plan: dict, region: str) -> list[str]:
         return [error for found in pool.map(errors, sent_policies(plan)) for error in found]
 
 
+def unstartable(plan: dict) -> list[str]:
+    """Each container of a task definition the plan makes whose execution role may not open its log stream or read a
+    secret it is given: ECS then stops the task before a container runs, so no container test sees it. aws-apply
+    51086197158 (2026-12-22): the catalog's new container logged under a prefix its role did not name, and the service's
+    deploy was rolled back. By address, container and action. What the plan cannot know (a new role, secret or policy)
+    and what an AWS managed policy grants is not judged; a statement's conditions are not read."""
+    after = [(change, change["change"].get("after") or {}) for change in plan.get("resource_changes", [])]
+    managed = {each.get("arn"): each.get("policy") for change, each in after if change.get("type") == "aws_iam_policy"}
+    documents: dict[str, list[str | None]] = {}
+    for change, each in after:
+        if change.get("type") == "aws_iam_role_policy":
+            documents.setdefault(each.get("role"), []).append(each.get("policy"))
+        elif change.get("type") == "aws_iam_role_policy_attachment":
+            documents.setdefault(each.get("role"), []).append(managed.get(each.get("policy_arn")))
+
+    def allowed(policies: list[str], action: str, resource: str) -> bool:
+        def named(statement: dict, key: str, value: str) -> bool:
+            patterns = statement.get(key) or []
+            return any(fnmatch.fnmatchcase(value, pattern) for pattern in ([patterns] if isinstance(patterns, str) else patterns))
+        statements = [json.loads(policy)["Statement"] for policy in policies]
+        return any(each["Effect"] == "Allow" and named(each, "Action", action) and named(each, "Resource", resource)
+                   for group in statements for each in ([group] if isinstance(group, dict) else group))
+
+    found = []
+    for change, task in after:
+        if change.get("type") != "aws_ecs_task_definition" or "create" not in change["change"]["actions"]:
+            continue
+        role, containers = task.get("execution_role_arn"), task.get("container_definitions")
+        policies = documents.get(role.rsplit("/", 1)[-1]) if role else None
+        if not containers or not policies or None in policies:
+            continue
+        account = role.split(":")[4]
+        for container in json.loads(containers):
+            needs = [("secretsmanager:GetSecretValue" if ":secretsmanager:" in secret["valueFrom"] else "ssm:GetParameters",
+                      ":".join(secret["valueFrom"].split(":")[:7]), f"for {secret['name']}") for secret in container.get("secrets") or []]
+            logs = container.get("logConfiguration") or {}
+            if logs.get("logDriver") == "awslogs":
+                options = logs["options"]
+                stream = f"{options['awslogs-stream-prefix']}/{container['name']}/task"
+                needs += [(action, f"arn:aws:logs:{options['awslogs-region']}:{account}:log-group:{options['awslogs-group']}:log-stream:{stream}",
+                           f"on {options['awslogs-stream-prefix']}/") for action in ("logs:CreateLogStream", "logs:PutLogEvents")]
+            found += [f"{change['address']} {container['name']}: {action} {why}" for action, resource, why in needs
+                      if not allowed(policies, action, resource)]
+    return found
+
+
 # What a resource holds while it runs, which the API frees only once its running tasks stop, so no plan can order a delete
 # of it after the holder's update: each is (the deleted type, the holder's type, the holder's block and its attribute
 # naming the deleted object's ARN). aws-apply 48494756904, 48498917849 and 48500656364 (2026-12-10): identity's ECS
@@ -925,6 +972,10 @@ def run(arguments: argparse.Namespace) -> int:
         wrong = invalid(plan, c["region"])
         if wrong:
             raise fail(f"{arguments.stack}: IAM's policy validation refuses what the apply would send: {'; '.join(wrong)}")
+        dead = unstartable(plan)
+        if dead:
+            raise fail(f"{arguments.stack}: ECS would stop a task before it runs, its execution role lacking what its containers "
+                       f"start with: {'; '.join(dead)}. Name it in the execution role's policy")
         holds = still_held(plan)
         if holds:
             raise fail(f"{arguments.stack}: the apply would delete what running tasks still hold, which the API refuses: "

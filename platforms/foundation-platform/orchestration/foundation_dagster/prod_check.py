@@ -11,7 +11,7 @@ one JSON line per row, then the verdict `{"check": <name>, "ok": <bool>, "rows":
 The private repository's run reads these lines (its role reads this group alone) into its run summary and
 artifact, where a worker reads them with gh.
 
-- aws-describe: the platform cluster's services (desired, running and pending counts, rollout states, task
+- aws-describe: every cluster's services (desired, running and pending counts, rollout states, task
   definition), and for a service short of its desired count or with a failed rollout its newest events and why its
   newest stopped tasks stopped (each container's exit code and reason), the CloudWatch alarms in ALARM and Cost Anomaly Detection's monitors and subscriptions (a subscriber
   by its kind alone). No arguments.
@@ -218,15 +218,18 @@ def troubled(ecs, cluster, service):
 
 
 def aws_describe(args, context):
-    ecs, cluster = context.client("ecs"), context.env["CHECK_CLUSTER"]
-    services = [arn for page in ecs.get_paginator("list_services").paginate(cluster=cluster) for arn in page["serviceArns"]]
-    for start in range(0, len(services), 10):
-        for service in ecs.describe_services(cluster=cluster, services=services[start:start + 10])["services"]:
+    ecs = context.client("ecs")
+    services = [(cluster, arn) for cluster in sorted(ecs.list_clusters()["clusterArns"])
+                for page in ecs.get_paginator("list_services").paginate(cluster=cluster) for arn in page["serviceArns"]]
+    for cluster, arn in services:
+        for service in ecs.describe_services(cluster=cluster, services=[arn])["services"]:
             rollouts = [deployment.get("rolloutState") for deployment in service.get("deployments", [])]
             yield {"service": service["serviceName"], "desired": service["desiredCount"], "running": service["runningCount"],
                    "pending": service["pendingCount"], "task_definition": service["taskDefinition"].rsplit("/", 1)[-1],
                    "rollouts": rollouts}
-            if service["runningCount"] < service["desiredCount"] or "FAILED" in rollouts:
+            # A deploy ECS rolled back leaves the service whole on its old version: only its events say so.
+            if (service["runningCount"] < service["desiredCount"] or "FAILED" in rollouts
+                    or any("deployment failed" in event["message"] for event in service.get("events", [])[:5])):
                 yield from troubled(ecs, cluster, service)
     for page in context.client("cloudwatch").get_paginator("describe_alarms").paginate(StateValue="ALARM"):
         for alarm in page.get("MetricAlarms", []) + page.get("CompositeAlarms", []):
@@ -256,7 +259,8 @@ def ecs_events(args, context):
     hours, limit, task = bounded(args, "hours", 1, 24, 24), bounded(args, "limit", 1, 200, 100), named(args, "task")
     if task is not None:
         ecs = context.client("ecs")
-        for found in ecs.describe_tasks(cluster=context.env["CHECK_CLUSTER"], tasks=[task])["tasks"]:
+        for found in (found for cluster in ecs.list_clusters()["clusterArns"]
+                      for found in ecs.describe_tasks(cluster=cluster, tasks=[task])["tasks"]):
             yield {"task": task, **{key: str(found[key]) for key in (
                 "createdAt", "pullStartedAt", "pullStoppedAt", "startedAt", "stoppingAt", "stoppedAt") if key in found},
                 "status": found.get("lastStatus"), "zone": found.get("availabilityZone"),

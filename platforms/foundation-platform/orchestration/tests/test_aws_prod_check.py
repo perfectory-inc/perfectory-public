@@ -47,6 +47,9 @@ class Ecs:
     def __init__(self, services=(), webserver=True, stopped=()):
         self.services, self.webserver, self.stopped = list(services), webserver, list(stopped)
 
+    def list_clusters(self):
+        return {"clusterArns": ["cluster"]}
+
     def get_paginator(self, name):
         assert name == "list_services"
         return Paginator([{"serviceArns": [f"arn:service/{service['serviceName']}" for service in self.services]}])
@@ -235,6 +238,22 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(lines[2], {"service": "perfectory-platform-listing-api", "stopped": "Essential container in task exited",
                                     "stop_code": "EssentialContainerExited",
                                     "containers": [{"name": "api", "exit": 1, "reason": None}, {"name": "cloudflared", "exit": None, "reason": None}]})
+
+    def test_aws_describe_says_why_a_deploy_was_rolled_back_in_any_cluster(self):
+        """2026-12-22: the catalog's deploy was rolled back in its own cluster, and no check could say why."""
+        service = {"serviceName": "synthetic-catalog", "desiredCount": 1, "runningCount": 1, "pendingCount": 0,
+                   "taskDefinition": "arn:aws:ecs:r:a:task-definition/synthetic-catalog:4", "deployments": [{"rolloutState": "COMPLETED"}],
+                   "events": [{"message": "(service synthetic-catalog) (deployment ecs-svc/1) deployment failed: tasks failed to start."}]}
+        ecs = Ecs([service], stopped=[{"stoppedReason": "ResourceInitializationError", "stopCode": "TaskFailedToStart"}])
+        asked = []
+        ecs.list_clusters = lambda: {"clusterArns": ["cluster-b", "cluster-a"]}
+        listed = ecs.get_paginator("list_services")
+        ecs.get_paginator = lambda name: type("Pages", (), {"paginate": lambda self, cluster: asked.append(cluster) or (
+            listed.paginate(cluster=cluster) if cluster == "cluster-b" else [{"serviceArns": []}])})()
+        ce = Ce([{"AnomalyMonitors": []}], [{"AnomalySubscriptions": []}])
+        code, lines = run(["aws-describe", "{}"], clients={"ecs": ecs, "cloudwatch": Cloudwatch(), "ce": ce})
+        self.assertEqual((code, asked), (0, ["cluster-a", "cluster-b"]))
+        self.assertEqual((lines[2]["stopped"], lines[2]["stop_code"]), ("ResourceInitializationError", "TaskFailedToStart"))
 
     def test_ecs_events_names_each_run_task_call_and_why_ecs_refused_it(self):
         refused = {"requestParameters": {"startedBy": "perfectory-platform-rollout", "launchType": "FARGATE",
@@ -444,9 +463,12 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 "launchType": "FARGATE", "stopCode": "TaskFailedToStart", "stoppedReason": "Timeout waiting for network interface"}
 
         class TaskEcs:
+            def list_clusters(self):
+                return {"clusterArns": ["other", "cluster"]}
+
             def describe_tasks(self, cluster, tasks):
                 assert tasks == ["0123abcd"]
-                return {"tasks": [task]}
+                return {"tasks": [task] if cluster == "cluster" else []}
 
         code, lines = run(["ecs-events", '{"task": "0123abcd"}'], clients={"ecs": TaskEcs()})
         self.assertEqual(code, 0)
