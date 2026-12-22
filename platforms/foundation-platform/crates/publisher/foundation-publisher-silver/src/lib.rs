@@ -149,6 +149,7 @@ pub mod legal_dong_code_change_stage;
 pub mod legal_dong_code_snapshot_stage;
 /// What every polygon unit's served edition shares: the judgment of the ledgered edits.
 pub mod map_edit_fold_stage;
+pub mod marker_point;
 
 /// The building energy kind's Gold in `DuckDB`.
 pub mod building_energy_stage;
