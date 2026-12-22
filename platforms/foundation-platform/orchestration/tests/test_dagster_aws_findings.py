@@ -87,6 +87,23 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
         self.assertEqual(findings.results(key, {findings.SUMMARY_KEY: {"heads_warmed": 0, "heads_unwarmed": 0}})[0].check_name,
                          findings.HEADS_WARM, "a run that is no first 시도 judges it not")
 
+    def test_a_takeover_whose_first_sido_fails_ends_its_run_failed_and_one_that_holds_ends_it_done(self):
+        # An approved plan asks a lane once: a run that published nothing must not count as done.
+        findings, key, reported = self.findings, self.key, self.reported
+        judged = [spec for spec in findings.specs(key, findings.COMMAND) if spec.name == findings.FIRST_SIDO_HELD]
+
+        @dagster.multi_asset(specs=[dagster.AssetSpec(key)], check_specs=judged)
+        def takeover():
+            yield dagster.MaterializeResult(asset_key=key)
+            yield from findings.results(key, reported["summary"])
+
+        first = {"prefixes": ["99"], "shards": 1, "documents": 120, "withheld": 0, "held": True}
+        for found, ended in ((first, True), ({**first, "withheld": 2, "held": False}, False),
+                             ({**first, "documents": 0, "held": False}, False)):
+            reported["summary"] = {findings.SUMMARY_KEY: {"first_sido": found}}
+            result = dagster.materialize([takeover], instance=self.instance, raise_on_error=False)
+            self.assertIs(result.success, ended, found)
+
     def test_a_verified_sido_whose_served_sample_differs_from_its_gold_warns(self):
         # The launch check (thread 6, 2026-12-19): a 시도's Gold sample held to the packs and the live hostname.
         findings, key = self.findings, self.key

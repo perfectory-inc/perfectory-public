@@ -64,7 +64,7 @@ use foundation_shared_kernel::settings;
 mod follow;
 mod plan;
 
-use plan::{Bake, ChangeSet, LaneState, Mode, Progress, Served};
+use plan::{Bake, ChangeSet, LaneState, Mode, Progress, Served, Shard};
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_BY_PNU_BAKE";
 const ATTEMPTS: u32 = 6;
@@ -367,7 +367,7 @@ impl Lane {
             (self.env("PACK_PROGRESS_BUILD"), own_build()?.into()),
         ];
         std::fs::create_dir_all(run.join("dongs"))?;
-        let (plan_path, mut queue) = match mode {
+        let (plan_path, queue) = match mode {
             Mode::Full => {
                 export_env.push((self.env("PACK_GENERATION"), generation.to_string().into()));
                 // A takeover across catalogs explains its differences by the served Basin table
@@ -406,75 +406,50 @@ impl Lane {
             if mode == Mode::Full { format!("generation {target}") } else { format!("patch {target}") },
             served.highest_listed
         ));
-        let mut done = Vec::new();
-        // The shards outside the PREFIXES the run is limited to.
-        let mut deferred = Vec::new();
-        let mut limit = prefixes;
-        loop {
-            if queue.is_empty() {
-                if deferred.is_empty() {
-                    break;
+        let baked = plan::bake_shards(
+            queue,
+            prefixes,
+            first.is_some(),
+            |shards| {
+                plan_path
+                    .as_ref()
+                    .map_or(Ok(()), |path| write_lines(path, shards.iter()))
+            },
+            |prefix| {
+                let summary = summaries.join(format!("shard-{prefix}.json"));
+                if summary.is_file() {
+                    return Ok(Shard::Baked);
                 }
-                let held = self.limited(
-                    (&gold, generation, limit),
-                    &summaries,
-                    (&done, &deferred),
-                    findings,
-                )?;
+                let shard =
+                    self.export_shard(&run, prefix, &summary, &export_env, fresh, &progress_path)?;
+                self.log(&match &shard {
+                    Shard::Baked => format!("shard {prefix} baked"),
+                    Shard::Split(children) => format!(
+                        "shard {prefix} holds more rows than one run may keep; splitting it into {}",
+                        children.join(",")
+                    ),
+                });
+                Ok(shard)
+            },
+            |done, deferred| {
+                let limited = (gold.as_str(), generation, prefixes);
+                let held = self.limited(limited, &summaries, (done, deferred), findings)?;
                 if !held {
                     // No bake under way: the next run bakes the first 시도 again, in a new generation.
                     std::fs::remove_file(&progress_path)?;
-                    return Ok("unchanged");
+                } else if first.is_some() {
+                    let under_way = Progress {
+                        refused_incomplete: false,
+                        ..progress.clone()
+                    };
+                    write_json(&progress_path, &serde_json::to_value(under_way)?)?;
                 }
-                if first.is_none() {
-                    return Ok("unchanged");
-                }
-                let under_way = Progress {
-                    refused_incomplete: false,
-                    ..progress.clone()
-                };
-                write_json(&progress_path, &serde_json::to_value(under_way)?)?;
-                queue = std::mem::take(&mut deferred);
-                limit = &[];
-            }
-            let prefix = queue.remove(0);
-            ensure!(
-                plan::shard_valid(&prefix),
-                "refused: the shard plan holds '{prefix}'"
-            );
-            if !plan::within(&prefix, limit) {
-                deferred.push(prefix);
-                continue;
-            }
-            let summary = summaries.join(format!("shard-{prefix}.json"));
-            if !summary.is_file() {
-                match self.export_shard(
-                    &run,
-                    &prefix,
-                    &summary,
-                    &export_env,
-                    fresh,
-                    &progress_path,
-                )? {
-                    Shard::Baked => self.log(&format!("shard {prefix} baked")),
-                    Shard::Split(children) => {
-                        self.log(&format!("shard {prefix} holds more rows than one run may keep; splitting it into {}", children.join(",")));
-                        queue.extend(children);
-                        if let Some(plan_path) = &plan_path {
-                            write_lines(
-                                plan_path,
-                                done.iter().chain(&deferred).chain(queue.iter()),
-                            )?;
-                        }
-                        continue;
-                    }
-                }
-            }
-            done.push(prefix);
-            if let Some(plan_path) = &plan_path {
-                write_lines(plan_path, done.iter().chain(&deferred).chain(queue.iter()))?;
-            }
-        }
+                Ok(held)
+            },
+        )?;
+        let Some(done) = baked else {
+            return Ok("unchanged");
+        };
         let shards = done
             .iter()
             .map(|prefix| {
@@ -883,11 +858,6 @@ impl Lane {
             .with_context(|| format!("cannot start {subcommand}"))?;
         Ok(status.code().unwrap_or(-1))
     }
-}
-
-enum Shard {
-    Baked,
-    Split(Vec<String>),
 }
 
 fn print_tail(log: &Path, lines: usize) {
