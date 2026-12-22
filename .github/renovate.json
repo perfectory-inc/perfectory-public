@@ -89,16 +89,6 @@
       "versioningTemplate": "docker"
     },
     {
-      "description": "The Spark version the lakehouse engine contract names is the apache/spark image one (the Spark runtime test asserts they are equal), so it moves in the same group branch as the image copies.",
-      "customType": "regex",
-      "managerFilePatterns": ["/^platforms/foundation-platform/contracts/lakehouse/lakehouse-engine\\.contract\\.json$/"],
-      "matchStrings": ["\"spark\": \\{\\s*\"version\": \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""],
-      "depNameTemplate": "apache/spark",
-      "datasourceTemplate": "docker",
-      "versioningTemplate": "docker",
-      "extractVersionTemplate": "^(?<version>\\d+\\.\\d+\\.\\d+)-scala2\\.12-java17-python3-ubuntu$"
-    },
-    {
       "description": "The OpenTofu version every stack requires is the opentofu image's (scripts/catalog/sync-container-images.py checks they are equal), so it moves in the same group branch as the image copies.",
       "customType": "regex",
       "managerFilePatterns": [

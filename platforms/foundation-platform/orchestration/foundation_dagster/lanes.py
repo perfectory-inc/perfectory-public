@@ -89,6 +89,7 @@ from foundation_dagster import audit  # noqa: E402
 from foundation_dagster import code_change  # noqa: E402
 from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import instigators  # noqa: E402
+from foundation_dagster import contract_judge  # noqa: E402
 from foundation_dagster import contract_rules  # noqa: E402
 from foundation_dagster import edition_lane  # noqa: E402
 from foundation_dagster import findings  # noqa: E402
@@ -1266,7 +1267,7 @@ def files_definitions(job_id, lane, platform, job_list):
 
 
 def latest_evaluations(instance):
-    """The quality job's `latest` (data-quality-check.py): {(table, check): (passed, {label: value})} of each check's
+    """contract_judge's `latest`: {(table, check): (passed, {label: value})} of each check's
     newest completed evaluation."""
     def latest(wanted):
         found = {}
@@ -1332,7 +1333,8 @@ def contract_definitions(job_id, lane, platform, declaration):
 
     # can_subset: a subset run judges its selected checks. Each one the op gives no verdict of is not judged
     # (in_selection), so a run that changed no table still gives Dagster every check it was asked for.
-    @multi_asset_check(name=f"{job_id}_contract", can_subset=True, specs=[
+    # The step's retry is every lane's: the publisher's query fails only when a service it calls did not answer.
+    @multi_asset_check(name=f"{job_id}_contract", can_subset=True, retry_policy=step_retry_policy(platform), specs=[
         AssetCheckSpec(check, asset=table_key(table), blocking=True,
                        description=f"{check} of the data contract of {table} (contract_rules.py), after each load.")
         for table, check in pairs])
@@ -1352,8 +1354,12 @@ def contract_definitions(job_id, lane, platform, declaration):
             return
         parameters = boto3.client("ssm", region_name=platform["region"])
         accounts = row_accounts(context.instance, tables, run_id)
-        found = {(table, check): rest for table, check, *rest in collect_lane.contract_checks(
-            job_id, tables, parameters, latest_evaluations(context.instance), accounts=accounts.__getitem__)}
+        try:
+            found = {(table, check): rest for table, check, *rest in collect_lane.contract_checks(
+                job_id, tables, parameters, latest_evaluations(context.instance), accounts=accounts.__getitem__)}
+        except contract_judge.NotCounted as error:
+            # The query itself is wrong: asked again it answers the same.
+            raise collect_lane.deterministic_failure(context, f"{job_id} contract: {error}") from None
 
         def verdict(table, check):
             passed, severity, metadata = found.get((table, check), (

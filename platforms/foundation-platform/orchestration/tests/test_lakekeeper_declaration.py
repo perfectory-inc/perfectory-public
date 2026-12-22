@@ -16,6 +16,9 @@ import tempfile
 import unittest
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+from foundation_dagster import contract_judge  # noqa: E402
 
 
 def load(name: str, relative: str):
@@ -105,9 +108,7 @@ class TheDeclaration(unittest.TestCase):
                           and e["from"].startswith("code-")])
 
     def test_the_code_tables_are_the_ones_the_contract_step_reads(self):
-        from test_internal_http import load_quality_job  # the quality job beside its own modules
-        quality = load_quality_job()
-        self.assertEqual(set(declared.CHECK_READS), {quality.CODE_CHANGE_TABLE, quality.CODE_SNAPSHOT_TABLE})
+        self.assertEqual(set(declared.CHECK_READS), {contract_judge.CODE_CHANGE_TABLE, contract_judge.CODE_SNAPSHOT_TABLE})
 
     def test_a_disabled_edge_grants_nothing_and_names_no_table(self):
         # W134, coordinator 2026-12-10: an edge the graph switched off runs no code, so it gives its lane no select and

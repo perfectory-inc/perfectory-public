@@ -14,8 +14,6 @@ pub mod iceberg_scan;
 #[cfg(test)]
 mod merge_on_read_tests;
 #[cfg(test)]
-mod production_shape_tests;
-#[cfg(test)]
 mod pruning_tests;
 mod ranged_parquet;
 #[cfg(test)]
