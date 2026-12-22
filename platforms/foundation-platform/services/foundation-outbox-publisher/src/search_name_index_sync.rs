@@ -516,9 +516,6 @@ fn write_parcel_copy(
         .replace(CURRENT_ROWS_FILTER, &format!("kind = '{}'", regions.kind));
     road_addresses(connection, &contract.roads, heads.addresses, scope)?;
     pin_bridge(connection, &contract.places, heads.bridge)?;
-    // Every 시도, whatever the search serves: a listing anywhere asks its PNU's place (coordinator 2026-12-21).
-    let place_of_code =
-        place_of_code_table(&format!("parcel_copy.{}", contract.places.codes_table))?;
     let aside = path.with_extension("next");
     let _ = std::fs::remove_file(&aside);
     let aside_sql = aside.to_string_lossy().replace('\'', "''");
@@ -534,9 +531,20 @@ fn write_parcel_copy(
            SELECT unit, scope, place_id, version_seq, status, current_code, redirect_to, release_id, \
                   strftime(published_at_utc, '%Y-%m-%dT%H:%M:%SZ') AS published_at, \
                   coalesce(row_state = 'removed', false) AS removed \
-           FROM {source} WHERE TRUE{scoped} ORDER BY place_id, version_seq; \
-         {place_of_code} \
-         CREATE OR REPLACE TEMP TABLE serving_region_moves AS \
+           FROM {source} WHERE TRUE{scoped} ORDER BY place_id, version_seq;",
+        table = copy.table,
+        status = copy.status,
+        place_current_table = contract.places.current_table,
+        versions_table = contract.places.versions_table,
+    ))?;
+    // Every 시도, whatever the search serves: a listing anywhere asks its PNU's place (coordinator 2026-12-21).
+    write_place_of_code(
+        connection,
+        &format!("parcel_copy.{}", contract.places.codes_table),
+        PLACE_PART_DIGITS,
+    )?;
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE serving_region_moves AS \
            SELECT code, current_code, status FROM {codes} \
            WHERE status <> '{in_force}' OR current_code IS DISTINCT FROM code; \
          CREATE TABLE parcel_copy.{moves_table} AS \
@@ -553,9 +561,6 @@ fn write_parcel_copy(
            ORDER BY code; \
          DETACH parcel_copy;",
         table = copy.table,
-        status = copy.status,
-        place_current_table = contract.places.current_table,
-        versions_table = contract.places.versions_table,
         in_force = regions.current_status,
         moves_table = regions.moves_table,
         regions_table = regions.table,
@@ -586,25 +591,57 @@ fn pin_bridge(connection: &Connection, places: &PlaceCopy, head: i64) -> anyhow:
         lakehouse_infrastructure::SnapshotPin::head(head),
     )?;
     let source = with_contract_columns(connection, table_contract(&places.bridge)?, &pinned)?;
+    // A table, not a view: the place rule reads it once per part (`write_place_of_code`), not the lakehouse each time.
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP VIEW {local} AS SELECT * FROM {source};",
+        "CREATE OR REPLACE TABLE {local} AS SELECT * FROM {source};",
         local = places.bridge.replace('.', "_"),
     ))?;
     Ok(())
 }
 
+/// Digits of a code that make one part of `place_of_code`: a 시도. The rule's window over the
+/// nation's codes at once ran out of 15.2 GiB (runs 5ec36462, 93f71378, 2026-12-22); a statement
+/// of several blocking operators runs over one part (`duckdb_parquet_stage::open_engine`).
+const PLACE_PART_DIGITS: usize = 2;
+
 /// `target`: every parcel code of every 시도 with its place by the one PNU-to-place rule
-/// (`place_id_join::place_ids_sql`), sorted by code. The lanes join with the same text, so the
-/// lookup and a lane never name two places for one PNU.
-fn place_of_code_table(target: &str) -> anyhow::Result<String> {
-    let rule = foundation_publisher_silver::place_id_join::place_ids_sql(
-        &foundation_publisher_silver::parcel_nearby_stage::Source::Local,
-        "TRUE",
-    )?;
-    Ok(format!(
-        "CREATE TABLE {target} AS SELECT pnu, place_id, place_unit, place_code_until \
-         FROM ({rule}) ORDER BY pnu;"
-    ))
+/// (`place_id_join::place_ids_sql`), built one part (`part_digits` of the code) at a time in code
+/// order. The lanes join with the same text, so the lookup and a lane never name two places for
+/// one PNU; a place's unit still reads every part's lines (the rule's own `births`).
+fn write_place_of_code(
+    connection: &Connection,
+    target: &str,
+    part_digits: usize,
+) -> anyhow::Result<()> {
+    let bridge = foundation_publisher_silver::place_id_join::BRIDGE_SOURCE
+        .as_str()
+        .replace('.', "_");
+    let parts = connection
+        .prepare(&format!(
+            "SELECT DISTINCT substr(code, 1, {part_digits}) AS part FROM {bridge} \
+             WHERE unit = 'parcel' ORDER BY part"
+        ))?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    connection.execute_batch(&format!(
+        "CREATE TABLE {target} (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR, \
+           place_code_until VARCHAR);"
+    ))?;
+    for part in parts {
+        ensure!(
+            part.bytes().all(|byte| byte.is_ascii_digit()),
+            "the bridge holds a parcel code {part}… that is not digits"
+        );
+        let rule = foundation_publisher_silver::place_id_join::place_ids_sql(
+            &foundation_publisher_silver::parcel_nearby_stage::Source::Local,
+            &format!("starts_with(code, '{part}')"),
+        )?;
+        connection.execute_batch(&format!(
+            "INSERT INTO {target} SELECT pnu, place_id, place_unit, place_code_until \
+             FROM ({rule}) ORDER BY pnu;"
+        ))?;
+    }
+    Ok(())
 }
 
 /// Leaves `serving_road_addresses`, the road addresses' current rows at `head` of `scope` (every
@@ -1041,7 +1078,8 @@ mod tests {
                 ("p6", "9999910101100042000", "2025-06-01", None),
             ],
         )?;
-        connection.execute_batch(&place_of_code_table("place_of_code")?)?;
+        // Parts of 7 digits, so p2's two codes fall in two parts.
+        write_place_of_code(&connection, "place_of_code", 7)?;
         let place = |pnu: &str| -> anyhow::Result<Option<(String, Option<String>)>> {
             let mut statement = connection
                 .prepare("SELECT place_id, place_code_until FROM place_of_code WHERE pnu = ?")?;
@@ -1065,6 +1103,19 @@ mod tests {
         let codes: i64 =
             connection.query_row("SELECT count(*) FROM place_of_code", [], |row| row.get(0))?;
         assert_eq!(codes, 7, "one row per code");
+        let unit_length =
+            foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
+                .unit_prefix_length;
+        let unit: String = connection.query_row(
+            "SELECT place_unit FROM place_of_code WHERE pnu = '9999910101100020000'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(
+            unit,
+            "9999920101100020000"[..unit_length],
+            "a place's unit is its birth code's, read from another part"
+        );
         Ok(())
     }
 
