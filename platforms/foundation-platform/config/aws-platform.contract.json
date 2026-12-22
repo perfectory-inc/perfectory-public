@@ -3497,7 +3497,7 @@
         "by_pnu_parcel_bake": { "scope": "whole", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-19: one verification of 인천 (verify_sido 28, thread 6), which bakes nothing: a Gold sample held to the served packs and the live hostname, at most 0.10 USD (xlarge, about 28 minutes)" },
         "gold_place_link_versions_build": { "scope": "sido" },
         "gold_parcel_zoning_versions_build": { "scope": "partition", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-18: one 시도 partition's shadow run (인천 28, thread 3) under the new code, at most 0.10 USD (xlarge, about 28 minutes)" },
-        "search_name_index_sync": { "scope": "sido" },
+        "search_name_index_sync": { "scope": "whole", "max_cost_usd": 1.0, "approved": "owner 2026-12-22 (coordinator): the nationwide search copy (data_api.service.index_sido empty: every 시도), at most 1 USD in all without asking (xlarge, about 0.1-0.2 USD expected); then 신제리 546-2 must come back as the answer (thread 3)" },
         "legal_dong_code_current": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-18: the current 법정동 code table's first fill (thread 3), under 0.01 USD" },
         "silver_refresh_real_estate_broker_member": { "scope": "whole", "max_cost_usd": 0.08, "approved": "coordinator 2026-12-18: one refresh (thread 3), about 0.04 USD; the ceiling is twice that" },
         "gongzzang_listing_import": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-18: the listings' photos into our storage (thread 4), under 0.05 USD" },
