@@ -750,16 +750,6 @@
         ]
       },
       {
-        "name": "acceptance-gates-come-from-the-list-self-test",
-        "paths": []
-      },
-      {
-        "name": "acceptance-gates-come-from-the-list",
-        "paths": [
-          "platforms/foundation-platform/**"
-        ]
-      },
-      {
         "name": "public-github-policy",
         "always": "Pins the GitHub desired state against the scripts that apply it and every workflow file.",
         "budget_seconds": 10

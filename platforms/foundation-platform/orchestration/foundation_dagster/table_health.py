@@ -37,7 +37,7 @@ WHOLE = "all"
 NONE = "none"
 # The method kind of a place the resolver inferred (`official` or `inferred`).
 INFERRED = "inferred"
-# Duplicated keys named in a failure. acceptance-gates: a sample size of a message, not a bound.
+# Duplicated keys named in a failure. A sample size of a message, not a bound.
 SAMPLE = 5
 
 
