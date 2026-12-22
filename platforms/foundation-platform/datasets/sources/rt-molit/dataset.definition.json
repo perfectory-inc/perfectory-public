@@ -24,7 +24,6 @@
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "collect-rt-molit-real-transaction",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/rt_molit_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
@@ -43,7 +42,34 @@
         "rtmolitgokr__real_transaction_row_house_rent",
         "rtmolitgokr__real_transaction_row_house_trade"
       ],
-      "description": "매시간 빚진 달만 받고(최근 0–2달 매일, 3–12달 매주, 13–24달 매달, 이력은 새 달부터), 바이트가 바뀐 달만 Bronze 에 내용 주소로 쌓고, 달마다 바뀐 행과 빠진 이름의 삭제 표지를 쌓는다."
+      "description": "2026-12-03 까지 받은 전국 월 CSV 를 이력으로 싣는다. 달마다 바뀐 행과 빠진 이름의 삭제 표지를 쌓는다. 더 받지 않는다."
+    },
+    {
+      "from": "source-real-transaction-open-api",
+      "to": "silver-real-transaction",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "collect-data-go-kr-rtms",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/rt_molit_silver_load.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "source_slugs": [
+        "datagokr__real_transaction_apartment_presale",
+        "datagokr__real_transaction_apartment_rent",
+        "datagokr__real_transaction_apartment_trade",
+        "datagokr__real_transaction_commercial_trade",
+        "datagokr__real_transaction_detached_house_rent",
+        "datagokr__real_transaction_detached_house_trade",
+        "datagokr__real_transaction_industrial_trade",
+        "datagokr__real_transaction_land_trade",
+        "datagokr__real_transaction_officetel_rent",
+        "datagokr__real_transaction_officetel_trade",
+        "datagokr__real_transaction_row_house_rent",
+        "datagokr__real_transaction_row_house_trade"
+      ],
+      "description": "최근 달을 매일 시군구마다 다시 묻고, 바뀐 (종, 계약 달)만 전국 한 객체로 Bronze 에 쌓아, 달마다 바뀐 행과 빠진 행의 삭제 표지를 쌓는다."
     }
   ]
 }

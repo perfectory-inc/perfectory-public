@@ -7,10 +7,12 @@
       "id": "source-real-transaction-open-api",
       "type": "source_group",
       "title": "실거래가 API",
-      "description": "카탈로그에서 중복 API로 비활성화되어 있다.",
-      "status": "disabled",
+      "description": "국토교통부 실거래가 12종 OpenAPI. 실거래가를 받는 유일한 길이다. 시군구마다 계약 달을 물어 (종, 달) 하나를 전국 한 객체로 쌓는다.",
+      "status": "partial",
       "owner": "foundation-platform",
-      "evidence_refs": [],
+      "evidence_refs": [
+        "platforms/foundation-platform/datasets/sources/real-transaction-open-api/data-go-kr-rtms.contract.json"
+      ],
       "endpoint_catalog_group": "real_transaction_open_api",
       "unmapped_status": "collected_only"
     }
