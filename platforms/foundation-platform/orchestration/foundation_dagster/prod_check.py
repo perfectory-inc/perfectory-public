@@ -78,7 +78,7 @@ artifact, where a worker reads them with gh.
   renders it beside the code that will run. Last, the plan's lanes that would be held for an input's current table
   (current_tables.py). No arguments.
 - logs-query: the newest lines of one of the reader's log groups (config/reader-log-groups.v1.json, generated from contract reader.reads, by exact name) that
-  contain a text (`log_group`, `contains`, `stream`: a text the line's stream name contains, `minutes` 1-1440,
+  contain a text (`log_group`, `contains`, `stream`: a text the line's stream name contains, `minutes` 1-43200, the logs' 30 days,
   `limit` 1-1000), by this file's own Logs Insights query: a caller's query could reshape a secret past redact
   (replace, substr, concat), so none is taken.
 - metric-stats: one CloudWatch metric's statistics over a window (`namespace`, `metric`, `dimensions`: an object of
@@ -1006,7 +1006,7 @@ def logs_query(args, context):
     for key, value in (("contains", contains), ("stream", stream)):
         if (value is not None or key == "contains") and (not isinstance(value, str) or not LITERAL.match(value)):
             raise Refused(f'{key} is a text of 1 to 200 characters with no ", \\ or line break')
-    minutes = bounded(args, "minutes", 1, 1440, 60)
+    minutes = bounded(args, "minutes", 1, 30 * 1440, 60)
     limit = bounded(args, "limit", 1, 1000, 100)
     logs, end = context.client("logs"), int(context.now())
     started = logs.start_query(logGroupName=group, startTime=end - minutes * 60, endTime=end,
