@@ -20,4 +20,25 @@ rules:
         - /products/gongzzang/infra/zitadel/init-zitadel.sh
         # Fixture of another rule.
         - /tools/semgrep/rules/aws-credentials-stay-in-the-cli.sh
-    pattern-regex: (?m)^[^#\n]*\bdocker\s+(?:(?:image\s+)?pull|(?:container\s+)?run(?!\s+--pull=never))\b
+    # Only a line that starts with `#` is a comment: `$#` and `${x#y}` are code.
+    pattern-regex: (?m)^(?!\s*#).*\bdocker(?:[ \t]|\\\r?\n)+(?:(?:image(?:[ \t]|\\\r?\n)+)?pull|(?:container(?:[ \t]|\\\r?\n)+)?run(?!(?:[ \t]|\\\r?\n)+--pull=never))\b
+
+  # A build reads this repository's files and nothing else: a URL, a git reference, stdin, a variable or a further context
+  # would bring in content that no review saw and no digest holds.
+  - id: images-are-built-from-this-repository
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      End `docker build` with a context written as a path of this repository (`.` or `./path`), and add no
+      `--build-context`.
+    paths:
+      include:
+        - "*.sh"
+        - "/.github/"
+      exclude:
+        - /scripts/ci/docker-pull.sh
+        # A developer's own machine, not CI.
+        - /products/gongzzang/infra/zitadel/init-zitadel.sh
+        # Fixture of another rule.
+        - /tools/semgrep/rules/aws-credentials-stay-in-the-cli.sh
+    pattern-regex: (?m)^(?!\s*#).*\bdocker(?:[ \t]|\\\r?\n)+(?:(?:buildx|image|builder)(?:[ \t]|\\\r?\n)+)?build\b(?:(?=(?:[^\n\\]|\\\r?\n|\\.)*--build-context)|(?!(?:[^\n\\]|\\\r?\n|\\.)*[ \t]\.(?:/[\w./-]*)?[ \t]*\r?$))
