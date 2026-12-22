@@ -97,6 +97,11 @@ variable "break_glass" {
   type        = string
 }
 
+variable "staff_passkeys" {
+  description = "Whether staff are moving, or have moved, to passkeys (the contract's identity.staff_passkeys.run is set)."
+  type        = bool
+}
+
 variable "break_glass_credentials" {
   description = "The break-glass account's password and TOTP secret (identity.secrets.break_glass), as JSON."
   type        = string
@@ -617,7 +622,8 @@ resource "zitadel_login_policy" "staff" {
   force_mfa                     = local.login.force_mfa
   force_mfa_local_only          = false
   passwordless_type             = "PASSWORDLESS_TYPE_ALLOWED"
-  hide_password_reset           = false
+  # A reset by mail would give a password back to an account that has none anyone knows.
+  hide_password_reset           = var.staff_passkeys
   default_redirect_uri          = ""
   allow_domain_discovery        = true
   # Staff sign in with their mail address as well as their user name (contract identity.staff_owner_reason).

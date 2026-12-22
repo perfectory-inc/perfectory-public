@@ -241,8 +241,8 @@ locals {
     service = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, data.aws_secretsmanager_secret.identity_tunnel.arn]
     config  = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_config.arn, "${local.identity_smtp_secret}-*", aws_secretsmanager_secret.identity_member_idps.arn, aws_secretsmanager_secret.identity_break_glass.arn, aws_secretsmanager_secret.identity_staff_owner.arn, aws_secretsmanager_secret.identity_synthetic["load_members"].arn, aws_secretsmanager_secret.identity_synthetic["owner_trial"].arn]
     ledger  = [aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_results.arn]
-    # The owner's password's move's gate (owner-password.tf): its Zitadel's, the admin token and the owner's id.
-    owner_password = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_results.arn]
+    # The staff's passkeys' task (staff-passkeys.tf): its Zitadel's and the admin token.
+    staff_passkeys = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn]
     # The erasure run's Zitadel task (privacy.tf): its Zitadel's and the admin token.
     erase = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn]
     # The old Gongzzang members' import task (member-import.tf): its Zitadel's, the import machine user's token, the
@@ -254,7 +254,7 @@ locals {
 
 resource "aws_iam_role" "identity_execution" {
   # The tasks by name only: a role reaches no secret but through its policy below.
-  for_each             = toset(local.identity_runs ? ["setup", "migrate", "service", "config", "ledger", "owner_password", "erase", "member_import"] : [])
+  for_each             = toset(local.identity_runs ? ["setup", "migrate", "service", "config", "ledger", "staff_passkeys", "erase", "member_import"] : [])
   name                 = "${local.project}-identity-${each.key}-execution"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary

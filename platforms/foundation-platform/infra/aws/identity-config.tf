@@ -52,6 +52,7 @@ locals {
     { name = "TF_VAR_member_login_policy", value = file("${local.identity_platform}/config/member-login-policy.v1.json") },
     # Its generation renews the break-glass account: a new one is a new configuration, which makes the new user.
     { name = "TF_VAR_break_glass", value = jsonencode({ username = local.contract.identity.break_glass.username, generation = local.contract.identity.break_glass.generation }) },
+    { name = "TF_VAR_staff_passkeys", value = tostring(local.contract.identity.staff_passkeys.run != null) },
     { name = "TF_VAR_synthetic_members", value = jsonencode(local.contract.identity.synthetic_members) },
   ]
   # The SMTP credentials the fixed layer keeps (infra/aws-ci-root smtp.tf), by name: this stack never makes or reads it.

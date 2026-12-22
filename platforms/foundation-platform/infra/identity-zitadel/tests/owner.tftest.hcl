@@ -40,8 +40,9 @@ variables {
   audiences             = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.audiences)
   member_login_policy   = file("../../../identity-platform/config/member-login-policy.v1.json")
   # Google's client put, Kakao's half put, Naver's not: only Google is made.
-  member_idps = jsonencode({ google_client_id = "synthetic", google_client_secret = "synthetic", kakao_client_id = "synthetic" }) # gitleaks:allow (synthetic)
-  break_glass = jsonencode({ username = "break-glass", generation = 1 })
+  member_idps    = jsonencode({ google_client_id = "synthetic", google_client_secret = "synthetic", kakao_client_id = "synthetic" }) # gitleaks:allow (synthetic)
+  break_glass    = jsonencode({ username = "break-glass", generation = 1 })
+  staff_passkeys = true
   # The break-glass account's: synthetic, not credentials.
   break_glass_credentials = jsonencode({ password = "synthetic", totp_secret = "SYNTHETICSYNTHETICSYNTHETIC23456" }) # gitleaks:allow (synthetic)
   # The owner's address slot as this stack first writes it: empty.
@@ -71,6 +72,10 @@ run "the_owner_is_found_at_the_org_domain" {
   assert {
     condition     = zitadel_login_policy.staff.disable_login_with_email == false
     error_message = "staff may sign in with their mail address"
+  }
+  assert {
+    condition     = zitadel_login_policy.staff.hide_password_reset && !zitadel_login_policy.members.hide_password_reset
+    error_message = "with passkeys on, staff have no password reset by mail; members keep theirs"
   }
   assert {
     condition     = zitadel_email_provider_smtp.ses.host == "email-smtp.ap-northeast-2.amazonaws.com:587" && zitadel_email_provider_smtp.ses.tls && zitadel_email_provider_smtp.ses.sender_address == "no-reply@perfectory.io"
