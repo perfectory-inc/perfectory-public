@@ -44,6 +44,8 @@ pub(super) struct Served {
     pub(super) lane_gold_table: String,
     /// The packs are of another pack format than the contract's.
     pub(super) format_switch: bool,
+    /// Why the lane publishes nothing, while a rollback holds it.
+    pub(super) held: Option<String>,
     pub(super) max_patches: u64,
     pub(super) max_ratio: f64,
     pub(super) max_delta_fraction: f64,
@@ -181,6 +183,7 @@ pub(super) fn served(state: &Value) -> anyhow::Result<LaneState> {
             .context("the lane state names no Gold table")?
             .to_owned(),
         format_switch: packs["format_switch"].as_bool().unwrap_or(false),
+        held: text(&state["held"]),
         max_patches: count(policy, "max_patches")?,
         max_ratio: policy["max_cumulative_change_ratio"]
             .as_f64()

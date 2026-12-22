@@ -57,6 +57,29 @@ pub struct ServingManifest {
     /// The v2 fields above keep describing the object lane, so a v2-only reader still serves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section_packs: Option<SectionPacksState>,
+    /// A rollback's hold: while it stands no publish moves the lane.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold: Option<Hold>,
+}
+
+/// Why and since when a rolled-back lane publishes nothing.
+///
+/// The rollback writes it in the manifest it serves again, so the two cannot part, and only the
+/// release takes it off: every other writer refuses a held manifest.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Hold {
+    pub reason: String,
+    pub since: String,
+}
+
+impl std::fmt::Display for Hold {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "held since {} by a rollback ({}); it publishes again after the rollback job's release",
+            self.since, self.reason
+        )
+    }
 }
 
 /// What a verified re-base compared and found: a stored manifest may name one; no command
@@ -114,6 +137,8 @@ pub struct ServedManifest {
     pub reflected_gold_snapshot_tag: Option<String>,
     /// The section packs block, when the lane serves from packs.
     pub section_packs: Option<SectionPacksState>,
+    /// The hold of a rolled-back lane.
+    pub hold: Option<Hold>,
 }
 
 impl ServedManifest {
@@ -141,6 +166,7 @@ impl ServedManifest {
             published_at_utc: read.published_at_utc,
             reflected_gold_snapshot_tag: read.reflected_gold_snapshot_tag,
             section_packs: read.section_packs,
+            hold: read.hold,
         };
         ensure!(
             manifest.unit == lane.unit(),
@@ -317,6 +343,7 @@ mod tests {
             verified_rebase: None,
             reflected_gold_snapshot_tag: None,
             section_packs: None,
+            hold: None,
         }
     }
 

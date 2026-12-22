@@ -51,8 +51,9 @@ artifact, where a worker reads them with gh.
   once the acceptance names the owner's approval. `refetch` true downloads again the files the lane's ledger holds
   (refetch.py), for a lane whose command reads that switch alone. An entry's `jobs` (a tile lane's `address` and `manifest`, a versions
   build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. `job` rollback, of any by-PNU
-  bake, moves its manifest back (by_pnu_rollback.py: `to`, and `dry_run`, true by default). `erase_now` and `ordered_by` name members who left and
-  asked not to wait, for privacy_erasure alone (privacy.py run_config). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
+  bake, moves its manifest back and holds the lane there, or with `to` release lets it publish again (by_pnu_rollback.py:
+  `to`, and `dry_run`, true by default). `erase_now` and `ordered_by` name members who left and asked not to wait, for
+  privacy_erasure alone (privacy.py run_config). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
   or going is refused. Its one mutation (LAUNCH_MUTATION) is a launch: no national run of a 시도 lane, no other write.
 - launch-training (coordinator 2026-12-19: the national training succeeds in one go on 2027-01-02): one Dagster
   backfill of the masked-lot training's three assets, every 시도 (matching.py: each 시도's fit, then each 시도's bands

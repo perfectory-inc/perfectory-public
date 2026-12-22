@@ -240,6 +240,12 @@ pub async fn publish(
         // A pack-only lane's first publish writes its first manifest.
         None => pack_only_envelope(config)?,
     };
+    if let Some(hold) = &live.hold {
+        bail!(
+            "the {} lane is {hold}; nothing was published",
+            config.lane.unit()
+        );
+    }
     // A whole generation names the documents the edge probe asks this lane for.
     let mut named = Vec::new();
     let mut state = match &config.summary_dir {
@@ -300,6 +306,9 @@ pub async fn publish(
         bytes,
         version,
     });
+    if let Some(stored) = &stored {
+        manifest_publish::keep_before_change(store, stored, &body).await?;
+    }
     if let Err(error) = manifest_publish::commit(store, stored.as_ref(), &body).await {
         // A write whose answer was lost after it landed is a success; anything else is not, and
         // the new pin stays until the next publish releases it.
@@ -341,6 +350,7 @@ fn pack_only_envelope(config: &PublishConfig) -> anyhow::Result<ServedManifest> 
         published_at_utc: manifest_publish::now(),
         reflected_gold_snapshot_tag: None,
         section_packs: None,
+        hold: None,
     })
 }
 
@@ -367,6 +377,7 @@ fn with_packs(
         verified_rebase: None,
         reflected_gold_snapshot_tag: live.reflected_gold_snapshot_tag.clone(),
         section_packs: Some(state),
+        hold: None,
     })
 }
 

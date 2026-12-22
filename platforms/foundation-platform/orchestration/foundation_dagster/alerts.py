@@ -63,6 +63,7 @@ from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_C
 # Dagster's own clock: what it stamps events with, and what its tests freeze (dagster._core.test_utils.freeze_time).
 from dagster._time import get_current_timestamp
 
+from foundation_dagster import by_pnu_rollback
 from foundation_dagster import code_change
 from foundation_dagster import collect_lane
 from foundation_dagster import findings
@@ -147,9 +148,10 @@ def lane_stale(name, asset):
                         ["dagster", "freshness", name])
 
 
-def lane_behind(name, asset):
+def lane_behind(name, asset, rolled_back=False):
+    why = " · a rollback holds it until its release (its last run says why)" if rolled_back else ""
     return notification(":hourglass: Lane is behind its inputs",
-                        f"lane `{name}` · asset `{asset}` has not caught up for a day · location `{LOCATION}`",
+                        f"lane `{name}` · asset `{asset}` has not caught up for a day{why} · location `{LOCATION}`",
                         ["dagster", "behind", name])
 
 
@@ -451,8 +453,8 @@ class TickReads(LoadingContext):
 
 
 def behind_loads(instance, asset_graph):
-    """{asset: (lane, when it last settled)} of each load's table behind now: Dagster's stale status (the UI's
-    "Unsynced") by a cause of its own, an input's data version or its own code version past what its latest
+    """{asset: (lane, when it last settled, whether a rollback holds it)} of each load's table behind
+    now: Dagster's stale status (the UI's "Unsynced") by a cause of its own, an input's data version or its own code version past what its latest
     materialization read; both start a load (definitions.start_condition). A table stale only because an input is
     behind itself (DEPENDENCIES) is that input's lane's. A load whose latest materialization is of a run that waited
     or was held (waited) is behind too: that materialization records the inputs' current versions, so the resolver
@@ -478,20 +480,21 @@ def behind_loads(instance, asset_graph):
         shown = key.to_user_string() + (f"[{partition}]" if partition is not None else "")
         if latest is None:
             if ops[key] in lanes and never_made(reads, asset_graph, key):
-                found[shown] = (ops[key], float("-inf"))
+                found[shown] = (ops[key], float("-inf"), False)
             continue
         if not waited(latest.event_log_entry) and (resolver.get_status(key, partition) != StaleStatus.STALE or all(
                 cause.category == StaleCauseCategory.DEPENDENCIES
                 for cause in resolver.get_stale_causes(key, partition))):
             continue
         record = latest if settles(latest, partition) else settled(instance, key, partition)
-        behind[shown] = ((record or latest).run_id, record)
-    runs = {run.run_id: run for run in instance.get_runs(RunsFilter(run_ids=sorted({run_id for run_id, _ in behind.values()})))
+        held = by_pnu_rollback.ROLLED_BACK in (latest.event_log_entry.asset_materialization.metadata or {})
+        behind[shown] = ((record or latest).run_id, record, held)
+    runs = {run.run_id: run for run in instance.get_runs(RunsFilter(run_ids=sorted({run_id for run_id, _, _ in behind.values()})))
             } if behind else {}
-    for shown, (run_id, record) in behind.items():
+    for shown, (run_id, record, held) in behind.items():
         name = runs[run_id].tags.get(collect_lane.LANE_TAG) if run_id in runs else None
         if name in lanes:
-            found[shown] = (name, record.timestamp if record is not None else float("-inf"))
+            found[shown] = (name, record.timestamp if record is not None else float("-inf"), held)
     return found
 
 
@@ -521,7 +524,8 @@ def never_made(reads, asset_graph, key):
 
 def waited(entry):
     """Whether the materialization `entry` is of a run that read nothing: it waited for an input (collect_lane.WAITING)
-    or was held for a current table not built yet (HELD; the search names' runs were, five days unseen, 2026-12-23)."""
+    or was held (HELD), for a current table not built yet (the search names' runs were, five days unseen, 2026-12-23)
+    or for the release of a rollback (by_pnu_rollback.ROLLED_BACK)."""
     outcome = (entry.asset_materialization.metadata or {}).get("outcome")
     return outcome is not None and outcome.value in (collect_lane.WAITING, collect_lane.HELD)
 
@@ -545,11 +549,11 @@ def judge_behind(instance, asset_graph, state, now):
         if str(why).startswith(BEHIND_INCIDENT) and asset not in behind:
             del opened[name]
             sent += publish(lane_recovered(name, f"asset `{asset}` caught up with its inputs"))
-    for asset, (name, materialized) in sorted(behind.items()):
+    for asset, (name, materialized, rolled_back) in sorted(behind.items()):
         start = max(since.setdefault(asset, now), materialized)
         if now - start >= BEHIND_FOR.total_seconds() and name not in opened:
             opened[name] = BEHIND_INCIDENT + asset
-            sent += publish(lane_behind(name, asset))
+            sent += publish(lane_behind(name, asset, rolled_back))
     return sent
 
 

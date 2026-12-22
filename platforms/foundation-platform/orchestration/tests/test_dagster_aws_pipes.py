@@ -246,7 +246,7 @@ class UnderPipes(unittest.TestCase):
     def test_a_rehearsal_whose_build_was_held_fails(self):
         self.assertFalse(self.rehearse("held").success)
 
-    def roll_back(self, config):
+    def roll_back(self, config, instance=None):
         """(the parcel price lane's rollback run, what its command was given or None)."""
         import test_aws_collect_lane as plain
 
@@ -268,19 +268,29 @@ class UnderPipes(unittest.TestCase):
             with mock.patch.object(collect_lane, "collect", collect), fake_boto3(), \
                     mock.patch.dict(os.environ, {"FAKE_SAID": str(said)}):
                 result = module.defs.resolve_job_def(f"{job_id}_rollback").execute_in_process(
-                    run_config={"ops": {f"{job_id}_roll_back": {"config": config}}}, raise_on_error=False)
+                    run_config={"ops": {f"{job_id}_roll_back": {"config": {**config, "reason": "a bad bake"}}}},
+                    raise_on_error=False, instance=instance)
             return result, json.loads(said.read_text(encoding="utf-8")) if said.exists() else None
 
     def test_a_rollback_runs_the_lane_s_command_and_records_nothing_as_built(self):
         prefix = "FOUNDATION_PLATFORM_PARCEL_PRICE_BY_PNU_SERVING"
-        given = {f"{prefix}_CONFIRM_PUBLISH": "true", f"{prefix}_OUTPUT_STORAGE_DRIVER": "r2"}
+        given = {f"{prefix}_CONFIRM_PUBLISH": "true", f"{prefix}_OUTPUT_STORAGE_DRIVER": "r2",
+                 f"{prefix}_ROLLBACK_REASON": "a bad bake"}
+        # Its ready check failed is what its waiting tick asks for: a held lane then says it is held, a released one
+        # bakes, though no input changed. A dry run moved nothing and asks for nothing.
+        ready = dagster.AssetCheckKey(dagster.AssetKey(["collect", "by_pnu_parcel_price_bake"]), "ready")
         for config, expected in (
                 ({"to": "previous"}, {f"{prefix}_ROLLBACK_DRY_RUN": "true", f"{prefix}_ROLLBACK_TO_PREVIOUS_PACK_STATE": "true"}),
-                ({"to": "a/key.json", "dry_run": False}, {f"{prefix}_ROLLBACK_DRY_RUN": "false", f"{prefix}_ROLLBACK_TO_MANIFEST_KEY": "a/key.json"})):
-            result, said = self.roll_back(config)
+                ({"to": "a/key.json", "dry_run": False}, {f"{prefix}_ROLLBACK_DRY_RUN": "false", f"{prefix}_ROLLBACK_TO_MANIFEST_KEY": "a/key.json"}),
+                ({"to": "release", "dry_run": False}, {f"{prefix}_ROLLBACK_DRY_RUN": "false", f"{prefix}_ROLLBACK_RELEASE": "true"})):
+            instance = dagster.DagsterInstance.ephemeral()
+            result, said = self.roll_back(config, instance)
             self.assertTrue(result.success, config)
             self.assertEqual(said, [["rollback-parcel-price-by-pnu-section-packs"], {**given, **expected}])
             self.assertEqual((self.materializations(result), self.checks(result)), ({}, {}))
+            asked = instance.event_log_storage.get_latest_asset_check_execution_by_key([ready]).get(ready)
+            self.assertEqual(asked is None, config.get("dry_run", True), config)
+            self.assertTrue(asked is None or not asked.event.dagster_event.event_specific_data.passed)
         result, said = self.roll_back({"to": "previous", "dry_run": False})
         self.assertEqual((result.success, said), (False, None), "a rollback that writes names its key")
 
