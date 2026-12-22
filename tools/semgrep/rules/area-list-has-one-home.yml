@@ -1,0 +1,23 @@
+# The areas are listed once, in tools/areas.contract.json. A file that names the four product and platform areas, by
+# path or in quotes, holds a copy of that list.
+#
+# Prevents: the list was copied into xtask, the workflow policy, the document inventory and the public-root audit, and
+# the copies drifted (the inventory never learned `consoles/dawneer`).
+rules:
+  - id: area-list-has-one-home
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This names every area by hand. Read tools/areas.contract.json instead.
+    paths:
+      exclude:
+        - "*.md"
+        - /tools/areas.contract.json
+        # Change inputs per workflow; scripts/ci/change_scope.py check holds them to cover every area.
+        - /tools/ci/change-scope.json
+        # Its test `areas_match_the_registry` holds its table to the list.
+        - /tools/xtask/src/main.rs
+        # What each area runs on AWS, keyed by service.
+        - /platforms/foundation-platform/config/aws-platform.contract.json
+    pattern-regex: |-
+      (?s)(?:products/|platforms/|["'])(?=gongzzang\b|foundation-platform\b|identity-platform\b|intelligence-platform\b)(?=.*\bgongzzang\b)(?=.*(?:^|\W)foundation-platform\b)(?=.*(?:^|\W)identity-platform\b)(?=.*(?:^|\W)intelligence-platform\b)[^\n]*

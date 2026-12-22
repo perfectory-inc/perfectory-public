@@ -625,18 +625,6 @@ fn industrial_complex_static_release_publish_command_is_explicit() -> anyhow::Re
 }
 
 #[test]
-fn publish_lakehouse_lineage_event_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "publish-lakehouse-lineage-event"
-        ])?,
-        Command::PublishLakehouseLineageEvent
-    );
-    Ok(())
-}
-
-#[test]
 fn remaining_commands_are_explicit() -> anyhow::Result<()> {
     let cases = [
         (

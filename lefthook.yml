@@ -85,7 +85,7 @@ pre-push:
       use_stdin: true
       run: python3 scripts/ci/ci_wait.py --pre-push
     fast-ratchets:
-      run: bash scripts/guard/images-hold-what-they-compile.sh && bash scripts/guard/pipeline-graph-covers-every-dataset.sh && bash scripts/guard/file-line-limit.sh
+      run: bash scripts/guard/images-hold-what-they-compile.sh && bash scripts/guard/file-line-limit.sh
       skip: [merge, rebase]
     # Every generated file is current (the GENERATORS list of verify_change.py).
     docs-integrity:

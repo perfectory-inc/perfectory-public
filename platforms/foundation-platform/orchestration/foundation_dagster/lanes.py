@@ -521,8 +521,7 @@ def commanded(gate):
     """Whether a lane's run judges `gate`: the gate list names, among the code that reads it
     (`implementation.evaluatedBy`), code a lane's command runs: the publisher, or a module it starts as its child, which
     hands the verdict over (pipes::child_of_the_run, acceptance_gates.relay_verdict). test_dagster_aws_gates holds that
-    code to report it. A gate only a Dagster check judges (parcel_source_resolution, place_identity_checks.py's Trino
-    query on the host) is not."""
+    code to report it. A gate only a Dagster check judges (parcel_source_resolution, table_health.py) is not."""
     return any(not path.startswith(CHECK_MODULES) for path in acceptance_gates.gate(gate)["implementation"]["evaluatedBy"])
 
 

@@ -174,8 +174,7 @@ def job(job_id, job_list=None):
     return next(entry for entry in all_jobs(job_list) if entry["id"] == job_id)
 
 
-# What a job's DuckDB stage holds on disk (its definition's disk_max), as the host's unit passes it
-# (scripts/ci/unit_memory.py): systemd's sizes.
+# What a job's DuckDB stage holds on disk (its definition's disk_max).
 DISK_MAX_ENV = env_name("DUCKDB_DISK_MAX_BYTES")
 DISK_SIZE = re.compile(r"([0-9]+)([KMG])")
 DISK_UNITS = {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30}

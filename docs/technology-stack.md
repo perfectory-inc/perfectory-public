@@ -119,9 +119,9 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 | Bronze raw bytes / Foundation | 기준은 원격 dev R2지만 출시 전 private 설정은 production R2 공유 | 보호된 live smoke는 전용 CI R2, credential-free smoke는 logging adapter | 전용 staging R2 bucket | 전용 production R2 bucket | 실행 중. `FOUNDATION_PLATFORM_RUNTIME_ENV`와 bucket guard가 강제 |
 | Bronze ledger / Foundation | PostgreSQL + SQLx | ephemeral PostgreSQL | staging PostgreSQL | production PostgreSQL | 실행 중. DB endpoint만 변경 |
 | outbox/event ledger / Foundation | PostgreSQL outbox + 웹훅/로그 전달기 | Postgres round-trip 계약 테스트 | 같은 전달기 | AWS 의 Dagster 자산 `outbox/catalog` 이 RDS 의 outbox 를 전함 | 브로커 없음. Kafka 전달기는 소비자가 없어 지웠다; 소비자가 생기면 관리형 표준으로 다시 연다 |
-| Silver handoff / Foundation | Spark/Python fixture·JSONL/Parquet | 결정론적 fixture 작업 | Spark batch runtime + R2/Iceberg 자격증명 필요 | 관리형 Spark 호환 runtime + R2/Iceberg | batch 코드는 있으나 실제 backend 종단 간 증거는 제한적 |
+| Silver 적재 / Foundation | 발행기 안의 DuckDB | 레인의 SQL fixture 시험(`cargo test`) | 같은 발행기 + R2/Iceberg 자격증명 | 같은 발행기 + R2/Iceberg 자격증명 | 실행 중. Spark 는 Iceberg 표 유지보수에만 남음 |
 | Gold projection / Foundation | 발행기 안의 DuckDB + 공통 판 드라이버(`kind_versions_build`) | 레인의 SQL fixture 시험(`cargo test`) | 같은 발행기 + R2/Iceberg 읽기 자격증명 | 같은 발행기 + R2/Iceberg 읽기 자격증명 | 판 표는 발행기가 짓는다 |
-| Iceberg/Trino query / Foundation | Trino shell; R2 catalog 속성을 주입하면 실제 조회 | 자격증명 없는 shell 또는 보호된 R2 | R2 catalog + staging 자격증명 | R2 catalog + production 자격증명 | Compose만으로 backend 연결은 증명되지 않음 |
+| Iceberg 조회 / Foundation | 발행기의 `lakehouse-query`(DuckDB) | 작은 Iceberg 표 시험 | 카탈로그가 내주는 읽기 자격증명 | 같은 명령 + 카탈로그가 내주는 읽기 자격증명 | 실행 중. Dagster 자산 검사가 이 명령으로 읽음 |
 | 데이터 전달(edge) / Foundation | `wrangler dev --local` + local R2(각 게이트웨이 `verify:local`) | workerd 시험·생성 구성 drift 검사(`config:check`), `tofu test` 모의 프로바이더 | 미리보기 Worker·레인(`*-preview`) | Cloudflare Worker custom domain, 문 셋은 서울 CloudFront 앞문 뒤 | 실행 중 |
 | Catalog publish / Foundation | 기준은 dev R2 + local Postgres지만 출시 전 private 설정은 production R2/catalog 공유 | logging/protected smoke | staging R2/Postgres | production R2/Postgres | code path 실행 중, production rollout gate 필요 |
 | normalization proposal / Intelligence | local PostgreSQL workflow + mock/provider gateway | mock or explicit protected LLM lane | LLM provider credentials 필요 | LLM provider/quotas/approval policy 필요 | proposal adapter/worker 존재, provider standard 미선정 |
@@ -137,7 +137,7 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 | 소유자 | 애플리케이션 | canonical data/backend |
 |---|---|---|
 | Gongzzang | Rust/Axum API·worker, Next.js web | PostgreSQL/PostGIS, Valkey, listing R2 namespace |
-| Foundation | collection, Bronze, Catalog, normalization apply, lakehouse control | PostgreSQL/PostGIS ledger, R2 raw/object, Iceberg/Spark/Trino contracts |
+| Foundation | collection, Bronze, Catalog, normalization apply, lakehouse control | PostgreSQL/PostGIS ledger, R2 raw/object, Iceberg contracts |
 | Identity | identity-api, policy worker, provisioner/migrator | PostgreSQL identity schema, Zitadel issuer contract |
 | Intelligence | intelligence-api/worker, proposal normalization | PostgreSQL workflow state, Valkey-compatible rate-limit adapter, Foundation proposal contract |
 

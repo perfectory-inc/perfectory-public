@@ -700,28 +700,6 @@
         ]
       },
       {
-        "name": "pipeline-graph-covers-every-dataset",
-        "paths": [
-          "scripts/catalog/**",
-          "platforms/foundation-platform/docs/catalog/**",
-          "platforms/foundation-platform/contracts/lakehouse/**",
-          "platforms/foundation-platform/migrations/**",
-          "platforms/foundation-platform/services/**",
-          "platforms/foundation-platform/crates/**",
-          "platforms/foundation-platform/scripts/**",
-          "platforms/foundation-platform/orchestration/**"
-        ]
-      },
-      {
-        "name": "area-registry-self-test",
-        "paths": []
-      },
-      {
-        "name": "area-registry",
-        "always": "Walks every tracked non-prose file for a hand-written copy of the area list.",
-        "budget_seconds": 10
-      },
-      {
         "name": "scale-ledger-self-test",
         "paths": []
       },
