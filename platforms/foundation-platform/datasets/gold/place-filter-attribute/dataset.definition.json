@@ -99,16 +99,6 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_filter_attribute_stage.rs"
       ],
       "description": "필지 코드마다 장소 등록부의 place_id 를 단다. 장소가 없는 필지는 줄이 없다."
-    },
-    {
-      "from": "gold-place-filter-attribute",
-      "to": "listing-list",
-      "relation": "feeds",
-      "status": "planned",
-      "via": [
-        "platforms/foundation-platform/services/foundation-listing-api/src/places.rs"
-      ],
-      "description": "매물 목록·개수의 장소 쪽 필터(지역·지목·면적·용도지역·공시지가)가 이 표의 현재 행에 place_id 로 조인한다."
     }
   ]
 }

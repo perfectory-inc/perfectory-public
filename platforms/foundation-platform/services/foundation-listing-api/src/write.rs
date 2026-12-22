@@ -28,8 +28,11 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
-    append_in, held, in_review, members_listings, published, rejection, AppState, Audience,
-    Contract, Held, Mine, Writer,
+    append_in, held,
+    listed::sees,
+    members_listings, published, rejection,
+    review::{review_cursor, REVIEW_LIMIT},
+    AppState, Audience, Contract, Held, Mine, Writer,
 };
 
 /// The fields the service sets on every version; a write's body cannot set them. The way of the deal follows who
@@ -315,7 +318,7 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
 }
 
 /// The bearer token of `headers` and what it verifies as.
-async fn verified<'h>(
+pub(crate) async fn verified<'h>(
     writes: &Writes,
     headers: &'h HeaderMap,
 ) -> Result<(&'h str, VerifiedMember), Refusal> {
@@ -358,17 +361,24 @@ pub(crate) async fn caller(writes: &Writes, headers: &HeaderMap) -> Result<Calle
 }
 
 /// The audience of the caller of `headers` ([`Audience`]): anyone without a token (or on a service that takes no
-/// writes, so verifies none); a verified business when the token's member represents a business now. A member of an
-/// office alone is anyone: a rival office would read the lots an owner sells quietly. A token that does not verify is
-/// `401`; a member service that does not answer leaves the caller anyone.
+/// writes, so verifies none); a verified business when the token's member represents a business now and is of no office.
+/// A member of an office is anyone, with a business of their own or not: a rival office would read the lots an owner
+/// sells quietly. A token that does not verify is `401`; a member service that does not answer leaves the caller anyone.
 pub(crate) async fn audience(state: &AppState, headers: &HeaderMap) -> Result<Audience, Refusal> {
     let (Some(writes), Some(_)) = (state.writes.as_deref(), bearer(headers)) else {
         return Ok(Audience::Anyone);
     };
     let (token, verified) = verified(writes, headers).await?;
-    match writes.members.businesses(token).await {
-        Ok(businesses) if businesses.is_empty() => Ok(Audience::Anyone),
-        Ok(_) => Ok(Audience::VerifiedBusiness),
+    let quiet_lots_shown = match writes.members.businesses(token).await {
+        Ok(businesses) if !businesses.is_empty() => {
+            let offices = writes.members.offices(token).await;
+            offices.map(|offices| offices.is_empty())
+        }
+        businesses => businesses.map(|_| false),
+    };
+    match quiet_lots_shown {
+        Ok(true) => Ok(Audience::VerifiedBusiness),
+        Ok(false) | Err(MemberError::Unavailable) => Ok(Audience::Anyone),
         Err(MemberError::Unauthorized) => {
             // A reviewer's staff token is no member's there: it reads as anyone.
             if verified.roles.is_disjoint(&writes.lifecycle.reviewers) {
@@ -377,18 +387,17 @@ pub(crate) async fn audience(state: &AppState, headers: &HeaderMap) -> Result<Au
                 Ok(Audience::Anyone)
             }
         }
-        Err(MemberError::Unavailable) => Ok(Audience::Anyone),
     }
 }
 
 /// The published listing `listing_id` when the caller of `headers` sees it: its audience does ([`Audience`]), or the
 /// caller is one of its parties (its owner, a member of its office, a representative of its business, a reviewer);
-/// `404` for any other.
+/// `404` for any other. With it, whether anyone sees it.
 pub(crate) async fn seen(
     state: &AppState,
     headers: &HeaderMap,
     listing_id: Uuid,
-) -> Result<Value, Refusal> {
+) -> Result<(Value, bool), Refusal> {
     let not_found = || StatusCode::NOT_FOUND.into_response();
     let failed = |error: anyhow::Error| {
         tracing::error!(%listing_id, error = format!("{error:#}"), "a listing read failed");
@@ -398,11 +407,13 @@ pub(crate) async fn seen(
         .await
         .map_err(failed)?
         .ok_or_else(not_found)?;
-    if Audience::Anyone.sees(&listing) {
-        return Ok(listing);
+    let shown_to = |audience| sees(&state.pool, audience, listing_id);
+    if shown_to(Audience::Anyone).await.map_err(failed)? {
+        return Ok((listing, true));
     }
-    if audience(state, headers).await?.sees(&listing) {
-        return Ok(listing);
+    let audience = audience(state, headers).await?;
+    if shown_to(audience).await.map_err(failed)? {
+        return Ok((listing, false));
     }
     let (Some(writes), Some(_)) = (state.writes.as_deref(), bearer(headers)) else {
         return Err(not_found());
@@ -419,7 +430,7 @@ pub(crate) async fn seen(
     {
         return Err(not_found());
     }
-    Ok(listing)
+    Ok((listing, false))
 }
 
 /// Signed GETs of `listing`'s photos in their order, and when they end (`None` with no photo).
@@ -462,8 +473,8 @@ pub async fn shown_photos(
     Path(listing_id): Path<Uuid>,
 ) -> Response {
     let listing = match seen(&state, &headers, listing_id).await {
-        Ok(listing) if !Audience::Anyone.sees(&listing) => listing,
-        Ok(_) => return StatusCode::NOT_FOUND.into_response(),
+        Ok((listing, false)) => listing,
+        Ok((_, true)) => return StatusCode::NOT_FOUND.into_response(),
         Err(refusal) => return refusal,
     };
     match signed_photos(&state, &listing).await {
@@ -554,93 +565,6 @@ fn if_match(headers: &HeaderMap) -> IfMatch {
         .and_then(|tag| tag.strip_suffix('"'))
         .and_then(|version| version.parse().ok())
         .map_or(IfMatch::Other, IfMatch::Version)
-}
-
-/// A read for review is a reviewer's: a token holding one of the contract's `reviewers` roles. It asks the member
-/// service nothing.
-pub(crate) async fn reviewer(state: &AppState, headers: &HeaderMap) -> Result<String, Refusal> {
-    let writes = writes(state)?;
-    let (_, verified) = verified(writes, headers).await?;
-    if verified.roles.is_disjoint(&writes.lifecycle.reviewers) {
-        return Err(status(
-            StatusCode::FORBIDDEN,
-            "only a reviewer reads listings for review",
-        ));
-    }
-    Ok(verified.subject)
-}
-
-/// The page a review list asks for.
-#[derive(Debug, Deserialize)]
-pub struct ReviewPage {
-    pub(crate) limit: Option<i64>,
-    pub(crate) cursor: Option<String>,
-}
-
-/// The most listings one review page holds, and how many it holds unasked.
-pub(crate) const REVIEW_LIMIT: (i64, i64) = (200, 50);
-
-/// The key a review page starts after, `<microseconds>.<listing id>`, as the page before gave it.
-pub(crate) fn review_cursor(cursor: &str) -> Option<(i64, Uuid)> {
-    let (waited, id) = cursor.split_once('.')?;
-    Some((waited.parse().ok()?, id.parse().ok()?))
-}
-
-/// `GET /v1/review/listings`: the listings waiting for review, the longest waiting first. A listing's version is in its
-/// document; a publish or a reject names it in `If-Match`.
-pub async fn review_queue(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Query(page): Query<ReviewPage>,
-) -> Response {
-    if let Err(refusal) = reviewer(&state, &headers).await {
-        return refusal;
-    }
-    let limit = page.limit.unwrap_or(REVIEW_LIMIT.1);
-    if !(1..=REVIEW_LIMIT.0).contains(&limit) {
-        return status(StatusCode::BAD_REQUEST, "limit is 1 to 200");
-    }
-    let after = match page.cursor.as_deref().map(review_cursor) {
-        None => None,
-        Some(Some(after)) => Some(after),
-        Some(None) => return status(StatusCode::BAD_REQUEST, "cursor is one a page gave"),
-    };
-    match in_review(&state.pool, after, limit + 1).await {
-        Ok(mut rows) => {
-            let more = rows.len() > usize::try_from(limit).unwrap_or(usize::MAX);
-            rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
-            let next_cursor = more
-                .then(|| rows.last().map(|(_, waited, id)| format!("{waited}.{id}")))
-                .flatten();
-            let listings: Vec<Value> = rows.into_iter().map(|(document, _, _)| document).collect();
-            Json(json!({ "listings": listings, "next_cursor": next_cursor })).into_response()
-        }
-        Err(error) => {
-            tracing::error!(error = format!("{error:#}"), "the review list read failed");
-            StatusCode::SERVICE_UNAVAILABLE.into_response()
-        }
-    }
-}
-
-/// `GET /v1/review/listings/{listing_id}`: a listing's newest version, whatever its status.
-pub async fn review_one(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(listing_id): Path<Uuid>,
-) -> Response {
-    if let Err(refusal) = reviewer(&state, &headers).await {
-        return refusal;
-    }
-    match held(&state.pool, listing_id).await {
-        Ok(Some(held)) => {
-            Json(json!({ "listing": held.document, "business_id": held.business })).into_response()
-        }
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            tracing::error!(%listing_id, error = format!("{error:#}"), "a listing read failed");
-            StatusCode::SERVICE_UNAVAILABLE.into_response()
-        }
-    }
 }
 
 /// The page a member's list asks for: whose listings (`scope`), and how many after where.

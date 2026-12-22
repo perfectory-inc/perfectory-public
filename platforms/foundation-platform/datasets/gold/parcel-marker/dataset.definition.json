@@ -66,16 +66,6 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "description": "시도마다 행 수와 지문 합이 경계 표와 같은지 견준다(커밋 요약만 읽고 행은 읽지 않는다)."
-    },
-    {
-      "from": "gold-parcel-marker",
-      "to": "listing-list",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/services/foundation-listing-api/src/places.rs"
-      ],
-      "description": "매물의 장소가 가리키는 필지의 마커 점을 현재 표에서 읽는다."
     }
   ]
 }

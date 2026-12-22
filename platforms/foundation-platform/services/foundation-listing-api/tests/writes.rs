@@ -219,7 +219,6 @@ async fn ask(
 fn app(pool: PgPool, issuer: &MockServer, members: &MockServer) -> TestResult<Router> {
     Ok(router(AppState {
         pool,
-        places: None,
         queryables: Arc::new(Queryables::from_contract(&schema()?)?),
         writes: Some(Arc::new(Writes {
             contract: Contract::load()?,
@@ -476,8 +475,10 @@ async fn a_listing_is_seen_by_its_visibility_and_by_its_parties_whatever_it_is()
         )
         .await;
         represents(&members, firm, owner).await;
-        // The outsider is a broker of an office: that alone is no verified business.
+        // The outsider is a broker of an office: a business of their own beside it opens no quiet lot to them.
         offices(&members, &tokens.1, &[office]).await;
+        businesses(&members, &tokens.1, &[Uuid::now_v7()]).await;
+        offices(&members, &tokens.2, &[]).await;
         businesses(&members, &tokens.2, &[Uuid::now_v7()]).await;
         let app = app(pool.clone(), &issuer, &members)?;
         let (owner_t, outsider_t, verified_t, reviewer_t) =
@@ -490,6 +491,43 @@ async fn a_listing_is_seen_by_its_visibility_and_by_its_parties_whatever_it_is()
         let one = format!("/v1/listings/{}", draft["listing_id"].as_str().ok_or("no id")?);
         assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), owner_t, Some("\"1\""), None).await?.0, StatusCode::OK);
         assert_eq!(ask(&app, Method::POST, &format!("{one}:publish"), reviewer_t, Some("\"2\""), None).await?.0, StatusCode::OK);
+
+        // A reviewer is told where its lot is: still looked for, then why there is none, or found.
+        let review = one.replace("/v1/listings", "/v1/review/listings");
+        for (looked, location) in [
+            ("SELECT 1", json!({"status": "looking", "point": null})),
+            ("UPDATE listing.listing_place SET updated_at = now(), missing_reason = 'no_parcel'",
+             json!({"status": "no_parcel", "point": null})),
+            ("UPDATE listing.listing_place SET missing_reason = NULL, \
+              point = public.ST_SetSRID(public.ST_MakePoint(127, 36), 4326)",
+             json!({"status": "found", "point": [127, 36]})),
+        ] {
+            sqlx::query(looked).execute(&pool).await?;
+            assert_eq!(ask(&app, Method::GET, &review, reviewer_t, None, None).await?.2["location"], location);
+        }
+
+        // The list, the count and the tile say the same, and what a member is answered no cache keeps.
+        for (who, seen) in [(None, 0), (outsider_t, 0), (verified_t, 1)] {
+            for uri in ["/v1/listings", "/v1/listings/tiles/0/0/0"] {
+                let mut request = Request::builder().uri(uri);
+                if let Some(token) = who {
+                    request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+                }
+                let response = app.clone().oneshot(request.body(Body::empty())?).await?;
+                assert_eq!(response.status(), StatusCode::OK);
+                let kept = if who.is_some() { "private, no-store" } else { "no-cache" };
+                assert_eq!(response.headers()[header::CACHE_CONTROL], kept);
+                let body = to_bytes(response.into_body(), 1 << 20).await?;
+                if uri == "/v1/listings" {
+                    assert_eq!(serde_json::from_slice::<Value>(&body)?["number_matched"], json!(seen));
+                } else {
+                    assert_eq!(body.is_empty(), seen == 0);
+                }
+            }
+        }
+        for uri in ["/v1/listings/tiles/1/2/0", "/v1/listings/tiles/23/0/0", "/v1/listings/tiles/0/0/0?filter=x"] {
+            assert_eq!(ask(&app, Method::GET, uri, None, None, None).await?.0, StatusCode::BAD_REQUEST);
+        }
 
         // Anyone and a broker of another office see none of it; a verified business, its owner and a reviewer do.
         for who in [None, outsider_t] {
@@ -955,7 +993,6 @@ async fn erasure_closes_a_leaving_members_listings_hands_their_offices_over_once
 fn app_without_writes(pool: PgPool) -> TestResult<Router> {
     Ok(router(AppState {
         pool,
-        places: None,
         queryables: Arc::new(Queryables::from_contract(&schema()?)?),
         writes: None,
         photos: None,

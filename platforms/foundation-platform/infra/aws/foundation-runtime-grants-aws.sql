@@ -145,7 +145,8 @@ GRANT EXECUTE ON FUNCTION
 -- listing.listings_past_retention deletes its versions and their outbox events. A decided report leaves once its own
 -- period (dispute_record) ends through listing.listing_reports_past_retention.
 GRANT USAGE ON SCHEMA listing TO foundation_listing_eraser;
-GRANT SELECT ON TABLE listing.listing_current TO foundation_listing_eraser;
+-- (--shown-photos reads which photos anyone may see, through listing.listed.)
+GRANT SELECT ON TABLE listing.listing_current, listing.shown_listing, listing.listing_place TO foundation_listing_eraser;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_eraser;
 GRANT INSERT ON TABLE listing.outbox_event TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer),

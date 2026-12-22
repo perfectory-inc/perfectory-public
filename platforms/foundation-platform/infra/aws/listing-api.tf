@@ -1,9 +1,7 @@
 # The domain-2 listing API (contract listing_api): one always-on task of two containers, after
 # the data API's shape (data-api.tf):
-#   api          foundation-listing-api on the loopback (api_port), from the release's code-location image, which carries
-#                its DuckDB build and extensions. Listings it reads from the store as its own database role; the places
-#                they stand on from the lakehouse, as its own catalog principal (select on the tables its contract
-#                names; infra/aws-lakekeeper identity.tf services).
+#   api          foundation-listing-api on the loopback (api_port), from the release's code-location image. It reads the
+#                store alone, as its own database role.
 #   cloudflared  the tunnel infra/identity-edge makes, healthy only while connected.
 # Nothing comes in to the task: the tunnel is its one way in.
 
@@ -37,12 +35,6 @@ locals {
       awslogs-stream-prefix = local.listing_api_service.log_prefix
     }
   }
-  # The listing API principal's catalog client (infra/aws-lakekeeper parameters.tf), under the names the publisher's
-  # catalog settings read, as the data API's (data-api.tf data_api_catalog).
-  listing_api_catalog = merge(
-    { for field, name in { client_id = "CLIENT_ID", client_secret = "CLIENT_SECRET" } : "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_${name}" => "${local.lakekeeper_parameters}/principal/${local.listing_api.catalog_principal}/${field}" },
-    { for field, name in { token_uri = "CATALOG_CLIENT_TOKEN_URI", scope = "CATALOG_CLIENT_SCOPE", catalog_uri = "CATALOG_URI", warehouse = "WAREHOUSE" } : "FOUNDATION_PLATFORM_LAKEHOUSE_${name}" => "${local.lakekeeper_parameters}/catalog/${field}" },
-  )
 }
 
 # The tunnel's token and the Access service token the listing API shows the member API's edge, in the one secret
@@ -116,11 +108,6 @@ data "aws_iam_policy_document" "listing_api_execution" {
     actions = ["secretsmanager:GetSecretValue"]
     resources = [aws_secretsmanager_secret.foundation_listing.arn, data.aws_secretsmanager_secret.listing_api_edge.arn,
     aws_secretsmanager_secret.identity_results.arn, data.aws_secretsmanager_secret.listing_photo_purge.arn]
-  }
-  statement {
-    sid       = "InjectItsCatalogClient"
-    actions   = ["ssm:GetParameters"]
-    resources = values(local.listing_api_catalog)
   }
 }
 
@@ -204,7 +191,6 @@ resource "aws_ecs_task_definition" "listing_api" {
           { name = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value = "127.0.0.1:${local.listing_api_service.api_port}" },
           { name = "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.listing_api.per_task) },
           { name = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value = "postgres://${local.foundation.listing_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-listing-api" },
-          { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },
           # Writes: a member's token is verified against the public issuer, and the member API answers who they are and
           # which offices they hold, as the member task verifies (member-api.tf).
           { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
@@ -224,7 +210,6 @@ resource "aws_ecs_task_definition" "listing_api" {
       )
       secrets = concat(
         [{ name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_listing.arn}:password::" }],
-        [for name, parameter in local.listing_api_catalog : { name = name, valueFrom = parameter }],
         [
           { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:listing_api_audience::" },
           { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_ID", valueFrom = "${data.aws_secretsmanager_secret.listing_api_edge.arn}:client_id::" },
