@@ -2,6 +2,7 @@
 first tokens are written by the setup task alone, the owner's first password and the admin token never reach the
 service, and nothing runs before the release's identity image (whose record mirrored Zitadel's images)."""
 
+import datetime
 import json
 import re
 import unittest
@@ -112,7 +113,26 @@ class IdentityOnAws(unittest.TestCase):
         project = body("zitadel_project.access", zitadel)
         self.assertIs(project["project_role_check"], True)
         self.assertEqual(body("zitadel_project_role.access", zitadel)["role_key"], "${local.access.role}")
-        self.assertEqual(body("zitadel_user_grant.access_owner", zitadel)["role_keys"], ["${zitadel_project_role.access.role_key}"])
+        self.assertIn({"name": "TF_VAR_staff_grants",
+                       "value": '${file("${local.identity_platform}/config/staff-grants.v1.json")}'},
+                      body("local.identity_config_inputs"))
+
+    def test_every_staff_right_records_who_asked_who_approved_and_why(self) -> None:
+        grants = json.loads((aws_stack.PLATFORM.parent / "identity-platform/config/staff-grants.v1.json")
+                            .read_text(encoding="utf-8"))["grants"]
+        for grant in grants:
+            with self.subTest(grant=grant):
+                for person in ("who", "requested_by", "approved_by"):
+                    self.assertRegex(grant[person], r"^(owner|[0-9]{18,20})$")
+                asked, given = (datetime.date.fromisoformat(grant[day]) for day in ("requested_on", "granted_on"))
+                self.assertLessEqual(asked, given)
+                self.assertTrue(grant["reason"].strip())
+                if grant["ended"] is not None:
+                    self.assertLessEqual(given, datetime.date.fromisoformat(grant["ended"]))
+                    self.assertTrue(grant["ended_reason"].strip())
+
+    def test_access_admits_only_its_zitadel_client(self) -> None:
+        zitadel = aws_stack.STACK.parent / "identity-zitadel"
         app = body("zitadel_application_oidc.access", zitadel)
         self.assertEqual(app["redirect_uris"], ["${local.access.callback}"])
         self.assertIs(app["id_token_userinfo_assertion"], True)

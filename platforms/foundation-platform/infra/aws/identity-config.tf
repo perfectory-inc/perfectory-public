@@ -38,6 +38,7 @@ locals {
     { name = "TF_VAR_console_applications", value = file("${local.identity_platform}/config/staff-console-applications.v1.json") },
     { name = "TF_VAR_member_applications", value = file("${local.identity_platform}/config/member-applications.v1.json") },
     { name = "TF_VAR_login_policy", value = file("${local.identity_platform}/config/staff-login-policy.v1.json") },
+    { name = "TF_VAR_staff_grants", value = file("${local.identity_platform}/config/staff-grants.v1.json") },
     { name = "TF_VAR_principal_policy", value = file("${local.identity_platform}/config/workload-principal-policy.v1.json") },
     { name = "TF_VAR_member_import", value = tostring(local.contract.member_import.active) },
     # Its expiry renews the token: a new date is a new configuration, which writes the new token.
