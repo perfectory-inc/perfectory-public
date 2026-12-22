@@ -339,8 +339,6 @@ enum Command {
     PlanBuildingHubBulkCollection,
     #[command(name = "plan-vworld-dataset-collection")]
     PlanVWorldDatasetCollection,
-    #[command(name = "check-r2-runtime-target")]
-    CheckR2RuntimeTarget,
     #[command(name = "publish-administrative-boundary-postgis")]
     PublishAdministrativeBoundaryPostgis,
     #[command(name = "publish-industrial-complex-boundary-postgis")]
@@ -812,9 +810,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::PlanVWorldDatasetCollection => Box::pin(vworld_dataset_collection_plan::run()),
         Command::RunSilverRefresh => Box::pin(remote_lakehouse_job::run_silver_refresh()),
-        Command::CheckR2RuntimeTarget => {
-            Box::pin(async { bronze_object_storage::live_write_target_preflight() })
-        }
         Command::PublishAdministrativeBoundaryPostgis => {
             Box::pin(administrative_boundary_postgis_publish::run())
         }

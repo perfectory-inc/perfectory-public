@@ -42,10 +42,9 @@ pub use iceberg_rest_catalog::{
 };
 pub use lakehouse_batch_audit::{PgLakehouseBatchRunAudit, PgLakehouseBatchRunRepository};
 pub use lakehouse_config::{
-    live_lakehouse_smoke_enabled, validate_lakehouse_smoke_table_name, CatalogClientSettings,
-    CatalogLocation, CatalogReaderToken, CatalogWriterToken, LakehouseCatalogClient,
-    LakehouseCatalogConfig, LakehouseCatalogConfigError, LakehouseCatalogProvider,
-    LakehouseCatalogReaderSettings, LakehouseCatalogWriterSettings, DEFAULT_LAKEHOUSE_SMOKE_TABLE,
+    CatalogClientSettings, CatalogLocation, CatalogReaderToken, CatalogWriterToken,
+    LakehouseCatalogClient, LakehouseCatalogConfig, LakehouseCatalogConfigError,
+    LakehouseCatalogProvider, LakehouseCatalogReaderSettings, LakehouseCatalogWriterSettings,
 };
 pub use lakehouse_registry::{PgLakehouseRegistryRepository, PgLakehouseRegistryUnitOfWork};
 pub use snapshot_pin::{KeptBy, ReaderTag, SnapshotPin};

@@ -89,66 +89,6 @@ pub struct StreamingPutObjectRequest {
     pub sha256: Option<String>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-/// Result of a successful object storage smoke round trip.
-pub struct ObjectStorageSmokeReport {
-    /// Object key used for the smoke object.
-    pub key: String,
-    /// Number of bytes written and read back exactly.
-    pub bytes_verified: usize,
-    /// Number of successful write requests in this smoke run.
-    pub put_request_count: u64,
-    /// Number of successful read requests in this smoke run.
-    pub get_request_count: u64,
-    /// Number of successful delete requests in this smoke run.
-    pub delete_request_count: u64,
-}
-
-impl ObjectStorageSmokeReport {
-    /// Renders this smoke report as Prometheus text exposition.
-    ///
-    /// The object key is intentionally not included as a label to avoid high-cardinality
-    /// scrape output and accidental disclosure of provider-relative paths.
-    #[must_use]
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "a gauge is an f64; the verified bytes stay exact below 2^53"
-    )]
-    pub fn to_prometheus_metrics(&self, source: &str) -> String {
-        // A recorder of its own (`metrics-exporter-prometheus`): it writes `# HELP` and `# TYPE` and
-        // escapes label values.
-        let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
-        metrics::with_local_recorder(&recorder, || {
-            metrics::describe_counter!(
-                "foundation_platform_r2_smoke_request_total",
-                "R2 smoke operation requests completed by the latest smoke run."
-            );
-            metrics::describe_gauge!(
-                "foundation_platform_r2_smoke_bytes_verified",
-                "Bytes written and read back exactly by the latest R2 smoke run."
-            );
-            for (operation, count) in [
-                ("put", self.put_request_count),
-                ("get", self.get_request_count),
-                ("delete", self.delete_request_count),
-            ] {
-                metrics::counter!(
-                    "foundation_platform_r2_smoke_request_total",
-                    "source" => source.to_owned(),
-                    "operation" => operation
-                )
-                .absolute(count);
-            }
-            metrics::gauge!(
-                "foundation_platform_r2_smoke_bytes_verified",
-                "source" => source.to_owned()
-            )
-            .set(self.bytes_verified as f64);
-        });
-        recorder.handle().render()
-    }
-}
-
 /// Checksum + size of an existing object obtained by reading its bytes back and rehashing them.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StreamingObjectRehash {

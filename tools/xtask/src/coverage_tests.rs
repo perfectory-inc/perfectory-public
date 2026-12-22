@@ -355,10 +355,8 @@ fn the_repository_runs_every_test_it_holds() {
         .iter()
         .map(|(lane, _)| *lane)
         .collect();
-    for lane in ["postgres", "r2", "lakehouse", "data-go-kr"] {
-        assert!(
-            lanes.contains(&lane),
-            "foundation lane {lane} found no target: {lanes:?}"
-        );
-    }
+    assert!(
+        lanes.contains(&"postgres"),
+        "the foundation postgres lane found no target: {lanes:?}"
+    );
 }

@@ -18,10 +18,6 @@ const TOKEN_ENV: &str = foundation_shared_kernel::settings::names::LAKEHOUSE_CAT
 const READER_TOKEN_ENV: &str =
     foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_READER_TOKEN;
 
-/// Default read-only Iceberg table used by live lakehouse smoke tests.
-pub const DEFAULT_LAKEHOUSE_SMOKE_TABLE: lakehouse_domain::TableName =
-    lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES.table_name;
-
 /// Supported lakehouse catalog providers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LakehouseCatalogProvider {
@@ -343,67 +339,4 @@ pub enum LakehouseCatalogConfigError {
     /// The selected catalog provider is unsupported.
     #[error("unknown lakehouse catalog provider: {0}")]
     UnknownProvider(String),
-
-    /// A live smoke table name is ambiguous or unsafe.
-    #[error("invalid lakehouse smoke table name: {0}")]
-    InvalidSmokeTableName(String),
-}
-
-/// Returns whether live lakehouse smoke tests should touch the configured catalog.
-#[must_use]
-pub fn live_lakehouse_smoke_enabled(value: Option<&str>) -> bool {
-    matches!(value, Some("1"))
-}
-
-/// Validates a table name used by the read-only live smoke.
-///
-/// # Errors
-/// Returns `LakehouseCatalogConfigError::InvalidSmokeTableName` for ambiguous path-like values.
-pub fn validate_lakehouse_smoke_table_name(
-    table_name: &str,
-) -> Result<(), LakehouseCatalogConfigError> {
-    if table_name.is_empty() {
-        return Err(invalid_smoke_table_name("must not be empty"));
-    }
-    if table_name.trim() != table_name {
-        return Err(invalid_smoke_table_name(
-            "must not contain leading or trailing whitespace",
-        ));
-    }
-    if table_name.starts_with('/') {
-        return Err(invalid_smoke_table_name("must not be an absolute path"));
-    }
-    if table_name.contains('/') || table_name.contains('\\') || table_name.contains("..") {
-        return Err(invalid_smoke_table_name(
-            "must not contain path separators or traversal",
-        ));
-    }
-    let parts = table_name.split('.').collect::<Vec<_>>();
-    if parts.len() < 2 {
-        return Err(invalid_smoke_table_name(
-            "must include at least namespace and table",
-        ));
-    }
-    if parts.iter().any(|part| part.is_empty()) {
-        return Err(invalid_smoke_table_name(
-            "must not contain empty namespace or table segments",
-        ));
-    }
-    if parts
-        .iter()
-        .any(|part| !part.bytes().all(is_stable_identifier_byte))
-    {
-        return Err(invalid_smoke_table_name(
-            "must use lowercase ASCII letters, digits, or underscores",
-        ));
-    }
-    Ok(())
-}
-
-fn invalid_smoke_table_name(reason: &str) -> LakehouseCatalogConfigError {
-    LakehouseCatalogConfigError::InvalidSmokeTableName(reason.to_owned())
-}
-
-const fn is_stable_identifier_byte(byte: u8) -> bool {
-    byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'
 }

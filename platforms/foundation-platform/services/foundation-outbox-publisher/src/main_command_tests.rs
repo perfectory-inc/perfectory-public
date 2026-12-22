@@ -508,7 +508,6 @@ fn boundary_publication_commands_are_explicit() -> anyhow::Result<()> {
             "write-official-administrative-boundary-source-snapshot",
             Command::WriteOfficialAdministrativeBoundarySourceSnapshot,
         ),
-        ("check-r2-runtime-target", Command::CheckR2RuntimeTarget),
         (
             "publish-administrative-boundary-postgis",
             Command::PublishAdministrativeBoundaryPostgis,

@@ -15,7 +15,6 @@ use std::process::{exit, Command};
 mod cargo_verify;
 mod ci;
 mod coverage;
-mod live;
 mod process;
 mod python_node;
 mod selection;
@@ -410,64 +409,11 @@ const AREAS: &[Area] = &[
         ],
         // Foundation's DB-backed reads tests (catalog_*_reads, …) are `#[ignore]`
         // and need a migrated + seeded Postgres: CI's postgres-integration job provides it.
-        // The backends that the Postgres sweep used to run against nothing.
-        live_lanes: &[
-            LiveLane {
-                name: "postgres",
-                required_env: &["DATABASE_URL"],
-                gating: LaneGating::Ignored,
-            },
-            LiveLane {
-                name: "r2",
-                // Both ignored tests in r2_smoke_contract are selected by
-                // `--ignored`, and the second asserts on the INVENTORY switch,
-                // which nothing in the repository exports. Naming it here turns
-                // "the lane cannot work" from a surprise into a refusal.
-                required_env: &[
-                    "FOUNDATION_PLATFORM_R2_LIVE_SMOKE",
-                    "FOUNDATION_PLATFORM_R2_INVENTORY_LIVE_SMOKE",
-                    "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
-                    "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
-                    "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY",
-                    "FOUNDATION_PLATFORM_RUNTIME_ENV",
-                    "FOUNDATION_PLATFORM_EXECUTION_CONTEXT",
-                    "FOUNDATION_PLATFORM_R2_LIVE_SMOKE_BUCKET",
-                    "FOUNDATION_PLATFORM_R2_LIVE_WRITE_CONFIRM",
-                ],
-                gating: LaneGating::Ignored,
-            },
-            LiveLane {
-                name: "lakehouse",
-                required_env: &[
-                    "FOUNDATION_PLATFORM_LAKEHOUSE_LIVE_SMOKE",
-                    "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER",
-                    "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI",
-                    "FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE",
-                    "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN",
-                ],
-                gating: LaneGating::Ignored,
-            },
-            // Diagnostic, not a gate. Every one of the 22 data.go.kr endpoints in
-            // `public-source-endpoint-catalog.v1.json` — ten building-register and twelve
-            // real-transaction — carries `source_acquisition_lane: disabled_api_duplicate`, and
-            // no collector selects any of them (the API national-collection path is deleted). Bulk is the
-            // source for both: hub.go.kr for the building register, rt.molit.go.kr for real
-            // transactions. This lane therefore proves the provider still answers, which is worth
-            // knowing and is not worth blocking on.
-            //
-            // Treating it as a lane to "turn on" wastes a real service key on a path the platform
-            // has decided not to use, and the provider is intermittently down besides — three
-            // consecutive probes returned 200, 503 SERVICETIMEOUT_ERROR, 200. Run it deliberately
-            // when the question is "does the API still work", never as a precondition for release.
-            LiveLane {
-                name: "data-go-kr",
-                required_env: &[
-                    "FOUNDATION_PLATFORM_DATA_GO_KR_LIVE_SMOKE",
-                    "DATA_GO_KR_SERVICE_KEY",
-                ],
-                gating: LaneGating::Ignored,
-            },
-        ],
+        live_lanes: &[LiveLane {
+            name: "postgres",
+            required_env: &["DATABASE_URL"],
+            gating: LaneGating::Ignored,
+        }],
     },
     Area {
         slug: "identity",
@@ -610,7 +556,9 @@ fn main() {
             });
             // Whether every area's tests have a CI job is a fact of the whole repository, so it is read once.
             let target = args.get(1).map(String::as_str);
-            if part != VerifyPart::Suites && matches!(target, Some("all" | "tooling" | "tools/xtask")) {
+            if part != VerifyPart::Suites
+                && matches!(target, Some("all" | "tooling" | "tools/xtask"))
+            {
                 repository_coverage(&mut log);
             }
             match args.get(1).map(String::as_str) {
@@ -667,13 +615,9 @@ fn main() {
                 exit(1);
             }
         }
-        Some("live") => {
-            if let Err(message) = live::run(&repo_root(), &args[1..]) {
-                eprintln!("xtask live: {message}");
-                exit(1);
-            }
-        }
-        _ => fail_usage("usage: cargo xtask <verify <area|all> | integration <area|all> | docs | live r2-lakehouse | ci <command>>"),
+        _ => fail_usage(
+            "usage: cargo xtask <verify <area|all> | integration <area|all> | docs | ci <command>>",
+        ),
     }
 }
 

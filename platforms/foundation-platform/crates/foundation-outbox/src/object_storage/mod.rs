@@ -25,11 +25,10 @@ pub use inventory::{
 };
 pub use logging::LoggingObjectStorage;
 pub use r2::{
-    r2_bytes_written, validate_r2_smoke_object_key, ConditionalWrite, KeyNamespaceSettings,
-    LakehouseBucket, LakehouseReaderKeys, LakehouseReaderSettings, LakehouseWriterKeys,
-    LakehouseWriterSettings, R2KeyNamespace, R2MultipartUploadReport, R2MultipartUploadWriter,
-    R2ObjectStorage, R2ObjectStorageConfig, R2ReadRequestMetrics, R2SeekableObjectReader,
-    DEFAULT_R2_SMOKE_OBJECT_KEY, RUNTIME_ENVIRONMENT_ENV, STAGING_KEY_PREFIX,
+    r2_bytes_written, ConditionalWrite, KeyNamespaceSettings, LakehouseBucket, LakehouseReaderKeys,
+    LakehouseReaderSettings, LakehouseWriterKeys, LakehouseWriterSettings, R2KeyNamespace,
+    R2MultipartUploadReport, R2MultipartUploadWriter, R2ObjectStorage, R2ObjectStorageConfig,
+    R2ReadRequestMetrics, R2SeekableObjectReader, RUNTIME_ENVIRONMENT_ENV, STAGING_KEY_PREFIX,
     STAGING_MULTIPART_THRESHOLD_ENV,
 };
 pub use r2::{
@@ -37,8 +36,8 @@ pub use r2::{
     WORK_REGION_ENV,
 };
 pub use requests::{
-    ByteStream, CreateOnlyCopyObjectRequest, ObjectStorageSmokeReport, ObjectWriteMode,
-    PutObjectRequest, StreamingObjectRehash, StreamingPutObjectRequest, SINGLE_COPY_MAX_BYTES,
+    ByteStream, CreateOnlyCopyObjectRequest, ObjectWriteMode, PutObjectRequest,
+    StreamingObjectRehash, StreamingPutObjectRequest, SINGLE_COPY_MAX_BYTES,
 };
 
 pub use serving_file::{
