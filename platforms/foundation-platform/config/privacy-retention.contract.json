@@ -79,8 +79,8 @@
     {
       "kind": "access_record",
       "on_leave": "keep",
-      "days": 365,
-      "basis": "개인정보의 안전성 확보조치 기준 제8조 (at least 1 year; 2 years above 50,000 people), 통신비밀보호법 시행령 제41조 (3 months). Kept by age, not erased per person.",
+      "days": 730,
+      "basis": "개인정보의 안전성 확보조치 기준 제8조 (at least 1 year; 2 years above 50,000 people, kept so from the start: no one watches for the day the number is passed), 통신비밀보호법 시행령 제41조 (3 months). Kept by age, not erased per person.",
       "stores": ["gongzzang.audit_log"]
     },
     {
