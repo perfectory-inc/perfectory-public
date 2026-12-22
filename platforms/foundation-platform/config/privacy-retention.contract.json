@@ -7,7 +7,9 @@
     "bucket_from": "audit.bucket",
     "requests_prefix": "privacy/erasure/requests/",
     "results_prefix": "privacy/erasure/results/",
-    "reason": "The audit bucket (versioned, private, never in a database backup): requests_prefix<member_id>.json is the request ({member_id, requested_at}), which the member service only creates (If-None-Match); results_prefix<member_id>.json is the erasure run's result (when, and how many rows each store lost), which only the run's role writes. Ids and counts only."
+    "reason": "The audit bucket (versioned, private, never in a database backup): requests_prefix<member_id>.json is the request ({member_id, requested_at}), which the member service only creates (If-None-Match); results_prefix<member_id>.json is the erasure run's result (when, and how many rows each store lost), which only the run's role writes. Ids and counts only.",
+    "days": null,
+    "days_reason": "Never deleted: a member who left must be erased again after any restore, so a request outlives the oldest backup (backup.monthly.delete_after_days, a year). The audit bucket has no lifecycle rule and no role deletes from it."
   },
   "kinds": [
     {

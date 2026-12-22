@@ -1036,7 +1036,7 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
                    for action in statement.get("actions", []) if action.startswith("backup:")]
         self.assertNotIn("backup:*", backups)
         for call in ("backup:StartCopyJob", "backup:StartBackupJob", "backup:StartRestoreJob", "backup:DeleteRecoveryPoint",
-                     "backup:PutBackupVaultLockConfiguration", "backup:UpdateRecoveryPointLifecycle"):
+                     "backup:DeleteBackupVaultLockConfiguration", "backup:UpdateRecoveryPointLifecycle"):
             self.assertEqual([action for action in backups if fnmatch.fnmatchcase(call, action)], [], call)
         sharing = ci()["sharing"]
         for call in ("backup:PutBackupVaultAccessPolicy", "backup:PutBackupVaultSharingPolicy", "backup:CreateRestoreAccessBackupVault"):

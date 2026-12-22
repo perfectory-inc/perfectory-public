@@ -140,7 +140,7 @@ last_reviewed: 2026-12-22
 |---|---|---|---|---|---|
 | S54 | DB 백업은 같은 리전만(일 35일, 월 1년, 월 복원 연습). 다른 리전 사본은 비용 때문에 뺐다 | 다른 리전·계정 사본 | 새 이유로 다시 열 때(리전 장애 대비 요구) | 1년 39~167 | `platforms/foundation-platform/config/aws-platform.contract.json` (`backup`), `platforms/foundation-platform/infra/aws/backup.tf` |
 | S55 | Bronze 는 R2 한 버킷 한 벌(무기한 잠금) | 다른 제공자·리전 사본 | 미정(저장비 2배) | 저장비 2배 | `platforms/foundation-platform/config/lakehouse-bucket.contract.json` |
-| S56 | Backup Vault Lock 없음, 감사 버킷은 버전만(Object Lock 없음), 감사 KMS 키 교체 없음 | Vault Lock(governance), Object Lock, 키 교체와 키 원장 | 리전 사본을 다시 열 때, 감사 요구 | 소액 | `platforms/foundation-platform/infra/aws/audit.tf`, `platforms/foundation-platform/infra/aws/backup.tf` |
+| S56 | 월간 DB 백업은 Vault Lock(governance)으로 잠겼다(2026-12-22, 풀 수 있는 것은 사람의 관리자 SSO 와 루트뿐). 감사 버킷은 버전만(Object Lock 없음). 자동 교체가 되는 KMS 키는 모두 켜져 있고, 서명 키와 HMAC 키는 KMS 가 자동으로 바꾸지 못한다 | 감사 기록도 Object Lock | 보안 기록만 담는 AWS 계정을 만들지 정한 뒤 | 0 | `platforms/foundation-platform/infra/aws/audit.tf`, `platforms/foundation-platform/infra/aws/backup.tf` |
 | S57 | **끝남 2026-12-20**: 복원 연습이 복원한 DB 에 로그인해 표와 행을 세고 카나리 연락처를 연 뒤 지운다. 첫 연습은 2027-01-02 | 복원본 내용 검증 | 끝남 | 소액 | `platforms/foundation-platform/config/aws-platform.contract.json` (`backup.restore_test`) |
 | S58 | **끝남 2026-12-19**: 카탈로그 DB 도 월 1년 스냅샷과 월 복원 연습에 들어 있다 | 월 1년 스냅샷과 복원 연습 | 끝남 | 두 DB 약 4 | `platforms/foundation-platform/config/lakekeeper-prod.contract.json`, `platforms/foundation-platform/infra/aws/backup.tf` |
 | S59 | 고객 사진 사본은 하나(버전 30일, Object Lock·다른 리전 없음) | Object Lock, 다른 리전 사본 | 결정 때(지우기 규칙과 같이 봄) | 1 이하 | 없음(main 에 아직 없음) |

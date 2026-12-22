@@ -868,6 +868,44 @@ resource "aws_cloudwatch_event_target" "alarm_state" {
   }
 }
 
+# CloudFront's metrics, so their alarms, are in us-east-1 alone (infra/cdn's front alarm). Their state changes go to this
+# Region's bus, where the rule above tells them like any other alarm's.
+resource "aws_cloudwatch_event_rule" "alarm_state_global" {
+  region      = "us-east-1"
+  name        = "${local.contract.alarms.topic}-state"
+  description = "Every alarm's state change in this Region goes to the bus of ${local.contract.region}, which tells it."
+  event_pattern = jsonencode({
+    source        = ["aws.cloudwatch"]
+    "detail-type" = ["CloudWatch Alarm State Change"]
+  })
+}
+
+data "aws_iam_policy_document" "alarm_relay" {
+  statement {
+    actions   = ["events:PutEvents"]
+    resources = ["arn:aws:events:${local.contract.region}:${local.contract.account.id}:event-bus/default"]
+  }
+}
+
+resource "aws_iam_role" "alarm_relay" {
+  name                 = "${local.contract.alarms.topic}-relay"
+  assume_role_policy   = data.aws_iam_policy_document.events_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+resource "aws_iam_role_policy" "alarm_relay" {
+  name   = "relay"
+  role   = aws_iam_role.alarm_relay.id
+  policy = data.aws_iam_policy_document.alarm_relay.json
+}
+
+resource "aws_cloudwatch_event_target" "alarm_state_global" {
+  region   = "us-east-1"
+  rule     = aws_cloudwatch_event_rule.alarm_state_global.name
+  arn      = "arn:aws:events:${local.contract.region}:${local.contract.account.id}:event-bus/default"
+  role_arn = aws_iam_role.alarm_relay.arn
+}
+
 output "ecs_cluster" {
   value = aws_ecs_cluster.platform.name
 }

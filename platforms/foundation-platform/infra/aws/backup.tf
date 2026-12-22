@@ -25,6 +25,14 @@ resource "aws_backup_vault" "platform" {
   name = local.backup.vault
 }
 
+# Locked in governance mode (contract backup.lock_reason): no changeable_for_days, which would make it compliance mode and
+# irreversible.
+resource "aws_backup_vault_lock_configuration" "platform" {
+  backup_vault_name  = aws_backup_vault.platform.name
+  min_retention_days = local.backup.daily.retention_days
+  max_retention_days = local.backup.monthly.delete_after_days
+}
+
 data "aws_iam_policy_document" "backup_assume" {
   statement {
     actions = ["sts:AssumeRole"]

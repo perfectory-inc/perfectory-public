@@ -1,0 +1,43 @@
+"""The backup vault's governance lock (contract backup.lock_reason): CI sets it to the contract's numbers alone, and no CI
+role lifts it, deletes a backup or shortens its life; compliance mode, which nobody could undo, is never asked for."""
+
+from __future__ import annotations
+
+import fnmatch
+import unittest
+
+from aws_stack import PLATFORM, STACK, blocks, body, statements
+
+CI_STACK = PLATFORM / "infra" / "aws-ci"
+NEVER = ("DeleteBackupVaultLockConfiguration", "DeleteRecoveryPoint", "DisassociateRecoveryPoint", "UpdateRecoveryPointLifecycle")
+
+
+class TheVaultsLock(unittest.TestCase):
+    def test_the_vault_is_locked_between_the_two_periods_and_not_in_compliance_mode(self) -> None:
+        self.assertEqual(body("aws_backup_vault_lock_configuration.platform", STACK), {
+            "backup_vault_name": "${aws_backup_vault.platform.name}",
+            "min_retention_days": "${local.backup.daily.retention_days}",
+            "max_retention_days": "${local.backup.monthly.delete_after_days}"})
+
+    def test_ci_sets_that_lock_alone_and_never_lifts_it(self) -> None:
+        documents = {address: statements(address, CI_STACK) for address, _ in blocks(CI_STACK)
+                     if address.startswith("data.aws_iam_policy_document.")}
+        locks = [statement for each in documents.values() for statement in each.values()
+                 if any("VaultLock" in action for action in statement.get("actions", []))]
+        self.assertEqual([(each["actions"], each["resources"]) for each in locks], [
+            (["backup:PutBackupVaultLockConfiguration"],
+             ["arn:aws:backup:${local.region}:${local.account}:backup-vault:${local.contract.backup.vault}"])])
+        self.assertEqual([(each["test"], each["variable"], each["values"]) for each in locks[0]["condition"]], [
+            ("NumericEquals", "backup:MinRetentionDays", ["${local.contract.backup.daily.retention_days}"]),
+            ("NumericEquals", "backup:MaxRetentionDays", ["${local.contract.backup.monthly.delete_after_days}"]),
+            ("Null", "backup:ChangeableForDays", ["true"])])
+        for address, each in documents.items():
+            for sid, statement in each.items():
+                if statement.get("effect", "Allow") == "Allow":
+                    granted = [action for action in statement.get("actions", []) for call in NEVER
+                               if fnmatch.fnmatchcase(f"backup:{call}", action)]
+                    self.assertEqual(granted, [], f"{address} {sid}")
+
+
+if __name__ == "__main__":
+    unittest.main()

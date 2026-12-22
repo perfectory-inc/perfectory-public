@@ -143,6 +143,11 @@ class EveryAlarmTakesOneWayToTheChannel(unittest.TestCase):
         self.assertEqual(pattern.count("previousState"), 1)
         self.assertNotIn("INSUFFICIENT_DATA", pattern)
         self.assertEqual(references(pattern), [], "it names no alarm: a new one is told from the day it is made")
+        # An alarm of us-east-1 (CloudFront's) reaches this rule through the bus, whole and under no rule of its own.
+        relay, target = body("aws_cloudwatch_event_rule.alarm_state_global"), body("aws_cloudwatch_event_target.alarm_state_global")
+        self.assertEqual((relay["region"], target["region"], references(relay["event_pattern"])), ("us-east-1", "us-east-1", []))
+        self.assertNotIn("alarmName", relay["event_pattern"])
+        self.assertEqual(target["arn"], "arn:aws:events:${local.contract.region}:${local.contract.account.id}:event-bus/default")
         # Left out by name: Application Auto Scaling's own, and going into ALARM the near-limit ones (told by service).
         self.assertEqual(sorted(set(re.findall(r'"([^"]*\*[^"]*)"', pattern))), ["*-near-limit", "TargetTracking-*"])
         for address, value in aws_stack.blocks():

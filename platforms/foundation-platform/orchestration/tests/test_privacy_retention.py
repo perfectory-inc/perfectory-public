@@ -134,6 +134,14 @@ class RetentionContract(unittest.TestCase):
                     self.assertIsNotNone(expiry_of(store, kind, self.platform),
                                          f"{store} is kept {kind['days']} days and nothing ends it")
 
+    def test_the_erasure_ledger_outlives_every_backup(self):
+        # A restore brings a member back; only the ledger says to erase them again. No rule may expire it.
+        self.assertIsNone(self.contract["ledger"]["days"])
+        for path in (PLATFORM / "infra").glob("*/*.tf"):
+            for block in re.findall(r'"aws_s3_bucket_lifecycle_configuration" "\w+" \{(.*?)\n\}', text(path), re.S):
+                self.assertNotIn("aws_s3_bucket.audit.", block, path.name)
+                self.assertNotIn("audit.bucket", block, path.name)
+
     def test_the_backup_sentence_matches_the_backups_the_stack_keeps(self):
         backup = self.contract["backup"]
         pitr = at(self.platform, backup["pitr_days_from"])
