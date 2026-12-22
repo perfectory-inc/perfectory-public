@@ -130,7 +130,7 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
 
     def test_round_two_s_flows_count_their_own_bounds_and_ask_the_contracts_services(self):
         listing, data, catalog = (LOAD["flows"][name] for name in ("listing_read", "data_read", "catalog_read"))
-        self.assertEqual(1 + listing["details_per_list"], listing["max_requests_per_iteration"])
+        self.assertEqual(2 + listing["details_per_list"], listing["max_requests_per_iteration"])
         self.assertEqual(4, data["max_requests_per_iteration"])
         self.assertEqual(catalog["tables_per_look"], catalog["max_requests_per_iteration"])
         self.assertEqual((listing["setup_requests"], data["setup_requests"], catalog["setup_requests"]),

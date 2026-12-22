@@ -271,3 +271,29 @@ test("behind the front door the allowance is the visitor's, named by CloudFront 
   await ask(64500, "192.0.2.7:51234");
   assert.deepEqual(keys, ["192.0.2.7", "2001:db8::5", "198.51.100.9", "198.51.100.9"]);
 });
+
+test("our own server's request counts on the member whose token it passes on, anyone else's on their address", async () => {
+  const keys = [];
+  const counted = {
+    ...env(),
+    VISITOR_RATE_LIMIT: { limit: async ({ key }) => (keys.push(key), { success: true }) },
+    SERVER_ADDRESS: "198.51.100.9",
+  };
+  const ask = (address, token) =>
+    answer(
+      new Request("https://api.example.test/v1/listings", {
+        headers: { "cf-connecting-ip": address, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      }),
+      counted,
+      send,
+    );
+  await ask("198.51.100.9", "one");
+  await ask("198.51.100.9", "two");
+  await ask("198.51.100.9", "one");
+  await ask("198.51.100.9");
+  await ask("192.0.2.7", "one");
+  assert.match(keys[0], /^member:[0-9a-f]{64}$/);
+  assert.notEqual(keys[0], keys[1]);
+  assert.equal(keys[0], keys[2]);
+  assert.deepEqual(keys.slice(3), ["198.51.100.9", "192.0.2.7"]);
+});

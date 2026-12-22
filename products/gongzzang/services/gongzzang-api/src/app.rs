@@ -114,6 +114,11 @@ async fn async_main() -> Result<(), StartupError> {
             get(routes::listings::pass_to_platform).post(routes::listings::pass_to_platform),
         )
         .route("/listings/mine", get(routes::listings::pass_to_platform))
+        // The map's tiles of the same listings, under the same filters.
+        .route(
+            "/listings/tiles/{z}/{x}/{y}",
+            get(routes::listings::pass_to_platform),
+        )
         // A transition, `{id}:{action}` (submit, close): one segment, as the platform's.
         .route(
             "/listings/{id}",

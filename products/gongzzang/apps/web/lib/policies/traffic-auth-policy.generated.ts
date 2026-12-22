@@ -226,6 +226,20 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
   },
   {
     kind: "template",
+    targetPath: "listings/tiles/:z/:x/:y",
+    methods: ["GET"],
+    exposureClass: "authenticated_user",
+    requiredRoles: [],
+    rate: {
+      keyPrefix: "api-proxy:map-tile-read",
+      keyStrategy: "session_sub",
+      limit: 720,
+      windowSec: 60,
+      problemType: "proxy/too-many-requests",
+    },
+  },
+  {
+    kind: "template",
     targetPath: "listings/:id",
     methods: ["GET"],
     exposureClass: "authenticated_user",

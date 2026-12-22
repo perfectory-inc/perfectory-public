@@ -85,6 +85,18 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     },
     BackendRoutePolicy {
         method: "GET",
+        path: "/listings/tiles/{z}/{x}/{y}",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:map-tile-read",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 720,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "GET",
         path: "/listings/{id}",
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",

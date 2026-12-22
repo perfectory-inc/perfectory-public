@@ -238,6 +238,8 @@ async function forward(req: NextRequest, params: { path: string[] }): Promise<Ne
       headers: {
         "content-type": contentType,
         "x-request-id": responseRequestId,
+        // An answer to a session is its member's alone: no cache on the way keeps it.
+        ...(exposureGate.session ? { "cache-control": "private, no-store" } : {}),
       },
     });
   } catch {
@@ -253,7 +255,8 @@ async function forward(req: NextRequest, params: { path: string[] }): Promise<Ne
 }
 
 function isBinaryProxyResponse(contentType: string): boolean {
-  return contentType.toLowerCase().startsWith("image/");
+  const type = contentType.toLowerCase();
+  return type.startsWith("image/") || type.startsWith("application/vnd.mapbox-vector-tile");
 }
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
