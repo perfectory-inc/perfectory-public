@@ -57,7 +57,7 @@ last_reviewed: 2026-12-22
 | S09 | API 서비스(매물·회원·데이터·공짱)는 가장 작은 크기(0.25 vCPU·0.5 GB) 한 개. 공짱과 공짱이 부르는 회원은 사장 확인용 한 대씩(공짱 2026-12-20, 회원 2026-12-21, 출시 때 그대로 운영), 데이터 API 는 12월에 0개 | 최소 2개, 측정한 크기, 자동확장 | 출시(회원·공짱 2개 이상), 2027-01(데이터 API 상시), 이후 S01 신호 | 회원 8.3, 공짱 16.6, 데이터 25.5 | `platforms/foundation-platform/infra/aws/member-api.tf`, `platforms/foundation-platform/infra/aws/gongzzang.tf`, `platforms/foundation-platform/infra/aws/data-api.tf`, `platforms/foundation-platform/infra/aws/listing-api.tf` |
 | S10 | 동시 run 상한 8(DB 연결 150 을 모든 접속자에게 나눈 값. 12-22 공짱·매물 API 를 최대 3대로 늘리며 그 풀을 최대 대수로 세어 10 → 8) | 연결 풀러(RDS Proxy·PgBouncer) 뒤에서 더 많이 | run 대기가 길어질 때 | RDS Proxy 는 vCPU 당 과금 | `platforms/foundation-platform/config/aws-platform.contract.json` (`dagster.run_queue`, `database.connection_budget`), `platforms/foundation-platform/orchestration/deploy/dagster.yaml` (`max_concurrent_runs`) |
 | S11 | 자동화 센서 300초 간격, 12월 말까지 일정·센서 모두 멈춤 | 데몬 크기에 맞춘 짧은 간격 | 신선도 요구가 하루보다 짧아질 때 | 데몬 크기에 따름 | `platforms/foundation-platform/config/aws-platform.contract.json` (`dagster.automation`) |
-| S98 | Dagster 데몬이 센서·일정·백필을 하나씩 평가한다(기본값) | `use_threads`·`num_workers` 로 나란히 | 출시 전: 켜고 DB 부하를 전후로 재서, 나빠지면 숫자를 적고 닫는다 | 0 | `platforms/foundation-platform/orchestration/deploy/dagster.yaml` |
+| S98 | Dagster 데몬이 센서·일정·백필을 하나씩 평가한다(기본값) | `use_threads`·`num_workers` 로 나란히 | 평가가 간격 안에 못 끝날 때. DB 에 질의가 몰려 부하를 먼저 본다 | 0 | `platforms/foundation-platform/orchestration/deploy/dagster.yaml` |
 | S12 | AI 노드는 물리 호스트 한 대(GPU 하나) | 여러 노드나 관리형 추론 | 모델이 그 호스트의 메모리·디스크에 안 맞을 때, 호스트 장애 | 미정 | `platforms/intelligence-platform/config/ai-node.contract.json` |
 
 ### 데이터베이스
@@ -92,9 +92,9 @@ last_reviewed: 2026-12-22
 | S29 | 직원 MFA 선택(패스키·OTP 스스로 등록, 12-21 사장 결정으로 12-20 강제를 되돌림), 회원과 같은 Zitadel 인스턴스(조직만 분리), 외부 IdP 꺼짐, 비상 계정 있음(12-20, 읽으면 Slack 급한 경보) | 직원 신원 시스템 분리(별도 인스턴스나 직원 SSO), 비상 계정을 하드웨어 보안 키로 | 직원이 늘거나 직원 SSO 를 들일 때 | 0 | `platforms/identity-platform/config/staff-login-policy.v1.json` |
 | S30 | 관리·로그인 토큰이 오래 산다 | 짧은 수명과 자동 교체 | 직원 증가, 보안 감사 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`identity.zitadel`) |
 | S33 | 직원 주체가 한 명이다 | 직원 디렉터리와 역할별 권한 | 직원을 들일 때 | 0 | `platforms/foundation-platform/config/ledger-dumps.contract.json` |
-| S99 | Zitadel 인스턴스 관리자와 로그인 클라이언트가 직원 조직 안에 있다. 고객이 없는 조직이라 공식 안내도 허용한다 | 관리 전용 조직 | 출시 전: 비상 계정으로 들어가지는 것을 먼저 확인하고 코드로 옮긴다 | 0 | `platforms/foundation-platform/infra/identity-zitadel/main.tf` |
-| S100 | 틀린 비밀번호에 계정 잠금이 없다. 지연(최대 10초)과 IP 제한이 막는다. 잠금은 남의 계정을 잠그는 장난에 쓰인다 | 위험 신호를 보는 잠금·추가 확인 | 출시 전: 장난으로 남을 잠그지 못하는 횟수와 풀리는 길을 정해 건다 | 0 | `platforms/foundation-platform/infra/identity-zitadel/main.tf` |
-| S101 | Lakekeeper 와 OpenFGA 사이 gRPC 가 평문이다. 사설망 안이고, 인증서를 만들고 돌리는 일이 더 크다 | 서비스 사이 TLS | 출시 전 | 인증서 관리 | `platforms/foundation-platform/infra/aws-lakekeeper/authz.tf`, `platforms/foundation-platform/infra/aws-lakekeeper/catalog.tf` |
+| S99 | Zitadel 인스턴스 관리자와 로그인 클라이언트가 직원 조직 안에 있다. 고객이 없는 조직이라 공식 안내도 허용한다 | 관리 전용 조직 | 직원을 들일 때(S29·S33) | 0 | `platforms/foundation-platform/infra/identity-zitadel/main.tf` |
+| S100 | 틀린 비밀번호에 계정 잠금이 없다. 지연(최대 10초)과 IP 제한이 막는다. 잠금은 남의 계정을 잠그는 장난에 쓰인다 | 위험 신호를 보는 잠금·추가 확인 | IP 를 바꿔 가며 맞혀 보는 공격이 로그에 보일 때 | 0 | `platforms/foundation-platform/infra/identity-zitadel/main.tf` |
+| S101 | Lakekeeper 와 OpenFGA 사이 gRPC 가 평문이다. 사설망 안이고, 인증서를 만들고 돌리는 일이 더 크다 | 서비스 사이 TLS | 계정이나 망을 나눌 때(S66), 감사 요구 | 인증서 관리 | `platforms/foundation-platform/infra/aws-lakekeeper/authz.tf`, `platforms/foundation-platform/infra/aws-lakekeeper/catalog.tf` |
 | S83 | Zitadel 메일은 SES SMTP 자격(IAM 사용자 키 하나), 손으로 바꾼다(SSO 적용) | 키 자동 교체(Secrets Manager 교체 함수) | 키가 샜다는 신호, 보안 감사, 직원 증가 | 0 | `platforms/foundation-platform/infra/aws-mail-root/smtp.tf` |
 
 ### 세션, 검색, 서빙
@@ -123,7 +123,7 @@ last_reviewed: 2026-12-22
 | S46 | by-PNU 내보내기는 run 마다 행 상한 | PNU 앞자리로 run 을 나눔(큰 힙 아님) | 상한에 걸릴 때 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export.rs` |
 | S47 | 건물 묶음이 법정동마다 하나(최대 14.2 MiB) | PNU 범위로 쪼갠 묶음 | 큰 동의 응답 p95·p99 가 목표를 넘을 때 | 소액 | `platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu` |
 | S48 | DuckDB 단계의 저장소 비밀 둘이 글자라 갱신되지 않는다: `work_store`(작업 역할)와 `lakehouse_objects`(R2, 1시간). Iceberg 세션은 이미 스스로 갱신한다 | `work_store` 는 aws 확장의 `credential_chain` + `REFRESH auto`, `lakehouse_objects` 는 우리 자격 명령을 부르는 `process`(되는지 시험) | 1월 전국 실행 전. 담당: 스레드 3 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs` |
-| S102 | DuckDB 가 같은 표를 다시 읽을 때마다 카탈로그에 묻는다 | `MAX_TABLE_STALENESS`(읽기 단계만. 방금 커밋한 판을 못 볼 수 있다) | 출시 전: 카탈로그 요청과 DB 부하를 재고 켜거나, 숫자를 적고 닫는다 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs` |
+| S102 | DuckDB 가 같은 표를 다시 읽을 때마다 카탈로그에 묻는다 | `MAX_TABLE_STALENESS`(읽기 단계만. 방금 커밋한 판을 못 볼 수 있다) | 카탈로그 요청과 DB 부하를 잰 뒤 많으면 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs` |
 | S103 | 카탈로그 토큰 갱신이 손 코드다. iceberg-rust 0.11.0 에 없다 | 라이브러리의 갱신과 표마다 받는 자격 | 새 판이 나올 때 손 코드를 지울 수 있는지 본다 | 0 | `platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/lakehouse_rest_catalog.rs` |
 | S49 | **끝남 2026-12-22**: 시작 조건이 읽는 검사 넷(준비·시간 상한·규칙 멈춤·재시도 예산)은 시도 파티션별이다. 예전에는 다른 시도가 마지막에 끝나면 멈춘 시도의 검사가 읽히지 않아 15분마다 다시 요청될 수 있었다 | 파티션별 검사 | 끝남 | 0 | `platforms/foundation-platform/orchestration/foundation_dagster/lanes.py` |
 | S50 | 일부 적재는 표마다 한 번 커밋하는 길에 아직 없다 | 모두 그 길로 | 각 적재를 고칠 때 | 0 | `tools/semgrep/rules/one-commit-per-table-per-pass.yml` |
@@ -155,7 +155,7 @@ last_reviewed: 2026-12-22
 | S92 | 운영 합성 확인이 없다: 로그인·매물·신고 흐름을 시험 계정으로 도는 canary 가 없고, 인증 쓰기 흐름은 CI Postgres 시험과 1월 실행 때 한 번 손 확인뿐(prod-check 는 읽기와 부하 시험만) | 시험 계정으로 상시 synthetic check(회원 로그인→매물 올리기→신고→결정→알림, 끝나면 지움) | 출시 뒤 첫 사고, 또는 회원 흐름이 늘 때 | Synthetics 흐름마다 수 USD | `platforms/foundation-platform/orchestration/foundation_dagster/prod_check.py` |
 | S87 | CI 천장(모든 CI 역할의 권한 경계) 하나가 크기 한도의 89%(약 5487/6144자, 2026-12-20). 줄을 더하려면 먼저 줄여야 하고, 런타임 토큰 비밀(사진 purge)은 천장이 따로 쥐지 않는다(읽기는 NoWorkloadData 가 막음) | 경계는 작게, 막을 것은 SCP·자원 정책으로 나눈다(조직 SCP 는 한도 5120자씩 여러 개) | 천장에 줄을 더할 일이 생길 때, 계정을 나눌 때(S66) | 0 | `platforms/foundation-platform/infra/aws-ci-root/boundaries.tf` |
 | S63 | 로그 30일(검사·러너 7일), Container Insights 끔 | 중앙 로그 보관, 추적, Container Insights | 사고 분석에 보존이 모자랄 때 | 사용량 비례 | `platforms/foundation-platform/config/aws-platform.contract.json` (`ecs.log_retention_days`) |
-| S104 | run 출력은 Dagster 화면에 없고 CloudWatch 에만 있다 | `S3ComputeLogManager` | 출시 전: 모든 run 역할에 버킷 쓰기 권한이 필요하다. 시험해서 나빠지면 숫자를 적고 닫는다 | 소액 | `platforms/foundation-platform/orchestration/deploy/dagster.yaml` |
+| S104 | run 출력은 Dagster 화면에 없고 CloudWatch 에만 있다 | `S3ComputeLogManager` | CloudWatch 로 찾는 것이 일을 막을 때. 모든 run 역할에 버킷 쓰기 권한이 필요해진다 | 소액 | `platforms/foundation-platform/orchestration/deploy/dagster.yaml` |
 | S65 | 비밀은 한 번 넣고 자동 교체하지 않는다(지도 편집 키만 두 키 교체) | 자동 교체 | 감사 요구, 유출 의심 사고 | 비밀마다 0.40 | `platforms/foundation-platform/config/aws-platform.contract.json` (`collect.source_secrets_reason`) |
 
 ### 비용과 운영

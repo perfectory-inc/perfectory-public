@@ -15,9 +15,6 @@ pub mod events;
 /// Strongly typed identifiers shared across contexts.
 pub mod ids;
 
-/// How long a public service lets a request wait.
-pub mod limits;
-
 /// Image and document media: magic-byte format detection and content-addressed object keys.
 pub mod media;
 
@@ -26,9 +23,6 @@ pub mod object_key;
 
 /// Address template that turns an object key into a fetchable URL.
 pub mod object_url_template;
-
-/// Where a panic stops.
-pub mod panics;
 
 /// Parcel Number Unit value object.
 pub mod pnu;

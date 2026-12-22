@@ -1,13 +1,10 @@
 use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
 
-use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{middleware, Router};
 use product_identity_infrastructure::middleware::{auth_layer, signed_in_layer, AuthState};
-use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
 use crate::backend_authorization::{enforce_backend_roles, BackendAuthorizationState};
@@ -21,11 +18,6 @@ use crate::startup::{
     db_max_connections, is_production_env, required_setting, StartupError,
 };
 use crate::{http, routes, session_store, startup, traffic_auth_policy};
-
-/// How long a request may wait.
-///
-/// Past the longest platform call (`foundation_platform_client`'s `SENT_ONCE`), short of the web server's own wait (foundation-platform `orchestration/tests/test_aws_request_limits.py`).
-const REQUEST: Duration = Duration::from_secs(22);
 
 pub async fn run() -> ExitCode {
     match async_main().await {
@@ -379,10 +371,6 @@ async fn async_main() -> Result<(), StartupError> {
         .merge(consents_router)
         .merge(internal)
         .layer(client_ip_source.into_extension())
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::GATEWAY_TIMEOUT,
-            REQUEST,
-        ))
         .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn(http::request_id::request_id_layer));
 

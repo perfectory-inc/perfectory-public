@@ -18,7 +18,7 @@ impl Api {
     /// The HTTP client cannot be built.
     pub fn new(url: String, issuer_host: String, token: String) -> anyhow::Result<Self> {
         let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(30))
             .build()?;
         Ok(Self {
             client,

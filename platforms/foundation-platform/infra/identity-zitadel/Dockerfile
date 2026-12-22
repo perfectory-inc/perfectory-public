@@ -4,10 +4,10 @@
 # release's AWS images (scripts/deploy/aws-images-build.py, identity-config). The OpenTofu image refuses to be a base
 # since 1.10, so its binary is copied onto a shell image (https://opentofu.org/docs/intro/install/docker/), the same
 # pin scripts/ci/install-tofu.sh copies from.
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.19@sha256:6baf43584bcb78f2e5847d1de515f23499913ac9f12bdf834811a3145eb11ca1
 COPY --from=ghcr.io/opentofu/opentofu:1.13.11@sha256:5223c0208298aa2af371ed072cb2401b60823c5508e56060d0b89d60c19a691f /usr/local/bin/tofu /usr/local/bin/tofu
 # curl keeps an error's body (Connect's code and message), and jq reads the application API's answers field by field
 # (main.tf, console_app_login_v2).
-RUN apk add --no-cache curl=8.23.0-r0 jq=1.8.2-r0
+RUN apk add --no-cache curl=8.14.1-r2 jq=1.7.1-r0
 WORKDIR /work
 COPY main.tf .terraform.lock.hcl ./

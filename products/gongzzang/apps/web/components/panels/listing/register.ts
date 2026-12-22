@@ -24,4 +24,5 @@ defineKind({
   emptyComponent: ListingEmptyCard,
   authGate: { required: true },
   i18nNamespace: "panels.listing",
+  telemetryAttrs: (entry) => ({ listing_id: entry.id }),
 });

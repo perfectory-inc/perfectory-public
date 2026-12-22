@@ -64,6 +64,7 @@ describe("Panel extensibility", () => {
       emptyComponent: MockComponent,
       authGate: { required: false },
       i18nNamespace: "panels.mock",
+      telemetryAttrs: () => ({}),
     });
 
     expect(getKindDefinition("parcel")).toBeDefined();

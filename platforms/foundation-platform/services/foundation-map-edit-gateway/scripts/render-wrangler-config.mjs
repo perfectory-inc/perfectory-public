@@ -46,7 +46,6 @@ export function render(contract, frontDoor) {
       $schema: "node_modules/wrangler/config-schema.json",
       name: gateway.worker_name,
       main: "src/index.ts",
-      upload_source_maps: true,
       compatibility_date: gateway.compatibility_date,
       workers_dev: false,
       vars,

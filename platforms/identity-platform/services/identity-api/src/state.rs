@@ -97,7 +97,6 @@ impl AppState {
             // The platform instance's one connection budget (foundation-platform aws-platform.contract.json
             // database.connection_budget.clients.staff_identity_api).
             .max_connections(4)
-            .acquire_timeout(std::time::Duration::from_secs(3))
             .connect_lazy(&config.database_url)
             .context("IDENTITY_DATABASE_URL is invalid")?;
 

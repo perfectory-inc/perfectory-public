@@ -2,7 +2,6 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "foundation-parcel-gateway",
   "main": "src/index.ts",
-  "upload_source_maps": true,
   "compatibility_date": "2026-04-26",
   "workers_dev": false,
   "vars": {

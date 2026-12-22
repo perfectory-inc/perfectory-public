@@ -33,8 +33,6 @@ NOT_AN_AREA_LIST = {
     # The one JWT verifier file of each area (W123): its paths name areas because the files live in
     # them; scripts/guard/one-jwks-verifier.py checks every path exists.
     "tools/token-verification.contract.json",
-    # The waits of one request, read from the file that sets each: a path that moves fails the test.
-    "platforms/foundation-platform/orchestration/tests/test_aws_request_limits.py",
 }
 
 

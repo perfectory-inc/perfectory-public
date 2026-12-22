@@ -4,20 +4,14 @@ pub mod policy;
 pub mod staff;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Serialize;
-use tower_http::timeout::TimeoutLayer;
 use utoipa::ToSchema;
 
 use crate::state::AppState;
-
-/// How long a request may wait, past its connection and its statement
-/// (foundation-platform `orchestration/tests/test_aws_request_limits.py`).
-const REQUEST: Duration = Duration::from_secs(9);
 
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
@@ -40,10 +34,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/identity/v1/policy/decisions", post(policy::decide))
         .route("/healthz", get(live))
         .route("/readyz", get(ready))
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::GATEWAY_TIMEOUT,
-            REQUEST,
-        ))
         .with_state(state)
 }
 

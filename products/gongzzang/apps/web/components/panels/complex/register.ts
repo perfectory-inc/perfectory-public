@@ -32,4 +32,5 @@ defineKind({
   // point — the /listings map — is auth-gated, so an unauthenticated open would fetch a 401.
   authGate: { required: true },
   i18nNamespace: "panels.complex",
+  telemetryAttrs: (entry) => ({ lakehouse_complex_id: entry.id }),
 });

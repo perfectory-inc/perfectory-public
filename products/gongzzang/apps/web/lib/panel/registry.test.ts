@@ -33,6 +33,7 @@ describe("registry", () => {
       emptyComponent: DummyComponent,
       authGate: { required: false },
       i18nNamespace: "panels.parcel",
+      telemetryAttrs: () => ({}),
     });
     const def = getKindDefinition("parcel");
     expect(def?.kind).toBe("parcel");
@@ -48,6 +49,7 @@ describe("registry", () => {
       emptyComponent: DummyComponent,
       authGate: { required: false } as const,
       i18nNamespace: "panels.parcel",
+      telemetryAttrs: () => ({}),
     };
     defineKind(def);
     expect(() => defineKind(def)).toThrowError(/already registered/i);
@@ -67,6 +69,7 @@ describe("registry", () => {
       emptyComponent: DummyComponent,
       authGate: { required: false },
       i18nNamespace: "panels.parcel",
+      telemetryAttrs: () => ({}),
     });
     expect(getView("parcel", "summary")).toBeDefined();
   });

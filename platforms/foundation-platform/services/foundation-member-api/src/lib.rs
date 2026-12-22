@@ -18,12 +18,11 @@ use axum::{
 };
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use foundation_identity_token::{IdentityTokenVerificationError, IdentityTokenVerifier};
-use foundation_shared_kernel::{limits, panics::in_background, settings::non_blank};
+use foundation_shared_kernel::settings::non_blank;
 use roster::PgRealEstateBrokerRoster;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
-use tower_http::{catch_panic::CatchPanicLayer, timeout::TimeoutLayer};
 use uuid::Uuid;
 
 pub mod business;
@@ -813,7 +812,19 @@ pub struct AppState {
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
+        .route(
+            "/v1/members/me",
+            get(me).post(sign_up).delete(erasure::leave),
+        )
+        .route(
+            "/v1/members/me/identity",
+            post(identity::record_verification),
+        )
         .route("/v1/members/me/id", get(me_id))
+        .route(
+            "/v1/members/me/brokerages",
+            get(office::memberships).post(office::claim),
+        )
         .route(
             "/v1/members/me/brokerages/{brokerage_id}/invite",
             get(office::current_invite).post(office::remake_invite),
@@ -831,7 +842,24 @@ pub fn router(state: AppState) -> Router {
             post(office::remove_member),
         )
         .route("/v1/brokerage-invites/{code}", get(office::invited))
+        .route("/v1/brokerage-invites/{code}/join", post(office::join))
+        .route(
+            "/v1/members/me/identity-verifications",
+            post(identity::start),
+        )
+        .route(
+            "/v1/members/me/businesses",
+            get(business::memberships).post(business::claim),
+        )
         .route("/v1/members/me/business-claims", get(business::claims))
+        .route(
+            "/v1/members/me/business-certificates",
+            post(certificate::upload).layer(DefaultBodyLimit::max(certificate::MAX_BYTES)),
+        )
+        .route(
+            "/v1/members/me/business-documents",
+            post(business_document::upload).layer(DefaultBodyLimit::max(certificate::MAX_BYTES)),
+        )
         .route("/v1/members/me/interests", get(inbox::interests))
         .route("/v1/consents/terms", get(consent::current_terms))
         .route("/v1/consents/terms/versions", get(consent::terms_versions))
@@ -919,49 +947,10 @@ pub fn router(state: AppState) -> Router {
             "/v1/businesses/{business_id}/standing",
             get(standing::business_standing),
         )
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::GATEWAY_TIMEOUT,
-            limits::REQUEST,
-        ))
-        // Each of these waits for the identity agency, the tax office, Textract, Zitadel or an object store.
-        .route(
-            "/v1/members/me",
-            get(me).post(sign_up).delete(erasure::leave),
-        )
-        .route(
-            "/v1/members/me/identity",
-            post(identity::record_verification),
-        )
-        .route(
-            "/v1/members/me/brokerages",
-            get(office::memberships).post(office::claim),
-        )
-        .route("/v1/brokerage-invites/{code}/join", post(office::join))
-        .route(
-            "/v1/members/me/identity-verifications",
-            post(identity::start),
-        )
-        .route(
-            "/v1/members/me/businesses",
-            get(business::memberships).post(business::claim),
-        )
-        .route(
-            "/v1/members/me/business-certificates",
-            post(certificate::upload).layer(DefaultBodyLimit::max(certificate::MAX_BYTES)),
-        )
-        .route(
-            "/v1/members/me/business-documents",
-            post(business_document::upload).layer(DefaultBodyLimit::max(certificate::MAX_BYTES)),
-        )
         .route("/v1/sign-in/options", post(sign_in::options))
         .route("/v1/sign-in/password", post(sign_in::password))
         .route("/v1/sign-in/idp", post(sign_in::start))
         .route("/v1/sign-in/idp/finish", post(sign_in::finish))
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::GATEWAY_TIMEOUT,
-            limits::LONG_REQUEST,
-        ))
-        .layer(CatchPanicLayer::new())
         .with_state(state)
 }
 
@@ -1389,7 +1378,6 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     let pool = PgPoolOptions::new()
         // The platform instance's one connection budget (aws-platform.contract.json database.connection_budget).
         .max_connections(4)
-        .acquire_timeout(limits::DB_CONNECTION)
         .connect(&settings.database_url)
         .await
         .context("the member store does not connect")?;
@@ -1432,8 +1420,8 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     let broker =
         VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
     let agency = identity(settings)?;
-    in_background(inbox::tell_listing_news(pool.clone()));
-    in_background(business::decide_claims(pool.clone(), queries.clone()));
+    tokio::spawn(inbox::tell_listing_news(pool.clone()));
+    tokio::spawn(business::decide_claims(pool.clone(), queries.clone()));
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the member API listens");
     axum::serve(

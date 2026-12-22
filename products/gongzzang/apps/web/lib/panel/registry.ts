@@ -44,6 +44,10 @@ export interface PanelKindDefinition<K extends PanelKind> {
   /** auth: required=true → 미인증 시 AuthGate 카드. */
   authGate: { required: boolean };
   i18nNamespace: string;
+  /** Sentry breadcrumb / OTEL span attributes. */
+  telemetryAttrs: (
+    entry: Extract<PanelStackEntry, { kind: K }>,
+  ) => Record<string, string | number | boolean>;
 }
 
 const REGISTRY = new Map<PanelKind, PanelKindDefinition<PanelKind>>();

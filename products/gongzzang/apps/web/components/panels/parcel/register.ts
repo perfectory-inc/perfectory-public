@@ -54,4 +54,5 @@ defineKind({
   // Spec § 6 example shows false; we diverge consciously here.
   authGate: { required: true },
   i18nNamespace: "panels.parcel",
+  telemetryAttrs: (entry) => ({ pnu: entry.id }),
 });

@@ -18,7 +18,6 @@ use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use serde::Deserialize;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
-use tower_http::timeout::TimeoutLayer;
 use url::Url;
 
 use crate::config::Config;
@@ -88,11 +87,6 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/listing/{*path}", any(listing_route))
         .route("/api/member/{*path}", any(member_route))
         .fallback_service(web)
-        // Past the 15 s its own client waits for a platform (main.rs).
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::GATEWAY_TIMEOUT,
-            Duration::from_secs(20),
-        ))
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(

@@ -14,10 +14,7 @@ COPY packages /app/packages
 COPY apps/web /app/apps/web
 # lib/env.ts validates at import, which `next build` does: placeholders of the production shape, none of them inlined
 # (no NEXT_PUBLIC_ value is set here) and none read at run time, where the task's own settings replace them.
-# The deployment id is the build's own: a page of the build before reloads on its next navigation instead of asking this
-# one for files it does not have (Next's deploymentId).
-RUN NEXT_DEPLOYMENT_ID="$(cat /proc/sys/kernel/random/uuid)" \
-    NEXT_TELEMETRY_DISABLED=1 \
+RUN NEXT_TELEMETRY_DISABLED=1 \
     GONGZZANG_API_URL=http://127.0.0.1:8080 \
     NAVER_MAPS_CLIENT_ID=build \
     ZITADEL_ISSUER=https://auth.gongzzang.invalid \
