@@ -1,5 +1,7 @@
 //! Gongzzang's clients of the Foundation Platform APIs: each call carries the member's own sign-in token.
 
+use std::time::Duration;
+
 use thiserror::Error;
 
 mod listing;
@@ -15,6 +17,12 @@ pub use member::{
     MemberApiError, MemberApiHttpError, MemberInterest, MemberNotification, MemberRef,
     OfficeMember, OfficeMemberChanged, SignInAnswer, SignedUp,
 };
+
+/// How long a call sent once may take.
+///
+/// Past the platform's own longest limit (`foundation_shared_kernel::limits`), so the platform's answer comes back
+/// instead of a write whose end nobody knows.
+const SENT_ONCE: Duration = Duration::from_secs(21);
 
 /// Parses and validates a Foundation Platform endpoint URL.
 ///

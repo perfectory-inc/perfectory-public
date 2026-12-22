@@ -37,7 +37,8 @@ export const api = ky.create({
     limit: 1,
     methods: ["get"],
   },
-  timeout: 10000,
+  // Past what our server waits for the API, so its answer is the one shown.
+  timeout: 24_000,
   hooks: {
     beforeRequest: [
       ({ request }) => {
@@ -70,7 +71,9 @@ export const api = ky.create({
 export function createServerApi(authHeader?: string) {
   return ky.create({
     prefix: env.GONGZZANG_API_URL,
-    timeout: 10000,
+    // Past the API's own limit; the retries of a read share it.
+    timeout: 23_000,
+    totalTimeout: 23_000,
     headers: authHeader ? { Authorization: authHeader } : {},
   });
 }

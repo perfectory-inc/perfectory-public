@@ -65,14 +65,21 @@ async fn sessions(config: &Config) -> anyhow::Result<SessionStore> {
     };
     let pool = PgPoolOptions::new()
         .max_connections(4)
+        .acquire_timeout(Duration::from_secs(3))
         .connect(url)
         .await
         .context("cannot reach the session database")?;
     let store = PostgresStore::new(pool);
-    tokio::spawn(
-        store
-            .clone()
-            .continuously_delete_expired(Duration::from_secs(3600)),
-    );
+    let expired = store.clone();
+    // The store's own `continuously_delete_expired` ends for good at its first failure.
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(Duration::from_secs(3600));
+        loop {
+            every.tick().await;
+            if let Err(error) = expired.delete_expired().await {
+                tracing::warn!(%error, "expired sessions were not deleted; the next hour asks again");
+            }
+        }
+    });
     Ok(SessionStore::new(store))
 }
