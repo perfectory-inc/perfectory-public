@@ -70,7 +70,8 @@ const KST_SECONDS: i32 = 9 * 3600;
 
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Query {
-    pub(crate) date_gb: String,
+    /// By a request code's `published`.
+    pub(crate) date_gb: BTreeMap<String, String>,
     pub(crate) retry_in: String,
     pub(crate) from_param: String,
     pub(crate) to_param: String,
@@ -100,6 +101,7 @@ pub(crate) struct ResultCodes {
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Backfill {
     pub(crate) first_day: NaiveDate,
+    pub(crate) monthly_settle_days: u64,
     pub(crate) max_windows_per_run: usize,
     pub(crate) max_bytes_per_run: u64,
     pub(crate) run_time_budget_seconds: u64,
@@ -151,6 +153,26 @@ impl SourceContract {
         }
         Ok(out)
     }
+
+    /// The change period (`date_gb`) a request code is asked with: its files are daily or monthly.
+    pub(crate) fn date_gb(&self, request_code: &str) -> anyhow::Result<&str> {
+        self.request_codes
+            .get(request_code)
+            .and_then(|code| self.query.date_gb.get(&code.published))
+            .map(String::as_str)
+            .with_context(|| format!("the juso request code {request_code} has no date_gb"))
+    }
+
+    /// The last day of a window that may be passed without a file. A month's file is made after the
+    /// month, so a monthly code's recent windows are asked again.
+    pub(crate) fn last_settled(&self, request_code: &str, last: NaiveDate) -> NaiveDate {
+        match self.request_codes.get(request_code) {
+            Some(code) if code.published == "monthly" => {
+                last - chrono::Days::new(self.backfill.monthly_settle_days)
+            }
+            _ => last,
+        }
+    }
 }
 
 pub(crate) fn source_contract() -> anyhow::Result<SourceContract> {
@@ -165,6 +187,7 @@ pub(crate) fn source_contract() -> anyhow::Result<SourceContract> {
             !contract.kinds_of(code)?.is_empty(),
             "the juso request code {code} serves no kind"
         );
+        contract.date_gb(code)?;
     }
     for slug in contract.kinds.keys().filter(|slug| !slug.starts_with('$')) {
         let kind: Kind = serde_json::from_value(contract.kinds[slug].clone())?;
@@ -354,6 +377,7 @@ fn cursor_path(state_dir: &Path, request_code: &str) -> PathBuf {
 pub(crate) fn read_cursor(
     state_dir: &Path,
     request_code: &str,
+    date_gb: &str,
     first_day: NaiveDate,
 ) -> anyhow::Result<NaiveDate> {
     let path = cursor_path(state_dir, request_code);
@@ -364,6 +388,10 @@ pub(crate) fn read_cursor(
         &std::fs::read(&path).with_context(|| format!("failed to read {}", path.display()))?,
     )
     .with_context(|| format!("{} is not JSON", path.display()))?;
+    // A cursor written before 2026-12-22 names no date_gb: every code was asked with D.
+    if value["date_gb"].as_str().unwrap_or("D") != date_gb {
+        return Ok(first_day);
+    }
     let day = value["next_day"]
         .as_str()
         .with_context(|| format!("{} has no next_day", path.display()))?;
@@ -371,9 +399,10 @@ pub(crate) fn read_cursor(
         .with_context(|| format!("{} has an unreadable next_day", path.display()))
 }
 
-fn write_cursor(
+pub(crate) fn write_cursor(
     state_dir: &Path,
     request_code: &str,
+    date_gb: &str,
     next: NaiveDate,
     at: DateTime<Utc>,
 ) -> anyhow::Result<()> {
@@ -381,7 +410,7 @@ fn write_cursor(
     std::fs::create_dir_all(path.parent().context("a cursor has a directory")?)?;
     write_json_file(
         &path,
-        &json!({"next_day": next.to_string(), "written_at_utc": at.to_rfc3339()}),
+        &json!({"next_day": next.to_string(), "date_gb": date_gb, "written_at_utc": at.to_rfc3339()}),
     )
 }
 
@@ -439,7 +468,7 @@ pub(crate) async fn ask(
         .get(format!("{base_uri}{}", contract.path))
         .query(&[
             ("app_key", app_key),
-            ("date_gb", query.date_gb.as_str()),
+            ("date_gb", contract.date_gb(request_code)?),
             ("cntc_cd", request_code),
             ("retry_in", query.retry_in.as_str()),
         ])
@@ -704,7 +733,7 @@ pub(crate) fn source_catalog_entry(
         license_url: None,
         terms_url: None,
         collection_frequency: Some(format!(
-            "daily changes asked daily (cntc_cd {}), published {published}",
+            "changes asked daily (cntc_cd {}), published {published}",
             kind.request_code
         )),
         is_active: true,
@@ -823,14 +852,22 @@ async fn collect_code(
     asked: &mut Vec<JsonValue>,
 ) -> anyhow::Result<Stop> {
     let kinds = contract.kinds_of(request_code)?;
-    let cursor = read_cursor(&config.state_dir, request_code, contract.backfill.first_day)?;
+    let date_gb = contract.date_gb(request_code)?;
+    let cursor = read_cursor(
+        &config.state_dir,
+        request_code,
+        date_gb,
+        contract.backfill.first_day,
+    )?;
+    let last = last_day(now);
+    let settled = contract.last_settled(request_code, last);
     let http = reqwest::Client::builder()
         .user_agent(contract.user_agent.clone())
         .timeout(Duration::from_secs(contract.request_timeout_seconds))
         .build()
         .context("failed to build the juso HTTP client")?;
     let mut with_files = 0;
-    for window in windows(cursor, last_day(now), contract.query.max_window_days) {
+    for window in windows(cursor, last, contract.query.max_window_days) {
         if let Some(stop) = next_stop(
             &contract.backfill,
             with_files,
@@ -886,8 +923,8 @@ async fn collect_code(
         match classify(&contract.result_codes, &code) {
             Outcome::Ok => with_files += 1,
             Outcome::NoFiles => {
-                if live.is_some() {
-                    write_cursor(&config.state_dir, request_code, window.1 + chrono::Days::new(1), now)?;
+                if live.is_some() && window.1 <= settled {
+                    write_cursor(&config.state_dir, request_code, date_gb, window.1 + chrono::Days::new(1), now)?;
                 }
                 continue;
             }
@@ -934,6 +971,7 @@ async fn collect_code(
             write_cursor(
                 &config.state_dir,
                 request_code,
+                date_gb,
                 window.1 + chrono::Days::new(1),
                 now,
             )?;

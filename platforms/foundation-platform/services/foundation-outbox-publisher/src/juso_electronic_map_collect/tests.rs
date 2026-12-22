@@ -8,7 +8,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::{
     answer_code, ask, check_file, classify, code_deadline, last_day, next_stop, persist, plan,
     provider_file_id, quarantine, read_cursor, read_header, source_contract, take_records, windows,
-    Outcome, Received, Stop,
+    write_cursor, Outcome, Received, Stop,
 };
 use foundation_outbox::FileObjectStorage;
 use foundation_publisher_collection::recording_ledger::RecordingLedger;
@@ -240,7 +240,37 @@ fn yesterday_is_counted_in_kst() -> anyhow::Result<()> {
 fn a_missing_cursor_starts_at_the_first_day() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let first = source_contract()?.backfill.first_day;
-    assert_eq!(read_cursor(dir.path(), "300001", first)?, first);
+    assert_eq!(read_cursor(dir.path(), "300001", "D", first)?, first);
+    Ok(())
+}
+
+// 300006 was asked with D until 2026-12-22 and got no file: those days are asked again with M.
+#[test]
+fn a_cursor_of_another_date_gb_starts_over() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let first = source_contract()?.backfill.first_day;
+    let next = day("2099-01-11")?;
+    write_cursor(dir.path(), "300006", "M", next, Utc::now())?;
+    assert_eq!(read_cursor(dir.path(), "300006", "M", first)?, next);
+    assert_eq!(read_cursor(dir.path(), "300006", "D", first)?, first);
+    std::fs::write(
+        dir.path().join("300006").join("cursor.json"),
+        r#"{"next_day": "2099-01-11"}"#,
+    )?;
+    assert_eq!(read_cursor(dir.path(), "300006", "D", first)?, next);
+    assert_eq!(read_cursor(dir.path(), "300006", "M", first)?, first);
+    Ok(())
+}
+
+#[test]
+fn only_the_area_code_is_monthly_and_its_recent_windows_are_asked_again() -> anyhow::Result<()> {
+    let contract = source_contract()?;
+    let last = day("2099-03-31")?;
+    for code in contract.request_codes.keys() {
+        let monthly = code == "300006";
+        assert_eq!(contract.date_gb(code)?, if monthly { "M" } else { "D" });
+        assert_eq!(contract.last_settled(code, last) < last, monthly);
+    }
     Ok(())
 }
 
@@ -585,7 +615,7 @@ async fn a_received_file_is_recorded_with_its_header() -> anyhow::Result<()> {
                 "base_url": "https://update.juso.go.kr",
                 "auth_kind": "ServiceKey",
                 "payload_format": "Zip",
-                "collection_frequency": "daily changes asked daily (cntc_cd 300001), published daily",
+                "collection_frequency": "changes asked daily (cntc_cd 300001), published daily",
                 "is_active": true,
                 "created_at": "2099-01-02T03:04:05Z",
                 "updated_at": "2099-01-02T03:04:05Z",

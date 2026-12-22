@@ -2882,10 +2882,15 @@
         "work_dirs": ["BASE_INBOX"],
         "write_prefixes": [
           "bronze/source=jusogokr__base_interval/",
+          "bronze/source=jusogokr__basic_area/",
           "bronze/source=jusogokr__building/",
           "bronze/source=jusogokr__building_entrance/",
           "bronze/source=jusogokr__building_group/",
           "bronze/source=jusogokr__electronic_map_base/",
+          "bronze/source=jusogokr__legal_emd/",
+          "bronze/source=jusogokr__legal_ri/",
+          "bronze/source=jusogokr__legal_sido/",
+          "bronze/source=jusogokr__legal_sigungu/",
           "bronze/source=jusogokr__road_section/",
           "bronze/source=jusogokr__road_width/"
         ]
