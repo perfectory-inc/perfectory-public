@@ -220,17 +220,35 @@ fn review_operations(paths: &mut Value) {
     });
     paths["/v1/review/listings/{listing_id}"]["get"] = json!({
         "operationId": "reviewListing",
-        "summary": "매물 하나의 가장 새 판(상태와 상관없이)과 그것을 낸 사업자: 직거래 승인 때 등기부의 소유자(법인등록번호)를 그 사업자와 맞춰 본다. 사업자는 공개 읽기에는 없다.",
+        "summary": "매물 하나의 가장 새 판(상태와 상관없이), 그 필지의 위치, 그것을 낸 사업자: 직거래 승인 때 등기부의 소유자(법인등록번호)를 그 사업자와 맞춰 본다. 사업자는 공개 읽기에는 없다.",
         "security": [{ "member": [] }],
         "parameters": [id],
         "responses": review(json!({
             "200": { "description": "가장 새 판과 그 사업자(직거래가 아니면 null).", "content": { "application/json": { "schema": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["listing", "business_id"],
+                "required": ["listing", "business_id", "location"],
                 "properties": {
                     "listing": { "$ref": "#/components/schemas/Listing" },
-                    "business_id": { "type": ["string", "null"], "format": "uuid" }
+                    "business_id": { "type": ["string", "null"], "format": "uuid" },
+                    "location": {
+                        "description": "대표 필지의 위치. 필지를 적지 않은 매물이면 null.",
+                        "oneOf": [{ "type": "null" }, {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["status", "point"],
+                            "properties": {
+                                "status": {
+                                    "type": "string", "enum": ["found", "looking", "no_parcel", "no_marker"],
+                                    "description": "found 찾음, looking 찾는 중(접수 뒤 약 3분), no_parcel 그 PNU 의 필지가 없음, no_marker 필지는 있으나 점이 없음."
+                                },
+                                "point": {
+                                    "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2,
+                                    "description": "[경도, 위도] (EPSG:4326)."
+                                }
+                            }
+                        }]
+                    }
                 }
             } } } },
             "404": { "description": "그런 매물이 없다." }

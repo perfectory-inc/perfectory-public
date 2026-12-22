@@ -107,6 +107,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/listings/tiles/{z}/{x}/{y}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 지도 타일(MVT): 목록과 같은 규칙으로 부른 이가 보는 매물. 층 listings 에 점마다 count(매물 수), 하나면 listing_id, 한 필지면 pnu. 줌 14 부터 필지마다, 그 전은 칸마다 묶는다. 한 줌에서 매물은 타일 하나에만 있다. */
+        get: operations["listingTile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/listings/{listing_id}": {
         parameters: {
             query?: never;
@@ -268,7 +285,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 매물 하나의 가장 새 판(상태와 상관없이)과 그것을 낸 사업자: 직거래 승인 때 등기부의 소유자(법인등록번호)를 그 사업자와 맞춰 본다. 사업자는 공개 읽기에는 없다. */
+        /** 매물 하나의 가장 새 판(상태와 상관없이), 그 필지의 위치, 그것을 낸 사업자: 직거래 승인 때 등기부의 소유자(법인등록번호)를 그 사업자와 맞춰 본다. 사업자는 공개 읽기에는 없다. */
         get: operations["reviewListing"];
         put?: never;
         post?: never;
@@ -1110,6 +1127,55 @@ export interface operations {
             };
         };
     };
+    listingTile: {
+        parameters: {
+            query?: {
+                /** @description 목록의 filter 와 같다. */
+                filter?: string;
+                "filter-lang"?: "cql2-json";
+            };
+            header?: never;
+            path: {
+                z: number;
+                x: number;
+                y: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 타일. 매물이 없으면 0 바이트. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.mapbox-vector-tile": string;
+                };
+            };
+            /** @description 그런 타일이 없거나 필터가 맞지 않다. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 로그인 토큰이 맞지 않다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 매물 저장소를 읽지 못했거나 토큰 발급자가 답하지 않았다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listing: {
         parameters: {
             query?: never;
@@ -1876,6 +1942,16 @@ export interface operations {
                         /** Format: uuid */
                         business_id: string | null;
                         listing: components["schemas"]["Listing"];
+                        /** @description 대표 필지의 위치. 필지를 적지 않은 매물이면 null. */
+                        location: null | {
+                            /** @description [경도, 위도] (EPSG:4326). */
+                            point: number[] | null;
+                            /**
+                             * @description found 찾음, looking 찾는 중(접수 뒤 약 3분), no_parcel 그 PNU 의 필지가 없음, no_marker 필지는 있으나 점이 없음.
+                             * @enum {string}
+                             */
+                            status: "found" | "looking" | "no_parcel" | "no_marker";
+                        };
                     };
                 };
             };

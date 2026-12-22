@@ -15,3 +15,8 @@ slow-timeout = { period = "20s", terminate-after = 3 }
 retries = 2
 flaky-result = "fail"
 failure-output = "immediate-final"
+
+# How long the store takes over ten thousand listings is read in the log.
+[[profile.ci.overrides]]
+filter = 'test(ten_thousand_listings_are_listed_and_drawn_within_100_ms)'
+success-output = "final"

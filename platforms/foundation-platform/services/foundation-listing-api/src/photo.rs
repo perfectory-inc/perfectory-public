@@ -312,10 +312,9 @@ fn head(form: &str) -> &str {
     form.split('{').next().unwrap_or(form)
 }
 
-/// The photos among `keys` (all when `None`) that the parcel edge may serve.
+/// The photos among `keys` (all when `None`) that the parcel edge may serve: those of the listings anyone sees.
 ///
-/// Those a version anyone sees names. The rule of what anyone sees is the store's one ([`crate::shown`], [`crate::Audience::Anyone`]); a
-/// listing seen by fewer has its photos signed for each who sees it (`GET /v1/listings/{id}/photos`).
+/// A listing seen by fewer has its photos signed for each who sees it (`GET /v1/listings/{id}/photos`).
 ///
 /// # Errors
 /// The store refuses the read.
@@ -323,19 +322,7 @@ pub async fn shown_photos(
     pool: &PgPool,
     keys: Option<&[String]>,
 ) -> anyhow::Result<BTreeSet<String>> {
-    let query = format!(
-        "SELECT DISTINCT photo FROM ({}) AS shown, \
-         jsonb_array_elements_text(coalesce(shown.attributes->'photos', '[]')) AS photo \
-         WHERE shown.attributes->>'visibility' = ANY($2) AND ($1::text[] IS NULL OR photo = ANY($1))",
-        crate::shown("listing.listing_version", "")
-    );
-    Ok(sqlx::query_scalar::<_, String>(&query)
-        .bind(keys)
-        .bind(crate::Audience::Anyone.visibilities())
-        .fetch_all(pool)
-        .await?
-        .into_iter()
-        .collect())
+    crate::listed::photos(pool, crate::Audience::Anyone, keys).await
 }
 
 /// Puts the marker of each of `keys` a shown version names and deletes the marker of each other.

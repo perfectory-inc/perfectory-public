@@ -1,5 +1,5 @@
 // What the listing review screens say about a listing version.
-import type { Listing } from "../api/client";
+import type { Listing, ReviewedListing } from "../api/client";
 
 export const LISTING_STATUS_LABEL: Record<Listing["status"], string> = {
   draft: "초안",
@@ -61,5 +61,21 @@ export function refusalMessage(status: number, fallback: string): string {
       return "매물 API 가 회원 서비스나 저장소에 닿지 못했습니다. 잠시 뒤 다시 해 주세요.";
     default:
       return fallback;
+  }
+}
+
+/** Where the listing's parcel is on the map, or why it is on none yet: a lot number written wrong shows here. */
+export function locationText(location: ReviewedListing["location"]): string {
+  switch (location?.status) {
+    case undefined:
+      return "필지를 적지 않은 매물";
+    case "found":
+      return `찾음${location.point ? ` (위도 ${location.point[1]}, 경도 ${location.point[0]})` : ""}`;
+    case "looking":
+      return "찾는 중 (접수 뒤 약 3분)";
+    case "no_parcel":
+      return "없음 — 이 PNU 의 필지가 없습니다. 지번이 맞는지 확인하세요.";
+    case "no_marker":
+      return "없음 — 필지는 있지만 지도에 놓을 점이 없습니다.";
   }
 }

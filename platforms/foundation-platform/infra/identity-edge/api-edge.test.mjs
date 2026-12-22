@@ -131,6 +131,35 @@ test("a kept body is asked again with its tag: unchanged costs the service no bo
   assert.equal(await published.text(), '{"listings":[1,2]}');
 });
 
+test("a tile answered to a member is kept for no one: the next visitor gets the public one", async () => {
+  const kept = new Map();
+  const store = { match: async (url) => kept.get(url)?.clone(), put: async (url, response) => void kept.set(url, response) };
+  const pending = [];
+  const service = async (request) => {
+    const own = request.headers.has("authorization");
+    if (!own && request.headers.get("if-none-match") === '"public"') return new Response(null, { status: 304 });
+    return new Response(own ? "with quiet lots" : "public", {
+      status: 200,
+      headers: { etag: own ? '"own"' : '"public"', "cache-control": own ? "private, no-store" : "no-cache" },
+    });
+  };
+  const get = async (headers = {}) => {
+    const request = new Request("https://api.example.test/v1/listings/tiles/6/54/25", { headers });
+    const routes = { ...env(), ROUTES: [{ origin: "listing.example.test", pattern: "^/v1/listings/tiles/[^/]+/[^/]+/[^/]+$", methods: ["GET"] }] };
+    const response = await answer(request, routes, service, store, (promise) => pending.push(promise));
+    await Promise.all(pending);
+    return response;
+  };
+  const member = { authorization: "Bearer member" };
+  const own = await get(member);
+  assert.equal(await own.text(), "with quiet lots");
+  assert.equal(own.headers.get("cache-control"), "private, no-store");
+  assert.equal(kept.size, 0);
+  assert.equal(await (await get()).text(), "public");
+  assert.equal(await (await get(member)).text(), "with quiet lots");
+  assert.equal(await (await get()).text(), "public");
+});
+
 test("an error is never kept", async () => {
   const kept = new Map();
   const store = { match: async (url) => kept.get(url), put: async (url, response) => void kept.set(url, response) };
