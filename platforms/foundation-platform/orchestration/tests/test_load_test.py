@@ -147,7 +147,7 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
         # Each round 2 scenario's steps are shorter than target tracking's scale-out: three one-minute points over target.
         for scenario in LOAD["scenarios"].values():
             if scenario.get("round", 1) in (2, 3):
-                self.assertTrue(all(seconds(stage["duration"]) <= 60 for stage in scenario["stages"]))
+                self.assertTrue(all(seconds(stage["duration"]) <= 60 for stage in scenario.get("stages", [scenario])))
 
     def test_round_three_reads_the_sign_in_s_app_and_the_member_api_through_the_edge_and_watches_what_exists(self):
         login, member = LOAD["flows"]["login_page"], LOAD["flows"]["member_read"]

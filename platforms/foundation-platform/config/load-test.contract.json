@@ -211,19 +211,20 @@
       "app_from": "gongzzang_app.client_result",
       "member_page": "/profile",
       "member_read": "/api/proxy/me/notifications",
+      "member_list": "/api/proxy/listings?limit=1",
       "required_terms": [
         "terms_of_service",
         "privacy_policy"
       ],
-      "setup_sign_in_requests": 7,
-      "setup_requests": 71,
+      "setup_sign_in_requests": 8,
+      "setup_requests": 81,
       "max_requests_per_iteration": 2,
       "mean_requests_per_iteration": 2,
       "steps": {
         "page": "gongzzang member page",
         "reads": "gongzzang member reads"
       },
-      "reason": "Round 3 (coordinator 2026-12-21): the Gongzzang site signed in, as a member walks it. The setup signs each load member (aws-platform identity.synthetic_members.load, made in code alone) in as the Login V2 does: the site's own sign-in start (its state cookie), the issuer's authorize, a session with the member's id and password checked (the session API, as the load test's login client, identity.load_test), the auth request finalized with it, and the site's callback, which sets the session cookie (setup_sign_in_requests each); then answers the current terms as a member does at the first sign-in, the required kinds given and the rest refused (one read of the terms through the API edge for all). Every site request carries the site's Access service token (gongzzang_app.load_access_secret: the site is behind Access until launch) and the site's load token (checks.load.load_tokens.gongzzang_app), so neither Access nor a rate limit counts the run. A look is the member's own page (member_page, rendered on the server: the member service's id read, the terms and the API) and one read through the site's API proxy (member_read), with one member's session per virtual user."
+      "reason": "Round 3 (coordinator 2026-12-21): the Gongzzang site signed in, as a member walks it. The setup signs each load member (aws-platform identity.synthetic_members.load, made in code alone) in as the Login V2 does: the site's own sign-in start (its state cookie), the issuer's authorize, a session with the member's id and password checked (the session API, as the load test's login client, identity.load_test), the auth request finalized with it, and the site's callback, which sets the session cookie (setup_sign_in_requests each); then answers the current terms as a member does at the first sign-in, the required kinds given and the rest refused (one read of the terms through the API edge for all), and reads the listings as that member (member_list), which must hold one: on 2026-12-22 every signed-in member's token was refused and the site showed no listing while every health check passed. gongzzang_smoke is that setup and a few looks. Every site request carries the site's Access service token (gongzzang_app.load_access_secret: the site is behind Access until launch) and the site's load token (checks.load.load_tokens.gongzzang_app), so neither Access nor a rate limit counts the run. A look is the member's own page (member_page, rendered on the server: the member service's id read, the terms and the API) and one read through the site's API proxy (member_read), with one member's session per virtual user."
     }
   },
   "slo": {
@@ -907,11 +908,23 @@
         }
       ]
     },
+    "gongzzang_smoke": {
+      "round": 3,
+      "instances": 1,
+      "flow": "gongzzang_member",
+      "budget_requests": 101,
+      "executor": "constant-arrival-rate",
+      "rate": 1,
+      "timeUnit": "1s",
+      "duration": "5s",
+      "preAllocatedVUs": 2,
+      "maxVUs": 5
+    },
     "gongzzang_steps": {
       "round": 3,
       "instances": 1,
       "flow": "gongzzang_member",
-      "budget_requests": 45071,
+      "budget_requests": 45081,
       "executor": "ramping-arrival-rate",
       "startRate": 5,
       "timeUnit": "1s",
@@ -1038,7 +1051,7 @@
   },
   "cost_round_3": {
     "cap_usd": 5,
-    "request_budget": 156071,
+    "request_budget": 156182,
     "worst_case_usd_per_million_requests": 1.5,
     "aws_usd_estimate": 1.0,
     "reason": "Round 3, run with rounds 1 and 2 at one start after the freeze (orca-coord load-test-launch-plan.md: 25 USD worst for the three, 3 to 5 expected). request_budget is the most round 3's scenarios together may send. Its worst case per million requests, as round 2's: the API edge Worker's requests and CPU 0.40 and the answers' transfer out, written 1.5 (the login's go through the NAT instance, which bills no GB). The AWS part: the load task's hour and the services' scale-out while a step holds them over their target, about 1 USD. Computed, not measured."
