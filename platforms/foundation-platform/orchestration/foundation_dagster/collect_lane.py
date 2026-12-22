@@ -1227,10 +1227,10 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
     # reader to resolve.
     for name, relative in lane.get("platform_files", {}).items():
         env[f"{prefix}_{name}"] = str(PLATFORM_ROOT / relative)
-    # A value starting with @ points into a platform file (`@<path>#<pointer>`), so a name the contract says once
-    # (the customer photo copy's bucket) is not written twice.
-    env.update({f"{prefix}_{name}": str(contract_value(value)) if value.startswith("@") else value
-                for name, value in lane["environment"].items()})
+    # A value starting with @ points into a platform file (`@<path>#<pointer>`), so a name the contract says once is not
+    # written twice; a blank one stays unset, as settings::non_blank asks (data_api.service.index_sido: every 시도).
+    env.update({f"{prefix}_{name}": text for name, value in lane["environment"].items()
+                if (text := str(contract_value(value)) if value.startswith("@") else value).strip()})
     env.update(keys)
     return env
 

@@ -184,7 +184,8 @@ resource "aws_ecs_task_definition" "data_api" {
       image     = var.dagster_image
       essential = false
       command   = ["foundation-outbox-publisher", "sync-search-names"]
-      environment = [
+      # A blank setting is refused (settings::non_blank): index_sido empty, every 시도, leaves the name unset.
+      environment = [for variable in [
         { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },
         { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_URL", value = local.data_api_engine_url },
         { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_SERVING_DIR", value = local.data_api_serving },
@@ -192,7 +193,7 @@ resource "aws_ecs_task_definition" "data_api" {
         { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_COPY_STORE", value = local.contract.collect.work_store.bucket },
         { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_COPY_REGION", value = local.contract.region },
         { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_COPY_PREFIX", value = local.data_api.copy_prefix },
-      ]
+      ] : variable if trimspace(variable.value) != ""]
       secrets = concat(
         [{ name = "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY", valueFrom = aws_secretsmanager_secret.source[local.data_api.engine_key_source].arn }],
         [for name, parameter in local.data_api_catalog : { name = name, valueFrom = parameter }],

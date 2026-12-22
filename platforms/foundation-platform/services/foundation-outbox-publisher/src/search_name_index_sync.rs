@@ -927,22 +927,26 @@ pub async fn run() -> anyhow::Result<()> {
         Some(store) => store.record().await?,
         None => None,
     };
-    // The init takes the lane's copy of its scope; it writes none.
+    // The init takes the lane's copy of its scope; it writes none. A scope with no copy yet (a new
+    // one) starts the service on names alone: the lane's first run writes it and redeploys the
+    // service (aws-apply 50962319826 rolled back on the refusal this replaced).
     let taken = match &serving {
         Some(dir) => {
             let store = store.as_ref().with_context(|| {
                 format!("the init takes the lane's copy: {COPY_STORE_ENV} is not set")
             })?;
-            let record = record.as_ref().with_context(|| {
-                format!(
-                    "{} holds no copy yet: the index lane writes it",
-                    store.prefix
-                )
-            })?;
-            store
-                .take(record, &dir.join(&contract.serving_files.parcels))
-                .await?;
-            Some(record.parcels)
+            match record.as_ref() {
+                Some(record) => {
+                    store
+                        .take(record, &dir.join(&contract.serving_files.parcels))
+                        .await?;
+                    Some(record.parcels)
+                }
+                None => {
+                    tracing::warn!(prefix = %store.prefix, "no copy yet: the index lane writes it, lot numbers wait for it");
+                    None
+                }
+            }
         }
         None => None,
     };
