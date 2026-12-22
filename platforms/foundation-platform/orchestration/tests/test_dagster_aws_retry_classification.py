@@ -35,6 +35,35 @@ class EveryFailureSaysWhetherARetryHelps(unittest.TestCase):
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
+class WhatIsMetAgain(unittest.TestCase):
+    def test_a_load_its_inputs_refuse_is_asked_for_by_a_change_and_by_no_tick(self):
+        # Coordinator 2026-12-22: the same code and data fail the same way, so no tick asks again; but a lane is never
+        # left stopped once either is fixed. 65: the command refused; -9: killed for memory.
+        import test_dagster_aws_collectors as collectors
+
+        # The collectors' own stand-ins for a release, a run's end and a tick.
+        lanes = collectors.TheConditionStartsIt("ask")
+        lanes.setUp()
+        self.addCleanup(lanes.doCleanups)
+        for code in (65, -9):
+            (first, collect_lane), (second, _) = lanes.released("release-1", "release-2")
+            job, state = "industrial_land_sale_notice_silver", {"instance": dagster.DagsterInstance.ephemeral()}
+            keys = first.lane_keys(job, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())
+            asset = next(definition for definition in first.defs.assets if getattr(definition, "node_def", None)
+                         and definition.node_def.name == job)
+            upstream = sorted(asset.asset_deps[keys[0]], key=dagster.AssetKey.to_user_string)[0]
+            for outcome in ("changed", code):
+                lanes.end_run(first, collect_lane, job, outcome, state["instance"])
+            self.assertEqual([lanes.ask(state, first, keys, minute) for minute in (1, 16, 31)], [{}, {}, {}], "the ticks")
+            state["instance"].report_runless_asset_event(dagster.AssetMaterialization(
+                asset_key=upstream, tags={"dagster/data_version": f"fixed-{code}"}))
+            self.assertEqual(set(lanes.ask(state, first, keys, 32)), set(keys), "an input moved")
+            lanes.end_run(first, collect_lane, job, code, state["instance"])
+            self.assertEqual(lanes.ask(state, first, keys, 46), {}, "refused again")
+            self.assertEqual(set(lanes.ask(state, second, keys, 47)), set(keys), "a new release")
+
+
+@unittest.skipIf(dagster is None, "Dagster is not installed here")
 class TheOneClassification(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

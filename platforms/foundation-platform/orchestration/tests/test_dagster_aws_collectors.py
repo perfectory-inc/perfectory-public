@@ -717,15 +717,16 @@ class TheConditionStartsIt(unittest.TestCase):
         return loaded
 
     def end_run(self, module, collect_lane, job, outcome, instance, partition=None):
-        """A run of lane `job` that ends `outcome`: "changed", "failed", or "rule" (a rule's stop)."""
+        """A run of lane `job` that ends `outcome`: "changed", "failed", "rule" (a rule's stop), or a code it exits with."""
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                      and definition.node_def.name == job)
 
         def command(*args, **kwargs):
             if outcome == "changed":
                 return ran("changed")
-            raise collect_lane.RunFailed("exited 1 (failed)", collect_lane.Report(
-                outcome=collect_lane.STOPPED) if outcome == "rule" else None)
+            report = {"rule": collect_lane.Report(outcome=collect_lane.STOPPED), "failed": None}
+            raise collect_lane.RunFailed("the command failed", report[outcome] if outcome in report
+                                         else collect_lane.Report(failed=f"exit {outcome}", code=outcome))
 
         with mock.patch.object(collect_lane, "collect", command), \
                 fake_boto3():

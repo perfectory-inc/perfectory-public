@@ -74,6 +74,9 @@ from foundation_dagster import catalog_tokens  # noqa: E402
 from foundation_dagster import code_versions  # noqa: E402
 from foundation_dagster import credential_profiles  # noqa: E402
 from foundation_dagster import run_usage  # noqa: E402
+from foundation_dagster.step_failures import (  # noqa: E402, F401 (the lanes' name for each)
+    NO_RUN_RETRY, OOM_KILLED, PLAN_TAG, REFUSED_EXIT, deterministic_failure, met_again, no_run_retry, retried_in_run,
+    step_retry)
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 ENV_NAMING = PLATFORM_ROOT / "config" / "environment-variable-naming.contract.json"
@@ -129,6 +132,7 @@ CREDENTIAL_PROCESS_ENV = env_name("LAKEHOUSE_WRITER_CREDENTIAL_PROCESS")
 # its next read (2026-12-02 00:23Z, the ILIS rebuild's fifth pass). The publisher refuses one without it
 # (lakehouse_catalog::refuse_static_keys).
 READER_CREDENTIAL_PROCESS_ENV = env_name("LAKEHOUSE_READER_CREDENTIAL_PROCESS")
+READER_PROFILE_ENV = env_name("LAKEHOUSE_READER_CREDENTIAL_PROFILE")  # credential_profiles: DuckDB's name for it
 CREDENTIAL_ROLES = ("writer", "reader", "tile_writer", "tile_reader")
 # A tile lane's pairs on the tile derivatives bucket (the vendor's `tile_derivatives`)
 # and the names the publisher reads them by (tile_derivative_object_storage.rs).
@@ -680,46 +684,6 @@ def files_run_tags(platform, job_id, lane, job_list=None):
     return tags
 
 
-def step_retry(platform):
-    """The one retry of every lane's step (contract `collect.step_retry`), as
-    Dagster's RetryPolicy arguments: the attempts, the base wait in seconds, and the names of its Backoff and Jitter.
-    Dagster's run retries (dagster.yaml run_retries) start a failed run again, unless a step of it failed
-    deterministically (deterministic_failure)."""
-    retry = platform["collect"]["step_retry"]
-    return {"max_retries": retry["max_retries"], "delay": retry["delay_seconds"], "backoff": retry["backoff"],
-            "jitter": retry["jitter"]}
-
-
-# A refusal of the command's inputs, which a retry with the same inputs refuses again: sysexits' EX_DATAERR, as
-# foundation_publisher_core::refusal::REFUSED_EXIT_CODE (the same number; test_aws_collect_lane holds them together).
-REFUSED_EXIT = 65
-# How an OOM-killed command exits: SIGKILL, as Popen reports it (-9) and as a shell reports it (128 + 9).
-OOM_KILLED = (-9, 137)
-
-
-def retried_in_run(load, report):
-    """Whether a failed step runs again within its run (the lane's RetryPolicy, step_retry): the lanes' one
-    classification of a failure as passing or deterministic.
-
-    - The platform's: the command did not run (an AWS call before it failed: `report` is None), or a signal other than
-      SIGKILL ended it (a lost worker's SIGTERM; a negative code), or it is not known how it exited. Retried.
-    - An OOM kill (SIGKILL: OOM_KILLED): the same command in the same task size meets the same limit (W145, coordinator
-      2026-12-15). Not retried; a larger size class is a contract change.
-    - A refusal of its inputs (REFUSED_EXIT): the command says a retry refuses again. Not retried.
-    - Any other exit of a load: not retried within the run. failed_again asks for the load again at the waiting
-      cron's next tick, within the retry budget (FAILED_RUNS), and that is the retry a passing outage needs; within
-      the run the RetryPolicy only ran a deterministic failure five times (2026-12-10..11: about 51 minutes a failed
-      bake run, 81 such failures in a day, some 37 vCPU-h). A collector's is retried: nothing asks for it again before
-      its next beat, and it resumes from the state it saved."""
-    if report is None or report.code is None:
-        return True
-    if report.code in OOM_KILLED or report.code == REFUSED_EXIT:
-        return False
-    if report.code < 0:
-        return True
-    return not load
-
-
 def step_failure(context, job_id, step, error, load, metadata=None):
     """The Failure a lane's step raises for `error` (NotReady, RunFailed): every step's one route into Dagster's
     RetryPolicy (W145). A failed run is retried in the run only as retried_in_run classifies it (`load`: a load's step);
@@ -730,29 +694,6 @@ def step_failure(context, job_id, step, error, load, metadata=None):
     if isinstance(error, RunFailed) and retried_in_run(load, report):
         return Failure(f"{job_id} {step}: {error}", allow_retries=True, metadata=metadata)
     return deterministic_failure(context, f"{job_id} {step}: {error}", metadata, report)
-
-
-# Dagster's run tag that keeps its run retries (dagster.yaml run_retries) off a run whose step failed: read when the run
-# fails, to set dagster/will_retry (dagster 1.13.27 _core/execution/retries.py auto_reexecution_should_retry_run).
-NO_RUN_RETRY = {"dagster/retry_on_asset_or_op_failure": "false"}
-
-
-def no_run_retry(context):
-    """Keeps Dagster's run retry off this run (NO_RUN_RETRY): a step of it failed in a way a later run meets again.
-    Dagster's run retry does not read a step's Failure(allow_retries=False); its own tag on the run is the switch."""
-    context.instance.add_run_tags(context.run.run_id, NO_RUN_RETRY)
-
-
-def deterministic_failure(context, message, metadata=None, report=None):
-    """The Failure of a step that would meet the same stop again: its command broke its contract with the step (a report
-    without what it owes, of another partition), or what it waits for does not come in minutes. Retried neither in the
-    run (W145) nor by Dagster's run retries (no_run_retry). failed_again asks for a load whose exit may pass (`report`);
-    it is stopped while the approved plan runs, so there (PLAN_TAG) the run retries take it (approved_rebuilds.py)."""
-    from dagster import Failure
-
-    if report is None or PLAN_TAG not in context.run.tags or not retried_in_run(False, report):
-        no_run_retry(context)
-    return Failure(message, allow_retries=False, metadata=metadata)
 
 
 def state_prefix(platform, job_id):
@@ -1053,7 +994,6 @@ BAKE_PREFIXES_TAG = "perfectory-platform/bake-prefixes"
 # The 시도 an attended run verifies (two digits), and the commands whose runs do it (served_matches_gold, findings.py).
 VERIFY_SIDO_TAG = "perfectory-platform/verify-sido"
 VERIFYING_COMMANDS = (BAKE_COMMAND, "export-industrial-complex-gold-profiles")
-PLAN_TAG = "perfectory-platform/approved-rebuild"  # a run of the approved plan (approved_rebuilds.py)
 APPROVED_TAG = "perfectory-platform/approved-national"  # the owner's approval of a held load's run (code_change.held)
 
 
@@ -1236,10 +1176,8 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
         before = digest(work / "state")
         started = datetime.datetime.now(datetime.timezone.utc)
         try:
-            reader = credential_process(job_id, run_id, "reader")
-            env = {**environment(lane, credentials, url, keys, work, credential_process(job_id, run_id), reader),
-                   **(credential_profiles.environment(work, env_name("LAKEHOUSE_READER_CREDENTIAL_PROFILE"), reader)
-                      if credentials.get("reader") else {}),
+            env = {**environment(lane, credentials, url, keys, work, credential_process(job_id, run_id),
+                                 credential_process(job_id, run_id, "reader")),
                    **tile_environment(lane, credentials,
                                       {role: credential_process(job_id, run_id, role) for role in TILE_ROLES}),
                    **map_edit_environment(lane),
@@ -1247,6 +1185,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
                    **disk_environment(job_id),
                    ALLOWED_TABLES_ENV: tables_setting(job_id),
                    REBUILD_BRANCHES_ENV: rebuild_setting(job_id)}
+            env.update(credential_profiles.environment(work, env.get(READER_CREDENTIAL_PROCESS_ENV), READER_PROFILE_ENV))
             if files is not None:
                 env[f"{lane['env_prefix']}_FILE_IDS"] = ",".join(files)
             if task:

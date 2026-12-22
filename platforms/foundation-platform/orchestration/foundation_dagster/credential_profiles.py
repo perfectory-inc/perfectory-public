@@ -12,9 +12,11 @@ import pathlib
 PROFILE = "lakehouse-reader"
 
 
-def environment(work, variable, command):
-    """Writes the run's AWS config file under `work` with `command` as its profile; what a command that opens DuckDB is
-    given: the file, and the profile's name in `variable`."""
+def environment(work, command, variable):
+    """What a run whose read credential command is `command` is given beside it: the AWS config file written under
+    `work` with the command as its one profile, and in `variable` that profile's name. A run without one, nothing."""
+    if not command:
+        return {}
     path = pathlib.Path(work) / "aws-config"
     path.write_text(f"[profile {PROFILE}]\ncredential_process = {command}\n", encoding="utf-8")
     return {"AWS_CONFIG_FILE": str(path), variable: PROFILE}

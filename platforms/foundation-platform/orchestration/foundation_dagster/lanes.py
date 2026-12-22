@@ -908,11 +908,16 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             seen = versions_seen(context.instance, context.assets_def,
                                  [each for each in keys if each in context.selected_asset_keys]) if load else {}
             count = failed_runs(context.instance, run_id, seen, partition) if load else 1
-            spent = load and not stopped and count > collect_lane.step_retry(platform)["max_retries"]
+            # One that would only be met again spends it at once: a new input, code or release asks for the load, no tick.
+            again = collect_lane.met_again(error.report)
+            spent = load and not stopped and (again or count > collect_lane.step_retry(platform)["max_retries"])
             retried = collect_lane.retried_in_run(load, error.report)
             if stopped:
                 # A rule ended the run (contract collect.step_retry_reason): a retry would only meet it again.
                 context.log.info(f"{job_id}: stopped by a rule; this step is not retried")
+            elif spent and again:
+                context.log.info(f"{job_id}: its command failed (exit {error.report.code}) in a way its code and inputs "
+                                 "meet again; the lane is asked for again when they change or a release does")
             elif spent:
                 context.log.info(f"{job_id}: run {count} to fail with its code and inputs unchanged, past the retry "
                                  "budget; this step is not retried, and the lane is asked for again when they change")

@@ -109,6 +109,7 @@ pub mod current_rows_follow;
 /// `DuckDB` computes a transform's rows and stages them as Parquet an Iceberg table can
 /// adopt.
 pub mod duckdb_parquet_stage;
+pub mod engine_refusal;
 
 /// The `DuckDB` extensions a release carries.
 pub mod duckdb_extensions;

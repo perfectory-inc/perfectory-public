@@ -1262,11 +1262,13 @@ class TheReadersProfile(unittest.TestCase):
 
     def test_the_command_is_a_named_profile_and_none_is_the_default(self):
         with tempfile.TemporaryDirectory() as work:
-            given = credential_profiles.environment(work, "PROFILE", "python 'a b' reader")
+            self.assertEqual(credential_profiles.environment(work, None, "NAME"), {}, "a lane with no read keys")
+            given = credential_profiles.environment(work, "python 'a b' reader", "NAME")
             profiles = configparser.RawConfigParser()
             profiles.read(given["AWS_CONFIG_FILE"], encoding="utf-8")
-        self.assertEqual(profiles.sections(), [f"profile {given['PROFILE']}"])
-        self.assertEqual(profiles[f"profile {given['PROFILE']}"]["credential_process"], "python 'a b' reader")
+        name = f"profile {given['NAME']}"
+        self.assertEqual(profiles.sections(), [name])
+        self.assertEqual(profiles[name]["credential_process"], "python 'a b' reader")
 
 
 class ARunThatChangedNamesRedeploysItsService(unittest.TestCase):
