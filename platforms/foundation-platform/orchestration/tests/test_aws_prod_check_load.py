@@ -167,36 +167,31 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
         self.assertIn("names no app", lines[-1]["unfinished"])
 
     def test_the_signed_in_gongzzang_flow_gets_its_members_and_the_site_s_access_alone_and_stops_without_them(self):
-        # Round 3: the login client's token and the load members' ids, their one password and the site's Access token.
+        # Round 3: the load members' login names, their one password and the site's Access token.
         slots = CONTRACT["identity"]["secrets"]
-        clients, members, access = slots["load_clients"], slots["load_members"], CONTRACT["gongzzang_app"]["load_access_secret"]
+        members, access = slots["load_members"], CONTRACT["gongzzang_app"]["load_access_secret"]
         name = CONTRACT["gongzzang_app"]["client_result"].removesuffix("_client_id")
         env = {**ENV, "SIGN_IN_ISSUER": "issuer.invalid", "SIGN_IN_PARAMETER": "/p/identity-sign-in-probe"}
         ssm = SignInParameter({name: {"client_id": "synthetic-client", "redirect_uri": "https://web.invalid/auth/callback"}})
-        held = {clients: json.dumps({"token_url": "x", "clients": [], "login_token": "synthetic-login-token", "members": ["m1", "m2"]}),
-                members: json.dumps({"password": "synthetic-password"}),
+        load = CONTRACT["identity"]["synthetic_members"]["load"]
+        names = [f"{load['username_prefix']}{number}" for number in range(1, load["count"] + 1)]
+        held = {members: json.dumps({"password": "synthetic-password"}),
                 access: json.dumps({"client_id": "synthetic-access.access", "client_secret": "synthetic-access-secret"})}
         fake, ran = self.k6()
         code, lines = run(["load-test", '{"scenario": "gongzzang_steps"}'], k6=fake, clients={"ssm": ssm, "secretsmanager": Secrets(held)}, env=env)
         self.assertEqual(code, 0, lines)
         self.assertEqual(json.loads(self.k6_env["GONGZZANG_LOAD"]), {
-            "site": "https://web.invalid", "issuer": "issuer.invalid", "login_token": "synthetic-login-token", "members": ["m1", "m2"],
+            "site": "https://web.invalid", "members": names,
             "password": "synthetic-password", "access": {"client_id": "synthetic-access.access", "client_secret": "synthetic-access-secret"}})
-        for secret in ("synthetic-login-token", "synthetic-password", "synthetic-access-secret"):
+        for secret in ("synthetic-password", "synthetic-access-secret"):
             self.assertNotIn(secret, json.dumps(lines))
-        for missing, says in ((access, "Access service token"), (members, "password"),
-                              (clients, "load clients")):
+        for missing, says in ((access, "Access service token"), (members, "password")):
             fake, ran = self.k6()
             partial = {key: value for key, value in held.items() if key != missing}
             code, lines = run(["load-test", '{"scenario": "gongzzang_steps"}'], k6=fake,
                               clients={"ssm": ssm, "secretsmanager": Secrets(partial)}, env=env)
             self.assertEqual((code, ran), (prod_check.FAILED, []), missing)
             self.assertIn(says, lines[-1]["unfinished"])
-        fake, ran = self.k6()
-        code, lines = run(["load-test", '{"scenario": "gongzzang_steps"}'], k6=fake, env=env,
-                          clients={"ssm": ssm, "secretsmanager": Secrets({**held, clients: json.dumps({"token_url": "x", "clients": []})})})
-        self.assertEqual((code, ran), (prod_check.FAILED, []))
-        self.assertIn("no login client", lines[-1]["unfinished"])
 
     def test_the_first_instance_prints_the_services_and_the_database_s_minutes_and_a_failed_read_keeps_the_run(self):
         # Round 3 watch: after settle_seconds, each watched service's and the database's metrics over the run.

@@ -85,10 +85,6 @@ run "the_owner_is_found_at_the_org_domain" {
     error_message = "the load test's machine users are the contract's number, each with a client secret"
   }
   assert {
-    condition     = zitadel_instance_member.load_login.roles == toset(["IAM_LOGIN_CLIENT"]) && zitadel_machine_user.load_login.org_id == zitadel_org.load_test.id
-    error_message = "the load test's login client is a login client of the instance alone, in the load test's organization"
-  }
-  assert {
     condition     = length(zitadel_human_user.load_member) == jsondecode(file("../../config/aws-platform.contract.json")).identity.synthetic_members.load.count && alltrue([for user in zitadel_human_user.load_member : user.org_id == zitadel_org.members.id && user.is_email_verified])
     error_message = "the load members are the contract's number, in the members' organization"
   }

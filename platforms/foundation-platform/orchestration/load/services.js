@@ -10,8 +10,8 @@
 // CATALOG_WAREHOUSE and CATALOG_TOKEN (the checks' reader principal) and, for the login flow, IDENTITY_LOAD (the load
 // test's machine users' clients and the token endpoint, aws-platform identity.load_test) and, for the login page flow,
 // SIGN_IN_APP (the issuer and the member app's client id and redirect, the sign-in probe's parameter) and, for the
-// signed-in Gongzzang flow, GONGZZANG_LOAD (the site, the issuer, the login client's token, the load members' ids and
-// password and the site's Access service token) and LOAD_TOKENS.gongzzang_app (the site's load token). handleSummary
+// signed-in Gongzzang flow, GONGZZANG_LOAD (the site, the load members' login names and password and the
+// site's Access service token) and LOAD_TOKENS.gongzzang_app (the site's load token). handleSummary
 // writes the metrics, whether the SLO held and each stage's window (UTC), which the runner prints beside the services'
 // and the database's CloudWatch metrics over the run (load-test watch).
 import encoding from "k6/encoding";
@@ -185,22 +185,19 @@ function signInStep(method, url, body, headers, jar, what) {
   return answer;
 }
 
-// A load member signed in as the Login V2 signs a person in (Zitadel's custom login UI guide), and their answers to the
-// current terms: the site's Cookie header of the session it set.
+// A load member signed in as a member signs in, through the site's own login form, and their answers to the current
+// terms: the site's Cookie header of the session it set.
 function signInMember(member, answers) {
   const jar = new http.CookieJar();
-  const issuer = "https://" + gongzzang.issuer;
-  const login = { Authorization: "Bearer " + gongzzang.login_token, Accept: "application/json", "Content-Type": "application/json" };
   const start = signInStep("POST", gongzzang.site + "/api/auth/login", null, siteHeaders, jar, "setup sign-in start");
   const authorize = signInStep("GET", start.headers.Location, null, { Accept: "text/html" }, jar, "setup authorize");
   const authRequest = (/[?&]authRequest=([^&]+)/.exec(authorize.headers.Location || "") || [])[1];
   if (authRequest === undefined) throw new Error("the authorize named no auth request");
-  const created = JSON.parse(signInStep("POST", issuer + "/v2/sessions", JSON.stringify({ checks: { user: { userId: member } } }), login, jar, "setup session").body);
-  const checks = JSON.stringify({ checks: { password: { password: gongzzang.password } } });
-  const checked = JSON.parse(signInStep("PATCH", issuer + "/v2/sessions/" + created.sessionId, checks, login, jar, "setup password").body);
-  const session = JSON.stringify({ session: { sessionId: created.sessionId, sessionToken: checked.sessionToken } });
-  const finalized = JSON.parse(signInStep("POST", issuer + "/v2/oidc/auth_requests/" + decodeURIComponent(authRequest), session, login, jar, "setup finalize").body);
-  signInStep("GET", finalized.callbackUrl, null, siteHeaders, jar, "setup callback");
+  const form = { authRequest: decodeURIComponent(authRequest), loginName: member, password: gongzzang.password };
+  const callback = signInStep("POST", gongzzang.site + "/api/auth/sign-in", form, siteHeaders, jar, "setup sign-in").headers.Location || "";
+  // A refused sign-in goes back to the form with its reason; the site's headers go to the site alone.
+  if (!callback.startsWith(gongzzang.site + "/")) throw new Error("the sign-in was refused: " + ((/[?&]error=([a-z_]+)/.exec(callback) || [])[1] || "no callback"));
+  signInStep("GET", callback, null, siteHeaders, jar, "setup callback");
   const cookies = Object.entries(jar.cookiesForURL(gongzzang.site)).map(([name, values]) => name + "=" + values[0]).join("; ");
   const answered = Object.assign({ "Content-Type": "application/json" }, siteHeaders);
   signInStep("POST", gongzzang.site + "/api/proxy/me/consents", JSON.stringify({ answers }), answered, jar, "setup consents");

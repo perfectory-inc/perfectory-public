@@ -1266,9 +1266,9 @@ def sign_in_app(flow, platform, context):
 
 
 def gongzzang_members(flow, platform, context):
-    """The signed-in Gongzzang flow's: the site (the member app's redirect's origin) and the issuer, the login client's
-    token and the load members' ids (the load clients' secret), their password (identity.secrets.load_members) and the
-    site's Access service token (gongzzang_app.load_access_secret), for k6's environment alone."""
+    """The signed-in Gongzzang flow's: the site (the member app's redirect's origin), the load members' login names
+    (identity.synthetic_members.load), their password (identity.secrets.load_members) and the site's Access service
+    token (gongzzang_app.load_access_secret), for k6's environment alone."""
     secrets = context.client("secretsmanager")
 
     def held(name, what):
@@ -1277,15 +1277,12 @@ def gongzzang_members(flow, platform, context):
         except Exception as error:  # noqa: BLE001 - not written yet: its stack has not run since it was declared
             raise Unfinished(f"{what} is not written yet ({type(error).__name__})") from None
 
-    clients = held(platform["identity"]["secrets"]["load_clients"], "the load clients' secret")
-    if not clients.get("login_token") or not clients.get("members"):
-        raise Unfinished("the load clients' secret holds no login client or load member (infra/identity-zitadel)")
     password = held(platform["identity"]["secrets"]["load_members"], "the load members' password")["password"]
     access = held(platform["gongzzang_app"]["load_access_secret"], "the site's Access service token")
-    app = json.loads(sign_in_app(flow, platform, context))
-    site = urllib.parse.urlsplit(app["redirect_uri"])
-    return json.dumps({"site": f"{site.scheme}://{site.netloc}", "issuer": app["issuer"], "login_token": clients["login_token"],
-                       "members": clients["members"], "password": password,
+    site = urllib.parse.urlsplit(json.loads(sign_in_app(flow, platform, context))["redirect_uri"])
+    load = platform["identity"]["synthetic_members"]["load"]
+    names = [f"{load['username_prefix']}{number + 1}" for number in range(load["count"])]
+    return json.dumps({"site": f"{site.scheme}://{site.netloc}", "members": names, "password": password,
                        "access": {"client_id": access["client_id"], "client_secret": access["client_secret"]}})
 
 
