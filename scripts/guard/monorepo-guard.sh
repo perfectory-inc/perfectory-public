@@ -21,6 +21,17 @@ dir="$(cd "$(dirname "$0")" && pwd)"
 # Lets a guard tell "run by the runner" from "run by hand" without handing it a
 # repository binding to do it with.
 export PERFECTORY_GUARD_RUNNER=monorepo-guard
+# On Windows `python3` can be the Microsoft Store's alias: another Python than `python`, and refused ("Permission
+# denied") while the machine is busy, which failed one guard or another at random. Every guard gets PATH's `python`.
+case "$(command -v python3)" in
+  */WindowsApps/*)
+    shims="$(mktemp -d)"
+    trap 'rm -rf "$shims"' EXIT
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v python)" >"$shims/python3"
+    chmod +x "$shims/python3"
+    export PATH="$shims:$PATH"
+    ;;
+esac
 root="$(cd "$dir/../.." && pwd -P)"
 repository_identity_gate="$root/scripts/guard/repository-identity-ci.sh"
 legal_gate="$root/scripts/guard/legal-publication-ci.sh"

@@ -2,7 +2,6 @@
 
 import json
 import pathlib
-import re
 import subprocess
 import sys
 import tempfile
@@ -273,28 +272,15 @@ class TheImageBakesTheVersions(unittest.TestCase):
     def test_the_dockerfile_bakes_it_where_code_versions_reads_it(self):
         dockerfile = (PLATFORM / "orchestration" / "deploy" / "Dockerfile.aws").read_text(encoding="utf-8")
         self.assertIn("-m foundation_dagster.code_versions --write /code-versions.json", dockerfile)
-        # The baking stage copies only what the versions read, so a change elsewhere reuses the image: every file a
-        # lane's version reads is under one of its sources.
+        # Every file a lane's version reads is under one of the folders the baking stage copies.
         stage = dockerfile.split(" AS code-versions", 1)[1].split("\nFROM ", 1)[0]
         sources = [line.split()[1] for line in stage.splitlines() if line.startswith("COPY ")]
+        self.assertIn("orchestration/foundation_dagster", sources)
         for name, lane in LANES.items():
             found = code_versions.parts(PLATFORM, lane)
             for path in [*found["entry"], *found["declared"]]:
                 self.assertTrue(any(path == source or path.startswith(source + "/") for source in sources),
                                 f"{name}: the code-versions stage does not copy {path}")
-        # And the package modules code_versions imports, each (12-21: schedule.py was not copied and main's image failed).
-        copied = {pathlib.PurePosixPath(each).name for line in stage.splitlines() if line.startswith("COPY ")
-                  for each in line.split()[1:-1]}
-        package = PLATFORM / "orchestration" / "foundation_dagster"
-        todo, seen = ["code_versions"], set()
-        while todo:
-            module = todo.pop()
-            if module in seen:
-                continue
-            seen.add(module)
-            text = (package / f"{module}.py").read_text(encoding="utf-8")
-            todo.extend(re.findall(r"^from foundation_dagster import (\w+)", text, re.MULTILINE))
-        self.assertEqual(sorted(f"{each}.py" for each in seen if f"{each}.py" not in copied), [])
         target = "/opt/foundation-platform/current/" + code_versions.BAKED.relative_to(PLATFORM).as_posix()
         self.assertIn(f"COPY --from=code-versions /code-versions.json {target}", dockerfile)
 
