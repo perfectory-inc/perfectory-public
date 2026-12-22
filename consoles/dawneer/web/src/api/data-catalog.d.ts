@@ -55,6 +55,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/data-catalog/v1/data-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["dataStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/data-catalog/v1/entity": {
         parameters: {
             query?: never;
@@ -335,6 +351,69 @@ export interface components {
              */
             total: number;
         };
+        /**
+         * @description What a source's data is like now, worst first.
+         * @enum {string}
+         */
+        DataState: "failed" | "late" | "paused" | "unjudged" | "ok" | "not_collected";
+        /** @description Every source's state as Dagster's incident sensor last judged it. */
+        DataStatus: {
+            /** @description Whether that is recent enough to say how things are now. When false, nothing here is. */
+            current: boolean;
+            /** @description The state of each pipeline-graph dataset a lane makes, by node id. */
+            datasets: {
+                [key: string]: components["schemas"]["DataState"];
+            };
+            /**
+             * Format: date-time
+             * @description When it last judged everything; none before the first time.
+             */
+            judged_at?: string | null;
+            /** @description Since when the automation is stopped on purpose, and until when. */
+            paused?: string | null;
+            /** @description The sources, by slug. */
+            sources: {
+                [key: string]: components["schemas"]["DataStatusSource"];
+            };
+            /** @description The later steps that failed, are late or that a rollback holds. */
+            steps: components["schemas"]["DataStatusStep"][];
+        };
+        /** @description One source: what Dagster judged of it, and what the Bronze ledger holds. */
+        DataStatusSource: {
+            /**
+             * Format: date
+             * @description The newest day its provider says the data is of.
+             */
+            as_of?: string | null;
+            /** @description How often its provider gives a new one. */
+            cadence?: string | null;
+            /** @description The lane the state is of; its Dagster job is `<lane>_job`. */
+            lane?: string | null;
+            /** @description Its name; two sources may share one. */
+            name: string;
+            /**
+             * Format: date-time
+             * @description When something new of it last came.
+             */
+            newest_at?: string | null;
+            /** @description The screens its data reaches. */
+            screens: string[];
+            /** @description How it is. */
+            state: components["schemas"]["DataState"];
+            /** @description Why, in one sentence; empty when it is as it should be. */
+            why: string;
+        };
+        /** @description A step past the sources' own collection and load that failed, is late or that a rollback holds. */
+        DataStatusStep: {
+            /** @description Its lane. */
+            lane: string;
+            /** @description What it makes. */
+            name: string;
+            /** @description How it is. */
+            state: components["schemas"]["DataState"];
+            /** @description Why, in one sentence. */
+            why: string;
+        };
         /** @description Opaque internal-error body returned by Foundation API handlers. */
         InternalApiErrorResponse: {
             /**
@@ -583,6 +662,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    dataStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every source's state as last judged, and whether that is recent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataStatus"];
+                };
+            };
+            /** @description Staff identity credential is missing or invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Principal may not read metadata */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The judged row is not one this release reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InternalApiErrorResponse"];
+                };
+            };
+            /** @description The database could not be read */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InternalApiErrorResponse"];
                 };
             };
         };
