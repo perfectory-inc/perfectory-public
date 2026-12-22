@@ -13,7 +13,7 @@ that defaults to RUNNING starts runs on its own; a name it loses takes its state
 The plan is approved_rebuilds.py's: each approved load and each load below one runs once (a run per 시도 for a lane
 cut into 시도, taking turns in its pool), after every lane of the plan it reads has ended, so the hours are the plan's longest chain. A
 collector's code change starts nothing (its beat runs it with the new code the next day). A lane with no recent
-successful run is priced from the lanes like it (prod_check.estimate) and marked 추정. The queue's limit on runs at
+successful run is priced from the lanes like it (estimate) and marked 추정. The queue's limit on runs at
 once is not modelled: the hours are the least the plan takes.
 
 After the plan comes the launch check (contract checks.acceptance, prod_check.acceptance_plan): each lane whose command
@@ -60,6 +60,24 @@ def fit(classes, size_name, hours, price, used):
         at_fits = run_usd(classes[fits], hours * max(1.0, busy / (classes[fits]["cpu"] / 1024)), price)
     return {"peak_rss_mib": peak, "peak_run_hours": round(seconds / 3600, 2), "vcpus_used": vcpus, "fits": fits,
             "usd_at_fits": at_fits}
+
+
+def estimate(rows, lanes, price, classes):
+    """Prices each row with no recent successful run from the lanes like it (owner's preview, coordinator 2026-12-19):
+    the median longest run of the priced rows whose lanes run the same command, else the same size class, marked
+    `estimated_from`; a row with neither stays unpriced."""
+    priced = [row for row in rows.values() if row["longest_run_hours"] is not None and not row.get("estimated_from")]
+    for row in rows.values():
+        if row["longest_run_hours"] is not None:
+            continue
+        lane = lanes[row["lane"]]
+        for field in ("command", "size"):
+            peers = sorted(other["longest_run_hours"] for other in priced if lanes[other["lane"]].get(field) == lane.get(field))
+            if peers:
+                hours = peers[len(peers) // 2]
+                row.update(longest_run_hours=hours, usd_estimate=run_usd(classes[row["size"]], hours, price),
+                           usd_at_fits=None, estimated_from=f"{field} {lane.get(field)} median of {len(peers)}")
+                break
 
 
 def lane_graph(nodes, lanes):

@@ -73,9 +73,9 @@ artifact, where a worker reads them with gh.
   estimated from its longest recent successful run (the owner's January list, 2026-12-17), and the preview of approving
   them all (coordinator 2026-12-19): the loads downstream of them, each lane's runs in Dagster's order, the totals and
   the deployment's sensors and schedules, then the launch check that follows the plan (contract checks.acceptance:
-  each verifying lane once for one 시도, priced from its runs that verified it, else at its cost); january_preview.py;
-  then the plan's lanes that would be held for an input's current table (current_tables.py)
-  renders it beside the code that will run. No arguments.
+  each verifying lane once for one 시도, priced from its runs that verified it, else at its cost); january_preview.py
+  renders it beside the code that will run. Last, the plan's lanes that would be held for an input's current table
+  (current_tables.py). No arguments.
 - logs-query: the newest lines of one of the reader's log groups (config/reader-log-groups.v1.json, generated from contract reader.reads, by exact name) that
   contain a text (`log_group`, `contains`, `stream`: a text the line's stream name contains, `minutes` 1-1440,
   `limit` 1-1000), by this file's own Logs Insights query: a caller's query could reshape a secret past redact
@@ -521,24 +521,6 @@ def lane_price(context, lane_id, assets, url, partitions=1):
             **january_preview.fit(classes, size_name, hours, price, usage(context, [a.split("/") for a in assets], url)), **basis}
 
 
-def estimate(rows, lanes, price, classes):
-    """Prices each row with no recent successful run from the lanes like it (owner's preview, coordinator 2026-12-19):
-    the median longest run of the priced rows whose lanes run the same command, else the same size class, marked
-    `estimated_from`; a row with neither stays unpriced."""
-    priced = [row for row in rows.values() if row["longest_run_hours"] is not None and not row.get("estimated_from")]
-    for row in rows.values():
-        if row["longest_run_hours"] is not None:
-            continue
-        lane = lanes[row["lane"]]
-        for field in ("command", "size"):
-            peers = sorted(other["longest_run_hours"] for other in priced if lanes[other["lane"]].get(field) == lane.get(field))
-            if peers:
-                hours = peers[len(peers) // 2]
-                row.update(longest_run_hours=hours, usd_estimate=january_preview.run_usd(classes[row["size"]], hours, price),
-                           usd_at_fits=None, estimated_from=f"{field} {lane.get(field)} median of {len(peers)}")
-                break
-
-
 def code_changed_lanes(args, context):
     """The January list (owner 2026-12-17): each lane whose assets Dagster holds stale for their own new code version
     (code_change.held keeps such a load from running without the owner's approval), with the price of a national run
@@ -587,7 +569,7 @@ def code_changed_lanes(args, context):
         rows[lane_id] = {"lane": lane_id, "assets": assets, "version": None,
                          "downstream_of": sorted(upstream.get(lane_id, set()) & (below | set(changed))),
                          **lane_price(context, lane_id, assets, url, partitions.get(lane_id, 1))}
-    estimate(rows, lanes, context.contract["checks"]["code_changed"], context.contract["collect"]["size_classes"])
+    january_preview.estimate(rows, lanes, context.contract["checks"]["code_changed"], context.contract["collect"]["size_classes"])
     # A lane's runs take turns (one run of a lane at a time: its op's pool), so its 시도 add up on the chain.
     steps, hours = january_preview.plan(set(changed), upstream, loads, {
         lane_id: row["longest_run_hours"] and row["longest_run_hours"] * partitions.get(lane_id, 1)
