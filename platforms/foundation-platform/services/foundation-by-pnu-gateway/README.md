@@ -35,7 +35,7 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
 - manifest(`serving/buildings/by-pnu/manifest.json`) 해석 결과는 엣지에 `manifest_edge_cache_seconds` 동안
   캐시된다. 패치 수는 계약의 고정 상한 `manifest_patch_ceiling` 까지 읽는다 — 조정값 `max_patches`·
   `pnu_prefix_length` 는 발행 명령이 새 manifest 를 쓸 때만 본다.
-- `GET /v1/buildings/by-pnu/_capabilities` 는 이 Worker 가 읽는 manifest 스키마 목록을 낸다. 발행 명령은 첫 v2
+- `GET /v1/buildings/by-pnu/_capabilities` 는 이 Worker 가 읽는 manifest 스키마·팩 형식·문서 판을 낸다. 발행 명령은 첫 v2
   manifest 를 쓰기 전에 이것을 확인한다 — 게이트웨이를 먼저 배포한다.
 - 공개된 판이 이 Worker 가 읽지 않는 묶음 형식이나 문서 판이면 바로 앞 상태(`manifest-history/before-change.json`)를 내보낸다.
   공개가 먼저, Worker 가 다음이다. 거꾸로 올리면(자료보다 Worker 가 먼저) 배포 확인이 되돌린다: 엣지 탐침이 이 Worker 의
@@ -142,7 +142,9 @@ corepack pnpm@12.21.0 run build:check
 | `P_CONFIRM_PUBLISH` | `true`. 없으면 거절한다 |
 | `P_OUTPUT_STORAGE_DRIVER` | `r2`. 비우면 `local` 이고, 그때는 `P_OUTPUT_ROOT` 폴더가 저장소다 |
 | `P_ROLLBACK_TO_PREVIOUS_PACK_STATE` | `true`: 이력에서 바로 앞 묶음 상태를 찾는다 |
-| `P_ROLLBACK_TO_MANIFEST_KEY` | 위 대신, 돌아갈 이력 키를 직접 적는다. 둘 중 하나만 준다 |
+| `P_ROLLBACK_TO_MANIFEST_KEY` | 위 대신, 돌아갈 이력 키를 직접 적는다 |
+| `P_ROLLBACK_RELEASE` | 위 둘 대신 `true`: 되돌린 레인의 고정을 푼다. 셋 중 하나만 준다 |
+| `P_ROLLBACK_REASON` | 까닭. 고정 표시에 그대로 남는다. 없으면 거절한다 |
 | `P_ROLLBACK_DRY_RUN` | `true`: 검사하고 무엇이 바뀔지만 출력한다 |
 
 AWS 에서는 운영 확인의 `launch-run` 이 이 명령의 문이다. 굽기 레인마다 `<레인 id>_rollback` 작업이 있고
@@ -154,14 +156,24 @@ AWS 에서는 운영 확인의 `launch-run` 이 이 명령의 문이다. 굽기 
 2. 되돌린다: 같은 인자에 `"to"` 를 그 이력 키로, `"dry_run": false` 를 더한다. `previous` 로는 쓰지 않는다. 그 사이
    다른 발행이 manifest 를 바꿨으면 쓰지 않고 거절한다.
 3. 1 을 다시 돌려 `served` 가 바뀌었는지 본다.
+4. 잘못을 고친 뒤 푼다: `{"lane": "by_pnu_parcel_bake", "job": "rollback", "to": "release", "dry_run": false, "reason": "…"}`.
+   15분 안에 다음 굽기가 스스로 돈다. 그 사이 Gold 가 되돌아간 스냅숏을 지웠으면 바뀐 것을 셀 수 없어 굽기가
+   `no_comparison_snapshot` 으로 멈추고, 그때는 까닭을 단 전체 굽기를 사람이 띄운다.
+
+**되돌린 레인은 고정된다.** 되돌린 manifest 에 `hold`(까닭 `reason`, 시각 `since`)가 함께 쓰이고, 푸는 명령만 그것을 뗀다.
+굽기는 까닭을 말하며 멈춤(`held`)으로 끝나고, 풀 때까지 스스로 다시 돌지 않는다(되돌린 직후 한 번, 그 뒤 입력이 바뀐 때마다
+한 번 돌아 멈춤만 적는다). 푼 뒤의 굽기는 Gold 를 manifest 와 견주므로 그 사이 바뀐 것이 빠지지 않는다. 굽는 도중에
+되돌렸으면 늦게 쓰는 쪽이 진다(manifest 는 읽은 판 위에만 쓰인다). 하루가 지나면 "입력보다 늦음" 경보가 되돌리기로
+고정됐다고 한 번 알린다. 센서를 손으로 멈추지 않는다.
 
 되돌린 뒤 엣지는 manifest 사본이 사는 60초 안에 새 상태로 넘어간다. 답의 엣지 사본은 세대와 패치 번호로 이름이 달라 옛 답과
 섞이지 않고, 새 굽기는 묶음이 있는 가장 높은 번호 다음을 쓰므로 물린 번호를 다시 쓰지 않는다. 이미 받은 브라우저는
-`max-age`(1시간)까지 옛 답을 쓸 수 있다. Gold 가 다시 바뀌면 레인은 그 Gold 를 앞으로 굽는다: 잘못이 Gold 나 코드에
-있으면 고칠 때까지 그 레인의 센서를 멈춘다(`instigators` 의 `stop` 과 `name`).
+`max-age`(1시간)까지 옛 답을 쓸 수 있다.
 
-팩 형식이 바뀌는 자리를 넘어 되돌릴 때는 운영 Worker 에게 그 형식을 읽는지 먼저 묻는다(능력 답의 `pack_format_version`).
-읽지 못하면 거절하니, 그때는 그 형식을 읽는 Worker 를 먼저 올린다. `served` 와 `back` 의 `pack_format` 이 두 형식을 보여 준다.
+팩 형식이나 문서 판이 바뀌는 자리를 넘어 되돌릴 때는 운영 Worker 에게 그것을 읽는지 먼저 묻는다(능력 답의
+`pack_format_version`·`document_schema_versions`). `previous` 는 Worker 가 읽는 상태를 고르고, 하나도 없으면 까닭을 말하며
+거절한다: 그때는 그것을 읽는 Worker 를 먼저 올린다. 되돌리기는 물린 상태를 `before-change.json` 에 남기지 않는다: 고정된
+동안 새 형식의 Worker 를 올리면 물린 문서가 다시 나가는 대신 배포 확인이 실패하고 앞 버전으로 돌아간다. `served` 와 `back` 의 `pack_format` 이 두 형식을 보여 준다.
 
 갈아 끼운 세대가 정리 기간을 넘겨 지워졌으면 거절한다: 그때는 Gold 에서 다시 굽는다. R2 에 쓸 자격과 카탈로그
 접속(스냅숏 고정)이 있는 곳에서 돌려야 한다. AWS 에서는 그 자격을 굽기 레인의 역할만 발급받는다.

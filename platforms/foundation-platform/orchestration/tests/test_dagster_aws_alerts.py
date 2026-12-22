@@ -371,7 +371,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
                 mock.patch.object(DagsterInstance, "get_latest_materialization_event", side_effect=AssertionError), \
                 mock.patch.object(DagsterInstance, "get_run_by_id", side_effect=AssertionError):
             behind = self.alerts.behind_loads(self.instance, graph)
-            self.assertEqual({shown: name for shown, (name, _) in behind.items()}, {"x_load": "x_load", "y_load": "y_load"})
+            self.assertEqual({shown: name for shown, (name, _, _) in behind.items()}, {"x_load": "x_load", "y_load": "y_load"})
             lanes["dagster"] = {"automation": {"paused": True}}
             self.assertEqual(self.alerts.behind_loads(self.instance, graph), {}, "every data lane is stopped on purpose")
 
@@ -521,11 +521,27 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
             [text] = self.texts()
             self.assertIn("늦음: ", text)
             self.assertIn("lane `x_load` · asset `x_load`", text)
+            self.assertNotIn("a rollback holds it", text)
         waits["value"] = False
         with freeze_time(start + 26 * hour):
             self.launch(table, "x_load")
             self.tick(repository, cursor)
         self.assertIn("정상: ", self.texts()[-1])
+
+    def test_a_lane_a_rollback_holds_is_behind_and_its_alarm_says_so_but_not_what_a_person_typed(self):
+        from types import SimpleNamespace
+
+        def entry(**metadata):
+            return SimpleNamespace(asset_materialization=SimpleNamespace(
+                metadata={name: SimpleNamespace(value=value) for name, value in metadata.items()}))
+
+        held = self.alerts.collect_lane.HELD
+        self.assertTrue(self.alerts.waited(entry(outcome=held, rolled_back="held since a day (typed reason)")))
+        with mock.patch.object(self.alerts, "behind_loads", return_value={"x": ("x_load", 0.0, True)}):
+            self.alerts.judge_behind(self.instance, None, {"open": {}, "behind": {"x": 0.0}}, 1_800_000_000.0)
+        [text] = self.texts()
+        self.assertIn("a rollback holds it", text)
+        self.assertNotIn("typed reason", text)
 
     def test_a_sensor_stopped_by_hand_is_its_own_incident_until_its_stored_state_agrees_with_its_code(self):
         from dagster import DefaultSensorStatus, Definitions, SkipReason, sensor

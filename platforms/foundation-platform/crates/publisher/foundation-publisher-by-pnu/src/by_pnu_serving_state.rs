@@ -64,6 +64,8 @@ pub struct LaneState {
     patches_with_objects: Vec<u64>,
     /// The packs the lane serves from; `None` while it serves objects.
     section_packs: Option<PackLaneState>,
+    /// Why the lane publishes nothing, when a rollback holds it.
+    held: Option<String>,
     policy: PatchBounds,
 }
 
@@ -248,6 +250,7 @@ pub async fn read_state(
             Some(packs) => Some(pack_lane_state(store, packs).await?),
             None => None,
         },
+        held: manifest.hold.as_ref().map(ToString::to_string),
         policy: PatchBounds {
             max_patches: policy.max_patches,
             max_cumulative_change_ratio: policy.max_cumulative_change_ratio,
@@ -382,6 +385,7 @@ mod tests {
             verified_rebase: None,
             reflected_gold_snapshot_tag: None,
             section_packs: None,
+            hold: None,
         })?;
         let checksum = "a".repeat(64);
         store
