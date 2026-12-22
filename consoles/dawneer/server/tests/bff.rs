@@ -371,6 +371,7 @@ async fn serve(app: Router) -> Result<String, std::io::Error> {
 
 struct Harness {
     app: Router,
+    store: tower_sessions_memory_store::MemoryStore,
     issuer: Arc<Issuer>,
     noted: Noted,
 }
@@ -425,13 +426,15 @@ async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> 
     };
     let http = reqwest::Client::new();
     let provider = Provider::discover(&http, &config).await?;
+    let store = tower_sessions_memory_store::MemoryStore::default();
     Ok(Harness {
         app: router(Arc::new(AppState::new(
             config,
             provider,
             http,
-            SessionStore::default(),
+            SessionStore::new(store.clone()),
         ))),
+        store,
         issuer,
         noted,
     })
@@ -1002,6 +1005,45 @@ async fn the_screens_tell_when_the_session_ends_and_say_when_the_person_acts() -
     assert!(
         left.is_some_and(|left| (1790..=1800).contains(&left)),
         "{left:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_session_left_unused_goes_on_record_once() -> TestResult {
+    use sha2::Digest as _;
+    use tower_sessions_core::{session::Id, SessionStore as _};
+
+    let h = harness().await?;
+    // Unused for that long, its access token ran out as well.
+    *h.issuer.lifetime.lock().await = 1;
+    let (cookie, _) = sign_in(&h).await?;
+    // Its last use is over: the record of it is gone, as the store drops an expired one.
+    let id = cookie.split_once('=').ok_or("a cookie without a value")?.1;
+    let used = sha2::Sha256::digest(format!("used:{id}"));
+    let used = Id(i128::from_le_bytes(used[..16].try_into()?));
+    assert!(h.store.load(&used).await?.is_some());
+    h.store.delete(&used).await?;
+    for _ in 0..2 {
+        let asked = Request::get("/api/session")
+            .header(header::COOKIE, &cookie)
+            .header("cf-connecting-ip", "192.0.2.7")
+            .body(Body::empty())?;
+        let answer = h.app.clone().oneshot(asked).await?;
+        assert_eq!(answer.status(), StatusCode::UNAUTHORIZED);
+    }
+    for _ in 0..100 {
+        if h.noted.lock().await.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let noted = std::mem::take(&mut *h.noted.lock().await);
+    assert_eq!(noted.len(), 2);
+    assert!(carries(&json!(noted[1].0), "access-2"));
+    assert_eq!(
+        (noted[1].1.as_str(), &noted[1].2),
+        ("192.0.2.7", &json!("sign_out_idle"))
     );
     Ok(())
 }

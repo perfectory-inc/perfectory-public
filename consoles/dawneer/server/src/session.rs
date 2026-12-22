@@ -201,17 +201,21 @@ impl SessionStore {
         self.put(&used_key(id), &until, until).await
     }
 
-    /// The live session for `id` and how long it lives if the person does nothing more. One left unused ends here.
-    pub async fn get(&self, id: &str) -> Option<(Session, Duration)> {
-        let session: Session = self.read(id).await?;
+    /// The live session for `id` and how long it lives if the person does nothing more.
+    ///
+    /// # Errors
+    ///
+    /// There is none: with the session, when it was left unused and ends here.
+    pub async fn get(&self, id: &str) -> Result<(Session, Duration), Option<Box<Session>>> {
+        let session: Session = self.read(id).await.ok_or(None)?;
         let Some(until) = self.read::<SystemTime>(&used_key(id)).await else {
             tracing::info!(sub = %session.identity.sub, "a session left unused ended");
             self.forget(id).await;
-            return None;
+            return Err(Some(Box::new(session)));
         };
         let until = until.min(session.created + SESSION_TTL);
         let left = until.duration_since(SystemTime::now()).unwrap_or_default();
-        Some((session, left))
+        Ok((session, left))
     }
 
     /// Replaces the tokens of a live session after a refresh.
@@ -365,11 +369,11 @@ mod tests {
         store
             .update_tokens("cookie-1", "at2".to_owned(), None, Duration::from_mins(5))
             .await;
-        let read = store.get("cookie-1").await.map(|(session, _)| session);
+        let read = store.get("cookie-1").await.ok().map(|(session, _)| session);
         assert_eq!(read.as_ref().map(|s| s.access_token.as_str()), Some("at2"));
         assert_eq!(read.and_then(|s| s.refresh_token).as_deref(), Some("rt"));
         assert!(store.remove("cookie-1").await.is_some());
-        assert!(store.get("cookie-1").await.is_none());
+        assert!(matches!(store.get("cookie-1").await, Err(None)));
         Ok(())
     }
 
@@ -385,10 +389,14 @@ mod tests {
         store
             .update_tokens("cookie-1", "at2".to_owned(), None, Duration::from_mins(5))
             .await;
-        assert!(store.get("cookie-1").await.is_none());
+        assert!(
+            matches!(store.get("cookie-1").await, Err(Some(ended)) if ended.identity.sub == "1"),
+            "who left it is told, once"
+        );
+        assert!(matches!(store.get("cookie-1").await, Err(None)));
         // Nor does a use that comes too late bring it back.
         store.touch("cookie-1").await?;
-        assert!(store.get("cookie-1").await.is_none());
+        assert!(matches!(store.get("cookie-1").await, Err(None)));
         Ok(())
     }
 
@@ -397,7 +405,7 @@ mod tests {
         let store = SessionStore::default();
         let old = SystemTime::now() - SESSION_TTL - Duration::from_secs(1);
         store.insert("cookie-old", &session(old)).await?;
-        assert!(store.get("cookie-old").await.is_none());
+        assert!(store.get("cookie-old").await.is_err());
         Ok(())
     }
 

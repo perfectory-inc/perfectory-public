@@ -171,11 +171,11 @@ class TheWindowAndTheWitness(unittest.TestCase):
 
     def test_the_days_staff_access_is_reviewed_and_what_is_wrong_is_said_without_names(self):
         there = {"address": "192.0.2.7", "through": "198.51.100.9"}
-        rows = [("staff:one", "staff.sign_in", "one", there),
+        rows = [("staff:one", "staff.sign_in", "one", there), ("staff:one", "staff.sign_out_idle", "one", there),
                 ("staff:one", "staff.member_lookup", "lookup", {**there, "member_ids": ["a", "b"]}),
                 ("staff:one", "staff.member_read", "a", {**there, "seen": "businesses"}),
                 ("one", "listing.review_read", "review", {**there, "seen": ["x", "y"]})]
-        counts = {"staff": 1, "sign_ins": 1, "events": 4, "most_seen_by_one": 4}
+        counts = {"staff": 1, "sign_ins": 1, "events": 5, "most_seen_by_one": 4}
         self.assertEqual(audit.reviewed(rows, 4), ([], counts))
         self.assertEqual(audit.reviewed([], 4), ([], {"staff": 0, "sign_ins": 0, "events": 0, "most_seen_by_one": 0}))
         findings, _ = audit.reviewed([*rows, ("staff:two", "staff.member_read", "c", {"address": None})], 3)
