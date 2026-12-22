@@ -934,7 +934,7 @@ def runs(service):
 def public_services(hosts, deploys, aws):
     """The platform's public services (PUBLIC_SERVICES), each with its one health read: every public hostname of
     PLATFORM_HOSTS is a service (the API edge's, one per API it routes to). A Worker's
-    health is its deploy's smoke, an API's its own `health` ({path, status}); a public hostname with none
+    health is its deploy's smoke, an API's its own `health` ({path, status, and `sampled`: {lane, prefix} of a read by PNU}); a public hostname with none
     is refused, so a new public service cannot go unwatched. `enabled`: whether it serves now (an API with no task does
     not)."""
     smoke = {worker["gateway"]: {key: value for key, value in worker["smoke"].items() if key != "reason"}
@@ -943,7 +943,8 @@ def public_services(hosts, deploys, aws):
     def declared(health, where):
         if not isinstance(health, dict) or not isinstance(health.get("path"), str) or not isinstance(health.get("status"), int):
             raise DefinitionError(f"{where} declares no health ({{path, status}}): every public service has one")
-        return {"kind": "http", "path": health["path"], "status": health["status"]}
+        sampled = {"sampled": health["sampled"]} if "sampled" in health else {}
+        return {"kind": "http", "path": health["path"], "status": health["status"], **sampled}
 
     services = {}
     for name, hostname in hosts["public"].items():

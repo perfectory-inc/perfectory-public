@@ -21,7 +21,10 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
+use foundation_outbox::{
+    object_storage::{R2InventoryObject, R2InventoryRequest, WorkStoreSettings},
+    R2ObjectStorage,
+};
 use foundation_publisher_core::code_change;
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
@@ -143,7 +146,7 @@ struct CopyHeads {
 /// The work store's record of one scope's copy: its object (named by its digest, so a record never
 /// names bytes a later run rewrote), its bytes, the parcel codes it holds and the snapshots it was
 /// written from, and the copy before it, kept for a task that read the record just before.
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 struct CopyRecord {
     key: String,
     sha256: String,
@@ -156,6 +159,8 @@ struct CopyRecord {
 /// Where the lane leaves the copy of its scope: `<copy prefix><scope>/` of the work store.
 struct CopyStore {
     storage: R2ObjectStorage,
+    /// The copy prefix every scope's copy is under.
+    root: String,
     prefix: String,
 }
 
@@ -165,10 +170,10 @@ impl CopyStore {
         let Some(bucket) = settings::one(COPY_STORE_ENV)? else {
             return Ok(None);
         };
-        let prefix = settings::required(COPY_PREFIX_ENV)?;
+        let root = settings::required(COPY_PREFIX_ENV)?;
         ensure!(
-            prefix.ends_with('/'),
-            "{COPY_PREFIX_ENV}={prefix:?} does not end in /"
+            root.ends_with('/'),
+            "{COPY_PREFIX_ENV}={root:?} does not end in /"
         );
         let settings = WorkStoreSettings {
             bucket,
@@ -181,7 +186,8 @@ impl CopyStore {
         };
         Ok(Some(Self {
             storage: R2ObjectStorage::work_store(&settings).await?,
-            prefix: format!("{prefix}{scope}/"),
+            prefix: format!("{root}{scope}/"),
+            root,
         }))
     }
 
@@ -191,7 +197,21 @@ impl CopyStore {
 
     /// The record of the copy the store holds, or `None`.
     async fn record(&self) -> anyhow::Result<Option<CopyRecord>> {
-        let key = self.record_key();
+        self.record_at(self.record_key()).await
+    }
+
+    /// The record of the copy written last under any scope, or `None` when no scope has one.
+    async fn newest_record(&self) -> anyhow::Result<Option<CopyRecord>> {
+        let request = R2InventoryRequest::new(Some(&self.root), None)?;
+        let objects = self.storage.inventory_audit(request).await?;
+        let Some(key) = newest_record_key(objects.objects()) else {
+            return Ok(None);
+        };
+        tracing::warn!(scope = %self.prefix, taken = %key, "no copy of this scope yet: another scope's answers until the index lane writes it");
+        self.record_at(key).await
+    }
+
+    async fn record_at(&self, key: String) -> anyhow::Result<Option<CopyRecord>> {
         if !self.storage.object_exists(&key).await? {
             return Ok(None);
         }
@@ -245,6 +265,16 @@ impl CopyStore {
         std::fs::rename(&aside, path)
             .with_context(|| format!("failed to move the parcel copy to {}", path.display()))
     }
+}
+
+/// The key of the copy record written last among `objects`.
+fn newest_record_key(objects: &[R2InventoryObject]) -> Option<String> {
+    let name = format!("/{COPY_RECORD}");
+    objects
+        .iter()
+        .filter(|object| object.key.ends_with(&name))
+        .max_by(|a, b| a.last_modified.cmp(&b.last_modified))
+        .map(|object| object.key.clone())
 }
 
 /// The lowercase hexadecimal sha256 of the file at `path`, read as a stream.
@@ -922,25 +952,27 @@ pub async fn run() -> anyhow::Result<()> {
         None => None,
     };
     // The init takes the lane's copy of its scope; it writes none. A scope with no copy yet (a new
-    // one) starts the service on names alone: the lane's first run writes it and redeploys the
-    // service (aws-apply 50962319826 rolled back on the refusal this replaced).
+    // one) is answered from the copy written last under another, until the lane's first run writes
+    // its own and redeploys the service. With none at all it fails, so the deployment rolls back and
+    // the old task answers (2026-12-22: started without one, places and regions were 503 for hours).
     let taken = match &serving {
         Some(dir) => {
             let store = store.as_ref().with_context(|| {
                 format!("the init takes the lane's copy: {COPY_STORE_ENV} is not set")
             })?;
-            match record.as_ref() {
-                Some(record) => {
-                    store
-                        .take(record, &dir.join(&contract.serving_files.parcels))
-                        .await?;
-                    Some(record.parcels)
-                }
-                None => {
-                    tracing::warn!(prefix = %store.prefix, "no copy yet: the index lane writes it, lot numbers wait for it");
-                    None
-                }
-            }
+            let held = match record.clone() {
+                Some(record) => record,
+                None => store.newest_record().await?.with_context(|| {
+                    format!(
+                        "no scope has a copy under {}: the index lane writes it",
+                        store.root
+                    )
+                })?,
+            };
+            store
+                .take(&held, &dir.join(&contract.serving_files.parcels))
+                .await?;
+            Some(held.parcels)
         }
         None => None,
     };
@@ -1184,6 +1216,30 @@ mod tests {
             succession(Some(record("c", Some("b"))), "c"),
             (Some("b".to_owned()), None),
             "the same bytes again retire nothing"
+        );
+    }
+
+    #[test]
+    fn a_scope_without_a_copy_takes_the_record_written_last() {
+        let object = |key: &str, at: &str| R2InventoryObject {
+            key: key.to_owned(),
+            size_bytes: 1,
+            e_tag: None,
+            last_modified: Some(at.to_owned()),
+        };
+        let held = [
+            object("copies/98/parcels.json", "2099-01-02T00:00:00Z"),
+            object("copies/99/parcels.json", "2099-01-03T00:00:00Z"),
+            object("copies/99/parcels-ab.duckdb", "2099-01-04T00:00:00Z"),
+        ];
+        assert_eq!(
+            newest_record_key(&held).as_deref(),
+            Some("copies/99/parcels.json")
+        );
+        assert_eq!(
+            newest_record_key(&held[2..]),
+            None,
+            "a copy no record names"
         );
     }
 

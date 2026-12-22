@@ -24,7 +24,7 @@ use meilisearch_sdk::client::Client;
 use serde::Deserialize;
 use utoipa::OpenApi;
 
-pub use places::{Place, PlaceVersion, NO_PLACE_ID};
+pub use places::{Place, PlaceVersion, NO_PLACE_ID, SIDO_NOT_COVERED};
 pub use regions::{Level, Region, RegionsResponse};
 pub use search::{LotHit, NameHit, SearchGroup, SearchParams, SearchResponse};
 

@@ -7,8 +7,9 @@ What it watches is config/public-services.v1.json, generated from the contracts 
 
 Each run, for every enabled service, its health: a by-PNU Worker is read with the unchanged scripts/ops/by-pnu-edge-probe.py (its lanes' newest gate
   samples through the credential vendor's read-only alias, GET twice, as a user reads; a Worker with no sample is not
-  cut over and gives no metric), any other service is asked its declared path and held to its declared status, and the
-  tile gateway's current tiles are read as the web app reads them (probe_tiles).
+  cut over and gives no metric), any other service is asked its declared path and held to its declared status, then the
+  path it answers PNUs at, when it declares one (probe_sampled), and the tile gateway's current tiles are read as the web
+  app reads them (probe_tiles).
 It puts one metric per service (1 failing, 0 not) and the number it probed; CloudWatch alarms judge the change and tell
 the alarm topic. No state is kept here, and no PNU leaves this function (the metrics name services).
 """
@@ -158,10 +159,27 @@ def probe_services(probe, services: dict[str, dict], samples: dict[str, str]) ->
             status, _, body = one.get(health["path"])
             if status != health["status"]:
                 one.fail(f"GET {health['path']} answered {status or body.decode(errors='replace')}, not {health['status']}")
+            sampled = health.get("sampled")
+            if sampled and sampled["lane"] in samples:
+                probe_sampled(one, sampled["prefix"], probe.load(samples[sampled["lane"]])["sample"])
         if name == TILE_GATEWAY:
             one.failures.extend(probe_tiles(probe))
         results[name] = one.failures
     return results
+
+
+def probe_sampled(one, prefix: str, sample: list[str]) -> None:
+    """The service's answer for a PNU: the first of the lane's gate sample it does not answer 404 must end in a 200 (the
+    lookup's redirect is followed to the place). No PNU is in the failure."""
+
+    scanned = sample[: one.policy["scan_documents"]]
+    for pnu in scanned:
+        status = one.get(f"{prefix}{pnu}")[0]
+        if status != 404:
+            if status != 200:
+                one.fail(f"GET {prefix}<a sampled PNU> answered {status or 'nothing'}, not 200")
+            return
+    one.fail(f"GET {prefix}<a sampled PNU> answered 404 for each of {len(scanned)}")
 
 
 def tile_of(lon: float, lat: float, z: int) -> tuple[int, int]:

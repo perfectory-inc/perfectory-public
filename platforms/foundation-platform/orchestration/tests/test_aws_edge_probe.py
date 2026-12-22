@@ -36,6 +36,7 @@ class FakeProbe:
         class Probe:
             def __init__(self, contract, base_url):
                 self.base_url, self.failures, self.probed = base_url, [], []
+                self.policy = {"scan_documents": 2}
 
             def fail(self, message):
                 self.failures.append(message)
@@ -56,7 +57,7 @@ class FakeProbe:
         return f"TEST_EDGE_PROBE_{lane.upper()}_SAMPLE"
 
     def load(self, path):
-        return {}
+        return {"sample": ["9999910101100010000", "9999910101100020000", "9999910101100030000"]}
 
 
 def by_pnu(lane):
@@ -96,6 +97,23 @@ class TheHandler(unittest.TestCase):
         self.assertEqual({(m["MetricName"], m.get("Dimensions", [{}])[0].get("Value"), m["Value"]) for m in sent["MetricData"]},
                          {("ServiceFailed", "building_gw", 0.0), ("ServiceFailed", "parcel_gw", 1.0),
                           ("ServiceFailed", "api.listing", 0.0), ("ServiceFailed", "api.data", 1.0), ("ServicesProbed", None, 4.0)})
+
+    def test_a_service_that_answers_pnus_is_asked_one_of_the_lane_s_sample(self):
+        service = http("api.example.test", "/v1/d", 200)
+        service["health"]["sampled"] = {"lane": "parcel", "prefix": "/v1/lookup?pnu="}
+        host = "https://api.example.test"
+        lookup = f"{host}/v1/lookup?pnu=99999101011000"
+
+        def failures(samples=None, **answers):
+            probe = FakeProbe(answers={f"{host}/v1/d": 200, **{f"{lookup}{key[1:]}": value for key, value in answers.items()}})
+            return handler.probe_services(probe, {"api.data": service}, {"parcel": "/s"} if samples is None else samples)["api.data"]
+
+        self.assertEqual(failures(_10000=200), [])
+        self.assertEqual(failures(_20000=200), [], "a sampled PNU no place has is passed over")
+        for broken in (failures(_10000=503), failures(_30000=200)):
+            self.assertEqual(len(broken), 1, "503, and 404 for every one it scans")
+            self.assertNotIn("99999", broken[0], "no PNU in the failure")
+        self.assertEqual(failures(samples={}), [], "no gate sample to ask with")
 
     def test_no_gate_sample_at_all_puts_zero_services_probed(self):
         results = handler.probe_services(FakeProbe(), {"parcel_gw": by_pnu("parcel")}, {})
@@ -223,7 +241,7 @@ class ThePublicServices(unittest.TestCase):
     DEPLOYS = {"workers": [{"gateway": "a_gw", "smoke": {"kind": "by-pnu", "lane": "a"}},
                            {"gateway": "b_gw", "smoke": {"kind": "http", "path": "/x", "status": 404, "reason": "why"}}]}
     AWS = {"api_edge": {"apis": {"one_api": "x.json", "two_api": "y.json"}},
-           "one_api": {"health": {"path": "/v1/one", "status": 200}, "service": {"desired_count": 1}},
+           "one_api": {"health": {"path": "/v1/one", "status": 200, "sampled": {"lane": "a", "prefix": "/v1/l?pnu="}}, "service": {"desired_count": 1}},
            "two_api": {"health": {"path": "/v1/two", "status": 200}, "service": {"desired_count": 0}}}
 
     def test_every_public_hostname_is_a_service_with_its_health(self):
@@ -232,7 +250,8 @@ class ThePublicServices(unittest.TestCase):
                                             "enabled": True})
         self.assertEqual(services["b_gw"], {"hostname": "b.example.test", "enabled": True,
                                             "health": {"kind": "http", "path": "/x", "status": 404}}, "the smoke's reason is left out")
-        self.assertEqual(services["api_edge.one_api"]["health"], {"kind": "http", "path": "/v1/one", "status": 200})
+        self.assertEqual(services["api_edge.one_api"]["health"],
+                         {"kind": "http", "path": "/v1/one", "status": 200, "sampled": {"lane": "a", "prefix": "/v1/l?pnu="}})
         self.assertFalse(services["api_edge.two_api"]["enabled"], "an API with no task is not watched yet")
 
     def test_a_public_service_without_a_health_read_is_refused(self):

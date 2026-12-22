@@ -17,6 +17,11 @@ type Outcome = Result<(), Box<dyn Error>>;
 /// an earlier code, p3 an interim id redirected to p1 (the rule names p1 for its code), p4 split
 /// away (its code keeps its closed place); region 9999920000 renumbered into 9999910000.
 fn service() -> Result<(Router, tempfile::TempDir), Box<dyn Error>> {
+    service_with("")
+}
+
+/// [`service`], the copy changed by `more` before it is opened.
+fn service_with(more: &str) -> Result<(Router, tempfile::TempDir), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     std::fs::write(dir.path().join("search.key"), "synthetic")?;
     let copy = duckdb::Connection::open(dir.path().join("parcels.duckdb"))?;
@@ -52,6 +57,7 @@ fn service() -> Result<(Router, tempfile::TempDir), Box<dyn Error>> {
            ('9999910001', '가리', '가상도 가상시 가동 가리', NULL, NULL)) \
            AS t(code, name, full_name, lat, lon);",
     )?;
+    copy.execute_batch(more)?;
     drop(copy);
     let settings = DataApiSettings {
         listen: "127.0.0.1:0".to_owned(),
@@ -139,6 +145,22 @@ async fn a_pnu_leads_to_the_place_the_one_rule_names() -> Outcome {
         get(&app, "/v1/places:lookup?pnu=12").await?.0,
         StatusCode::BAD_REQUEST
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_sido_the_copy_does_not_hold_is_not_known_rather_than_absent() -> Outcome {
+    let asked = "/v1/places:lookup?pnu=9999910101100010000";
+    // 99 is in force and the copy holds no code of it: it cannot say no place has the PNU.
+    let (partial, _dir) = service_with("DELETE FROM place_of_code;")?;
+    let unknown = get(&partial, asked).await?;
+    assert_eq!(unknown.0, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(unknown.2["error"], foundation_data_api::SIDO_NOT_COVERED);
+    // Every 시도 in force is held and 99 is none of them: no place has it.
+    let (whole, _dir) = service_with("DELETE FROM place_of_code; DELETE FROM regions;")?;
+    let absent = get(&whole, asked).await?;
+    assert_eq!(absent.0, StatusCode::NOT_FOUND);
+    assert_eq!(absent.2["error"], foundation_data_api::NO_PLACE_ID);
     Ok(())
 }
 
