@@ -280,14 +280,6 @@ impl IcebergRestCatalog {
         })
     }
 
-    /// This client with `rebuilds` as the run's declared rebuilds in place of its environment's
-    /// (`RebuildBranches`).
-    #[must_use]
-    pub fn with_rebuild_branches(mut self, rebuilds: RebuildBranches) -> Self {
-        self.rebuilds = rebuilds;
-        self
-    }
-
     /// This client with `allowed` as the run's list of tables in place of its environment's (`AllowedTables`).
     #[must_use]
     pub fn with_allowed_tables(mut self, allowed: AllowedTables) -> Self {

@@ -10,9 +10,6 @@ pub const PARCEL_DOCUMENT_SCHEMA_VERSION: &str = "foundation-platform.parcel_by_
 /// The other strings of the major: documents the export reads and patches over.
 pub const PARCEL_DOCUMENT_SCHEMA_EXPANDS: &[&str] = &["foundation-platform.parcel_by_pnu_profile.v1"];
 
-/// The `schema_revision` its documents carry: none while the current revision is legacy.
-pub const PARCEL_DOCUMENT_SCHEMA_REVISION: Option<u32> = None;
-
 /// Every by-PNU lane's document schema as its subject's current revision writes it, by lane: what a
 /// takeover verdict holds each document it renders to (Revision 2026-11-22, second).
 pub const LANE_DOCUMENT_SCHEMAS: &[(&str, &str)] = &[

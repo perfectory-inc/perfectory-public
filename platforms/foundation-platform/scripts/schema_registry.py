@@ -477,7 +477,6 @@ def host_schemas(registry: dict[str, Any]) -> str:
         name = f"{lane}_{part or 'document'}".upper()
         now = current(entry)
         expands = [s for s in identities(entry) if s != now["schema_version"]]
-        revision = "None" if now.get("legacy") else f"Some({now['revision']})"
         lines += [
             "",
             f"/// `{entry['subject']}` major {entry['major']}, revision {now['revision']}: what its documents carry in",
@@ -486,9 +485,6 @@ def host_schemas(registry: dict[str, Any]) -> str:
             "",
             "/// The other strings of the major: documents the export reads and patches over.",
             f"pub const {name}_SCHEMA_EXPANDS: &[&str] = &[{', '.join(json.dumps(s) for s in expands)}];",
-            "",
-            "/// The `schema_revision` its documents carry: none while the current revision is legacy.",
-            f"pub const {name}_SCHEMA_REVISION: Option<u32> = {revision};",
         ]
     lines += [
         "",
