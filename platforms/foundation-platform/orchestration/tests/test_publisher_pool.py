@@ -72,6 +72,8 @@ LANE_COMMANDS = {
     "load-industrial-complex-canonical": {f"{SERVICE}/industrial_complex_canonical_load.rs": {"connect"}},
     # The broker roster load reads its Silver through the catalog and writes the AWS ledger.
     "load-real-estate-broker-lookup": {f"{SERVICE}/real_estate_broker_lookup_load.rs": {"connect"}},
+    # The listings' parcels: the PNUs from the store, their rows from the catalog, written back in one transaction.
+    "load-listing-places": {f"{SERVICE}/listing_place_load.rs": {"connect"}},
     # The one-off listing import writes the listing store through the listing API's own append.
     "import-gongzzang-listings": {f"{SERVICE}/gongzzang_listing_import.rs": {"connect"}},
     # The one-off member import reads the copy restored for its run (not the ledger), one step at a time.

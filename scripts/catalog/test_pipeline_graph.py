@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from pipeline_graph import reconcile_inputs, TAKEOVER_VIA, CONTRACTS, ENDPOINTS, FOUNDATION, GRAPH, ROOT, load_json, migration_tables
+from pipeline_graph import reconcile, reconcile_inputs, TAKEOVER_VIA, CONTRACTS, ENDPOINTS, FOUNDATION, GRAPH, ROOT, load_json, migration_tables
 
 
 def write_json(path: Path, value: dict) -> None:
@@ -198,6 +198,18 @@ def main() -> None:
         check("invalid move", "invalid serving table rename")
         migration.write_text('ALTER TABLE IF EXISTS catalog.parcel_identifier SET SCHEMA member;\n', encoding="utf-8", newline="")
         check("other schema move forms remain unsupported", "unsupported serving table lifecycle")
+        # A lane may fill a table in a service's own schema: the graph names it, and it must exist.
+        migration.write_text('CREATE TABLE listing.written_by_people (id integer);\n', encoding="utf-8", newline="")
+        check("a service's own table is not a dataset")
+        migration.unlink()
+        graph = load_json(root / GRAPH)
+        next(n for n in graph["nodes"] if n["type"] == "serving_group")["tables"].append("listing.absent")
+        try:
+            reconcile(root, graph)
+        except ValueError as error:
+            assert "listing.absent" in str(error), error
+        else:
+            raise AssertionError("a named service table that no migration makes must be refused")
         migration.write_text('', encoding="utf-8", newline="")
 
         # Exercise rendering through the CLI, including both derived artifacts.

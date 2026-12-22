@@ -265,14 +265,15 @@ class AnAwsOnlyJob(unittest.TestCase):
 
 
 class TheMarkerPoints(unittest.TestCase):
-    """A run of the marker points' lane may commit to its own table alone, and no lane follows that table."""
+    """A run of the marker points' lane may commit to its own table alone, and the listings' places alone follow that table."""
 
-    def test_the_marker_lane_writes_its_own_table_and_starts_no_other_lane(self):
+    def test_the_marker_lane_writes_its_own_table_and_starts_the_listings_places_alone(self):
         lanes = json.loads((REPOSITORY / "platforms/foundation-platform/config/lakekeeper-declaration.v1.json")
                            .read_text(encoding="utf-8"))["lanes"]
         self.assertEqual(lanes["gold_parcel_marker_versions_build"]["write"],
                          ["gold.parcel_marker", "gold.parcel_marker__current"])
-        self.assertEqual([name for name, grants in lanes.items() if "gold.parcel_marker" in grants.get("select", [])], [])
+        self.assertEqual([name for name, grants in lanes.items() if "gold.parcel_marker" in grants.get("select", [])],
+                         ["listing_place_load"])
 
 
 if __name__ == "__main__":

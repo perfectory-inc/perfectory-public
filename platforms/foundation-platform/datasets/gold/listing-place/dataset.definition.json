@@ -1,0 +1,70 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "listing-place",
+  "aws_jobs": [
+    {
+      "id": "listing_place_load",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "Keep the listing store's row of each parcel a listing names (config/aws-platform.contract.json collect.lanes, load-listing-places, handover none): remove the rows of parcels no listing's newest or shown version names, resolve each PNU to its place and to the PNU that place stands under now by gold.place_id_bridge, read that PNU's marker point (gold.parcel_marker) and filter attributes (gold.place_filter_attribute) through their current tables, and write the rows that differ into listing.listing_place in one transaction (`changed`, else `unchanged`). While the three tables stand at the snapshots of the last run it reads the parcels not looked for yet alone; after one moved, every parcel the listings name. A parcel with no point keeps why (no_parcel, no_marker), which the reviewer reads before the listing is shown; the run warns when more shown listings have no point than before it. `waiting` while a table's current rows are behind its head. The rows are not the record: emptied, the table is filled the same by the next run.",
+      "pipeline_graph_edges": [
+        "gold-place-id-bridge-to-serving-listing-place",
+        "gold-parcel-marker-to-serving-listing-place",
+        "gold-place-filter-attribute-to-serving-listing-place"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when a listing names a new parcel or a listed parcel's point or attributes moved."
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": "serving-listing-place",
+      "type": "serving_group",
+      "title": "매물이 놓인 필지",
+      "description": "매물이 적은 PNU 마다 한 줄: 지금의 PNU 와 장소, 지도에 찍을 점, 목록 필터가 묻는 속성, 점이 없으면 그 까닭. 매물 API 의 목록·개수·지도 타일이 이 표만 읽는다. 정본은 레이크하우스이고, 이 표는 비우고 다시 돌리면 그대로 다시 생긴다.",
+      "status": "schema_defined",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/migrations/20261227100000_a_listings_parcel_keeps_its_point_and_the_shown_listings_have_a_table.sql"
+      ],
+      "tables": [
+        "listing.listing_place"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "gold-place-id-bridge",
+      "to": "serving-listing-place",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs"
+      ],
+      "description": "매물이 적은 PNU 의 장소와, 그 장소가 지금 서 있는 PNU 를 읽는다(place_id_join, 다리 표의 한 독자)."
+    },
+    {
+      "from": "gold-parcel-marker",
+      "to": "serving-listing-place",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/listing_place_load.rs"
+      ],
+      "description": "지금 PNU 의 마커 점을 현재 표에서 읽는다."
+    },
+    {
+      "from": "gold-place-filter-attribute",
+      "to": "serving-listing-place",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/listing_place_load.rs"
+      ],
+      "description": "지금 PNU 의 필터 속성(지목·면적·용도지역·공시지가·최근 실거래·건물 유무)을 현재 표에서 읽는다."
+    }
+  ]
+}
