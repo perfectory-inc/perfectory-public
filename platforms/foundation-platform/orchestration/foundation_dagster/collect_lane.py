@@ -75,6 +75,7 @@ from redact import redact  # noqa: E402
 # Each lane's Rust version, beside this file.
 from foundation_dagster import catalog_tokens  # noqa: E402
 from foundation_dagster import code_versions  # noqa: E402
+from foundation_dagster import credential_profiles  # noqa: E402
 from foundation_dagster import run_usage  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -1275,8 +1276,10 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
         before = digest(work / "state")
         started = datetime.datetime.now(datetime.timezone.utc)
         try:
-            env = {**environment(lane, credentials, url, keys, work, credential_process(job_id, run_id),
-                                 credential_process(job_id, run_id, "reader")),
+            reader = credential_process(job_id, run_id, "reader")
+            env = {**environment(lane, credentials, url, keys, work, credential_process(job_id, run_id), reader),
+                   **(credential_profiles.environment(work, env_name("LAKEHOUSE_READER_CREDENTIAL_PROFILE"), reader)
+                      if credentials.get("reader") else {}),
                    **tile_environment(lane, credentials,
                                       {role: credential_process(job_id, run_id, role) for role in TILE_ROLES}),
                    **map_edit_environment(lane),

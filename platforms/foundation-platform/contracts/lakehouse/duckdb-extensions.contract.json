@@ -3,15 +3,16 @@
   "decision": "ADR-0559",
   "purpose": "Single source of truth for the DuckDB extension files a release carries beside the publisher. The publisher's bundled DuckDB reads Bronze objects and Iceberg tables on R2 through them, loaded by path from the release and never downloaded at run time: automatic install and load stay off. The release build fetches each pinned download through scripts/ci/fetch_pinned.py, unpacks it, holds the file to the digest and size below, puts it under `directory` in the release's files, and then runs that release's own publisher with no network (`verify-lakehouse-engine-extensions`) before anything is signed; release admission holds the installed files to this contract again. A build of an extension only loads into the DuckDB it was built for, so `duckdb_version` and the platform key are what the bundled DuckDB must report, and raising the `duckdb` crate means raising every pin here in the same pull request.",
   "duckdb_version": "v2.0.0",
-  "platforms_reason": "Each distribution pins a file per platform, named as the publisher names its own (`<os>-<arch>` of the Rust target): linux-x86_64 for the data host's release, linux-aarch64 for the AWS images (Graviton). The four arm64 files carry the same extension builds as the x86 ones (each file's metadata footer names v2.0.0, linux_arm64 and the extension_version below, read 2026-11-25).",
+  "platforms_reason": "Each distribution pins a file per platform, named as the publisher names its own (`<os>-<arch>` of the Rust target): linux-x86_64 for the data host's release, linux-aarch64 for the AWS images (Graviton). The arm64 files carry the same extension builds as the x86 ones (each file's metadata footer names v2.0.0, linux_arm64 and the extension_version below, read 2026-11-25).",
   "directory": "duckdb-extensions",
   "load_order": [
     "httpfs",
+    "aws",
     "avro",
     "iceberg",
     "spatial"
   ],
-  "load_order_reason": "iceberg reads manifests through avro and data files through httpfs. With automatic loading off it does not load them itself, so they are loaded first. spatial (geometries, the spheroid distance) stands alone; the parcel nearby Gold reads it. H3 is computed in the publisher (h3o): DuckDB's community h3 extension loads only with unsigned extensions allowed.",
+  "load_order_reason": "iceberg reads manifests through avro and data files through httpfs. With automatic loading off it does not load them itself, so they are loaded first. aws renews the stores' credentials while a statement runs (duckdb_parquet_stage work_store_secret, object_secret). spatial (geometries, the spheroid distance) stands alone; the parcel nearby Gold reads it. H3 is computed in the publisher (h3o): DuckDB's community h3 extension loads only with unsigned extensions allowed.",
   "distributions": {
     "httpfs": {
       "extension_version": "77392a7207",
@@ -34,6 +35,31 @@
             "compression": "gzip",
             "sha256": "53f7aea1a0448ea62ef9b63f95da37c5766070084f14f14110e275e76382e7b2",
             "size": 26476950
+          }
+        }
+      }
+    },
+    "aws": {
+      "extension_version": "16ae9c1353",
+      "platforms": {
+        "linux-x86_64": {
+          "url": "https://extensions.duckdb.org/v2.0.0/linux_amd64/aws.duckdb_extension.gz",
+          "sha256": "f6e8b47c1f0aba8313fd571dc179ecf766c8c6c88842b04efbe54b5d9340f7bc",
+          "file": {
+            "name": "aws.duckdb_extension",
+            "compression": "gzip",
+            "sha256": "25737495d8957052cd3a468c1a9c2f09f289a6fb098ab0a31ae22f6bf50bc55d",
+            "size": 71374902
+          }
+        },
+        "linux-aarch64": {
+          "url": "https://extensions.duckdb.org/v2.0.0/linux_arm64/aws.duckdb_extension.gz",
+          "sha256": "73c715031b8e47c6e29700697d7df654517d53d9e26442b1e672d1672bfe767d",
+          "file": {
+            "name": "aws.duckdb_extension",
+            "compression": "gzip",
+            "sha256": "33b055e1e9a4c1c1a0590ba74571e5f62121fbc9e9fa52e89e796916ac8b0c6a",
+            "size": 67711334
           }
         }
       }

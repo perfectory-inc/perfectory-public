@@ -412,7 +412,7 @@ fn r2_read_settings() -> anyhow::Result<String> {
 fn attach_lakehouse(warehouse: &str, catalog_uri: &str, access: &str) -> String {
     format!(
         "ATTACH '{warehouse}' AS {LAKEHOUSE_CATALOG} \
-         (TYPE iceberg, ENDPOINT '{catalog_uri}', ACCESS_DELEGATION_MODE 'none', {access})"
+         (TYPE iceberg, URI '{catalog_uri}', ACCESS_DELEGATION_MODE 'none', {access})"
     )
 }
 
@@ -422,7 +422,7 @@ fn attach_lakehouse(warehouse: &str, catalog_uri: &str, access: &str) -> String 
 fn attach_lakehouse_vended(warehouse: &str, catalog_uri: &str, access: &str) -> String {
     format!(
         "ATTACH '{warehouse}' AS {LAKEHOUSE_CATALOG} \
-         (TYPE iceberg, ENDPOINT '{catalog_uri}', SECRET lakehouse_catalog, {access})"
+         (TYPE iceberg, URI '{catalog_uri}', SECRET lakehouse_catalog, {access})"
     )
 }
 
@@ -431,9 +431,7 @@ fn attach_lakehouse_vended(warehouse: &str, catalog_uri: &str, access: &str) -> 
 /// read their handoff parts with no R2 secret and were answered 404 by AWS S3). Scoped to the
 /// `bronze` and `work` roots, apart from the tables' own vended secrets under `tables/`.
 ///
-/// The keys are asked of the credential command now, so a stage opened late in a run holds keys
-/// with their whole time limit. shortcut: [scale-ledger S48] a stage that reads its objects for longer than the vend's
-/// time limit (1 h) fails; upgrade to `DuckDB`'s `credential_chain` with `REFRESH auto` if one does.
+/// `DuckDB` asks the lane's credential command for fresh keys when the store refuses the ones it holds ([`ObjectPair`]).
 fn object_secret(
     objects: &foundation_outbox::object_storage::R2ObjectStorageConfig,
 ) -> anyhow::Result<String> {
@@ -452,46 +450,26 @@ fn object_secret(
 /// The secret a stage reads and writes its run's handoffs in the work store with.
 ///
 /// W140, contract `collect.work_store`: S3 in the tasks' Region, scoped to the bucket, with the credentials the SDK's
-/// default chain gives now (the task role's). A handoff kept on R2 left AWS as internet egress and came back.
+/// default chain gives (the task role's). A handoff kept on R2 left AWS as internet egress and came back.
 ///
-/// shortcut: [scale-ledger S48] as [`object_secret`], the credentials are text in the secret, so a stage that outlives them (a task
-/// role's last hours) fails; upgrade to `DuckDB`'s `credential_chain` provider when the aws extension is bundled.
+/// `DuckDB` asks the chain again when the store refuses the keys it holds, inside a statement too, so a statement may
+/// outlive the role's credentials.
 ///
 /// # Errors
-/// The work store is not set, no credentials are found, or a value holds a quote.
-pub async fn work_store_secret(
+/// A setting is empty or holds a quote.
+pub fn work_store_secret(
     store: &foundation_outbox::object_storage::WorkStoreSettings,
 ) -> anyhow::Result<String> {
-    let credentials = foundation_outbox::object_storage::work_store_credentials(store).await?;
-    work_store_secret_statement(store, &credentials)
-}
-
-fn work_store_secret_statement(
-    store: &foundation_outbox::object_storage::WorkStoreSettings,
-    credentials: &foundation_outbox::object_storage::WorkStoreCredentials,
-) -> anyhow::Result<String> {
-    for value in [
-        &credentials.access_key_id,
-        &credentials.secret_access_key,
-        &store.bucket,
-        &store.region,
-    ]
-    .into_iter()
-    .chain(credentials.session_token.as_ref())
-    {
+    for value in [&store.bucket, &store.region] {
         ensure!(
             !value.is_empty() && !value.contains(QUOTE),
             "a work store setting is empty or holds a quote"
         );
     }
-    let token = credentials
-        .session_token
-        .as_ref()
-        .map_or_else(String::new, |token| format!(", SESSION_TOKEN '{token}'"));
     Ok(format!(
-        "CREATE OR REPLACE SECRET work_store (TYPE s3, KEY_ID '{}', SECRET '{}'{token}, REGION '{}', \
+        "CREATE OR REPLACE SECRET work_store (TYPE s3, PROVIDER credential_chain, REFRESH auto, REGION '{}', \
          SCOPE 's3://{}/');",
-        credentials.access_key_id, credentials.secret_access_key, store.region, store.bucket
+        store.region, store.bucket
     ))
 }
 
@@ -518,44 +496,57 @@ pub fn object_secret_under(
 
 /// The lane's read pair as one secret statement writes it.
 struct ObjectPair {
-    key: String,
-    secret: String,
-    token: Option<String>,
+    keys: ObjectKeys,
     endpoint: String,
+}
+
+/// How `DuckDB` holds the pair.
+enum ObjectKeys {
+    /// The AWS profile whose `credential_process` is the lane's credential command: `DuckDB` runs it now, and again
+    /// when the store refuses the keys, inside a statement too.
+    Profile(String),
+    /// The keys themselves: a run with no profile (a laptop, a test).
+    Text {
+        key: String,
+        secret: String,
+        token: Option<String>,
+    },
 }
 
 impl ObjectPair {
     fn of(
         objects: &foundation_outbox::object_storage::R2ObjectStorageConfig,
     ) -> anyhow::Result<Self> {
-        let (key, secret, token) = match &objects.credential_process {
-            Some(command) => fresh_credentials(command)?,
-            None => (
-                objects.access_key_id.clone(),
-                objects.secret_access_key.clone(),
-                objects.session_token.clone(),
-            ),
+        let keys = match (&objects.credential_profile, &objects.credential_process) {
+            (Some(profile), _) => ObjectKeys::Profile(profile.clone()),
+            (None, Some(command)) => {
+                let (key, secret, token) = fresh_credentials(command)?;
+                ObjectKeys::Text { key, secret, token }
+            }
+            (None, None) => ObjectKeys::Text {
+                key: objects.access_key_id.clone(),
+                secret: objects.secret_access_key.clone(),
+                token: objects.session_token.clone(),
+            },
         };
         let endpoint = objects
             .endpoint
             .trim_start_matches("https://")
             .trim_end_matches('/')
             .to_owned();
-        for value in [&key, &secret, &endpoint, &objects.bucket_name]
-            .into_iter()
-            .chain(token.as_ref())
-        {
+        let held: Vec<&String> = match &keys {
+            ObjectKeys::Profile(profile) => vec![profile],
+            ObjectKeys::Text { key, secret, token } => {
+                [key, secret].into_iter().chain(token.as_ref()).collect()
+            }
+        };
+        for value in held.into_iter().chain([&endpoint, &objects.bucket_name]) {
             ensure!(
                 !value.is_empty() && !value.contains(QUOTE),
                 "a lane object setting is empty or holds a quote"
             );
         }
-        Ok(Self {
-            key,
-            secret,
-            token,
-            endpoint,
-        })
+        Ok(Self { keys, endpoint })
     }
 
     fn secret(&self, name: &str, scope: &str) -> anyhow::Result<String> {
@@ -567,17 +558,20 @@ impl ObjectPair {
                 && !scope.contains(QUOTE),
             "a lane object secret's name or scope is not plain"
         );
-        let Self {
-            key,
-            secret,
-            token,
-            endpoint,
-        } = self;
-        let token = token
-            .as_ref()
-            .map_or_else(String::new, |token| format!(", SESSION_TOKEN '{token}'"));
+        let keys = match &self.keys {
+            ObjectKeys::Profile(profile) => format!(
+                "PROVIDER credential_chain, CHAIN 'process', PROFILE '{profile}', REFRESH auto"
+            ),
+            ObjectKeys::Text { key, secret, token } => {
+                let token = token
+                    .as_ref()
+                    .map_or_else(String::new, |token| format!(", SESSION_TOKEN '{token}'"));
+                format!("KEY_ID '{key}', SECRET '{secret}'{token}")
+            }
+        };
+        let endpoint = &self.endpoint;
         Ok(format!(
-            "CREATE OR REPLACE SECRET {name} (TYPE s3, KEY_ID '{key}', SECRET '{secret}'{token}, \
+            "CREATE OR REPLACE SECRET {name} (TYPE s3, {keys}, \
              ENDPOINT '{endpoint}', URL_STYLE 'path', REGION 'auto', SCOPE '{scope}');"
         ))
     }
@@ -784,7 +778,7 @@ pub enum LakehouseReadAccess {
         client: lakehouse_infrastructure::LakehouseCatalogClient,
         /// The lane's own read pair, for the objects no table holds (its Bronze and handoff
         /// prefixes, `read_json`/`read_parquet` of an `s3://` URL); `None` for a lane with none.
-        objects: Option<foundation_outbox::object_storage::R2ObjectStorageConfig>,
+        objects: Option<Box<foundation_outbox::object_storage::R2ObjectStorageConfig>>,
     },
 }
 
@@ -823,7 +817,8 @@ impl LakehouseRead {
                     client,
                     objects:
                         foundation_outbox::object_storage::R2ObjectStorageConfig::lakehouse_reader_from_env()
-                            .ok(),
+                            .ok()
+                            .map(Box::new),
                 },
             });
         }

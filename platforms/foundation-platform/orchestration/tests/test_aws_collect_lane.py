@@ -17,6 +17,7 @@ with Dagster): its output is the log, and its report is its last `fake-report` l
 """
 
 import base64
+import configparser
 import copy
 import datetime
 import io
@@ -34,6 +35,7 @@ from unittest import mock
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import credential_profiles  # noqa: E402
 from foundation_dagster import job_code_version  # noqa: E402
 from foundation_dagster import service_redeploy  # noqa: E402
 
@@ -1317,6 +1319,18 @@ class ARunsMemoryIsRecordedBesideItsTasks(unittest.TestCase):
         self.assertTrue(sizes)
         for name, size in sizes.items():
             self.assertIsInstance(size["memory"], int, name)
+
+
+class TheReadersProfile(unittest.TestCase):
+    """DuckDB renews a lane's read keys by the name of a profile that holds its credential command."""
+
+    def test_the_command_is_a_named_profile_and_none_is_the_default(self):
+        with tempfile.TemporaryDirectory() as work:
+            given = credential_profiles.environment(work, "PROFILE", "python 'a b' reader")
+            profiles = configparser.RawConfigParser()
+            profiles.read(given["AWS_CONFIG_FILE"], encoding="utf-8")
+        self.assertEqual(profiles.sections(), [f"profile {given['PROFILE']}"])
+        self.assertEqual(profiles[f"profile {given['PROFILE']}"]["credential_process"], "python 'a b' reader")
 
 
 class ARunThatChangedNamesRedeploysItsService(unittest.TestCase):

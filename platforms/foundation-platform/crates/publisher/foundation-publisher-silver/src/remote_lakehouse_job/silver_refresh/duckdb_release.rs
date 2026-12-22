@@ -464,7 +464,7 @@ pub async fn append_release(
     // Asked before the stage opens (a DuckDB connection is not Send across an await), just before
     // the copy, the only step that reads the handoffs.
     let work_store = match release.work_store {
-        Some(store) => Some(work_store_secret(store).await?),
+        Some(store) => Some(work_store_secret(store)?),
         None => None,
     };
     let stage = DuckDbParquetStage::open_reading_lakehouse(&stages, &LakehouseRead::from_env()?)?;

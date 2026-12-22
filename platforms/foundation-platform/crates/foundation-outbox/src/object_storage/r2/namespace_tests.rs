@@ -266,6 +266,7 @@ fn client(endpoint: String, namespace: R2KeyNamespace) -> R2ObjectStorage {
         secret_access_key: "local-secret".to_owned(),
         session_token: None,
         credential_process: None,
+        credential_profile: None,
         namespace,
     })
 }

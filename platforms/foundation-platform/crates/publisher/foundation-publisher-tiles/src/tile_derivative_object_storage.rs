@@ -115,6 +115,7 @@ impl TileDerivativeR2Config {
                 secret_access_key: writer_secret_key,
                 session_token: writer_session_token,
                 credential_process: lookup(WRITE_CREDENTIAL_PROCESS),
+                credential_profile: None,
                 namespace: R2KeyNamespace::from_settings(
                     lookup(RUNTIME_ENVIRONMENT_ENV).as_deref(),
                     lookup(STAGING_MULTIPART_THRESHOLD_ENV).as_deref(),
@@ -144,6 +145,7 @@ impl TileDerivativeR2Config {
             secret_access_key: self.martin_read_secret_access_key.clone(),
             session_token: self.martin_read_session_token.clone(),
             credential_process: self.martin_read_credential_process.clone(),
+            credential_profile: None,
             namespace: self.writer.namespace,
         }
     }

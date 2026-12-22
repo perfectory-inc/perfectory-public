@@ -32,6 +32,10 @@ const WRITER_PROCESS: &str =
     foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_CREDENTIAL_PROCESS;
 const READER_PROCESS: &str =
     foundation_shared_kernel::settings::names::LAKEHOUSE_READER_CREDENTIAL_PROCESS;
+// The AWS profile that names the same command, for DuckDB, which only reads (orchestration credential_profiles.py
+// writes it).
+const READER_PROFILE: &str =
+    foundation_shared_kernel::settings::names::LAKEHOUSE_READER_CREDENTIAL_PROFILE;
 
 /// The part of a bucket a client names: the runtime environment and the staging
 /// multipart threshold.
@@ -111,6 +115,8 @@ pub struct LakehouseReaderKeys {
     session_token: Option<String>,
     #[arg(id = "reader_credential_process", long = "lakehouse-reader-credential-process", env = READER_PROCESS, value_parser = non_blank)]
     credential_process: Option<String>,
+    #[arg(id = "reader_credential_profile", long = "lakehouse-reader-credential-profile", env = READER_PROFILE, value_parser = non_blank)]
+    credential_profile: Option<String>,
 }
 
 /// What reading and writing the lakehouse bucket needs: the bucket and the writer key pair.
@@ -156,6 +162,7 @@ impl R2ObjectStorageConfig {
             [
                 keys.session_token.as_deref(),
                 keys.credential_process.as_deref(),
+                None,
             ],
         )
     }
@@ -172,6 +179,7 @@ impl R2ObjectStorageConfig {
             [
                 keys.session_token.as_deref(),
                 keys.credential_process.as_deref(),
+                keys.credential_profile.as_deref(),
             ],
         )
     }
@@ -180,7 +188,7 @@ impl R2ObjectStorageConfig {
 fn lakehouse(
     bucket: &LakehouseBucket,
     [key, secret]: [&str; 2],
-    [session, process]: [Option<&str>; 2],
+    [session, process, profile]: [Option<&str>; 3],
 ) -> Result<R2ObjectStorageConfig, PublishError> {
     let address = &bucket.address;
     let endpoint = match (&address.endpoint, &address.account_id) {
@@ -201,6 +209,7 @@ fn lakehouse(
         secret_access_key: secret.to_owned(),
         session_token: session.map(str::to_owned),
         credential_process: process.map(str::to_owned),
+        credential_profile: profile.map(str::to_owned),
         namespace: bucket.namespace.namespace()?,
     })
 }

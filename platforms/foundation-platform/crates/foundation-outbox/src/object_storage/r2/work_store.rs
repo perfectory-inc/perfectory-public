@@ -11,7 +11,7 @@
 //! the SDK's default credential chain, which in a task is the task role's (no key in the environment).
 
 use aws_config::default_provider::credentials::DefaultCredentialsChain;
-use aws_credential_types::provider::{ProvideCredentials as _, SharedCredentialsProvider};
+use aws_credential_types::provider::SharedCredentialsProvider;
 use aws_sdk_s3::{
     config::{retry::RetryConfig, BehaviorVersion, Region},
     primitives::{ByteStream, Length},
@@ -72,27 +72,6 @@ impl WorkStoreSettings {
     }
 }
 
-/// The credentials the work store is reached with, resolved once: for a reader that cannot ask the SDK's chain
-/// itself (a `DuckDB` secret holds them as text).
-#[derive(Clone)]
-pub struct WorkStoreCredentials {
-    /// The access key id.
-    pub access_key_id: String,
-    /// The secret access key.
-    pub secret_access_key: String,
-    /// The session token of temporary credentials (a task role's always has one).
-    pub session_token: Option<String>,
-}
-
-impl std::fmt::Debug for WorkStoreCredentials {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("WorkStoreCredentials")
-            .field("access_key_id", &self.access_key_id)
-            .finish_non_exhaustive()
-    }
-}
-
 async fn credentials_provider(settings: &WorkStoreSettings) -> SharedCredentialsProvider {
     SharedCredentialsProvider::new(
         DefaultCredentialsChain::builder()
@@ -100,28 +79,6 @@ async fn credentials_provider(settings: &WorkStoreSettings) -> SharedCredentials
             .build()
             .await,
     )
-}
-
-/// The work store's credentials as the SDK's default chain gives them now.
-///
-/// # Errors
-///
-/// Returns `PublishError` when no provider of the chain has credentials.
-pub async fn work_store_credentials(
-    settings: &WorkStoreSettings,
-) -> Result<WorkStoreCredentials, PublishError> {
-    let credentials = credentials_provider(settings)
-        .await
-        .provide_credentials()
-        .await
-        .map_err(|error| {
-            PublishError::Infrastructure(format!("no credentials for the work store: {error}"))
-        })?;
-    Ok(WorkStoreCredentials {
-        access_key_id: credentials.access_key_id().to_owned(),
-        secret_access_key: credentials.secret_access_key().to_owned(),
-        session_token: credentials.session_token().map(str::to_owned),
-    })
 }
 
 impl R2ObjectStorage {
@@ -362,19 +319,5 @@ mod tests {
             store.url("/work/x"),
             "s3://perfectory-platform-work-000000000000/work/x"
         );
-    }
-
-    #[test]
-    fn credentials_never_print_their_secret() {
-        let shown = format!(
-            "{:?}",
-            WorkStoreCredentials {
-                access_key_id: "AKIAEXAMPLE".to_owned(),
-                secret_access_key: "secret-value".to_owned(),
-                session_token: Some("token-value".to_owned()),
-            }
-        );
-        assert!(shown.contains("AKIAEXAMPLE"));
-        assert!(!shown.contains("secret-value") && !shown.contains("token-value"));
     }
 }

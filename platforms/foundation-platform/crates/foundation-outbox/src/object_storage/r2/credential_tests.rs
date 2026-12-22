@@ -58,6 +58,7 @@ async fn runs_for_two_writes(
         secret_access_key: "unused".to_owned(),
         session_token: None,
         credential_process: Some(process(&counter, lifetime)),
+        credential_profile: None,
         namespace: R2KeyNamespace::Production,
     });
     for key in ["bronze/refresh/a.json", "bronze/refresh/b.json"] {

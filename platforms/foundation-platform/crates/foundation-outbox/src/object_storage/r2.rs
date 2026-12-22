@@ -21,10 +21,7 @@ pub use namespace::{
 pub use streaming::{
     R2MultipartUploadReport, R2MultipartUploadWriter, R2ReadRequestMetrics, R2SeekableObjectReader,
 };
-pub use work_store::{
-    work_store_credentials, WorkStoreCredentials, WorkStoreSettings, WORK_BUCKET_ENV,
-    WORK_REGION_ENV,
-};
+pub use work_store::{WorkStoreSettings, WORK_BUCKET_ENV, WORK_REGION_ENV};
 pub use written::r2_bytes_written;
 
 use std::time::Duration;
@@ -223,6 +220,9 @@ pub struct R2ObjectStorageConfig {
     /// again before the credentials it gave expire, so a run longer than their time limit keeps writing
     /// (W101c: 2026-11-27 onbid's first AWS run outlived its 1 h key).
     pub credential_process: Option<String>,
+    /// The AWS profile whose `credential_process` is that command: how `DuckDB` is told of it, which takes a profile's
+    /// name and no command.
+    pub credential_profile: Option<String>,
     /// The part of the bucket this client may name.
     pub namespace: R2KeyNamespace,
 }

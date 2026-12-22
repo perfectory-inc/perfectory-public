@@ -55,6 +55,7 @@ async fn an_accepted_put_adds_its_body() -> TestResult {
         secret_access_key: "local-secret".to_owned(),
         session_token: None,
         credential_process: None,
+        credential_profile: None,
         namespace: super::super::R2KeyNamespace::Production,
     });
     let before = r2_bytes_written();

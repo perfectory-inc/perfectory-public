@@ -1384,25 +1384,21 @@ fn the_work_store_secret_is_scoped_to_its_bucket_in_its_region() -> anyhow::Resu
         bucket: "perfectory-platform-work-000000000000".to_owned(),
         region: "ap-northeast-2".to_owned(),
     };
-    let credentials = foundation_outbox::object_storage::WorkStoreCredentials {
-        access_key_id: "AKIAEXAMPLE".to_owned(),
-        secret_access_key: "secret-value".to_owned(),
-        session_token: Some("token-value".to_owned()),
-    };
-    let statement = super::work_store_secret_statement(&store, &credentials)?;
-    assert!(statement.starts_with("CREATE OR REPLACE SECRET work_store (TYPE s3,"));
-    assert!(statement.contains("SESSION_TOKEN 'token-value'"));
+    let statement = super::work_store_secret(&store)?;
+    assert!(statement.starts_with(
+        "CREATE OR REPLACE SECRET work_store (TYPE s3, PROVIDER credential_chain, REFRESH auto,"
+    ));
     assert!(statement.contains("REGION 'ap-northeast-2'"));
     assert!(statement.contains("SCOPE 's3://perfectory-platform-work-000000000000/'"));
     assert!(
-        !statement.contains("ENDPOINT"),
-        "AWS S3's own endpoint, not R2's"
+        !statement.contains("ENDPOINT") && !statement.contains("KEY_ID"),
+        "AWS S3's own endpoint, not R2's, and no key in the statement"
     );
-    let quoted = foundation_outbox::object_storage::WorkStoreCredentials {
-        secret_access_key: "a'b".to_owned(),
-        ..credentials
+    let quoted = foundation_outbox::object_storage::WorkStoreSettings {
+        bucket: "a'b".to_owned(),
+        ..store
     };
-    assert!(super::work_store_secret_statement(&store, &quoted).is_err());
+    assert!(super::work_store_secret(&quoted).is_err());
     Ok(())
 }
 

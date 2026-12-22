@@ -177,6 +177,11 @@ pub fn load(connection: &Connection, directory: &Path) -> anyhow::Result<Vec<Loa
             version,
         });
     }
+    // The aws extension would give a request no secret matches the process's own AWS credentials: a stage reads by the
+    // secrets it made alone.
+    connection
+        .execute_batch("SET aws_default_credentials = false")
+        .context("DuckDB kept the aws extension's default credentials")?;
     Ok(loaded)
 }
 
@@ -218,7 +223,7 @@ mod tests {
         let contract = contract()?;
         assert_eq!(
             contract.load_order,
-            ["httpfs", "avro", "iceberg", "spatial"]
+            ["httpfs", "aws", "avro", "iceberg", "spatial"]
         );
         // The data host's release (x86) and the AWS images (Graviton).
         for name in &contract.load_order {
