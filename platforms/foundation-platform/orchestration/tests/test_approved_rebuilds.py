@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 import test_dagster_aws_collectors as collectors  # noqa: E402
 
@@ -22,15 +23,17 @@ JOBS = {lane: f"{lane}_job" for lane in LOADS}
 
 
 class Instance:
-    """The runs of the plan that succeeded, as Dagster's instance answers the one read a tick."""
+    """The runs of the plan, each an hour long and succeeded, as Dagster's instance answers the one read a tick."""
 
     def __init__(self, *succeeded):
         self.succeeded, self.reads = succeeded, 0
 
-    def get_runs(self, filters):
+    def get_run_records(self, filters):
         self.reads += 1
         keys = filters.tags[approved_rebuilds.PLAN_TAG]
-        return [SimpleNamespace(tags=tags) for tags in self.succeeded if tags[approved_rebuilds.PLAN_TAG] in keys]
+        return [SimpleNamespace(dagster_run=SimpleNamespace(tags=tags, status=dagster.DagsterRunStatus.SUCCESS),
+                                start_time=1000.0, end_time=4600.0)
+                for tags in self.succeeded if tags[approved_rebuilds.PLAN_TAG] in keys]
 
 
 @unittest.skipIf(approved_rebuilds is None, "Dagster is not installed here")
@@ -41,8 +44,8 @@ class EachLaneOnce(unittest.TestCase):
 
     def asked(self, instance, partitions=None):
         return [(request.job_name, request.run_key.split("@")[0], request.partition_key) for request in
-                self.rebuilds.requests(self.rebuilds.owed(instance, self.plan, partitions or {}), self.plan, UPSTREAM,
-                                       JOBS)]
+                self.rebuilds.requests(self.rebuilds.owed(self.rebuilds.started(instance, self.plan), self.plan,
+                                                          partitions or {}), self.plan, UPSTREAM, JOBS)]
 
     def done(self, lane, partition=None):
         tags = {self.rebuilds.PLAN_TAG: self.plan[lane]}
@@ -77,6 +80,39 @@ class EachLaneOnce(unittest.TestCase):
         # d waits for both 시도 of c, and only the 시도 left is asked for.
         self.assertEqual(self.asked(Instance(self.done("a"), self.done("b"), self.done("c", "11")), partitions),
                          [("c_job", "c", "26")])
+
+    def test_a_plan_past_its_stop_asks_for_nothing_more_and_says_it_once(self):
+        plan, sent = self.plan, []
+        hourly = dict.fromkeys(LOADS, 2.0)
+        run = lambda lane, status, end: SimpleNamespace(  # noqa: E731
+            dagster_run=SimpleNamespace(tags=self.done(lane), status=status), start_time=0.0, end_time=end)
+        status = dagster.DagsterRunStatus
+        # A failed run cost its hours too, and one under way costs until now; one still queued costs nothing.
+        records = [run("a", status.FAILURE, 3600.0), run("a", status.SUCCESS, 3600.0), run("b", status.STARTED, None)]
+        queued = SimpleNamespace(dagster_run=SimpleNamespace(tags=self.done("c"), status=status.QUEUED), start_time=None,
+                                 end_time=None)
+        self.assertEqual(self.rebuilds.spent([*records, queued], plan, hourly, 7200.0), 8.0)
+
+        @dagster.op
+        def nothing():
+            pass
+
+        jobs = {lane: dagster.GraphDefinition(name=name, node_defs=[nothing]).to_job() for lane, name in JOBS.items()}
+
+        def tick(stop_usd, cursor=None):
+            ask = self.rebuilds.definition(plan, UPSTREAM, {}, jobs, hourly, stop_usd, 60,
+                                           dagster.DefaultSensorStatus.RUNNING)
+            with dagster.build_sensor_context(instance=dagster.DagsterInstance.ephemeral(), cursor=cursor) as context, \
+                    mock.patch.object(self.rebuilds, "started", return_value=[records[1]]), \
+                    mock.patch.object(self.rebuilds.alerts, "publish", sent.append):
+                return ask.evaluate_tick(context)
+
+        self.assertEqual([request.job_name for request in tick(2.5).run_requests], ["b_job"])
+        stopped = tick(2.0)
+        self.assertEqual((stopped.run_requests, len(sent)), ([], 1))
+        self.assertIn("b, c, d", stopped.skip_message)
+        self.assertEqual((tick(2.0, stopped.cursor).run_requests, len(sent)), ([], 1), "said once")
+        self.assertEqual(len(tick(3.0, stopped.cursor).run_requests), 1, "a raised stop resumes the plan")
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")

@@ -254,7 +254,7 @@ impl Lane {
         let first = plan::takeover_first(&served, earlier.as_ref(), &self.prefixes)?;
         if let Some(first) = &first {
             self.log(&format!(
-                "the takeover from {} bakes {first:?} alone first; its first_sido_held check judges it, and the run after it bakes the rest and publishes (W129)",
+                "the takeover from {} bakes {first:?} alone first; it bakes the rest and publishes only when first_sido_held holds",
                 served.switched_from()
             ));
         }
@@ -338,7 +338,8 @@ impl Lane {
             mode: mode.word().to_owned(),
             base_generation: served.base,
             target,
-            refused_incomplete: false,
+            // Until the first 시도 held: a run cut inside it leaves the next run to judge it.
+            refused_incomplete: first.is_some(),
         };
         write_json(&progress_path, &serde_json::to_value(&progress)?)?;
         let (run, generation) = match mode {
@@ -406,15 +407,42 @@ impl Lane {
             served.highest_listed
         ));
         let mut done = Vec::new();
-        // The shards a run limited to its PREFIXES leaves to the next run.
+        // The shards outside the PREFIXES the run is limited to.
         let mut deferred = Vec::new();
-        while !queue.is_empty() {
+        let mut limit = prefixes;
+        loop {
+            if queue.is_empty() {
+                if deferred.is_empty() {
+                    break;
+                }
+                let held = self.limited(
+                    (&gold, generation, limit),
+                    &summaries,
+                    (&done, &deferred),
+                    findings,
+                )?;
+                if !held {
+                    // No bake under way: the next run bakes the first 시도 again, in a new generation.
+                    std::fs::remove_file(&progress_path)?;
+                    return Ok("unchanged");
+                }
+                if first.is_none() {
+                    return Ok("unchanged");
+                }
+                let under_way = Progress {
+                    refused_incomplete: false,
+                    ..progress.clone()
+                };
+                write_json(&progress_path, &serde_json::to_value(under_way)?)?;
+                queue = std::mem::take(&mut deferred);
+                limit = &[];
+            }
             let prefix = queue.remove(0);
             ensure!(
                 plan::shard_valid(&prefix),
                 "refused: the shard plan holds '{prefix}'"
             );
-            if !plan::within(&prefix, prefixes) {
+            if !plan::within(&prefix, limit) {
                 deferred.push(prefix);
                 continue;
             }
@@ -446,25 +474,6 @@ impl Lane {
             if let Some(plan_path) = &plan_path {
                 write_lines(plan_path, done.iter().chain(&deferred).chain(queue.iter()))?;
             }
-        }
-        if !deferred.is_empty() {
-            let held = self.limited(
-                (&gold, generation, prefixes),
-                &summaries,
-                (&done, &deferred),
-                findings,
-            )?;
-            if !held {
-                // No bake under way: the next run bakes the first 시도 again.
-                write_json(
-                    &progress_path,
-                    &serde_json::to_value(Progress {
-                        refused_incomplete: true,
-                        ..progress
-                    })?,
-                )?;
-            }
-            return Ok("unchanged");
         }
         let shards = done
             .iter()
@@ -555,10 +564,10 @@ impl Lane {
         Ok("changed")
     }
 
-    /// The end of a run limited to its PREFIXES: what its shards baked and compared, and nothing
+    /// The end of the shards inside the run's PREFIXES: what they baked and compared, and nothing
     /// published, with the `first_sido_held` verdict on them in `findings`. When it holds, the
-    /// generation stays the lane's progress, so the next run bakes the `deferred` shards into it and
-    /// publishes the whole.
+    /// `deferred` shards are baked into the same generation and the whole is published: by this run
+    /// for a takeover's first 시도, by the next one for a run that names its own PREFIXES.
     fn limited(
         &self,
         (gold, generation, prefixes): (&str, u64, &[String]),
@@ -584,13 +593,13 @@ impl Lane {
             held,
         });
         self.log(&format!(
-            "baked shards {} of generation {generation} from Gold snapshot {gold}: {documents} documents; not published, the run is limited to PREFIXES {:?}; {}",
+            "baked shards {} of generation {generation} from Gold snapshot {gold}: {documents} documents; not published, limited to PREFIXES {:?}; {}",
             done.join(","),
             prefixes,
             if held {
-                format!("first_sido_held passes, so the next run bakes the other {} shards into the same generation and publishes it", deferred.len())
+                format!("first_sido_held passes, so the other {} shards go into the same generation and it is published whole", deferred.len())
             } else {
-                format!("first_sido_held fails ({withheld} withheld), so no bake is under way and the next run bakes these shards again")
+                format!("first_sido_held fails ({withheld} withheld), so nothing more is baked and the next run bakes these shards again")
             }
         ));
         if let Some(report) = takeover_report(baked.iter())? {

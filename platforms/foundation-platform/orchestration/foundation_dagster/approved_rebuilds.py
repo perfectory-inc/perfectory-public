@@ -14,7 +14,9 @@ now (january_preview.plan, the plan the preview prices):
   from its failure keeps it), so it reads every rebuilt input in its one run; a lane cut into 시도 is asked for each
   partition, and counts as ended when every partition has;
 - the run is the lane job's, with its run tags (role, size, the approval's time ceiling: collect_lane.run_tags), as the
-  console's requests run (operator_requests.py).
+  console's requests run (operator_requests.py);
+- once the plan's runs have cost contract checks.code_changed.approved_stop_usd, no lane is asked for and the alarm
+  topic hears it once; a run under way goes on to its own ceiling, and a raised number resumes the plan.
 
 While approvals are in the contract, this sensor alone starts runs (instigators.default_status: every other one
 starts STOPPED), so January is one commit lowering the pause and adding the approvals, and one clearing them once the
@@ -23,9 +25,11 @@ plan has ended (its skip reason says so), which gives the lanes back their own s
 
 import hashlib
 import json
+import time
 
 from dagster import DagsterRunStatus, RunRequest, RunsFilter, SkipReason, sensor
 
+from foundation_dagster import alerts
 from foundation_dagster import collect_lane
 from foundation_dagster import instigators
 from foundation_dagster import january_preview
@@ -57,12 +61,23 @@ def keys(approvals, upstream, loads):
             for lane in steps}
 
 
-def owed(instance, plan, partitions):
-    """{lane: its partitions (or [None], its one run) with no successful run of the plan yet}: one read of the runs a
-    tick, whatever the number of lanes (the code server's ticks share a 60 s limit, W136)."""
-    runs = instance.get_runs(RunsFilter(tags={PLAN_TAG: sorted(plan.values())}, statuses=[DagsterRunStatus.SUCCESS]))
+def started(instance, plan):
+    """The records of the plan's runs, retries too: one read a tick, whatever the number of lanes (the code server's
+    ticks share a 60 s limit)."""
+    return instance.get_run_records(RunsFilter(tags={PLAN_TAG: sorted(plan.values())}))
+
+
+def spent(records, plan, hourly, now):
+    """What the plan's runs have cost so far, on demand; `hourly` {lane: its run's hourly price}."""
+    lanes = {key: lane for lane, key in plan.items()}
+    return sum(((record.end_time or now) - record.start_time) / 3600 * hourly[lanes[record.dagster_run.tags[PLAN_TAG]]]
+               for record in records if record.start_time is not None)
+
+
+def owed(records, plan, partitions):
+    """{lane: its partitions (or [None], its one run) with no successful run of the plan yet}."""
     done = {}
-    for run in runs:
+    for run in (record.dagster_run for record in records if record.dagster_run.status == DagsterRunStatus.SUCCESS):
         done.setdefault(run.tags[PLAN_TAG], set()).add(run.tags.get(PARTITION_TAG))
     return {lane: [each for each in partitions.get(lane) or [None] if each not in done.get(key, set())]
             for lane, key in plan.items()}
@@ -81,18 +96,35 @@ def requests(left, plan, upstream, jobs):
     return asked
 
 
-def definition(plan, upstream, partitions, jobs, interval, status):
+def stopped(cost, stop_usd, waiting):
+    """The alarm topic's message of a plan that reached its stop with `waiting` lanes to go."""
+    return alerts.notification(
+        ":octagonal_sign: Approved rebuilds stopped",
+        f"{cost:.2f} USD of runs reached the stop of {stop_usd} · {len(waiting)} lanes not asked for · "
+        "checks.code_changed.approved_stop_usd resumes them", ["dagster", SENSOR])
+
+
+def definition(plan, upstream, partitions, jobs, hourly, stop_usd, interval, status):
     """The sensor of `plan` ({lane: run key}); `partitions` {lane: its partition keys}, `jobs` {lane: its lane job},
-    `status` its default (instigators.rebuilds_status)."""
+    `hourly` {lane: its run's hourly price}, `stop_usd` the plan's stop, `status` its default (instigators.rebuilds_status)."""
     @sensor(name=SENSOR, jobs=list(jobs.values()), default_status=status,
             minimum_interval_seconds=interval,
             description="Asks once for each approved lane and each load below one, after the lanes of the plan it reads.")
     def ask(context):
-        left = owed(context.instance, plan, partitions)
+        records = started(context.instance, plan)
+        left = owed(records, plan, partitions)
+        cost = spent(records, plan, hourly, time.time())
+        waiting = sorted(lane for lane, parts in left.items() if parts)
+        if waiting and cost >= stop_usd:
+            if context.cursor != str(stop_usd):
+                alerts.publish(stopped(cost, stop_usd, waiting))
+                context.update_cursor(str(stop_usd))
+            return SkipReason(f"stopped at {cost:.2f} USD of runs (checks.code_changed.approved_stop_usd {stop_usd}); "
+                              f"not asked for: {', '.join(waiting)}")
         asked = requests(left, plan, upstream, {lane: job.name for lane, job in jobs.items()})
         if asked:
             return asked
-        if not any(left.values()):
+        if not waiting:
             return SkipReason("the plan has ended: clear checks.code_changed.approved to give the lanes their sensors back")
         return SkipReason("no lane of the plan is ready to ask for: each waits for a run of one above it")
     return ask
@@ -113,4 +145,6 @@ def sensors(loads, assets, platform, job_list, declaration):
     partitions = {job_id: parts.get_partition_keys() for job_id in plan
                   if sido_partitions.partitioned(job_id, lanes[job_id], job_list)}
     return [definition(plan, upstream, partitions, {job_id: loads[job_id] for job_id in plan},
+                       {job_id: collect_lane.hourly_usd(platform, job_id) for job_id in plan},
+                       platform["checks"]["code_changed"]["approved_stop_usd"],
                        platform["dagster"]["automation"]["minimum_interval_seconds"], instigators.rebuilds_status(platform))]

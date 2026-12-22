@@ -425,13 +425,13 @@ pub(super) struct Progress {
     pub(super) refused_incomplete: bool,
 }
 
-/// The 시도 a takeover's first run bakes alone (`by_pnu_serving_patches.takeover_first_sido` in the R2
-/// contract), when the run meets a takeover with no full bake of it under way and names no PREFIXES of
-/// its own (W129, owner 2026-12-16: never the whole country at once, and no person starts it). That run
-/// publishes nothing and reports its blocking `first_sido_held` check; the run after it finds its full
-/// bake under way, bakes the rest into the same generation and publishes it whole. A refused first
-/// 시도 leaves no bake under way, so the next run bakes that 시도 again. `None` when the run bakes as
-/// it was asked.
+/// The 시도 a takeover bakes alone first (`by_pnu_serving_patches.takeover_first_sido` in the R2
+/// contract), when the run meets a takeover whose first 시도 has not held yet and names no PREFIXES of
+/// its own (owner 2026-12-16: never the whole country at once, and no person starts it). When
+/// `first_sido_held` holds, the same run bakes the rest into the same generation and publishes it
+/// whole: a second run would wait for an input to move, which nothing promises. When it does not, the
+/// run ends with nothing published and the next one bakes that 시도 again. `None` when the run bakes
+/// as it was asked, or resumes a bake whose first 시도 held.
 pub(super) fn takeover_first(
     served: &Served,
     earlier: Option<&Progress>,

@@ -19,11 +19,11 @@ the publish: those packs are served, and their first visitor reads the head
 from R2 (the 2026-12-11 cold panel). The bake reports `heads_warmed` and `heads_unwarmed` in its findings, 0 and 0 from a
 run that published no pack.
 
-first_sido_held: ERROR, blocking, when a takeover's first run, which bakes the one 시도 the R2 contract names alone
-(by_pnu_serving_patches.takeover_first_sido, W129, owner 2026-12-16: never the whole country at once, and no person
-starts it), baked no documents or withheld some. It publishes nothing either way; the bake keeps its generation as the
-lane's progress only when it held, so the run after it bakes the rest and publishes, and a failed one leaves the next
-run to bake that 시도 again. The bake reports `first_sido` in its findings, none from every other run.
+first_sido_held: ERROR, blocking, when a takeover's first 시도, the one the R2 contract names and the bake bakes alone
+(by_pnu_serving_patches.takeover_first_sido, owner 2026-12-16: never the whole country at once, and no person starts
+it), baked no documents or withheld some. The same run bakes the rest and publishes only when it held; a failed one
+publishes nothing and leaves the next run to bake that 시도 again. The bake reports `first_sido` in its findings, none
+from every other run.
 
 served_edition_current: WARN when the newest parcel edition the source contract and its accepted objects hold has waited
 unserved longer than the contract's readiness.max_served_lag_days, counted from the day the provider finished extracting
@@ -86,8 +86,8 @@ def specs(key, command):
             "Every pack a serving run published had its head read through the live hostname right after the publish "
             "(findings.py).")),
         AssetCheckSpec(FIRST_SIDO_HELD, asset=key, blocking=True, description=(
-            "A takeover's first run, which bakes one 시도 alone, baked documents and withheld none; only then does the "
-            "next run bake the rest and publish (findings.py)."))] * (command == COMMAND) + [
+            "A takeover's first 시도, baked alone, baked documents and withheld none; only then does the run bake the "
+            "rest and publish (findings.py)."))] * (command == COMMAND) + [
         AssetCheckSpec(SERVED_MATCHES_GOLD, asset=key, description=(
             "What is served of the 시도 an attended run names, in storage and on the live hostname, is what its Gold "
             "rows give (findings.py)."))] * (command in VERIFYING_COMMANDS) + [

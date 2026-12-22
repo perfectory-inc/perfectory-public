@@ -118,7 +118,7 @@ fn packs_of_another_format_are_switched_as_a_takeover_is() -> anyhow::Result<()>
 }
 
 #[test]
-fn a_takeover_s_first_run_bakes_one_sido_alone_and_the_next_the_rest_once_it_held(
+fn a_takeover_bakes_one_sido_alone_until_it_held_and_a_cut_run_judges_it_again(
 ) -> anyhow::Result<()> {
     let mut taken = state();
     taken["section_packs"]["gold_table"] = json!("gold.synthetic_kind");
@@ -132,7 +132,7 @@ fn a_takeover_s_first_run_bakes_one_sido_alone_and_the_next_the_rest_once_it_hel
     assert!(shard_valid(&first[0]), "{first:?}");
     // A run that names its own PREFIXES bakes those.
     assert_eq!(takeover_first(&served, None, &["99".to_owned()])?, None);
-    // The run after a held first 시도 finds its full bake under way and bakes the rest.
+    // A run cut after the first 시도 held resumes the rest.
     let under_way = Progress {
         gold_iceberg_snapshot_id: "900".to_owned(),
         mode: "full".to_owned(),
@@ -141,7 +141,7 @@ fn a_takeover_s_first_run_bakes_one_sido_alone_and_the_next_the_rest_once_it_hel
         refused_incomplete: false,
     };
     assert_eq!(takeover_first(&served, Some(&under_way), &[])?, None);
-    // A first 시도 that did not hold leaves no bake under way: the next run bakes it again.
+    // A run cut before it held is judged again: the first 시도 alone, in the generation it began.
     let refused = Progress {
         refused_incomplete: true,
         ..under_way.clone()
