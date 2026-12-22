@@ -22,6 +22,7 @@ use foundation_outbox::object_storage::{
 use foundation_outbox::R2ObjectStorage;
 use foundation_publisher_core::code_change;
 use foundation_shared_kernel::{settings, MediaFormat};
+use futures_util::StreamExt as _;
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest, Sha256};
 
@@ -30,6 +31,9 @@ const PREFIX: &str = "FOUNDATION_PLATFORM_CUSTOMER_PHOTO_COPY";
 
 /// How many keys of each finding a run's summary names (the counts are whole).
 const SAMPLE: usize = 20;
+
+/// How many photos are copied at once, each held whole in memory: an upload is at most 50 MiB, the lane's task 1 GiB.
+const AT_ONCE: usize = 4;
 
 /// The hash and the format a photo key names; `None` for a key that is no photo key under `prefix`.
 fn named<'a>(prefix: &str, key: &'a str) -> Option<(&'a str, MediaFormat)> {
@@ -56,6 +60,32 @@ struct Tally {
 
 fn sample(keys: &[String]) -> &[String] {
     &keys[..keys.len().min(SAMPLE)]
+}
+
+/// Copies the photo `key`, which names its hash and format: its bytes' count, or `None` when they do not hash to it.
+async fn copy(
+    originals: &R2ObjectStorage,
+    copies: &R2ObjectStorage,
+    key: &str,
+    (sha256, format): (&str, MediaFormat),
+) -> anyhow::Result<Option<usize>> {
+    let body = originals.get_object_bytes(key).await.context("read")?;
+    if format!("{:x}", Sha256::digest(&body)) != sha256 {
+        return Ok(None);
+    }
+    let bytes = body.len();
+    copies
+        .put_object(PutObjectRequest {
+            key: key.to_owned(),
+            body,
+            content_type: format.content_type().to_owned(),
+            cache_control: "private, max-age=0".to_owned(),
+            write_mode: ObjectWriteMode::CreateOnly,
+            sha256: Some(sha256.to_owned()),
+        })
+        .await
+        .context("write")?;
+    Ok(Some(bytes))
 }
 
 /// Copies every photo the copy bucket lacks.
@@ -94,49 +124,37 @@ pub async fn run() -> anyhow::Result<()> {
         .map(|object| object.key.as_str())
         .collect();
     let mut tally = Tally::default();
-    // shortcut: one photo at a time, fine for hundreds a day; go concurrent if a run's copies take minutes.
+    let mut owed = Vec::new();
     for object in listed.objects() {
-        let Some((sha256, format)) = named(&prefix, &object.key) else {
-            tally.foreign.push(object.key.clone());
-            continue;
-        };
-        if held.contains(object.key.as_str()) {
-            continue;
-        }
-        let body = match originals.get_object_bytes(&object.key).await {
-            Ok(body) => body,
-            Err(error) => {
-                eprintln!("customer-photo-copy: read {}: {error}", object.key);
-                tally.failed.push(object.key.clone());
-                continue;
+        match named(&prefix, &object.key) {
+            None => tally.foreign.push(object.key.clone()),
+            Some(photo) if !held.contains(object.key.as_str()) => {
+                owed.push((object.key.as_str(), photo));
             }
-        };
-        if format!("{:x}", Sha256::digest(&body)) != sha256 {
-            tally.mismatched.push(object.key.clone());
-            continue;
+            Some(_) => {}
         }
-        let bytes = body.len();
-        let written = copies
-            .put_object(PutObjectRequest {
-                key: object.key.clone(),
-                body,
-                content_type: format.content_type().to_owned(),
-                cache_control: "private, max-age=0".to_owned(),
-                write_mode: ObjectWriteMode::CreateOnly,
-                sha256: Some(sha256.to_owned()),
-            })
-            .await;
-        match written {
-            Ok(()) => {
-                tally.copied.push(object.key.clone());
+    }
+    // In the listing's order, so a run's samples do not depend on which copy ended first.
+    let mut done = futures_util::stream::iter(owed)
+        .map(|(key, photo)| {
+            let (originals, copies) = (&originals, &copies);
+            async move { (key, copy(originals, copies, key, photo).await) }
+        })
+        .buffered(AT_ONCE);
+    while let Some((key, copied)) = done.next().await {
+        match copied {
+            Ok(Some(bytes)) => {
+                tally.copied.push(key.to_owned());
                 tally.copied_bytes += bytes;
             }
+            Ok(None) => tally.mismatched.push(key.to_owned()),
             Err(error) => {
-                eprintln!("customer-photo-copy: write {}: {error}", object.key);
-                tally.failed.push(object.key.clone());
+                eprintln!("customer-photo-copy: {key}: {error:#}");
+                tally.failed.push(key.to_owned());
             }
         }
     }
+    drop(done);
     let mut summary = json!({
         "prefix": prefix,
         "listed_photos": listed.objects().len(),
