@@ -19,7 +19,7 @@
 # with the base commit the event names.
 set -euo pipefail
 
-OSV_IMAGE="ghcr.io/google/osv-scanner-action:v2.7.1@sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243"
+OSV_IMAGE="ghcr.io/google/osv-scanner-action:v2.8.1@sha256:126ac5c936e5bb0180f012faec3e6916e57fcf505dc333c6b5024fa9f7c19de9"
 REPORT=target/supply-chain/osv-report.json
 # Every lockfile kind the repository tracks; tools/xtask/src/ci.rs OSV_LOCKFILES is the same list (its test).
 # OSV-Scanner reads any *.txt whose name holds `requirements` as pip's (uv pip compile's requirements-aws.txt and kin).
