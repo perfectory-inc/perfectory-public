@@ -7,6 +7,7 @@
     "A branch is rebased only when it conflicts (rebaseWhen conflicted). main has no merge queue and no required checks before launch: the default rebased every automerge branch each time main moved, a CI run each time (100 runs in an hour on 2026-12-17). A draft, and everything while it is held from merging, is rebased only inside the schedule (updateNotScheduled false), and commitHourlyLimit spreads what is left: five branches in conflict were pushed again every three hours, 286 runs in seven hours on 2026-12-22, and an urgent fix stood behind them. An update that merges itself keeps the default, because Renovate also merges only inside the schedule then. Security updates pass both limits. An update that breaks main together with another is caught after the push by main's checks and its culprit alert.",
     "Security (vulnerability) updates automerge once CI is green, even a major: the vulnerability risk outweighs the regression risk and CI is the gate; this holds for security updates only.",
     "Renovate fixes the advisories of direct dependencies only; a transitive one is fixed by the weekly lockfile maintenance. It has no PR limit of its own: the open draft minor PRs held the repository's limits every Monday, so it never opened (2026-12-01, seven transitive advisories). The dashboard's lock file maintenance checkbox runs it at once.",
+    "No advisory feed Renovate reads covers container images. A base image's fixes arrive as patches and new digests: they are looked for every morning, not only on Monday, and the open drafts do not use up their limit, which kept them from being raised at all until 2026-12-23.",
     "The dependency dashboard is one issue listing pending, blocked and rate-limited updates, with the manual-run checkbox.",
     "OpenTofu providers and modules (platforms/foundation-platform/infra/*): the terraform manager moves the exact version in every stack and its .terraform.lock.hcl hashes in one branch per update kind, read from the OpenTofu registry the lock files name.",
     "Python pins are the uv-compiled requirements.txt and requirements-<name>.txt files (their header names the uv pip compile command): the pip-compile manager moves the direct pins of the requirements(-<name>).in beside each and regenerates the hashed file, so security fixes reach them too. Renovate reads only options written --option=value (never -o or a separated value) and refuses an option it does not list, such as --python-platform (lib/modules/manager/pip-compile/common.ts)."
@@ -27,8 +28,7 @@
     "schedule": ["at any time"],
     "draftPR": false,
     "automerge": true,
-    "labels": ["security"],
-    "prConcurrentLimit": 3
+    "labels": ["security"]
   },
   "lockFileMaintenance": {
     "enabled": true,
@@ -38,7 +38,7 @@
     "branchConcurrentLimit": 0,
     "prHourlyLimit": 0
   },
-  "enabledManagers": ["cargo", "npm", "github-actions", "custom.regex", "pip-compile", "terraform"],
+  "enabledManagers": ["cargo", "npm", "github-actions", "custom.regex", "pip-compile", "terraform", "nvm"],
   "pip-compile": {
     "managerFilePatterns": ["/(^|/)requirements(-[a-z0-9-]+)?\\.txt$/"]
   },
@@ -130,8 +130,21 @@
     },
     {
       "description": "Runtime and toolchain moves are their own wave with full re-verification.",
-      "matchDepNames": ["node", "pnpm", "rust", "packageManager"],
+      "matchDepNames": ["pnpm", "rust", "packageManager"],
       "enabled": false
+    },
+    {
+      "description": "So is a new Node major; a release of the same major is raised below, because that is how Node ships its security fixes.",
+      "matchDepNames": ["node"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "The contract's Node pin is the runtime, not the npm package of that name.",
+      "matchDatasources": ["npm"],
+      "matchDepNames": ["node"],
+      "overrideDatasource": "node-version",
+      "extractVersion": "^v?(?<version>.+)$"
     },
     {
       "description": "pnpm overrides are rendered from tools/npm/security-overrides.contract.json into each tree's pnpm-workspace.yaml, not edited.",
@@ -180,7 +193,11 @@
       "matchDatasources": ["docker"],
       "matchUpdateTypes": ["patch", "digest", "pin", "pinDigest"],
       "groupName": "container image patch updates",
-      "automerge": true
+      "automerge": true,
+      "schedule": ["before 9am"],
+      "prConcurrentLimit": 0,
+      "prHourlyLimit": 0,
+      "prPriority": 5
     },
     {
       "matchDatasources": ["pypi"],
@@ -245,6 +262,45 @@
     {
       "matchUpdateTypes": ["lockFileMaintenance"],
       "draftPR": false
+    },
+    {
+      "description": "Held until the nationwide run is over, then this rule goes: a merge deploys, and these updates would merge themselves while the run's lanes are working. They open and turn green meanwhile. Security updates still merge (vulnerabilityAlerts).",
+      "matchUpdateTypes": ["patch", "digest", "pin", "pinDigest", "lockFileMaintenance"],
+      "automerge": false
+    },
+    {
+      "description": "The servers that sign people in or decide access, the tunnel, the search server and Node. Renovate has no advisory data for container images, and these projects publish theirs in their own repositories, so no update here can be marked as a security one: each release gets a ready pull request of its own the day it is out, outside every limit and ahead of the rest. A person merges it, because a server may migrate its database.",
+      "matchPackageNames": [
+        "node",
+        "cloudflare/cloudflared",
+        "getmeili/meilisearch",
+        "ghcr.io/openfga/openfga",
+        "ghcr.io/zitadel/zitadel",
+        "ghcr.io/zitadel/zitadel-login",
+        "quay.io/lakekeeper/catalog"
+      ],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "groupName": null,
+      "automerge": false,
+      "draftPR": false,
+      "updateNotScheduled": true,
+      "schedule": ["at any time"],
+      "prConcurrentLimit": 0,
+      "branchConcurrentLimit": 0,
+      "prHourlyLimit": 0,
+      "commitHourlyLimit": 0,
+      "prPriority": 10
+    },
+    {
+      "description": "Zitadel and its sign-in screens are one release; Node's image, engines and workflow versions are one version.",
+      "matchPackageNames": ["ghcr.io/zitadel/zitadel", "ghcr.io/zitadel/zitadel-login"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "groupName": "zitadel"
+    },
+    {
+      "matchPackageNames": ["node"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "groupName": "node"
     }
   ]
 }
