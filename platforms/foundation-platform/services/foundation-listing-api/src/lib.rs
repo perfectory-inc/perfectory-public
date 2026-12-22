@@ -993,7 +993,7 @@ async fn photo_purge(settings: &ListingApiSettings) -> Option<Arc<purge::Purge>>
     }
 }
 
-/// Serves until the process is stopped.
+/// Serves until a stop signal.
 ///
 /// # Errors
 /// The store does not connect, the address does not parse or bind, or the server fails.
@@ -1019,7 +1019,6 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
     };
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the listing API listens");
-    // shortcut: [scale-ledger S42] no graceful shutdown (a stop drops reads in flight), until the service is deployed.
     let queryables = Arc::new(filter::Queryables::from_contract(&schema()?)?);
     let writes = settings.writes()?.map(Arc::new);
     if writes.is_none() {
@@ -1090,6 +1089,7 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
             photos,
         }),
     )
+    .with_graceful_shutdown(foundation_shared_kernel::stop::stopped())
     .await?;
     Ok(())
 }

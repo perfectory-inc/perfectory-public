@@ -30,6 +30,9 @@ pub mod pnu;
 /// Unescaping for provider text that arrives HTML-escaped.
 pub mod provider_text;
 
+/// The stop signal every server drains on.
+pub mod stop;
+
 pub use errors::KernelError;
 pub use ids::{
     BuildingId, ComplexId, ManufacturerId, ParcelId, PostgisProjectionRevisionId, PrincipalId,

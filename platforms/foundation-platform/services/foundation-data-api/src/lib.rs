@@ -304,21 +304,6 @@ pub fn openapi_document() -> utoipa::openapi::OpenApi {
     DataApiDocument::openapi()
 }
 
-/// Resolves when the task is asked to stop: ECS sends SIGTERM, a terminal Ctrl-C.
-async fn stopped() {
-    #[cfg(unix)]
-    if let Ok(mut terminate) =
-        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-    {
-        tokio::select! {
-            _ = terminate.recv() => {}
-            _ = tokio::signal::ctrl_c() => {}
-        }
-        return;
-    }
-    let _ = tokio::signal::ctrl_c().await;
-}
-
 /// Serves until a stop signal.
 ///
 /// # Errors
@@ -339,7 +324,7 @@ pub async fn serve(settings: &DataApiSettings) -> anyhow::Result<()> {
         ));
     }
     axum::serve(listener, router(state))
-        .with_graceful_shutdown(stopped())
+        .with_graceful_shutdown(foundation_shared_kernel::stop::stopped())
         .await?;
     Ok(())
 }
