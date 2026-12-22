@@ -882,7 +882,7 @@ pub struct ListingApiSettings {
     #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::LISTING_API_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
     /// The store pool's most connections; the task sets it from the platform's one connection budget
-    /// (aws-platform.contract.json database.connection_budget.clients.listing_api), counted at the service's max_tasks.
+    /// (aws-platform.contract.json `database.connection_budget.clients.listing_api`), counted at the service's `max_tasks`.
     #[arg(long = "db-max-connections", env = "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", value_parser = clap::value_parser!(u32).range(1..))]
     pub db_max_connections: u32,
     /// Where the places are read (a `DuckDB` stage). The catalog is the service principal's
