@@ -19,7 +19,7 @@ fn row(kind: &str, purpose: &str) -> String {
 }
 
 fn convert_text(text: &str) -> anyhow::Result<Value> {
-    let layout = crate::building_permit_demolition_loss_silver_export::layout()?;
+    let layout = crate::hub_register_lanes::PERMIT_DEMOLITION_LOSS.layout()?;
     let zip = test_support::fixture_named(text, &layout.inner_file)?;
     test_support::convert_fixture(zip, layout, 2)
 }
@@ -47,13 +47,13 @@ fn a_row_without_a_provider_key_is_keyed_by_its_own_content() -> anyhow::Result<
 
 #[test]
 fn a_layout_takes_its_key_from_a_column_or_from_the_row_not_both() -> anyhow::Result<()> {
-    let mut layout = crate::building_permit_demolition_loss_silver_export::layout()?;
+    let mut layout = crate::hub_register_lanes::PERMIT_DEMOLITION_LOSS.layout()?;
     layout.columns.insert(
         "mgmt_key".into(),
         serde_json::from_value(json!({"index": 0}))?,
     );
     assert!(layout.validate().is_err());
-    let mut master = crate::building_register_master_silver_export::layout()?;
+    let mut master = crate::hub_register_lanes::REGISTER_MASTER.layout()?;
     master.row_key = Some(layout::RowKey::Sha256OfRow);
     assert!(master.validate().is_err());
     Ok(())

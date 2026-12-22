@@ -22,7 +22,7 @@ fn row(key: &str, sub_san: &str, sub_bon: &str) -> String {
 }
 
 fn convert_text(text: &str) -> anyhow::Result<Value> {
-    let layout = crate::building_register_sub_parcel_silver_export::layout()?;
+    let layout = crate::hub_register_lanes::REGISTER_SUB_PARCEL.layout()?;
     let zip = test_support::fixture_named(text, &layout.inner_file)?;
     test_support::convert_fixture(zip, layout, 2)
 }
@@ -58,7 +58,7 @@ fn each_row_carries_its_register_parcel_and_the_other_parcel() -> anyhow::Result
 fn a_refused_sigungu_on_the_other_parcel_leaves_it_null_and_the_run_whole() -> anyhow::Result<()> {
     // The real crosswalk declares 99999 a hub placeholder: the register's own PNU and the other
     // parcel's are both null, counted, and the export still completes.
-    let layout = crate::building_register_sub_parcel_silver_export::layout()?;
+    let layout = crate::hub_register_lanes::REGISTER_SUB_PARCEL.layout()?;
     let zip = test_support::fixture_named(&row("synthetic-1", "0", "0013"), &layout.inner_file)?;
     let crosswalk = crate::sigungu_crosswalk::baseline_crosswalk()?;
     let report = test_support::convert_fixture_via(zip, layout, 2, &crosswalk)?;
@@ -70,7 +70,7 @@ fn a_refused_sigungu_on_the_other_parcel_leaves_it_null_and_the_run_whole() -> a
 
 #[test]
 fn an_extra_pnu_must_name_consumed_columns() -> anyhow::Result<()> {
-    let mut layout = crate::building_register_sub_parcel_silver_export::layout()?;
+    let mut layout = crate::hub_register_lanes::REGISTER_SUB_PARCEL.layout()?;
     if let Some(inputs) = layout.extra_pnus.get_mut("sub_pnu") {
         inputs.bonbeon = "not_a_column".into();
     }

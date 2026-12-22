@@ -30,7 +30,7 @@ fn row(key: &str, floor_kind: &str, floor_no: &str) -> String {
 }
 
 fn convert_text(text: &str) -> anyhow::Result<Value> {
-    let layout = crate::building_permit_floor_overview_silver_export::layout()?;
+    let layout = crate::hub_register_lanes::PERMIT_FLOOR_OVERVIEW.layout()?;
     let zip = test_support::fixture_named(text, &layout.inner_file)?;
     test_support::convert_fixture(zip, layout, 2)
 }

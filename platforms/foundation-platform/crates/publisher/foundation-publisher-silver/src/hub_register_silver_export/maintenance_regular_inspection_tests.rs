@@ -18,7 +18,7 @@ fn row(inspection: &str, register: &str) -> String {
 }
 
 fn convert_text(text: &str) -> anyhow::Result<Value> {
-    let layout = crate::building_maintenance_regular_inspection_history_silver_export::layout()?;
+    let layout = crate::hub_register_lanes::MAINTENANCE_REGULAR_INSPECTION.layout()?;
     let zip = test_support::fixture_named(text, &layout.inner_file)?;
     test_support::convert_fixture(zip, layout, 2)
 }
@@ -51,7 +51,7 @@ fn an_inspection_row_keeps_its_register_key_and_composes_no_pnu() -> anyhow::Res
 
 #[test]
 fn a_layout_reaches_its_parcel_by_pnu_inputs_or_by_a_link_exactly_one() -> anyhow::Result<()> {
-    let linked = crate::building_maintenance_regular_inspection_history_silver_export::layout()?;
+    let linked = crate::hub_register_lanes::MAINTENANCE_REGULAR_INSPECTION.layout()?;
     // Neither: a linked layout without its link.
     let mut neither = linked.clone();
     neither.parcel_link = None;
@@ -63,7 +63,7 @@ fn a_layout_reaches_its_parcel_by_pnu_inputs_or_by_a_link_exactly_one() -> anyho
     }
     assert!(dangling.validate().is_err());
     // Both: a PNU-composing layout cannot also take a link.
-    let mut master = crate::building_register_master_silver_export::layout()?;
+    let mut master = crate::hub_register_lanes::REGISTER_MASTER.layout()?;
     master.parcel_link = linked.parcel_link;
     assert!(master.validate().is_err());
     Ok(())
