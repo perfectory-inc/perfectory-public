@@ -201,7 +201,7 @@ data "aws_iam_policy_document" "apply_services" {
   # The platform's backups (contract backup, infra/aws/backup.tf): its vaults, plan, selection and restore testing, in
   # the account's Region and the copy's (W130), by name: no job is started from here (a copy, a backup or a restore
   # runs only by the plan, with the backup role, whose boundary keeps a copy in the account: NoBackupCopyOutOfTheAccount),
-  # no vault is locked and no recovery point is deleted. A vault's access or sharing policy and a restore access vault
+  # no recovery point is deleted and no vault's lock is lifted (SetTheVaultsOneLock). A vault's access or sharing policy and a restore access vault
   # would let another account in: NoSharingWithAnotherAccount refuses them (W130 security review).
   statement {
     sid = "KeepTheBackups"
@@ -228,6 +228,29 @@ data "aws_iam_policy_document" "apply_services" {
       test     = "StringEquals"
       variable = "aws:RequestedRegion"
       values   = [local.region]
+    }
+  }
+
+  # The vault's governance lock (contract backup.lock_reason): set to the contract's two numbers and nothing else, never
+  # with ChangeableForDays (compliance mode, irreversible). No role here may lift it (DeleteBackupVaultLockConfiguration).
+  statement {
+    sid       = "SetTheVaultsOneLock"
+    actions   = ["backup:PutBackupVaultLockConfiguration"]
+    resources = ["arn:aws:backup:${local.region}:${local.account}:backup-vault:${local.contract.backup.vault}"]
+    condition {
+      test     = "NumericEquals"
+      variable = "backup:MinRetentionDays"
+      values   = [local.contract.backup.daily.retention_days]
+    }
+    condition {
+      test     = "NumericEquals"
+      variable = "backup:MaxRetentionDays"
+      values   = [local.contract.backup.monthly.delete_after_days]
+    }
+    condition {
+      test     = "Null"
+      variable = "backup:ChangeableForDays"
+      values   = ["true"]
     }
   }
 }
@@ -309,6 +332,14 @@ data "aws_iam_policy_document" "apply_watch" {
       variable = "aws:RequestedRegion"
       values   = [local.contract.alarms.chatbot.control_region]
     }
+  }
+
+  # The one rule outside the account's Region: it carries the alarms of us-east-1 (CloudFront's metrics are there alone)
+  # to this Region's bus (infra/aws dagster.tf alarm_state_global).
+  statement {
+    sid       = "RelayTheGlobalAlarms"
+    actions   = ["events:DeleteRule", "events:PutRule", "events:PutTargets", "events:RemoveTargets", "events:TagResource", "events:UntagResource"]
+    resources = ["arn:aws:events:us-east-1:${local.account}:rule/${local.contract.alarms.topic}-state"]
   }
 
   statement {
