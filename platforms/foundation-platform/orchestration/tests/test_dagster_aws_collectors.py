@@ -32,6 +32,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+from fake_aws import fake_boto3
+
 try:
     import dagster
 except ImportError:  # pragma: no cover - CI installs it
@@ -297,7 +299,7 @@ class WhatARunReports(unittest.TestCase):
         module, collect_lane = load(step_retry=step_retry)
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                      and definition.node_def.name == self.JOB)
-        with mock.patch.object(collect_lane, "collect", collect), mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+        with mock.patch.object(collect_lane, "collect", collect), fake_boto3():
             return dagster.materialize([asset], instance=instance, raise_on_error=False), collect_lane
 
     def versions(self, result):
@@ -327,7 +329,7 @@ class WhatARunReports(unittest.TestCase):
             seen["env"] = kwargs
             return {"outcome": "changed", "state_read": None, "state_written": None, "seconds": 1.0, "report": report}
 
-        with mock.patch.object(collect_lane, "collect", collect), mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+        with mock.patch.object(collect_lane, "collect", collect), fake_boto3():
             result = dagster.materialize([asset], raise_on_error=False)
         self.assertTrue(result.success)
         self.assertEqual(self.materialized(result), {key.to_user_string() for key in keys[:3]})
@@ -644,7 +646,7 @@ class TheConditionStartsIt(unittest.TestCase):
             outcome = {1: None, 5: collect_lane.Report(outcome=collect_lane.STOPPED)}
             if index in outcome:
                 with mock.patch.object(collect_lane, "collect", fails(outcome[index])), \
-                        mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+                        fake_boto3():
                     self.assertFalse(dagster.materialize([asset], instance=instance, raise_on_error=False).success)
 
         # 00:01 new; 00:06 waits for the tick; 00:16 and 00:31 the ticks ask again; 00:46 and 01:01: stopped, none.
@@ -674,7 +676,7 @@ class TheConditionStartsIt(unittest.TestCase):
                     asset_key=upstream, tags={"dagster/data_version": "moved"}))
             if index in (1, 3, 7):
                 with mock.patch.object(collect_lane, "collect", failed), \
-                        mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+                        fake_boto3():
                     self.assertFalse(dagster.materialize([asset], instance=instance, raise_on_error=False).success)
 
         # 00:01 new; 00:16 the tick; 00:31 and 00:46: spent, none; 00:51 the input moved; 01:01 and 01:16 the ticks.
@@ -700,7 +702,7 @@ class TheConditionStartsIt(unittest.TestCase):
                 outcome=collect_lane.STOPPED) if outcome == "rule" else None)
 
         with mock.patch.object(collect_lane, "collect", command), \
-                mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+                fake_boto3():
             result = dagster.materialize([asset], instance=instance, raise_on_error=False, partition_key=partition)
         self.assertEqual(result.success, outcome == "changed")
 
@@ -906,7 +908,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         checks = [definition for definition in module.defs.asset_checks if definition.node_def.name == f"{self.LOAD}_contract"]
         tables = collect_lane.lakekeeper_declaration()["lanes"][self.LOAD]["write"]
         result = ran(word, committed=tables if word == "changed" else ())
-        with mock.patch.object(collect_lane, "collect", lambda *a, **k: result),                 mock.patch.object(collect_lane, "contract_checks", lambda job_id, tables, *rest, **named: judged(tables)),                 mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+        with mock.patch.object(collect_lane, "collect", lambda *a, **k: result),                 mock.patch.object(collect_lane, "contract_checks", lambda job_id, tables, *rest, **named: judged(tables)),                 fake_boto3():
             job = dagster.Definitions(assets=definitions, asset_checks=checks).resolve_implicit_global_asset_job_def()
             return job.execute_in_process(instance=instance or dagster.DagsterInstance.ephemeral(), raise_on_error=False)
 
@@ -1048,7 +1050,7 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
             return {"outcome": "unchanged", "state_read": None, "state_written": None, "seconds": 1.0,
                     "report": report}
 
-        with mock.patch.object(collect_lane, "collect", collect), mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+        with mock.patch.object(collect_lane, "collect", collect), fake_boto3():
             result = dagster.materialize([self.definition(module, self.JOB)], instance=instance, raise_on_error=False)
         versions = {event.asset_key.to_user_string(): (event.materialization.tags or {}).get("dagster/data_version")
                     for event in result.get_asset_materialization_events()}
@@ -1083,7 +1085,7 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
                     "report": collect_lane.Report(outcome="changed", summary=summary)}
 
         files = self.definition(module, f"{self.JOB}_files")
-        with mock.patch.object(collect_lane, "collect", collect), mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+        with mock.patch.object(collect_lane, "collect", collect), fake_boto3():
             result = dagster.materialize([files], instance=instance, raise_on_error=False,
                                          tags={"dagster/asset_partition_range_start": "F1",
                                                "dagster/asset_partition_range_end": "F3"})
@@ -1130,7 +1132,7 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
                             files=files)
 
             with mock.patch.object(collect_lane, "collect", collect), \
-                    mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}), \
+                    fake_boto3(), \
                     mock.patch.dict(os.environ, {"FAKE_PREFIX": lane["env_prefix"]}):
                 result = dagster.materialize([self.definition(module, f"{self.JOB}_files")], instance=instance,
                                              raise_on_error=False,
@@ -1172,7 +1174,7 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
             return {"outcome": "unchanged", "state_read": None, "state_written": None, "seconds": 1.0,
                     "report": report}
 
-        with mock.patch.object(collect_lane, "collect", collect), mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+        with mock.patch.object(collect_lane, "collect", collect), fake_boto3():
             result = dagster.materialize([asset], instance=instance, raise_on_error=False, tags=tags)
         checks = {event.asset_check_evaluation_data.check_name: event.asset_check_evaluation_data
                   for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"}
@@ -1228,7 +1230,7 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
             def cut(*args, **kwargs):
                 raise collect_lane.RunFailed("the task was cut")
 
-            with mock.patch.object(module.task_lane, "collect", cut),                     mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+            with mock.patch.object(module.task_lane, "collect", cut),                     fake_boto3():
                 ran = dagster.materialize([files], instance=instance, partition_key="raon-R1", raise_on_error=False)
             self.assertFalse(ran.success)
             self.assertNotIn(pool, explicit())
@@ -1341,7 +1343,7 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
             raise collect_lane.NotReady("the ledger awaits its import")
 
         asset = self.asset(module)
-        with mock.patch.object(collect_lane, "collect", not_ready), mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+        with mock.patch.object(collect_lane, "collect", not_ready), fake_boto3():
             result = dagster.materialize([asset], instance=dagster.DagsterInstance.ephemeral(), raise_on_error=False)
         checks = {event.asset_check_evaluation_data.check_name: event.asset_check_evaluation_data
                   for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"}

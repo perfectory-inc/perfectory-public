@@ -2,11 +2,11 @@
 approved run, or, for a Gold that commits a 시도 at a time, probes one 시도 and settles when nothing moved. The run harness
 is test_dagster_aws_collectors' (imported as a module, so its tests are not collected here twice)."""
 
-import sys
 import unittest
 from unittest import mock
 
 import test_dagster_aws_collectors as base
+from fake_aws import fake_boto3
 
 
 @unittest.skipIf(base.dagster is None, "Dagster is not installed here")
@@ -33,7 +33,7 @@ class ACodeChange(unittest.TestCase):
         def run(tags=None, sido=""):
             with mock.patch.object(collect_lane, "collect", changed), \
                     mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "new-code"), \
-                    mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+                    fake_boto3():
                 return base.dagster.materialize([asset], instance=instance, raise_on_error=False, tags=tags,
                                                 run_config={"ops": {self.JOB: {"config": {"sido": sido}}}})
 
@@ -72,7 +72,7 @@ class ACodeChange(unittest.TestCase):
         def run(tags=None):
             with mock.patch.object(collect_lane, "collect", command), \
                     mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "new-code"), \
-                    mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+                    fake_boto3():
                 return base.dagster.materialize([asset], instance=instance, raise_on_error=False, tags=tags,
                                                 run_config={"ops": {self.JOB: {"config": {"sido": ""}}}})
 
@@ -129,7 +129,7 @@ class ACodeChange(unittest.TestCase):
             before = len(envs)
             with mock.patch.object(module, "pipes_launcher", launcher), \
                     mock.patch.object(collect_lane, "collect", collect), \
-                    mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+                    fake_boto3():
                 result = base.dagster.materialize([asset], instance=instance, raise_on_error=False, partition_key=partition)
             self.assertTrue(result.success)
             return result, asset, envs[-1] if len(envs) > before else None

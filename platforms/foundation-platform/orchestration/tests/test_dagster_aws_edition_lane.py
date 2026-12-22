@@ -21,6 +21,7 @@ except ImportError:  # pragma: no cover - the CI image has it
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PLATFORM / "orchestration" / "tests"))
 
+from fake_aws import fake_boto3  # noqa: E402
 from foundation_dagster import collect_lane  # noqa: E402
 
 CONTRACT = collect_lane.contract()
@@ -126,7 +127,7 @@ class ALaneByEdition(unittest.TestCase):
 
         # The Dagster image's test stage has no boto3; the step only hands its clients to the faked collect.
         with mock.patch.object(self.collect_lane, "collect", side_effect=fake_collect), \
-                mock.patch.dict(sys.modules, {"boto3": mock.MagicMock()}):
+                fake_boto3():
             result = dagster.materialize(assets, selection=[key], instance=instance, partition_key=partition)
         self.assertTrue(result.success)
         return captured, instance

@@ -6,13 +6,14 @@ verdict wins. Every check a lane declares has its reporter: the step itself, the
 (addendum 2026-12-11). The lanes are test_dagster_aws_collectors.py's `load`.
 """
 
-import contextlib
 import pathlib
 import re
 import sys
 import tempfile
 import unittest
 from unittest import mock
+
+from fake_aws import fake_boto3
 
 try:
     import dagster
@@ -46,21 +47,6 @@ def command_source(command):
     modules = set(re.findall(r"^mod (\w+);", main, re.MULTILINE))
     dispatch = re.search(r"Command::" + variant + r"\b[^\n]*=>([^\n]*)", main).group(1)
     return PUBLISHER / f"{next(name for name in re.findall(r'(\w+)::', dispatch) if name in modules)}.rs"
-
-
-@contextlib.contextmanager
-def fake_boto3():
-    """boto3 as a mock for the step's own import, and only it put back after: mock.patch.dict(sys.modules) would also
-    drop the Dagster modules the run imported first, and their next import registers their serdes twice."""
-    before = sys.modules.get("boto3")
-    sys.modules["boto3"] = mock.MagicMock()
-    try:
-        yield
-    finally:
-        if before is None:
-            sys.modules.pop("boto3", None)
-        else:
-            sys.modules["boto3"] = before
 
 
 def load(**kwargs):

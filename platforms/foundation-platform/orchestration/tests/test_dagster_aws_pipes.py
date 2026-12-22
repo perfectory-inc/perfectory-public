@@ -7,7 +7,6 @@ session, so a run whose command ran materializes, whether it wrote, read nothing
 The lanes are test_dagster_aws_collectors.py's `load`, with the contract's pauses cleared.
 """
 
-import contextlib
 import json
 import os
 import pathlib
@@ -15,6 +14,8 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+
+from fake_aws import fake_boto3
 
 try:
     import dagster
@@ -31,22 +32,6 @@ def collectors():
 
     return test_dagster_aws_collectors
 
-
-
-@contextlib.contextmanager
-def fake_boto3():
-    """boto3 as a mock while a step runs, and no other module touched: mock.patch.dict(sys.modules) would also drop each
-    module the step imported first, and Dagster imports some lazily (job_definition's code_location), whose serdes
-    classes refuse a second import ("Multiple deserializers registered")."""
-    before = sys.modules.get("boto3")
-    sys.modules["boto3"] = mock.MagicMock()
-    try:
-        yield
-    finally:
-        if before is None:
-            sys.modules.pop("boto3", None)
-        else:
-            sys.modules["boto3"] = before
 
 # A publisher command as foundation_publisher_core::pipes reports under a Pipes session: the bootstrap variables
 # (base64 of zlib-compressed JSON) name its messages file and its context; it writes `opened`, the lane's checks named
