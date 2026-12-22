@@ -1,3 +1,4 @@
+use super::super::handoff_writer;
 use super::*;
 use std::io::Write as _;
 use zip::{write::SimpleFileOptions, ZipWriter};
@@ -186,8 +187,8 @@ fn interleaved_rows_preserve_exact_export_bytes() -> anyhow::Result<()> {
         config.output_format = format;
         config.output_path = root.path().join(format!("silver/floor.{extension}"));
         let proposal_path = root.path().join(format!("proposals/{extension}.jsonl"));
-        let mut output = SilverRowWriter::new(&config.output_path, None, format)?;
-        let mut proposals = JsonlRowWriter::new(&proposal_path, None)?;
+        let mut output = handoff_writer(&config.output_path, None, format)?;
+        let mut proposals = JsonlWriter::new(&proposal_path, None)?;
         let mut scratch = FloorScratch::with_spill_cap(&config.output_path, MAXIMUM_BYTES)?;
         scratch.load_titles(std::slice::from_ref(&title_path))?;
         let report = scratch
@@ -210,9 +211,9 @@ fn interleaved_rows_preserve_exact_export_bytes() -> anyhow::Result<()> {
         );
 
         let expected_path = root.path().join(format!("expected/floor.{extension}"));
-        let mut expected_output = SilverRowWriter::new(&expected_path, None, format)?;
+        let mut expected_output = handoff_writer(&expected_path, None, format)?;
         for row in &expected_rows {
-            expected_output.write_rows(std::slice::from_ref(row))?;
+            write_rows(&mut expected_output, std::slice::from_ref(row))?;
         }
         expected_output.flush()?;
         assert_eq!(
@@ -328,8 +329,7 @@ fn small_resolved_building_groups_preserve_output() -> anyhow::Result<()> {
     );
     let config = config(root.path())?;
     let mut scratch = FloorScratch::new(&config.output_path)?;
-    let mut output =
-        SilverRowWriter::new(&config.output_path, None, super::super::OutputFormat::Jsonl)?;
+    let mut output = handoff_writer(&config.output_path, None, super::super::OutputFormat::Jsonl)?;
     let report = scratch
         .export_object(&config, &path, key, &mut output, None, None)
         .context("two small building groups should commit together")?;
@@ -573,8 +573,7 @@ fn identifier_bytes_and_first_title_across_files_are_preserved() -> anyhow::Resu
             .collect::<Vec<_>>()
             .join("\n"),
     )?;
-    let mut output =
-        SilverRowWriter::new(&config.output_path, None, super::super::OutputFormat::Jsonl)?;
+    let mut output = handoff_writer(&config.output_path, None, super::super::OutputFormat::Jsonl)?;
     assert_eq!(
         scratch
             .export_object(&config, &path, "fixture-key", &mut output, None, None)?

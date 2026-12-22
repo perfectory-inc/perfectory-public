@@ -1,12 +1,13 @@
 //! Invocation-owned `DuckDB` staging; domain meaning remains in the Rust normalizer.
 use super::{
-    blocking::Cancellation, scratch_blob::ScratchBlobCodec, ExportConfig, JsonlRowWriter,
-    ObjectExportReport, SilverRowWriter,
+    blocking::Cancellation, scratch_blob::ScratchBlobCodec, write_rows, ExportConfig,
+    ObjectExportReport,
 };
 use crate::{
     bounded_bytes::BoundedBytes,
     building_register_zip_lines::decode_zip_lines,
     duckdb_parquet_stage::{clone_engine, open_engine},
+    register_handoff::{HandoffWriter, JsonlWriter},
     serving_scratch::CURSOR_BYTES,
 };
 use anyhow::{ensure, Context};
@@ -165,8 +166,8 @@ impl FloorScratch {
         config: &ExportConfig,
         object_path: &Path,
         bronze_object_key: &str,
-        output_writer: &mut SilverRowWriter,
-        mut proposal_writer: Option<&mut JsonlRowWriter>,
+        output_writer: &mut HandoffWriter,
+        mut proposal_writer: Option<&mut JsonlWriter>,
         remaining_rows: Option<usize>,
     ) -> anyhow::Result<ObjectExportReport> {
         self.cancellation.check()?;
@@ -215,7 +216,7 @@ impl FloorScratch {
                 } else {
                     None
                 };
-                output_writer.write_rows(std::slice::from_ref(&row))?;
+                write_rows(output_writer, std::slice::from_ref(&row))?;
                 if let Some(proposal_json) = proposal_json {
                     proposal_required_count = proposal_required_count
                         .checked_add(1)

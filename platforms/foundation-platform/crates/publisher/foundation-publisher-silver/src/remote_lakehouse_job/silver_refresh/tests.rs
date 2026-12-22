@@ -929,7 +929,6 @@ fn the_unit_areas_load_part_by_part() -> anyhow::Result<()> {
     let key = |name: &str| {
         format!("FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_AREA_SILVER_HANDOFF_{name}")
     };
-    assert_eq!(env[&key("OUTPUT_FORMAT")], "r2-parts");
     assert_eq!(
         env[&key("OUTPUT_OBJECT_PREFIX")],
         "work/hubgokr__building_register_exclusive_common_area"

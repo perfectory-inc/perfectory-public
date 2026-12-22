@@ -1,4 +1,5 @@
 use super::{tests::*, *};
+use std::fs;
 
 /// The export under the seed's own pairs; the real `export_handoff` needs a projection file.
 fn export_handoff(config: &UnitExportConfig) -> anyhow::Result<UnitExportReport> {
