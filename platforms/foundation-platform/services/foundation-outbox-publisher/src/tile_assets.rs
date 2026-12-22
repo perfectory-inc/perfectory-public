@@ -193,11 +193,10 @@ async fn bake_partition() -> anyhow::Result<()> {
     } else {
         parcel_boundary_handoff_export::export(Request {
             output: output.clone(),
-            summary: Some(summary.clone()),
+            summary: summary.clone(),
             parts_wanted: PREFIX_PARTS,
-            rehearsal: None,
-            snapshot: Some(head.snapshot.parse()?),
-            sido: Some(prefix.clone()),
+            snapshot: head.snapshot.parse()?,
+            sido: prefix.clone(),
         })
         .await?;
     }
