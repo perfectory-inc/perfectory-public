@@ -997,8 +997,8 @@ pub struct ByPnuServingPatchPolicy {
     pub takeover_first_sido: TakeoverFirstSido,
 }
 
-/// The 시도 a by-PNU lane's takeover bakes alone in its first run, which publishes nothing; the
-/// blocking `first_sido_held` check judges it before the next run bakes the rest and publishes.
+/// The 시도 a by-PNU lane's takeover bakes alone first; the run bakes the rest and publishes only
+/// when `first_sido_held` holds.
 #[derive(Debug, Deserialize)]
 pub struct TakeoverFirstSido {
     /// Its PNU prefix.

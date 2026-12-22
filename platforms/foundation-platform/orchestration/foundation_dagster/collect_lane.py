@@ -701,14 +701,19 @@ def run_tags(platform, job_id, lane, job_list=None):
 def run_seconds(platform, job_id, max_cost_usd):
     """How long a lane's run may run for `max_cost_usd`: the cost over its task's on-demand hourly price (contract
     checks.code_changed, its size class), with the hourly price of the database a lane restores for its run. The run
-    worker's own small task is not counted. A job of Dagster's own (checks.launch.jobs) is its block of `dagster`."""
+    worker's own small task is not counted."""
+    return int(max_cost_usd / hourly_usd(platform, job_id) * 3600)
+
+
+def hourly_usd(platform, job_id):
+    """The on-demand price of an hour of a lane's run. A job of Dagster's own (checks.launch.jobs) is its block of
+    `dagster`."""
     price = platform["checks"]["code_changed"]
     lane = platform["collect"]["lanes"].get(job_id) or platform["dagster"][job_id]
     size = platform["collect"]["size_classes"][lane["size"]]
     hourly = size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]
     # A lane that restores a database for its run pays for that instance by the hour too (restored_database.py).
-    hourly += (lane.get("restored_database") or {}).get("hourly_usd", 0)
-    return int(max_cost_usd / hourly * 3600)
+    return hourly + (lane.get("restored_database") or {}).get("hourly_usd", 0)
 
 
 def files_run_tags(platform, job_id, lane, job_list=None):
