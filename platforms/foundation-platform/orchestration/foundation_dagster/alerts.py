@@ -36,9 +36,9 @@ Beside it, the check alarm: an asset check that failed and that no run failure r
 shared route of every lane's checks, coordinator 2026-12-09, W135). A blocking check's failure fails its run, which the
 incident sensor judges; the run-state checks (`RUN_STATE_CHECKS`) say the run waited or failed, the same; an
 evaluation that says it judged nothing (`NOT_JUDGED` in its metadata) is no finding. A check that keeps failing is one
-incident too: sent when it turns failed, quiet while it stays so, one "passed again" line when it passes (2026-12-20: a
+incident too, unless it names (`NAMES`) something it had not: sent when it turns failed, quiet while it stays so, one "passed again" line when it passes (2026-12-20: a
 check failing on every run was sent on every run, and the budget's notices drowned in the channel). The cursor holds,
-per check, the storage id of the last evaluation already looked at, and the checks that are failing.
+per check, the storage id of the last evaluation already looked at, and the checks that are failing with what they named.
 
 The topic's rule (coordinator 2026-11-26, infra/aws/chatbot.tf): Chatbot may store and process a
 notification in a Region outside ap-northeast-2, so a message carries names and ids only, never an error
@@ -78,6 +78,9 @@ RUN_STATE_CHECKS = ("ready", "collected", "loaded", "not_stopped", "within_retry
 NOT_STOPPED = "not_stopped"
 # The metadata key of an evaluation that judged nothing (a run that did not get to the check).
 NOT_JUDGED = "not run"
+# The metadata key of what a check of many things found bad, by name (", " between them): one that joins while the
+# check already fails is sent too.
+NAMES = "names"
 # How many run status changes a tick reads at most, of each kind.
 CHANGES_PER_TICK = 500
 # How long a tick of the incident sensor spends judging before it saves where it got to. The daemon gives a sensor's tick
@@ -166,10 +169,11 @@ def lane_check_failed(name, check, run_id):
                         ["dagster", "lane-check", name])
 
 
-def check_failed(check_key):
+def check_failed(check_key, names=()):
     asset = "/".join(check_key.asset_key.path)
+    named = f" · {', '.join(f'`{name}`' for name in names)}" if names else ""
     return notification(":warning: Asset check failed",
-                        f"asset `{asset}` · check `{check_key.name}` · location `{LOCATION}`",
+                        f"asset `{asset}` · check `{check_key.name}`{named} · location `{LOCATION}`",
                         ["dagster", "asset-check", check_key.name])
 
 
@@ -557,16 +561,16 @@ def alarmed_checks(asset_graph):
 
 
 def evaluation_of(record):
-    """(storage id, passed, metadata keys, run id) of a check execution record's evaluation, or None without one."""
+    """(storage id, passed, metadata, run id) of a check execution record's evaluation, or None without one."""
     event = record.event.dagster_event if record.event else None
     evaluation = event.event_specific_data if event is not None else None
     if evaluation is None:
         return None
-    return record.id, evaluation.passed, set((evaluation.metadata or {}).keys()), record.run_id
+    return record.id, evaluation.passed, dict(evaluation.metadata or {}), record.run_id
 
 
 def newest_evaluation(instance, check_key):
-    """(storage id, passed, metadata keys, run id) of the check's newest completed evaluation, or None."""
+    """(storage id, passed, metadata, run id) of the check's newest completed evaluation, or None."""
     for record in instance.event_log_storage.get_asset_check_execution_history(
             check_key, limit=1, status=COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES):
         return evaluation_of(record)
@@ -595,7 +599,7 @@ def newest_evaluations(instance, check_keys):
 @sensor(name="alarm_on_check_failure", default_status=DefaultSensorStatus.RUNNING, minimum_interval_seconds=60)
 def alarm_on_check_failure(context: SensorEvaluationContext):
     state = json.loads(context.cursor) if context.cursor else {}
-    seen, failing = state.get("seen", {}), set(state.get("failing", []))
+    seen, failing, told = state.get("seen", {}), set(state.get("failing", [])), state.get("named", {})
     checks = alarmed_checks(context.repository_def.asset_graph)
     newest_of = newest_evaluations(context.instance, checks)
     sent = 0
@@ -610,13 +614,18 @@ def alarm_on_check_failure(context: SensorEvaluationContext):
         seen[name] = record_id
         if NOT_JUDGED in metadata:
             continue
-        if not passed and name not in failing:
+        named = metadata[NAMES].value.split(", ") if NAMES in metadata else []
+        new = [each for each in named if each not in told.get(name, [])]
+        if not passed:
+            if name not in failing or new:
+                sent += publish(check_failed(key, new))
             failing.add(name)
-            sent += publish(check_failed(key))
-        elif passed and name in failing:
+            told[name] = named
+        elif name in failing:
             failing.discard(name)
+            told.pop(name, None)
             sent += publish(check_passed(key))
-    context.update_cursor(json.dumps({"seen": seen, "failing": sorted(failing)}, sort_keys=True))
+    context.update_cursor(json.dumps({"seen": seen, "failing": sorted(failing), "named": told}, sort_keys=True))
     if not sent:
         return SkipReason(f"{len(checks)} check(s), {len(failing)} failing, none newly failed or passed")
     return None
