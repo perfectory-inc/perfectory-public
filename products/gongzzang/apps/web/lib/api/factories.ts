@@ -11,7 +11,6 @@ export const FactoriesDocumentSchema = Generated.extend({ pnu: PnuSchema });
 export type Factories = z.infer<typeof FactoriesDocumentSchema>["factories"] & {
   total: number;
 };
-export type FactoryRecord = Factories["records"][number];
 
 /** A parcel the lane has no document for (not published yet, or no factory): null, not a failure. */
 export async function fetchFactories(pnu: string, signal?: AbortSignal): Promise<Factories | null> {

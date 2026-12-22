@@ -59,10 +59,6 @@ export async function fetchUnreadCount(): Promise<number> {
   return UnreadCountResponseSchema.parse(json).count;
 }
 
-export async function markNotificationRead(id: string): Promise<void> {
-  await apiProxyClient.notificationMarkRead.patch({ id });
-}
-
 export async function markAllNotificationsRead(kind: NotificationKind): Promise<number> {
   const json = await apiProxyClient.notificationsMarkAllRead.postJson<unknown>({
     searchParams: new URLSearchParams({ kind }),
