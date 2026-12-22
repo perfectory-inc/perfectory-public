@@ -11,9 +11,10 @@
 //!   the job read it (`values.sql`);
 //! - an item list's rows are placed on the served parcels (`place_identity_stage`) and compared with
 //!   the table's current rows (`item_changes.sql`: changed keys, and removal markers when the pass
-//!   was complete); a compared table's rows are compared by key and content (`changed.sql`), the
-//!   media table's too (2026-12-16: one object loaded again under three code versions appended its
-//!   993 photos three times, against the table's unique gate); the bid result table takes every row.
+//!   was complete); every other table's rows are compared by key and content (`changed.sql`), so an
+//!   object loaded again appends nothing (2026-12-16: one object loaded again under three code
+//!   versions appended its 993 photos three times, against the table's unique gate; a closed round's
+//!   bid result is asked once, so a row it holds again is the same answer loaded again).
 //!
 //! The caller appends the staged file, each object in its own commit that records the object even
 //! when it holds no row (`lakehouse_data_commit::append_at_head`).
@@ -49,7 +50,7 @@ const ITEM_CHANGES_SQL: &str = include_str!("onbid_silver_stage/item_changes.sql
 pub enum Role {
     /// The item list: the changed conditions, placed, and the removal markers of a complete pass.
     ItemList,
-    /// Item bid results: every answer, as given.
+    /// Item bid results: the answer of each closed round.
     ItemBidResult,
     /// The media of the item detail, by content hash.
     ItemPhoto,
@@ -129,20 +130,6 @@ impl Role {
     /// Whether a key-less item refuses the object (the item tables, whose key every answer carries).
     const fn strict(self) -> bool {
         matches!(self, Self::ItemList | Self::ItemBidResult)
-    }
-
-    /// Whether the table appends only the keys whose content changed.
-    #[must_use]
-    pub const fn compared(self) -> bool {
-        matches!(
-            self,
-            Self::ItemDetail
-                | Self::ItemPhoto
-                | Self::ItemBidInfo
-                | Self::Announcement
-                | Self::AnnouncementBidResult
-                | Self::AnnouncementDetail
-        )
     }
 
     /// The role of a table this load writes.
