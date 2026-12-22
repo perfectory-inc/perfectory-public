@@ -123,11 +123,10 @@ locals {
   postgres_image    = "${local.contract.images.repository}@${local.versions.container_images["postgres:17-alpine"]}"
   role_password_sql = file("${path.module}/../aws-base/role-password.sql")
   master_password   = "${data.aws_db_instance.platform.master_user_secret[0].secret_arn}:password::"
-  database_address = [
+  database_address = concat([
     { name = "PGHOST", value = data.aws_db_instance.platform.address },
     { name = "PGPORT", value = tostring(data.aws_db_instance.platform.port) },
-    { name = "PGSSLMODE", value = "require" },
-  ]
+  ], module.database_trust.environment)
   one_off_logs = {
     logDriver = "awslogs"
     options = {
@@ -142,4 +141,10 @@ locals {
     SECURITY_GROUP = data.aws_security_group.tasks.id
     WAIT_MINUTES   = tostring(local.database.one_off_wait_minutes)
   }
+}
+
+# The database proves it is ours before a step gives it a password.
+module "database_trust" {
+  source = "../database-trust"
+  image  = local.postgres_image
 }

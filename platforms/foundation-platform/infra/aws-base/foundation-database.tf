@@ -427,11 +427,16 @@ locals {
   master_password   = "${aws_db_instance.platform.master_user_secret[0].secret_arn}:password::"
   migrator_password = "${aws_secretsmanager_secret.foundation_migrator.arn}:password::"
   # Every step reaches the database the same way; a container adds its user and database.
-  database_address = [
+  database_address = concat([
     { name = "PGHOST", value = aws_db_instance.platform.address },
     { name = "PGPORT", value = tostring(aws_db_instance.platform.port) },
-    { name = "PGSSLMODE", value = "require" },
-  ]
+  ], module.database_trust.environment)
+}
+
+# The database proves it is ours before a step gives it a password.
+module "database_trust" {
+  source = "../database-trust"
+  image  = local.postgres_image
 }
 
 resource "aws_iam_role" "one_off_execution" {
@@ -474,13 +479,20 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
-  container_definitions = jsonencode([{
+  volume {
+    name = module.database_trust.volume
+  }
+  container_definitions = jsonencode([merge(module.database_trust.container, {
+    logConfiguration = merge(local.one_off_logs, {
+      options = merge(local.one_off_logs.options, { awslogs-stream-prefix = "database-bootstrap" })
+    })
+    }), {
     name       = "bootstrap"
     image      = local.postgres_image
     essential  = true
     entryPoint = ["sh", "-c"]
     # Last, the two lanes' own logins each connect and read one table: the answer is for a person, and stops nothing.
-    command    = ["printf '%s' \"$BOOTSTRAP_SQL\" | psql --no-psqlrc --set app_user=\"$APP_USER\" --set db_name=\"$DB_NAME\" --file - && printf '%s' \"$FOUNDATION_BOOTSTRAP_SQL\" | psql --no-psqlrc --set db_name=\"$FOUNDATION_DB\" --file - && printf '%s' \"$IDENTITY_BOOTSTRAP_SQL\" | psql --no-psqlrc --file - && { PGPASSWORD=\"$BROKER_ROSTER_PASSWORD\" psql --no-psqlrc --username ${local.foundation.broker_roster_username} --dbname \"$FOUNDATION_DB\" --command 'SELECT session_user, EXISTS (SELECT FROM member.real_estate_broker_office) AS read'; PGPASSWORD=\"$LISTING_IMPORT_PASSWORD\" psql --no-psqlrc --username ${local.foundation.listing_import_username} --dbname \"$FOUNDATION_DB\" --command 'SELECT session_user, EXISTS (SELECT FROM listing.listing) AS read'; true; }"]
+    command = ["printf '%s' \"$BOOTSTRAP_SQL\" | psql --no-psqlrc --set app_user=\"$APP_USER\" --set db_name=\"$DB_NAME\" --file - && printf '%s' \"$FOUNDATION_BOOTSTRAP_SQL\" | psql --no-psqlrc --set db_name=\"$FOUNDATION_DB\" --file - && printf '%s' \"$IDENTITY_BOOTSTRAP_SQL\" | psql --no-psqlrc --file - && { PGPASSWORD=\"$BROKER_ROSTER_PASSWORD\" psql --no-psqlrc --username ${local.foundation.broker_roster_username} --dbname \"$FOUNDATION_DB\" --command 'SELECT session_user, EXISTS (SELECT FROM member.real_estate_broker_office) AS read'; PGPASSWORD=\"$LISTING_IMPORT_PASSWORD\" psql --no-psqlrc --username ${local.foundation.listing_import_username} --dbname \"$FOUNDATION_DB\" --command 'SELECT session_user, EXISTS (SELECT FROM listing.listing) AS read'; true; }"]
     environment = concat(local.database_address, [
       { name = "PGUSER", value = local.database.master_username },
       { name = "PGDATABASE", value = "postgres" },
@@ -514,6 +526,8 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       ], [
       { name = "ZITADEL_CONFIG_PASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_config.arn}:database::" },
     ])
+    dependsOn   = [module.database_trust.after]
+    mountPoints = [module.database_trust.mount]
     logConfiguration = merge(local.one_off_logs, {
       options = merge(local.one_off_logs.options, { awslogs-stream-prefix = "database-bootstrap" })
     })
@@ -584,7 +598,14 @@ resource "aws_ecs_task_definition" "database_migrate" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
-  container_definitions = jsonencode([for index, step in local.migrate_steps : merge({
+  volume {
+    name = module.database_trust.volume
+  }
+  container_definitions = jsonencode(concat([merge(module.database_trust.container, {
+    logConfiguration = merge(local.one_off_logs, {
+      options = merge(local.one_off_logs.options, { awslogs-stream-prefix = "database-migrate" })
+    })
+    })], [for index, step in local.migrate_steps : {
     name       = step.name
     image      = step.image
     essential  = index == length(local.migrate_steps) - 1
@@ -592,7 +613,7 @@ resource "aws_ecs_task_definition" "database_migrate" {
     # The migrator reads one database URL (services/foundation-api/src/bin/foundation-migrate.rs, every
     # migration of migrations/ under sqlx's lock); its password is alphanumeric, so it stands in the URL as it is.
     command = [step.sql == null
-      ? "export FOUNDATION_MIGRATOR_DATABASE_URL=\"postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE?sslmode=require\" && exec /usr/local/bin/foundation-migrate"
+      ? "export FOUNDATION_MIGRATOR_DATABASE_URL=\"postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE?sslmode=verify-full\" && exec /usr/local/bin/foundation-migrate"
     : "printf '%s' \"$STEP_SQL\" | psql --no-psqlrc --set ON_ERROR_STOP=1 --file -"]
     environment = concat(local.database_address, [
       { name = "PGUSER", value = step.user },
@@ -604,7 +625,9 @@ resource "aws_ecs_task_definition" "database_migrate" {
     logConfiguration = merge(local.one_off_logs, {
       options = merge(local.one_off_logs.options, { awslogs-stream-prefix = "database-migrate" })
     })
-  }, index == 0 ? {} : { dependsOn = [{ containerName = local.migrate_steps[index - 1].name, condition = "SUCCESS" }] })])
+    dependsOn   = [index == 0 ? module.database_trust.after : { containerName = local.migrate_steps[index - 1].name, condition = "SUCCESS" }]
+    mountPoints = [module.database_trust.mount]
+  }]))
   depends_on = [aws_secretsmanager_secret_version.foundation_migrator]
 }
 

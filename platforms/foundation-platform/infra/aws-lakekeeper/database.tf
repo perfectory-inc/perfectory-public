@@ -20,12 +20,17 @@ locals {
     master_secret   = aws_db_instance.catalog.master_user_secret[0].secret_arn
     security_group  = aws_security_group.database.id
   }
-  database_address = [
+  database_address = concat([
     { name = "PGHOST", value = local.database.address },
     { name = "PGPORT", value = tostring(local.database.port) },
-    { name = "PGSSLMODE", value = "require" },
-  ]
+  ], module.database_trust.environment)
   master_secret = local.database.master_secret
+}
+
+# The database proves it is ours before a step gives it a password.
+module "database_trust" {
+  source = "../database-trust"
+  image  = local.postgres_image
 }
 
 # The own instance: in the platform's database subnets (infra/aws), reached only by this stack's tasks.
@@ -229,7 +234,10 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
-  container_definitions = jsonencode([{
+  volume {
+    name = module.database_trust.volume
+  }
+  container_definitions = jsonencode([merge(module.database_trust.container, { logConfiguration = local.logs["database-bootstrap"] }), {
     name       = "bootstrap"
     image      = local.postgres_image
     essential  = true
@@ -251,6 +259,8 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       { name = "CATALOG_PASSWORD", valueFrom = "${aws_secretsmanager_secret.database["catalog"].arn}:password::" },
       { name = "AUTHZ_PASSWORD", valueFrom = "${aws_secretsmanager_secret.database["authz"].arn}:password::" },
     ]
+    dependsOn        = [module.database_trust.after]
+    mountPoints      = [module.database_trust.mount]
     logConfiguration = local.logs["database-bootstrap"]
   }])
   depends_on = [aws_secretsmanager_secret_version.database]

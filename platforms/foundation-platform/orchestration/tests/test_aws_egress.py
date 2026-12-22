@@ -41,6 +41,8 @@ class TheNatInstance(unittest.TestCase):
         for name, stack in aws_stack.contract()["ci"]["stacks"].items():
             stack_dir = PLATFORM / stack["dir"]
             for address, module in aws_stack.stack(stack_dir)["module"].items():
+                if module["source"].startswith("../"):
+                    continue  # our own, shared by the stacks: it moves with them
                 with self.subTest(f"{name}: module.{address}"):
                     if module["source"].startswith("./"):
                         self.assertNotIn("version", module, "a local copy takes no registry version")
