@@ -34,6 +34,9 @@ use wiremock::{
     Mock, MockServer, ResponseTemplate,
 };
 
+#[path = "writes/probe.rs"]
+mod probe;
+
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 /// The writer of a version a test seeds straight into the store.

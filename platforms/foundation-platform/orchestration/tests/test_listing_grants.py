@@ -18,6 +18,7 @@ HELD = {
     "SCHEMA listing": "USAGE",
     "TABLE listing.listing_version, listing.listing_current": "SELECT",
     "TABLE listing.shown_listing, listing.listing_place, listing.shown_change": "SELECT",
+    "TABLE listing.probe_listing": "SELECT, INSERT",
     "TABLE listing.rejection_reason": "SELECT",
     "TABLE listing.listing_version, listing.outbox_event": "INSERT",
     "TABLE listing.listing_report, listing.listing_report_decision": "SELECT, INSERT",
@@ -32,7 +33,7 @@ ERASER_ROLE = "foundation_listing_eraser"
 # through the functions that remove a listing closed past its retention and a report decided past its own.
 ERASER_HELD = {
     "SCHEMA listing": "USAGE",
-    "TABLE listing.listing_current, listing.shown_listing, listing.listing_place": "SELECT",
+    "TABLE listing.listing_current, listing.shown_listing, listing.listing_place, listing.probe_listing": "SELECT",
     "TABLE listing.listing_version": "SELECT, INSERT",
     "TABLE listing.outbox_event": "INSERT",
     "FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer), "
@@ -46,7 +47,7 @@ HOLDER_ROLE = "foundation_listing_holder"
 # its audit event); it deletes nothing and calls no retention function.
 HOLDER_HELD = {
     "SCHEMA listing": "USAGE",
-    "TABLE listing.listing_current": "SELECT",
+    "TABLE listing.listing_current, listing.probe_listing": "SELECT",
     "TABLE listing.listing_version": "SELECT, INSERT",
     "TABLE listing.outbox_event": "INSERT",
     "FUNCTION listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "

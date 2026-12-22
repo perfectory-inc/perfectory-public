@@ -116,6 +116,7 @@ pub async fn hold(
                 brokerage,
                 business,
                 contract: recorded,
+                ..
             }) = held(pool, listing_id).await?
             else {
                 continue;

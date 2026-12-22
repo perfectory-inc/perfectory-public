@@ -64,21 +64,24 @@ impl Members {
         })
     }
 
-    /// The member the sign-in token `bearer` names (`GET /v1/members/me/id`); `None` when its person is no member.
+    /// The member the sign-in token `bearer` names (`GET /v1/members/me/id`) and whether they are the member flow
+    /// probe's; `None` when its person is no member.
     ///
     /// # Errors
     /// The member service refused the token, or did not answer.
-    pub async fn member_id(&self, bearer: &str) -> Result<Option<Uuid>, MemberError> {
+    pub async fn member(&self, bearer: &str) -> Result<Option<(Uuid, bool)>, MemberError> {
         #[derive(Deserialize)]
         struct MemberRef {
             member_id: Uuid,
+            #[serde(default)]
+            probe: bool,
         }
         let response = self.get("/v1/members/me/id", Some(bearer)).await?;
         match response.status() {
             reqwest::StatusCode::OK => response
                 .json::<MemberRef>()
                 .await
-                .map(|member| Some(member.member_id))
+                .map(|member| Some((member.member_id, member.probe)))
                 .map_err(|_| MemberError::Unavailable),
             reqwest::StatusCode::NOT_FOUND => Ok(None),
             reqwest::StatusCode::UNAUTHORIZED => Err(MemberError::Unauthorized),
