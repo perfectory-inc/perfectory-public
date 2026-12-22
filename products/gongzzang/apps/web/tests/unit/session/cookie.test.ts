@@ -19,6 +19,7 @@ describe("__Host- sid cookie helpers (production)", () => {
       "DATABASE_URL",
       "postgres://gongzzang@db.gongzzang.test:5432/gongzzang?sslmode=require",
     );
+    vi.stubEnv("DB_POOL_MAX", "2");
     vi.stubEnv("SESSION_SECRET", "production-session-secret-32-bytes-valid");
     vi.stubEnv("INTERNAL_AUTH_SECRET", "production-internal-auth-secret-32-valid");
   });

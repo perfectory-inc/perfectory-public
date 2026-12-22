@@ -8,6 +8,7 @@ import { RumReporter } from "@/components/rum-reporter";
 import { preconnectDataOrigins } from "@/lib/browser-data-origins";
 import { env } from "@/lib/env";
 import { QueryProvider } from "@/lib/query";
+import { siteOrigin } from "@/lib/site-origin";
 
 // Pretendard Variable v1.3.9 — OFL 1.1 (https://github.com/orioncactus/pretendard)
 // dynamic-subset CSS 는 unicode-range 단위로 92개 woff2 를 분리 → 브라우저가 실제
@@ -15,10 +16,14 @@ import { QueryProvider } from "@/lib/query";
 // 4 weight 통째 self-host (3 MB+) → variable axis 1 file × subset = 95% 절감.
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations("meta");
+  // Per request, as the page: the build has no real origin for the shared picture's address.
+  await connection();
+  const t = await getTranslations();
+  const shown = { title: t("meta.title"), description: t("meta.description") };
   return {
-    title: t("title"),
-    description: t("description"),
+    ...shown,
+    metadataBase: new URL(siteOrigin()),
+    openGraph: { ...shown, type: "website", siteName: t("common.brandName"), locale: "ko_KR" },
   };
 }
 

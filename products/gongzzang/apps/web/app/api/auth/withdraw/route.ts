@@ -6,6 +6,7 @@ import { buildEndSessionUrl, discoverAs, revokeRefreshToken } from "@/lib/oidc";
 import { deleteSidCookie, SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { createMemberApi } from "@/lib/session/member-api";
 import { denyToken, getSession, takeMemberSessions } from "@/lib/session/store";
+import { siteOrigin } from "@/lib/site-origin";
 
 /**
  * 탈퇴: 회원 API(`DELETE /v1/members/me`, API 관문 경유)가 202 로 받은 뒤에만 이 사람의 세션을 전부 지우고
@@ -62,7 +63,7 @@ export async function POST(req: NextRequest) {
   }
   await emitAuthEvent("Logout", { user_sub: session.sub, jti: session.jti });
 
-  const redirectOrigin = new URL(env.ZITADEL_REDIRECT_URI).origin;
+  const redirectOrigin = siteOrigin();
   const endUrl = await discoverAs(env.ZITADEL_ISSUER)
     .then((as) =>
       buildEndSessionUrl(as, {
