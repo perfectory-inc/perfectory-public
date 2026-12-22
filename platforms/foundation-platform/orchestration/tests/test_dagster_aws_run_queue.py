@@ -143,9 +143,13 @@ class OneRunOfALaneAtATime(unittest.TestCase):
 
     def test_runs_past_the_limit_wait_in_the_queue(self):
         _, collect_lane = load()
-        lanes = sorted(switched(collect_lane, collect_lane.contract()["collect"]["lanes"]))
+        platform = collect_lane.contract()
+        # One lane of each pool, one more than fits: each run queued here is seconds of Dagster's dequeue.
+        of_pool = {collect_lane.pool(job_id, lane, platform): job_id
+                   for job_id, lane in switched(collect_lane, platform["collect"]["lanes"]).items()}
         limit = aws_concurrency()["runs"]["max_concurrent_runs"]
-        self.assertGreater(len(lanes), limit)
+        lanes = sorted(of_pool.values())[:limit + 1]
+        self.assertEqual(len(lanes), limit + 1)
         started = dequeued([], [(job_id, job_id, "job") for job_id in lanes])
         self.assertEqual(len(started), limit, "the next run waits")
         self.assertLessEqual(set(started), set(lanes))
