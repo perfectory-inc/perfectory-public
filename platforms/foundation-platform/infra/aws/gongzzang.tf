@@ -12,7 +12,7 @@ locals {
   gongzzang          = local.contract.gongzzang_app
   gongzzang_service  = local.gongzzang.service
   gongzzang_database = local.database.gongzzang_app
-  gongzzang_running  = local.gongzzang_service.desired_count > 0
+  gongzzang_running  = local.gongzzang_service.scaling.min_tasks > 0
   # The member application the web signs in through: its results key is <name>_client_id (infra/identity-zitadel
   # results), and its first redirect URI the web's callback, on the product's public hostname.
   gongzzang_callback = one([for app in jsondecode(file("${local.identity_platform}/config/member-applications.v1.json")).applications :
@@ -166,6 +166,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "APP_ENV", value = "production" },
         { name = "API_LISTEN_ADDR", value = "127.0.0.1:${local.gongzzang_service.api_port}" },
         { name = "DATABASE_URL", value = "${local.gongzzang_db_url.api}?sslmode=require&application_name=gongzzang-api" },
+        { name = "DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.gongzzang_api.per_task) },
         { name = "ZITADEL_ISSUER", value = local.gongzzang_issuer },
         # The tunnel's edge writes the caller's address (cloudflared forwards Cloudflare's headers).
         { name = "CLIENT_IP_SOURCE", value = "CfConnectingIp" },
@@ -190,6 +191,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "GONGZZANG_API_URL", value = "http://127.0.0.1:${local.gongzzang_service.api_port}" },
         # node-postgres with libpq's meaning of require (encrypted, the server's certificate not checked), as sqlx's.
         { name = "DATABASE_URL", value = "${local.gongzzang_db_url.web}?sslmode=require&uselibpqcompat=true&application_name=gongzzang-web" },
+        { name = "DB_POOL_MAX", value = tostring(local.contract.database.connection_budget.clients.gongzzang_web.per_task) },
         { name = "ZITADEL_ISSUER", value = local.gongzzang_issuer },
         { name = "ZITADEL_REDIRECT_URI", value = local.gongzzang_callback },
       ]
@@ -220,12 +222,14 @@ resource "aws_ecs_task_definition" "gongzzang" {
   ])
 }
 
+# Only while it is to run (scaling.min_tasks above 0), as identity's; it starts at its minimum and then Application Auto
+# Scaling sets the count within the contract's bounds (autoscaling.tf), so no apply resets it.
 resource "aws_ecs_service" "gongzzang" {
-  count            = length(aws_ecs_task_definition.gongzzang)
+  count            = local.gongzzang_running ? length(aws_ecs_task_definition.gongzzang) : 0
   name             = local.gongzzang_service.name
   cluster          = aws_ecs_cluster.platform.id
   task_definition  = aws_ecs_task_definition.gongzzang[0].arn
-  desired_count    = local.gongzzang_service.desired_count
+  desired_count    = local.gongzzang_service.scaling.min_tasks
   launch_type      = "FARGATE"
   platform_version = "LATEST"
   propagate_tags   = "SERVICE"
@@ -244,6 +248,9 @@ resource "aws_ecs_service" "gongzzang" {
   wait_for_steady_state = true
   # The identity configuration writes the results' <service>_audience its task reads; it runs first.
   depends_on = [aws_iam_role_policy.gongzzang_execution, terraform_data.gongzzang_migrate, terraform_data.identity_config]
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
 }
 
 # The database's rollout, one one-off task of four steps in order, each after the one before exited 0 (as the
@@ -300,7 +307,7 @@ resource "aws_ecs_task_definition" "gongzzang_migrate" {
   depends_on = [aws_secretsmanager_secret_version.gongzzang]
 }
 
-# Runs only once the service is to run (desired_count above 0): until launch nothing here starts a task. Replacing it
+# Runs only once the service is to run (scaling.min_tasks above 0): until launch nothing here starts a task. Replacing it
 # runs it, as the platform's migrate step (pre-deploy.sh); a failed one stays tainted and the next apply runs it again.
 resource "terraform_data" "gongzzang_migrate" {
   count = local.gongzzang_running ? length(aws_ecs_task_definition.gongzzang_migrate) : 0

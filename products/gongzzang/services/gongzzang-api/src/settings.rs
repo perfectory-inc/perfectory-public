@@ -24,6 +24,10 @@ pub struct Settings {
     /// Postgres.
     #[arg(long, env = "DATABASE_URL", hide_env_values = true)]
     pub database_url: Option<String>,
+    /// The most connections the pool holds: its task's, set from the platform's database budget
+    /// (`database.connection_budget` `gongzzang_api`); required in production.
+    #[arg(long, env = "DB_MAX_CONNECTIONS")]
+    pub db_max_connections: Option<String>,
     /// The platform API (its public edge): the member API, where members' interests and notifications live, and the
     /// listing API, where listings live.
     #[arg(long, env = "FOUNDATION_PLATFORM_API_BASE_URL")]

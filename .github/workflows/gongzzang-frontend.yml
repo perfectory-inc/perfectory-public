@@ -85,6 +85,7 @@ jobs:
     # next_production_build rule injected via its `env = {...}` map.
     env:
       DATABASE_URL: postgres://gongzzang:gongzzang-ci@localhost:5432/gongzzang
+      DB_POOL_MAX: "2"
       GONGZZANG_API_URL: https://api.gongzzang.invalid
       NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: https://foundation-platform.gongzzang.invalid
       NAVER_MAPS_CLIENT_ID: ci-build-naver-client-id

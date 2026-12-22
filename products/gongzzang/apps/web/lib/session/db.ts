@@ -1,9 +1,6 @@
 import { Pool } from "pg";
 import { env } from "@/lib/env";
 
-/** The most connections the web holds of the gongzzang database (its share of the database's budget). */
-export const DB_POOL_MAX = 5;
-
 let pool: Pool | null = null;
 
 /**
@@ -13,7 +10,9 @@ let pool: Pool | null = null;
  */
 export function getDb(): Pool {
   if (pool === null) {
-    pool = new Pool({ connectionString: env.DATABASE_URL, max: DB_POOL_MAX });
+    // Its share of the database's budget (env DB_POOL_MAX). Every use is one pool.query: a connection is held for one
+    // statement and returned, never across an await, so a small pool queues statements, not requests.
+    pool = new Pool({ connectionString: env.DATABASE_URL, max: env.DB_POOL_MAX });
     // An idle client's failure would otherwise crash the process; the next query reconnects.
     pool.on("error", (err: Error) => {
       console.error(`[db] idle connection error: ${err.message}`);

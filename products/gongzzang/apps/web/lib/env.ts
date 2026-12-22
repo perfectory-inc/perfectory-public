@@ -51,6 +51,8 @@ const productionDatabaseUrlMessage =
 
 const requiredUrl = z.string().url();
 
+const poolSize = z.coerce.number().int().positive();
+
 const requiredProductionPublicUrl = requiredUrl.refine(isProductionPublicUrl, {
   message: productionPublicUrlMessage,
 });
@@ -170,6 +172,9 @@ const ServerEnvSchema = PublicEnvSchema.extend({
   ZITADEL_REDIRECT_URI: isProduction ? requiredProductionPublicUrl : requiredUrl,
   // The gongzzang database: sessions, denied tokens, refresh locks and rate windows (lib/session/db.ts).
   DATABASE_URL: isProduction ? requiredProductionDatabaseUrl : requiredUrl,
+  // The most connections the web holds of it: its task's, set from the platform's database budget
+  // (database.connection_budget gongzzang_web, infra/aws gongzzang.tf). Required in production; a local run takes 2.
+  DB_POOL_MAX: isProduction ? poolSize : poolSize.default(2),
   SESSION_SECRET: requiredSessionSecret,
   // services/gongzzang-api /internal/auth/event shared secret. A mismatch yields 401
   // responses and missing audit events. Production must source this from
@@ -202,6 +207,7 @@ const parsed = Schema.safeParse({
   ZITADEL_ORGANIZATION_ID: process.env.ZITADEL_ORGANIZATION_ID,
   ZITADEL_REDIRECT_URI: process.env.ZITADEL_REDIRECT_URI,
   DATABASE_URL: process.env.DATABASE_URL,
+  DB_POOL_MAX: process.env.DB_POOL_MAX,
   SESSION_SECRET: process.env.SESSION_SECRET,
   INTERNAL_AUTH_SECRET: process.env.INTERNAL_AUTH_SECRET,
   GONGZZANG_LOAD_TOKEN: process.env.GONGZZANG_LOAD_TOKEN,

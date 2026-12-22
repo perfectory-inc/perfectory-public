@@ -3,12 +3,12 @@
 # the site is the owner's to check (coordinator 2026-12-20): an Access application lets in only the staff the console's
 # policy lets in, and it goes at launch (docs/scale-ledger.md S85).
 #
-# The hostname's record is made only once the service is to run (gongzzang_app.service.desired_count above 0), so until
+# The hostname's record is made only once the service is to run (gongzzang_app.service.scaling.min_tasks above 0), so until
 # launch the zone keeps whatever answers there now and this stack does not touch it.
 
 locals {
   gongzzang         = local.platform.gongzzang_app
-  gongzzang_running = local.gongzzang.service.desired_count > 0
+  gongzzang_running = local.gongzzang.service.scaling.min_tasks > 0
   # The product's public hostname, written nowhere in the platform's contract: the host of the member application's
   # first redirect URI (identity-platform config/member-applications.v1.json; infra/aws gongzzang.tf reads the same).
   gongzzang_hostname = regex("^https://([^/]+)/", one([for app in jsondecode(file("${path.module}/../../../identity-platform/config/member-applications.v1.json")).applications :

@@ -19,6 +19,7 @@ describe("env schema (SP6-i extension)", () => {
     process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL =
       "https://foundation-platform.gongzzang.test";
     process.env.INTERNAL_AUTH_SECRET = "production-internal-auth-secret-32-valid";
+    process.env.DB_POOL_MAX = "2";
   };
 
   beforeEach(() => {
@@ -28,9 +29,22 @@ describe("env schema (SP6-i extension)", () => {
       vi.stubEnv("NODE_ENV", originalNodeEnv);
     }
     delete process.env.INTERNAL_AUTH_SECRET;
+    delete process.env.DB_POOL_MAX;
     delete process.env.ZITADEL_ORGANIZATION_ID;
     delete process.env.NEXT_PUBLIC_TILES_MANIFEST_URL;
     delete process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL;
+  });
+
+  it("takes the web's pool size from its task, required in production", async () => {
+    setValidProductionEnv();
+    process.env.DB_POOL_MAX = "3";
+    expect((await import("@/lib/env")).env.DB_POOL_MAX).toBe(3);
+    vi.resetModules();
+    delete process.env.DB_POOL_MAX;
+    await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
+    vi.resetModules();
+    process.env.DB_POOL_MAX = "0";
+    await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
   });
 
   it("refuses production without the members' organization", async () => {
