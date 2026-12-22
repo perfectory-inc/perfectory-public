@@ -103,6 +103,12 @@ data "aws_iam_policy_document" "cloudflare" {
     actions   = ["secretsmanager:GetSecretValue"]
     resources = ["arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.staff.access.client_secret}-*"]
   }
+  # The API edge knows a partner's key by its SHA-256 and API Gateway id (infra/aws api-keys.tf), one parameter a key.
+  statement {
+    sid       = "ReadTheKeyHashes"
+    actions   = ["ssm:GetParametersByPath"]
+    resources = ["arn:aws:ssm:${local.region}:${local.account}:parameter${trimsuffix(jsondecode(file("${path.module}/../../config/api-keys.contract.json")).ssm_path, "/")}"]
+  }
   # The mail domains: infra/identity-edge keeps each SES domain identity beside the DNS records that verify it, these alone.
   statement {
     sid = "KeepTheMailDomain"

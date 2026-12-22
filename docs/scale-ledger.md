@@ -80,7 +80,7 @@ last_reviewed: 2026-12-22
 | S20 | 나가는 주소 하나를 제공자가 허용 목록에 둔다 | 주소 여럿(구역마다) | S19 를 바꿀 때 제공자마다 두 번째 주소 등록 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`network.egress.address`) |
 | S21 | 로드밸런서 없이 작업마다 Cloudflare Tunnel 사이드카 | ALB·NLB 와 AWS WAF, 요청 수 기준 확장 | 요청 수 기준 확장이나 AWS 쪽 WAF 가 필요할 때 | ALB 하나 약 20 | `platforms/foundation-platform/infra/aws/identity.tf` (cloudflared) |
 | S22 | Cloudflare 무료 플랜: 속도 제한 규칙 하나(IP 당), 태그 퍼지 분당 5회, 한국 통신사 경로가 느린 주소 대역 | Pro·Business, WAF 규칙 묶음, 봇 관리 | 낡은 답이 보이거나 경로 지연 불만이 쌓일 때 | Pro 약 20, Business 약 200 | `platforms/foundation-platform/infra/identity-edge/main.tf`, `platforms/foundation-platform/infra/identity-edge/api-edge.mjs` |
-| S23 | API 앞문은 방문자 IP 당 제한, API 키 원장이 비어 있다 | 제휴사별 키·범위·월 할당량, 셀프 발급 | 첫 제휴사 | 약 1 | `platforms/foundation-platform/config/r2-connections.contract.json` (`visitor_rate_limit`) |
+| S23 | 제휴사 키는 원장에 한 줄을 더해 우리가 내준다(키마다 범위·초당 한도·월 할당량). 지금 키는 없다 | 제휴사가 스스로 키를 내고 바꾸는 화면 | 제휴사가 여럿이 되어 손으로 내주는 일이 잦을 때 | 요청 100만 건에 3.50 | `platforms/foundation-platform/config/api-keys.contract.json` |
 | S24 | CloudFront 가장 싼 한국 포함 등급(PriceClass_200), 예산 1 USD | 넓은 등급 | 해외 사용자가 생길 때 | 사용량 비례 | `platforms/foundation-platform/config/cdn-front-door.contract.json` |
 | S26 | 네이버 로그인 userinfo 를 Worker 가 표준 모양으로 바꿔 준다(임시) | 중간 변환 없이 신원 서버가 바로 받는 연동 | 신원 서버가 네이버를 직접 붙일 수 있을 때 | 0 | 없음(main 에 아직 없음) |
 | S27 | 공짱 웹이 Fargate 에서 돌고 응답이 NAT 를 지난다 | 엣지(Workers) 배포 | NAT 송신비가 커질 때(하루 1천 명에 약 3.8) | 사용량 비례 | `platforms/foundation-platform/infra/aws/gongzzang.tf` |

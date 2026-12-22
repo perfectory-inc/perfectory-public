@@ -1,0 +1,23 @@
+{
+  "schema_version": "foundation-platform.api_keys.v1",
+  "$comment": "The API platform's one key ledger. Every partner's key is a line of keys here, issued, given a tier or revoked here and nowhere else: id -> { tier, scopes, recipient (customers:read only: whose consented customers it reads), status active or revoked, reason }. A key is an API Gateway REST key with its tier's usage plan (infra/aws api-keys.tf): AWS makes the value, and the monthly quota is counted there. The API edge Worker (infra/identity-edge api-edge.tf) is the one place a key is checked: by its SHA-256, by the API Gateway id only the gateway adds, and by the scopes the operation's OpenAPI document asks under security_scheme. A browser needs no key: the edge takes the origins of r2-connections browser_origins. A key is never deleted: status revoked disables it and drops it from the Worker. Rotating is a new line, then the old one's status revoked. A new key works after aws-apply has made it and the next cloudflare-apply has read it; an operator reads its value once with `aws apigateway get-api-key --include-value` to hand it over.",
+  "security_scheme": "apiKey",
+  "header": "x-api-key",
+  "id_header": "x-api-key-id",
+  "ssm_path": "/perfectory-platform/api-keys/",
+  "scopes": {
+    "public:read": "The public data domain's reads.",
+    "listings:read": "The listing domain's reads beyond the published listings.",
+    "listings:write": "The listing domain's writes, as the key's brokerage.",
+    "customers:read": "The contacts of the customers who consented to the key's recipient: only a key with a recipient holds it."
+  },
+  "tiers": {
+    "partner": {
+      "rate_per_second": 10,
+      "burst": 20,
+      "quota_per_month": 1000000,
+      "reason": "A contracted partner's server (the only outside customers, owner 2026-12-16): ten requests a second sustained, a page of a list each tenth of a second, and a million a month (3.50 USD, API Gateway REST in Seoul, AWS price list 2026-12-22)."
+    }
+  },
+  "keys": {}
+}

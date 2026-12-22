@@ -313,6 +313,19 @@ data "aws_iam_policy_document" "apply_serving" {
       values   = local.regional
     }
   }
+
+  # The partners' way in (infra/aws api-keys.tf): its REST API, keys and usage plans. The service's wildcard, since a stage
+  # made with the provider's default tags asks apigateway:TagResource, which IAM's policy validation does not know.
+  statement {
+    sid       = "ManageThePartnersApi"
+    actions   = ["apigateway:*"]
+    resources = [for path in ["/restapis", "/restapis/*", "/apikeys", "/apikeys/*", "/usageplans", "/usageplans/*", "/tags/*"] : "arn:aws:apigateway:${local.region}::${path}"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [local.region]
+    }
+  }
 }
 
 # What watches the account and tells the team: the alarm channel, the budget, Cost Anomaly Detection and IAM Access
