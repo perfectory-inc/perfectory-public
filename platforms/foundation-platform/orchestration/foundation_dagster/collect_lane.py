@@ -1145,22 +1145,19 @@ def basin_environment(prefix, basin):
 
 def tile_environment(lane, credentials, refresh):
     """A tile lane's settings beyond its prefix's: its pairs on the tile derivatives bucket with the commands that renew
-    them (`refresh`: {tile role: command}), the address the contract gives the tile gateway (a release names the
-    public one for good), and the lane actor it records (contract collect.tile_lane_actor_id).
-    None for any other lane."""
+    them (`refresh`: {tile role: command}) and the lane actor it records (contract collect.tile_lane_actor_id); the
+    tile address is the step's (tile_lane.step_environment). None for any other lane."""
     if "tiles" not in lane:
         return {}
     held = credentials.get("tile_derivatives")
     if not held:
         raise RunFailed("the vendor gave the tile lane no tile derivatives pair")
-    tiles = json.loads(R2_CONNECTIONS.read_text(encoding="utf-8"))["vector_tile_gateway"]
     prefix = lane["env_prefix"]
     env = {env_name("R2_TILE_DERIVATIVES_ACCOUNT_ID"): credentials["account_id"],
            env_name("R2_TILE_DERIVATIVES_ENDPOINT"): endpoint(credentials),
            env_name("R2_TILE_DERIVATIVES_BUCKET"): held["bucket"],
            env_name("R2_TILE_DERIVATIVES_REGION"): "auto",
            env_name("R2_TILE_DERIVATIVES_PREFIX"): TILE_RELEASE_ROOT,
-           f"{prefix}_PUBLIC_TILES_BASE_URL": f"https://{tiles['public_hostname']}{tiles['request_path']['prefix']}",
            f"{prefix}_OPERATOR_STAFF_ID": contract()["collect"]["tile_lane_actor_id"]}
     for role, pair_name in TILE_ROLES.items():
         pair, name = held[pair_name], f"FOUNDATION_PLATFORM_TILE_DERIVATIVES_{pair_name.upper()}"

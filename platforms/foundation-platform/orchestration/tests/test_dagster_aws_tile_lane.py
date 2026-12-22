@@ -53,9 +53,20 @@ class TheFourAssets(unittest.TestCase):
 
     def test_its_assets_are_the_four_and_no_lane_asset(self):
         keys = {key.to_user_string() for key in self.graph.get_all_asset_keys()}
-        self.assertTrue({f"tiles/parcels/{part}" for part in ("inputs", "partitions", "merged", "release")} <= keys)
+        self.assertTrue({f"tiles/parcels/{part}" for part in ("inputs", "partitions", "merged", "release", "address")} <= keys)
         self.assertNotIn(f"collect/{JOB_ID}", keys)
         self.assertEqual(self.module.lane_keys(JOB_ID, self.lane, {"lanes": {}}), self.tile_lane.keys(self.lane))
+
+    def test_the_address_readdresses_when_the_contract_s_tile_address_changes(self):
+        address = self.graph.get(self.key("address"))
+        self.assertEqual(address.code_version, "https://api.perfectory.io/v1/tiles")
+        self.assertEqual(address.automation_condition.get_label(), "new_or_address_changed")
+        self.assertIn("code_changed", {child.get_label() for child in address.automation_condition.children})
+        z, x, y = (int(part) for part in CONTRACT["collect"]["tile_address_proof_tile"].split("/"))
+        self.assertTrue(z <= 30 and x < 2 ** z and y < 2 ** z)
+        env = self.tile_lane.step_environment(self.lane, "address", "run", tile="14/1/2")
+        self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP_TILE"], "14/1/2")
+        self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_PUBLIC_TILES_BASE_URL"], address.code_version)
 
     def test_the_inputs_and_the_prefixes_share_one_dynamic_partitioning(self):
         inputs, partitions = self.graph.get(self.key("inputs")), self.graph.get(self.key("partitions"))
@@ -196,8 +207,6 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
                           env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_WRITER_CREDENTIAL_PROCESS"]), ("w", "wt", "renew tile_writer"))
         self.assertEqual((env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_ACCESS_KEY_ID"],
                           env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_CREDENTIAL_PROCESS"]), ("r", "renew tile_reader"))
-        self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_PUBLIC_TILES_BASE_URL"],
-                         "https://api.perfectory.io/v1/tiles")
         self.assertEqual(self.collect_lane.map_edit_environment(self.lane)["FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL"],
                          "https://api.perfectory.io/v1/map-edits")
         self.assertEqual(self.collect_lane.map_edit_environment({"secrets": []}), {})
@@ -233,6 +242,8 @@ class TheStepsAreTheCommand(unittest.TestCase):
         env = self.tile_lane.step_environment(self.lane, "partition", "run-1", prefix="11")
         self.assertEqual(env, {"FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP": "partition",
                                "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP_RUN_ID": "run-1",
+                               "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_PUBLIC_TILES_BASE_URL":
+                                   "https://api.perfectory.io/v1/tiles",
                                "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP_PREFIX": "11"})
 
     def test_the_inputs_step_s_versions_are_read_from_its_line(self):

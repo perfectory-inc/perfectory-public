@@ -153,7 +153,58 @@ pub async fn run() -> anyhow::Result<()> {
         ]
         .map(setting),
     )?;
-    let config = Config::from_lookup(|name| given.optional(name))?;
+    readdress(Config::from_lookup(|name| given.optional(name))?).await
+}
+
+/// A tile lane's `address` step: the unit's active release under `public_base`, the address the
+/// contract gives the tile gateway, by readdressing it, proved on `tile` through that address
+/// (the gateway serves every release there, the input's too). `false` when the active release
+/// already names it. Its keys are the unit's, its input's and the address's, so a retry resumes.
+pub async fn address(
+    unit_key: &str,
+    public_base: &str,
+    tile: &str,
+    operator: &str,
+) -> anyhow::Result<bool> {
+    let public = public_tiles_base_url(public_base)?;
+    let pool = PgPool::connect(&settings::load::<Database>()?.url).await?;
+    let row = sqlx::query(
+        "SELECT release.id, release.tiles_url_template
+         FROM catalog.vector_tile_publication_unit AS unit
+         JOIN catalog.vector_tile_release AS release ON release.id = unit.active_release_id
+         WHERE unit.unit_key = $1",
+    )
+    .bind(unit_key)
+    .fetch_one(&pool)
+    .await
+    .with_context(|| format!("{unit_key} has no active release"))?;
+    pool.close().await;
+    let active: Uuid = row.try_get("id")?;
+    if row
+        .try_get::<String, _>("tiles_url_template")?
+        .starts_with(&format!("{public}/"))
+    {
+        return Ok(false);
+    }
+    let key = format!("address:{unit_key}:{active}:{public}");
+    let given = std::collections::BTreeMap::from([
+        (CONFIRM, "1".to_owned()),
+        (UNIT, unit_key.to_owned()),
+        (INPUT, active.to_string()),
+        (PUBLIC, public.clone()),
+        (VERIFY, public.clone()),
+        (SOURCE, public),
+        (TILE, tile.to_owned()),
+        (OPERATOR, operator.to_owned()),
+        (PROMOTE_KEY, format!("{key}:promote")),
+        (KEY, key),
+        (TIMEOUT, "120".to_owned()),
+    ]);
+    readdress(Config::from_lookup(|name| given.get(name).cloned())?).await?;
+    Ok(true)
+}
+
+async fn readdress(config: Config) -> anyhow::Result<()> {
     let storage = TileDerivativeR2Config::from_env()?;
     let database_url = settings::load::<Database>()?.url;
     let pool = control(config.control_timeout, async {

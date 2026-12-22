@@ -20,6 +20,8 @@
 //!   `partition` runs reported) for the head as it is then, and gates the result; a prefix behind
 //!   the head is a refusal, as a gate's is; reports its evidence.
 //! - `release`: publishes the merge whose evidence `STEP_EVIDENCE_KEY` names.
+//! - `address`: readdresses the active release under the lane's public tile address when it names
+//!   another (`static_release_readdress::address`), proved on the tile `STEP_TILE` names.
 //!
 //! Each reports its outcome as every lane command does (`pipes::outcome`): `changed` with what it
 //! made, `unchanged` when the cache or the active release already held it.
@@ -30,6 +32,7 @@ use std::path::PathBuf;
 use anyhow::{ensure, Context as _};
 use foundation_publisher_core::{code_change, pipes};
 use foundation_publisher_tiles::lakehouse_tile_bake::assets::{self, Head, Partition};
+use foundation_publisher_tiles::static_release_readdress;
 use uuid::Uuid;
 
 use crate::gold_versions_commit::{base, code_version, fingerprint_text, PartitionStates};
@@ -68,6 +71,7 @@ pub(crate) async fn run_step() -> anyhow::Result<()> {
         "partition" => bake_partition().await,
         "merge" => merge_partitions().await,
         "release" => release().await,
+        "address" => address().await,
         other => anyhow::bail!("{ENV}STEP {other:?} is not a tile step"),
     }
 }
@@ -238,6 +242,21 @@ async fn release() -> anyhow::Result<()> {
     let released =
         assets::release(&setting("STEP_EVIDENCE_KEY")?, &setting("STEP_RUN_ID")?).await?;
     pipes::outcome(if released { "changed" } else { "unchanged" }, None);
+    Ok(())
+}
+
+/// The `address` step: the unit's active release under the address the contract gives the tile
+/// gateway (`PUBLIC_TILES_BASE_URL`), readdressed when it names another, proved on the tile
+/// `STEP_TILE` names; nothing is baked.
+async fn address() -> anyhow::Result<()> {
+    let moved = static_release_readdress::address(
+        &setting("UNIT")?,
+        &setting("PUBLIC_TILES_BASE_URL")?,
+        &setting("STEP_TILE")?,
+        &setting("OPERATOR_STAFF_ID")?,
+    )
+    .await?;
+    pipes::outcome(if moved { "changed" } else { "unchanged" }, None);
     Ok(())
 }
 

@@ -1,4 +1,4 @@
-"""The map tile bakes as the four assets, each a run of the unit's tile lane (W135): the contract's
+"""The map tile bakes as the four assets and the address, each a run of the unit's tile lane (W135): the contract's
 `collect.lanes.<id>` with a `tiles` block, whose command (`run-tile-step`) does the step its run names
 (FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP, services/foundation-outbox-publisher/src/tile_assets.rs).
 
@@ -14,6 +14,9 @@
   included, so a refusal fails the run and the release in it does not run (§2).
 - `tiles/<unit>/release`: the gated merge published (the build, its result, the promotion, the fold of its edits),
   in the tiles task; the step reads the merge's evidence itself and publishes nothing that did not pass.
+- `tiles/<unit>/address`: the active release under the address the contract gives the tile gateway (its code
+  version): readdressed (the same bytes under a new release, nothing baked) when it names another, proved on the
+  contract's tile (collect.tile_address_proof_tile); started when missing and when the address changes.
 
 The lane's one automation sensor carries the lane's run tags (its role) to every run of the four. Only `merged` and
 `release` are in the lane's pool (one at a time: they write the unit's one release); the prefixes bake at once.
@@ -32,7 +35,7 @@ from foundation_dagster import collect_lane
 from foundation_dagster import instigators
 from foundation_dagster import task_lane
 
-INPUTS, PARTITIONS, MERGED, RELEASE = "inputs", "partitions", "merged", "release"
+INPUTS, PARTITIONS, MERGED, RELEASE, ADDRESS = "inputs", "partitions", "merged", "release", "address"
 # The merge's blocking check: every gate of a release passed, every prefix at the head's version (§2).
 GATED = "gated"
 # What the inputs step prints its versions on (tile_assets.rs).
@@ -55,8 +58,8 @@ def key(lane, part):
 
 
 def keys(lane):
-    """The lane's four assets, in their order (definitions.lane_keys)."""
-    return [key(lane, part) for part in (INPUTS, PARTITIONS, MERGED, RELEASE)]
+    """The lane's assets, in their order (definitions.lane_keys)."""
+    return [key(lane, part) for part in (INPUTS, PARTITIONS, MERGED, RELEASE, ADDRESS)]
 
 
 def prefixes(job_id):
@@ -64,10 +67,19 @@ def prefixes(job_id):
     return DynamicPartitionsDefinition(name=f"{job_id}_prefixes")
 
 
+def public_tiles_base():
+    """The address the contract gives the tile gateway: a release names it for good (the address step moves the active
+    one when it changes)."""
+    tiles = json.loads(collect_lane.R2_CONNECTIONS.read_text(encoding="utf-8"))["vector_tile_gateway"]
+    return f"https://{tiles['public_hostname']}{tiles['request_path']['prefix']}"
+
+
 def step_environment(lane, step, run_id, **settings):
-    """The step's settings, under the lane's prefix: none secret (the task's RunTask overrides carry them)."""
+    """The step's settings, under the lane's prefix, the tile address among them: none secret (the task's RunTask
+    overrides carry them)."""
     prefix = lane["env_prefix"]
-    env = {f"{prefix}_STEP": step, f"{prefix}_STEP_RUN_ID": run_id}
+    env = {f"{prefix}_STEP": step, f"{prefix}_STEP_RUN_ID": run_id,
+           f"{prefix}_PUBLIC_TILES_BASE_URL": public_tiles_base()}
     env.update({f"{prefix}_STEP_{name.upper()}": value for name, value in settings.items()})
     return env
 
@@ -156,7 +168,7 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream):
     an `upstream` asset (the tables it reads) was materialized: [assets], sensor, [jobs], inputs sensor. A prefix starts
     again on `code_changed` (partition_condition)."""
     partitions_def = prefixes(job_id)
-    inputs_key, partitions_key, merged_key, release_key = keys(lane)
+    inputs_key, partitions_key, merged_key, release_key, address_key = keys(lane)
     description = collect_lane.description(job_id, lane, job_list)
 
     def run_task(context, step, **settings):
@@ -249,9 +261,18 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream):
         outcome, _, facts = run_task(context, "release", evidence_key=metadata["evidence_key"].value)
         return MaterializeResult(metadata={"outcome": outcome, "evidence_key": metadata["evidence_key"].value, **facts})
 
+    # The release's pool too: a readdress and a release both move the unit's one active release.
+    @asset(key=address_key, group_name=GROUP, pool=collect_lane.pool(job_id, lane, platform), kinds={"pmtiles"},
+           code_version=public_tiles_base(),
+           automation_condition=(AutomationCondition.on_missing() | code_changed).with_label("new_or_address_changed"),
+           description="The active release under the contract's tile address, readdressed (not baked) if it names another.")
+    def address(context):
+        outcome, _, facts = run_task(context, ADDRESS, tile=collect_lane.contract()["collect"]["tile_address_proof_tile"])
+        return MaterializeResult(metadata={"outcome": outcome, "address": public_tiles_base(), **facts})
+
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
     sensor = AutomationConditionSensorDefinition(
-        f"{job_id}_automation", target=[partitions_key, merged_key, release_key], run_tags=tags,
+        f"{job_id}_automation", target=[partitions_key, merged_key, release_key, address_key], run_tags=tags,
         default_status=instigators.default_status(platform),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Bakes, merges and releases {unit(lane)} with the lane's run tags.")
@@ -262,6 +283,8 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream):
     # partition, and the prefixes are the dynamic partitions the observation itself adds, so before the first one there
     # is none to start it (W135 2026-12-10: the three lanes' sensors judged every tick and started nothing), and after
     # it there would be one observation run per prefix. One run observes every prefix (DataVersionsByPartition).
+    readdress = define_asset_job(f"{job_id}_address", selection=[address_key], run_tags=tags,
+                                 description=f"Readdresses {unit(lane)}'s active release by hand with the lane's run tags.")
     observe = define_asset_job(f"{job_id}_inputs", selection=[inputs_key], run_tags=tags,
                                description=f"Observes every prefix's input version of {unit(lane)}.")
 
@@ -276,4 +299,4 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream):
             return RunRequest()
         return None
 
-    return [inputs, partitions, merged, release], sensor, [job, observe], observe_after
+    return [inputs, partitions, merged, release, address], sensor, [job, readdress, observe], observe_after

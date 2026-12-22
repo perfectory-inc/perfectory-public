@@ -446,7 +446,7 @@ def step_retry_policy(platform):
 def lane_keys(job_id, lane, declaration):
     """The lane's assets: a collector's own key; a load's tables (its write grants in the Lakekeeper declaration); a lane
     started by its inputs that writes no table of the catalog (a by-PNU bake and the profile export, which read it and
-    write serving objects, W129; the old Gongzzang's listing import, which writes the listing store), its own key; a tile lane, its four (tile_lane.py); a lane cut into slices, one key
+    write serving objects, W129; the old Gongzzang's listing import, which writes the listing store), its own key; a tile lane, its five (tile_lane.py); a lane cut into slices, one key
     a slice (collect_lane.slices)."""
     if "tiles" in lane:
         return tile_lane.keys(lane)
@@ -1436,7 +1436,7 @@ def definitions():
     assets, sensors, jobs, checks, loads = [], [], [], [], {}
     for job_id, lane in sorted(lanes.items()):
         if job_id in tile_lane.tile_lanes(lanes):
-            # A tile lane is the four assets (tile_lane.py), not one lane asset.
+            # A tile lane is its five assets (tile_lane.py), not one lane asset.
             tile_assets, tile_sensor, tile_jobs, inputs_sensor = tile_lane.definitions(
                 job_id, lane, platform, job_list, CODE_CHANGED,
                 [table_key(table) for table in declaration["lanes"][job_id]["select"]])
