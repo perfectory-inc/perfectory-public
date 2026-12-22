@@ -4,10 +4,9 @@ use std::{collections::BTreeMap, fmt::Write as _};
 
 use chrono::{DateTime, Utc};
 use collection_domain::VWorldCadastralDedupedFeature;
-use foundation_shared_kernel::Pnu;
+use foundation_shared_kernel::{Pnu, Sha256Hex};
 use lakehouse_domain::{LakehouseTableContract, SILVER_PARCEL_BOUNDARIES};
 use serde_json::{Map as JsonMap, Value as JsonValue};
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::polygonal_geometry::{
@@ -196,7 +195,7 @@ fn normalize_record(
     let parsed_geometry = parse_geojson_polygonal_geometry(&record.geometry, pnu.as_str())?;
     let bbox = geometry_bounding_box(&parsed_geometry)?;
     let geometry_wkb = geometry_to_wkb(&parsed_geometry)?;
-    let geometry_checksum_sha256 = sha256_hex(&geometry_wkb);
+    let geometry_checksum_sha256 = String::from(Sha256Hex::of(&geometry_wkb));
 
     Ok(VWorldCadastralSilverParcelBoundaryRow {
         boundary_id: format!("vworld-cadastral:parcel-boundary:pnu:{}", pnu.as_str()),
@@ -253,7 +252,7 @@ fn validate_handoff_row(
     if !valid_bbox(row.bbox) {
         increment_metric(quality_metrics, "invalid_bbox_count");
     }
-    if !is_lowercase_sha256(&row.geometry_checksum_sha256) {
+    if Sha256Hex::parse(&row.geometry_checksum_sha256).is_err() {
         increment_metric(quality_metrics, "invalid_checksum_count");
     }
 }
@@ -429,13 +428,6 @@ fn valid_bbox(bbox: GeometryBoundingBox) -> bool {
         && bbox.max_y >= bbox.min_y
 }
 
-fn is_lowercase_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
 fn validate_lineage_part(
     label: &'static str,
     value: &str,
@@ -581,15 +573,6 @@ fn coordinate_number(
     }
     let reason = format!("coordinate {label} must be finite");
     Err(invalid_geometry(pnu, &reason))
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut checksum, byte| {
-            let _ = write!(&mut checksum, "{byte:02x}");
-            checksum
-        })
 }
 
 fn hex_lower(bytes: &[u8]) -> String {

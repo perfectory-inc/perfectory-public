@@ -36,7 +36,6 @@
 
 use std::{
     collections::BTreeSet,
-    fmt::Write as _,
     fs,
     io::{BufRead as _, BufReader},
     path::{Path, PathBuf},
@@ -44,9 +43,9 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use foundation_shared_kernel::settings;
+use foundation_shared_kernel::Sha256Hex;
 use lakehouse_application::{BOUNDARY_KIND_OFFICIAL, INDUSTRIAL_COMPLEX_BOUNDARY_SRID};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
@@ -254,7 +253,7 @@ impl Config {
         );
         let source_object_checksum_sha256 = settings::required(SOURCE_OBJECT_CHECKSUM_ENV)?;
         ensure!(
-            is_sha256_hex(&source_object_checksum_sha256),
+            Sha256Hex::parse(&source_object_checksum_sha256).is_ok(),
             "{SOURCE_OBJECT_CHECKSUM_ENV} must be 64 lowercase hex characters, as \
              `catalog.bronze_object.checksum_sha256` stores them"
         );
@@ -372,7 +371,7 @@ fn validate_row(row: &SourceRow, config: &Config, line: usize) -> anyhow::Result
     let wkb = decode_hex(&row.geometry_wkb_hex)
         .with_context(|| format!("line {line} has a geometry_wkb_hex that is not lowercase hex"))?;
     ensure!(!wkb.is_empty(), "line {line} carries an empty geometry");
-    let actual = sha256_hex(&wkb);
+    let actual = String::from(Sha256Hex::of(&wkb));
     ensure!(
         actual == row.geometry_checksum_sha256,
         "geometry_checksum_sha256 mismatch at line {line}: the export states {} and its own bytes \
@@ -625,15 +624,6 @@ fn is_positive_digits(value: &str) -> bool {
     !value.is_empty() && value != "0" && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-/// The exact shape `bronze_object_checksum_sha256_check` stores, so a mistyped checksum is refused
-/// as a mistyped checksum rather than surviving to be compared and reported as a different object.
-fn is_sha256_hex(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
 /// Accepts the exact decimal text `decimal(18,2)` round-trips through JSON, when it is above zero.
 fn is_positive_decimal(value: &str) -> bool {
     let (whole, fraction) = value.split_once('.').unwrap_or((value, "0"));
@@ -675,15 +665,6 @@ fn decode_hex(value: &str) -> anyhow::Result<Vec<u8>> {
             Ok(u8::from_str_radix(text, 16)?)
         })
         .collect()
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut checksum, byte| {
-            let _ = write!(&mut checksum, "{byte:02x}");
-            checksum
-        })
 }
 
 #[cfg(test)]

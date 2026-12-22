@@ -21,6 +21,7 @@ use foundation_outbox::{
     ObjectStorageStreamingService,
 };
 use foundation_shared_kernel::settings;
+use foundation_shared_kernel::Sha256Hex;
 use futures_util::StreamExt as _;
 use outbound_http_infrastructure::{ProviderRate, SlowDown};
 use reqwest::header::{
@@ -298,7 +299,7 @@ fn run_payload_validation(
         schema_version: REPORT_SCHEMA_VERSION,
         object_key: payload.object_key,
         size_bytes: payload.bytes.len(),
-        checksum_sha256: sha256_hex(&payload.bytes),
+        checksum_sha256: String::from(Sha256Hex::of(&payload.bytes)),
         validation_status: "validated",
     };
     write_report(&output_path, &report)?;
@@ -929,10 +930,6 @@ fn parse_bronze_key(raw: Option<String>) -> Result<bool> {
             "{BRONZE_KEY_ENV} must be provider_file_id or content_addressed, not {other:?}"
         )),
     }
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
 }
 
 fn bytes_to_hex(bytes: &[u8]) -> String {

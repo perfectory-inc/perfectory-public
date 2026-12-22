@@ -4,21 +4,12 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use intelligence_normalization_application::{
-    run_floor_proposal, run_floor_proposal_dry_run, FoundationNormalizationSubmitter,
-    FoundationSubmissionError, ModelGateway, ModelReasoningEffort, NormalizationProposalGenerator,
-};
-pub use intelligence_normalization_application::{
-    BuildingRegisterFloorInputErrorSummary, BuildingRegisterFloorProposalDryRunSummary,
-    BuildingRegisterFloorProposalJobSummary,
+    run_proposals, run_proposals_dry_run, FoundationNormalizationSubmitter,
+    NormalizationProposalGenerator, ProposalDryRunSummary, ProposalInputError, ProposalJobSummary,
 };
 use intelligence_normalization_domain::{
     building_register_floor_requests_from_jsonl, BuildingRegisterFloorProposalInputContext,
     NormalizationRequest,
-};
-use intelligence_normalization_infrastructure::{
-    ModelBackedNormalizationProposalGenerator, NormalizationGeneratorConfig,
-    OllamaNativeModelGateway, OllamaNativeModelGatewayConfig, OpenAiCompatibleModelGateway,
-    OpenAiCompatibleModelGatewayConfig,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -34,7 +25,7 @@ pub struct BuildingRegisterFloorProposalJobConfig {
 struct BuildingRegisterFloorRequestBatch {
     input_row_count: usize,
     requests: Vec<NormalizationRequest>,
-    input_errors: Vec<BuildingRegisterFloorInputErrorSummary>,
+    input_errors: Vec<ProposalInputError>,
 }
 
 impl BuildingRegisterFloorProposalJobConfig {
@@ -72,144 +63,6 @@ impl BuildingRegisterFloorProposalJobConfig {
     }
 }
 
-pub fn proposal_generator_from_env(
-) -> Result<Option<Arc<dyn NormalizationProposalGenerator>>, FoundationSubmissionError> {
-    let Some(config) = model_runtime_config_from_lookup(crate::environment::lookup)? else {
-        return Ok(None);
-    };
-
-    let gateway: Arc<dyn ModelGateway> = if config.chat_path.trim() == "/api/chat" {
-        Arc::new(
-            OllamaNativeModelGateway::new(OllamaNativeModelGatewayConfig {
-                base_url: config.base_url,
-                chat_path: config.chat_path,
-                api_key: config.api_key,
-                default_model: config.default_model.clone(),
-                timeout_seconds: config.timeout_seconds,
-            })
-            .map_err(|error| FoundationSubmissionError::InvalidResponse {
-                message: error.to_string(),
-            })?,
-        )
-    } else {
-        Arc::new(
-            OpenAiCompatibleModelGateway::new(OpenAiCompatibleModelGatewayConfig {
-                base_url: config.base_url,
-                chat_path: config.chat_path,
-                api_key: config.api_key,
-                default_model: config.default_model.clone(),
-                timeout_seconds: config.timeout_seconds,
-            })
-            .map_err(|error| FoundationSubmissionError::InvalidResponse {
-                message: error.to_string(),
-            })?,
-        )
-    };
-
-    Ok(Some(Arc::new(
-        ModelBackedNormalizationProposalGenerator::new_dyn(
-            gateway,
-            NormalizationGeneratorConfig {
-                profile_id: config.profile_id,
-                model_id: Some(config.default_model),
-                prompt_id: "normalization-proposal-v1".to_string(),
-                prompt_version: "v1".to_string(),
-                temperature: 0.1,
-                max_output_tokens: 1024,
-                reasoning_effort: config.reasoning_effort,
-            },
-        ),
-    )))
-}
-
-struct ModelRuntimeEnvConfig {
-    base_url: String,
-    chat_path: String,
-    api_key: Option<String>,
-    default_model: String,
-    profile_id: String,
-    timeout_seconds: u64,
-    reasoning_effort: Option<ModelReasoningEffort>,
-}
-
-fn model_runtime_config_from_lookup(
-    lookup: impl Fn(&str) -> Option<String>,
-) -> Result<Option<ModelRuntimeEnvConfig>, FoundationSubmissionError> {
-    let Some(base_url) = env_value(&lookup, "MODEL_RUNTIME_BASE_URL", "MODEL_GATEWAY_BASE_URL")
-    else {
-        return Ok(None);
-    };
-    let Some(default_model) = env_value(
-        &lookup,
-        "MODEL_RUNTIME_DEFAULT_MODEL",
-        "MODEL_GATEWAY_DEFAULT_MODEL",
-    ) else {
-        return Err(FoundationSubmissionError::InvalidResponse {
-            message: "MODEL_RUNTIME_DEFAULT_MODEL is required when MODEL_RUNTIME_BASE_URL is set"
-                .to_string(),
-        });
-    };
-    let chat_path = env_value(
-        &lookup,
-        "MODEL_RUNTIME_CHAT_PATH",
-        "MODEL_GATEWAY_CHAT_PATH",
-    )
-    .unwrap_or_else(|| "/v1/chat/completions".to_string());
-    let api_key = env_value(&lookup, "MODEL_RUNTIME_API_KEY", "MODEL_GATEWAY_API_KEY")
-        .filter(|value| !value.is_empty());
-    let timeout_seconds = env_value(
-        &lookup,
-        "MODEL_RUNTIME_TIMEOUT_SECONDS",
-        "MODEL_GATEWAY_TIMEOUT_SECONDS",
-    )
-    .and_then(|value| value.parse().ok())
-    .unwrap_or(30);
-    let profile_id = env_value(
-        &lookup,
-        "MODEL_RUNTIME_PROFILE_ID",
-        "MODEL_GATEWAY_PROFILE_ID",
-    )
-    .unwrap_or_else(|| "normalization-default".to_string());
-    let reasoning_effort = env_value(
-        &lookup,
-        "MODEL_RUNTIME_REASONING_EFFORT",
-        "MODEL_GATEWAY_REASONING_EFFORT",
-    )
-    .map(|value| parse_reasoning_effort(&value))
-    .transpose()?;
-
-    Ok(Some(ModelRuntimeEnvConfig {
-        base_url,
-        chat_path,
-        api_key,
-        default_model,
-        profile_id,
-        timeout_seconds,
-        reasoning_effort,
-    }))
-}
-
-fn parse_reasoning_effort(value: &str) -> Result<ModelReasoningEffort, FoundationSubmissionError> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "none" => Ok(ModelReasoningEffort::None),
-        "low" => Ok(ModelReasoningEffort::Low),
-        "medium" => Ok(ModelReasoningEffort::Medium),
-        "high" => Ok(ModelReasoningEffort::High),
-        _ => Err(FoundationSubmissionError::InvalidResponse {
-            message: "MODEL_RUNTIME_REASONING_EFFORT must be one of none, low, medium, high"
-                .to_string(),
-        }),
-    }
-}
-
-fn env_value(
-    lookup: &impl Fn(&str) -> Option<String>,
-    primary_key: &str,
-    fallback_key: &str,
-) -> Option<String> {
-    lookup(primary_key).or_else(|| lookup(fallback_key))
-}
-
 pub fn building_register_floor_proposal_dry_run_enabled_from_env() -> Result<bool, String> {
     building_register_floor_proposal_dry_run_enabled_from_lookup(crate::environment::lookup)
 }
@@ -234,15 +87,16 @@ pub async fn run_building_register_floor_proposal_job<G, S>(
     config: BuildingRegisterFloorProposalJobConfig,
     generator: Arc<G>,
     submitter: Arc<S>,
-) -> Result<BuildingRegisterFloorProposalJobSummary, Box<dyn Error + Send + Sync>>
+) -> Result<ProposalJobSummary, Box<dyn Error + Send + Sync>>
 where
     G: NormalizationProposalGenerator + ?Sized,
     S: FoundationNormalizationSubmitter + ?Sized,
 {
     let batch = requests_from_config(&config)?;
-    run_floor_proposal(
+    run_proposals(
         batch.input_row_count,
         batch.requests,
+        |_| true,
         batch.input_errors,
         config.minimum_confidence,
         generator,
@@ -254,14 +108,15 @@ where
 pub async fn run_building_register_floor_proposal_dry_run<G>(
     config: BuildingRegisterFloorProposalJobConfig,
     generator: Arc<G>,
-) -> Result<BuildingRegisterFloorProposalDryRunSummary, Box<dyn Error + Send + Sync>>
+) -> Result<ProposalDryRunSummary, Box<dyn Error + Send + Sync>>
 where
     G: NormalizationProposalGenerator + ?Sized,
 {
     let batch = requests_from_config(&config)?;
-    run_floor_proposal_dry_run(
+    run_proposals_dry_run(
         batch.input_row_count,
         batch.requests,
+        |_| true,
         batch.input_errors,
         config.minimum_confidence,
         generator,
@@ -292,7 +147,7 @@ fn requests_from_config(
         input_row_count += 1;
         match building_register_floor_requests_from_jsonl(row, &context) {
             Ok(mut parsed) => requests.append(&mut parsed),
-            Err(error) => input_errors.push(BuildingRegisterFloorInputErrorSummary {
+            Err(error) => input_errors.push(ProposalInputError {
                 line: line_number,
                 message: error.to_string(),
             }),

@@ -11,6 +11,7 @@ use foundation_shared_kernel::ids::{
     FileAssetId, SourceRecordId, VectorTileBuildJobId, VectorTileDataRevisionId,
     VectorTileReleaseId, VectorTileRuntimeManifestId,
 };
+use foundation_shared_kernel::Sha256Hex;
 use serde::{de::Error as _, Deserialize, Deserializer, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
@@ -702,10 +703,7 @@ pub struct ValidatedPmtilesArtifact {
 
 /// The shape both digest columns enforce: `character(64)` matching `^[0-9a-f]{64}$`.
 fn lowercase_sha256(value: String, label: &str) -> Result<String, String> {
-    let lowercase_hex = value
-        .bytes()
-        .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'));
-    if value.len() != 64 || !lowercase_hex {
+    if Sha256Hex::parse(&value).is_err() {
         return Err(format!("{label} must be 64 lowercase hex characters"));
     }
     Ok(value)
@@ -1005,7 +1003,7 @@ impl PublicationUnit {
                 if !is_martin_identifier(&source.martin_source_id)
                     || source.pmtiles_object_key.trim().is_empty()
                     || source.pmtiles_bytes == 0
-                    || !is_sha256(&source.pmtiles_sha256)
+                    || Sha256Hex::parse(&source.pmtiles_sha256).is_err()
                     || source.patch_generation == Some(0)
                     || !martin_route_matches_source_id(
                         &source.tiles_url_template,
@@ -1164,10 +1162,4 @@ fn is_martin_identifier(value: &str) -> bool {
                 || byte == b'_'
                 || byte == b'-'
         })
-}
-
-fn is_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value.chars().all(|c| c.is_ascii_hexdigit())
-        && value == value.to_ascii_lowercase()
 }

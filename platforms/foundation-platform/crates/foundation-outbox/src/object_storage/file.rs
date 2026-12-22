@@ -7,13 +7,14 @@ use std::{
 };
 
 use async_trait::async_trait;
+use foundation_shared_kernel::Sha256Hex;
 use tokio::io::{self, AsyncReadExt as _, AsyncWriteExt as _};
 
 use crate::errors::PublishError;
 
 use super::{
     copy::{copy_plan, CopyPlan},
-    sha256_hex, CreateOnlyCopyObjectRequest, EvidenceByteReader, ObjectStorageService,
+    CreateOnlyCopyObjectRequest, EvidenceByteReader, ObjectStorageService,
     ObjectStorageStreamingService, ObjectWriteMode, PutObjectRequest, StreamingObjectRehash,
     StreamingPutObjectRequest,
 };
@@ -120,7 +121,7 @@ impl ObjectStorageService for FileObjectStorage {
         let path = self.resolve_key_path(key)?;
         match fs::read(&path) {
             // Cheap locally: rehash the existing bytes rather than storing side-car metadata.
-            Ok(bytes) => Ok(Some(sha256_hex(&bytes))),
+            Ok(bytes) => Ok(Some(String::from(Sha256Hex::of(&bytes)))),
             // No object at the key => no checksum to report (mirrors R2 returning no metadata).
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(PublishError::Infrastructure(format!(
@@ -356,7 +357,7 @@ impl ObjectStorageStreamingService for FileObjectStorage {
             )));
         }
         let observed_last_modified: chrono::DateTime<chrono::Utc> = before_modified.into();
-        let checksum_sha256 = sha256_hex(&bytes);
+        let checksum_sha256 = String::from(Sha256Hex::of(&bytes));
         Ok(Some(StreamingObjectRehash {
             observed_e_tag: Some(checksum_sha256.clone()),
             checksum_sha256,

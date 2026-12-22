@@ -272,6 +272,12 @@ impl Sha256Hex {
     }
 }
 
+impl From<Sha256Hex> for String {
+    fn from(digest: Sha256Hex) -> Self {
+        digest.0
+    }
+}
+
 /// Validation errors returned while parsing a SHA-256 digest.
 #[derive(Debug, Error)]
 pub enum Sha256HexError {

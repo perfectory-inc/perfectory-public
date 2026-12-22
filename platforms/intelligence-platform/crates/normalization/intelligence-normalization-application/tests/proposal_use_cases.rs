@@ -6,10 +6,9 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use intelligence_contracts::TraceContext;
 use intelligence_normalization_application::{
-    run_floor_proposal, run_floor_proposal_dry_run, run_unit_proposal, run_unit_proposal_dry_run,
-    FoundationNormalizationSubmitter, FoundationSubmissionError, FoundationSubmissionResult,
-    FoundationSubmissionStatus, NormalizationProposalError, NormalizationProposalGenerator,
-    NormalizationProposalSubmission,
+    run_proposals, run_proposals_dry_run, unit_ai_required, FoundationNormalizationSubmitter,
+    FoundationSubmissionError, FoundationSubmissionResult, FoundationSubmissionStatus,
+    NormalizationProposalError, NormalizationProposalGenerator, NormalizationProposalSubmission,
 };
 use intelligence_normalization_domain::normalization::{
     NormalizationProposal, NormalizationRequest,
@@ -73,9 +72,10 @@ async fn floor_use_case_submits_valid_review_only_proposal_with_metadata() {
     });
     let submitter = Arc::new(Submitter::default());
 
-    let summary = run_floor_proposal(
+    let summary = run_proposals(
         1,
         vec![request("floor-1", true)],
+        |_| true,
         vec![],
         0.85,
         generator,
@@ -99,9 +99,10 @@ async fn floor_use_case_validation_gate_skips_submission_and_dry_run_keeps_metad
         calls: Mutex::new(0),
     });
     let submitter = Arc::new(Submitter::default());
-    let summary = run_floor_proposal(
+    let summary = run_proposals(
         1,
         vec![request("floor-rejected", true)],
+        |_| true,
         vec![],
         0.85,
         rejected,
@@ -116,10 +117,16 @@ async fn floor_use_case_validation_gate_skips_submission_and_dry_run_keeps_metad
         confidence: 0.9,
         calls: Mutex::new(0),
     });
-    let dry_run =
-        run_floor_proposal_dry_run(1, vec![request("floor-dry", true)], vec![], 0.85, accepted)
-            .await
-            .unwrap();
+    let dry_run = run_proposals_dry_run(
+        1,
+        vec![request("floor-dry", true)],
+        |_| true,
+        vec![],
+        0.85,
+        accepted,
+    )
+    .await
+    .unwrap();
     assert_eq!(dry_run.accepted_count, 1);
     assert!(!dry_run.results[0].commit_allowed);
     assert_eq!(dry_run.results[0].metadata["prompt_id"], "prompt-1");
@@ -131,9 +138,10 @@ async fn unit_use_case_isolates_manual_review_requests_without_model_calls() {
         confidence: 0.9,
         calls: Mutex::new(0),
     });
-    let summary = run_unit_proposal_dry_run(
+    let summary = run_proposals_dry_run(
         1,
         vec![request("unit-manual", false)],
+        unit_ai_required,
         vec![],
         0.85,
         generator.clone(),
@@ -153,9 +161,10 @@ async fn unit_use_case_validates_and_submits_review_only_proposals() {
         calls: Mutex::new(0),
     });
     let submitter = Arc::new(Submitter::default());
-    let summary = run_unit_proposal(
+    let summary = run_proposals(
         1,
         vec![request("unit-1", true)],
+        unit_ai_required,
         vec![],
         0.85,
         generator,

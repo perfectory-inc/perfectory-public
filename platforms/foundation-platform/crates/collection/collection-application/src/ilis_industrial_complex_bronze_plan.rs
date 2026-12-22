@@ -143,12 +143,11 @@ impl PublicDataPageRequest for IlisIndustrialComplexPageRequest {
 
 #[cfg(test)]
 mod tests {
-    use std::fmt::Write as _;
 
     use chrono::NaiveDate;
     use foundation_shared_kernel::ids::IngestionRunId;
+    use foundation_shared_kernel::Sha256Hex;
     use serde_json::{json, Value as JsonValue};
-    use sha2::{Digest, Sha256};
     use uuid::Uuid;
 
     use super::{
@@ -194,15 +193,6 @@ mod tests {
         Ok((serde_json::to_vec(&payload)?, payload))
     }
 
-    fn sha256_hex(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .fold(String::new(), |mut hex, byte| {
-                let _ = write!(&mut hex, "{byte:02x}");
-                hex
-            })
-    }
-
     fn plan(
         slug: &str,
         request: IlisIndustrialComplexPageRequest,
@@ -226,7 +216,7 @@ mod tests {
     #[test]
     fn the_key_names_the_answer_by_the_checksum_of_its_raw_bytes() -> anyhow::Result<()> {
         let sent = answer(&["99999A", "99999B"])?;
-        let checksum = sha256_hex(&sent.0);
+        let checksum = String::from(Sha256Hex::of(&sent.0));
         let planned = plan(LIST_SLUG, national_list(), sent, 1)?;
         assert_eq!(planned.checksum_sha256, checksum);
         assert_eq!(
@@ -297,7 +287,7 @@ mod tests {
         detail.logical_items_pointer = "/result/data".to_owned();
         let payload = json!({"result": {"data": {"danji_cd": "99999A"}}});
         let raw = serde_json::to_vec(&payload)?;
-        let checksum = sha256_hex(&raw);
+        let checksum = String::from(Sha256Hex::of(&raw));
         let planned = plan(DETAIL_SLUG, detail, (raw, payload), 1)?;
         assert_eq!(
             planned.object_key.as_str(),

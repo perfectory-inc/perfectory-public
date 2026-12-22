@@ -1,16 +1,13 @@
 //! Generic planning helpers for immutable public-data bulk files.
 
-use std::fmt::Write as _;
-
 use chrono::{Datelike, NaiveDate};
 use collection_domain::{
     build_bronze_object_key, operation_collapses_into_slug, BronzeObjectKeyError,
     BronzeObjectKeyParts, SnapshotBasis, SnapshotGranularity,
 };
 use foundation_shared_kernel::ids::IngestionRunId;
-use foundation_shared_kernel::ObjectKey;
+use foundation_shared_kernel::{ObjectKey, Sha256Hex};
 use serde_json::{json, Value as JsonValue};
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 /// Provider file identity for one immutable public-data bulk file.
@@ -192,7 +189,7 @@ pub fn plan_public_data_bulk_file(
     input: PublicDataBulkFilePlanInput<'_>,
 ) -> Result<PublicDataBulkFilePlan, PublicDataBulkFilePlanError> {
     let raw_payload = input.raw_payload;
-    let checksum_sha256 = sha256_hex(&raw_payload);
+    let checksum_sha256 = String::from(Sha256Hex::of(&raw_payload));
     let size_bytes = raw_payload.len() as u64;
 
     let metadata_plan = plan_public_data_bulk_file_metadata(PublicDataBulkFileMetadataInput {
@@ -548,13 +545,4 @@ fn invalid_identity(field: &'static str, reason: &str) -> PublicDataBulkFilePlan
         field,
         reason: reason.to_owned(),
     }
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut checksum, byte| {
-            let _ = write!(&mut checksum, "{byte:02x}");
-            checksum
-        })
 }

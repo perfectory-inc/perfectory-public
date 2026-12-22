@@ -7,6 +7,7 @@ pub mod ollama_native;
 pub mod openai_compatible;
 pub mod postgres_workflow_state;
 pub mod redis_rate_limit;
+pub mod runtime_env;
 
 pub use foundation_platform::{
     FoundationPlatformNormalizationClient, FoundationPlatformNormalizationConfig,
@@ -24,3 +25,8 @@ pub use postgres_workflow_state::{
     PostgresWorkflowState, PostgresWorkflowStateConfig, PostgresWorkflowStateError,
 };
 pub use redis_rate_limit::{RedisRateLimitConfig, RedisRateLimiter};
+pub use runtime_env::{
+    foundation_platform_config_from_lookup, model_runtime_config_from_lookup,
+    model_runtime_from_lookup, positive_from_lookup, shutdown_signal, ModelRuntime,
+    ModelRuntimeEnvConfig,
+};

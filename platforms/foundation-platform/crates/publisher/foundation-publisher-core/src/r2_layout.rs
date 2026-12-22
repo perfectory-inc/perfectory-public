@@ -2,6 +2,7 @@
 
 use anyhow::Context;
 use foundation_shared_kernel::ids::VectorTileReleaseId;
+use foundation_shared_kernel::Sha256Hex;
 use regex::Regex;
 use std::sync::OnceLock;
 use uuid::Uuid;
@@ -107,7 +108,7 @@ pub fn bronze_catalog_recovery_evidence_key(kind: &str, sha256: &str) -> anyhow:
         "unsupported recovery evidence kind {kind:?}"
     );
     anyhow::ensure!(
-        is_lowercase_sha256(sha256),
+        Sha256Hex::parse(sha256).is_ok(),
         "recovery evidence checksum must be lowercase SHA-256"
     );
     Ok(format!(
@@ -138,7 +139,7 @@ pub fn is_bronze_catalog_recovery_evidence_key(key: &str) -> bool {
 
 pub fn parcel_publication_execution_evidence_key(sha256: &str) -> anyhow::Result<String> {
     anyhow::ensure!(
-        is_lowercase_sha256(sha256),
+        Sha256Hex::parse(sha256).is_ok(),
         "parcel publication evidence checksum must be lowercase SHA-256"
     );
     Ok(format!(
@@ -155,13 +156,6 @@ pub fn is_parcel_publication_execution_evidence_key(key: &str) -> bool {
         return false;
     };
     parcel_publication_execution_evidence_key(sha256).is_ok_and(|canonical| canonical == key)
-}
-
-fn is_lowercase_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn parse_artifact_id(raw: &str, label: &'static str) -> anyhow::Result<Uuid> {

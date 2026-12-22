@@ -14,45 +14,50 @@ use crate::{
 };
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
-pub struct BuildingRegisterFloorInputErrorSummary {
+pub struct ProposalInputError {
     pub line: usize,
     pub message: String,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
-pub struct BuildingRegisterFloorProposalJobSummary {
+pub struct ProposalJobSummary {
     pub input_row_count: usize,
     pub request_count: usize,
+    pub model_request_count: usize,
     pub submitted_count: usize,
     pub skipped_invalid_count: usize,
+    pub skipped_manual_review_count: usize,
     pub invalid_input_count: usize,
-    pub input_errors: Vec<BuildingRegisterFloorInputErrorSummary>,
+    pub input_errors: Vec<ProposalInputError>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
-pub struct BuildingRegisterFloorProposalDryRunSummary {
+pub struct ProposalDryRunSummary {
     pub input_row_count: usize,
     pub request_count: usize,
+    pub model_request_count: usize,
+    pub skipped_manual_review_count: usize,
     pub invalid_input_count: usize,
     pub accepted_count: usize,
     pub rejected_count: usize,
-    pub input_errors: Vec<BuildingRegisterFloorInputErrorSummary>,
+    pub input_errors: Vec<ProposalInputError>,
     pub results: Vec<NormalizationRunResult>,
 }
 
-pub async fn run_floor_proposal<G, S>(
+pub async fn run_proposals<G, S>(
     input_row_count: usize,
     requests: Vec<NormalizationRequest>,
-    input_errors: Vec<BuildingRegisterFloorInputErrorSummary>,
+    needs_model: fn(&NormalizationRequest) -> bool,
+    input_errors: Vec<ProposalInputError>,
     minimum_confidence: f64,
     generator: Arc<G>,
     submitter: Arc<S>,
-) -> Result<BuildingRegisterFloorProposalJobSummary, Box<dyn Error + Send + Sync>>
+) -> Result<ProposalJobSummary, Box<dyn Error + Send + Sync>>
 where
     G: NormalizationProposalGenerator + ?Sized,
     S: FoundationNormalizationSubmitter + ?Sized,
 {
-    let mut summary = BuildingRegisterFloorProposalJobSummary {
+    let mut summary = ProposalJobSummary {
         input_row_count,
         request_count: requests.len(),
         invalid_input_count: input_errors.len(),
@@ -61,6 +66,12 @@ where
     };
 
     for request in requests {
+        if !needs_model(&request) {
+            summary.skipped_manual_review_count += 1;
+            continue;
+        }
+
+        summary.model_request_count += 1;
         let proposal = generator.propose(&request).await?;
         let validation = validate_normalization_proposal_with_minimum_confidence(
             &request,
@@ -88,17 +99,18 @@ where
     Ok(summary)
 }
 
-pub async fn run_floor_proposal_dry_run<G>(
+pub async fn run_proposals_dry_run<G>(
     input_row_count: usize,
     requests: Vec<NormalizationRequest>,
-    input_errors: Vec<BuildingRegisterFloorInputErrorSummary>,
+    needs_model: fn(&NormalizationRequest) -> bool,
+    input_errors: Vec<ProposalInputError>,
     minimum_confidence: f64,
     generator: Arc<G>,
-) -> Result<BuildingRegisterFloorProposalDryRunSummary, Box<dyn Error + Send + Sync>>
+) -> Result<ProposalDryRunSummary, Box<dyn Error + Send + Sync>>
 where
     G: NormalizationProposalGenerator + ?Sized,
 {
-    let mut summary = BuildingRegisterFloorProposalDryRunSummary {
+    let mut summary = ProposalDryRunSummary {
         input_row_count,
         request_count: requests.len(),
         invalid_input_count: input_errors.len(),
@@ -107,6 +119,12 @@ where
     };
 
     for request in requests {
+        if !needs_model(&request) {
+            summary.skipped_manual_review_count += 1;
+            continue;
+        }
+
+        summary.model_request_count += 1;
         let proposal = generator.propose(&request).await?;
         let validation = validate_normalization_proposal_with_minimum_confidence(
             &request,
@@ -128,6 +146,15 @@ where
     }
 
     Ok(summary)
+}
+
+/// Whether a building-register unit row still needs the model after its second pass.
+pub fn unit_ai_required(request: &NormalizationRequest) -> bool {
+    request
+        .raw_record
+        .pointer("/second_pass_decision/ai_required")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true)
 }
 
 fn submission_metadata(proposal: &NormalizationProposal) -> BTreeMap<String, String> {

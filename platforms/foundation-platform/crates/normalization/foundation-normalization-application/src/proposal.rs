@@ -9,6 +9,7 @@ use foundation_normalization_domain::{
     NormalizationTargetKind,
 };
 use foundation_shared_kernel::ids::PrincipalId;
+use foundation_shared_kernel::Sha256Hex;
 use serde_json::Value as JsonValue;
 use uuid::Uuid;
 
@@ -244,7 +245,7 @@ fn validate_optional_text(field: &str, value: Option<&str>) -> Result<(), Normal
 }
 
 fn validate_optional_sha256(field: &str, value: Option<&str>) -> Result<(), NormalizationError> {
-    if value.is_some_and(|raw| !is_lowercase_sha256(raw)) {
+    if value.is_some_and(|raw| Sha256Hex::parse(raw).is_err()) {
         return Err(NormalizationError::InvalidInput(format!(
             "{field} must be 64 lowercase hex characters"
         )));
@@ -280,11 +281,4 @@ fn validate_non_nil_principal_id(
         )));
     }
     Ok(())
-}
-
-fn is_lowercase_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

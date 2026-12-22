@@ -1,10 +1,11 @@
 use super::{
     copy::{copy_plan, CopyPlan},
-    create_only_copy_and_rehash, sha256_hex, CreateOnlyCopyObjectRequest, FileObjectStorage,
+    create_only_copy_and_rehash, CreateOnlyCopyObjectRequest, FileObjectStorage,
     ObjectStorageService, ObjectStorageStreamingService, ObjectWriteMode, PutObjectRequest,
     StreamingObjectRehash, SINGLE_COPY_MAX_BYTES,
 };
 use crate::errors::PublishError;
+use foundation_shared_kernel::Sha256Hex;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -19,7 +20,7 @@ fn request(limit: u64) -> CreateOnlyCopyObjectRequest {
 
 fn expected() -> StreamingObjectRehash {
     StreamingObjectRehash {
-        checksum_sha256: sha256_hex(b"abcdef"),
+        checksum_sha256: String::from(Sha256Hex::of(b"abcdef")),
         size_bytes: 6,
         observed_e_tag: Some("source-entity-tag".to_owned()),
         observed_last_modified: None,
@@ -116,7 +117,7 @@ async fn copy_helper_rejects_wrong_readback_after_success_and_invalid_ledger_bef
     );
     assert!(!root.join(request(6).destination_key).exists());
     let mut wrong_hash = expected();
-    wrong_hash.checksum_sha256 = sha256_hex(b"ghijkl");
+    wrong_hash.checksum_sha256 = String::from(Sha256Hex::of(b"ghijkl"));
     assert!(
         create_only_copy_and_rehash(&storage, &storage, request(6), &wrong_hash)
             .await
