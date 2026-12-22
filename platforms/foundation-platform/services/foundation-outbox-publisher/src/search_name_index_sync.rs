@@ -485,20 +485,59 @@ fn write_parcel_copy(
                 .join(", ")
         )
     };
-    let current = template
-        .replace(CURRENT_ROWS_COLUMNS, "current_code, place_id, status")
-        .replace(CURRENT_ROWS_SOURCE, &source)
-        .replace(
-            CURRENT_ROWS_FILTER,
-            &format!("unit = '{}'{scoped}", copy.unit),
+    // The registry read once into the work database; its current rows are ranked one 시도 at a time
+    // (the rule's window over the nation at once is the statement duckdb_parquet_stage forbids).
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE copy_registry AS SELECT * FROM {source} WHERE TRUE{scoped};"
+    ))?;
+    let current = |filter: &str| {
+        template
+            .replace(CURRENT_ROWS_COLUMNS, "current_code, place_id, status")
+            .replace(CURRENT_ROWS_SOURCE, "copy_registry")
+            .replace(
+                CURRENT_ROWS_FILTER,
+                &format!("unit = '{}' AND {filter}", copy.unit),
+            )
+    };
+    let place_current = |filter: &str| {
+        template
+            .replace(
+                CURRENT_ROWS_COLUMNS,
+                "unit, scope, place_id, status, current_code, redirect_to, version_seq",
+            )
+            .replace(CURRENT_ROWS_SOURCE, "copy_registry")
+            .replace(CURRENT_ROWS_FILTER, filter)
+    };
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE copy_parcel_codes AS \
+           SELECT current_code AS pnu, place_id FROM ({codes}) WHERE FALSE; \
+         CREATE OR REPLACE TABLE copy_place_current AS \
+           SELECT unit, scope, place_id, status, current_code, redirect_to, version_seq \
+           FROM ({places}) WHERE FALSE;",
+        codes = current("FALSE"),
+        places = place_current("FALSE"),
+    ))?;
+    let parts = connection
+        .prepare("SELECT DISTINCT scope FROM copy_registry WHERE scope IS NOT NULL ORDER BY scope")?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for part in parts {
+        ensure!(
+            part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit()),
+            "the registry holds a scope {part:?} that is not a 시도"
         );
-    let place_current = template
-        .replace(
-            CURRENT_ROWS_COLUMNS,
-            "unit, scope, place_id, status, current_code, redirect_to, version_seq",
-        )
-        .replace(CURRENT_ROWS_SOURCE, &source)
-        .replace(CURRENT_ROWS_FILTER, &format!("TRUE{scoped}"));
+        let filter = format!("scope = '{part}'");
+        connection.execute_batch(&format!(
+            "INSERT INTO copy_parcel_codes SELECT current_code AS pnu, place_id FROM ({codes}) \
+               WHERE status = '{status}' AND current_code IS NOT NULL; \
+             INSERT INTO copy_place_current \
+               SELECT unit, scope, place_id, status, current_code, redirect_to, version_seq \
+               FROM ({places});",
+            codes = current(&filter),
+            places = place_current(&filter),
+            status = copy.status,
+        ))?;
+    }
     let regions = &contract.regions;
     let codes_pinned = table_at(
         &regions.codes,
@@ -521,19 +560,15 @@ fn write_parcel_copy(
     let aside_sql = aside.to_string_lossy().replace('\'', "''");
     connection.execute_batch(&format!(
         "ATTACH '{aside_sql}' AS parcel_copy; \
-         CREATE TABLE parcel_copy.{table} AS \
-           SELECT current_code AS pnu, place_id FROM ({current}) \
-           WHERE status = '{status}' AND current_code IS NOT NULL ORDER BY pnu; \
+         CREATE TABLE parcel_copy.{table} AS SELECT * FROM copy_parcel_codes ORDER BY pnu; \
          CREATE TABLE parcel_copy.{place_current_table} AS \
-           SELECT unit, scope, place_id, status, current_code, redirect_to, version_seq \
-           FROM ({place_current}) ORDER BY place_id; \
+           SELECT * FROM copy_place_current ORDER BY place_id; \
          CREATE TABLE parcel_copy.{versions_table} AS \
            SELECT unit, scope, place_id, version_seq, status, current_code, redirect_to, release_id, \
                   strftime(published_at_utc, '%Y-%m-%dT%H:%M:%SZ') AS published_at, \
                   coalesce(row_state = 'removed', false) AS removed \
-           FROM {source} WHERE TRUE{scoped} ORDER BY place_id, version_seq;",
+           FROM copy_registry ORDER BY place_id, version_seq;",
         table = copy.table,
-        status = copy.status,
         place_current_table = contract.places.current_table,
         versions_table = contract.places.versions_table,
     ))?;
