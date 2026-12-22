@@ -10,7 +10,10 @@
       "wrangler_config": "wrangler.parcel.jsonc",
       "inputs": [
         "services/foundation-by-pnu-gateway",
-        "services/edge-visitor",
+        "services/edge-worker",
+        "services/package.json",
+        "services/pnpm-lock.yaml",
+        "services/pnpm-workspace.yaml",
         "config/load-test.contract.json",
         "config/r2-connections.contract.json",
         "config/cdn-front-door.contract.json",
@@ -29,7 +32,10 @@
       "wrangler_config": "wrangler.building.jsonc",
       "inputs": [
         "services/foundation-by-pnu-gateway",
-        "services/edge-visitor",
+        "services/edge-worker",
+        "services/package.json",
+        "services/pnpm-lock.yaml",
+        "services/pnpm-workspace.yaml",
         "config/load-test.contract.json",
         "config/r2-connections.contract.json",
         "config/cdn-front-door.contract.json",
@@ -48,7 +54,10 @@
       "wrangler_config": "wrangler.unit-price.jsonc",
       "inputs": [
         "services/foundation-by-pnu-gateway",
-        "services/edge-visitor",
+        "services/edge-worker",
+        "services/package.json",
+        "services/pnpm-lock.yaml",
+        "services/pnpm-workspace.yaml",
         "config/load-test.contract.json",
         "config/r2-connections.contract.json",
         "config/cdn-front-door.contract.json",
@@ -67,7 +76,10 @@
       "wrangler_config": "wrangler.jsonc",
       "inputs": [
         "services/foundation-tile-gateway",
-        "services/edge-visitor",
+        "services/edge-worker",
+        "services/package.json",
+        "services/pnpm-lock.yaml",
+        "services/pnpm-workspace.yaml",
         "config/load-test.contract.json",
         "config/r2-connections.contract.json",
         "config/cdn-front-door.contract.json"
@@ -88,6 +100,10 @@
       "wrangler_config": "wrangler.jsonc",
       "inputs": [
         "services/foundation-profile-gateway",
+        "services/edge-worker",
+        "services/package.json",
+        "services/pnpm-lock.yaml",
+        "services/pnpm-workspace.yaml",
         "config/r2-connections.contract.json",
         "config/cdn-front-door.contract.json"
       ],
@@ -105,6 +121,10 @@
       "wrangler_config": "wrangler.jsonc",
       "inputs": [
         "services/foundation-map-edit-gateway",
+        "services/edge-worker",
+        "services/package.json",
+        "services/pnpm-lock.yaml",
+        "services/pnpm-workspace.yaml",
         "config/r2-connections.contract.json",
         "config/cdn-front-door.contract.json"
       ],

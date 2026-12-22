@@ -5,7 +5,7 @@ import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
-import { parseAllowedOrigins } from "../src/index";
+import { parseAllowedOrigins } from "@perfectory/edge-worker/cors";
 
 const DOCS = connectionContract.industrial_complex_documents;
 const PROFILES = connectionContract.profile_gateway.object_key;

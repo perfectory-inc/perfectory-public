@@ -561,7 +561,7 @@
           "building_by_pnu_gateway": "1003",
           "by_pnu_lanes.unit-price": "1004"
         },
-        "limits": "services/edge-visitor/limits.mjs",
+        "limits": "services/edge-worker/limits.mjs",
         "limits_reason": "Derived from the load test's model of one visitor (config/load-test.contract.json flows.journey), not typed here, so they follow the journey (coordinator 2026-12-12): a tile Worker allows the tiles of the heaviest look (every unit's viewport cells over every step that asks tiles; 315 when written) per period, so one visitor exploring a new area is never cut; a by-PNU Worker allows the requests of one parcel click (the parcel, the panel lanes and the building; 12 when written) for as many clicks as the shortest think time fits in a period (20 when written: 240). Korean mobile carriers put many subscribers behind one address (CGNAT), which is why the allowance is a fast visitor's and not an average one's.",
         "viewer_address_header": "CloudFront-Viewer-Address",
         "viewer_address_asn": 16509,

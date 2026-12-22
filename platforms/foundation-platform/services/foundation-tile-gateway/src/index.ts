@@ -1,8 +1,9 @@
 import {
   Compression, findTile, PMTiles, ResolvedValueCache, TileType, zxyToTileId, type RangeResponse, type Source,
 } from "pmtiles";
+import { corsHeaders, parseAllowedOrigins, preflight } from "@perfectory/edge-worker/cors";
 import connectionContract from "../../../config/r2-connections.contract.json";
-import { tooManyRequests, type VisitorRateLimit, visitorRateLimitBinding, visitorSpent } from "../../edge-visitor/visitor";
+import { tooManyRequests, type VisitorRateLimit, visitorRateLimitBinding, visitorSpent } from "@perfectory/edge-worker/visitor";
 
 const policy = connectionContract.vector_tile_gateway;
 // Every tile address sits under this prefix: CloudFront hands api.perfectory.io's path on unchanged.
@@ -161,38 +162,6 @@ function tilePath(sourceId: string, patch: number | null, z: number, x: number, 
     : `${prefix}/${sourceId}/${patches.path_segment_prefix}${patch}/${z}/${x}/${y}`;
 }
 
-function parseAllowedOrigins(raw: string): ReadonlySet<string> | null {
-  const origins = new Set<string>();
-  for (const field of raw.split(",")) {
-    const value = field.trim();
-    if (value === "") continue;
-    try {
-      const parsed = new URL(value);
-      if (
-        !["http:", "https:"].includes(parsed.protocol) ||
-        parsed.origin !== value ||
-        parsed.username !== "" ||
-        parsed.password !== ""
-      ) {
-        return null;
-      }
-      origins.add(value);
-    } catch {
-      return null;
-    }
-  }
-  return origins;
-}
-
-function corsHeaders(origin: string | null, allowed: ReadonlySet<string>): Headers {
-  const headers = new Headers({ Vary: "Origin" });
-  if (origin !== null && allowed.has(origin)) {
-    headers.set("Access-Control-Allow-Origin", origin);
-    headers.set("Access-Control-Expose-Headers", "ETag");
-  }
-  return headers;
-}
-
 function notModified(request: Request, etag: string | null): boolean {
   if (etag === null) return false;
   return (request.headers.get("If-None-Match") ?? "").split(",").some((entry) => {
@@ -251,21 +220,7 @@ async function admit(request: Request, env: Env): Promise<Response | Admitted> {
   if (allowed === null) return new Response(null, { status: 500 });
   const origin = request.headers.get("Origin");
   if (origin !== null && !allowed.has(origin)) return new Response(null, { status: 403 });
-  if (request.method === "OPTIONS") {
-    const requestedMethod = request.headers.get("Access-Control-Request-Method");
-    const requestedHeaders = request.headers.get("Access-Control-Request-Headers");
-    if (
-      origin === null || !["GET", "HEAD"].includes(requestedMethod ?? "") ||
-      (requestedHeaders !== null && requestedHeaders.toLowerCase() !== "if-none-match")
-    ) {
-      return new Response(null, { status: 403 });
-    }
-    const headers = corsHeaders(origin, allowed);
-    headers.set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
-    headers.set("Access-Control-Allow-Headers", "If-None-Match");
-    headers.set("Access-Control-Max-Age", "86400");
-    return new Response(null, { status: 204, headers });
-  }
+  if (request.method === "OPTIONS") return preflight(request, origin, allowed);
   // Each visitor's allowance (contract visitor_rate_limit, W139b): counted before any R2 or cache work.
   if (await visitorSpent(request, env[visitorRateLimitBinding], env[policy.load_token_binding])) {
     return tooManyRequests(corsHeaders(origin, allowed));
@@ -374,4 +329,4 @@ export default {
   },
 };
 
-export { canonicalTile, corsHeaders, parseAllowedOrigins };
+export { canonicalTile };

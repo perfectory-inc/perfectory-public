@@ -1,3 +1,4 @@
+import { corsHeaders, parseAllowedOrigins, preflight } from "@perfectory/edge-worker/cors";
 import connectionContract from "../../../config/r2-connections.contract.json";
 
 // Edits not yet folded into the R2 base tiles live here. Customers read them as an
@@ -66,38 +67,6 @@ function json(status: number, body: unknown, headers?: Headers): Response {
   out.set("X-Content-Type-Options", "nosniff");
   if (!out.has("Cache-Control")) out.set("Cache-Control", "no-store");
   return new Response(JSON.stringify(body), { status, headers: out });
-}
-
-function parseAllowedOrigins(raw: string): ReadonlySet<string> | null {
-  const origins = new Set<string>();
-  for (const field of raw.split(",")) {
-    const value = field.trim();
-    if (value === "") continue;
-    try {
-      const parsed = new URL(value);
-      if (
-        !["http:", "https:"].includes(parsed.protocol) ||
-        parsed.origin !== value ||
-        parsed.username !== "" ||
-        parsed.password !== ""
-      ) {
-        return null;
-      }
-      origins.add(value);
-    } catch {
-      return null;
-    }
-  }
-  return origins;
-}
-
-function corsHeaders(origin: string | null, allowed: ReadonlySet<string>): Headers {
-  const headers = new Headers({ Vary: "Origin" });
-  if (origin !== null && allowed.has(origin)) {
-    headers.set("Access-Control-Allow-Origin", origin);
-    headers.set("Access-Control-Expose-Headers", "ETag");
-  }
-  return headers;
 }
 
 function binding(env: Env): D1Database {
@@ -461,18 +430,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (allowed === null) throw new Rejected(500, "misconfigured");
     if (origin !== null && !allowed.has(origin)) return new Response(null, { status: 403 });
     const headers = corsHeaders(origin, allowed);
-    if (request.method === "OPTIONS") {
-      const method = request.headers.get("Access-Control-Request-Method");
-      const requested = request.headers.get("Access-Control-Request-Headers");
-      if (origin === null || !["GET", "HEAD"].includes(method ?? "") ||
-        (requested !== null && requested.toLowerCase() !== "if-none-match")) {
-        return new Response(null, { status: 403 });
-      }
-      headers.set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
-      headers.set("Access-Control-Allow-Headers", "If-None-Match");
-      headers.set("Access-Control-Max-Age", "86400");
-      return new Response(null, { status: 204, headers });
-    }
+    if (request.method === "OPTIONS") return preflight(request, origin, allowed);
     if (!["GET", "HEAD"].includes(request.method)) {
       headers.set("Allow", "GET, HEAD, OPTIONS");
       return new Response(null, { status: 405, headers });
@@ -513,4 +471,4 @@ export default {
   },
 };
 
-export { corsHeaders, geometryOf, parseAllowedOrigins };
+export { geometryOf };

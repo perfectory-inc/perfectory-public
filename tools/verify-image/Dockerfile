@@ -26,17 +26,21 @@ ENV COREPACK_HOME=/opt/corepack \
 RUN mkdir -p "$COREPACK_HOME" "$PNPM_HOME" /pnpm/store \
   && corepack enable --install-directory "$PNPM_HOME" \
   && corepack prepare pnpm@12.21.0 --activate
-WORKDIR /warm/profile-gateway
-COPY platforms/foundation-platform/services/foundation-profile-gateway/package.json ./package.json
-COPY platforms/foundation-platform/services/foundation-profile-gateway/pnpm-lock.yaml ./pnpm-lock.yaml
-# The overrides and allowBuilds (esbuild, workerd) the install needs; pnpm 11+ reads them only here.
-COPY platforms/foundation-platform/services/foundation-profile-gateway/pnpm-workspace.yaml ./pnpm-workspace.yaml
+WORKDIR /warm/edge-workers
+# The edge Workers' pnpm workspace: its lockfile, the overrides and allowBuilds (esbuild, workerd) the install
+# needs, which pnpm 11+ reads only from pnpm-workspace.yaml, and every member's manifest.
+COPY platforms/foundation-platform/services/package.json platforms/foundation-platform/services/pnpm-lock.yaml platforms/foundation-platform/services/pnpm-workspace.yaml ./
+COPY platforms/foundation-platform/services/edge-worker/package.json ./edge-worker/package.json
+COPY platforms/foundation-platform/services/foundation-by-pnu-gateway/package.json ./foundation-by-pnu-gateway/package.json
+COPY platforms/foundation-platform/services/foundation-map-edit-gateway/package.json ./foundation-map-edit-gateway/package.json
+COPY platforms/foundation-platform/services/foundation-profile-gateway/package.json ./foundation-profile-gateway/package.json
+COPY platforms/foundation-platform/services/foundation-tile-gateway/package.json ./foundation-tile-gateway/package.json
 # `pnpm fetch` omitted platform-specific optional packages (pnpm 9) even when the
 # lockfile contains them.  workerd and esbuild resolve their Linux binaries
 # through optionalDependencies, so perform the exact Linux install while the
 # image still has network access and retain its content-addressed store only.
 RUN pnpm install --frozen-lockfile --store-dir /pnpm/store \
-  && rm -rf node_modules
+  && rm -rf node_modules ./*/node_modules
 
 FROM rust:1.99.1-bookworm@sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c434daa3dfba888d63e
 

@@ -941,7 +941,27 @@ def dependency_graph(
             quoted |= by_basename.get(name, set())
         imports[source] = imported - {source}
         quotes[source] = quoted - {source}
+    for root_dir, members in pnpm_workspaces(tracked).items():
+        # A member's manifest reads the root's (one lockfile, one catalog) and every member it links to.
+        texts = {m: (root / m / "package.json").read_text(encoding="utf-8") for m in members}
+        linked = {json.loads(text).get("name"): m for m, text in texts.items()}
+        for member, text in texts.items():
+            links = [m for name, m in linked.items() if name and m != member and f'"{name}": "workspace:' in text]
+            quotes[f"{member}/package.json"] = {f"{root_dir}/{name}" for name in PNPM_ROOT_FILES} & tracked_set | {
+                t for t in tracked if t.startswith(tuple(f"{m}/" for m in links))
+            }
     return imports, quotes
+
+
+PNPM_ROOT_FILES = ("package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml")
+
+
+def pnpm_workspaces(tracked: list[str]) -> dict[str, set[str]]:
+    """pnpm workspace root -> the package directories under it. A package that is its own root has none."""
+    packages = {str(PurePosixPath(p).parent) for p in tracked if p.endswith("/package.json") and "node_modules" not in p}
+    roots = {str(PurePosixPath(p).parent) for p in tracked if p.endswith("/pnpm-workspace.yaml")}
+    found = {root: {p for p in packages if p.startswith(root + "/")} for root in roots}
+    return {root: members for root, members in found.items() if members}
 
 
 def select_suite_modules(
@@ -973,7 +993,7 @@ def select_suite_modules(
         str(PurePosixPath(path).parent)
         for path in tracked
         if path.startswith(workspace + "/") and path.endswith("/package.json") and "node_modules" not in path
-    }
+    } - set(pnpm_workspaces(tracked))  # a workspace root is no package: its members run
     nodes = {package for package in packages if any(path.startswith(package + "/") for path in reached)}
     for path in sorted(changed):
         if not path.startswith(workspace + "/") or path.endswith((".md", ".rs")) or path.endswith("/Cargo.toml"):

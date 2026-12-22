@@ -29,6 +29,8 @@ STALE = {
     "tools/duckdb.contract.json": '{"duckdb_version": "v1.5.0"}\n',
     "products/gongzzang/.nvmrc": "22.0.0\n",
     "products/gongzzang/package.json": '{\n  "dependencies": {\n    "next": "16.0.0"\n  }\n}\n',
+    "products/gongzzang/workers/package.json": '{\n  "dependencies": {\n    "next": "catalog:"\n  }\n}\n',
+    "products/gongzzang/workers/pnpm-workspace.yaml": 'catalog:\n  "next": "16.0.0"\n\noverrides:\n  "next": "15.0.0"\n',
     ".github/workflows/ci.yml": textwrap.dedent("""\
         jobs:
           web:
@@ -50,6 +52,8 @@ STALE = {
 CURRENT = {
     "products/gongzzang/.nvmrc": "24.20.0\n",
     "products/gongzzang/package.json": '{\n  "dependencies": {\n    "next": "16.4.6"\n  }\n}\n',
+    "products/gongzzang/workers/package.json": STALE["products/gongzzang/workers/package.json"],
+    "products/gongzzang/workers/pnpm-workspace.yaml": 'catalog:\n  "next": "16.4.6"\n\noverrides:\n  "next": "15.0.0"\n',
     ".github/workflows/ci.yml": STALE[".github/workflows/ci.yml"].replace("version: 11.0.0", "version: 12.21.0")
     .replace('"22.0.0"', '"24.20.0"').replace("pnpm@11.0.0", "pnpm@12.21.0"),
     "rust-toolchain.toml": '[toolchain]\nchannel = "1.99.1"\n',

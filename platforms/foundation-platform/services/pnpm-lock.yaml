@@ -171,6 +171,30 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    '@biomejs/biome':
+      specifier: 2.5.12
+      version: 2.5.12
+    '@cloudflare/workers-types':
+      specifier: 4.20260426.1
+      version: 4.20260426.1
+    '@types/node':
+      specifier: 20.19.43
+      version: 20.19.43
+    miniflare:
+      specifier: 4.20260426.0
+      version: 4.20260426.0
+    typescript:
+      specifier: 5.9.3
+      version: 5.9.3
+    vitest:
+      specifier: 5.0.5
+      version: 5.0.5
+    wrangler:
+      specifier: 4.86.0
+      version: 4.86.0
+
 overrides:
   esbuild@>=0.0.0 <0.29.0: ^0.28.1
   postcss@>=8.0.0 <9.0.0: ^8.5.23
@@ -183,34 +207,147 @@ overrides:
 
 importers:
 
-  .:
+  .: {}
+
+  edge-worker: {}
+
+  foundation-by-pnu-gateway:
+    dependencies:
+      '@perfectory/edge-worker':
+        specifier: workspace:*
+        version: link:../edge-worker
     devDependencies:
       '@biomejs/biome':
-        specifier: 2.5.12
+        specifier: 'catalog:'
         version: 2.5.12
       '@cloudflare/workers-types':
-        specifier: 4.20260426.1
+        specifier: 'catalog:'
         version: 4.20260426.1
       '@types/node':
-        specifier: 20.19.43
+        specifier: 'catalog:'
         version: 20.19.43
       esbuild:
         specifier: ^0.28.1
         version: 0.28.1
       miniflare:
-        specifier: 4.20260426.0
+        specifier: 'catalog:'
         version: 4.20260426.0(@types/node@20.19.43)
       typescript:
-        specifier: 5.9.3
+        specifier: 'catalog:'
         version: 5.9.3
       vite:
         specifier: 8.4.4
         version: 8.4.4(@types/node@20.19.43)(esbuild@0.28.1)
       vitest:
-        specifier: 5.0.5
+        specifier: 'catalog:'
         version: 5.0.5(@types/node@20.19.43)(vite@8.4.4(@types/node@20.19.43)(esbuild@0.28.1))
       wrangler:
-        specifier: 4.86.0
+        specifier: 'catalog:'
+        version: 4.86.0(@cloudflare/workers-types@4.20260426.1)(@types/node@20.19.43)
+
+  foundation-map-edit-gateway:
+    dependencies:
+      '@perfectory/edge-worker':
+        specifier: workspace:*
+        version: link:../edge-worker
+    devDependencies:
+      '@biomejs/biome':
+        specifier: 'catalog:'
+        version: 2.5.12
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 4.20260426.1
+      '@types/node':
+        specifier: 'catalog:'
+        version: 20.19.43
+      esbuild:
+        specifier: ^0.28.1
+        version: 0.28.1
+      miniflare:
+        specifier: 'catalog:'
+        version: 4.20260426.0(@types/node@20.19.43)
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vite:
+        specifier: 8.4.4
+        version: 8.4.4(@types/node@20.19.43)(esbuild@0.28.1)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(@types/node@20.19.43)(vite@8.4.4(@types/node@20.19.43)(esbuild@0.28.1))
+      wrangler:
+        specifier: 'catalog:'
+        version: 4.86.0(@cloudflare/workers-types@4.20260426.1)(@types/node@20.19.43)
+
+  foundation-profile-gateway:
+    dependencies:
+      '@perfectory/edge-worker':
+        specifier: workspace:*
+        version: link:../edge-worker
+    devDependencies:
+      '@biomejs/biome':
+        specifier: 'catalog:'
+        version: 2.5.12
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 4.20260426.1
+      '@types/node':
+        specifier: 'catalog:'
+        version: 20.19.43
+      esbuild:
+        specifier: ^0.28.1
+        version: 0.28.1
+      miniflare:
+        specifier: 'catalog:'
+        version: 4.20260426.0(@types/node@20.19.43)
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vite:
+        specifier: 8.4.4
+        version: 8.4.4(@types/node@20.19.43)(esbuild@0.28.1)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(@types/node@20.19.43)(vite@8.4.4(@types/node@20.19.43)(esbuild@0.28.1))
+      wrangler:
+        specifier: 'catalog:'
+        version: 4.86.0(@cloudflare/workers-types@4.20260426.1)(@types/node@20.19.43)
+
+  foundation-tile-gateway:
+    dependencies:
+      '@perfectory/edge-worker':
+        specifier: workspace:*
+        version: link:../edge-worker
+      pmtiles:
+        specifier: 4.5.0
+        version: 4.5.0
+    devDependencies:
+      '@biomejs/biome':
+        specifier: 'catalog:'
+        version: 2.5.12
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 4.20260426.1
+      '@types/node':
+        specifier: 'catalog:'
+        version: 20.19.43
+      esbuild:
+        specifier: ^0.28.1
+        version: 0.28.1
+      miniflare:
+        specifier: 'catalog:'
+        version: 4.20260426.0(@types/node@20.19.43)
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vite:
+        specifier: 8.4.4
+        version: 8.4.4(@types/node@20.19.43)(esbuild@0.28.1)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(@types/node@20.19.43)(vite@8.4.4(@types/node@20.19.43)(esbuild@0.28.1))
+      wrangler:
+        specifier: 'catalog:'
         version: 4.86.0(@cloudflare/workers-types@4.20260426.1)(@types/node@20.19.43)
 
 packages:
@@ -851,6 +988,9 @@ packages:
       picomatch:
         optional: true
 
+  fflate@0.8.3:
+    resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
+
   fsevents@2.3.3:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
@@ -969,6 +1109,9 @@ packages:
   picomatch@4.0.7:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
+
+  pmtiles@4.5.0:
+    resolution: {integrity: sha512-CBeD4SoUluFziGdy/8k7FOjQxQy486n+929W/tWophauvMICpkZ26vGBWhDt/6b1FZQWNaf4jFdT/5+q0Wii5w==}
 
   postcss@8.5.28:
     resolution: {integrity: sha512-RRuzqDtt5Y9h3quz5hWhK+TPnsmVs6WwSU6LkJMeY4HstUEDuYTG8UJSdawMRzmzAtV+KEoG8N3Qg2qLy5vM/A==}
@@ -1572,6 +1715,8 @@ snapshots:
     optionalDependencies:
       picomatch: 4.0.7
 
+  fflate@0.8.3: {}
+
   fsevents@2.3.3:
     optional: true
 
@@ -1657,6 +1802,10 @@ snapshots:
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
+
+  pmtiles@4.5.0:
+    dependencies:
+      fflate: 0.8.3
 
   postcss@8.5.28:
     dependencies:

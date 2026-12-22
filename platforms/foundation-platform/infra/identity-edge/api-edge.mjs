@@ -4,7 +4,7 @@
 // all from api-edge.tf: ACCESS_CLIENT_ID and ACCESS_CLIENT_SECRET, the Access service token every
 // service's hostname admits; VISITOR_RATE_LIMIT, the per-visitor allowance; LOAD_TOKEN and LOAD_TOKEN_HEADER, our
 // load test's token and the header it comes in (a request carrying it is not counted, as at the by-PNU Workers'
-// edge-visitor); ALLOWED_ORIGINS, the browser apps that may read it (r2-connections browser_origins, comma-joined);
+// edge-worker); ALLOWED_ORIGINS, the browser apps that may read it (r2-connections browser_origins, comma-joined);
 // VIEWER_ADDRESS_HEADER and VIEWER_ADDRESS_ASN, where the Seoul front door names the visitor (r2-connections
 // visitor_rate_limit); RETRY_AFTER_SECONDS, the allowance's period, sent with a 429.
 // No path is written here.
@@ -107,7 +107,7 @@ async function served(request, env, send, store, later) {
 
 /** The visitor's address: the one CloudFront names (ip:port) when the request came from Amazon's network
  * (request.cf.asn, which Cloudflare sets and no client can), else the address that connected; behind the front door
- * every request connects from CloudFront (edge-visitor visitorAddress). */
+ * every request connects from CloudFront (edge-worker visitorAddress). */
 function visitorAddress(request, env) {
   const viewer = env.VIEWER_ADDRESS_HEADER ? request.headers.get(env.VIEWER_ADDRESS_HEADER) : null;
   if (viewer !== null && String(request.cf?.asn) === env.VIEWER_ADDRESS_ASN) {
@@ -118,7 +118,7 @@ function visitorAddress(request, env) {
 }
 
 /** Whether `request` carries our load test's token. Both sides are hashed so the comparison runs over equal lengths
- * whatever was sent, every byte compared (edge-visitor sameToken). */
+ * whatever was sent, every byte compared (edge-worker sameToken). */
 async function loadTest(request, env) {
   const sent = env.LOAD_TOKEN_HEADER ? request.headers.get(env.LOAD_TOKEN_HEADER) : null;
   if (sent === null || typeof env.LOAD_TOKEN !== "string" || env.LOAD_TOKEN === "") return false;

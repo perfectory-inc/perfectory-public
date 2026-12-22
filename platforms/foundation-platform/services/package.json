@@ -1,0 +1,11 @@
+{
+  "name": "@perfectory/foundation-edge-workers",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": "24.22.3",
+    "pnpm": "12.21.0"
+  }
+}

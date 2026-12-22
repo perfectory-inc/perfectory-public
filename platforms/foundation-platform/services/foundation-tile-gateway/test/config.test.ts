@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import frontDoor from "../../../config/cdn-front-door.contract.json";
 import load from "../../../config/load-test.contract.json";
 import connectionContract from "../../../config/r2-connections.contract.json";
-import { rateLimitBinding } from "../../edge-visitor/limits.mjs";
+import { rateLimitBinding } from "@perfectory/edge-worker/limits";
 
 const gateway = connectionContract.vector_tile_gateway;
 
@@ -61,8 +61,6 @@ describe("generated Wrangler configuration", () => {
       await mkdir(dirname(script), { recursive: true });
       await mkdir(dirname(contract), { recursive: true });
       await copyFile(new URL("../scripts/render-wrangler-config.mjs", import.meta.url), script);
-      await mkdir(join(fixture, "services/edge-visitor"), { recursive: true });
-      await copyFile(new URL("../../edge-visitor/limits.mjs", import.meta.url), join(fixture, "services/edge-visitor/limits.mjs"));
       await writeFile(join(fixture, "config/load-test.contract.json"), JSON.stringify(load));
       await writeFile(contract, JSON.stringify(connectionContract));
       const door = join(fixture, "config/cdn-front-door.contract.json");

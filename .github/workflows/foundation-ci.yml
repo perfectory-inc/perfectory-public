@@ -364,7 +364,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin)
         with:
           path: ${{ steps.pnpm-store.outputs.dir }}
-          key: node-cache-foundation-${{ runner.os }}-pnpm-${{ hashFiles('platforms/foundation-platform/services/*-gateway/pnpm-lock.yaml') }}
+          key: node-cache-foundation-${{ runner.os }}-pnpm-${{ hashFiles('platforms/foundation-platform/services/pnpm-lock.yaml') }}
           restore-keys: node-cache-foundation-${{ runner.os }}-pnpm-
 
       # The Python and Node half of `verify foundation`: the same suites,
@@ -389,7 +389,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin)
         with:
           path: ${{ steps.pnpm-store.outputs.dir }}
-          key: node-cache-foundation-${{ runner.os }}-pnpm-${{ hashFiles('platforms/foundation-platform/services/*-gateway/pnpm-lock.yaml') }}
+          key: node-cache-foundation-${{ runner.os }}-pnpm-${{ hashFiles('platforms/foundation-platform/services/pnpm-lock.yaml') }}
 
   static-release-toolchain-windows:
     needs: [scope]

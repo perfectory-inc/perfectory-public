@@ -36,7 +36,9 @@ Cargo 워크스페이스 멤버의 정본은 [`Cargo.toml`](./Cargo.toml) `[work
 목록을 베끼지 않는다(베낀 목록은 지운 `crates/ops` 를 남기고 새 크레이트를 빠뜨렸다).
 
 Cargo 워크스페이스 밖: `services/foundation-provider-acquisition-worker`(Python)와
-`services/foundation-{by-pnu,map-edit,profile,tile}-gateway`(TypeScript Worker, 각자 `package.json`).
+`services/foundation-{by-pnu,map-edit,profile,tile}-gateway`(TypeScript Worker). 이 넷과 공용 코드 `services/edge-worker`는
+`services/`의 pnpm 워크스페이스 하나다: 도구 버전은 `pnpm-workspace.yaml`의 `catalog`, 잠금은 `pnpm-lock.yaml` 하나이고
+어느 Worker 폴더에서 `pnpm install`을 해도 전부 설치된다.
 
 ## 로컬 개발
 

@@ -178,9 +178,10 @@ if [ "$AREA" != "tools/xtask" ]; then
   docker_args+=(-v perfectory-target-xtask:/work/tools/xtask/target)
 fi
 if [ "$AREA" = "platforms/foundation-platform" ]; then
-  docker_args+=(
-    -v perfectory-node-foundation-profile-gateway:/work/platforms/foundation-platform/services/foundation-profile-gateway/node_modules
-  )
+  # The edge Workers' pnpm workspace: the root holds the packages, each member links to them.
+  for member in "" edge-worker/ foundation-{by-pnu,map-edit,profile,tile}-gateway/; do
+    docker_args+=(-v "perfectory-node-edge-workers-${member%/}:/work/platforms/foundation-platform/services/${member}node_modules")
+  done
 fi
 
 MSYS_NO_PATHCONV=1 docker "${docker_args[@]}" \

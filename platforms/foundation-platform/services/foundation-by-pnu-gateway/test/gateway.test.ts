@@ -2,9 +2,10 @@ import { readFile } from "node:fs/promises";
 
 import type { Miniflare } from "miniflare";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { parseAllowedOrigins } from "@perfectory/edge-worker/cors";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { packPolicy } from "../src/lane";
-import { MANIFEST_SCHEMA_VERSIONS, parseAllowedOrigins, parseManifest } from "../src/index";
+import { MANIFEST_SCHEMA_VERSIONS, parseManifest } from "../src/index";
 import { startGateway, wranglerConfig } from "./miniflare";
 
 // The HTTP surface every lane's Worker shares, held for the building and the parcel lane on the
