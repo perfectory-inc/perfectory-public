@@ -7,7 +7,8 @@ import json
 import re
 import unittest
 
-from test_dagster_aws_collectors import PLATFORM, aws_concurrency, dagster, load
+from test_dagster_aws_collectors import PLATFORM, dagster, load
+from test_dagster_aws_run_queue import aws_concurrency
 
 
 def client_most(platform):
