@@ -3,8 +3,9 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { apiMock, checkRateMock, getSessionMock } = vi.hoisted(() => ({
+const { apiMock, checkRateMock, createMemberApiMock, getSessionMock } = vi.hoisted(() => ({
   apiMock: vi.fn(),
+  createMemberApiMock: vi.fn(),
   checkRateMock: vi.fn(),
   getSessionMock: vi.fn(),
 }));
@@ -24,6 +25,11 @@ vi.mock("@/lib/session/store", () => ({
 // Token refresh has its own test (tests/unit/session/refresh.test.ts); here a session is used as read.
 vi.mock("@/lib/session/refresh", () => ({
   freshSession: vi.fn(async (_sid: string, session: unknown) => session),
+}));
+
+// The member's token, and its one retry, have their own test (tests/unit/session/member-api.test.ts).
+vi.mock("@/lib/session/member-api", () => ({
+  createMemberApi: createMemberApiMock,
 }));
 
 vi.mock("@/lib/ratelimit", () => ({
@@ -48,6 +54,8 @@ function session(role = "Buyer") {
 describe("api proxy route", () => {
   beforeEach(() => {
     apiMock.mockReset();
+    createMemberApiMock.mockReset();
+    createMemberApiMock.mockReturnValue(apiMock);
     checkRateMock.mockReset();
     checkRateMock.mockResolvedValue({ allowed: true, remaining: 99 });
     getSessionMock.mockReset();
@@ -204,14 +212,8 @@ describe("api proxy route", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/jpeg");
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
-    expect(apiMock).toHaveBeenCalledWith(
-      "me/bookmarks",
-      expect.objectContaining({
-        headers: expect.objectContaining({
-          Authorization: "Bearer access-token-1",
-        }),
-      }),
-    );
+    expect(createMemberApiMock).toHaveBeenCalledWith(session());
+    expect(apiMock).toHaveBeenCalledWith("me/bookmarks", expect.anything());
   });
 
   it("rejects authenticated proxy paths without a valid session", async () => {
@@ -284,13 +286,7 @@ describe("api proxy route", () => {
     );
 
     expect(response.status).toBe(201);
-    expect(apiMock).toHaveBeenCalledWith(
-      "listings",
-      expect.objectContaining({
-        headers: expect.objectContaining({
-          Authorization: "Bearer access-token-1",
-        }),
-      }),
-    );
+    expect(createMemberApiMock).toHaveBeenCalledWith(session());
+    expect(apiMock).toHaveBeenCalledWith("listings", expect.anything());
   });
 });

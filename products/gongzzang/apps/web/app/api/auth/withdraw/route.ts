@@ -4,6 +4,7 @@ import { env } from "@/lib/env";
 import { problem } from "@/lib/http/problem";
 import { buildEndSessionUrl, discoverAs, revokeRefreshToken } from "@/lib/oidc";
 import { deleteSidCookie, SID_COOKIE_NAME } from "@/lib/session/cookie";
+import { createMemberApi } from "@/lib/session/member-api";
 import { denyToken, getSession, takeMemberSessions } from "@/lib/session/store";
 
 /**
@@ -23,12 +24,15 @@ export async function POST(req: NextRequest) {
   }
 
   const base = env.NEXT_PUBLIC_PLATFORM_API_BASE_URL;
-  const answer = await fetch(`${base}/v1/members/me`, {
-    method: "DELETE",
-    headers: { authorization: `Bearer ${session.access_token}` },
-  }).catch(() => null);
+  const answer = await createMemberApi(session)
+    .delete(`${base}/v1/members/me`, {
+      prefix: "",
+      throwHttpErrors: false,
+      retry: { limit: 1, methods: [] },
+    })
+    .catch(() => null);
   if (answer?.status !== 202) {
-    // 401 이면 접근 토큰이 낡았다: 브라우저가 refresh 하고 다시 보낸다.
+    // 401 은 새 토큰으로도 거절된 것이다(createMemberApi 가 한 번 다시 보냈다): 다시 로그인해야 한다.
     const status = answer?.status === 401 ? 401 : 502;
     console.error(
       "[auth/withdraw] member API refused the withdrawal: %s",

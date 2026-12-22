@@ -5,7 +5,8 @@
 // 470: the certificate photo's upload (shrink, base64, the reading filling the claim) took main to 465.3.
 // 475: the office invite (join page, invite card, the representative's members list) took main to 470.3.
 // 480: the title deed upload before a direct listing goes to review (dialog, 법인등록번호) took main to 475.2.
-const PRODUCTION_BUNDLE_LIMIT = "480 KB";
+// 485: a signed-in page reloads itself when its session ended (lib/api.ts, about 0.5) took main past 480 (480.5).
+const PRODUCTION_BUNDLE_LIMIT = "485 KB";
 const TURBOPACK_RUNTIME_LIMIT = "20 KB";
 
 const productionBundleCheck = {

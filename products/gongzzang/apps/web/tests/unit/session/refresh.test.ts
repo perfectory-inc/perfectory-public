@@ -23,7 +23,7 @@ vi.mock("@/lib/env", () => ({
   env: { ZITADEL_ISSUER: "https://issuer.example.com", ZITADEL_CLIENT_ID: "client" },
 }));
 
-const { freshSession } = await import("@/lib/session/refresh");
+const { freshSession, refreshSessionTokens } = await import("@/lib/session/refresh");
 
 const now = () => Math.floor(Date.now() / 1000);
 const session = (exp: number) => ({
@@ -81,6 +81,16 @@ describe("fresh session", () => {
     );
     expect(store.denyToken).toHaveBeenCalledWith("jti_old", 1);
     expect(revokeRefreshToken).not.toHaveBeenCalled();
+  });
+
+  it("refreshes a live token the API rejected, and leaves one another request already replaced", async () => {
+    store.getSession.mockResolvedValue(session(now() + 40_000));
+    refreshTokens.mockRejectedValue(new Error("invalid_grant"));
+
+    expect(await refreshSessionTokens("sid_1", "jti_older")).toMatchObject({ jti: "jti_old" });
+    expect(refreshTokens).not.toHaveBeenCalled();
+    expect(await refreshSessionTokens("sid_1", "jti_old")).toBeNull();
+    expect(refreshTokens).toHaveBeenCalledOnce();
   });
 
   // 보안 감사 run-1 NV-19 (W125): 발급자를 기다리는 동안 로그아웃이 세션을 가져갔다.

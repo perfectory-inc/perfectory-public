@@ -18,6 +18,8 @@ vi.mock("@/lib/session/store", () => ({
   denyToken: denyTokenMock,
 }));
 
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+
 vi.mock("@/lib/auth/internal-event", () => ({
   emitAuthEvent: vi.fn(async () => undefined),
 }));
@@ -74,12 +76,10 @@ describe("withdraw route", () => {
 
     const response = await POST(signedInRequest());
 
-    const [url, init] = fetchMock.mock.calls[0] ?? [];
-    expect(String(url)).toMatch(/\/v1\/members\/me$/);
-    expect(init).toMatchObject({
-      method: "DELETE",
-      headers: { authorization: "Bearer access-token-1" },
-    });
+    const [request] = fetchMock.mock.calls[0] as [Request];
+    expect(request.url).toMatch(/[^/]\/v1\/members\/me$/);
+    expect(request.method).toBe("DELETE");
+    expect(request.headers.get("authorization")).toBe("Bearer access-token-1");
     expect(takeMemberSessionsMock).toHaveBeenCalledWith("user_1");
     expect(denyTokenMock.mock.calls.map(([jti]) => jti)).toEqual(["jti_1", "jti_2"]);
     expect(revokeMock).toHaveBeenCalledTimes(2);
