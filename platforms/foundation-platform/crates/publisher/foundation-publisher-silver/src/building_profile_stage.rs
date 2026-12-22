@@ -490,15 +490,21 @@ fn read_prices(
     refuse_prices(connection, "profile_price_rows")
 }
 
-/// What the engine holds before `step` (`duckdb_memory()`: in memory and spilled), logged.
-fn log_memory(connection: &Connection, step: &str) -> anyhow::Result<()> {
+/// [`spool_by_sido`], with what the engine holds before it (`duckdb_memory()`: in memory and
+/// spilled) logged.
+fn spool_logged(
+    connection: &Connection,
+    query: &str,
+    dir_text: &str,
+    name: &str,
+) -> anyhow::Result<()> {
     let (held, spilled): (i64, i64) = connection.query_row(
         "SELECT sum(memory_usage_bytes)::BIGINT, sum(temporary_storage_bytes)::BIGINT FROM duckdb_memory()",
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    tracing::info!(step, held, spilled, "building profile spool");
-    Ok(())
+    tracing::info!(step = name, held, spilled, "building profile spool");
+    spool_by_sido(connection, query, dir_text, name)
 }
 
 /// Moves each of `tables` out of the engine into a Parquet file under `dir_text`, a view of the
@@ -602,11 +608,9 @@ pub fn spool(
         dir_text,
         &["profile_unit_areas", "profile_roofs"],
     )?;
-    log_memory(connection, BUILDINGS)?;
-    spool_by_sido(connection, &buildings_query, dir_text, BUILDINGS)?;
+    spool_logged(connection, &buildings_query, dir_text, BUILDINGS)?;
     connection.execute_batch("DROP VIEW profile_roofs; DROP VIEW profile_title_rows;")?;
-    log_memory(connection, FLOORS)?;
-    spool_by_sido(connection, &floors_query, dir_text, FLOORS)?;
+    spool_logged(connection, &floors_query, dir_text, FLOORS)?;
     let floors = count(connection, "SELECT count(*) FROM profile_floor_rows")?;
     let unlinked_floors = count(
         connection,
@@ -618,14 +622,12 @@ pub fn spool(
         "SELECT count(*) FROM profile_placed WHERE serving_pnu IS NULL",
     )?;
     ensure!(unplaced == 0, "{unplaced} placed units have no serving PNU");
-    log_memory(connection, UNITS)?;
-    spool_by_sido(connection, &units_query, dir_text, UNITS)?;
+    spool_logged(connection, &units_query, dir_text, UNITS)?;
     spool_by_sido(connection, UNIT_PNUS_QUERY, dir_text, UNIT_PNUS)?;
     connection.execute_batch("DROP VIEW profile_unit_areas; DROP VIEW profile_unit_rows;")?;
 
     read_prices(connection, source, dir_text, &mut read_millis)?;
-    log_memory(connection, PRICES)?;
-    spool_by_sido(connection, PRICES_QUERY, dir_text, PRICES)?;
+    spool_logged(connection, PRICES_QUERY, dir_text, PRICES)?;
 
     let units = count(connection, "SELECT count(*) FROM profile_placed")?;
     let unlinked_units = count(
