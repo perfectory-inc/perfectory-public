@@ -324,3 +324,28 @@ resource "terraform_data" "gongzzang_migrate" {
   }
   depends_on = [terraform_data.database_bootstrap]
 }
+
+# A signed-in member's listing list, read once every service it goes through runs its new definition: a load member signs
+# in at the public site and its list must answer with listings (the load task's gongzzang_smoke, orchestration/load
+# services.js signInMember). On 2026-12-22 the issuer's name moved and every member's list was refused while each service
+# was healthy and the visitor's list answered; nothing before this read it as a member does. A failed read fails the
+# apply and moves nothing back: which of the services is at fault is not known here.
+resource "terraform_data" "gongzzang_sign_in_proof" {
+  count = length(aws_ecs_service.gongzzang)
+  triggers_replace = [
+    aws_ecs_service.gongzzang[0].task_definition, aws_ecs_service.listing_api.task_definition,
+    aws_ecs_service.member_api.task_definition, aws_ecs_service.identity.task_definition, terraform_data.identity_config.id,
+  ]
+  provisioner "local-exec" {
+    interpreter = ["bash"]
+    command     = "${path.module}/pre-deploy.sh"
+    environment = merge(local.identity_run_environment, {
+      TASK_DEFINITION = "${aws_ecs_task_definition.load.family}:${aws_ecs_task_definition.load.revision}"
+      SECURITY_GROUP  = aws_security_group.load.id
+      OVERRIDES = jsonencode({ containerOverrides = [{
+        name = local.contract.checks.container, command = [local.contract.checks.load.name, jsonencode({ scenario = "gongzzang_smoke" })]
+      }] })
+    })
+  }
+  depends_on = [terraform_data.identity_sign_in_proof]
+}
