@@ -191,12 +191,12 @@ variable "member_link" {
 }
 
 variable "synthetic_members" {
-  description = "The contract's identity.synthetic_members (aws-platform.contract.json), as JSON: the load members' number and user name prefix, and whether the owner's temporary member exists."
+  description = "The contract's identity.synthetic_members (aws-platform.contract.json), as JSON: the load members' number and user name prefix, whether the owner's temporary member exists, and the member flow probe's members, reviewer and its key's expiry."
   type        = string
 }
 
 variable "load_members_credentials" {
-  description = "The load members' one password (identity.secrets.load_members), as JSON {\"password\": ...}."
+  description = "The load and probe members' one password (identity.secrets.load_members), as JSON {\"password\": ...}."
   type        = string
   sensitive   = true
 }
@@ -780,6 +780,11 @@ output "load_clients" {
   value = {
     token_url = "https://${var.issuer_host}/oauth/v2/token"
     clients   = [for user in zitadel_machine_user.load_test : { client_id = user.client_id, client_secret = user.client_secret }]
+    # The member flow probe's reviewer: its key, and the project whose roles its token is asked with.
+    probe_reviewer = {
+      key        = jsondecode(zitadel_machine_key.probe_reviewer.key_details)
+      project_id = zitadel_project.platform.id
+    }
   }
 }
 
@@ -924,7 +929,8 @@ resource "zitadel_personal_access_token" "member_sign_in" {
 
 # Synthetic members (contract identity.synthetic_members): human users of the members' organization, made here alone,
 # never by hand. The load members sign in with one password; the owner's temporary member by the staff owner slot's
-# address, while the slot names one. Their passwords are set as they are made (write-only: in no state). The member
+# address, while the slot names one; the member flow probe's two, who stay after launch, with the load members'
+# password. Their passwords are set as they are made (write-only: in no state). The member
 # link output names each one's id and kind, and the member service marks the member it makes of such a sign-in.
 locals {
   synthetic_members = jsondecode(var.synthetic_members)
@@ -954,6 +960,42 @@ resource "zitadel_human_user" "owner_trial" {
   initial_skip_password_change = true
 }
 
+resource "zitadel_human_user" "probe_member" {
+  for_each                     = toset(local.synthetic_members.probe.members)
+  org_id                       = zitadel_org.members.id
+  user_name                    = each.key
+  first_name                   = "Probe"
+  last_name                    = each.key
+  email                        = "${each.key}@${zitadel_org.members.primary_domain}"
+  is_email_verified            = true
+  initial_password             = jsondecode(var.load_members_credentials).password
+  initial_skip_password_change = true
+}
+
+# The probe's reviewer (contract identity.synthetic_members.probe): a machine user with a private key and no password, so
+# it asks no exception of the staff's sign-in rules. ListingProbe alone: the listing API lets it decide a probe's
+# listings and reports and refuses it every other.
+resource "zitadel_machine_user" "probe_reviewer" {
+  org_id            = local.org_id
+  user_name         = local.synthetic_members.probe.reviewer
+  name              = "ProbeReviewer"
+  access_token_type = "ACCESS_TOKEN_TYPE_JWT"
+}
+
+resource "zitadel_machine_key" "probe_reviewer" {
+  org_id          = local.org_id
+  user_id         = zitadel_machine_user.probe_reviewer.id
+  key_type        = "KEY_TYPE_JSON"
+  expiration_date = local.synthetic_members.probe.reviewer_key_expires
+}
+
+resource "zitadel_user_grant" "probe_reviewer" {
+  org_id     = local.org_id
+  project_id = zitadel_project.platform.id
+  user_id    = zitadel_machine_user.probe_reviewer.id
+  role_keys  = [zitadel_project_role.member["ListingProbe"].role_key]
+}
+
 # Written to the member link secret alone (infra/aws identity-internal.tf), which only the member API's task reads.
 output "member_link" {
   sensitive = true
@@ -963,10 +1005,11 @@ output "member_link" {
     # The sign-in routes' login client and the member apps whose requests they finish, as one comma list.
     sign_in_token   = zitadel_personal_access_token.member_sign_in.token
     sign_in_clients = join(",", [for app in zitadel_application_oidc.member : app.client_id])
-    # One string, as the member task's secret takes a key's value: {"<user id>": "load" | "temporary"}. zipmap, as the
+    # One string, as the member task's secret takes a key's value: {"<user id>": "load" | "temporary" | "probe"}. zipmap, as the
     # mocked provider of tests/ gives every user one id.
     synthetic = jsonencode(merge(
       zipmap(zitadel_human_user.load_member[*].id, [for _ in zitadel_human_user.load_member : "load"]),
+      zipmap([for user in zitadel_human_user.probe_member : user.id], [for _ in zitadel_human_user.probe_member : "probe"]),
     zipmap(zitadel_human_user.owner_trial[*].id, [for _ in zitadel_human_user.owner_trial : "temporary"])))
   }
 }

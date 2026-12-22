@@ -12,6 +12,10 @@ mock_provider "zitadel" {
   mock_data "zitadel_human_user" {
     defaults = { email = "owner@example.test" }
   }
+  # A machine key as Zitadel gives one: synthetic, not a key.
+  mock_resource "zitadel_machine_key" {
+    defaults = { key_details = "{\"type\":\"serviceaccount\",\"keyId\":\"1\",\"key\":\"synthetic\",\"userId\":\"1\"}" } # gitleaks:allow (synthetic)
+  }
 }
 
 variables {
@@ -87,6 +91,14 @@ run "the_owner_is_found_at_the_org_domain" {
   assert {
     condition     = length(zitadel_human_user.load_member) == jsondecode(file("../../config/aws-platform.contract.json")).identity.synthetic_members.load.count && alltrue([for user in zitadel_human_user.load_member : user.org_id == zitadel_org.members.id && user.is_email_verified])
     error_message = "the load members are the contract's number, in the members' organization"
+  }
+  assert {
+    condition     = toset(keys(zitadel_human_user.probe_member)) == toset(jsondecode(file("../../config/aws-platform.contract.json")).identity.synthetic_members.probe.members) && alltrue([for user in zitadel_human_user.probe_member : user.org_id == zitadel_org.members.id])
+    error_message = "the member flow probe's members are the contract's, in the members' organization"
+  }
+  assert {
+    condition     = zitadel_user_grant.probe_reviewer.role_keys == toset(["ListingProbe"]) && zitadel_machine_user.probe_reviewer.with_secret != true
+    error_message = "the probe's reviewer holds the probe's role alone and signs in by its key"
   }
   assert {
     condition     = length(zitadel_human_user.owner_trial) == 0

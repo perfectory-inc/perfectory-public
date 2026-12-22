@@ -27,6 +27,10 @@ class AListingsReviewersAreRolesOfThePlatformProject(unittest.TestCase):
         reviewers = set(contract["x-listing"]["reviewers"])
         self.assertTrue(reviewers)
         self.assertLessEqual(reviewers, {role["key"] for role in applications["roles"]})
+        self.assertLessEqual(
+            set(contract["x-listing"]["probe_reviewers"]),
+            {role["key"] for role in applications["roles"]} - reviewers,
+        )
         member = json.loads(
             (PLATFORM / "config" / "member.contract.json").read_text(encoding="utf-8")
         )

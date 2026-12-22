@@ -4,7 +4,8 @@
   "roles": [
     { "key": "Admin", "display": "Gongzzang admin" },
     { "key": "Operator", "display": "Gongzzang operator" },
-    { "key": "BrokerVerifier", "display": "Broker office verifier" }
+    { "key": "BrokerVerifier", "display": "Broker office verifier" },
+    { "key": "ListingProbe", "display": "Member flow probe reviewer" }
   ],
   "applications": [
     {
