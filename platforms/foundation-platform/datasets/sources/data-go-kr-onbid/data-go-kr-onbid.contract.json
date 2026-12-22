@@ -113,11 +113,9 @@
       "index_tables": ["silver.onbid_real_estate_item_photo", "silver.court_auction_item_photo", "silver.industrial_complex_notice_attachment", "silver.court_auction_appraisal_report", "silver.industrial_land_sale_notice_attachment"],
       "$key_list_tables": "같은 저장소의 키를 행마다 객체 키 목록으로 부르는 표: 표 이름 → 그 JSON 열과 목록의 경로(열 자체가 목록이면 $). hashed 가 참이면 목록의 항목이 키 대신 sha256·media_format 으로 파일을 부른다(수집기가 받은 파일을 항목에 적은 것, 해시 없는 항목은 담긴 파일이 없다). 온비드 공고상세의 첨부(atchFileList)가 그렇다: 12-22 까지 이 표를 읽지 않아 공고 첨부 PDF 가 모두 고아로 세어졌다(11-27 옮긴 날 1,878개 가운데 상당수와 11-28~12-15 416개). 이 저장소 밖의 키는 세기만 한다(keys_of_other_stores).",
       "key_list_tables": {"silver.onbid_announcement_detail": {"column": "atch_file_list_json", "path": "$", "hashed": true}},
-      "$retired_to": "이 저장소를 떠난 키가 옮겨 간 저장소들: 옛 공짱 매물 가져오기가 고객 사진을 이 공개 저장소에 담았다가(12-18~12-20) 비공개 고객 사진 자리(naming 형식 listing_photo)로 옮겼다(정리 12, 코디네이터 12-20). 그 자리에 같은 이름의 사본이 있는 이 저장소의 키는 지운다(retired): 단 어느 색인(index_tables)도 부르지 않을 때만(같은 바이트의 경매·온비드 사진은 내용 주소라 같은 키다). 색인 하나라도 못 읽은 run 은 지우지 않고 참조로 센다(retire_kept). 대조가 지우므로 따로 손 도구가 없다.",
-      "retired_to": ["media/listing-photo/sha256/"],
       "orphan_min_age_hours": 48,
-      "$delete_orphans": "참이면 대조가 고아(orphan_min_age_hours 넘고 어느 색인도 부르지 않는 키)를 지운다, 색인을 하나도 빠짐없이 읽은 실행에서만. 거짓: 동결(12-27) 뒤 첫 실행에서 멈춘 Silver(산단 공고 첨부·감정평가서)가 다시 실린 다음 지우기 전 수를 보고하고 켠다(코디네이터 12-22).",
-      "delete_orphans": false
+      "$kept_orphans": "지우지 않고 두기로 한 고아의 수(코디네이터 2026-12-23): 대조는 아무것도 지우지 않고, 고아가 이 수를 넘을 때만 검사 orphans 가 실패한다. 2026-12-22 실측 2,909개(414 MB): 2026-11-27 저장소를 옮긴 날의 gif 1,448·jpg 1,448·png 10·pdf 1 과 12-14 jpg 2. 표본 27개를 열어 보니 대부분 법원경매 현황 사진과 위치도다. 수집기가 사진을 담은 뒤 Bronze 줄을 적기 전에 멈춘 것(2026-10-26)으로 보이고, 부르는 줄이 없어 이 사본이 하나뿐일 수 있다. 비공개 고객 매물 사진과 내용 지문을 견줘 겹침이 0 이었다. 보관비가 거의 0 이라 다시 조사하거나 지우지 않는다. 수가 늘면 새 문제다.",
+      "kept_orphans": 2909
     },
     "url_host": "www.onbid.co.kr",
     "daily_download_limit": 45000,
