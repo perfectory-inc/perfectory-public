@@ -351,46 +351,12 @@ fn removed_keys(
         .collect())
 }
 
-/// Writes the domain-1 service's copy into a fresh `DuckDB` file at `path` (written aside and
-/// renamed, so the service never opens half a file): of the registry at `head` and `scope`, the
-/// current parcel codes sorted by code, every place's current row and every version; of the
-/// index table's names already read (`search_versions`), the regions in force nationwide less the
-/// codes the code-current table at `codes_head` says moved, and those moves; of the road addresses
-/// at their head and `scope`, every building number of a road with the served parcel it stands on.
-/// Every current row is the table contract's rule.
-fn write_parcel_copy(
-    connection: &Connection,
-    contract: &IndexContract,
-    heads: CopyHeads,
-    scope: &[String],
-    path: &Path,
-) -> anyhow::Result<usize> {
-    let copy = &contract.parcels;
-    let pinned = table_at(
-        &copy.registry,
-        lakehouse_infrastructure::SnapshotPin::head(heads.registry),
-    )?;
-    let source = with_contract_columns(connection, table_contract(&copy.registry)?, &pinned)?;
+/// Ranks the registry read into `copy_registry` into its current parcel codes (`copy_parcel_codes`) and every place's
+/// current row (`copy_place_current`), one of its scopes at a time: a 시도's, and the 읍면동 places' `national`.
+fn rank_registry(connection: &Connection, copy: &ParcelCopy) -> anyhow::Result<()> {
     let template = table_contract(&copy.registry)?
         .current_rows_sql_template()
         .with_context(|| format!("{} keeps no versions per key", copy.registry))?;
-    let scoped = if scope.is_empty() {
-        String::new()
-    } else {
-        format!(
-            " AND scope IN ({})",
-            scope
-                .iter()
-                .map(|sido| format!("'{sido}'"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    };
-    // The registry read once into the work database; its current rows are ranked one 시도 at a time
-    // (the rule's window over the nation at once is the statement duckdb_parquet_stage forbids).
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE copy_registry AS SELECT * FROM {source} WHERE TRUE{scoped};"
-    ))?;
     let current = |filter: &str| {
         template
             .replace(CURRENT_ROWS_COLUMNS, "current_code, place_id, status")
@@ -423,11 +389,7 @@ fn write_parcel_copy(
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     for part in parts {
-        ensure!(
-            part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit()),
-            "the registry holds a scope {part:?} that is not a 시도"
-        );
-        let filter = format!("scope = '{part}'");
+        let filter = format!("scope = '{}'", part.replace('\'', "''"));
         connection.execute_batch(&format!(
             "INSERT INTO copy_parcel_codes SELECT current_code AS pnu, place_id FROM ({codes}) \
                WHERE status = '{status}' AND current_code IS NOT NULL; \
@@ -439,6 +401,47 @@ fn write_parcel_copy(
             status = copy.status,
         ))?;
     }
+    Ok(())
+}
+
+/// Writes the domain-1 service's copy into a fresh `DuckDB` file at `path` (written aside and
+/// renamed, so the service never opens half a file): of the registry at `head` and `scope`, the
+/// current parcel codes sorted by code, every place's current row and every version; of the
+/// index table's names already read (`search_versions`), the regions in force nationwide less the
+/// codes the code-current table at `codes_head` says moved, and those moves; of the road addresses
+/// at their head and `scope`, every building number of a road with the served parcel it stands on.
+/// Every current row is the table contract's rule.
+fn write_parcel_copy(
+    connection: &Connection,
+    contract: &IndexContract,
+    heads: CopyHeads,
+    scope: &[String],
+    path: &Path,
+) -> anyhow::Result<usize> {
+    let copy = &contract.parcels;
+    let pinned = table_at(
+        &copy.registry,
+        lakehouse_infrastructure::SnapshotPin::head(heads.registry),
+    )?;
+    let source = with_contract_columns(connection, table_contract(&copy.registry)?, &pinned)?;
+    let scoped = if scope.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " AND scope IN ({})",
+            scope
+                .iter()
+                .map(|sido| format!("'{sido}'"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    // The registry read once into the work database; its current rows are ranked one scope at a time
+    // (the rule's window over the nation at once is the statement duckdb_parquet_stage forbids).
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE copy_registry AS SELECT * FROM {source} WHERE TRUE{scoped};"
+    ))?;
+    rank_registry(connection, copy)?;
     let regions = &contract.regions;
     let codes_pinned = table_at(
         &regions.codes,
@@ -454,8 +457,8 @@ fn write_parcel_copy(
         )
         .replace(CURRENT_ROWS_SOURCE, "search_versions")
         .replace(CURRENT_ROWS_FILTER, &format!("kind = '{}'", regions.kind));
-    road_addresses(connection, &contract.roads, heads.addresses, scope)?;
-    pin_bridge(connection, &contract.places, heads.bridge)?;
+    let parts = code_parts(connection, "copy_parcel_codes", "pnu", PLACE_PART_DIGITS)?;
+    road_addresses(connection, &contract.roads, heads.addresses, &parts)?;
     let aside = path.with_extension("next");
     let _ = std::fs::remove_file(&aside);
     let aside_sql = aside.to_string_lossy().replace('\'', "''");
@@ -468,11 +471,14 @@ fn write_parcel_copy(
            SELECT unit, scope, place_id, version_seq, status, current_code, redirect_to, release_id, \
                   strftime(published_at_utc, '%Y-%m-%dT%H:%M:%SZ') AS published_at, \
                   coalesce(row_state = 'removed', false) AS removed \
-           FROM copy_registry ORDER BY place_id, version_seq;",
+           FROM copy_registry ORDER BY place_id, version_seq; \
+         DROP TABLE copy_registry; DROP TABLE copy_place_current; DROP TABLE copy_parcel_codes;",
         table = copy.table,
         place_current_table = contract.places.current_table,
         versions_table = contract.places.versions_table,
     ))?;
+    // Read once the registry's own tables are written and gone: the two are the run's largest.
+    pin_bridge(connection, &contract.places, heads.bridge)?;
     // Every 시도, whatever the search serves: a listing anywhere asks its PNU's place (coordinator 2026-12-21).
     write_place_of_code(
         connection,
@@ -480,15 +486,21 @@ fn write_parcel_copy(
         PLACE_PART_DIGITS,
     )?;
     connection.execute_batch(&format!(
+        "DROP TABLE {};",
+        contract.places.bridge.replace('.', "_")
+    ))?;
+    write_roads(
+        connection,
+        &format!("parcel_copy.{}", contract.roads.table),
+        &format!("parcel_copy.{}", copy.table),
+        &parts,
+    )?;
+    connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE serving_region_moves AS \
            SELECT code, current_code, status FROM {codes} \
            WHERE status <> '{in_force}' OR current_code IS DISTINCT FROM code; \
          CREATE TABLE parcel_copy.{moves_table} AS \
            SELECT * FROM serving_region_moves ORDER BY code; \
-         CREATE TABLE parcel_copy.{roads_table} AS \
-           SELECT r.sigungu, r.road_name, r.main_no, r.sub_no, r.underground, r.pnu, c.place_id \
-           FROM search_road_addresses('serving_road_addresses') r JOIN parcel_copy.{table} c USING (pnu) \
-           ORDER BY r.sigungu, r.road_name, r.main_no, r.sub_no, r.underground, r.pnu; \
          CREATE TABLE parcel_copy.{regions_table} AS \
            SELECT n.legal_dong_code AS code, n.name, n.display_name AS full_name, n.lat, n.lon \
            FROM ({names}) n \
@@ -496,11 +508,9 @@ fn write_parcel_copy(
              AND NOT EXISTS (SELECT 1 FROM serving_region_moves m WHERE m.code = n.legal_dong_code) \
            ORDER BY code; \
          DETACH parcel_copy;",
-        table = copy.table,
         in_force = regions.current_status,
         moves_table = regions.moves_table,
         regions_table = regions.table,
-        roads_table = contract.roads.table,
     ))?;
     let rows: i64 = {
         let check = Connection::open(&aside)?;
@@ -540,6 +550,28 @@ fn pin_bridge(connection: &Connection, places: &PlaceCopy, head: i64) -> anyhow:
 /// of several blocking operators runs over one part (`duckdb_parquet_stage::open_engine`).
 const PLACE_PART_DIGITS: usize = 2;
 
+/// The first `digits` of every `column` of `source`, in order: the parts a nation is built in. Whatever the codes are:
+/// a run does not stop at one it did not expect.
+fn code_parts(
+    connection: &Connection,
+    source: &str,
+    column: &str,
+    digits: usize,
+) -> anyhow::Result<Vec<String>> {
+    Ok(connection
+        .prepare(&format!(
+            "SELECT DISTINCT substr({column}, 1, {digits}) AS part FROM {source} \
+             WHERE {column} IS NOT NULL ORDER BY part"
+        ))?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?)
+}
+
+/// The rows of one part ([`code_parts`]), as a predicate.
+fn in_part(column: &str, part: &str) -> String {
+    format!("starts_with({column}, '{}')", part.replace('\'', "''"))
+}
+
 /// `target`: every parcel code of every 시도 with its place by the one PNU-to-place rule
 /// (`place_id_join::place_ids_sql`), built one part (`part_digits` of the code) at a time in code
 /// order. The lanes join with the same text, so the lookup and a lane never name two places for
@@ -552,25 +584,20 @@ fn write_place_of_code(
     let bridge = foundation_publisher_silver::place_id_join::BRIDGE_SOURCE
         .as_str()
         .replace('.', "_");
-    let parts = connection
-        .prepare(&format!(
-            "SELECT DISTINCT substr(code, 1, {part_digits}) AS part FROM {bridge} \
-             WHERE unit = 'parcel' ORDER BY part"
-        ))?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
+    let parts = code_parts(
+        connection,
+        &format!("(SELECT code FROM {bridge} WHERE unit = 'parcel')"),
+        "code",
+        part_digits,
+    )?;
     connection.execute_batch(&format!(
         "CREATE TABLE {target} (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR, \
            place_code_until VARCHAR);"
     ))?;
     for part in parts {
-        ensure!(
-            part.bytes().all(|byte| byte.is_ascii_digit()),
-            "the bridge holds a parcel code {part}… that is not digits"
-        );
         let rule = foundation_publisher_silver::place_id_join::place_ids_sql(
             &foundation_publisher_silver::parcel_nearby_stage::Source::Local,
-            &format!("starts_with(code, '{part}')"),
+            &in_part("code", &part),
         )?;
         connection.execute_batch(&format!(
             "INSERT INTO {target} SELECT pnu, place_id, place_unit, place_code_until \
@@ -580,39 +607,69 @@ fn write_place_of_code(
     Ok(())
 }
 
-/// Leaves `serving_road_addresses`, the road addresses' current rows at `head` of `scope` (every
-/// 시도 when empty), and the macro that reads them (`search_road_addresses`).
+/// Leaves `serving_road_addresses`, the road addresses' current rows at `head` on the served parcels' codes (`parts`,
+/// one at a time: the rule is a window), and the macro that reads them (`search_road_addresses`).
 fn road_addresses(
     connection: &Connection,
     roads: &RoadCopy,
     head: i64,
-    scope: &[String],
+    parts: &[String],
 ) -> anyhow::Result<()> {
     let pinned = table_at(
         &roads.addresses,
         lakehouse_infrastructure::SnapshotPin::head(head),
     )?;
     let source = with_contract_columns(connection, table_contract(&roads.addresses)?, &pinned)?;
-    let in_scope = if scope.is_empty() {
-        "TRUE".to_owned()
-    } else {
-        foundation_shared_kernel::pnu::sidos_range("pnu", scope)
-            .with_context(|| format!("{scope:?} is no list of two-digit 시도"))?
-    };
-    let current = table_contract(&roads.addresses)?
+    let template = table_contract(&roads.addresses)?
         .current_rows_sql_template()
         .with_context(|| format!("{} keeps no versions per key", roads.addresses))?
         .replace(
             CURRENT_ROWS_COLUMNS,
             "pnu, sigungu_code, road_name, building_main_no, building_sub_no, underground",
         )
-        .replace(CURRENT_ROWS_SOURCE, &source)
-        .replace(CURRENT_ROWS_FILTER, &in_scope);
+        .replace(CURRENT_ROWS_SOURCE, &source);
     connection.execute_batch(&format!(
         "{roads_sql}\n\
-         CREATE OR REPLACE TEMP TABLE serving_road_addresses AS {current};",
+         CREATE OR REPLACE TEMP TABLE serving_road_addresses AS {none};",
         roads_sql = foundation_publisher_silver::search_name_stage::ROADS_SQL,
+        none = template.replace(CURRENT_ROWS_FILTER, "FALSE"),
     ))?;
+    for part in parts {
+        connection.execute_batch(&format!(
+            "INSERT INTO serving_road_addresses {};",
+            template.replace(CURRENT_ROWS_FILTER, &in_part("pnu", part))
+        ))?;
+    }
+    Ok(())
+}
+
+/// `target`: every building number of a road in `serving_road_addresses` with the parcel of `parcels` it stands on,
+/// one of `parts` of the parcel codes at a time.
+fn write_roads(
+    connection: &Connection,
+    target: &str,
+    parcels: &str,
+    parts: &[String],
+) -> anyhow::Result<()> {
+    let rows = |filter: &str| {
+        format!(
+            "SELECT r.sigungu, r.road_name, r.main_no, r.sub_no, r.underground, r.pnu, c.place_id \
+             FROM search_road_addresses('serving_road_addresses') r JOIN {parcels} c ON c.pnu = r.pnu \
+             WHERE {filter} \
+             ORDER BY r.sigungu, r.road_name, r.main_no, r.sub_no, r.underground, r.pnu"
+        )
+    };
+    connection.execute_batch(&format!("CREATE TABLE {target} AS {};", rows("FALSE")))?;
+    for part in parts {
+        connection.execute_batch(&format!(
+            "INSERT INTO {target} {};",
+            rows(&format!(
+                "{} AND {}",
+                in_part("r.pnu", part),
+                in_part("c.pnu", part)
+            ))
+        ))?;
+    }
     Ok(())
 }
 
@@ -1115,6 +1172,79 @@ mod tests {
             "a place's unit is its birth code's, read from another part"
         );
         Ok(())
+    }
+
+    /// 2026-12-22: the first nationwide run took every scope for a 시도 and stopped at the 읍면동 places' `national`.
+    #[test]
+    fn the_registry_is_ranked_in_every_scope_it_holds() -> anyhow::Result<()> {
+        let connection = Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE copy_registry (unit VARCHAR, scope VARCHAR, place_id VARCHAR, status VARCHAR, \
+               current_code VARCHAR, redirect_to VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMP, \
+               row_digest VARCHAR, version_seq BIGINT, row_state VARCHAR); \
+             INSERT INTO copy_registry VALUES \
+               ('parcel', '99', 'p1', 'current', '9999910101100010000', NULL, 'r1', TIMESTAMP '2099-01-01', 'a', 1, NULL), \
+               ('parcel', '99', 'p1', 'current', '9999910101100020000', NULL, 'r2', TIMESTAMP '2099-01-02', 'b', 2, NULL), \
+               ('parcel', '99', 'p2', 'redirected', NULL, 'p1', 'r2', TIMESTAMP '2099-01-02', 'c', 2, NULL), \
+               ('admin', 'national', 'd1', 'current', '9999910100', NULL, 'r1', TIMESTAMP '2099-01-01', 'd', 1, NULL);",
+        )?;
+        rank_registry(&connection, &index_contract()?.parcels)?;
+        let rows = |sql: &str| -> anyhow::Result<Vec<String>> {
+            Ok(connection
+                .prepare(sql)?
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?)
+        };
+        assert_eq!(
+            rows("SELECT pnu || ' ' || place_id FROM copy_parcel_codes")?,
+            ["9999910101100020000 p1"],
+            "the newest code of a current parcel alone, and no 읍면동 place"
+        );
+        assert_eq!(
+            rows("SELECT place_id || ' ' || scope || ' ' || status FROM copy_place_current ORDER BY place_id")?,
+            ["d1 national current", "p1 99 current", "p2 99 redirected"]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn every_building_number_is_copied_with_its_served_parcel_in_every_part() -> anyhow::Result<()>
+    {
+        let connection = Connection::open_in_memory()?;
+        connection.execute_batch(&format!(
+            "{} CREATE TABLE serving_road_addresses (pnu VARCHAR, sigungu_code VARCHAR, road_name VARCHAR, \
+               building_main_no INTEGER, building_sub_no INTEGER, underground BOOLEAN); \
+             INSERT INTO serving_road_addresses VALUES \
+               ('9999910101100010000', '99999', '가상로', 7, 0, false), \
+               ('9999910101100010000', '99999', '가상로', 7, 0, false), \
+               ('9999920101100020000', '99999', '가상로', 3, 1, false), \
+               ('9999920101100090000', '99999', '가상로', 9, 0, false), \
+               (NULL, '99999', '가상로', 5, 0, false); \
+             CREATE TABLE served (pnu VARCHAR, place_id VARCHAR); \
+             INSERT INTO served VALUES ('9999910101100010000', 'p1'), ('9999920101100020000', 'p2');",
+            foundation_publisher_silver::search_name_stage::ROADS_SQL
+        ))?;
+        let parts = code_parts(&connection, "served", "pnu", 7)?;
+        assert_eq!(parts, ["9999910", "9999920"]);
+        write_roads(&connection, "roads", "served", &parts)?;
+        let copied = connection
+            .prepare(
+                "SELECT main_no || '-' || sub_no || ' ' || place_id FROM roads ORDER BY main_no",
+            )?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(
+            copied,
+            ["3-1 p2", "7-0 p1"],
+            "once each, on a served parcel alone"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_part_is_any_first_digits_a_code_has() {
+        assert_eq!(in_part("code", "99"), "starts_with(code, '99')");
+        assert_eq!(in_part("code", "a'b"), "starts_with(code, 'a''b')");
     }
 
     #[test]

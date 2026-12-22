@@ -171,7 +171,7 @@ export interface components {
             place_id: string;
             /** @description The place it became, when redirected. */
             redirect_to?: string | null;
-            /** @description The 시도 the registry keeps it under. */
+            /** @description The 시도 the registry keeps it under, or `national` (a 읍면동's). */
             scope: string;
             /** @description `current`, `historic` or `redirected`. */
             status: string;
