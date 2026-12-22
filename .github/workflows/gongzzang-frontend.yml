@@ -133,8 +133,9 @@ jobs:
       # Native replacements for the deleted graph-build frontend targets
       # (frontend_lint / frontend_typecheck / frontend_unit_test /
       #  frontend_build / frontend_bundle / frontend_e2e).
-      - name: Biome check
-        run: pnpm biome check .
+      # knip: no file, export or package nothing uses (knip.jsonc).
+      - name: Biome check and unused code
+        run: pnpm lint
 
       # The pre-commit hook lints staged files only; this lints them all.
       - name: Markdown lint

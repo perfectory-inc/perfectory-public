@@ -10,7 +10,7 @@
     "pnpm": "12.21.0"
   },
   "scripts": {
-    "lint": "biome lint .",
+    "lint": "biome lint . && knip",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -31,6 +31,7 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
+    "knip": "^6.57.0",
     "openapi-typescript": "^7.13.0",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
