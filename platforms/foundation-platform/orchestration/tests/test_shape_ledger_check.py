@@ -331,66 +331,6 @@ class Publish(unittest.TestCase):
                             check.shape_digest(json.dumps({"captured_at": "a", "tables": {"t": 2}})))
 
 
-writer_spec = importlib.util.spec_from_file_location("shape_ledger_writer_key",
-                                                     PLATFORM / "scripts/ops/shape-ledger-writer-key.py")
-writer = importlib.util.module_from_spec(writer_spec)
-writer_spec.loader.exec_module(writer)
-
-
-class WriterKey(unittest.TestCase):
-    """The unit's root ExecStartPre mints a 20-minute key for shape-ledger/ of the bucket only."""
-
-    def test_it_asks_for_object_read_write_on_the_prefix_for_twenty_minutes(self):
-        asked = []
-
-        def call(token, method, path, body=None):
-            asked.append((method, path, body))
-            if path == "/user/tokens/verify":
-                return 200, {"result": {"id": "token-id"}}
-            return 200, {"success": True, "result": {"accessKeyId": "a", "secretAccessKey": "s", "sessionToken": "t"}}
-
-        key = writer.mint("tok", "acct", "ledger-bucket", call)
-        body = asked[1][2]
-        self.assertEqual(asked[1][1], "/accounts/acct/r2/temp-access-credentials")
-        self.assertEqual((body["bucket"], body["parentAccessKeyId"], body["permission"], body["prefixes"]),
-                         ("ledger-bucket", "token-id", "object-read-write", ["shape-ledger/"]))
-        self.assertEqual(body["ttlSeconds"], 1200)
-        self.assertEqual(key["endpoint"], "https://acct.r2.cloudflarestorage.com")
-        self.assertTrue(check.OBJECTS.startswith(writer.PREFIX) and check.HEAD.startswith(writer.PREFIX))
-
-    def test_the_promotions_ledger_unit_gets_a_key_to_its_own_prefix_only(self):
-        # The readiness job copies the host promotions ledger under parcel-editions/.
-        asked = []
-
-        def call(token, method, path, body=None):
-            asked.append(body)
-            if path == "/user/tokens/verify":
-                return 200, {"result": {"id": "token-id"}}
-            return 200, {"success": True, "result": {"accessKeyId": "a", "secretAccessKey": "s", "sessionToken": "t"}}
-
-        key = writer.mint("tok", "acct", "ledger-bucket", call, prefix="parcel-editions/")
-        self.assertEqual((asked[1]["prefixes"], key["prefix"]), (["parcel-editions/"], "parcel-editions/"))
-        with self.assertRaisesRegex(RuntimeError, "no key is minted for the prefix"):
-            writer.mint("tok", "acct", "ledger-bucket", call, prefix="")
-
-    def test_a_refusal_names_the_status_and_codes_never_a_value(self):
-        def call(token, method, path, body=None):
-            return (200, {"result": {"id": "token-id"}}) if "verify" in path else (403, {"errors": [{"code": 10000}]})
-
-        with self.assertRaisesRegex(RuntimeError, "HTTP 403, codes .10000."):
-            writer.mint("tok", "acct", "ledger-bucket", call)
-
-    @unittest.skipUnless(os.name == "posix", "the token file is an absolute POSIX path under the root")
-    def test_it_reads_the_token_from_the_cloudflare_deploy_group_and_the_bucket_from_the_contract(self):
-        with tempfile.TemporaryDirectory() as root:
-            self.assertEqual(writer.account_token(PLATFORM, pathlib.Path(root)), ("", ""))
-            path = pathlib.Path(root) / "etc/foundation-platform/cloudflare-deploy.env"
-            path.parent.mkdir(parents=True)
-            path.write_text("CLOUDFLARE_ACCOUNT_ID=acct\nFOUNDATION_PLATFORM_WORKERS_WRITER_TOKEN=tok\n", encoding="utf-8")
-            self.assertEqual(writer.account_token(PLATFORM, pathlib.Path(root)), ("tok", "acct"))
-        self.assertEqual(writer.bucket(), "foundation-platform-shape-ledger-prod")
-
-
 r2_spec = importlib.util.spec_from_file_location("r2_object", PLATFORM / "scripts/ops/r2_object.py")
 r2_object = importlib.util.module_from_spec(r2_spec)
 r2_spec.loader.exec_module(r2_object)

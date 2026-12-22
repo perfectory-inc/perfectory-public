@@ -14,7 +14,7 @@ Actions 권한·보존·fork 승인·저장소 규칙 API에 직접 대응한다
 ## 최초 공개
 
 최초 공개는 끝났다. `tools/github/repository-identity.json`에 실제 저장소·소유자 식별자가
-고정돼 있고 `tools/github/legal-identity.json`의 확인값은 `true`다. 최초 공개에만 쓰던 도구(빈 저장소
+고정돼 있다. 최초 공개에만 쓰던 도구(빈 저장소
 bootstrap, 이력 없는 root 계산·공개·잠금·활성화)는 할 일이 끝나 지웠다. 다시 만들어야 하면 git 이력에서
 찾는다.
 

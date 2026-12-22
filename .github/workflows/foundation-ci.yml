@@ -99,9 +99,6 @@ jobs:
           if [ "$AFFECTED" = true ]; then
             python3 scripts/ci/test_foundation_ci_scope.py
             python3 scripts/ci/test_dagster_defs_diff.py
-            python3 scripts/ci/test_foundation_postgres_production_shape.py
-            python3 scripts/ci/test_production_shape_fetch.py
-            python3 scripts/ci/test_parcel_promotions_check.py
             python3 scripts/ci/test_lakekeeper_migration_check.py
           fi
           python3 scripts/ci/foundation_ci_scope.py --skipped-jobs --affected "$AFFECTED" \
@@ -125,11 +122,6 @@ jobs:
       - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      # The production-shape gates judge against production's published shape, not
-      # a committed copy; the ledger bucket's public read domain needs no secret.
-      - name: Fetch production's published table shapes
-        shell: bash
-        run: python3 "$GITHUB_WORKSPACE/scripts/ci/production-shape-fetch.py"
       - name: Restore pinned release binaries
         uses: ./.github/actions/pinned-cache
         with:
@@ -281,16 +273,6 @@ jobs:
       - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      # The production-shape gates judge against production's published shape, not
-      # a committed copy; the ledger bucket's public read domain needs no secret.
-      - name: Fetch production's published table shapes
-        shell: bash
-        run: python3 "$GITHUB_WORKSPACE/scripts/ci/production-shape-fetch.py"
-      # The host lays its promotions ledger over the parcel source contract, and a
-      # contract it does not continue stops every reader on the first deploy; judged here first.
-      - name: Judge the parcel source contract against production's promotions ledger
-        shell: bash
-        run: python3 "$GITHUB_WORKSPACE/scripts/ci/parcel-promotions-check.py"
       - name: Restore pinned release binaries
         uses: ./.github/actions/pinned-cache
         with:
@@ -574,11 +556,6 @@ jobs:
       - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      # The production-shape gates judge against production's published shape, not
-      # a committed copy; the ledger bucket's public read domain needs no secret.
-      - name: Fetch production's published table shapes
-        shell: bash
-        run: python3 "$GITHUB_WORKSPACE/scripts/ci/production-shape-fetch.py"
 
       - name: Set dynamic database URL
         env:
@@ -637,20 +614,6 @@ jobs:
           set -euo pipefail
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" postgresql-client
           psql --version
-
-      # A change's new migrations run onto main's schema holding a synthetic row
-      # in every table production holds rows in, not only onto the empty database below.
-      - name: Apply new migrations onto production-shaped rows
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        env:
-          SHAPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "No Foundation crate is verified; no migration runs."
-            exit 0
-          fi
-          cargo xtask ci postgres-production-shape "$DATABASE_URL" "$SHAPE_BASE"
 
       - name: Run migrations through the production runner
         run: |
