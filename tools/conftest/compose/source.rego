@@ -1,6 +1,6 @@
 # The one thing normalization hides: where an `include:` came from. `docker compose config`
 # fetches a remote include (git, OCI) and merges it as if it were local, so the raw file is checked
-# for it before the normalized document is (scripts/guard/check-container-runtime-policy.sh).
+# for it before the normalized document is (scripts/guard/container-runtime-policy.sh).
 #
 # Prevents: a service pulled in from a repository or registry no review here ever saw — the
 # runtime policy would then judge a file whose content can change under us.

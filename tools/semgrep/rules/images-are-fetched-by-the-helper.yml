@@ -1,0 +1,23 @@
+# A CI job fetches a container image only through scripts/ci/docker-pull.sh, which retries and refuses an image without a
+# digest; a container then starts with `docker run --pull=never`, so a run can use nothing the helper did not fetch.
+#
+# Prevents: 2026-12-02 a merge-queue run died on one unretried registry request (`Get .../manifests/sha256:…: EOF`) that
+# `docker run` made by itself. dockerd retries layer downloads only, not that request.
+rules:
+  - id: images-are-fetched-by-the-helper
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      Fetch the image with scripts/ci/docker-pull.sh and start it with `docker run --pull=never ...`
+      (`--pull=never` first).
+    paths:
+      include:
+        - "*.sh"
+        - "/.github/"
+      exclude:
+        - /scripts/ci/docker-pull.sh
+        # A developer's own machine, not CI.
+        - /products/gongzzang/infra/zitadel/init-zitadel.sh
+        # Fixture of another rule.
+        - /tools/semgrep/rules/aws-credentials-stay-in-the-cli.sh
+    pattern-regex: (?m)^[^#\n]*\bdocker\s+(?:(?:image\s+)?pull|(?:container\s+)?run(?!\s+--pull=never))\b

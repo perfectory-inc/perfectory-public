@@ -13,7 +13,7 @@ use stewardship_infrastructure::PgLineageStewardshipStore;
 use uuid::Uuid;
 
 /// The platform's migrations, read at run time: cargo runs a test from its package directory, so
-/// the relative path resolves without a compile-time read (scripts/guard/build-coupling-baseline.sh).
+/// the relative path resolves without a compile-time read.
 async fn migrate(pool: &PgPool) -> TestResult {
     sqlx::migrate::Migrator::new(std::path::Path::new("../../../migrations"))
         .await?
