@@ -8,7 +8,8 @@ import unittest
 
 import aws_stack
 from aws_stack import statements
-from test_aws_prod_check import CHECKS, CONTRACT, STACK, prod_check, run
+from test_aws_prod_check import CHECKS, CONTRACT, prod_check, run
+from test_aws_prod_check_stack import STACK
 
 
 class Lambda:
