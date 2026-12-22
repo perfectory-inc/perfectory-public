@@ -3,19 +3,6 @@
 version = 4
 
 [[package]]
-name = "admin-action-domain"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "gongzzang-workspace-hack",
- "serde",
- "serde_json",
- "shared-kernel",
- "thiserror 1.0.69",
-]
-
-[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -29,19 +16,6 @@ name = "allocator-api2"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
-
-[[package]]
-name = "analysis-report-domain"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "gongzzang-workspace-hack",
- "serde",
- "serde_json",
- "shared-kernel",
- "thiserror 1.0.69",
-]
 
 [[package]]
 name = "android_system_properties"
@@ -127,19 +101,6 @@ name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
-
-[[package]]
-name = "audit-log-domain"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "gongzzang-workspace-hack",
- "serde",
- "serde_json",
- "shared-kernel",
- "thiserror 1.0.69",
-]
 
 [[package]]
 name = "autocfg"
@@ -594,19 +555,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "featured-content-domain"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "gongzzang-workspace-hack",
- "serde",
- "serde_json",
- "shared-kernel",
- "thiserror 1.0.69",
-]
-
-[[package]]
 name = "find-msvc-tools"
 version = "0.1.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -805,43 +753,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gongzzang-outbox"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "gongzzang-workspace-hack",
- "outbox-event-domain",
- "serde_json",
- "shared-kernel",
- "thiserror 1.0.69",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "gongzzang-persistence"
-version = "0.1.0"
-dependencies = [
- "admin-action-domain",
- "analysis-report-domain",
- "async-trait",
- "audit-log-domain",
- "chrono",
- "featured-content-domain",
- "gongzzang-outbox",
- "gongzzang-workspace-hack",
- "outbox-event-domain",
- "serde_json",
- "shared-kernel",
- "sqlx",
- "system-alert-domain",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "gongzzang-workspace-hack"
 version = "0.1.0"
 dependencies = [
@@ -856,13 +767,11 @@ dependencies = [
  "futures-task",
  "futures-util",
  "getrandom 0.2.17",
- "libc",
  "log",
  "memchr",
- "num-traits",
  "percent-encoding",
- "regex-automata",
- "regex-syntax",
+ "proc-macro2",
+ "quote",
  "serde",
  "serde_core",
  "serde_json",
@@ -1457,19 +1366,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
-name = "outbox-event-domain"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "gongzzang-workspace-hack",
- "serde",
- "serde_json",
- "shared-kernel",
- "thiserror 1.0.69",
-]
-
-[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1616,6 +1512,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "ulid",
  "uuid",
 ]
 
@@ -1797,18 +1694,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "737970939a87c6fa31e7acad13307bccbb017a073b695b6089a2c484f929e20e"
 dependencies = [
  "bitflags",
-]
-
-[[package]]
-name = "regex"
-version = "1.13.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f020237b6c8eed93db2e2cb53c00c60a8e1bc73da7d073199a1180401450218d"
-dependencies = [
- "aho-corasick",
- "memchr",
- "regex-automata",
- "regex-syntax",
 ]
 
 [[package]]
@@ -2101,13 +1986,9 @@ dependencies = [
 name = "shared-kernel"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "gongzzang-workspace-hack",
- "regex",
  "serde",
  "serde_json",
- "thiserror 1.0.69",
- "ulid",
  "uuid",
 ]
 
@@ -2464,19 +2345,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "system-alert-domain"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "chrono",
- "gongzzang-workspace-hack",
- "serde",
- "serde_json",
- "shared-kernel",
- "thiserror 1.0.69",
 ]
 
 [[package]]

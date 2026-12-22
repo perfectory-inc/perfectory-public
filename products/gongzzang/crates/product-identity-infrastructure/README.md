@@ -14,7 +14,6 @@ last_reviewed: 2026-11-11
 - JWT 검증(Zitadel 발급, JWKS `kid` 캐시 수명 1시간): 서명·만료·발급자·대상.
 - Axum 미들웨어: `Bearer` 추출 → 검증 → `User` 조회(`find_by_zitadel_sub`) 또는 자동 생성 →
   `Extension<AuthenticatedUser>` 주입.
-- 역할 기반 접근 제어: 토큰의 Zitadel 프로젝트 역할(`shared-kernel::member::UserRole`, 7종) 기준 `require_role` / `require_one_of_roles`.
 - 토큰 거부 목록(`JtiDenylist`, Postgres `denied_token` 표 — 웹이 쓰고 API 가 읽는다): 로그아웃·갱신 토큰 교체·역할 변경 때 토큰을 바로 무효화한다.
 - 인증 이벤트 6종(`Login`, `Logout`, `RefreshSucceeded`, `RefreshFailed`, `RoleGuardDenied`, `RoleChanged`)을
   `audit_log`에 기록.
@@ -27,7 +26,6 @@ last_reviewed: 2026-11-11
 - [`verifier`](src/verifier.rs): `JwtVerifier`
 - [`middleware`](src/middleware.rs): Axum·tower 계층(`auth_layer`)
 - [`extractor`](src/extractor.rs): `AuthenticatedUser`
-- [`role_guard`](src/role_guard.rs): `require_role`
 - [`jti_denylist`](src/jti_denylist.rs): 토큰 무효화 목록
 - [`audit`](src/audit.rs): `AuthEvent` 를 `audit_log` 에 기록
 

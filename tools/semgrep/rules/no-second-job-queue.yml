@@ -26,5 +26,4 @@ rules:
         - /**/crates/foundation-outbox/src/worker.rs
         - /**/services/identity-policy-worker/src/postgres_outbox.rs
         - /**/services/identity-policy-worker/tests/outbox_delivery.rs
-        - /**/crates/gongzzang-persistence/src/outbox.rs
     pattern-regex: (?i)\bfor\s+update\s+skip\s+locked\b

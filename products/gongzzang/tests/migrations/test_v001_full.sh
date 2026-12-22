@@ -28,12 +28,7 @@ sql_true() {
 "$SQLX_BIN" migrate run --source migrations
 
 EXPECTED_TABLES=(
-  analysis_report
   audit_log
-  outbox_event
-  admin_action
-  featured_content
-  system_alert
   # Sessions, denied tokens, refresh locks and rate windows (owner decision 8: no Valkey).
   web_session
   denied_token
@@ -69,6 +64,12 @@ FORBIDDEN_TABLES=(
   listing_photo_content_address
   listing_view_event
   listing_status_price_history
+  # Nothing wrote or read them; events leave through the platform services' outboxes.
+  admin_action
+  featured_content
+  analysis_report
+  system_alert
+  outbox_event
 )
 
 for t in "${FORBIDDEN_TABLES[@]}"; do
@@ -93,24 +94,14 @@ if ! sql_true "select 1 from pg_extension where extname='postgis';"; then
   exit 1
 fi
 
-IDX_COUNT=$(psql "$DATABASE_URL" -t -A -c "select count(*) from pg_indexes where schemaname='public' and indexname not like '%_pkey';")
-if [ "$IDX_COUNT" -lt 18 ]; then
-  echo "FAIL: expected at least 18 non-PK indexes across application tables, got $IDX_COUNT" >&2
-  exit 1
-fi
-
-if ! sql_true "select 1 from pg_constraint where conrelid='featured_content'::regclass and conname='featured_content_time_bound_chk';"; then
-  echo "FAIL: featured_content_time_bound_chk missing (V003_03)" >&2
-  exit 1
-fi
-
-if ! sql_true "select 1 from pg_constraint where conrelid='featured_content'::regclass and conname='featured_content_listing_target_is_platform_listing_id';"; then
-  echo "FAIL: a featured listing must be named by its platform listing id" >&2
+IDX_COUNT=$(psql "$DATABASE_URL" -t -A -c "select count(*) from pg_indexes where schemaname='public' and indexname not like '%_pkey' and tablename !~ '^audit_log_[0-9]{6}$';")
+if [ "$IDX_COUNT" != 7 ]; then
+  echo "FAIL: expected 7 non-PK indexes (audit_log's 3, each session table's expiry), got $IDX_COUNT" >&2
   exit 1
 fi
 
 # People are the member service's member_id (uuid, no FK); gongzzang keeps no person table.
-NON_UUID_PEOPLE=$(psql "$DATABASE_URL" -t -A -c "select count(*) from information_schema.columns where table_schema='public' and (table_name, column_name) in (('admin_action','admin_id'),('audit_log','actor_id')) and data_type <> 'uuid';")
+NON_UUID_PEOPLE=$(psql "$DATABASE_URL" -t -A -c "select count(*) from information_schema.columns where table_schema='public' and (table_name, column_name) in (('audit_log','actor_id')) and data_type <> 'uuid';")
 if [ "$NON_UUID_PEOPLE" != "0" ]; then
   echo "FAIL: person columns must be uuid member ids, $NON_UUID_PEOPLE are not" >&2
   exit 1

@@ -116,27 +116,28 @@ fn shared_cargo_command_keeps_arguments_directory_and_user_settings() {
     }
 }
 
-/// Every `cargo test` selection verify makes runs twice, under nextest and as doctests, with
+/// The `cargo test` selection verify makes runs twice, under nextest and as doctests, with
 /// the same packages, features and exclusions. Dropping the doctest half, or
 /// letting the two halves select differently, fails here.
 #[test]
 fn every_test_selection_runs_under_nextest_and_as_doctests() {
-    let mut checked = 0;
-    for area in AREAS {
-        for selection in verify_test_commands(area) {
-            let [nextest, doc] = nextest_commands(&selection);
-            assert_eq!(nextest[..3], ["nextest", "run", "--no-fail-fast"]);
-            assert_eq!(doc[..2], ["test", "--doc"]);
-            assert_eq!(nextest[3..], doc[2..], "both halves select the same tests");
-            assert_eq!(
-                doc[2..],
-                selection[1..],
-                "the selection is carried unchanged"
-            );
-            checked += 1;
-        }
+    let some = Selection::Some {
+        changed: names(&["a"]),
+        readers: vec![],
+        affected: names(&["a", "b"]),
+    };
+    for selection in [Selection::All, some] {
+        let (selection, _) = test_selection(&selection).unwrap();
+        let [nextest, doc] = nextest_commands(&selection);
+        assert_eq!(nextest[..3], ["nextest", "run", "--no-fail-fast"]);
+        assert_eq!(doc[..2], ["test", "--doc"]);
+        assert_eq!(nextest[3..], doc[2..], "both halves select the same tests");
+        assert_eq!(
+            doc[2..],
+            selection[1..],
+            "the selection is carried unchanged"
+        );
     }
-    assert!(checked >= AREAS.len());
 }
 
 /// CI runs every workspace's tests under the nextest `ci` profile (`NEXTEST_PROFILE=ci` from
@@ -276,7 +277,6 @@ fn the_crate_selection_is_read_exactly() {
 /// the changed crates' rdeps() and the readers' own package(); no selection keeps the workspace.
 #[test]
 fn an_affected_selection_narrows_clippy_and_the_tests() {
-    let foundation = AREAS.iter().find(|area| area.slug == "foundation").unwrap();
     let some = Selection::Some {
         changed: names(&["foundation-outbox"]),
         readers: names(&["catalog-application"]),
@@ -296,9 +296,7 @@ fn an_affected_selection_narrows_clippy_and_the_tests() {
             "foundation-outbox"
         ])[..]
     );
-    let tests = test_selections(foundation, &some);
-    assert_eq!(tests.len(), 1);
-    let (command, filterset) = &tests[0];
+    let (command, filterset) = test_selection(&some).unwrap();
     assert!(!command.contains(&"--workspace".to_owned()));
     assert_eq!(command.iter().filter(|arg| *arg == "-p").count(), 3);
     assert_eq!(
@@ -312,43 +310,19 @@ fn an_affected_selection_narrows_clippy_and_the_tests() {
         affected: vec![],
     };
     assert_eq!(clippy_command(&nothing), None);
-    assert!(test_selections(foundation, &nothing).is_empty());
+    assert_eq!(test_selection(&nothing), None);
 
     assert!(clippy_command(&Selection::All)
         .unwrap()
         .contains(&"--workspace".to_owned()));
-    let full: Vec<Vec<String>> = test_selections(foundation, &Selection::All)
-        .into_iter()
-        .map(|(command, filterset)| {
-            assert_eq!(filterset, None);
-            command
-        })
-        .collect();
-    assert_eq!(full, verify_test_commands(foundation));
-}
-
-/// A feature-gated package keeps its own default-features stage under a selection, so its
-/// live suite is never compiled into the offline run (as in `verify_test_commands`).
-#[test]
-fn an_affected_feature_gated_package_keeps_its_own_stage() {
-    let gongzzang = AREAS.iter().find(|area| area.slug == "gongzzang").unwrap();
-    let some = Selection::Some {
-        changed: names(&["gongzzang-persistence"]),
-        readers: vec![],
-        affected: names(&["gongzzang-api", "gongzzang-persistence"]),
-    };
-    let commands: Vec<Vec<String>> = test_selections(gongzzang, &some)
-        .into_iter()
-        .map(|(command, _)| command)
-        .collect();
     assert_eq!(
-        commands,
-        vec![
-            names(&["test", "--locked", "--all-features", "-p", "gongzzang-api"]),
-            names(&["test", "--locked", "-p", "gongzzang-persistence"]),
-        ]
+        test_selection(&Selection::All),
+        Some((
+            names(&["test", "--locked", "--workspace", "--all-features"]),
+            None
+        ))
     );
-    assert!(some.verifies("gongzzang-persistence") && !some.verifies("gongzzang-web"));
+    assert!(some.verifies("foundation-api") && !some.verifies("foundation-web"));
     assert!(Selection::All.verifies("anything"));
 }
 
@@ -581,7 +555,7 @@ fn live_lane_runs_only_its_declared_targets_and_never_sweeps_the_workspace() {
     assert!(!lane.required_env.is_empty());
 
     let targets = targets_of(area, lane);
-    let commands = lane_commands(lane, &targets);
+    let commands = lane_commands(&targets);
     assert!(!targets.is_empty(), "the postgres lane found no target");
     assert_eq!(commands.len(), targets.len());
     for command in &commands {
@@ -603,7 +577,7 @@ fn every_live_lane_runs_as_one_serial_cargo_test_process() {
     let mut checked = 0;
     for area in AREAS {
         for lane in area.live_lanes {
-            for command in lane_commands(lane, &targets_of(area, lane)) {
+            for command in lane_commands(&targets_of(area, lane)) {
                 assert_eq!(
                     command[0], "test",
                     "{} lane {}: {command:?}",
@@ -627,114 +601,6 @@ fn every_live_lane_runs_as_one_serial_cargo_test_process() {
         }
     }
     assert!(checked > 0, "no lane command was checked");
-}
-
-/// A feature-gated lane needs the OPPOSITE flags of an `#[ignore]` lane, and
-/// getting it wrong is silent.
-///
-/// gongzzang's 20 integration targets carry zero `#[ignore]`; they are
-/// compiled out by `#![cfg(feature = "integration")]`. Running them the
-/// `#[ignore]` way fails twice over: without `--features integration` the
-/// suite is an empty file that cannot even reference the code it tests, and
-/// `--ignored` then selects none of the (nonexistent) tests. cargo exits 0.
-/// That is the original defect reproduced one layer up, in the lane that
-/// was supposed to end it.
-#[test]
-fn feature_gated_lane_compiles_its_suite_and_never_filters_on_ignored() {
-    let area = AREAS.iter().find(|area| area.slug == "gongzzang").unwrap();
-    let lane = area
-        .live_lanes
-        .iter()
-        .find(|lane| lane.name == "postgres")
-        .expect("gongzzang must declare a postgres live lane");
-
-    let targets = targets_of(area, lane);
-    let commands = lane_commands(lane, &targets);
-    assert!(!targets.is_empty(), "the gongzzang lane found no target");
-    assert_eq!(commands.len(), targets.len());
-    for command in &commands {
-        assert!(
-            command
-                .windows(2)
-                .any(|pair| pair == ["--features", "integration"]),
-            "without the feature the suite is compiled out and nothing runs: {command:?}"
-        );
-        assert!(
-            !command.iter().any(|arg| arg == "--ignored"),
-            "nothing in this suite is #[ignore]; --ignored selects zero tests \
-                 and cargo still exits 0: {command:?}"
-        );
-    }
-}
-
-/// The reverse mistake must stay impossible too: an `#[ignore]` lane that
-/// gained a stray `--features` would be enabling a feature its area does not
-/// define, and one that lost `--ignored` would run zero tests just as
-/// silently.
-#[test]
-fn ignore_gated_lane_keeps_ignored_and_enables_no_feature() {
-    for area in AREAS.iter().filter(|area| area.slug != "gongzzang") {
-        for lane in area.live_lanes {
-            for command in lane_commands(lane, &targets_of(area, lane)) {
-                assert!(
-                    command.iter().any(|arg| arg == "--ignored"),
-                    "{}/{} is #[ignore]-gated: {command:?}",
-                    area.slug,
-                    lane.name
-                );
-                assert!(
-                    !command.iter().any(|arg| arg == "--features"),
-                    "{}/{} declares no feature gate: {command:?}",
-                    area.slug,
-                    lane.name
-                );
-            }
-        }
-    }
-}
-
-/// `verify` is the DB-less run, so it must not switch a live suite on —
-/// and it must learn which suites those are from the lane table, not from a
-/// hand-maintained bool beside it.
-///
-/// `--all-features` enables `gongzzang-persistence/integration`, which
-/// compiles the twenty live suites into a run that has no database; they
-/// panic on the first connection. The old `two_stage_test: bool` encoded
-/// the workaround as a separate fact that happened to agree with the lane.
-/// Deriving it means the two can never disagree.
-#[test]
-fn a_feature_gated_suite_is_excluded_from_the_backendless_default_run() {
-    let gongzzang = AREAS.iter().find(|area| area.slug == "gongzzang").unwrap();
-    assert_eq!(
-        verify_test_commands(gongzzang),
-        vec![
-            names(&[
-                "test",
-                "--locked",
-                "--workspace",
-                "--all-features",
-                "--exclude",
-                "gongzzang-persistence"
-            ]),
-            names(&["test", "--locked", "-p", "gongzzang-persistence"]),
-        ],
-        "stage one keeps --all-features off the live package; stage two runs \
-             that package with its backend-free defaults"
-    );
-
-    for slug in ["foundation", "identity"] {
-        let area = AREAS.iter().find(|area| area.slug == slug).unwrap();
-        assert_eq!(
-            verify_test_commands(area),
-            vec![names(&[
-                "test",
-                "--locked",
-                "--workspace",
-                "--all-features"
-            ])],
-            "{slug} gates with #[ignore], which --all-features cannot switch on"
-        );
-    }
 }
 
 /// A lane's `required_env` has to name what its targets actually read, or
@@ -792,7 +658,7 @@ fn executed_test_count_reads_what_libtest_actually_ran() {
         );
     // No summary at all (a build that produced no test binary) is also zero,
     // never "assume it was fine".
-    assert_eq!(executed_test_count("Compiling gongzzang-persistence\n"), 0);
+    assert_eq!(executed_test_count("Compiling some-crate\n"), 0);
 
     // The three variants of the summary line this parser must survive. Each
     // one is a real shape libtest or cargo emits, and each would silently
@@ -838,7 +704,7 @@ fn executed_test_count_reads_what_libtest_actually_ran() {
 #[test]
 fn a_lane_target_that_executed_nothing_is_a_failure_not_a_pass() {
     let target = LaneTarget {
-        package: "gongzzang-persistence".to_owned(),
+        package: "some-crate".to_owned(),
         select: vec!["--test".to_owned(), "user_integration".to_owned()],
     };
     let zero = "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s";
@@ -846,7 +712,7 @@ fn a_lane_target_that_executed_nothing_is_a_failure_not_a_pass() {
     let verdict = lane_target_verdict("gongzzang", "postgres", &target, zero);
 
     let message = verdict.expect_err("a target that ran nothing must not report success");
-    assert!(message.contains("gongzzang-persistence"), "{message}");
+    assert!(message.contains("some-crate"), "{message}");
     assert!(message.contains("user_integration"), "{message}");
     assert!(message.contains("0 tests"), "{message}");
 

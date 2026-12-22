@@ -2,8 +2,8 @@
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use shared_kernel::id::{AuditLogMarker, Id};
 use sqlx::PgPool;
+use ulid::Ulid;
 
 /// 인증 흐름에서 발생하는 6 종 이벤트.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -95,6 +95,11 @@ impl AuthEvent {
     }
 }
 
+/// `audit_log.id`: `aud_` 와 ULID 26자, 30자.
+fn row_id() -> String {
+    format!("aud_{}", Ulid::new())
+}
+
 /// `audit_log` 에 인증 이벤트를 기록해요.
 ///
 /// `actor_id` 는 NULL — 회원 id 는 회원 서비스가 알고, 본 함수는 시스템 이벤트로만 남겨요.
@@ -112,7 +117,6 @@ pub async fn write(
     event: &AuthEvent,
     correlation_id: &str,
 ) -> Result<(), sqlx::Error> {
-    let id = Id::<AuditLogMarker>::new();
     // AuthEvent 는 항상 직렬화 가능 — 실패 시 Null 폴백.
     let payload = serde_json::to_value(event).unwrap_or(serde_json::Value::Null);
 
@@ -124,7 +128,7 @@ pub async fn write(
         VALUES ($1, NULL, $2, 'user', $3, NULL, $4, $5, $6)
         ",
     )
-    .bind(id.as_str())
+    .bind(row_id())
     .bind(event.action())
     .bind(event.user_sub())
     .bind(&payload)
@@ -178,13 +182,11 @@ mod tests {
 
     /// W125: `aud_` id 는 PID 와 0 패딩만 남는 손수 만든 문자열이라 프로세스마다 상수였고,
     /// `audit_log` 기본 키가 첫 인증 이벤트 뒤 모든 INSERT 를 거부했다. `write` 가 쓰는
-    /// shared-kernel ULID 는 같은 프로세스 안에서 연달아 만들어도 서로 달라야 한다.
+    /// ULID 는 같은 프로세스 안에서 연달아 만들어도 서로 달라야 한다.
     #[test]
     fn audit_row_ids_are_distinct_within_one_process() {
         use std::collections::HashSet;
-        let ids: HashSet<String> = (0..10_000)
-            .map(|_| Id::<AuditLogMarker>::new().as_str().to_owned())
-            .collect();
+        let ids: HashSet<String> = (0..10_000).map(|_| row_id()).collect();
         assert_eq!(ids.len(), 10_000);
         assert!(ids
             .iter()

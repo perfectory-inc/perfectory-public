@@ -7,21 +7,8 @@ last_reviewed: 2026-11-05
 
 # shared-kernel
 
-공짱 도메인 공유 값 객체 (Pnu, BusinessNumber 등) crate예요. 모듈 목록 정본은 `src/lib.rs`.
-
-## 책임
-
-- BC 간 공통 어휘 (Pnu, Id prefix marker, `DomainEvent`, `MutationContext`, ...)
-- *Aggregate*는 각 capability crate에 속해요 (예: `crates/admin-action-domain`)
-- DB·HTTP·외부 API 의존 없음 — 순수 값 객체만
-
-## 의존
-
-- `ulid` — domain ID 생성
-- `chrono` — 시각 (UTC 저장 + KST 표시)
-- `serde` / `serde_json` — 직렬화 (DB·HTTP 양쪽)
-- `thiserror` — 에러 enum
-- `regex` + `std::sync::LazyLock` — `Email` 검증
+공짱 크레이트들이 함께 쓰는 회원 값(`MemberId`, `UserRole`)이에요. 모듈 목록 정본은 `src/lib.rs`.
+DB·HTTP·외부 API에 의존하지 않아요.
 
 ## 추가/변경 흐름
 

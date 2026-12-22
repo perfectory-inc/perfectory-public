@@ -2,10 +2,8 @@
 //!
 //! A live test names its lane where it is written: `#[ignore = "live:<lane>: <why>"]` in a cargo
 //! test target (`<crate>/tests/<target>.rs` and its `tests/<target>/` modules) or beside the code it
-//! tests, anywhere under `<crate>/src`; or a file-level
-//! `#![cfg(feature = "<f>")]` for an area whose lane is `LaneGating::Feature("<f>")`. The lane
-//! table in `main.rs` keeps only each lane's name, environment and gating, so no list of targets
-//! exists to fall behind the tests.
+//! tests, anywhere under `<crate>/src`. The lane table in `main.rs` keeps only each lane's name and
+//! environment, so no list of targets exists to fall behind the tests.
 //!
 //! [`check`] reads the `Area` table: every live target belongs to one declared
 //! lane, every Python test file to one suite (or a workflow), every Cargo workspace to an area,
@@ -15,7 +13,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use crate::{Area, LaneGating, LiveLane, LOCAL_ONLY_SCRIPTS};
+use crate::{Area, LOCAL_ONLY_SCRIPTS};
 
 /// What one `cargo test -p <package> <select>` runs: a target of `tests/` (`--test <name>`), or the
 /// tests a package keeps under `src`, in its library and its binaries.
@@ -112,13 +110,6 @@ fn named_lane(reason: &str) -> Option<&str> {
     (!lane.is_empty() && !lane.contains(char::is_whitespace)).then_some(lane)
 }
 
-fn feature_gate(source: &str) -> Option<&str> {
-    source.lines().find_map(|line| {
-        line.strip_prefix("#![cfg(feature = \"")
-            .and_then(|rest| rest.strip_suffix("\")]"))
-    })
-}
-
 /// The live tests a package keeps under `src`, as one target: where they are, their reasons, the target.
 fn own_tests(root: &Path, manifest: &Path) -> Option<(String, Vec<Option<String>>, LaneTarget)> {
     let package = package_name(&std::fs::read_to_string(manifest).ok()?)?;
@@ -155,12 +146,9 @@ pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarg
             names.join(", ")
         }
     };
-    // A feature-gated lane passes no `--ignored`, so it cannot run a test kept under `src`.
-    let gated = |lane: &LiveLane| lane.gating != LaneGating::Ignored;
-    let own = !area.live_lanes.iter().any(gated);
     let mut found = Vec::new();
     for file in files_under(&root.join(area.dir)) {
-        if own && file.file_name().is_some_and(|name| name == "Cargo.toml") {
+        if file.file_name().is_some_and(|name| name == "Cargo.toml") {
             found.extend(own_tests(root, &file));
         }
         let Some(tests_dir) = file.parent() else {
@@ -191,22 +179,6 @@ pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarg
             package,
             select: vec!["--test".to_owned(), test.to_owned()],
         };
-        if let Some(feature) = feature_gate(&main) {
-            match area
-                .live_lanes
-                .iter()
-                .find(|lane| matches!(lane.gating, LaneGating::Feature(gate) if gate == feature))
-            {
-                Some(lane) => targets.push((lane.name, target)),
-                None => problems.push(format!(
-                    "{at}: gated by feature \"{feature}\", but {} has no lane gated by that feature \
-                     (lanes: {})",
-                    area.slug,
-                    known()
-                )),
-            }
-            continue;
-        }
         let mut reasons = ignore_reasons(&main);
         for module in files_under(&tests_dir.join(test)) {
             if let Ok(source) = std::fs::read_to_string(&module) {
@@ -239,15 +211,7 @@ pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarg
             1 => {
                 let name = lanes.pop_first().unwrap_or_default();
                 match lane_named(&name) {
-                    Some(LiveLane {
-                        name,
-                        gating: LaneGating::Ignored,
-                        ..
-                    }) => targets.push((*name, target)),
-                    Some(_) => problems.push(format!(
-                        "{at}: names lane '{name}', which is feature-gated: its tests \
-                         are not #[ignore] but compiled behind the feature"
-                    )),
+                    Some(lane) => targets.push((lane.name, target)),
                     None => problems.push(format!(
                         "{at}: names lane '{name}', which {} does not declare (lanes: {})",
                         area.slug,

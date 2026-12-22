@@ -75,7 +75,7 @@ bash scripts/sqlx-migrate.sh
 루트 `.github/workflows/ci.yml`의 `gongzzang-db` 작업이 main 에 올라간 뒤 돌아요.
 PostGIS 컨테이너에 전체 마이그레이션을 적용하고 `tests/migrations/test_v001_full.sh`(테이블·인덱스 수 등
 스키마 불변식), `tests/migrations/test_v002_audit_immutable.sh`, `cargo xtask integration gongzzang postgres`
-(persistence 통합 시험)를 실행해요. 실패하면 `main-health`가 그 변경을 되돌려요.
+(DB가 필요한 Rust 시험)를 실행해요. 실패하면 `main-health`가 그 변경을 되돌려요.
 
 ## 블루-그린 호환 변경 패턴 (DDL 안전성)
 

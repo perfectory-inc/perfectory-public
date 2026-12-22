@@ -56,13 +56,8 @@ cargo xtask verify gongzzang
 
 Cargo 워크스페이스 멤버의 정본은 [`Cargo.toml`](./Cargo.toml) `[workspace].members` 다. 묶음별로 보면:
 
-- `crates/shared-kernel` — 공용 타입·오류
-- 도메인 크레이트 17종 (`crates/*-domain`) — 소비자용(사용자·매물·매물 사진·실거래·
-  법원경매·관심 매물·검색 기록·분석 보고서·알림) +
-  운영(감사 기록·아웃박스 이벤트·관리자 조치·사업자 확인·매물 검토·
-  매물 신고·추천 콘텐츠·시스템 경보)
-- 지원 크레이트 — `gongzzang-persistence`·`gongzzang-outbox`·`foundation-platform-client`·
-  `product-identity-infrastructure`·`circuit-breaker`
+- `crates/shared-kernel` — 크레이트들이 함께 쓰는 회원 값
+- 지원 크레이트 — `foundation-platform-client`·`product-identity-infrastructure`·`circuit-breaker`
   (+ hakari `gongzzang-workspace-hack`)
 - `services/` — [`gongzzang-api`](./services/gongzzang-api/README.md)(HTTP API)
 
@@ -71,7 +66,7 @@ pnpm 워크스페이스(정본 [`pnpm-workspace.yaml`](./pnpm-workspace.yaml)) �
 
 ## 기술 구성 (요약)
 
-Rust + Axum + SQLx · Next.js + React + TypeScript · PostgreSQL + PostGIS · Zitadel(OIDC) · Valkey ·
+Rust + Axum + SQLx · Next.js + React + TypeScript · PostgreSQL + PostGIS · Zitadel(OIDC) ·
 Biome · Turborepo. 버전·전체 목록과 정본 지도는 [TECH.md](./TECH.md)가 정본이다.
 
 ## 진입점 (라우팅)
