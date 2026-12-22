@@ -13,6 +13,9 @@
 #                             #alerts; they decide no deploy.
 #   osv-scan.sh sarif <path>  the full scan of the checkout as SARIF, for code scanning; findings are
 #                             not a failure, a scan that did not complete is.
+#   osv-scan.sh images <path> how many known vulnerabilities each image AWS runs holds (its operating system's
+#                             packages too, which no lockfile names) and how many have a fix, as Markdown; counted,
+#                             never judged. A scan that did not complete fails.
 #
 # Upstream's reusable PR workflow checks out $GITHUB_BASE_REF, which GitHub sets only for pull
 # requests: in a merge group it would compare the head with itself. This runs the same two binaries
@@ -65,6 +68,38 @@ if [[ "${1:-}" == sarif ]]; then
   scanner "$PWD" sarif osv.sarif
   mkdir -p "${2%/*}"
   cp "$work/out/osv.sarif" "$2"
+  exit 0
+fi
+
+if [[ "${1:-}" == images ]]; then
+  mkdir -p "${2%/*}"
+  python3 scripts/deploy/aws-release-images.py --newest >"$work/images"
+  bash scripts/ci/docker-pull.sh "$OSV_IMAGE"
+  printf '| image | platform | found | fixable |\n|---|---|---|---|\n' >"$2"
+  while read -r name platform image; do
+    DOCKER_DEFAULT_PLATFORM="$platform" bash scripts/ci/docker-pull.sh "$image"
+    docker save --output "$work/out/image.tar" "$image"
+    status=0
+    docker run --pull=never --rm -v "$work/out:/out" --entrypoint /root/osv-scanner "$OSV_IMAGE" \
+      scan image --archive /out/image.tar --format=table --output-file=/out/image.txt </dev/null || status=$?
+    # 0 none, 1 some, 128 no package it can read (a static binary alone).
+    case "$status" in
+      0) found="0" fixable="0" ;;
+      1)
+        found="$(grep -m1 -E '^Total [0-9]+ packages? affected' "$work/out/image.txt")"
+        fixable="$(grep -m1 -oE '^[0-9]+ vulnerabilit(y|ies) (has|have) (a )?fix(es)? available' "$work/out/image.txt" || echo 0)"
+        ;;
+      128) found="no package to read" fixable="" ;;
+      *)
+        echo "::error::OSV-Scanner did not complete on $name (exit $status)"
+        exit 1
+        ;;
+    esac
+    echo "| $name | $platform | $found | ${fixable%% *} |" | tee -a "$2"
+    # A runner's disk does not hold them all at once.
+    docker image rm --force "$image" >/dev/null
+    rm -f "$work/out/image.tar" "$work/out/image.txt"
+  done <"$work/images"
   exit 0
 fi
 
