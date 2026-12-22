@@ -246,6 +246,43 @@ fn every_multi_member_workspace_keeps_a_workspace_hack() {
     }
 }
 
+/// A stale workspace-hack crate is excused only while the lock's last commit is Renovate's.
+#[test]
+fn only_renovates_lock_excuses_a_stale_workspace_hack() {
+    let dir = std::env::temp_dir().join(format!("xtask-hakari-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = |args: &[&str]| {
+        let done = Command::new("git").arg("-C").arg(&dir).args(args).output();
+        assert!(done.unwrap().status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    let mut answers = Vec::new();
+    for (author, file) in [
+        ("renovate[bot]", "Cargo.lock"),
+        ("a person", "README.md"),
+        ("a person", "Cargo.lock"),
+    ] {
+        std::fs::write(dir.join(file), format!("{author} {file}")).unwrap();
+        git(&["add", file]);
+        let (name, email) = (format!("user.name={author}"), "user.email=t@example.com");
+        git(&[
+            "-c",
+            &name,
+            "-c",
+            email,
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            file,
+        ]);
+        answers.push(renovate_wrote_the_lock(&dir));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(answers, [true, true, false]);
+}
+
 fn names(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
 }

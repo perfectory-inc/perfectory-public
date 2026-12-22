@@ -54,8 +54,11 @@ allow = [
 # borrow-or-share (MIT-0, OSI approved: MIT without the attribution clause) is a dependency of fluent-uri under
 # jsonschema's `referencing`, the validator foundation's takeover verdict holds each document to the schema
 # registry with. MIT-0 asks less than MIT.
+# minicbor (BlueOak-1.0.0, OSI approved, permissive: a copy comes with the license's text or its link) is new in the
+# locks: the weekly lockfile maintenance brings it in as a transitive dependency.
 exceptions = [
     { crate = "borrow-or-share", allow = ["MIT-0"] },
+    { crate = "minicbor", allow = ["BlueOak-1.0.0"] },
 ]
 
 [bans]
