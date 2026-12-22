@@ -18,7 +18,8 @@ import fnmatch
 import re
 import unittest
 
-from test_aws_ci_identity import ROOT_STACK, ceiling, ci, contract, resolve
+from aws_stack import stack, statements
+from test_aws_ci_identity import CI_STACK, ROOT_STACK, ceiling, ci, contract, resolve
 
 ACCOUNT = contract()["account"]["id"]
 REGION = contract()["region"]
@@ -60,7 +61,6 @@ def _managed_iam() -> list[str]:
 
 
 def _identity_writes() -> list[str]:
-    from aws_stack import stack
     return stack(ROOT_STACK)["locals"]["identity_writes"]
 
 
@@ -126,6 +126,20 @@ def refused(statements: list[dict], action: str, resources: list[str], context: 
             if acts and on and all(_condition(test, variable, wanted, context) for test, variable, wanted in statement["Condition"]):
                 return True
     return False
+
+
+def _actions(value: object) -> list[str]:
+    named = re.fullmatch(r"\$\{local\.([a-z_]+)\}", value) if isinstance(value, str) else None
+    return stack(ROOT_STACK)["locals"][named.group(1)] if named else values(value)
+
+
+def cancelled(grants: dict[str, dict], denies: dict[str, dict]) -> list[str]:
+    """The granted actions a Deny refuses on every resource and with no condition: an explicit deny wins, so a grant
+    of one never works. A Deny on some resources is `refused`'s, request by request."""
+    whole = [action for deny in denies.values() if deny.get("effect") == "Deny" and deny.get("resources") == ["*"]
+             and not deny.get("condition") and "actions" in deny for action in _actions(deny["actions"])]
+    return [f"{sid}: {action}" for sid, grant in grants.items() if grant.get("effect", "Allow") == "Allow"
+            for action in grant.get("actions", []) if _matches(action, whole, False)]
 
 
 def arn(service: str, tail: str, region: str = "") -> str:
@@ -201,6 +215,18 @@ class TheCeilingsDecisions(unittest.TestCase):
         for action, resources, context, expected in matrix():
             with self.subTest(action=action, resource=resources[0]):
                 self.assertEqual(refused(statements, action, resources, context), expected)
+
+    def test_no_ci_role_is_granted_a_call_the_fixed_layer_refuses_outright(self) -> None:
+        # Such a grant plans green on every branch and fails first on main's apply: 2026-12-22, the edge role's
+        # ssm:GetParametersByPath, under the guard every CI role carries.
+        denies = {**ceiling(), **statements("data.aws_iam_policy_document.ai_node_guard", ROOT_STACK)}
+        documents = stack(CI_STACK)["data"]["aws_iam_policy_document"]
+        self.assertIn("cloudflare", documents)
+        for name in documents:
+            grants = statements(f"data.aws_iam_policy_document.{name}", CI_STACK)
+            self.assertEqual(cancelled(grants, denies), [], name)
+        self.assertEqual(cancelled({"Read": {"actions": ["ssm:GetParametersByPath", "ssm:GetParameter"]}}, denies),
+                         ["Read: ssm:GetParametersByPath"])
 
 
 if __name__ == "__main__":
