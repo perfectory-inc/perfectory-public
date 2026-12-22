@@ -21,39 +21,33 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{ensure, Context};
 use chrono::{DateTime, Months, NaiveDate, Utc};
-use collection_application::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
+use collection_application::ports::BronzeIngestUnitOfWork;
 use collection_application::{
     plan_public_data_bulk_file_storage_location, public_data_bulk_file_request_params,
-    BronzeCommitter, PlannedStreamingBronzeObject, PublicDataBulkFileIdentity,
-    PublicDataBulkFileStorageLocationInput, StreamingBronzeRecord,
+    PublicDataBulkFileIdentity, PublicDataBulkFileStorageLocationInput,
+    PublicDataBulkFileStorageLocationPlan,
 };
 use collection_domain::{
-    build_bronze_content_object_key, source_slug, IngestionRun, IngestionRunStatus,
-    IngestionTrigger, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat,
+    build_bronze_content_object_key, source_slug, IngestionTrigger, SourceAuthKind,
+    SourceCatalogEntry, SourcePayloadFormat,
 };
 use foundation_outbox::ObjectStorageStreamingService;
-use foundation_publisher_collection::bulk_streaming_bronze::{
-    BronzeStreamingObjectStorageWriter, HashedLocalFile,
-};
-use foundation_shared_kernel::{
-    ids::{IngestionRunId, SourceCatalogId},
-    ObjectKey,
-};
+use foundation_publisher_collection::bulk_streaming_bronze::HashedLocalFile;
+use foundation_shared_kernel::ids::{IngestionRunId, SourceCatalogId};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt as _;
 use uuid::Uuid;
 
+use crate::bronze_file_landing::{content_named_payload, land_stream, ProviderFile, StreamLanding};
 use crate::juso_electronic_map_collect::{Kind, SourceContract};
 use crate::public_data_control_support::write_json_file;
 
 const PROVIDER: &str = "juso.go.kr";
 const ZIP_MAGIC: &[u8] = b"PK\x03\x04";
-const BRONZE_CACHE_CONTROL: &str = "no-store, max-age=0";
-const BRONZE_COMMITTER: BronzeCommitter = BronzeCommitter::new();
 const READ_CHUNK_BYTES: usize = 1024 * 1024;
 /// A transfer still in progress (a browser's or a copy's partial file) is not a placed file.
 const IN_PROGRESS_SUFFIXES: [&str; 4] = [".part", ".crdownload", ".tmp", ".partial"];
@@ -303,30 +297,21 @@ pub(crate) fn identity(
     }
 }
 
-/// The object key of a placed zip in the base's Bronze: the planned key, named by the checksum.
-pub(crate) fn object_key(
+/// The planned location of a placed zip in the base's Bronze; its object is named by the checksum.
+fn location(
     base: &BaseContract,
     file: &PlacedFile,
     layout: &ZipLayout,
-    checksum_sha256: &str,
     run_id: IngestionRunId,
     at: DateTime<Utc>,
-) -> anyhow::Result<(
-    ObjectKey,
-    collection_application::PublicDataBulkFileStorageLocationPlan,
-)> {
-    let slug = source_slug(PROVIDER, &base.source)?;
-    let location =
-        plan_public_data_bulk_file_storage_location(&PublicDataBulkFileStorageLocationInput {
-            source_slug: &slug,
-            ingest_date: at.date_naive(),
-            ingestion_run_id: run_id,
-            identity: identity(base, file, layout),
-        })
-        .with_context(|| format!("failed to plan the {} object", base.source))?;
-    let key = build_bronze_content_object_key(&location.object_key, checksum_sha256)
-        .context("failed to name the content-addressed base key")?;
-    Ok((key, location))
+) -> anyhow::Result<PublicDataBulkFileStorageLocationPlan> {
+    plan_public_data_bulk_file_storage_location(&PublicDataBulkFileStorageLocationInput {
+        source_slug: &source_slug(PROVIDER, &base.source)?,
+        ingest_date: at.date_naive(),
+        ingestion_run_id: run_id,
+        identity: identity(base, file, layout),
+    })
+    .with_context(|| format!("failed to plan the {} object", base.source))
 }
 
 /// The file's SHA-256 and whether it starts as a zip, read in bounded chunks.
@@ -462,42 +447,20 @@ where
     Uow: BronzeIngestUnitOfWork + ?Sized,
     Storage: ObjectStorageStreamingService + ?Sized,
 {
-    let source = uow
-        .upsert_source_catalog_entry(&base_source_entry(contract, base, at)?)
-        .await
-        .with_context(|| format!("failed to upsert the {} source", base.source))?;
     let run_id = IngestionRunId::new(Uuid::new_v4());
-    let (key, location) = object_key(base, file, layout, checksum_sha256, run_id, at)?;
-    let writer = match storage
-        .read_object_sha256_and_size_by_rehash(key.as_str())
-        .await
-        .with_context(|| format!("failed to read back {}", key.as_str()))?
-    {
-        None => BronzeStreamingObjectStorageWriter::hashed_file(
-            storage,
-            "application/zip".to_owned(),
-            HashedLocalFile {
-                path: file.path.clone(),
-                checksum_sha256: checksum_sha256.to_owned(),
-                size_bytes: file.size_bytes,
-                owner: None,
-            },
-        ),
-        Some(held)
-            if held.checksum_sha256 == checksum_sha256 && held.size_bytes == file.size_bytes =>
-        {
-            BronzeStreamingObjectStorageWriter::already_present(
-                storage,
-                "application/zip".to_owned(),
-            )
-        }
-        Some(held) => bail!(
-            "{} holds sha256 {} ({} bytes), not the placed file it names",
-            key.as_str(),
-            held.checksum_sha256,
-            held.size_bytes
-        ),
-    };
+    let location = location(base, file, layout, run_id, at)?;
+    let payload = content_named_payload(
+        storage,
+        &location,
+        "application/zip",
+        HashedLocalFile {
+            path: file.path.clone(),
+            checksum_sha256: checksum_sha256.to_owned(),
+            size_bytes: file.size_bytes,
+            owner: None,
+        },
+    )
+    .await?;
     let juso_base = json!({
         "month": file.month,
         "item": base.item.rtl_dta_dtl_sn,
@@ -506,86 +469,33 @@ where
         "members": layout.members,
         "replay_from": base.replay_from(&file.month)?.to_string(),
     });
-    let run = uow
-        .create_ingestion_run(&IngestionRun {
-            id: run_id,
-            source_catalog_id: source.id,
+    let identity = identity(base, file, layout);
+    let mut request_params = public_data_bulk_file_request_params(&identity);
+    request_params["juso_base"] = juso_base.clone();
+    let outcome = land_stream(
+        uow,
+        StreamLanding {
+            source: &base_source_entry(contract, base, at)?,
             trigger: IngestionTrigger::Scheduled,
-            status: IngestionRunStatus::Running,
-            request_params: json!({
+            run_id,
+            run_params: json!({
                 "operation": format!("juso_{}", base.source),
                 "juso_base": juso_base,
                 "objects": 1,
             }),
-            started_at: at,
-            finished_at: None,
-            logical_records_seen: 0,
-            objects_written: 0,
-            error_message: None,
-            created_at: at,
-            updated_at: at,
-            version: 1,
-        })
-        .await
-        .with_context(|| format!("failed to create the {} run", base.source))?;
-    let identity = identity(base, file, layout);
-    let mut request_params = public_data_bulk_file_request_params(&identity);
-    request_params["juso_base"] = juso_base;
-    let slug = source_slug(PROVIDER, &base.source)?;
-    let planned = PlannedStreamingBronzeObject {
-        cache_control: BRONZE_CACHE_CONTROL.to_owned(),
-        expected_size_bytes: file.size_bytes,
-        record: StreamingBronzeRecord {
-            object_key: key.clone(),
-            content_type: "application/zip".to_owned(),
-            source_catalog_id: source.id,
-            ingestion_run_id: run.id,
-            source_partition_key: location.source_partition_key.clone(),
-            source_identity_key: location.source_identity_key.clone(),
-            dedupe_key_prefix: format!("{slug}:{}", location.source_identity_key),
+            location,
+            payload,
             request_params,
-            snapshot_period: location.snapshot_period,
-            snapshot_date: location.snapshot_date,
-            snapshot_granularity: location.snapshot_granularity,
-            snapshot_basis: location.snapshot_basis,
-            provider_file_id: Some(identity.provider_file_id),
-            provider_file_name: Some(file.name.clone()),
+            provider_file: ProviderFile {
+                id: identity.provider_file_id,
+                name: file.name.clone(),
+            },
             provider_updated_at: None,
-            collected_at: at,
+            at,
         },
-    };
-    let committed = BRONZE_COMMITTER
-        .commit_streaming_bulk(&writer, uow, planned)
-        .await
-        .with_context(|| format!("failed to commit {}", key.as_str()));
-    let (status, error_message) = match &committed {
-        Ok(outcome) if outcome.checksum_sha256 == checksum_sha256 => {
-            (IngestionRunStatus::Succeeded, None)
-        }
-        Ok(outcome) => (
-            IngestionRunStatus::Failed,
-            Some(format!(
-                "Bronze holds sha256 {} at {}",
-                outcome.checksum_sha256,
-                key.as_str()
-            )),
-        ),
-        Err(error) => (IngestionRunStatus::Failed, Some(format!("{error:#}"))),
-    };
-    let succeeded = status == IngestionRunStatus::Succeeded;
-    uow.complete_ingestion_run(CompleteIngestionRunCommand {
-        id: run.id,
-        status,
-        finished_at: Utc::now(),
-        logical_records_seen: 0,
-        objects_written: u64::from(succeeded),
-        error_message: error_message.clone(),
-    })
-    .await
-    .with_context(|| format!("failed to complete the {} run", base.source))?;
-    committed?;
-    ensure!(succeeded, "{}", error_message.unwrap_or_default());
-    Ok(key.as_str().to_owned())
+    )
+    .await?;
+    Ok(outcome.object_key)
 }
 
 /// The live ports a landing writes through.
@@ -644,17 +554,11 @@ where
             )
             .await?
         } else {
-            object_key(
-                base,
-                file,
-                &layout,
-                &checksum,
-                IngestionRunId::new(Uuid::new_v4()),
-                at,
-            )?
-            .0
-            .as_str()
-            .to_owned()
+            let planned = location(base, file, &layout, IngestionRunId::new(Uuid::new_v4()), at)?;
+            build_bronze_content_object_key(&planned.object_key, &checksum)
+                .context("failed to name the content-addressed base key")?
+                .as_str()
+                .to_owned()
         };
         let entry = json!({
             "month": file.month,
