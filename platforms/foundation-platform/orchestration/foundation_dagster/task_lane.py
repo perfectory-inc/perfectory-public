@@ -132,7 +132,8 @@ def answer(job_id, messages, memory=None):
     message = messages[-1]
     report = collect_lane.Report(outcome=message.get("outcome"), waiting=message.get("waiting"),
                                  failed=message.get("failed"), summary=message.get("summary"), code=message.get("code"),
-                                 peak_rss_kib=message.get("peak_rss_kib"), memory_mib=memory)
+                                 peak_rss_kib=message.get("peak_rss_kib"), cpu_seconds=message.get("cpu_seconds"),
+                                 memory_mib=memory)
     ran = report if message.get("ran") else None
     if message.get("failed"):
         raise collect_lane.RunFailed(message["failed"], ran)
@@ -154,7 +155,8 @@ def merged(answers, prefix):
         else answers[-1]["outcome"]
     peaks = [each["report"].peak_rss_kib for each in answers if each["report"].peak_rss_kib is not None]
     report = collect_lane.Report(outcome=word, waiting=None, failed=None, summary={"files": files, "measured": measured},
-                                 peak_rss_kib=max(peaks) if peaks else None, memory_mib=answers[-1]["report"].memory_mib)
+                                 peak_rss_kib=max(peaks) if peaks else None, memory_mib=answers[-1]["report"].memory_mib,
+                                 cpu_seconds=sum(each["report"].cpu_seconds or 0 for each in answers))
     return {"outcome": word, "seconds": sum(each["seconds"] or 0 for each in answers), "report": report}
 
 
@@ -272,13 +274,15 @@ def main(argv):
                                           files=releases, task=True)
             message = {"outcome": result["outcome"], "seconds": result["seconds"], "ran": True,
                        "state_read": result["state_read"], "state_written": result["state_written"],
-                       "summary": result["report"].summary, "peak_rss_kib": result["report"].peak_rss_kib}
+                       "summary": result["report"].summary, "peak_rss_kib": result["report"].peak_rss_kib,
+                       "cpu_seconds": result["report"].cpu_seconds}
         except (collect_lane.NotReady, collect_lane.RunFailed) as stopped:
             said = stopped.report
             key = "waiting" if isinstance(stopped, collect_lane.NotReady) else "failed"
             message = {key: str(stopped), "ran": said is not None, "summary": None if said is None else said.summary,
                        "code": None if said is None else said.code,
-                       "peak_rss_kib": None if said is None else said.peak_rss_kib}
+                       "peak_rss_kib": None if said is None else said.peak_rss_kib,
+                       "cpu_seconds": None if said is None else said.cpu_seconds}
         pipes.report_custom_message(message)
 
 

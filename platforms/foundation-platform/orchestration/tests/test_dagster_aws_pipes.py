@@ -235,7 +235,7 @@ class UnderPipes(unittest.TestCase):
                             program=[sys.executable, str(fake)], store_factory=lambda credentials: plain.Store({}))
 
             with mock.patch.object(collect_lane, "collect", collect), fake_boto3(), \
-                    mock.patch.object(collect_lane, "peak_rss_kib", return_value=2048), \
+                    mock.patch.object(collect_lane, "command_usage", return_value={"peak_rss_kib": 2048, "cpu_seconds": 9.5}), \
                     mock.patch.dict(os.environ, {"FAKE_OUTCOME": outcome}):
                 return module.defs.resolve_job_def(f"{job_id}_rehearsal").execute_in_process(raise_on_error=False)
 
@@ -248,7 +248,7 @@ class UnderPipes(unittest.TestCase):
         facts = output.event_specific_data.metadata["rehearsal"].value
         self.assertEqual((facts["diff"], facts["moved_inputs"]), ({"added": 0, "changed": 0, "removed": 0}, []))
         self.assertNotIn("checks", facts, "a check's samples stay out of the log")
-        self.assertEqual(facts["peak_rss_mib"], 2)
+        self.assertEqual((facts["peak_rss_mib"], facts["cpu_seconds"]), (2, 9.5))
 
     def test_a_rehearsal_whose_build_was_held_fails(self):
         self.assertFalse(self.rehearse("held").success)
