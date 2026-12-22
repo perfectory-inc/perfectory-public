@@ -1,5 +1,4 @@
-# Every service names this cap: one uncapped json-file log filled the host disk
-# (guard every-container-has-a-memory-cap).
+# Every service names this cap: one uncapped json-file log filled the host disk.
 x-log-cap: &log-cap
   driver: json-file
   options:

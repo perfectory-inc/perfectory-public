@@ -10,7 +10,7 @@
 //!   cargo xtask verify <area> --affected   # a pull request: only the crates it reaches
 //!   cargo xtask docs   # monorepo-wide lychee internal-link check (offline)
 //!   cargo xtask npm <command>   # npm overrides, lockfiles and advisory patches (src/npm.rs)
-//!   cargo xtask ci <command>    # CI steps: install-cargo-deny, osv-gate, postgres-production-shape (src/ci.rs)
+//!   cargo xtask ci <command>    # CI steps: install-cargo-deny, osv-gate, cargo-deny (src/ci.rs)
 
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};

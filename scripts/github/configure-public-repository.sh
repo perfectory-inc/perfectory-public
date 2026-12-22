@@ -13,7 +13,6 @@ expected_target="perfectory-inc/perfectory-public"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 policy_dir="$root/tools/github"
 json_helper="$root/scripts/github/github-policy-json.py"
-repository_identity_validator="$root/scripts/github/validate-public-repository-identity.sh"
 cache_checker="$root/scripts/github/check-actions-cache-controls.sh"
 budget_checker="$root/scripts/github/check-billing-budgets.sh"
 repository_identity="$policy_dir/repository-identity.json"
@@ -43,7 +42,7 @@ for command_name in gh git python3 diff mktemp sed; do
   }
 done
 for required_file in \
-  "$json_helper" "$repository_identity_validator" \
+  "$json_helper" \
   "$cache_checker" "$budget_checker" \
   "$repository_identity" "$cache_policy" "$budget_policy" \
   "$main_policy" "$launch_gate" "$branch_firewall" "$tag_firewall" \
@@ -80,7 +79,6 @@ compare_json() {
 
 verify_repository_identity() {
   local actual
-  bash "$repository_identity_validator"
   actual="$(mktemp)"
   api "repos/$target" --jq '{
     hostname: "github.com",

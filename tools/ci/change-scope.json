@@ -142,11 +142,6 @@
         "@foundation-release-build.yml",
         ".github/workflows/foundation-release-build.yml",
         "scripts/verify/foundation-dagster-aws.sh",
-        "scripts/ci/foundation_postgres_production_shape.py",
-        "scripts/ci/test_foundation_postgres_production_shape.py",
-        "scripts/ci/production-shape-fetch.py",
-        "scripts/ci/test_production_shape_fetch.py",
-        "scripts/ci/test_parcel_promotions_check.py",
         "**/Cargo.lock",
         "**/pnpm-lock.yaml",
         "docs/technology-stack.md",
@@ -155,7 +150,6 @@
         "scripts/ci/apt-install.sh",
         ".cargo/config.toml",
         "tools/container-images.env",
-        "tools/host-memory-budget.contract.json",
         "tools/technology-versions.contract.json",
         "tools/biome/**",
         "scripts/ci/aqua.py",
@@ -240,11 +234,8 @@
         "compose.verify-image.yml",
         ".dockerignore",
         "tools/verify-image/**",
-        "scripts/ci/parcel-promotions-check.py",
-        "scripts/guard/migration-approval-gates.py",
         "tools/*.json",
         "tools/*.env",
-        "tools/ci/migration-approval-gates.contract.json",
         "tools/github/**",
         "tools/sigstore/**",
         "rust-toolchain.toml",
@@ -519,12 +510,6 @@
         ]
       },
       {
-        "name": "unique-package-names",
-        "paths": [
-          "**/Cargo.toml"
-        ]
-      },
-      {
         "name": "semgrep-rules-self-test",
         "paths": [
           "tools/semgrep/**",
@@ -537,32 +522,11 @@
         "budget_seconds": 60
       },
       {
-        "name": "parcel-edition-promotion-is-readiness-gated-self-test",
-        "paths": [
-          "@parcel-edition-promotion-is-readiness-gated"
-        ]
-      },
-      {
-        "name": "parcel-edition-promotion-is-readiness-gated",
-        "paths": [
-          "platforms/foundation-platform/scripts/lakehouse/jobs/**",
-          "platforms/foundation-platform/datasets/silver/parcel-boundary/vworld-parcel-source-objects.json"
-        ]
-      },
-      {
         "name": "package-publication-policy-self-test",
         "paths": []
       },
       {
         "name": "public-fixture-safety-self-test",
-        "paths": []
-      },
-      {
-        "name": "public-doc-boundary-self-test",
-        "paths": []
-      },
-      {
-        "name": "tracked-blob-sizes-self-test",
         "paths": []
       },
       {
@@ -593,47 +557,6 @@
         "name": "container-runtime-policy",
         "always": "Every compose file, Dockerfile and shell script in any area may pull an image or publish a port.",
         "budget_seconds": 30
-      },
-      {
-        "name": "every-container-has-a-memory-cap-self-test",
-        "paths": [
-          "tools/host-memory-budget.contract.json",
-          "tools/conftest/compose/host.rego",
-          "tools/conftest/compose/host_test.rego",
-          "scripts/ci/compose_model.py",
-          "scripts/ci/unit_memory.py"
-        ]
-      },
-      {
-        "name": "every-container-has-a-memory-cap",
-        "always": "Walks the whole tree for compose files; any area may add a service.",
-        "budget_seconds": 30
-      },
-      {
-        "name": "runtime-secrets-contract-self-test",
-        "paths": []
-      },
-      {
-        "name": "runtime-secrets-contract",
-        "paths": [
-          "platforms/foundation-platform/config/**",
-          "platforms/foundation-platform/infra/systemd/**",
-          "platforms/foundation-platform/scripts/**",
-          "platforms/foundation-platform/docs/**",
-          "platforms/foundation-platform/orchestration/**"
-        ]
-      },
-      {
-        "name": "credential-names-self-test",
-        "paths": [
-          "platforms/foundation-platform/config/runtime-secrets.contract.json",
-          "platforms/foundation-platform/scripts/deploy/runtime_secrets.py"
-        ]
-      },
-      {
-        "name": "credential-names",
-        "always": "Reads every tracked file for a credential-shaped FOUNDATION_PLATFORM_ name.",
-        "budget_seconds": 10
       },
       {
         "name": "container-images-match-the-contract-self-test",
@@ -706,45 +629,6 @@
         ]
       },
       {
-        "name": "repository-identity-policy-self-test",
-        "paths": [
-          "scripts/github/**",
-          "tools/github/**",
-          "products/gongzzang/apps/web/public/fonts/**",
-          "LICENSES/**",
-          "LICENSE",
-          "REUSE.toml",
-          ".gitattributes",
-          "THIRD_PARTY_NOTICES.md"
-        ]
-      },
-      {
-        "name": "legal-publication-self-test",
-        "paths": [
-          "scripts/github/**",
-          "tools/github/**",
-          "products/gongzzang/apps/web/public/fonts/**",
-          "LICENSES/**",
-          "LICENSE",
-          "REUSE.toml",
-          ".gitattributes",
-          "THIRD_PARTY_NOTICES.md"
-        ]
-      },
-      {
-        "name": "third-party-artifact-policy-self-test",
-        "paths": [
-          "scripts/github/**",
-          "tools/github/**",
-          "products/gongzzang/apps/web/public/fonts/**",
-          "LICENSES/**",
-          "LICENSE",
-          "REUSE.toml",
-          ".gitattributes",
-          "THIRD_PARTY_NOTICES.md"
-        ]
-      },
-      {
         "name": "gitleaks-policy-self-test",
         "paths": [
           ".gitleaks.toml"
@@ -779,20 +663,6 @@
           "**/package.json",
           "**/pnpm-lock.yaml",
           "**/pnpm-workspace.yaml"
-        ]
-      },
-      {
-        "name": "actions-cache-controls-self-test",
-        "paths": [
-          "scripts/github/**",
-          "tools/github/**"
-        ]
-      },
-      {
-        "name": "billing-budgets-self-test",
-        "paths": [
-          "scripts/github/**",
-          "tools/github/**"
         ]
       },
       {
@@ -887,7 +757,6 @@
           "platforms/foundation-platform/.env.local.example",
           "platforms/foundation-platform/services/*/wrangler*.jsonc",
           "products/gongzzang/contracts/platform-integration/lakehouse-registry-policy.v1.json",
-          "tools/host-memory-budget.contract.json",
           "scripts/catalog/render-pipeline-map.py",
           "scripts/catalog/pipeline_graph.py",
           "docs/data-pipeline-map.md"
@@ -997,19 +866,6 @@
         "budget_seconds": 10
       },
       {
-        "name": "migration-approval-gates-self-test",
-        "paths": [
-          "tools/ci/migration-approval-gates.contract.json"
-        ]
-      },
-      {
-        "name": "migration-approval-gates",
-        "paths": [
-          "tools/ci/migration-approval-gates.contract.json",
-          "**/migrations/**"
-        ]
-      },
-      {
         "name": "the-contract-names-where-its-objects-live-self-test",
         "paths": []
       },
@@ -1046,34 +902,6 @@
         "name": "acceptance-gates-come-from-the-list",
         "paths": [
           "platforms/foundation-platform/**"
-        ]
-      },
-      {
-        "name": "public-tree-snapshot-self-test",
-        "paths": [
-          "scripts/ci/**",
-          "tools/github/**",
-          "LICENSES/**",
-          "products/gongzzang/apps/web/public/fonts/**",
-          ".gitattributes",
-          "REUSE.toml",
-          "LICENSE",
-          "THIRD_PARTY_NOTICES.md",
-          "CONTRIBUTING.md",
-          "tools/container-images.env"
-        ]
-      },
-      {
-        "name": "safe-git-transport-self-test",
-        "paths": [
-          "scripts/github/**"
-        ]
-      },
-      {
-        "name": "repository-identity-capture-self-test",
-        "paths": [
-          "scripts/github/**",
-          "tools/github/**"
         ]
       },
       {

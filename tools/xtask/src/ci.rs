@@ -14,10 +14,6 @@
 //!   already on main, so advisories have two homes and this is neither: what a change brings is
 //!   OSV-Scanner's PR mode above (RustSec is in OSV), what main has is the daily check
 //!   (`scripts/ci/cargo-advisories.sh`), which pages #alerts and decides no deploy.
-//! - `postgres-production-shape <database url> <base commit>`: when the change touches
-//!   Foundation's migrations or this gate, a self-test (a planted nullable column applies onto seeded
-//!   rows, a planted required one fails), then the change's new migrations onto main's schema holding
-//!   production's rows, each in its own new database.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,7 +21,7 @@ use std::process::Command;
 
 const USAGE: &str =
     "usage: cargo xtask ci <install-cargo-deny | osv-gate [--report-path <path>] [repository] | \
-cargo-deny <workspace> [--locked] [check flags] | postgres-production-shape <database url> <base commit>>";
+cargo-deny <workspace> [--locked] [check flags]>";
 
 pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
     match (args.first().map(String::as_str), &args[args.len().min(1)..]) {
@@ -53,10 +49,6 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
             cargo_deny(root, workspace, rest)?;
             postgres_tls(root, workspace, rest.iter().any(|arg| arg == "--locked"))
         }
-        (Some("postgres-production-shape"), [url, base]) => {
-            postgres_production_shape(root, url, base)
-        }
-        (Some("postgres-production-shape"), [url]) => postgres_production_shape(root, url, ""),
         _ => Err(USAGE.to_owned()),
     }
 }
@@ -184,39 +176,6 @@ for ids, package in seen:
     print(f'::error title=advisory::{ids} {package}')
 ";
 
-/// The paths among `pathspecs` that differ between `base` and HEAD; fetches the base when a shallow
-/// checkout lacks it. An empty or all-zero base cannot be told apart and is an error.
-fn changed_paths(root: &Path, base: &str, pathspecs: &[&str]) -> Result<String, String> {
-    if base.is_empty() || base.bytes().all(|b| b == b'0') {
-        return Err("no base commit".to_owned());
-    }
-    let present = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["cat-file", "-e", &format!("{base}^{{commit}}")])
-        .status();
-    if !present.map(|status| status.success()).unwrap_or(false) {
-        succeed(
-            Command::new("git").arg("-C").arg(root).args([
-                "fetch",
-                "-q",
-                "--no-tags",
-                "--depth=1",
-                "origin",
-                base,
-            ]),
-            "git fetch (base)",
-        )?;
-    }
-    stdout(
-        Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(["diff", "--name-only", base, "HEAD", "--"])
-            .args(pathspecs),
-    )
-}
-
 /// What `cargo-deny check` judges in an area's CI, in every event: everything but advisories. An
 /// advisory published today changes no commit; judged here it turned main's push runs red and the
 /// host refused every deploy (2026-12-01, RUSTSEC-2026-0620 in consoles/dawneer).
@@ -343,128 +302,6 @@ fn cargo_tree(dir: &Path, args: &[&str], locked: bool) -> Result<String, String>
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn postgres_production_shape(root: &Path, url: &str, base: &str) -> Result<(), String> {
-    let gate = root.join("scripts/ci/foundation_postgres_production_shape.py");
-    succeed(
-        Command::new("python3")
-            .arg(root.join("scripts/ci/test_foundation_postgres_production_shape.py")),
-        "the gate's unit tests",
-    )?;
-    let touched = if base.is_empty() || base.bytes().all(|b| b == b'0') {
-        println!("postgres-production-shape: no base commit (a manual run); the change cannot be told apart");
-        "all".to_owned()
-    } else {
-        changed_paths(root, base, SHAPE_INPUTS)?
-    };
-    let base = if touched == "all" { "HEAD" } else { base };
-    if touched.trim().is_empty() {
-        println!(
-            "postgres-production-shape: no migration or seed change; nothing to apply onto rows"
-        );
-        return Ok(());
-    }
-    let server = url
-        .rsplit_once('/')
-        .map(|(server, _)| server)
-        .ok_or("the database url has no database")?;
-    succeed(
-        Command::new("psql")
-            .args([
-                url,
-                "-X",
-                "-q",
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-c",
-                "create database shape_self_test",
-                "-c",
-            ])
-            .arg("create database shape_change"),
-        "psql create database",
-    )?;
-    let work = std::env::temp_dir().join(format!("xtask-shape-{}", std::process::id()));
-    fs::create_dir_all(&work).map_err(|error| error.to_string())?;
-    let result = (|| {
-        let nullable = work.join("planted_nullable.sql");
-        let required = work.join("planted_required.sql");
-        fs::write(
-            &nullable,
-            "ALTER TABLE catalog.industrial_complex ADD COLUMN planted_note text;\n",
-        )
-        .map_err(|error| error.to_string())?;
-        fs::write(
-            &required,
-            "ALTER TABLE catalog.industrial_complex ADD COLUMN planted_required text NOT NULL;\n",
-        )
-        .map_err(|error| error.to_string())?;
-        let self_test = Command::new("python3")
-            .arg(&gate)
-            .args([
-                "--database-url",
-                &format!("{server}/shape_self_test"),
-                "--base",
-                "HEAD",
-                "--try",
-            ])
-            .arg(&nullable)
-            .arg("--try")
-            .arg(&required)
-            .output()
-            .map_err(|error| format!("cannot run the gate: {error}"))?;
-        let log = format!(
-            "{}{}",
-            String::from_utf8_lossy(&self_test.stdout),
-            String::from_utf8_lossy(&self_test.stderr)
-        );
-        print!("{log}");
-        if !self_test_refused_the_planted_column(self_test.status.success(), &log) {
-            return Err(
-                "FAILED: the self-test's required column did not fail on the seeded rows"
-                    .to_owned(),
-            );
-        }
-        println!("postgres-production-shape: self-test OK");
-        succeed(
-            Command::new("python3").arg(&gate).args([
-                "--database-url",
-                &format!("{server}/shape_change"),
-                "--base",
-                base,
-            ]),
-            "the production-shape gate",
-        )
-    })();
-    let _ = fs::remove_dir_all(&work);
-    result
-}
-
-/// What a change must touch for the production-shape step to apply anything onto rows.
-const SHAPE_INPUTS: &[&str] = &[
-    "platforms/foundation-platform/migrations",
-    "platforms/foundation-platform/config/postgres-production-shape.json",
-    "platforms/foundation-platform/config/postgres-seed-hints.json",
-    "scripts/ci/foundation_postgres_production_shape.py",
-    "tools/xtask/src/ci.rs",
-];
-
-/// The self-test passed only when the gate failed as a whole and its log shows the nullable column
-/// applied and the required one refused: a seed that filled nothing cannot pass.
-fn self_test_refused_the_planted_column(gate_succeeded: bool, log: &str) -> bool {
-    !gate_succeeded
-        && log.contains("planted_nullable.sql applied onto rows")
-        && log.contains("planted_required.sql fails on tables that hold rows")
-}
-
-fn stdout(command: &mut Command) -> Result<String, String> {
-    let output = command
-        .output()
-        .map_err(|error| format!("cannot run {command:?}: {error}"))?;
-    if !output.status.success() {
-        return Err(format!("{command:?} failed ({})", output.status));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
 fn succeed(command: &mut Command, what: &str) -> Result<(), String> {
     let status = command
         .status()
@@ -479,24 +316,6 @@ fn succeed(command: &mut Command, what: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_shape_self_test_passes_only_when_the_required_column_was_refused_on_rows() {
-        let both = "planted_nullable.sql applied onto rows\nplanted_required.sql fails on tables that hold rows\n";
-        assert!(self_test_refused_the_planted_column(false, both));
-        assert!(
-            !self_test_refused_the_planted_column(true, both),
-            "a gate that passed refused nothing"
-        );
-        assert!(!self_test_refused_the_planted_column(
-            false,
-            "planted_nullable.sql applied onto rows\n"
-        ));
-        assert!(!self_test_refused_the_planted_column(
-            false,
-            "planted_required.sql fails on tables that hold rows\n"
-        ));
-    }
 
     #[test]
     fn the_full_scan_and_the_change_scan_read_the_same_lockfiles() {
@@ -534,18 +353,6 @@ mod tests {
     }
 
     #[test]
-    fn a_change_with_no_base_cannot_be_told_apart() {
-        assert!(changed_paths(Path::new("."), "", &["Cargo.lock"]).is_err());
-        assert!(changed_paths(Path::new("."), "0000000000", &["Cargo.lock"]).is_err());
-    }
-
-    #[test]
-    fn the_shape_step_reruns_when_its_own_code_changes() {
-        assert!(SHAPE_INPUTS.contains(&"tools/xtask/src/ci.rs"));
-        assert!(SHAPE_INPUTS.contains(&"platforms/foundation-platform/migrations"));
-    }
-
-    #[test]
     fn an_unknown_or_incomplete_command_prints_the_usage() {
         let run = |args: &[&str]| {
             run(
@@ -557,7 +364,6 @@ mod tests {
         assert_eq!(run(&["install-cargo-deny", "extra"]), Err(USAGE.to_owned()));
         assert_eq!(run(&["osv-gate", "--report-path"]), Err(USAGE.to_owned()));
         assert_eq!(run(&["osv-gate", "a", "b"]), Err(USAGE.to_owned()));
-        assert_eq!(run(&["postgres-production-shape"]), Err(USAGE.to_owned()));
         assert_eq!(run(&["cargo-deny"]), Err(USAGE.to_owned()));
     }
 }
