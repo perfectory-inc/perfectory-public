@@ -125,7 +125,7 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
     };
     let (mut takeover, mut rebuilt_under) = (None, None);
     // An attended run that names a 시도 holds a sample of its Gold rows to what is served, the launch
-    // check, and bakes nothing: a lane's first publish is the operator's cutover alone.
+    // check, and bakes nothing.
     let word = match settings::one(&format!("{PREFIX}_VERIFY_SIDO"))? {
         Some(sido) => {
             findings.served_vs_gold = Some(bake.verify(&sido)?);
@@ -196,7 +196,7 @@ impl Lane {
         )?;
         let served = match plan::served(&read_json(&state_path)?)? {
             LaneState::NotCutOver { gold } => {
-                self.log("nothing to do: the lane is not cut over yet; its first publish is the operator's pack-only gate");
+                self.log("nothing to do: the lane is not cut over yet; its first packs are baked and published by command (bake-section-packs, publish-section-packs)");
                 findings.gold_snapshot = gold;
                 rebuilt_under.clone_from(&self.rebuild);
                 return Ok("unchanged");

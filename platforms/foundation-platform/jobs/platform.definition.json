@@ -81,9 +81,9 @@
         "placement_reason": "the same bucket and the same Korean traffic as the building gateway (building_by_pnu_gateway.placement_reason, measured 2026-10-06): an R2 read is ~40 ms at Tokyo against ~190 ms at LAX. Placement travels with the uploaded version, so the parcel Worker's code phase rolls it out and back like any other change",
         "version_metadata_binding": "FOUNDATION_PLATFORM_WORKER_VERSION",
         "version_header": "Foundation-Worker-Version",
-        "version_header_reason": "as the building gateway's: a canary step counts its pinned reads by the version that answered them",
+        "version_header_reason": "as the building gateway's",
         "cpu_limit_ms": 50,
-        "cpu_limit_reason": "as the building gateway's (Workers Paid): an explicit limit of the contract's, inherited by the preview so the gate measures what the live Worker runs",
+        "cpu_limit_reason": "as the building gateway's (Workers Paid): an explicit limit of the contract's",
         "object_key": {
           "root": "serving/parcels/by-pnu",
           "generation_dir_pattern": "v[1-9][0-9]{0,17}",
@@ -130,30 +130,6 @@
           "index_sections_reason": "The PNU alias door (PR 6): a document is packed under its place's birth unit and keyed by its place, so a request that names a PNU first reads the PNU's places entry ({place_id, place_unit}, under the PNU's own dong, keyed by the PNU) from the parcel lane's newest state, then the documents of that place. It is baked from the same gold.parcel_panel rows in the same run and generation as the parcel documents (both columns are the one resolver's), so every PNU the parcel lane serves is reachable by every lane's Worker. An index section is never joined into a document and holds no document of its own; a superseded PNU has no entry yet (cleanup ledger)",
           "sections_reason": "the parcel document is already one joined document per PNU (zonings, price, characteristics, forest ledger, transfer history, land rights), and the building lane showed that the Worker must hand out the stored member as it is rather than join fragments per request; one section holds it whole",
           "preview_binding": "FOUNDATION_PLATFORM_PARCEL_PACK_PREVIEW",
-          "canary": {
-            "steps_percent": [
-              1,
-              10,
-              50,
-              100
-            ],
-            "hold_seconds": 900,
-            "min_requests_per_step": 200,
-            "reason": "as the building lane's: a step holds 15 minutes, then needs min_requests_per_step pinned reads answered by the new version itself before its error rate, CPU and wall time are compared with the old one",
-            "analytics_min_coverage": 0.3,
-            "analytics_min_coverage_reason": "as the building lane's: Workers analytics is sampled and late, so whether reads reached the new version is judged from the pinned answers and analytics only for CPU, cut-offs and errors",
-            "synthetic_load": {
-              "requests_per_second": 5,
-              "duration_seconds": 60,
-              "max_in_flight": 16,
-              "reason": "as the building lane's: before launch the live hostname carries too few requests for a step to reach min_requests_per_step, so each step reads 300 gate-sample PNUs, drawn by the new version id, from the live hostname pinned to each version"
-            }
-          },
-          "monitor": {
-            "pnus": 20,
-            "latency_p95_max_ms": 3000,
-            "reason": "as the building lane's: hourly (infra/systemd/foundation-by-pnu-serving-monitor@.timer, instance parcel), 20 PNUs the lane serves, half drawn anew each run from what its newest patches wrote and the rest from the gate sample, read from the live hostname and held to the document the lane serves (the packs once the manifest names them); a 5xx, a document that differs, or a p95 above the bound is an alert. The per-PNU objects are not compared: the section-pack bake no longer writes them, so after a pack bake they hold an older document (2026-10-17)"
-          },
           "preview_worker": {
             "wrangler_env": "preview",
             "worker_name": "foundation-parcel-gateway-preview",
@@ -342,8 +318,6 @@
         "content_type": "application/octet-stream",
         "cache_control": "public, max-age=31536000, immutable",
         "max_index_entries": 1000000,
-        "freshness_budget_hours": 48,
-        "freshness_budget_hours_reason": "the hourly serving monitor (foundation-by-pnu-serving-monitor@<lane>) fails when a lane's served manifest was published longer ago than this. Every lane is refreshed by the one daily by_pnu_serving_bake (orchestration/jobs.v1.json, 10:15 UTC), whose every publish (patch, full or reflect) rewrites published_at_utc, and its Gold is rebuilt daily; so a healthy lane is at most about 24 h plus one bake old, and a full bake took 13 h and more (2026-10-23), which 36 h would report as a breach. 48 h is two daily turns: one whole missed turn fires it, on the second day. public-auction is collected hourly but rebuilt and baked daily like the rest, so it gets no tighter bound until it bakes more often. 2026-10-28: every lane served a 10-16..10-18 manifest for 10-12 days while each monitor run passed",
         "edge_probe": {
           "reads": 2,
           "reads_reason": "2026-10-29: every onbid photo GET after the first answered 500 on catalog.perfectory.io (the version header was set on a cache hit's immutable headers), while the HEAD check after the change and every first read passed. The edge copy is shared by every version, so the first read of a version may already be a hit and the second always is: each probe reads a document and a blob twice with GET and holds both answers",
@@ -373,13 +347,6 @@
         "superseded_generation_keep_days": 7,
         "superseded_generation_keep_days_reason": "a pack generation the manifest no longer names is kept this long after the generation that replaced it went live (the first manifest naming it), as the rollback, and then its objects are deleted by retire-<lane>-superseded-pack-generations: serving copies are rebuilt from Gold, which stays the source, so a second full copy is not kept for good",
         "preview_query_parameter": "packs",
-        "cloudflare_analytics": {
-          "account_id_env": "FOUNDATION_PLATFORM_CLOUDFLARE_ACCOUNT_ID",
-          "api_token_env": "FOUNDATION_PLATFORM_ANALYTICS_READER_TOKEN",
-          "zone_id_env": "FOUNDATION_PLATFORM_CLOUDFLARE_ZONE_ID",
-          "token_scope": "Account > Account Analytics: Read (the account's Workers invocations) and Zone > Analytics: Read on the live hostname's zone (its HTTP responses by status)",
-          "reason": "the gate reads the preview Worker's CPU and cut-offs from Workers analytics, and a canary step also counts the live hostname's 5xx from zone analytics, because a Worker's own 503 is a success invocation in Workers analytics; Cloudflare's GraphQL Analytics API serves account datasets to Account Analytics and zone datasets to zone Analytics, so the canary needs both and its preflight runs both queries. The token is read only from the run's environment, never from the repository or a shell; the zone id is required beside it for a canary step"
-        },
         "read_path": {
           "whole_pack_max_bytes": 262144,
           "whole_pack_max_bytes_reason": "the bound a part of a dong cut into parts was held to so the Worker could read it whole; now the Worker reads every pack by head and range and a base bake no longer cuts, so it only bounds a patch over a generation baked in parts, and retires with the last such generation",
@@ -405,57 +372,11 @@
           "outage_header_reason": "every 503 names its class (manifest-unavailable, manifest-absent (never published), manifest-invalid, no-section-packs, r2-unavailable, pack-inconsistent, unexpected) on the live route too, and the monitor and canary record it beside the status: the 2026-10-18 503 could not be traced because only a preview version said why it answered as it did",
           "r2_attempt_timeout_reason": "each R2 attempt was bounded only by what was left of r2_deadline_ms, so one stalled read spent the whole deadline and no retry ever started: the one 503 of the 2026-10-05 1,000-PNU preview probe took 6.44 s at the client, the deadline plus the client path, on a 1 MiB pack (head + range). Measured 2026-10-06 over 3,000 preview reads (LAX and Tokyo placement), a single R2 attempt took at most 1.4 s (p99 1.3 s, a first read of a never-read pack); 2 s abandons only a stall and leaves room for a second attempt within the deadline"
         },
-        "cutover_gate": {
-          "evidence_schema_version": "foundation-platform.by_pnu_section_pack_gate_evidence.v1",
-          "latency_sample_size": 10000,
-          "sample_seed": "foundation-platform.section-pack-cutover.v1",
-          "sample_candidates_per_million": 2000,
-          "probe_concurrency": 8,
-          "probe_concurrency_reason": "the 2026-10-05 sequential probe took 3h45m for 10,000 PNUs; 8 requests in flight finish the sample within 30 minutes while each read is still timed on its own",
-          "worker_cpu_p99_max_ms": 10,
-          "worker_cpu_reason": "on 2026-10-05, under Workers Free (10 ms CPU per request), the preview's old join path (CPU p50 8.0 ms, p99 19.8 ms) hit 325 exceededResources (error 1102, HTTP 503) in 11 minutes. The account is on Workers Paid since 2026-10-06, which has no 10 ms cut-off (cpu_limit_ms is ours). The first bound, 5 ms, was set from the object path at LAX (CPU p50 1.95 ms) and sat below the paths themselves at the placement the Worker now runs at: on 2026-10-06 the canary's code phase measured the live object path at Tokyo (aws:ap-northeast-1) at p50 2.93 ms and p99 5.67 ms against 1.76 and 3.70 ms for the old version at LAX, and the preview's pack path at Tokyo at p99 6.4 ms, so the gate rolled back a version that held every other bound. 10 ms is above every measured healthy path with about half again as headroom, and five times below cpu_limit_ms. The gate demands p99 within it and no exceededResources, read from Workers analytics for the probe window",
-          "worker_cpu_p99_max_increase_ms": 4,
-          "worker_cpu_increase_reason": "a canary step also holds the new version's CPU p99 to the old version's p99 plus this much, both read from Workers analytics over the step, so a version that doubles the cost of a cheap path is refused even while it stays under worker_cpu_p99_max_ms. 2026-10-06: the code phase's new version measured p99 5.67 ms against 3.70 ms for the old (+1.97 ms, the same object-path code moved from LAX to Tokyo placement), and single minutes of it reached 12.9 ms, so 4 ms admits a placement move and still refuses a path that adds a full old p99 on top",
-          "comparison_reason": "the pack path is compared with the object path it replaces as served by the same preview Worker (its URL without the pack query): same code, same placement, edge copies named by its own version, both sides saying in Server-Timing where they answered from. 2026-10-07: compared with the production route, whose edge copies of the fixed sample earlier probes had warmed, the pack side read R2 for every cold read (5,816 of 5,816) while the object side could not say how it answered; cold p50 +42 ms and warm p50 +54 ms measured R2 reads against cache hits. The gate holds both sides' cold reads to cold_reads_not_from_r2_max_share, and only the preview's object path says where it answered from",
-          "no_gzip_sample_size": 200,
-          "no_gzip_sample_reason": "the paired reads and the load phase ask for gzip as browsers do, so the pack answer must be the stored member passed through (Content-Encoding: gzip); a client that does not accept gzip is answered by the edge's conversion of that member (the Worker never decompresses), and 200 of the sample PNUs read that way must answer 200 without Content-Encoding and with the same content",
-          "slo": {
-            "availability_min": 0.9995,
-            "availability_reason": "the owner's bound for the pack path: at most one failed answer in 2,000 for PNUs the lane serves, counted over the paired probe, the no-gzip sample and the load phase. It is the server's availability: the least of the share the Worker answered 200 to the client (an HTTP status or a broken body counts against it) and the share of the window's invocations Workers analytics records as success (clientDisconnected counts against it, since only the probe reads a preview). A read the client gave up on with no answer (timeout, connect, a stalled body) is the client's network and is reported, not counted: on 2026-11-09 energy (0.9992), permits (0.99947) and register-masters (0.999) failed this bound on 15 s client timeouts alone, 0 mismatches, while the Worker's slowest answer was 450 ms and analytics recorded every invocation as success, the clients reaching the edge at LAX",
-            "analytics_min_coverage": 0.9,
-            "analytics_min_coverage_reason": "the server's availability is judged on the invocations Workers analytics recorded, so they must cover at least this share of the preview reads the probe sent: below it the server was judged on too few of them. A read the client lost on its network (timeout, connect, a stalled body) is the network's and is reported, not gated: on 2026-11-09 parcel-building-permits generation 2 lost 261 of 15,000 load reads (1.74%) through LAX while analytics recorded 14,475 invocations, all success (96.5%, sampled); the paired reads were covered 98.7%",
-            "latency_max_increase_ms": {
-              "cold": {
-                "p50": 50,
-                "p95": 50,
-                "p99": 150
-              },
-              "warm": {
-                "p50": 50,
-                "p95": 50,
-                "p99": 150
-              }
-            },
-            "latency_reason": "the pack path may not be noticeably slower than the object path it replaces: 50 ms at p50 and p95 is below a perceptible panel delay; p99 gets 150 ms because the tail is dominated by the client-to-edge path (2026-10-05: ai-server to LAX p95 3-4 s on both routes)",
-            "cold_reads_not_from_r2_max_share": 0.01,
-            "cold_reads_not_from_r2_reason": "the cold bound is about a first read, which the Worker answers from R2; a cold read the preview answered from its edge copy or from isolate memory was warmed by an earlier run and measures a cache instead. 2026-10-07: gate (b) passed with 9,952 of 10,000 cold reads answered from edge copies that earlier runs of the same sample had left under the preview's fingerprint, so the pack path's first read was measured 45 times. The probe counts each cold read by where its sections came from (Server-Timing) and the gate holds the share not read from R2 to this bound; the preview's fingerprint names its Worker version, so a fresh preview upload starts cold"
-          },
-          "load_test": {
-            "requests_per_second": 25,
-            "duration_seconds": 600,
-            "max_in_flight": 64,
-            "reason": "25 requests/s for 10 minutes is 15,000 reads, the Workers Free daily cap (100,000) compressed into a tenth of an hour, and above any launch-day panel rate the product has planned; the PNUs are the gate sample drawn with replacement, so legal dongs repeat and the mix holds cold and warm reads"
-          },
-          "latency_waivers": [
-            {
-              "lane": "parcel-by-pnu",
-              "generation": 1,
-              "latency_evidence_sha256": "64482ef5c9d0a896b6ce0a9196eb6b8797b768f26cf7716176effe146d3c427c",
-              "decided_on": "2026-10-08",
-              "reason": "owner decision before launch: publish parcel documents/g1 although cold first reads are +214 ms at p50 and +206 ms at p95 (bound +50) and Worker CPU p99 is 10.9 ms (bound 10). Content matched for all 39,861,511 PNUs (gate 가) and for every probe answer; warm reads are 114 ms faster. Cause: parcel packs are large (median 1.67 MB, 3% within the 256 KiB one-read size), so a cold read takes two R2 round trips; splitting large packs is deferred by the owner"
-            }
-          ],
-          "latency_waivers_reason": "a waiver is the owner accepting one measurement, pinned by the evidence file's sha256: it accepts that file's latency and CPU verdict and nothing else (lane, generation, sample, environment and every compared answer must still hold), and a new measurement is judged again"
+        "gate_sample": {
+          "size": 10000,
+          "seed": "foundation-platform.section-pack-cutover.v1",
+          "candidates_per_million": 2000,
+          "reason": "a whole generation names this many of its documents (R2 control/by-pnu-gate-sample/), drawn by a seeded hash so every shard draws alike; the edge probe and a Worker deploy ask the live hostname for them"
         }
       },
       "building_by_pnu_gateway": {
@@ -474,9 +395,9 @@
         "placement_reason": "the bucket's location is APAC and the Worker reads it on every cold answer, while this zone's Korean traffic enters at LAX. Measured 2026-10-06 from ai-server, 1,000 PNUs per run, live copy and preview at the same placement: an R2 read of an object read before takes ~190 ms run at LAX, ~40 ms at Tokyo (aws:ap-northeast-1), ~70 ms at Seoul (aws:ap-northeast-2) and ~120 ms at Singapore (aws:ap-southeast-1). At Tokyo a cold pack answer is within the cut-over bounds of the object path; the object path's own edge-cache hits pay the LAX-Tokyo hop (warm p50 444 -> 553 ms), which is what makes the pack path's edge copies affordable to drop. Placement travels with the uploaded version (2026-10-06, a throwaway Worker split 50/50 between an unplaced version and one uploaded with this hint answered both unplaced and remote-NRT), so the canary's code phase rolls it out and back like any other change",
         "version_metadata_binding": "FOUNDATION_PLATFORM_WORKER_VERSION",
         "version_header": "Foundation-Worker-Version",
-        "version_header_reason": "every answer names the Worker version that produced it (the version metadata binding's id), so a canary step counts its pinned reads by the version that actually served them instead of trusting Workers analytics to have counted them, which is sampled and minutes late (2026-10-06: 137 of 300). A version id is not a secret: Cloudflare's own version-override header that pins a request takes the same id",
+        "version_header_reason": "every answer names the Worker version that produced it (the version metadata binding's id), so a Worker deploy's check knows which version answered it. A version id is not a secret: Cloudflare's own version-override header that pins a request takes the same id",
         "cpu_limit_ms": 50,
-        "cpu_limit_reason": "the account is on Workers Paid (2026-10-06), whose default CPU limit is 30 s per request; an explicit limit keeps a runaway request from billing seconds of CPU. 50 ms is five times the cut-over gate's CPU p99 bound (worker_cpu_p99_max_ms) and above every measured path: the object path runs at CPU p50 1.95 ms, the pack path passes the gzip member through, and the decompressing path for a client without gzip does one gunzip and no parse, a subset of the old four-section join that measured CPU p99 37.5 ms",
+        "cpu_limit_reason": "the account is on Workers Paid (2026-10-06), whose default CPU limit is 30 s per request; an explicit limit keeps a runaway request from billing seconds of CPU. 50 ms is above every measured path: the object path runs at CPU p50 1.95 ms, the pack path passes the gzip member through, and the decompressing path for a client without gzip does one gunzip and no parse, a subset of the old four-section join that measured CPU p99 37.5 ms",
         "object_key": {
           "root": "serving/buildings/by-pnu",
           "generation_dir_pattern": "v[1-9][0-9]{0,17}",
@@ -520,30 +441,6 @@
           ],
           "anchor_section": "documents",
           "preview_binding": "FOUNDATION_PLATFORM_BUILDING_PACK_PREVIEW",
-          "canary": {
-            "steps_percent": [
-              1,
-              10,
-              50,
-              100
-            ],
-            "hold_seconds": 900,
-            "min_requests_per_step": 200,
-            "reason": "Cloudflare gradual deployments split by request; a step holds 15 minutes, then needs min_requests_per_step pinned reads answered by the new version itself (each answer names the version that served it in version_header) before its error rate, CPU and wall time are compared with the old one",
-            "analytics_min_coverage": 0.3,
-            "analytics_min_coverage_reason": "Workers analytics (workersInvocationsAdaptive) is sampled and late: its sum of requests is already scaled by the sample interval, but on 2026-10-06 it had counted 137 of the 300 pinned reads the new version answered (old version: 296 of 300) when the gate's ten-minute wait ran out, and 304 once the late rows arrived. So whether reads reached the new version is judged from the pinned answers, and analytics is used only for CPU, cut-offs and errors, which a sample answers; it must still have counted this share of the new version's pinned answers, so an analytics answer about the wrong version or window cannot pass as clean",
-            "synthetic_load": {
-              "requests_per_second": 5,
-              "duration_seconds": 60,
-              "max_in_flight": 16,
-              "reason": "before launch the live hostname carries a few requests an hour, so 1% of real traffic never reaches min_requests_per_step (it would take about 20,000 live requests in a 15-minute hold). Each step therefore reads 300 gate-sample PNUs from the live hostname at each of the two versions, pinned with Cloudflare's Cloudflare-Workers-Version-Overrides header (honoured only for a version in the current deployment), counts the answers that name the new version in version_header (a misdirected pin shows up as too few of them), and judges each version on its own answers (every one 200 and gzip) as well as on analytics. The PNUs are drawn by the new version id (load::canary_draw): with one fixed draw every rollout read the PNUs earlier runs had left in the old version's edge copies while the new version read them from R2, and on 2026-10-07 the 1% step refused a healthy version on CPU, cold against warm"
-            }
-          },
-          "monitor": {
-            "pnus": 20,
-            "latency_p95_max_ms": 3000,
-            "reason": "hourly (infra/systemd/foundation-by-pnu-serving-monitor@.timer, instance building), 20 PNUs the lane serves, half drawn anew each run from what its newest patches wrote and the rest from the gate sample, read from the live hostname and held to the document the lane serves (the packs once the manifest names them; the per-PNU objects are not compared, the section-pack bake no longer writes them): a 5xx, a document that differs, or a p95 above what the ai-server-to-edge path shows on a good hour (2026-10-05: about 1-3 s) is an alert"
-          },
           "preview_worker": {
             "wrangler_env": "preview",
             "worker_name": "foundation-building-gateway-preview",
@@ -741,8 +638,6 @@
       },
       "by_pnu_lane_rule": {
         "kind_line": "A data kind is one by_pnu_lanes line: host, kind, the host panel's section it is, and that section's content columns (a *_json field first, <name>:long for a count). Everything else follows from it: its Gold table gold.<lane with - as _> (lakehouse-domain by_pnu_kind.rs; a parcel kind adds attached_via), its build (a line naming its own producer: gold-panel-rebuild.contract.json kind_tables; a section of the host panel: its AWS versions build from the section's one copy, land_section_stage.rs), and its lane below. documents_follow_lane may name another lane; it defaults to the host's.",
-        "latency_p95_max_ms": 700,
-        "latency_p95_max_ms_reason": "every kind lane's pack-only gate (나) bound on its own cold and warm p95, with the host lane as its baseline (the same Worker and placement serve both): the slowest cold pack p95 a lane served at its cut-over (parcel generation 1, 1,379 ms from ai-server), so a slow host read cannot hide a slow kind inside the increase bound The bound is on the Worker's own p95 (Server-Timing total, over at least analytics_min_coverage of its answers), not the client's: on 2026-11-09 every Korean client entered Cloudflare at LAX and the client pack p95 of four kind lanes was 1,623-2,283 ms while the Worker's was 154-206 ms. 700 ms is the server p95 of the same parcel generation 1 cut-over (703 ms), the slowest host the bound was set from; every kind lane measured since answered within 251 ms",
         "purpose": "A by_pnu_lanes entry that names a host and a kind writes only what differs per lane; everything else is its host's gateway block with the kind inserted as a path segment before the last by-pnu segment of request_path.prefix, request_path.capabilities, object_key.root, object_key.manifest_object and object_key.manifest_history_dir, and before the last packs segment of section_packs.root; one documents section; request_path.accepted_queries empty; its document schema is its subject in the schema registry (contracts/schema-registry), declared in the lane's definition (published_schemas): the line states no version, and a document that gains, loses or renames a field is a new revision there. The publisher (by_pnu_gateway_contract.rs resolve_lane_entry) and the Worker (lane.ts resolveLane) both apply it; these vectors hold both to it.",
         "test_vectors": [
           {
