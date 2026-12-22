@@ -261,10 +261,12 @@ opt-level = 0
 debug = true
 
 # Keep host build dependencies and target dependencies on one debug profile across
-# Clippy and tests. Workspace code keeps full symbols above; dependency line info
-# and native C++ assertions remain enabled, except the bundled DuckDB's below.
+# Clippy and tests. Workspace code keeps full symbols above; a dependency carries none (a backtrace
+# still names its functions), because CI unpacks every dependency's build in each Rust job: that cache was
+# 4.2 GB and took 133-195 s a job (2026-12-22). Native C++ assertions remain enabled, except the
+# bundled DuckDB's below.
 [profile.dev.package."*"]
-debug = 1
+debug = false
 
 # SHA-256 is one of two dependencies the tests spend real time in: the floor export hashes its own
 # executable as producer evidence, and in a test that executable is the test binary. Unoptimized,

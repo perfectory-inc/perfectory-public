@@ -46,6 +46,8 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
+          # Its cache is no entry of tools/ci/actions-cache-budget.contract.json, and 15 MB saves no time here.
+          trap-caching: false
           config: |
             paths-ignore:
               - "**/tests/**"
