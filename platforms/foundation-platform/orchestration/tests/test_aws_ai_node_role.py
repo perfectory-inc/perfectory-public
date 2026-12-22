@@ -116,6 +116,10 @@ class TheAiNode(unittest.TestCase):
         self.assertEqual((passed["actions"], passed["resources"]), (["iam:PassRole"], ["${local.ai_node_role}"]))
         self.assertEqual(passed["condition"], [{"test": "StringNotEquals", "variable": "iam:PassedToService", "values": ["ssm.amazonaws.com"]}])
         self.assertEqual((cap["NoParametersByPath"]["actions"], cap["NoParametersByPath"]["resources"]), (["ssm:GetParametersByPath"], ["*"]))
+        # No branch plans the edge stacks, so a stack that reads by path fails first on main's apply (2026-12-22, identity-edge).
+        for source in sorted(CI_STACK.parent.glob("*/*.tf")):
+            if source.parent != ROOT_STACK:
+                self.assertNotRegex(source.read_text(encoding="utf-8"), "aws_ssm_parameters_by_path|ssm:GetParametersByPath", str(source))
         keys = cap["NeverTheGatewayKeys"]
         self.assertEqual((keys["effect"], keys["resources"]), ("Deny", ["${local.ai_node_params}/keys", "${local.ai_node_params}/keys/*"]))
         for call in ("ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:GetParameterHistory", "ssm:PutParameter"):

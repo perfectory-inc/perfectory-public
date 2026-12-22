@@ -85,8 +85,8 @@ class OnlyThroughTheGateway(unittest.TestCase):
         stored = resources["aws_ssm_parameter"]["api_key_hashes"]
         self.assertEqual(stored["value"].count("aws_api_gateway_api_key.keys[each.key].value"), 1)
         self.assertIn("sha256(aws_api_gateway_api_key.keys[each.key].value)", stored["value"])
-        edge = (EDGE / "api-edge.tf").read_text(encoding="utf-8")
-        self.assertIn('if try(local.api_ledger.keys[basename(name)].status, "") == "active"', edge)
+        self.assertEqual(body("data.aws_ssm_parameter.api_keys", EDGE)["for_each"],
+                         '${{ for id, key in local.api_ledger.keys : id => key if key.status == "active" }}')
 
     def test_an_operation_that_names_no_security_takes_its_document_s(self) -> None:
         # As OpenAPI reads it: never open by omission.
@@ -95,9 +95,9 @@ class OnlyThroughTheGateway(unittest.TestCase):
 
     def test_the_edge_apply_reads_the_hashes_and_writes_none(self) -> None:
         hashes = statements("data.aws_iam_policy_document.cloudflare", CI)["ReadTheKeyHashes"]
-        self.assertEqual(hashes["actions"], ["ssm:GetParametersByPath"])
+        self.assertEqual(hashes["actions"], ["ssm:GetParameter"])
         self.assertIn("api-keys.contract.json", hashes["resources"][0])
-        self.assertTrue(body("data.aws_ssm_parameters_by_path.api_keys", EDGE))
+        self.assertEqual(body("data.aws_ssm_parameter.api_keys", EDGE)["name"], "${local.api_ledger.ssm_path}${each.key}")
 
 
 if __name__ == "__main__":

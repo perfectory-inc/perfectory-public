@@ -25,13 +25,13 @@ locals {
   # The key ledger's active keys by their SHA-256. infra/aws api-keys.tf puts one parameter a key, named by its ledger
   # id: the hash and the key's API Gateway id, never the value.
   api_ledger = jsondecode(file("${path.module}/../../config/api-keys.contract.json"))
-  api_edge_keys = { for index, name in data.aws_ssm_parameters_by_path.api_keys.names :
-    jsondecode(nonsensitive(data.aws_ssm_parameters_by_path.api_keys.values[index])).sha256 => {
-      id          = basename(name)
-      gateway_key = jsondecode(nonsensitive(data.aws_ssm_parameters_by_path.api_keys.values[index])).gateway_key
-      scopes      = local.api_ledger.keys[basename(name)].scopes
-      recipient   = try(local.api_ledger.keys[basename(name)].recipient, null)
-    } if try(local.api_ledger.keys[basename(name)].status, "") == "active"
+  api_edge_keys = { for id, parameter in data.aws_ssm_parameter.api_keys :
+    jsondecode(nonsensitive(parameter.value)).sha256 => {
+      id          = id
+      gateway_key = jsondecode(nonsensitive(parameter.value)).gateway_key
+      scopes      = local.api_ledger.keys[id].scopes
+      recipient   = try(local.api_ledger.keys[id].recipient, null)
+    }
   }
   # The table goes into the module, not a binding: a JSON binding holds at most 5 KB (Workers limits, environment
   # variable size; Cloudflare 10054 at 6.7 kB, cloudflare-apply 50759153608, 2026-12-21), the script 64 MiB.
@@ -46,9 +46,10 @@ locals {
   api_edge_viewer = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).visitor_rate_limit
 }
 
-# Empty until the first key: an empty path is an empty list.
-data "aws_ssm_parameters_by_path" "api_keys" {
-  path = trimsuffix(local.api_ledger.ssm_path, "/")
+# Each by its name: no CI role reads parameters by path (infra/aws-ci-root ai-node.tf NoParametersByPath).
+data "aws_ssm_parameter" "api_keys" {
+  for_each = { for id, key in local.api_ledger.keys : id => key if key.status == "active" }
+  name     = "${local.api_ledger.ssm_path}${each.key}"
 }
 
 # Our load test's token (contract checks.load.load_tokens api_edge, collect.minted_source_secrets minted_by): made here,
