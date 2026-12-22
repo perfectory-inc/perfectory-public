@@ -106,7 +106,12 @@ jobs:
         if: always()
         run: |
           while IFS= read -r -d '' dockerfile; do
-            if ! docker build --check --file "$dockerfile" . >"$RUNNER_TEMP/check" 2>&1; then
+            # An image this repository builds first (`name:local`) stands as an empty one.
+            contexts=()
+            while IFS= read -r base; do
+              contexts+=(--build-context "$base=docker-image://busybox")
+            done < <(grep -oE '[a-z0-9-]+:local' "$dockerfile" | sort -u)
+            if ! docker build --check "${contexts[@]}" --file "$dockerfile" . >"$RUNNER_TEMP/check" 2>&1; then
               { echo "#### $dockerfile"; echo; sed 's/^/    /' "$RUNNER_TEMP/check"; echo; } | tee -a "$GITHUB_STEP_SUMMARY"
             fi
           done < <(git ls-files -z '*Dockerfile' '*Dockerfile.*' ':!*.dockerignore')
