@@ -3485,6 +3485,14 @@
     "launch": {
       "whole_per_day": { "succeeded": 1, "failed": 3, "reason": "Coordinator 2026-12-18: a whole lane runs once a day from here under each code version of its job, counted by its runs that succeeded under the job's current one (prod_check CODE_VERSION_TAG; coordinator 2026-12-18 later: the day limits a version's repeat runs, never the build of a new version); a run that failed (a launch-run defect, a lane bug) does not spend it, and up to three failed runs a day may be retried, each bounded by its approved cost (dagster/max_runtime), so failures cost at most three times the approval." },
       "lanes": {
+        "admin_tile_bake": {"scope": "whole", "job": "address", "max_cost_usd": 0.01,
+          "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.01 USD, 0.1 GB copied; about 0.14 USD a month more storage for the four, approved"},
+        "complex_tile_bake": {"scope": "whole", "job": "address", "max_cost_usd": 0.01,
+          "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.01 USD, 0.01 GB copied; about 0.14 USD a month more storage for the four, approved"},
+        "zoning_tile_bake": {"scope": "whole", "job": "address", "max_cost_usd": 0.02,
+          "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.02 USD, 1.3 GB copied; about 0.14 USD a month more storage for the four, approved"},
+        "parcel_tile_bake": {"scope": "whole", "job": "address", "max_cost_usd": 0.05,
+          "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.05 USD, 8.7 GB copied; about 0.14 USD a month more storage for the four, approved"},
         "lineage_stewardship": { "scope": "sido" },
         "by_pnu_parcel_bake": { "scope": "whole", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-19: one verification of 인천 (verify_sido 28, thread 6), which bakes nothing: a Gold sample held to the served packs and the live hostname, at most 0.10 USD (xlarge, about 28 minutes)" },
         "gold_place_link_versions_build": { "scope": "sido" },
