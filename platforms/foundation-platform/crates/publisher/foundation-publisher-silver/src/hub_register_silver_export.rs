@@ -18,6 +18,8 @@ mod family_tests;
 mod floor_overview_tests;
 #[cfg(test)]
 mod housing_permit_basis_tests;
+#[cfg(test)]
+mod lane_fingerprint_tests;
 mod layout;
 #[cfg(test)]
 mod maintenance_regular_inspection_tests;
