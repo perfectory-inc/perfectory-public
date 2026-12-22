@@ -11,6 +11,7 @@
       "unavailable": "이 결과는 열 수 없습니다",
       "group": {
         "lot": "주소",
+        "lotSimilar": "혹시 이 주소인가요?",
         "complex": "산업단지",
         "region": "지역",
         "factory": "공장"

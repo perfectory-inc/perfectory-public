@@ -118,11 +118,18 @@ export interface components {
              *     writes it.
              */
             label: string;
+            /** @description Exact: the dong or road the words name. Similar: a near one under the regions typed. */
+            matched: components["schemas"]["LotMatch"];
             /** @description Its place. */
             place_id: string;
             /** @description The parcel's PNU. */
             pnu: string;
         };
+        /**
+         * @description How the typed words name a lot's dong or an address's road.
+         * @enum {string}
+         */
+        LotMatch: "exact" | "similar";
         /** @description A name found. */
         NameHit: {
             /** @description The industrial complex it names. */
