@@ -34,7 +34,7 @@ resource "aws_cloudwatch_event_target" "identity_tokens_read" {
     input_paths = { who = "$.detail.userIdentity.arn", at = "$.time" }
     # A literal template, as the alarms' OK: jsonencode would escape a placeholder's angle brackets.
     input_template = <<-EOT
-      {"version": "1.0", "source": "custom", "content": {"textType": "client-markdown", "title": "URGENT: a person read Zitadel's administrator token", "description": "<who> read perfectory-platform/identity-tokens at <at>. Expected only while someone lets a staff member back in by hand (platforms/identity-platform/README.md). Otherwise the token is out: whoever holds it can open every account."}}
+      {"version": "1.0", "source": "custom", "content": {"textType": "client-markdown", "title": "URGENT: a person read Zitadel's administrator token", "description": "<who> read perfectory-platform/identity-tokens at <at>. Expected only while someone lets a staff member back in by hand (platforms/identity-platform/README.md). Otherwise the token is out and opens every account: renew it now, twice (the same README, token_early)."}}
     EOT
   }
 }

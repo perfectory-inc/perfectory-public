@@ -92,9 +92,9 @@ last_reviewed: 2026-12-22
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
 | S29 | 직원 MFA 선택(패스키·OTP 스스로 등록, 12-21 사장 결정으로 12-20 강제를 되돌림), 회원과 같은 Zitadel 인스턴스(조직만 분리), 외부 IdP 꺼짐, 2단계를 잃거나 잠긴 직원은 계약 한 줄로 돌아옴(12-23, 비상 계정은 없음) | 직원 신원 시스템 분리(별도 인스턴스나 직원 SSO) | 직원이 늘거나 직원 SSO 를 들일 때 | 0 | `platforms/identity-platform/config/staff-login-policy.v1.json` |
-| S30 | 관리·로그인 토큰이 오래 산다 | 짧은 수명과 자동 교체 | 직원 증가, 보안 감사 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`identity.zitadel`) |
+| S30 | 설정 작업·로그인 화면·회원 API 의 Zitadel 토큰이 두 달마다 스스로 바뀐다(12-23). 앞 토큰은 넉 달 더 산다. 처음 설치가 만든 긴 토큰 둘은 새 토큰으로 돈 뒤 지운다(`setup_users_gone`) | 짧은 수명과 자동 교체 | 하루 단위로 줄이라는 감사 요구 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`identity.zitadel`) |
 | S33 | 직원 주체가 한 명이다 | 직원 디렉터리와 역할별 권한 | 직원을 들일 때 | 0 | `platforms/foundation-platform/infra/identity-zitadel/main.tf` |
-| S99 | Zitadel 인스턴스 관리자와 로그인 클라이언트가 직원 조직 안에 있다. 고객이 없는 조직이라 공식 안내도 허용한다 | 관리 전용 조직 | 직원을 들일 때(S29·S33) | 0 | `platforms/foundation-platform/infra/identity-zitadel/main.tf` |
+| S99 | Zitadel 인스턴스 관리자(설정 작업)와 로그인 클라이언트가 관리 전용 조직에 있다(12-23). 사장은 직원 조직의 직원이면서 인스턴스 소유자다 | 관리 전용 조직 | 직원을 들일 때 사장의 소유자 권한을 뗄지 다시 본다(S29·S33) | 0 | `platforms/foundation-platform/infra/identity-zitadel/main.tf` |
 | S100 | 틀린 비밀번호에 계정 잠금이 없다. 지연(최대 10초)과 IP 제한이 막는다. 잠금은 남의 계정을 잠그는 장난에 쓰인다 | 위험 신호를 보는 잠금·추가 확인 | IP 를 바꿔 가며 맞혀 보는 공격이 로그에 보일 때 | 0 | `platforms/foundation-platform/infra/identity-zitadel/main.tf` |
 | S101 | Lakekeeper 와 OpenFGA 사이 gRPC 가 평문이다. 사설망 안이고, 인증서를 만들고 돌리는 일이 더 크다 | 서비스 사이 TLS | 계정이나 망을 나눌 때(S66), 감사 요구 | 인증서 관리 | `platforms/foundation-platform/infra/aws-lakekeeper/authz.tf`, `platforms/foundation-platform/infra/aws-lakekeeper/catalog.tf` |
 | S83 | Zitadel 메일은 SES SMTP 자격(IAM 사용자 키 하나), 손으로 바꾼다(SSO 적용) | 키 자동 교체(Secrets Manager 교체 함수) | 출시 전, S65 와 같이 | 0 | `platforms/foundation-platform/infra/aws-mail-root/smtp.tf` |

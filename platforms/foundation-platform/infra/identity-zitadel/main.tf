@@ -176,11 +176,18 @@ variable "member_import" {
 }
 
 variable "member_link" {
-  description = "The member-link machine user (aws-platform.contract.json identity.zitadel): its user name and its token's expiry, which renews the token when it moves."
-  type = object({
-    username      = string
-    token_expires = string
-  })
+  description = "The member-link machine user (aws-platform.contract.json identity.zitadel): its user name."
+  type        = object({ username = string })
+}
+
+variable "tokens" {
+  description = "The machine users' tokens (aws-platform.contract.json identity.zitadel): how many times `months` months have passed since year 0, and `months`."
+  type        = object({ period = number, months = number })
+}
+
+variable "administrators" {
+  description = "The administrators' organization and its machine users' names (aws-platform.contract.json identity.zitadel), and whether the two setup made are to be deleted."
+  type        = object({ org = string, configuration = string, login_pages = string, setup_users = optional(map(string), {}) })
 }
 
 variable "synthetic_members" {
@@ -454,6 +461,78 @@ resource "terraform_data" "recovery" {
   }
 }
 
+# Who runs the instance, apart from the staff who sign in to the consoles (scale-ledger S99; Zitadel's docs,
+# Administrator hardening). The owner stays the staff member they are.
+resource "zitadel_org" "administrators" {
+  name = var.administrators.org
+}
+
+# Every machine user's tokens: this period's, which is stored, and the last one's, which the services hold until they
+# restart on the new. A token outlives its period by two, so an apply missed for a whole period locks nothing out.
+locals {
+  token_current = tostring(var.tokens.period)
+  token_expires = {
+    for period in [var.tokens.period - 1, var.tokens.period] :
+    tostring(period) => format("%04d-%02d-01T00:00:00Z", floor((period + 3) * var.tokens.months / 12), (period + 3) * var.tokens.months % 12 + 1)
+  }
+  instance_users = {
+    admin = { user_name = var.administrators.configuration, name = "Configuration", role = "IAM_OWNER" }
+    login = { user_name = var.administrators.login_pages, name = "LoginPages", role = "IAM_LOGIN_CLIENT" }
+  }
+  instance_tokens = { for pair in setproduct(keys(local.instance_users), keys(local.token_expires)) : "${pair[0]}-${pair[1]}" => { user = pair[0], period = pair[1] } }
+}
+
+resource "zitadel_machine_user" "instance" {
+  for_each          = local.instance_users
+  org_id            = zitadel_org.administrators.id
+  user_name         = each.value.user_name
+  name              = each.value.name
+  access_token_type = "ACCESS_TOKEN_TYPE_BEARER"
+}
+
+resource "zitadel_instance_member" "instance" {
+  for_each = local.instance_users
+  user_id  = zitadel_machine_user.instance[each.key].id
+  roles    = [each.value.role]
+}
+
+resource "zitadel_personal_access_token" "instance" {
+  for_each        = local.instance_tokens
+  org_id          = zitadel_org.administrators.id
+  user_id         = zitadel_machine_user.instance[each.value.user].id
+  expiration_date = local.token_expires[each.value.period]
+}
+
+# What the next run signs in with, and Login V2: only the store container reads it.
+output "tokens" {
+  sensitive = true
+  value     = { for key, _ in local.instance_users : key => zitadel_personal_access_token.instance["${key}-${local.token_current}"].token }
+}
+
+# The two setup made, whose tokens live for years: gone once the run signs in with its own token and the login page
+# has restarted on its own (contract identity.zitadel.setup_users_gone).
+data "zitadel_machine_users" "setup" {
+  for_each         = var.administrators.setup_users
+  org_id           = local.org_id
+  user_name        = each.value
+  user_name_method = "TEXT_QUERY_METHOD_EQUALS"
+}
+
+resource "terraform_data" "setup_user_gone" {
+  for_each = { for key, found in data.zitadel_machine_users.setup : key => one(found.user_ids) if length(found.user_ids) == 1 }
+  provisioner "local-exec" {
+    interpreter = ["/bin/sh", "-c"]
+    command     = "curl -sS --fail-with-body -o /dev/null -H \"Authorization: Bearer $TOKEN\" -H \"x-zitadel-instance-host: $INSTANCE\" -H 'Content-Type: application/json' -d \"{\\\"userId\\\":\\\"$ID\\\"}\" \"http://$HOST:$PORT/zitadel.user.v2.UserService/DeleteUser\""
+    environment = {
+      TOKEN    = var.admin_token
+      INSTANCE = var.issuer_host
+      ID       = each.value
+      HOST     = var.zitadel_host
+      PORT     = tostring(var.zitadel_port)
+    }
+  }
+}
+
 # A member app is a public client: the browser's code flow with PKCE, no secret. Roles and the user's profile ride in the
 # ID token, which the web reads its session from, and the roles in the access token, which the product API checks.
 resource "zitadel_application_oidc" "member" {
@@ -661,7 +740,7 @@ resource "zitadel_default_oidc_settings" "instance" {
   refresh_token_expiration      = "2160h0m0s"
 }
 
-# What an organization without a policy of its own follows (the load test's): Zitadel starts with
+# What an organization without a policy of its own follows (the administrators', the load test's): Zitadel starts with
 # registration open. Staff and members have their own.
 resource "zitadel_default_login_policy" "closed" {
   user_login                    = true
@@ -848,7 +927,7 @@ data "zitadel_human_users" "load_test" {
 # a person in the load test's, which has machine users alone.
 output "strangers" {
   value = {
-    organizations    = length(setsubtract(data.zitadel_orgs.all.ids, [local.org_id, zitadel_org.members.id, zitadel_org.load_test.id]))
+    organizations    = length(setsubtract(data.zitadel_orgs.all.ids, [local.org_id, zitadel_org.administrators.id, zitadel_org.members.id, zitadel_org.load_test.id]))
     load_test_people = length(data.zitadel_human_users.load_test.user_ids)
   }
 }
@@ -957,8 +1036,8 @@ resource "zitadel_personal_access_token" "member_import" {
 # already moves the new sign-in's external logins to that member and deletes it (ListIDPLinks, DeleteUser, AddIDPLink).
 # ORG_USER_MANAGER of the members' organization alone, the narrowest role that may delete a user and add a link: no
 # instance, project or staff organization's role; Zitadel scopes its writes to that organization, and the member API
-# refuses a user of any other before it acts (link.rs). The token expires at member_link.token_expires; moving that
-# date replaces it, the configuration writes it to the member link secret and the member API redeploys.
+# refuses a user of any other before it acts (link.rs). Its tokens are
+# token_expires'; the configuration writes the current one to the member link secret and the member API redeploys.
 resource "zitadel_machine_user" "member_link" {
   org_id            = zitadel_org.members.id
   user_name         = var.member_link.username
@@ -973,18 +1052,19 @@ resource "zitadel_org_member" "member_link" {
 }
 
 resource "zitadel_personal_access_token" "member_link" {
+  for_each        = local.token_expires
   org_id          = zitadel_org.members.id
   user_id         = zitadel_machine_user.member_link.id
-  expiration_date = var.member_link.token_expires
+  expiration_date = each.value
 }
 
 # The members' own sign-in pages (Gongzzang web, through the member API's /v1/sign-in routes): Zitadel's documented
 # custom login UI, the session API and the auth request's callback, which only an IAM_LOGIN_CLIENT may call. That role
 # is instance-wide, so its token sits in the member link secret, which only the member API reads, and the member API
 # finishes only the member apps' requests for the members' organization and refuses a user of any other (sign_in.rs).
-# A user of the staff organization, so that no member sign-in finds it by name; its token renews with the member link's.
+# A user of the administrators' organization, so that no member or staff sign-in finds it by name.
 resource "zitadel_machine_user" "member_sign_in" {
-  org_id            = local.org_id
+  org_id            = zitadel_org.administrators.id
   user_name         = "member-sign-in"
   name              = "MemberSignIn"
   access_token_type = "ACCESS_TOKEN_TYPE_BEARER"
@@ -996,9 +1076,10 @@ resource "zitadel_instance_member" "member_sign_in" {
 }
 
 resource "zitadel_personal_access_token" "member_sign_in" {
-  org_id          = local.org_id
+  for_each        = local.token_expires
+  org_id          = zitadel_org.administrators.id
   user_id         = zitadel_machine_user.member_sign_in.id
-  expiration_date = var.member_link.token_expires
+  expiration_date = each.value
 }
 
 # Synthetic members (contract identity.synthetic_members): human users of the members' organization, made here alone,
@@ -1037,10 +1118,10 @@ resource "zitadel_human_user" "owner_trial" {
 output "member_link" {
   sensitive = true
   value = {
-    token        = zitadel_personal_access_token.member_link.token
+    token        = zitadel_personal_access_token.member_link[local.token_current].token
     organization = zitadel_org.members.id
     # The sign-in routes' login client and the member apps whose requests they finish, as one comma list.
-    sign_in_token   = zitadel_personal_access_token.member_sign_in.token
+    sign_in_token   = zitadel_personal_access_token.member_sign_in[local.token_current].token
     sign_in_clients = join(",", [for app in zitadel_application_oidc.member : app.client_id])
     # One string, as the member task's secret takes a key's value: {"<user id>": "load" | "temporary"}. zipmap, as the
     # mocked provider of tests/ gives every user one id.
