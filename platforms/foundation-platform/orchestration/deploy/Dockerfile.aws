@@ -63,6 +63,15 @@ COPY --from=foundation-cosign:local --chmod=0755 /cosign /usr/local/bin/cosign
 # (aws/prod_check.py load-test, orchestration/load/read-paths.js).
 COPY --from=grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276 /usr/bin/k6 /usr/local/bin/k6
 
+# The search engine the index lane builds the names on (search_engine.rs): the image the data API's task runs (contract
+# data_api.engine_image), so a snapshot is always the serving release's. It is linked to musl, so it runs by its own
+# loader, and `meilisearch` on the PATH is that call.
+COPY --from=getmeili/meilisearch:v1.60.1@sha256:886ac790377daf1aa13a837c59591bd763c3d4917c22e098fa86d684dfdba9e3 /bin/meilisearch /opt/meilisearch/meilisearch
+COPY --from=getmeili/meilisearch:v1.60.1@sha256:886ac790377daf1aa13a837c59591bd763c3d4917c22e098fa86d684dfdba9e3 /lib/ld-musl-aarch64.so.1 /usr/lib/libgcc_s.so.1 /opt/meilisearch/lib/
+RUN printf '#!/bin/sh\nexec /opt/meilisearch/lib/ld-musl-aarch64.so.1 --library-path /opt/meilisearch/lib /opt/meilisearch/meilisearch "$@"\n' > /usr/local/bin/meilisearch \
+    && chmod 0755 /usr/local/bin/meilisearch \
+    && meilisearch --version
+
 # What the code location reads at run time, at its paths in the platform tree (the generated
 # artifacts are made before the build, as the release's are).
 COPY orchestration /opt/foundation-platform/current/orchestration

@@ -160,7 +160,7 @@ pub(crate) async fn with_copy<T: Send + 'static>(
             "the registry copy is unavailable".to_owned(),
         )
     };
-    let copy = state.parcels.clone().ok_or_else(unavailable)?;
+    let copy = state.copy.now().ok_or_else(unavailable)?;
     let state = state.clone();
     tokio::task::spawn_blocking(move || {
         let connection = copy
