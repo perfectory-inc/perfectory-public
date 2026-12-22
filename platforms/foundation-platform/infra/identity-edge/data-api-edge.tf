@@ -26,7 +26,14 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "data_api" {
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.data_api.id
   config = {
     ingress = [
-      { hostname = local.data_api.hostname, path = local.data_api_path, service = local.data_api_origin },
+      {
+        hostname = local.data_api.hostname
+        path     = local.data_api_path
+        service  = local.data_api_origin
+        origin_request = {
+          access = { required = true, team_name = local.access_team, aud_tag = [cloudflare_zero_trust_access_application.data_api.aud] }
+        }
+      },
       { service = "http_status:404" },
     ]
   }

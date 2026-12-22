@@ -27,7 +27,14 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "member_api" {
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.member_api.id
   config = {
     ingress = [
-      { hostname = local.member_api.hostname, path = local.member_api_path, service = local.member_api_origin },
+      {
+        hostname = local.member_api.hostname
+        path     = local.member_api_path
+        service  = local.member_api_origin
+        origin_request = {
+          access = { required = true, team_name = local.access_team, aud_tag = [cloudflare_zero_trust_access_application.member_api.aud] }
+        }
+      },
       { service = "http_status:404" },
     ]
   }

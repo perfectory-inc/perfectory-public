@@ -25,7 +25,14 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "listing_api" {
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.listing_api.id
   config = {
     ingress = [
-      { hostname = local.listing_api.hostname, path = local.listing_api_path, service = local.listing_api_origin },
+      {
+        hostname = local.listing_api.hostname
+        path     = local.listing_api_path
+        service  = local.listing_api_origin
+        origin_request = {
+          access = { required = true, team_name = local.access_team, aud_tag = [cloudflare_zero_trust_access_application.listing_api.aud] }
+        }
+      },
       { service = "http_status:404" },
     ]
   }
