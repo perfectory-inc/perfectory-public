@@ -100,7 +100,7 @@ def definition(plan, upstream, partitions, jobs, interval, status):
 
 def sensors(loads, assets, platform, job_list, declaration):
     """[the sensor of the owner's approved rebuilds], [] while no approval names a load's code version now; `loads` is
-    {job_id: (its tables, its job, subsets)}, `assets` the code location's (a lane's multi-asset is named for it)."""
+    {job_id: its job}, `assets` the code location's (a lane's multi-asset is named for it)."""
     versions = {each.node_def.name: set(each.code_versions_by_key.values()) for each in assets
                 if getattr(each, "node_def", None) and each.node_def.name in loads}
     approvals = approved(platform, versions)
@@ -112,5 +112,5 @@ def sensors(loads, assets, platform, job_list, declaration):
     parts = sido_partitions.definition(platform)
     partitions = {job_id: parts.get_partition_keys() for job_id in plan
                   if sido_partitions.partitioned(job_id, lanes[job_id], job_list)}
-    return [definition(plan, upstream, partitions, {job_id: loads[job_id][1] for job_id in plan},
+    return [definition(plan, upstream, partitions, {job_id: loads[job_id] for job_id in plan},
                        platform["dagster"]["automation"]["minimum_interval_seconds"], instigators.rebuilds_status(platform))]

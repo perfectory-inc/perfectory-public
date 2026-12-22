@@ -5,7 +5,8 @@ Each entry of the contract's `collect.observed_sources` is an asset `observed/<n
 UI can observe it too) and one sensor. The sensor reads the store's head and records an observation whose data version
 is that head, only when it moved; a lane that names the source in `observes` depends on the asset and starts on that
 change (lanes.py INPUTS_CHANGED, as for a producer's table). A tick is the code server's: it costs nothing while
-the store does not move.
+the store does not move. An automation condition on the asset would start a run (an ECS task) at every check, moved or
+not; a sensor that reports the event is Dagster's documented way for an external asset.
 
 The map-edit gateway's head is `GET <path>/<unit>` of each unit, with the observation token in the entry's
 `token_secret` slot: its newest change_seq, no edit (services/foundation-map-edit-gateway). A store in the platform's

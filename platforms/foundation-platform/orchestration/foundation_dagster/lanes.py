@@ -71,15 +71,15 @@ from dagster import (AssetCheckKey, AssetCheckResult, AssetSelection, AssetCheck
                      AutomationConditionSensorDefinition,
                      Backoff, BackfillPolicy, DagsterExecutionInterruptedError, DagsterRunStatus, DataVersion,
                      Definitions, DynamicPartitionsDefinition, Failure, FreshnessPolicy, Jitter,
-                     MaterializeResult, PipesTempFileContextInjector, PipesTempFileMessageReader, RetryPolicy, RunRequest,
-                     RunsFilter, SkipReason, TableColumn, TableColumnConstraints, TableSchema,
-                     define_asset_job, multi_asset, multi_asset_check, open_pipes_session, sensor)
+                     MaterializeResult, PipesTempFileContextInjector, PipesTempFileMessageReader, RetryPolicy,
+                     RunsFilter, TableColumn, TableColumnConstraints, TableSchema,
+                     define_asset_job, multi_asset, multi_asset_check, open_pipes_session)
+from dagster._core.event_api import PartitionKeyFilter
 # The tag a materialization carries its data version in; every materialization has one (dagster 1.13.27 exports the
 # name from no public module).
 from dagster._core.definitions.data_version import (DATA_VERSION_TAG, extract_data_provenance_from_entry,
                                                     extract_data_version_from_entry)
-from dagster._core.storage.asset_check_execution_record import (COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES,
-                                                                AssetCheckExecutionRecordStatus)
+from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
 # The smallest interval of a cron, the bound Dagster's cron freshness policy holds its lower bound to.
 from dagster._utils.schedules import get_smallest_cron_interval
 
@@ -125,15 +125,15 @@ NOT_STOPPED = "not_stopped"
 # holds the streak, no ledger of ours.
 FAILED_RUNS = "failed runs"
 SEEN = "versions seen"
-# A table stopped on a spent budget (not on a rule) is asked for again once when the release changes (coordinator
-# 2026-12-10, W134): 78 of the 103 lanes run only the publisher's Rust and have no code version of their own
+# Failed beside NOT_STOPPED when the budget, not a rule, stopped the table: released() asks for it once more when the
+# release changes. 78 of the 103 lanes run only the publisher's Rust and have no code version of their own
 # (collect_lane.code_version digests platform_files), so a fix of the Rust alone left a stopped lane stopped until an
-# input moved (industrial_complex_edge_export spent its budget at 12:20Z, the fix #2252 deployed after). The release is
-# the image the code server runs (DAGSTER_CURRENT_IMAGE, infra/aws/code-servers.tf), which the ECS run launcher gives
-# every run it starts. A code version per command is the ledger's (W134 2026-12-10 row).
-SPENT = "retry budget spent"
+# input moved.
+WITHIN_BUDGET = "within_retry_budget"
+# The release as an asset nothing runs: its code version is the image the code server runs (DAGSTER_CURRENT_IMAGE,
+# infra/aws/code-servers.tf), so a new release is a code version change that any condition can read.
+RELEASE = AssetKey(["release"])
 CURRENT_IMAGE_ENV = "DAGSTER_CURRENT_IMAGE"
-RELEASE_SENSOR = "spent_loads_on_new_release"
 
 
 # What handles a start: a request or a materialization. Dagster 1.13.27's since_last_handled() also counts the asset's
@@ -167,6 +167,24 @@ def failed_again(key):
             ).with_label("failed_again")
 
 
+def until_asked(event):
+    """`event` (true on one tick) as a status that holds until the lane's sensor next asks (two events made a status
+    with since(), docs: declarative automation, status vs events). A request on the tick that sees the event does not
+    end it, as that run may have run the old code: the event asks once more."""
+    return event.since(AutomationCondition.newly_requested() & ~event)
+
+
+def released(key):
+    """A load's table whose latest run failed on a spent retry budget (WITHIN_BUDGET), not on a rule, and a release has
+    changed since the lane's sensor last asked: asked for once a release. The first evaluation sees no change
+    (code_version_changed() has nothing to compare), so sensors switched on ask nothing by it."""
+    return (AutomationCondition.any_checks_match(AutomationCondition.check_failed())
+            .allow(AssetSelection.checks(AssetCheckKey(key, WITHIN_BUDGET)))
+            & AutomationCondition.execution_failed()
+            & until_asked(AutomationCondition.asset_matches(RELEASE, AutomationCondition.code_version_changed()))
+            ).with_label("released")
+
+
 def versions_seen(instance, assets_def, tables):
     """What could change a failed run's outcome, per table: a digest of its code version and its inputs' latest data
     versions (what Dagster records as a materialization's provenance, dagster/code_version and
@@ -183,14 +201,15 @@ def versions_seen(instance, assets_def, tables):
     return seen
 
 
-def failed_runs(instance, run_id, seen):
-    """This run's place in its tables' streak of failed runs with nothing changed (FAILED_RUNS): one more than a table's
-    previous failed run counted when that run saw the same versions (`seen`, versions_seen), the count an earlier
-    attempt of this run gave, else 1. A run that waited or succeeded ends a streak: its NOT_STOPPED carries no count."""
+def failed_runs(instance, run_id, seen, partition=None):
+    """This run's place in its tables' streak of failed runs with nothing changed (FAILED_RUNS; of a lane cut into 시도,
+    its partition's alone): one more than a table's previous failed run counted when that run saw the same versions
+    (`seen`, versions_seen), the count an earlier attempt of this run gave, else 1. A run that waited or succeeded ends a streak: its NOT_STOPPED carries no count."""
     count = 1
     for each, versions in seen.items():
         for record in instance.event_log_storage.get_asset_check_execution_history(
-                AssetCheckKey(each, NOT_STOPPED), limit=1, status=COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES):
+                AssetCheckKey(each, NOT_STOPPED), limit=1, status=COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES,
+                partition_filter=PartitionKeyFilter(key=partition)):
             event = record.event.dagster_event if record.event else None
             evaluation = event.event_specific_data if event else None
             metadata = {name: value.value for name, value in ((evaluation.metadata or {}) if evaluation else {}).items()}
@@ -225,12 +244,9 @@ INPUTS_CHANGED = AutomationCondition.any_deps_match(AutomationCondition.data_ver
 # (collect_lane.code_version). Dagster's code_version_changed() is an event, true on one tick: inside eager() a run of
 # the old code in progress then kept it from asking, and that run's materialization handled it, so the new code never
 # ran (W129, 2026-12-10: the ownership load's run of 15:35-15:56Z materialized and code 53903972 never did; coordinator
-# W134). So the change is a status until this lane's sensor next asks (two events made a status with since(), docs:
-# declarative automation, status vs events); Dagster 1.13.27 has no state operand of a code version not yet
-# materialized. It asks once no run of the table or of its inputs is in progress. A request on the tick that sees the
-# change does not end it, as that run may have run the old code: the change asks once more.
-CODE_CHANGED = (AutomationCondition.code_version_changed().since(
-    AutomationCondition.newly_requested() & ~AutomationCondition.code_version_changed())
+# W134). So the change is a status until this lane's sensor next asks (until_asked); Dagster 1.13.27 has no state
+# operand of a code version not yet materialized. It asks once no run of the table or of its inputs is in progress.
+CODE_CHANGED = (until_asked(AutomationCondition.code_version_changed())
     & ~AutomationCondition.in_progress() & ~AutomationCondition.any_deps_in_progress()).with_label("code_changed")
 
 
@@ -250,7 +266,8 @@ def start_condition(lane, key=None, table=None):
     has not run yet must not stop the load of the others' objects; a new or missing asset starts on its own (HANDLED).
     A load's trigger is its inputs' data version change, or, while it waits for the catalog, the waiting cron's tick
     (waiting; `key` is the lane's asset that holds its ready check: the lane's assets run together, so starting it
-    starts them all), or, while its latest run failed, the same tick (failed_again, each table, `key` or `table`); its
+    starts them all), or, while its latest run failed, the same tick (failed_again, each table, `key` or `table`), or, once
+    its failures spent the retry budget, a new release (released); its
     own code version change starts it beside that, once no run of it is in progress (CODE_CHANGED). A collector's
     trigger is its source's beat instead: at the beat, kept until it is handled, only when no run of the lane is in
     progress; its code version starts nothing, since each source is collected once a day (owner 2026-11-26). A load
@@ -261,7 +278,7 @@ def start_condition(lane, key=None, table=None):
             cron, timezone = collect_lane.beat(lane)
             trigger = trigger | AutomationCondition.cron_tick_passed(cron, cron_timezone=timezone).with_label("beat")
         if (key or table) is not None:
-            trigger = trigger | failed_again(key or table)
+            trigger = trigger | failed_again(key or table) | released(key or table)
         started = (inputs_changed(trigger) | CODE_CHANGED).with_label("inputs_or_code_changed")
         return started if table is None else (started | cut_off(table)).with_label("inputs_changed_or_cut_off")
     condition = AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
@@ -740,8 +757,12 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         f"Bronze holds every file the lane lists within {unfetched_hours} hours of its provider date: "
         "a failure fails the run, which the run failure alarm reports."))] if unfetched_hours else []
 
+    parts = sido_partitions.definition(platform) if sido_partitions.partitioned(job_id, lane, job_list) else None
+    # The checks a condition reads are cut as the tables are: Dagster takes an unpartitioned check for the partition that
+    # materialized last alone (AssetCheckExecutionRecord.targets_latest_materialization), so a 시도 a rule or its budget
+    # stopped would be asked for again at every waiting tick.
     # Every table of a load: whether its run reached it before its time limit (WITHIN_TIME_LIMIT, cut_off).
-    time_limit_specs = [AssetCheckSpec(WITHIN_TIME_LIMIT, asset=each, description=(
+    time_limit_specs = [AssetCheckSpec(WITHIN_TIME_LIMIT, asset=each, partitions_def=parts, description=(
         "The run reached this table before its time limit; a table it did not reach is asked for again "
         "(the HUB family's members, W121g).")) for each in keys] if load else []
 
@@ -752,17 +773,22 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                  severity=AssetCheckSeverity.WARN, metadata=why) for each in keys] if load else []
 
     # Every table of a load: whether its run ended on a rule or spent the retry budget (NOT_STOPPED, failed_again).
-    stop_specs = [AssetCheckSpec(NOT_STOPPED, asset=each, description=(
+    stop_specs = [AssetCheckSpec(NOT_STOPPED, asset=each, partitions_def=parts, description=(
         "The run did not end on a rule (a deterministic stop), nor fail past the lanes' retry budget with its code and "
         "inputs unchanged. A table whose run failed otherwise is asked for again at the waiting cron's tick until a run "
         "of it succeeds.")) for each in keys] if load else []
+    stop_specs += [AssetCheckSpec(WITHIN_BUDGET, asset=each, partitions_def=parts, description=(
+        "The run did not fail past the lanes' retry budget with its code and inputs unchanged. A table that did is asked "
+        "for once more when the release changes.")) for each in keys] if load else []
 
-    def unstopped(passed, why, seen=None):
-        """NOT_STOPPED of every table: failed when a rule ended the run or its failures spent the retry budget; a failed
-        run's carries the versions it saw (FAILED_RUNS)."""
-        return [AssetCheckResult(check_name=NOT_STOPPED, asset_key=each, passed=passed, severity=AssetCheckSeverity.WARN,
-                                 metadata={**why, **({SEEN: seen[each]} if seen and each in seen else {})})
-                for each in keys] if load else []
+    def unstopped(passed, why, seen=None, spent=False):
+        """NOT_STOPPED of every table: failed when a rule ended the run or its failures spent the retry budget (then
+        WITHIN_BUDGET failed too); a failed run's carries the versions it saw (FAILED_RUNS)."""
+        return [each_result for each in keys for each_result in (
+            AssetCheckResult(check_name=NOT_STOPPED, asset_key=each, passed=passed, severity=AssetCheckSeverity.WARN,
+                             metadata={**why, **({SEEN: seen[each]} if seen and each in seen else {})}),
+            AssetCheckResult(check_name=WITHIN_BUDGET, asset_key=each, passed=not spent,
+                             severity=AssetCheckSeverity.WARN, metadata=why))] if load else []
 
     # The lane's own findings in its run's summary (contract collect.lanes.<id>.summary_checks): each check passes
     # while its summary field is 0; a failure reaches the alarm channel through the shared check route (alerts.py).
@@ -785,7 +811,6 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                  metadata={check["field"]: int((summary or {}).get(check["field"], 0))})
                 for name, check in summary_checks.items()]
 
-    parts = sido_partitions.definition(platform) if sido_partitions.partitioned(job_id, lane, job_list) else None
     @multi_asset(name=job_id, pool=collect_lane.pool(job_id, lane, platform), can_subset=subsets(lane, keys),
                  retry_policy=step_retry_policy(platform), partitions_def=parts,
                  specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps_of(each),
@@ -800,7 +825,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                   metadata={"handover": lane["handover"], "command": lane["command"],
                                             **table_metadata(each)})
                         for each in keys],
-                 check_specs=[AssetCheckSpec(READY, asset=key, description=(
+                 check_specs=[AssetCheckSpec(READY, asset=key, partitions_def=parts, description=(
                                   "The lane had what it needs: the vendor's token, its source keys, its catalog "
                                   "client, a state to start from.")),
                               AssetCheckSpec(done, asset=key, description=(
@@ -915,7 +940,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             # A load's failure that came back past the retry budget with nothing changed stops as a rule's (FAILED_RUNS).
             seen = versions_seen(context.instance, context.assets_def,
                                  [each for each in keys if each in context.selected_asset_keys]) if load else {}
-            count = failed_runs(context.instance, run_id, seen) if load else 1
+            count = failed_runs(context.instance, run_id, seen, partition) if load else 1
             spent = load and not stopped and count > collect_lane.step_retry(platform)["max_retries"]
             retried = collect_lane.retried_in_run(load, error.report)
             if stopped:
@@ -932,7 +957,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
                                  metadata={"failed": str(error)}),
                 *not_checked({"not run": str(error)}), *reached(None, {"failed": str(error)}),
-                *unstopped(not (stopped or spent), {"failed": str(error), FAILED_RUNS: count, SPENT: spent}, seen)],
+                *unstopped(not (stopped or spent), {"failed": str(error), FAILED_RUNS: count}, seen, spent)],
                 collect_lane.memory_facts(platform, lane, error.report, context.log.warning, job_id),
                 decided=True), context)
             # Dagster's RetryPolicy passes over a Failure that allows no retry (1.13.27 plan/utils.py).
@@ -1249,68 +1274,6 @@ def latest_evaluations(instance):
     return latest
 
 
-def run_image(run):
-    """The release image `run` ran in: its code origin's container_image, what the ECS run launcher starts
-    (dagster-aws 1.13.27 EcsRunLauncher); None for a run launched otherwise, or none."""
-    origin = run.job_code_origin if run is not None else None
-    return origin.repository_origin.container_image if origin is not None else None
-
-
-def spent_budget(metadata, max_retries):
-    """Whether a failed NOT_STOPPED's `metadata` says the retry budget was spent: its SPENT, or, on a check a release
-    before SPENT wrote (#2228 to #2292: only FAILED_RUNS), its count past `max_retries`, which is how that release
-    decided it. Such a lane stopped before the marker existed and is asked again too (industrial_complex_edge_export,
-    last failed 2026-12-10 12:20Z, was never asked: coordinator 2026-12-11). A rule's stop of that time with a count past
-    the budget is asked once as well, and meets its rule again; that run writes SPENT, so it is not asked again."""
-    if SPENT in metadata:
-        return bool(metadata[SPENT].value)
-    return FAILED_RUNS in metadata and int(metadata[FAILED_RUNS].value) > max_retries
-
-
-def spent_before(instance, loads, image, max_retries):
-    """{job_id: (its tables, the run's 시도 partition or None)} of `loads` ({job_id: its tables}) whose latest NOT_STOPPED
-    check failed on a spent retry budget (spent_budget) in a run of another release than `image`. A table a run plans now, or one a rule stopped, is not.
-    One read of every load's checks and one of their runs, whatever the number of lanes: the code server's ticks share a
-    60 s limit (alarm_on_lane_incidents timed out on every tick from 2026-12-10 19:50Z on about 160 single reads, W136)."""
-    latest = instance.event_log_storage.get_latest_asset_check_execution_by_key(
-        [AssetCheckKey(key, NOT_STOPPED) for keys in loads.values() for key in keys])
-    spent = {}
-    for check, record in latest.items():
-        if record.status != AssetCheckExecutionRecordStatus.FAILED or record.event is None:
-            continue
-        if spent_budget(record.event.dagster_event.event_specific_data.metadata or {}, max_retries):
-            spent[check.asset_key] = record.run_id
-    runs = {run.run_id: run for run in instance.get_runs(RunsFilter(run_ids=sorted(set(spent.values()))))} if spent else {}
-    found = {}
-    for job_id, keys in loads.items():
-        stopped = [key for key in keys if key in spent and run_image(runs.get(spent[key])) not in (None, image)]
-        if stopped:
-            found[job_id] = (stopped, sido_partitions.of_run(runs.get(spent[stopped[0]])))
-    return found
-
-
-def release_sensor(loads, platform):
-    """Asks again, once per release, for each load's tables stopped on a spent budget in a run of an earlier release
-    (SPENT); `loads` is {job_id: (its tables, its job, whether it runs some of them alone: subsets)}. Dagster keeps a sensor's run keys, so a release asks a table
-    once: a run of it that fails again spends the budget again and waits for the next release, its inputs or its code."""
-    @sensor(name=RELEASE_SENSOR, jobs=[job for _, job, _ in loads.values()], default_status=instigators.default_status(platform),
-            minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-            description="Asks again, once per release, for a load's tables stopped on a spent retry budget in a run of "
-                        "an earlier release.")
-    def ask(context):
-        image = os.environ.get(CURRENT_IMAGE_ENV)
-        if not image:
-            yield SkipReason(f"no {CURRENT_IMAGE_ENV} here: no release to compare")
-            return
-        stopped = spent_before(context.instance, {job_id: keys for job_id, (keys, _, _) in loads.items()}, image,
-                               collect_lane.step_retry(platform)["max_retries"])
-        for job_id, (keys, partition) in sorted(stopped.items()):
-            every, job, alone = loads[job_id]
-            yield RunRequest(run_key=f"{job_id}@{image}", job_name=job.name, asset_selection=keys if alone else every,
-                             partition_key=partition)
-    return ask
-
-
 # The materialization metadata entry the publisher records of each table a run committed: the newest snapshot that
 # changed its rows (foundation_publisher_core lakehouse_data_commit::commit_line::SNAPSHOT_ID), the table's data version.
 SNAPSHOT_ID = "snapshot_id"
@@ -1461,8 +1424,7 @@ def definitions():
         sensors.extend(filter(None, [lane_sensor]))
         jobs.append(job)
         if collect_lane.started_by_inputs(lane):
-            keys = lane_keys(job_id, lane, declaration)
-            loads[job_id] = (keys, job, subsets(lane, keys))
+            loads[job_id] = job
         if "files" in lane:
             files, files_sensor, files_job = files_definitions(job_id, lane, platform, job_list)
             assets.append(files)
@@ -1470,7 +1432,9 @@ def definitions():
             jobs.append(files_job)
         checks.extend(filter(None, [contract_definitions(job_id, lane, platform, declaration)]))
     if loads:
-        sensors.append(release_sensor(loads, platform))
+        assets.append(AssetSpec(RELEASE, group_name="release", code_version=os.environ.get(CURRENT_IMAGE_ENV), description=(
+            "The release the code server runs: its code version is the image, which a load stopped on a spent retry "
+            "budget waits for (released).")))
         sensors.extend(approved_rebuilds.sensors(loads, assets, platform, job_list, declaration))
     if any(restored_database.spec(lane) for lane in lanes.values()):
         sensors.append(restored_database.sweep_sensor(platform))

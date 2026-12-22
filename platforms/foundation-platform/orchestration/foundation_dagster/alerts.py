@@ -73,7 +73,7 @@ LOCATION = "foundation-aws"
 WILL_RETRY_TAG = "dagster/will_retry"
 # The checks every collect lane's step reports about the run itself (definitions.READY, COLLECTED, LOADED,
 # NOT_STOPPED): a failure is a wait or a failed run, which the incident sensor judges.
-RUN_STATE_CHECKS = ("ready", "collected", "loaded", "not_stopped")
+RUN_STATE_CHECKS = ("ready", "collected", "loaded", "not_stopped", "within_retry_budget")
 # A load's table whose run a rule ended (definitions.NOT_STOPPED failed): its condition does not ask for it again.
 NOT_STOPPED = "not_stopped"
 # The metadata key of an evaluation that judged nothing (a run that did not get to the check).
