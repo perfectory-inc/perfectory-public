@@ -30,6 +30,9 @@ pub mod pnu;
 /// Unescaping for provider text that arrives HTML-escaped.
 pub mod provider_text;
 
+/// The address a staff member works from, for their audit events.
+pub mod staff_address;
+
 /// The stop signal every server drains on.
 pub mod stop;
 

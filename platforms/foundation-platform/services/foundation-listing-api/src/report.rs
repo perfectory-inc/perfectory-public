@@ -22,10 +22,12 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
-    append_in, held, published,
+    append_in,
+    audit::{audit_object, looked, Actor},
+    held, published,
     write::{
-        audit_object, caller, note_refused, review_cursor, reviewer, status, writes, Actor,
-        ReviewPage, NOTE_MAX_CHARS, REVIEW_LIMIT,
+        caller, note_refused, review_cursor, reviewer, status, writes, ReviewPage, NOTE_MAX_CHARS,
+        REVIEW_LIMIT,
     },
     AppState, Held,
 };
@@ -326,9 +328,10 @@ pub async fn review_queue(
     headers: HeaderMap,
     Query(page): Query<ReviewPage>,
 ) -> Response {
-    if let Err(refusal) = reviewer(&state, &headers).await {
-        return refusal;
-    }
+    let staff = match reviewer(&state, &headers).await {
+        Ok(staff) => staff,
+        Err(refusal) => return refusal,
+    };
     let limit = page.limit.unwrap_or(REVIEW_LIMIT.1);
     if !(1..=REVIEW_LIMIT.0).contains(&limit) {
         return status(StatusCode::BAD_REQUEST, "limit is 1 to 200");
@@ -358,8 +361,10 @@ pub async fn review_queue(
             let next_cursor = more
                 .then(|| rows.last().map(|(_, waited, id)| format!("{waited}.{id}")))
                 .flatten();
+            let ids: Vec<Uuid> = rows.iter().map(|(_, _, id)| *id).collect();
             let reports: Vec<Value> = rows.into_iter().map(|(report, _, _)| report).collect();
-            Json(json!({ "reports": reports, "next_cursor": next_cursor })).into_response()
+            let answer = Json(json!({ "reports": reports, "next_cursor": next_cursor }));
+            looked(&state, &staff, "listing_report.review_read", &ids, answer).await
         }
         Err(error) => {
             tracing::error!(error = format!("{error:#}"), "the report queue read failed");
@@ -375,9 +380,10 @@ pub async fn review_one(
     headers: HeaderMap,
     Path(report_id): Path<Uuid>,
 ) -> Response {
-    if let Err(refusal) = reviewer(&state, &headers).await {
-        return refusal;
-    }
+    let staff = match reviewer(&state, &headers).await {
+        Ok(staff) => staff,
+        Err(refusal) => return refusal,
+    };
     let read = async {
         let query = format!(
             "SELECT {REPORT} FROM listing.listing_report r \
@@ -415,7 +421,10 @@ pub async fn review_one(
     }
     .await;
     match read {
-        Ok(Some(document)) => Json(document).into_response(),
+        Ok(Some(document)) => {
+            let action = "listing_report.review_read";
+            looked(&state, &staff, action, &[report_id], Json(document)).await
+        }
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
             tracing::error!(%report_id, error = format!("{error:#}"), "a report read failed");
@@ -553,7 +562,7 @@ pub async fn decide(
             &mut tx,
             "listing_report",
             "listing_report.decide",
-            Actor::Member(&subject),
+            Actor::Staff(&subject),
             &report_id.to_string(),
             Some(&json!({ "decision": null })),
             &json!({ "decision": decision.decision, "restrict_until": until, "listing_closed": closed }),
@@ -643,7 +652,7 @@ async fn take_down(
         tx,
         "listing",
         "listing.close",
-        Actor::Member(subject),
+        Actor::Staff(subject),
         &listing_id.to_string(),
         Some(&json!({ "version": version, "status": from })),
         &json!({ "version": version + 1, "status": transition.to, "brokerage_id": brokerage, "written_by": null, "written_as": "staff" }),

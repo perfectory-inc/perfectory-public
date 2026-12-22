@@ -38,7 +38,10 @@ consoles/dawneer/
 ## 어디서 도나
 
 데이터 호스트(ai-server)에서 돈다.
-주소는 `https://console.perfectory.io` 하나이고 Cloudflare Access(메일 PIN) → Zitadel(비밀번호 + 2차 인증) 순서로 들어온다.
+주소는 `https://console.perfectory.io` 하나이고 Cloudflare Access(메일 PIN) → Zitadel(비밀번호. 2단계와 패스키는 원하는 직원만) 순서로 들어온다.
+
+30분 동안 아무것도 누르지 않으면 로그아웃되고, 다시 들어올 때 Zitadel 이 비밀번호를 새로 묻는다. 끊기기 2분 전에 화면이 알린다.
+로그인·로그아웃과 회원·매물·신고를 본 일은 직원, 때, 접속한 주소와 함께 감사 기록에 남는다. 주소는 Cloudflare 가 적은 `cf-connecting-ip` 만 믿는다.
 
 | 무엇 | 어디 |
 |---|---|

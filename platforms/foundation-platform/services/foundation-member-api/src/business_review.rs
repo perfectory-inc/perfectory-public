@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::business::{business, business_membership_object, place};
 use crate::inbox::list;
-use crate::staff::{evidence, failed, staff_subject};
+use crate::staff::{evidence, failed, looked, staff_subject};
 use crate::{answer, audit, body, uuid_parameter, AppState, Queries};
 
 /// The body of a staff decision on a claim left to them (`StaffBusinessDecision`). No `Debug`: the memo may name a
@@ -172,10 +172,19 @@ impl Queries {
 
 /// `GET /v1/staff/business-requests`: the business claims waiting for staff.
 pub async fn staff_requests(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(refused) = staff_subject(&state, &headers).await {
-        return refused.into_response();
-    }
-    match state.queries.business_requests(&state.pool).await {
+    let staff = match staff_subject(&state, &headers).await {
+        Ok(staff) => staff,
+        Err(refused) => return refused.into_response(),
+    };
+    let read = async {
+        let requests = state.queries.business_requests(&state.pool).await?;
+        let members: Vec<&Value> = requests.iter().map(|one| &one["member_id"]).collect();
+        let seen = json!({ "member_ids": members });
+        let action = "staff.business_requests_read";
+        looked(&state.pool, &staff, action, "business_requests", &seen).await?;
+        anyhow::Ok(requests)
+    };
+    match read.await {
         Ok(requests) => Json(requests).into_response(),
         Err(error) => failed("business requests", &error),
     }
