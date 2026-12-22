@@ -169,6 +169,19 @@ class TheWindowAndTheWitness(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 audit.witness(pathlib.Path(scratch), CONTRACT, lambda line: None, cosign="cosign", run=refuse)
 
+    def test_the_days_staff_access_is_reviewed_and_what_is_wrong_is_said_without_names(self):
+        there = {"address": "192.0.2.7", "through": "198.51.100.9"}
+        rows = [("staff:one", "staff.sign_in", "one", there),
+                ("staff:one", "staff.member_lookup", "lookup", {**there, "member_ids": ["a", "b"]}),
+                ("staff:one", "staff.member_read", "a", {**there, "seen": "businesses"}),
+                ("one", "listing.review_read", "review", {**there, "seen": ["x", "y"]})]
+        counts = {"staff": 1, "sign_ins": 1, "events": 4, "most_seen_by_one": 4}
+        self.assertEqual(audit.reviewed(rows, 4), ([], counts))
+        self.assertEqual(audit.reviewed([], 4), ([], {"staff": 0, "sign_ins": 0, "events": 0, "most_seen_by_one": 0}))
+        findings, _ = audit.reviewed([*rows, ("staff:two", "staff.member_read", "c", {"address": None})], 3)
+        self.assertEqual(len(findings), 3)
+        self.assertNotRegex(" ".join(findings), r"192|198|one\b.*two|staff:")
+
     def test_the_run_reads_the_writers_secret_under_its_own_role(self):
         tags = audit.run_tags(CONTRACT, "digest")
         self.assertTrue(json.loads(tags["ecs/task_overrides"])["taskRoleArn"].endswith(

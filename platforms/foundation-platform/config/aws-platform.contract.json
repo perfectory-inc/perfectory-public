@@ -3989,6 +3989,10 @@
       "size": "small",
       "beat": {"every": "day"}
     },
+    "staff_access": {
+      "most_seen": 300,
+      "reason": "The review of the staff's access record the safety standard asks for (개인정보의 안전성 확보조치 기준 제8조 제2항), each day by audit/import's check staff_access_in_order instead of a person each month. It fails, and so alarms in Slack, when a staff event has no address, when staff requests came from more than one place besides the console, or when one staff member saw more than most_seen members, listings and reports since the last run: six full review pages (50 a page), more than a day of reviewing one by one. What to do then: ask the person what for; without an answer, end their rows in identity-platform config/staff-grants.v1.json the same day."
+    },
     "digest": {
       "role": "audit-digest",
       "size": "small",
