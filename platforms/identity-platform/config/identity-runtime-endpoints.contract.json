@@ -5,6 +5,8 @@
     "$comment": "The issuer once identity runs as its own service on AWS (owner 2026-12-04: gongzzang members log in too; coordinator D1: the platform domain). Browsers and the relying parties reach it at this host through the identity task's Cloudflare tunnel (infra/identity-edge); the tunnel forwards to Zitadel's own port in the task. Zitadel's ExternalDomain, ExternalPort 443 and ExternalSecure true follow from it (Zitadel docs, custom domain). Its gRPC admin API is reached through SSM port forwarding, never the tunnel (cloudflared does not force HTTP/2 to the origin: Zitadel docs, Cloudflare tunnel).",
     "scheme": "https",
     "host": "id.perfectory.io",
-    "origin_port": 8080
+    "origin_port": 8080,
+    "also_served": ["accounts.perfectory.io"],
+    "also_served_reason": "Names the edge serves beside host while the issuer moves to accounts.perfectory.io (owner 2026-12-23: the login's name, as Google's and Kakao's; no old name kept before launch): the tunnel and DNS take accounts first, then host becomes accounts and the old name stays here only until the relying parties have moved, then this list is removed. Zitadel serves every name its instance holds, so both work in between."
   }
 }

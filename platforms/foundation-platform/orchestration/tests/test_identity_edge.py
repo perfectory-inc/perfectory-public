@@ -30,13 +30,17 @@ class TheTunnelOpensOnlyThePublicPaths(unittest.TestCase):
 
     def test_the_route_to_zitadel_names_the_public_paths_and_the_rest_is_404(self) -> None:
         config = body("cloudflare_zero_trust_tunnel_cloudflared_config.identity", EDGE)["config"]
-        ingress = config["ingress"]
-        self.assertEqual(ingress[-1], {"service": "http_status:404"})
+        # Each served name takes the same routes, then the rest is 404.
+        self.assertEqual(config["ingress"], '${concat([for pair in setproduct(sort(local.hostnames), local.routes) : merge(pair[1], { hostname = pair[0] })],\n    [{ service = "http_status:404" }])}')
+        routes = body("local.routes", EDGE)
         # Login V2's paths first, to its own container; then every public path to Zitadel.
-        self.assertEqual([rule.get("path") for rule in ingress[:-1]], ["${local.login_path}", "${local.public_path}"])
-        self.assertIn("local.identity.service.login_port", ingress[0]["service"])
+        self.assertEqual([rule.get("path") for rule in routes], ["${local.login_path}", "${local.public_path}"])
+        self.assertIn("local.identity.service.login_port", routes[0]["service"])
         self.assertIn(self.identity["service"]["login_path"], self.identity["public_paths"])
         rendered = (EDGE / "main.tf").read_text(encoding="utf-8")
+        # The issuer's name and the names served beside it while it moves (contract public_issuer.also_served).
+        self.assertIn("hostnames = toset(concat([local.hostname], try(local.issuer.also_served, [])))", rendered)
+        self.assertEqual(body('cloudflare_dns_record.issuer', EDGE)["for_each"], "${local.identity.serving ? local.hostnames : toset([])}")
         self.assertIn("local.identity.public_paths", rendered)
         self.assertIn("login_path = \"^${replace(local.identity.service.login_path, \".\", \"\\\\.\")}${local.safe_rest}\"",
                       rendered)

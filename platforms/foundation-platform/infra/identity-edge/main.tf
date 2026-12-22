@@ -95,6 +95,8 @@ locals {
   platform  = jsondecode(file("${path.module}/../../config/aws-platform.contract.json"))
   identity  = local.platform.identity
   hostname  = local.issuer.host
+  # The issuer's name and the names served beside it while the issuer moves (contract public_issuer.also_served).
+  hostnames = toset(concat([local.hostname], try(local.issuer.also_served, [])))
   labels    = split(".", local.hostname)
   zone_name = join(".", slice(local.labels, length(local.labels) - 2, length(local.labels)))
   # Cloudflare rate-limiting expressions on the Free plan take the path field only (contract identity.rate_limit).
@@ -106,6 +108,11 @@ locals {
   public_path = "^(?:${join("|", [for path in local.identity.public_paths : replace(path, ".", "\\.")])})${local.safe_rest}"
   # Zitadel's Login V2 is its own container in the task (infra/aws identity.tf): its paths go to it, the rest to Zitadel.
   login_path = "^${replace(local.identity.service.login_path, ".", "\\.")}${local.safe_rest}"
+  # Each name's routes: Login V2's paths first, to its own container; then every public path to Zitadel.
+  routes = [
+    { path = local.login_path, service = "http://localhost:${local.identity.service.login_port}" },
+    { path = local.public_path, service = "http://localhost:${local.issuer.origin_port}" },
+  ]
 }
 
 provider "cloudflare" {}
@@ -137,27 +144,27 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "identity" {
   account_id = var.account_id
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.identity.id
   config = {
-    ingress = [
-      { hostname = local.hostname, path = local.login_path, service = "http://localhost:${local.identity.service.login_port}" },
-      { hostname = local.hostname, path = local.public_path, service = "http://localhost:${local.issuer.origin_port}" },
-      { service = "http_status:404" },
-    ]
+    ingress = concat([for pair in setproduct(sort(local.hostnames), local.routes) : merge(pair[1], { hostname = pair[0] })],
+    [{ service = "http_status:404" }])
   }
 }
 
 # The issuer's name resolves to the tunnel only once the service serves (contract identity.serving).
 resource "cloudflare_dns_record" "issuer" {
-  zone_id = data.cloudflare_zone.issuer.zone_id
-  name    = local.hostname
+  for_each = local.identity.serving ? local.hostnames : toset([])
+  zone_id  = data.cloudflare_zone.issuer.zone_id
+  name     = each.key
   type    = "CNAME"
   content = "${cloudflare_zero_trust_tunnel_cloudflared.identity.id}.cfargotunnel.com"
   proxied = true
   ttl     = 1
   comment = "Identity (Zitadel) tunnel, W130"
+}
 
-  lifecycle {
-    enabled = local.identity.serving
-  }
+# The issuer's one record became the first of the served names' records.
+moved {
+  from = cloudflare_dns_record.issuer
+  to   = cloudflare_dns_record.issuer["id.perfectory.io"]
 }
 
 resource "cloudflare_ruleset" "identity_rate_limit" {
