@@ -210,7 +210,25 @@ pub async fn run(
             .with_context(|| format!("listing {}", next["listing_id"]))?;
     }
     summary["written"] = json!(plan.next.len());
+    let left = left_keys(pool).await?;
+    photos.purge(&left).await?;
+    summary["purged"] = json!(left.len());
     Ok(summary)
+}
+
+/// Every public key a version of a listing named: the edge caches each a year, so the addresses the photos left are
+/// purged like a hidden photo's (a key purged again is harmless).
+///
+/// # Errors
+/// The store refuses the read.
+pub async fn left_keys(pool: &PgPool) -> anyhow::Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT photo FROM listing.listing_version, \
+         jsonb_array_elements_text(coalesce(attributes->'photos', '[]')) AS photo WHERE starts_with(photo, $1)",
+    )
+    .bind(PUBLIC)
+    .fetch_all(pool)
+    .await?)
 }
 
 #[cfg(test)]
