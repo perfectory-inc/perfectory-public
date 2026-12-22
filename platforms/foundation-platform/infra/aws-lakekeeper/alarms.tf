@@ -80,6 +80,33 @@ resource "aws_cloudwatch_metric_alarm" "database" {
   comparison_operator = each.value.operator
 }
 
+# Slow statements, as the platform's database counts them (platform contract database.slow_statements).
+resource "aws_cloudwatch_log_metric_filter" "slow_statements" {
+  name           = "${local.name}-database-slow-statements"
+  log_group_name = aws_cloudwatch_log_group.database.name
+  pattern        = "\"LOG:  duration:\""
+  metric_transformation {
+    namespace = local.log_namespace
+    name      = "slow-statements"
+    value     = "1"
+    unit      = "Count"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "slow_statements" {
+  alarm_name          = "${local.name}-database-slow-statements"
+  alarm_description   = "${local.env.title}: the catalog database had ${local.platform.database.slow_statements.alarm.count} or more slow statements in each of ${local.platform.database.slow_statements.alarm.periods} periods of ${local.platform.database.slow_statements.alarm.period_seconds} s: ${aws_cloudwatch_log_group.database.name} names them."
+  namespace           = local.log_namespace
+  metric_name         = aws_cloudwatch_log_metric_filter.slow_statements.metric_transformation[0].name
+  statistic           = "Sum"
+  period              = local.platform.database.slow_statements.alarm.period_seconds
+  evaluation_periods  = local.platform.database.slow_statements.alarm.periods
+  datapoints_to_alarm = local.platform.database.slow_statements.alarm.periods
+  threshold           = local.platform.database.slow_statements.alarm.count
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+}
+
 # The platform's list of what only a person raises (platform contract alarms.database.load), on the catalog's database.
 resource "aws_cloudwatch_metric_alarm" "database_load" {
   for_each            = local.platform.alarms.database.load

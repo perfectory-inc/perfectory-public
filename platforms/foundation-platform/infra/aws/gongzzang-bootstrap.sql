@@ -11,19 +11,22 @@
 
 SELECT 'CREATE ROLE gongzzang_migrator'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'gongzzang_migrator') \gexec
-ALTER ROLE gongzzang_migrator WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'migrator_password';
+ALTER ROLE gongzzang_migrator WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('gongzzang_migrator', $1) \bind :migrator_password \g
 
 -- The API: every table's rights through the writer group the migrations grant to (inheriting: the grant's option).
 SELECT 'CREATE ROLE gongzzang_api'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'gongzzang_api') \gexec
-ALTER ROLE gongzzang_api WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'api_password';
+ALTER ROLE gongzzang_api WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('gongzzang_api', $1) \bind :api_password \g
 ALTER ROLE gongzzang_api SET statement_timeout = '5s';
 ALTER ROLE gongzzang_api SET idle_in_transaction_session_timeout = '60s';
 
 -- The web: the session tables alone (gongzzang-grants-aws.sql).
 SELECT 'CREATE ROLE gongzzang_web'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'gongzzang_web') \gexec
-ALTER ROLE gongzzang_web WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'web_password';
+ALTER ROLE gongzzang_web WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('gongzzang_web', $1) \bind :web_password \g
 ALTER ROLE gongzzang_web SET statement_timeout = '5s';
 ALTER ROLE gongzzang_web SET idle_in_transaction_session_timeout = '60s';
 

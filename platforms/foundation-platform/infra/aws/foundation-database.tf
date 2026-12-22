@@ -15,6 +15,8 @@ variable "runtime_image" {
 
 locals {
   foundation = local.database.foundation
+  # Read first by every bootstrap that sets passwords.
+  role_password_sql = file("${path.module}/role-password.sql")
 }
 
 # The migrator owns the schema (DDL in every rollout); the runtime role reads and writes rows, which is
@@ -414,10 +416,10 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       { name = "PGDATABASE", value = "postgres" },
       { name = "APP_USER", value = local.database.app_username },
       { name = "DB_NAME", value = local.database.name },
-      { name = "BOOTSTRAP_SQL", value = file("${path.module}/database-bootstrap.sql") },
+      { name = "BOOTSTRAP_SQL", value = "${local.role_password_sql}${file("${path.module}/database-bootstrap.sql")}" },
       { name = "FOUNDATION_DB", value = local.foundation.name },
-      { name = "FOUNDATION_BOOTSTRAP_SQL", value = file("${path.module}/foundation-bootstrap.sql") },
-      { name = "IDENTITY_BOOTSTRAP_SQL", value = file("${path.module}/identity-bootstrap.sql") },
+      { name = "FOUNDATION_BOOTSTRAP_SQL", value = "${local.role_password_sql}${file("${path.module}/foundation-bootstrap.sql")}" },
+      { name = "IDENTITY_BOOTSTRAP_SQL", value = "${local.role_password_sql}${file("${path.module}/identity-bootstrap.sql")}" },
     ])
     secrets = concat([
       { name = "PGPASSWORD", valueFrom = local.master_password },

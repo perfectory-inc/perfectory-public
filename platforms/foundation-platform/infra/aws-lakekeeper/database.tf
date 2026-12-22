@@ -45,6 +45,19 @@ resource "aws_db_parameter_group" "catalog" {
     value        = tostring(local.own.max_connections)
     apply_method = "pending-reboot"
   }
+  dynamic "parameter" {
+    for_each = local.platform.database.slow_statements.parameters
+    content {
+      name  = parameter.key
+      value = parameter.value
+    }
+  }
+}
+
+# The database's own log, made before RDS would make it without a retention.
+resource "aws_cloudwatch_log_group" "database" {
+  name              = "/aws/rds/instance/${local.own.identifier}/postgresql"
+  retention_in_days = local.platform.logs.retention_days
 }
 
 # Enhanced Monitoring's role for the own instance: RDS assumes it to write the operating-system metrics to CloudWatch
@@ -108,8 +121,10 @@ resource "aws_db_instance" "catalog" {
   performance_insights_enabled          = true
   performance_insights_retention_period = local.platform.database.performance_insights_retention_days
   database_insights_mode                = "standard"
+  enabled_cloudwatch_logs_exports       = ["postgresql"] # platform contract database.slow_statements
   skip_final_snapshot                   = false
   final_snapshot_identifier             = "${local.own.identifier}-final"
+  depends_on                            = [aws_cloudwatch_log_group.database]
   lifecycle {
     prevent_destroy = true
   }
@@ -229,7 +244,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       { name = "AUTHZ_USER", value = local.databases.authz.username },
       { name = "AUTHZ_DB", value = local.databases.authz.name },
       { name = "AUTHZ_LIMIT", value = tostring(local.databases.authz.connection_limit) },
-      { name = "BOOTSTRAP_SQL", value = file("${path.module}/database-bootstrap.sql") },
+      { name = "BOOTSTRAP_SQL", value = "${file("${path.module}/../aws/role-password.sql")}${file("${path.module}/database-bootstrap.sql")}" },
     ])
     secrets = [
       { name = "PGPASSWORD", valueFrom = "${local.master_secret}:password::" },

@@ -329,8 +329,11 @@ def up(commit: str, run: str) -> int:
     bootstrap = {"PGUSER": "postgres", "PGDATABASE": "postgres", "CATALOG_USER": "lakekeeper", "CATALOG_DB": "lakekeeper",
                  "CATALOG_LIMIT": "40", "CATALOG_PASSWORD": s["catalog_db"], "AUTHZ_USER": "openfga", "AUTHZ_DB": "openfga",
                  "AUTHZ_LIMIT": "40", "AUTHZ_PASSWORD": s["authz_db"]}
+    # As the task reads it (database.tf): the function that sets a password first.
+    sql = "".join(path.read_text(encoding="utf-8")
+                  for path in (STACK.parent / "aws" / "role-password.sql", STACK / "database-bootstrap.sql"))
     docker("exec", "-i", *env_args(bootstrap), n["postgres"], "psql", "--no-psqlrc", "--quiet", "--file", "-",
-           stdin=(STACK / "database-bootstrap.sql").read_text(encoding="utf-8"), env=with_env(bootstrap), quiet=True)
+           stdin=sql, env=with_env(bootstrap), quiet=True)
     print("lakekeeper-canary: the databases are made (database-bootstrap.sql)", flush=True)
 
     docker("run", "--rm", *network, *env_args(authz_datastore(s)), images["authz"], "migrate",

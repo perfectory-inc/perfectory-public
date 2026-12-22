@@ -132,6 +132,19 @@ resource "aws_db_parameter_group" "platform" {
     value        = tostring(local.database.max_connections)
     apply_method = "pending-reboot"
   }
+  dynamic "parameter" {
+    for_each = local.database.slow_statements.parameters
+    content {
+      name  = parameter.key
+      value = parameter.value
+    }
+  }
+}
+
+# The database's own log, made before RDS would make it without a retention.
+resource "aws_cloudwatch_log_group" "database" {
+  name              = local.database.log_group
+  retention_in_days = local.contract.logs.retention_days
 }
 
 resource "aws_db_instance" "platform" {
@@ -167,9 +180,11 @@ resource "aws_db_instance" "platform" {
   performance_insights_enabled          = true
   performance_insights_retention_period = local.database.performance_insights_retention_days
   database_insights_mode                = "standard"
+  enabled_cloudwatch_logs_exports       = ["postgresql"] # contract database.slow_statements
   deletion_protection                   = true
   skip_final_snapshot                   = false
   final_snapshot_identifier             = "${local.database.identifier}-final"
+  depends_on                            = [aws_cloudwatch_log_group.database]
   lifecycle {
     prevent_destroy = true
   }
@@ -762,6 +777,34 @@ resource "aws_cloudwatch_metric_alarm" "database_load" {
 moved {
   from = aws_cloudwatch_metric_alarm.database_storage_low
   to   = aws_cloudwatch_metric_alarm.database_load["storage-low"]
+}
+
+# Statements past the contract's log_min_duration_statement, counted from the database's log (contract
+# database.slow_statements). The log names each one, without its values.
+resource "aws_cloudwatch_log_metric_filter" "slow_statements" {
+  name           = "${local.project}-database-slow-statements"
+  log_group_name = aws_cloudwatch_log_group.database.name
+  pattern        = "\"LOG:  duration:\""
+  metric_transformation {
+    namespace = "${local.project}/database"
+    name      = "SlowStatements"
+    value     = "1"
+    unit      = "Count"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "slow_statements" {
+  alarm_name          = "${local.project}-database-slow-statements"
+  alarm_description   = "The platform database had ${local.database.slow_statements.alarm.count} or more slow statements in each of ${local.database.slow_statements.alarm.periods} periods of ${local.database.slow_statements.alarm.period_seconds} s: ${aws_cloudwatch_log_group.database.name} names them."
+  namespace           = "${local.project}/database"
+  metric_name         = aws_cloudwatch_log_metric_filter.slow_statements.metric_transformation[0].name
+  statistic           = "Sum"
+  period              = local.database.slow_statements.alarm.period_seconds
+  evaluation_periods  = local.database.slow_statements.alarm.periods
+  datapoints_to_alarm = local.database.slow_statements.alarm.periods
+  threshold           = local.database.slow_statements.alarm.count
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
 }
 
 # The run queue's limit is computed from max_connections and the measured connections of the service and of a

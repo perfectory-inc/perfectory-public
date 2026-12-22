@@ -21,8 +21,10 @@ SELECT format('CREATE ROLE %I LOGIN', :'authz_user')
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'authz_user') \gexec
 
 -- A role this master creates never has SUPERUSER, REPLICATION or BYPASSRLS, and the master may not name them.
-ALTER ROLE :"catalog_user" WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE CONNECTION LIMIT :catalog_limit PASSWORD :'catalog_password';
-ALTER ROLE :"authz_user" WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE CONNECTION LIMIT :authz_limit PASSWORD :'authz_password';
+ALTER ROLE :"catalog_user" WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE CONNECTION LIMIT :catalog_limit;
+SELECT pg_temp.set_password(:'catalog_user', $1) \bind :catalog_password \g
+ALTER ROLE :"authz_user" WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE CONNECTION LIMIT :authz_limit;
+SELECT pg_temp.set_password(:'authz_user', $1) \bind :authz_password \g
 
 -- A query left behind by a call that gave up ends (no call of either service waits minutes), and so does a transaction
 -- left open, which holds a connection and stops vacuum (Lakekeeper's production guide). Each new connection gets them.

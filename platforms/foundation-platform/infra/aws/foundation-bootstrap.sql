@@ -32,19 +32,22 @@ WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db_name') \gexec
 
 SELECT 'CREATE ROLE foundation_migrator'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_migrator') \gexec
-ALTER ROLE foundation_migrator WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'migrator_password';
+ALTER ROLE foundation_migrator WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('foundation_migrator', $1) \bind :migrator_password \g
 
 -- The runtime role, under the name the grants give it (on the data host the collectors connect as it too).
 SELECT 'CREATE ROLE foundation_api'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_api') \gexec
-ALTER ROLE foundation_api WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'runtime_password';
+ALTER ROLE foundation_api WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('foundation_api', $1) \bind :runtime_password \g
 
 -- The publisher role: AWS only. The runtime role's rights through its
 -- membership (inheriting: the grant's own option, the role itself stays NOINHERIT as finalize checks), and alone
 -- the publication revisions' INSERT (foundation-runtime-grants-aws.sql, the migrate task's grants step).
 SELECT 'CREATE ROLE foundation_publisher'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_publisher') \gexec
-ALTER ROLE foundation_publisher WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'publisher_password';
+ALTER ROLE foundation_publisher WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('foundation_publisher', $1) \bind :publisher_password \g
 GRANT foundation_api TO foundation_publisher WITH INHERIT TRUE, SET FALSE;
 
 -- The audit chain's writer, named by the audit migration and the grants. Here it logs in as itself:
@@ -52,14 +55,16 @@ GRANT foundation_api TO foundation_publisher WITH INHERIT TRUE, SET FALSE;
 -- data host's owner does, being no superuser.
 SELECT 'CREATE ROLE foundation_audit_importer'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_audit_importer') \gexec
-ALTER ROLE foundation_audit_importer WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'audit_importer_password';
+ALTER ROLE foundation_audit_importer WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('foundation_audit_importer', $1) \bind :audit_importer_password \g
 
 -- The AWS staff task's foundation-api (contract database.foundation.staff_username):
 -- the runtime role's rights through its membership, as the publisher's, and alone the operator ledger's INSERT
 -- (foundation-runtime-grants-aws.sql), so no lane run, which connects as the runtime role, can ask for a run-now.
 SELECT 'CREATE ROLE foundation_staff'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_staff') \gexec
-ALTER ROLE foundation_staff WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'staff_password';
+ALTER ROLE foundation_staff WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('foundation_staff', $1) \bind :staff_password \g
 ALTER ROLE foundation_staff SET statement_timeout = '2500ms';
 ALTER ROLE foundation_staff SET idle_in_transaction_session_timeout = '60s';
 GRANT foundation_api TO foundation_staff WITH INHERIT TRUE, SET FALSE;
@@ -68,13 +73,15 @@ GRANT foundation_api TO foundation_staff WITH INHERIT TRUE, SET FALSE;
 -- SELECT on catalog.operator_action alone (foundation-runtime-grants-aws.sql).
 SELECT 'CREATE ROLE foundation_operator_requests'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_operator_requests') \gexec
-ALTER ROLE foundation_operator_requests WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'operator_requests_password';
+ALTER ROLE foundation_operator_requests WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('foundation_operator_requests', $1) \bind :operator_requests_password \g
 
 -- The listing service's own login (contract database.foundation.listing_username): the listing
 -- schema alone (foundation-runtime-grants-aws.sql), no membership of the runtime role.
 SELECT 'CREATE ROLE foundation_listing'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_listing') \gexec
-ALTER ROLE foundation_listing WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'listing_password';
+ALTER ROLE foundation_listing WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('foundation_listing', $1) \bind :listing_password \g
 ALTER ROLE foundation_listing SET statement_timeout = '5s';
 ALTER ROLE foundation_listing SET idle_in_transaction_session_timeout = '60s';
 
@@ -82,7 +89,8 @@ ALTER ROLE foundation_listing SET idle_in_transaction_session_timeout = '60s';
 -- and the broker roster alone (foundation-runtime-grants-aws.sql), no membership of the runtime role.
 SELECT 'CREATE ROLE foundation_member'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_member') \gexec
-ALTER ROLE foundation_member WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'member_password';
+ALTER ROLE foundation_member WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('foundation_member', $1) \bind :member_password \g
 ALTER ROLE foundation_member SET statement_timeout = '5s';
 ALTER ROLE foundation_member SET idle_in_transaction_session_timeout = '60s';
 
@@ -90,31 +98,36 @@ ALTER ROLE foundation_member SET idle_in_transaction_session_timeout = '60s';
 -- (foundation-runtime-grants-aws.sql), no membership of any other role.
 SELECT 'CREATE ROLE foundation_member_erase'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_member_erase') \gexec
-ALTER ROLE foundation_member_erase WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'member_erase_password';
+ALTER ROLE foundation_member_erase WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('foundation_member_erase', $1) \bind :member_erase_password \g
 
 -- The old Gongzzang members' import's login (contract database.foundation.member_import_username): adds the members it
 -- maps (foundation-runtime-grants-aws.sql), no membership of any other role.
 SELECT 'CREATE ROLE foundation_member_import'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_member_import') \gexec
-ALTER ROLE foundation_member_import WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'member_import_password';
+ALTER ROLE foundation_member_import WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('foundation_member_import', $1) \bind :member_import_password \g
 
 -- The listing side of erasure (contract database.foundation.listing_eraser_username): closes a leaving owner's listings
 -- and purges closed ones (foundation-runtime-grants-aws.sql), no membership of any other role.
 SELECT 'CREATE ROLE foundation_listing_eraser'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_listing_eraser') \gexec
-ALTER ROLE foundation_listing_eraser WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'listing_eraser_password';
+ALTER ROLE foundation_listing_eraser WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('foundation_listing_eraser', $1) \bind :listing_eraser_password \g
 
 -- The daily standing run's listing side (contract database.foundation.listing_holder_username): pauses and resumes
 -- listings by their lister's standing (foundation-runtime-grants-aws.sql), no membership of any other role.
 SELECT 'CREATE ROLE foundation_listing_holder'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_listing_holder') \gexec
-ALTER ROLE foundation_listing_holder WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'listing_holder_password';
+ALTER ROLE foundation_listing_holder WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('foundation_listing_holder', $1) \bind :listing_holder_password \g
 
 -- The staff console's session login (contract staff.session_username, W130): it owns only its sessions' table below,
 -- as on the data host (infra/compose/bootstrap-foundation.sql), so the console never migrates.
 SELECT 'CREATE ROLE dawneer_session'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dawneer_session') \gexec
-ALTER ROLE dawneer_session WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE PASSWORD :'dawneer_session_password';
+ALTER ROLE dawneer_session WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('dawneer_session', $1) \bind :dawneer_session_password \g
 ALTER ROLE dawneer_session SET statement_timeout = '5s';
 ALTER ROLE dawneer_session SET idle_in_transaction_session_timeout = '60s';
 

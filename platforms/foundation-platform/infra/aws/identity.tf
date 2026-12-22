@@ -87,6 +87,11 @@ locals {
     { name = "ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED", value = "true" },
     { name = "ZITADEL_OIDC_DEFAULTLOGINURLV2", value = "${local.identity_service.login_path}/login?authRequest=" },
     { name = "ZITADEL_OIDC_DEFAULTLOGOUTURLV2", value = "${local.identity_service.login_path}/logout?post_logout_redirect=" },
+    # Its lines as JSON, so CloudWatch reads a request's duration as a number (the metric filters below). No source
+    # line on each, as before. loginName and username are the only attributes that name a person (v4.21.0's source).
+    { name = "ZITADEL_INSTRUMENTATION_LOG_FORMAT", value = "json" },
+    { name = "ZITADEL_INSTRUMENTATION_LOG_ADDSOURCE", value = "false" },
+    { name = "ZITADEL_INSTRUMENTATION_LOG_MASK_KEYS", value = "loginName,username" },
     { name = "ZITADEL_SAML_DEFAULTLOGINURLV2", value = "${local.identity_service.login_path}/login?samlRequest=" },
   ]
   # A migration may build an index for longer than the login's statement_timeout (identity-bootstrap.sql). The value is
@@ -102,6 +107,59 @@ locals {
 resource "aws_cloudwatch_log_group" "identity" {
   name              = local.identity_service.log_group
   retention_in_days = local.contract.logs.retention_days
+}
+
+# Zitadel's request lines as metrics (contract identity.service.request_alarms). A plain HTTP request carries a status;
+# a call of its API carries a code, a name over Connect and gRPC's number over gRPC: unknown, deadline exceeded,
+# internal, unavailable and data loss are the server's faults, the rest the caller's. The duration is in nanoseconds,
+# as Go writes it; the REST gateway's line says 0, and the call it makes has a line of its own.
+locals {
+  identity_request_metrics = {
+    RequestNanoseconds = { value = "$.duration", when = "$.duration > 0" }
+    ServerFaults = { value = "1", when = join(" || ", concat(
+      ["$.status >= 500"],
+      [for name in ["unknown", "deadline_exceeded", "internal", "unavailable", "data_loss"] : "$.code = \"${name}\""],
+      [for number in [2, 4, 13, 14, 15] : "$.code = ${number}"],
+    )) }
+  }
+  identity_request_alarms = {
+    slow = {
+      metric = "RequestNanoseconds", statistic = null, percentile = "p90", threshold = local.identity_service.request_alarms.slow_seconds * 1000000000
+      why    = "answered its slowest tenth of requests in more than ${local.identity_service.request_alarms.slow_seconds} s"
+    }
+    faults = {
+      metric = "ServerFaults", statistic = "Sum", percentile = null, threshold = local.identity_service.request_alarms.faults
+      why    = "answered ${local.identity_service.request_alarms.faults} or more requests with a server fault"
+    }
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "identity_requests" {
+  for_each       = local.identity_request_metrics
+  name           = "${local.identity_service.name}-${each.key}"
+  log_group_name = aws_cloudwatch_log_group.identity.name
+  pattern        = "{ $.msg = \"request served\" && (${each.value.when}) }"
+  metric_transformation {
+    namespace = "${local.project}/identity"
+    name      = each.key
+    value     = each.value.value
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "identity_requests" {
+  for_each            = local.identity_request_alarms
+  alarm_name          = "${local.identity_service.name}-requests-${each.key}"
+  alarm_description   = "Zitadel ${each.value.why} in each of ${local.identity_service.request_alarms.periods} periods of ${local.identity_service.request_alarms.period_seconds} s: its lines in ${aws_cloudwatch_log_group.identity.name} (msg \"request served\") name the paths."
+  namespace           = "${local.project}/identity"
+  metric_name         = aws_cloudwatch_log_metric_filter.identity_requests[each.value.metric].metric_transformation[0].name
+  statistic           = each.value.statistic
+  extended_statistic  = each.value.percentile
+  period              = local.identity_service.request_alarms.period_seconds
+  evaluation_periods  = local.identity_service.request_alarms.periods
+  datapoints_to_alarm = local.identity_service.request_alarms.periods
+  threshold           = each.value.threshold
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
 }
 
 # The master key encrypts Zitadel's secrets in its database; it can never change once the instance exists (Zitadel's

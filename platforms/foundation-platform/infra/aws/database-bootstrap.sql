@@ -11,7 +11,8 @@ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'app_user') \gexec
 
 -- SUPERUSER, REPLICATION and BYPASSRLS may be named only by a role that has them, and the RDS master has none
 -- (PostgreSQL 16+ refuses even NOSUPERUSER from it). A role this master creates never has them.
-ALTER ROLE :"app_user" WITH LOGIN NOCREATEDB NOCREATEROLE PASSWORD :'app_password';
+ALTER ROLE :"app_user" WITH LOGIN NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password(:'app_user', $1) \bind :app_password \g
 
 -- Handing the database to the role needs the master to be able to act as it (PostgreSQL 16+); the
 -- master already holds ADMIN OPTION on a role it created.
