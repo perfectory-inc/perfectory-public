@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { fetchServerMembership } from "@/lib/members/membership-server";
-import { ROUTES } from "@/lib/routes";
+import { API, ROUTES } from "@/lib/routes";
 import { SignedInProvider } from "@/lib/session/signed-in";
 import type { SessionData } from "@/lib/session/store";
 
@@ -16,6 +16,7 @@ const LISTINGS_ROUTE = ROUTES.listings.index as Route;
 const COMPLEXES_ROUTE = ROUTES.complexes.index as Route;
 const BOOKMARKS_ROUTE = ROUTES.me.bookmarks as Route;
 const MY_LISTINGS_ROUTE = ROUTES.me.listings as Route;
+const PROFILE_ROUTE = ROUTES.profile as Route;
 const LOGIN_ROUTE = ROUTES.login as Route;
 
 /**
@@ -30,6 +31,7 @@ export async function SiteFrame({
   readonly children: React.ReactNode;
 }): Promise<React.ReactElement> {
   const t = await getTranslations("common");
+  const tProfile = await getTranslations("auth.profile");
   if (session) {
     // The API refuses a non-member on every call (403), so this is a guide to sign-up, not the guard: when the
     // API cannot answer, the page shows its own errors instead of a sign-up that could not complete either.
@@ -51,7 +53,7 @@ export async function SiteFrame({
       {/* One viewport: the header and the page share it, so a page that fills its height (the maps) does
           not run a header's height past the screen and grow a second, page-level scrollbar. */}
       <div className="flex h-dvh flex-col">
-        <header className="flex shrink-0 items-center justify-between border-b border-[var(--color-hairline)] px-4 py-2">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-5 border-b border-[var(--color-hairline)] px-4 py-2">
           <nav className="flex items-center gap-5" aria-label={t("nav.label")}>
             <Link href={LISTINGS_ROUTE} className="text-sm font-medium text-[var(--color-ink)]">
               {t("brandName")}
@@ -74,7 +76,17 @@ export async function SiteFrame({
             ) : null}
           </nav>
           {session ? (
-            <NotificationBell />
+            <div className="flex items-center gap-5">
+              <NotificationBell />
+              <Link href={PROFILE_ROUTE} className="text-sm text-[var(--color-muted)]">
+                {tProfile("title")}
+              </Link>
+              <form action={API.auth.logout} method="POST">
+                <button type="submit" className="text-sm text-[var(--color-muted)]">
+                  {tProfile("logoutButton")}
+                </button>
+              </form>
+            </div>
           ) : (
             <Link href={LOGIN_ROUTE} className="text-sm font-medium text-[var(--color-ink)]">
               {t("nav.login")}
