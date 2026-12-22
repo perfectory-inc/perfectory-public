@@ -24,7 +24,7 @@ use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 use tokio::time::Instant;
 
-use super::{Search, Stop};
+use super::{specs::says_gone, Search, Stop};
 use crate::media_store::{spool_response, store_spooled_shown, MediaStore, Stored};
 
 /// The contract's `appraisal_reports`.
@@ -256,11 +256,11 @@ pub(crate) enum Outcome {
     Captcha,
     /// The viewer page carried no file key and no CAPTCHA.
     NoKey,
-    /// The viewer or the file answered 4xx: asking again will not bring it back soon.
+    /// The viewer or the file answered 404 or 410: asking again will not bring it back soon.
     Gone,
     /// The file is not a PDF the store takes (over the cap, or not a known format).
     NotStored,
-    /// A network failure or 5xx: asked again next run.
+    /// Any other failure (the network, a 5xx, a refusal such as 429): asked again next run.
     Failed,
 }
 
@@ -324,7 +324,7 @@ async fn fetch_one(
     let view = reports.view_url(report)?;
     let mut facts = json!({"view_url": view});
     let page = match get(asking, &view).await {
-        Ok(response) if response.status().is_client_error() => {
+        Ok(response) if says_gone(response.status()) => {
             facts["http_status"] = json!(response.status().as_u16());
             return Ok((Outcome::Gone, None, facts));
         }
@@ -370,7 +370,7 @@ async fn fetch_one(
         }
     };
     facts["file_http_status"] = json!(response.status().as_u16());
-    if response.status().is_client_error() {
+    if says_gone(response.status()) {
         return Ok((Outcome::Gone, None, facts));
     }
     if !response.status().is_success() {

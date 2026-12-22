@@ -272,12 +272,21 @@ pub(crate) enum Outcome {
     Captcha,
     /// The log step or the viewer named no document.
     NoDocument,
-    /// The viewer answered 4xx: asking again will not bring it back soon.
+    /// The viewer answered 404 or 410: there is no such file to ask for again.
     Gone,
     /// The file is not a PDF the store takes (over the cap, or not a known format).
     NotStored,
-    /// A network failure or 5xx: asked again next run.
+    /// Any other failure (the network, a 5xx, a refusal such as 429): asked again next run.
     Failed,
+}
+
+/// Whether an answer says the file does not exist. Any other 4xx refuses the asking, not the file: until
+/// 2026-12-22 a "too many requests" (429) was recorded as gone, and most appraisal reports never came.
+pub(super) fn says_gone(status: reqwest::StatusCode) -> bool {
+    matches!(
+        status,
+        reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::GONE
+    )
 }
 
 /// What the specifications of one run came to.
@@ -463,7 +472,7 @@ async fn fetch_one(
     };
     let status = answer.status();
     facts["info_http_status"] = json!(status.as_u16());
-    if status.is_client_error() {
+    if says_gone(status) {
         return Ok(Some((Outcome::Gone, None, facts)));
     }
     let page = answer.text().await.unwrap_or_default();
@@ -491,7 +500,7 @@ async fn fetch_one(
         }
     };
     facts["file_http_status"] = json!(response.status().as_u16());
-    if response.status().is_client_error() {
+    if says_gone(response.status()) {
         return Ok(Some((Outcome::Gone, None, facts)));
     }
     if !response.status().is_success() {
@@ -661,6 +670,13 @@ mod tests {
 
     fn day(text: &str) -> NaiveDate {
         NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap()
+    }
+
+    #[test]
+    fn only_a_missing_file_is_gone_and_too_many_requests_is_asked_again() {
+        let gone = |code| says_gone(reqwest::StatusCode::from_u16(code).unwrap());
+        assert!(gone(404) && gone(410));
+        assert!(![400, 401, 403, 408, 429, 500].into_iter().any(gone));
     }
 
     #[test]
