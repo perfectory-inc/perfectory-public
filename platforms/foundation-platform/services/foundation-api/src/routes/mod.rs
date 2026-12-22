@@ -14,6 +14,7 @@ use axum::routing::{get, patch, post, MethodRouter};
 use axum::{Json, Router};
 use metrics_exporter_prometheus::PrometheusBuilder;
 use serde::Serialize;
+use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::request_id::{
     MakeRequestUuid, PropagateRequestIdLayer, RequestId, SetRequestIdLayer,
@@ -71,6 +72,7 @@ pub fn router_with_traffic(state: Arc<AppState>, traffic: TrafficConfig) -> Rout
             StatusCode::REQUEST_TIMEOUT,
             Duration::from_millis(traffic.request_timeout_ms),
         ))
+        .layer(CatchPanicLayer::new())
         .layer(cors_layer_from_env())
         .layer(middleware::from_fn_with_state(
             metrics_state,

@@ -37,11 +37,11 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use foundation_shared_kernel::{limits, settings::non_blank};
+use foundation_shared_kernel::{limits, panics::in_background, settings::non_blank};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
-use tower_http::timeout::TimeoutLayer;
+use tower_http::{catch_panic::CatchPanicLayer, timeout::TimeoutLayer};
 use uuid::Uuid;
 
 /// The one definition of a listing's fields.
@@ -560,6 +560,7 @@ pub fn router(state: AppState) -> Router {
             StatusCode::GATEWAY_TIMEOUT,
             limits::LONG_REQUEST,
         ))
+        .layer(CatchPanicLayer::new())
         .with_state(state)
         // The edge keeps each body and asks again with its tag (foundation_http_validators).
         .layer(axum::middleware::from_fn(
@@ -993,7 +994,7 @@ async fn photo_purge(settings: &ListingApiSettings) -> Option<Arc<purge::Purge>>
         Ok(purge) => {
             let purge = Arc::new(purge);
             let taking = Arc::clone(&purge);
-            tokio::spawn(async move { taking.run().await });
+            in_background(async move { taking.run().await });
             Some(purge)
         }
         Err(error) => {
@@ -1050,7 +1051,7 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
                 let rehome = settings.rehome_photos.clone();
                 // At the start and every hour after: the daily standing run pauses and resumes listings outside this
                 // service, so their markers follow within the hour.
-                tokio::spawn(async move {
+                in_background(async move {
                     // Before the first marking, so the moved keys are marked in it.
                     if let Some(mode) = rehome {
                         let done = async {

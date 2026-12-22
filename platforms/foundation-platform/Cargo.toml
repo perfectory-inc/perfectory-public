@@ -91,7 +91,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"
 # spells (the publisher's section pack and HUB family commands, command_line.rs).
 clap = { version = "4.6", features = ["derive", "env", "string"] }
 tower = { version = "0.5", features = ["limit", "timeout", "util"] }
-tower-http = { version = "0.6", features = ["trace", "cors", "timeout", "request-id"] }
+tower-http = { version = "0.6", features = ["catch-panic", "trace", "cors", "timeout", "request-id"] }
 # The API's HTTP metrics (foundation-api state.rs), as intelligence-platform keeps its own: the
 # exporter writes a histogram's _bucket, _sum and _count. Rendering only: no listener, no push gateway.
 metrics = "0.24"
@@ -254,7 +254,6 @@ foundation-publisher-tiles = { path = "crates/publisher/foundation-publisher-til
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
-panic = "abort"
 
 [profile.dev]
 opt-level = 0

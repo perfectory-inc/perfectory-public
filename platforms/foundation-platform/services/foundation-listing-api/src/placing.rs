@@ -21,7 +21,7 @@ use serde_json::{json, Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use foundation_shared_kernel::pnu::is_pnu;
+use foundation_shared_kernel::{panics::in_background, pnu::is_pnu};
 
 use crate::{
     held,
@@ -218,7 +218,7 @@ pub fn ask_again_in_background(pool: PgPool, writes: Arc<Writes>) {
         tracing::warn!("no data API: every new place waits (pending)");
         return;
     };
-    tokio::spawn(async move {
+    in_background(async move {
         let mut every = tokio::time::interval(Duration::from_secs(300));
         let mut asked = BTreeMap::new();
         loop {
