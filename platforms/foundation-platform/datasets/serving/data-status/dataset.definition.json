@@ -1,0 +1,21 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "serving-data-status",
+  "assets": [
+    {
+      "id": "serving-data-status",
+      "type": "serving_group",
+      "title": "자료 상태",
+      "description": "원천마다 자료가 지금 괜찮은지(실패·늦음·일부러 멈춤·정상)를 적은 한 줄이다. Dagster 의 경보 센서가 1분마다 판정해 고쳐 쓰고, 더니어의 데이터 흐름 화면이 foundation-api 를 거쳐 읽는다.",
+      "status": "schema_defined",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/migrations/20270101135000_the_console_reads_each_sources_state_from_one_row.sql"
+      ],
+      "tables": [
+        "catalog.data_status"
+      ]
+    }
+  ]
+}

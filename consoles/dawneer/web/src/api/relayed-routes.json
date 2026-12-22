@@ -4,6 +4,11 @@
 		{
 			"method": "GET",
 			"api": "data-catalog",
+			"path": "data-status"
+		},
+		{
+			"method": "GET",
+			"api": "data-catalog",
 			"path": "entity"
 		},
 		{

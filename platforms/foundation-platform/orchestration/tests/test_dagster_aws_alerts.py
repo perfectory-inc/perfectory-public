@@ -24,9 +24,11 @@ except ImportError:  # pragma: no cover - the default runner has no Dagster
     dagster = None
 
 # The lanes the runs here carry: a collector (it waits for its beat) and a load (its condition asks again).
-CONTRACT = {"collect": {"step_retry": {"max_retries": 2},
-                        "lanes": {"x_collect": {"beat": "x.json#/beat"}, "x_load": {"started_by": "inputs"}}},
-            "dagster": {"automation": {"paused": False}}, "checks": {"code_changed": {}}}
+CONTRACT = {"dagster": {"automation": {"paused": False}}, "checks": {"code_changed": {}},
+            "collect": {"step_retry": {"max_retries": 2},
+                        "lanes": {"x_collect": {"command": "collect-x", "beat": "x.json#/beat"},
+                                  "x_load": {"command": "load-x", "started_by": "inputs"},
+                                  "x_bake": {"command": "run-by-pnu-bake", "started_by": "inputs"}}}}
 
 
 class Topic:
@@ -101,6 +103,42 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.tick(repository, cursor)
         self.assertEqual(self.topic.messages, [], "a failure before the sensor's start was its predecessors' to send")
 
+    def test_a_sensor_that_starts_over_still_says_what_had_failed_and_a_dead_database_stops_no_alarm(self):
+        from dagster import Definitions
+
+        table, state = self.lane_asset("x_collect")
+        repository = Definitions(assets=[table]).get_repository_def()
+        failed = self.launch(table, "x_collect")
+        with mock.patch.object(self.alerts.data_status, "write") as write:
+            cursor = self.tick(repository, self.tick(repository))
+            [step] = write.call_args.args[0]["steps"]
+            self.assertEqual((step["lane"], step["state"]), ("x_collect", "failed"))
+            state["fails"] = False
+            self.launch(table, "x_collect")
+            cursor = self.tick(repository, cursor)
+            self.assertEqual(write.call_args.args[0]["steps"], [])
+            write.side_effect = OSError("no database")
+            state["fails"] = True
+            again = self.launch(table, "x_collect")
+            self.tick(repository, cursor)
+        self.assertNotIn(failed.run_id, " ".join(self.texts()))
+        self.assertIn(again.run_id, self.texts()[-1])
+
+    def test_a_lane_a_rollback_holds_is_paused_on_the_screen_with_its_reason_and_no_alarm_quotes_it(self):
+        from dagster import Definitions, MaterializeResult, asset, materialize
+
+        @asset(key=["collect", "x_bake"])
+        def bake():
+            return MaterializeResult(metadata={self.alerts.by_pnu_rollback.ROLLED_BACK: "a typed reason"})
+
+        materialize([bake], instance=self.instance, tags={self.alerts.collect_lane.LANE_TAG: "x_bake"})
+        repository = Definitions(assets=[bake]).get_repository_def()
+        with mock.patch.object(self.alerts.data_status, "write") as write:
+            self.tick(repository, self.tick(repository))
+        [step] = write.call_args.args[0]["steps"]
+        self.assertEqual((step["lane"], step["state"], step["why"]), ("x_bake", "paused", "a typed reason"))
+        self.assertEqual(self.texts(), [])
+
     def test_a_tick_past_its_budget_saves_where_it_got_to_and_sends_nothing_twice(self):
         # W136 2026-12-11 07:49Z: ticks past the daemon's 60 s published the dead window's backlog from a cursor they
         # never saved, so the next tick sent it again.
@@ -142,7 +180,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         first, recovered = self.texts()
         self.assertIn("lane `x_collect`", first)
         self.assertIn(failed.run_id, first)
-        self.assertIn("Lane recovered", recovered)
+        self.assertIn("정상: ", recovered)
         self.assertIn(succeeded.run_id, recovered)
         text = json.dumps([message for _, message in self.topic.messages])
         self.assertNotIn("secret-looking", text)
@@ -166,7 +204,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.tick(repository, cursor)
         self.assertEqual(sent, [0, 0, 1, 1])
         self.assertIn("still failing when asked again", self.texts()[0])
-        self.assertIn("Lane recovered", self.texts()[1])
+        self.assertIn("정상: ", self.texts()[1])
 
     def test_a_load_a_rule_stopped_is_an_incident_at_once(self):
         from dagster import Definitions
@@ -247,7 +285,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.assertEqual(len(self.topic.messages), 1, "a state already looked at is not sent again")
         self.change(stale, FreshnessState.PASS, FreshnessState.FAIL, 2.0)
         self.tick(repository, cursor)
-        self.assertIn("Lane recovered", self.texts()[-1])
+        self.assertIn("정상: ", self.texts()[-1])
 
     def test_a_load_behind_its_inputs_for_a_day_is_its_lanes_incident_until_it_caught_up(self):
         from dagster import DataVersion, Definitions, MaterializeResult, asset
@@ -278,7 +316,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         with freeze_time(start + 25 * hour):
             cursor = self.tick(repository, cursor)
             [text] = self.texts()
-            self.assertIn("Lane is behind its inputs", text)
+            self.assertIn("늦음: ", text)
             self.assertIn("lane `x_load` · asset `x_load`", text)
             cursor = self.tick(repository, cursor)
             self.launch(table, "x_load")
@@ -286,7 +324,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.assertEqual(len(self.topic.messages), 1, "sent once; a run's success does not end it, catching up does")
         with freeze_time(start + 26 * hour):
             self.tick(repository, cursor)
-        self.assertIn("Lane recovered", self.texts()[-1])
+        self.assertIn("정상: ", self.texts()[-1])
         self.assertIn("caught up with its inputs", self.texts()[-1])
 
     def test_the_loads_are_judged_with_no_read_of_each_one(self):
@@ -347,7 +385,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         with freeze_time(start + 26 * hour):
             cursor = self.tick(repository, cursor)
             [text] = self.texts()
-            self.assertIn("Lane is behind its inputs", text)
+            self.assertIn("늦음: ", text)
             self.assertIn("lane `x_load` · asset `x_load`", text)
             self.launch(table, "x_load")
         with freeze_time(start + 27 * hour):
@@ -462,13 +500,13 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
             self.launch(table, "x_load")
             cursor = self.tick(repository, cursor)
             [text] = self.texts()
-            self.assertIn("Lane is behind its inputs", text)
+            self.assertIn("늦음: ", text)
             self.assertIn("lane `x_load` · asset `x_load`", text)
         waits["value"] = False
         with freeze_time(start + 26 * hour):
             self.launch(table, "x_load")
             self.tick(repository, cursor)
-        self.assertIn("Lane recovered", self.texts()[-1])
+        self.assertIn("정상: ", self.texts()[-1])
 
     def test_a_sensor_stopped_by_hand_is_its_own_incident_until_its_stored_state_agrees_with_its_code(self):
         from dagster import DefaultSensorStatus, Definitions, SkipReason, sensor
@@ -511,7 +549,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.assertEqual(len(self.topic.messages), 1, "an open drift is not sent again")
         self.instance.update_instigator_state(stored(InstigatorStatus.RUNNING))
         self.tick(repository, cursor)
-        self.assertIn("Lane recovered", self.texts()[-1])
+        self.assertIn("정상: ", self.texts()[-1])
         self.assertIn("`x_collect_automation`", self.texts()[-1])
 
     def test_a_file_that_joins_the_held_ones_is_sent_though_the_lane_already_fails(self):
@@ -547,7 +585,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.assertNotIn("`railway_station`", sent[0])
         held.clear()
         cursor, sent = run_and_tick(cursor)
-        self.assertIn("Lane recovered", sent[-1])
+        self.assertIn("정상: ", sent[-1])
 
     def test_a_service_left_behind_its_gold_is_its_lanes_incident_until_a_run_serves_the_gold_head(self):
         from dagster import AssetKey, AssetSpec, Definitions, MaterializeResult, multi_asset
@@ -570,7 +608,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.launch(lane, "x_bake")
         cursor = self.tick(repository, cursor)
         [text] = self.texts()
-        self.assertIn("Lane check failed", text)
+        self.assertIn("실패: ", text)
         self.assertIn("lane `x_bake` · check `served_current`", text)
         self.launch(lane, "x_bake")
         cursor = self.tick(repository, cursor)
@@ -578,7 +616,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         found["served_snapshot"] = "901"
         self.launch(lane, "x_bake")
         self.tick(repository, cursor)
-        self.assertIn("Lane recovered", self.texts()[-1])
+        self.assertIn("정상: ", self.texts()[-1])
         self.assertIn("check `served_current` passed", self.texts()[-1])
 
     def test_a_failing_check_is_sent_once_until_it_passes_and_a_blocking_or_unjudged_one_is_not(self):

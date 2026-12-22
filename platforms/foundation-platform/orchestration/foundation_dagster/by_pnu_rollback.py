@@ -11,6 +11,8 @@ from foundation_dagster import collect_lane
 ROLLBACK = "rollback"
 # `to`: the newest state before the live one the lane still holds. A dry run finds it; a rollback names its key.
 PREVIOUS = "previous"
+# The summary field, and the materialization's, that says why a held lane's run baked nothing.
+ROLLED_BACK = "rolled_back"
 ARGUMENTS = {"lane", "job", "reason", "to", "dry_run"}
 
 
