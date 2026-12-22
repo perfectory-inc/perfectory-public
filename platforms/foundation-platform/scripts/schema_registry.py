@@ -114,12 +114,6 @@ def current(entry: dict[str, Any]) -> dict[str, Any]:
     return entry["revision"]
 
 
-def subject_of_lane(registry: dict[str, Any], lane: str) -> dict[str, Any] | None:
-    """The subject of the lane's documents (not of a part of them, such as the building pages)."""
-    return next((entry for entry in registry["subjects"]
-                 if entry["owner"].get("lane") == lane and "part" not in entry["owner"]), None)
-
-
 def owner_key(entry: dict[str, Any]) -> tuple[str | None, str | None]:
     """What a subject is the schema of: a lane's documents, a part of them, or a serving surface."""
     owner = entry.get("owner") or {}
@@ -151,24 +145,6 @@ def keyword_violations(node: Any, at: str) -> list[str]:
     if "items" in node:
         found += keyword_violations(node["items"], f"{at}[]")
     return found
-
-
-def record_of(schema: dict[str, Any]) -> list[dict[str, Any]]:
-    """The schema as a field record (`contracts/by-pnu-documents` grammar): every property path, an
-    array's items under `<field>[]`, and whether it is required."""
-    out: list[dict[str, Any]] = []
-
-    def walk(node: dict[str, Any], at: str) -> None:
-        if "items" in node:
-            walk(node["items"], f"{at}[]")
-        required = set(node.get("required", []))
-        for name, inner in (node.get("properties") or {}).items():
-            path = f"{at}.{name}" if at else name
-            out.append({"path": path, "required": name in required})
-            walk(inner, path)
-
-    walk(schema, "")
-    return sorted(out, key=lambda entry: entry["path"])
 
 
 def node_at(schema: dict[str, Any], path: str) -> tuple[dict[str, Any], bool] | None:

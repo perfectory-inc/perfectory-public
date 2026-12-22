@@ -529,13 +529,3 @@ def rule_facts(pages: list[Page], ksic: dict[str, tuple[str, str]]) -> DocumentF
         out.facts.extend(sale_price_facts(page))
     return out
 
-
-def land_use_rows_close(rows: list[dict]) -> bool:
-    """The table-total check over proposed rows (a model's, say): 용지 rows sum to the 합계 row."""
-    totals = [r for r in rows if r.get("category") == "합계"]
-    parts = [r for r in rows if r.get("category") not in (None, "합계")]
-    if len(totals) != 1 or len(parts) < 2:
-        return False
-    total = totals[0]["area_m2"]
-    places = max(decimals(str(r["area_text"])) for r in rows)
-    return close(sum(r["area_m2"] for r in parts), total, places, len(parts))
