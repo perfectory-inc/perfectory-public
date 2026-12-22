@@ -3,10 +3,10 @@ use std::collections::BTreeSet;
 use serde_json::{json, Value};
 
 use super::{
-    after_change_set, change_set, complete, cover, edition_barrier, first_sido_held,
+    after_change_set, bake_shards, change_set, complete, cover, edition_barrier, first_sido_held,
     full_before_change_set, holds, pinned, prefixes, served, shard_children, shard_valid,
     takeover_first, target, within, Bake, Change, ChangeSet, LaneState, Mode, Progress, Schemas,
-    Served, FIRST_SHARDS,
+    Served, Shard, FIRST_SHARDS,
 };
 
 fn state() -> Value {
@@ -114,6 +114,76 @@ fn packs_of_another_format_are_switched_as_a_takeover_is() -> anyhow::Result<()>
     let reason = full_before_change_set(&served, None, "900", None, None).expect("full");
     assert!(reason.contains("pack format"), "{reason}");
     assert!(takeover_first(&served, None, &[])?.is_some());
+    Ok(())
+}
+
+/// A takeover's run whose first 시도 `held`: the shards baked in order, what is published, and the last plan kept.
+fn takeover_run(held: bool) -> anyhow::Result<(Vec<String>, Option<Vec<String>>, Vec<String>)> {
+    let first = ["99".to_owned()];
+    let (mut baked, mut kept) = (Vec::new(), Vec::new());
+    let published = bake_shards(
+        cover(&first),
+        &first,
+        true,
+        |plan| {
+            kept = plan.to_vec();
+            Ok(())
+        },
+        |shard| {
+            baked.push(shard.to_owned());
+            // One shard of the rest is too large for one run.
+            Ok(if shard == "1" {
+                Shard::Split(vec!["11".to_owned(), "12".to_owned()])
+            } else {
+                Shard::Baked
+            })
+        },
+        |done, deferred| {
+            assert_eq!(done, first, "judged on the first 시도 alone");
+            assert!(!deferred.is_empty());
+            Ok(held)
+        },
+    )?;
+    Ok((baked, published, kept))
+}
+
+#[test]
+fn a_takeover_whose_first_sido_fails_publishes_nothing_and_bakes_no_more() -> anyhow::Result<()> {
+    let (baked, published, kept) = takeover_run(false)?;
+    assert_eq!(baked, ["99"]);
+    assert_eq!(published, None);
+    // The plan kept still covers the country: the next run judges the first 시도 again.
+    holds(&kept, &["99".to_owned()])
+}
+
+#[test]
+fn a_takeover_whose_first_sido_holds_publishes_the_rest_in_the_same_run() -> anyhow::Result<()> {
+    let (baked, published, kept) = takeover_run(true)?;
+    assert_eq!(baked[0], "99");
+    let published = published.expect("the whole is published");
+    let whole: BTreeSet<String> = cover(&["99".to_owned()])
+        .into_iter()
+        .filter(|shard| shard != "1")
+        .chain(["11".to_owned(), "12".to_owned()])
+        .collect();
+    assert_eq!(published.iter().cloned().collect::<BTreeSet<_>>(), whole);
+    assert_eq!(published.len(), whole.len(), "no shard twice");
+    assert_eq!(kept, published);
+    Ok(())
+}
+
+#[test]
+fn a_run_that_names_its_own_prefixes_publishes_nothing_even_when_they_hold() -> anyhow::Result<()> {
+    let own = ["99".to_owned()];
+    let published = bake_shards(
+        cover(&own),
+        &own,
+        false,
+        |_| Ok(()),
+        |_| Ok(Shard::Baked),
+        |_, _| Ok(true),
+    )?;
+    assert_eq!(published, None);
     Ok(())
 }
 

@@ -609,6 +609,57 @@ pub(super) fn within(prefix: &str, prefixes: &[String]) -> bool {
     prefixes.is_empty() || prefixes.iter().any(|own| prefix.starts_with(own.as_str()))
 }
 
+/// What baking one shard came to.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum Shard {
+    Baked,
+    /// More rows than one run may keep: its children are baked in its place.
+    Split(Vec<String>),
+}
+
+/// Bakes the shards of `queue` inside `limit`, then asks `judge` (what is baked, what is left) once when any lie
+/// outside it: held and `continues`, the same run bakes those too. Returns every shard when the whole is
+/// baked and may be published; `None` when nothing may be. `keep` writes the plan a cut run resumes.
+///
+/// # Errors
+/// What `keep`, `bake` or `judge` refuses, or a shard name that is none.
+pub(super) fn bake_shards(
+    mut queue: Vec<String>,
+    limit: &[String],
+    continues: bool,
+    mut keep: impl FnMut(&[String]) -> anyhow::Result<()>,
+    mut bake: impl FnMut(&str) -> anyhow::Result<Shard>,
+    mut judge: impl FnMut(&[String], &[String]) -> anyhow::Result<bool>,
+) -> anyhow::Result<Option<Vec<String>>> {
+    let (mut done, mut deferred, mut limit) = (Vec::new(), Vec::new(), limit);
+    loop {
+        if queue.is_empty() {
+            if deferred.is_empty() {
+                return Ok(Some(done));
+            }
+            if !judge(&done, &deferred)? || !continues {
+                return Ok(None);
+            }
+            queue = std::mem::take(&mut deferred);
+            limit = &[];
+        }
+        let prefix = queue.remove(0);
+        ensure!(
+            shard_valid(&prefix),
+            "refused: the shard plan holds '{prefix}'"
+        );
+        if !within(&prefix, limit) {
+            deferred.push(prefix);
+            continue;
+        }
+        match bake(&prefix)? {
+            Shard::Baked => done.push(prefix),
+            Shard::Split(children) => queue.extend(children),
+        }
+        keep(&[done.as_slice(), &deferred, &queue].concat())?;
+    }
+}
+
 /// What the run is publishing.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Bake<'a> {
