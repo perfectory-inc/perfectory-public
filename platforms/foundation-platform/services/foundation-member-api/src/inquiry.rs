@@ -1,0 +1,485 @@
+//! Customers' mail to the inquiry address (`member_api.inquiry` of the AWS contract).
+//!
+//! SES keeps each mail as received in a private bucket, and that object is the only copy of what a person wrote: the
+//! list and a read are made from it when staff look, nothing of it is in the store, and the bucket's lifecycle deletes
+//! it once its retention ends (privacy-retention `dispute_record`). Staff read a mail as text, never its HTML, and see an
+//! attachment's name and size alone; every look is audited.
+
+use std::sync::Arc;
+
+use anyhow::Context;
+use async_trait::async_trait;
+use axum::{
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
+use chrono::{DateTime, Utc};
+use mail_parser::{Message, MessageParser};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sqlx::PgPool;
+
+use crate::staff::{failed, staff_holding};
+use crate::{answer, audit, erasure::s3_at, AppState};
+
+/// How many mails a page of the list holds.
+const PAGE: usize = 30;
+/// What the list reads of a mail: its header fields are at its start.
+const HEAD_BYTES: u64 = 64 * 1024;
+/// A mail larger than this is not opened here; it stays in the bucket.
+const MAX_BYTES: u64 = 10 * 1024 * 1024;
+/// The text shown of a mail, in characters.
+const MAX_TEXT: usize = 200_000;
+/// The object SES writes to a rule's prefix when the rule is made; it is no mail.
+const SETUP_OBJECT: &str = "AMAZON_SES_SETUP_NOTIFICATION";
+
+/// A mail as kept, or the start of it.
+#[derive(Clone)]
+pub struct Mail {
+    /// Its bytes, as many as were asked for.
+    pub bytes: Vec<u8>,
+    /// The whole mail's size.
+    pub size: u64,
+    /// When it came.
+    pub at: DateTime<Utc>,
+}
+
+/// Where the mails are kept, each by the id SES gave it.
+#[async_trait]
+pub trait Mailbox: Send + Sync {
+    /// Every mail kept: when it came and its id.
+    async fn list(&self) -> anyhow::Result<Vec<(DateTime<Utc>, String)>>;
+    /// The first `bytes` of the mail `id`, or `None`: no such mail, or its retention ended.
+    async fn read(&self, id: &str, bytes: u64) -> anyhow::Result<Option<Mail>>;
+}
+
+/// The mails in S3 (`s3://<bucket>/<prefix>/`), with the task's credentials.
+pub struct S3Mailbox {
+    client: aws_sdk_s3::Client,
+    bucket: String,
+    prefix: String,
+}
+
+impl S3Mailbox {
+    /// The mailbox at `url`.
+    ///
+    /// # Errors
+    /// `url` is not an S3 prefix.
+    pub async fn new(url: &str) -> anyhow::Result<Self> {
+        let (client, bucket, prefix) = s3_at(url, "the inquiry mailbox").await?;
+        Ok(Self {
+            client,
+            bucket,
+            prefix,
+        })
+    }
+}
+
+/// The mailbox the settings name, if they do.
+///
+/// # Errors
+/// `url` is not an S3 prefix.
+pub async fn mailbox(url: Option<&str>) -> anyhow::Result<Option<Arc<dyn Mailbox>>> {
+    Ok(match url {
+        Some(url) => Some(Arc::new(S3Mailbox::new(url).await?)),
+        None => None,
+    })
+}
+
+/// When S3 wrote an object.
+fn written(at: Option<&aws_sdk_s3::primitives::DateTime>) -> anyhow::Result<DateTime<Utc>> {
+    at.and_then(|at| DateTime::from_timestamp(at.secs(), at.subsec_nanos()))
+        .context("an inquiry mail without its time")
+}
+
+#[async_trait]
+impl Mailbox for S3Mailbox {
+    // shortcut: every list names every mail kept, 1,000 a call; keep their ids in a table once the reply needs one, or
+    // past about 20,000 mails.
+    async fn list(&self) -> anyhow::Result<Vec<(DateTime<Utc>, String)>> {
+        let mut pages = self
+            .client
+            .list_objects_v2()
+            .bucket(&self.bucket)
+            .prefix(&self.prefix)
+            .into_paginator()
+            .send();
+        let mut mails = Vec::new();
+        while let Some(page) = pages.next().await {
+            for object in page.context("the inquiry mailbox")?.contents() {
+                let id = object
+                    .key()
+                    .and_then(|key| key.strip_prefix(&self.prefix))
+                    .unwrap_or_default();
+                if is_mail(id) {
+                    mails.push((written(object.last_modified())?, id.to_owned()));
+                }
+            }
+        }
+        Ok(mails)
+    }
+
+    async fn read(&self, id: &str, bytes: u64) -> anyhow::Result<Option<Mail>> {
+        let object = match self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(format!("{}{id}", self.prefix))
+            .range(format!("bytes=0-{}", bytes - 1))
+            .send()
+            .await
+        {
+            Ok(object) => object,
+            Err(error)
+                if error.as_service_error().is_some_and(
+                    aws_sdk_s3::operation::get_object::GetObjectError::is_no_such_key,
+                ) =>
+            {
+                return Ok(None)
+            }
+            Err(error) => return Err(anyhow::Error::new(error).context("an inquiry mail")),
+        };
+        // `bytes 0-65535/<the whole size>`.
+        let size = object
+            .content_range()
+            .and_then(|range| range.rsplit('/').next()?.parse().ok())
+            .context("an inquiry mail without its size")?;
+        let at = written(object.last_modified())?;
+        let bytes = object.body.collect().await.context("an inquiry mail")?;
+        Ok(Some(Mail {
+            bytes: bytes.to_vec(),
+            size,
+            at,
+        }))
+    }
+}
+
+/// Whether `id` can be a mail's.
+fn is_mail(id: &str) -> bool {
+    !id.is_empty() && !id.contains('/') && id != SETUP_OBJECT
+}
+
+/// The ids of the page after the mail `before` (the first when none), newest first, and whether more follow.
+fn page(mut mails: Vec<(DateTime<Utc>, String)>, before: Option<&str>) -> (Vec<String>, bool) {
+    mails.sort_unstable_by(|a, b| b.cmp(a));
+    let from = before.map_or(0, |before| {
+        mails
+            .iter()
+            .position(|(_, id)| id == before)
+            // Mails go oldest first, so nothing is left after one that is gone.
+            .map_or(mails.len(), |at| at + 1)
+    });
+    let more = mails.len() > from + PAGE;
+    let ids = mails
+        .into_iter()
+        .skip(from)
+        .take(PAGE)
+        .map(|(_, id)| id)
+        .collect();
+    (ids, more)
+}
+
+/// What SES's scan said of a mail: `(spam, virus)`. SES writes its verdicts above the fields the sender wrote, so the
+/// first of each is SES's. A mail is taken for infected unless SES says it is not.
+fn verdicts(message: Option<&Message<'_>>) -> (bool, bool) {
+    let verdict = |name: &str| {
+        message
+            .and_then(|message| message.headers().all(name).next())
+            .map(|header| {
+                String::from_utf8_lossy(header.raw_value())
+                    .trim()
+                    .to_ascii_uppercase()
+            })
+    };
+    (
+        verdict("X-SES-Spam-Verdict").as_deref() == Some("FAIL"),
+        verdict("X-SES-Virus-Verdict").as_deref() != Some("PASS"),
+    )
+}
+
+/// The mail `id` as the list shows it (`StaffInquiry` without its text).
+fn listed(id: &str, mail: &Mail, message: Option<&Message<'_>>) -> Value {
+    let from = message
+        .and_then(Message::from)
+        .and_then(|from| from.first());
+    let (spam, virus) = verdicts(message);
+    let blocked = if virus {
+        Some("virus")
+    } else if mail.size > MAX_BYTES {
+        Some("too_large")
+    } else {
+        None
+    };
+    json!({
+        "inquiry_id": id, "received_at": mail.at, "size_bytes": mail.size, "spam": spam, "blocked": blocked,
+        "from_name": from.and_then(|from| from.name()),
+        "from_address": from.and_then(|from| from.address()),
+        "subject": message.and_then(|message| message.subject()),
+    })
+}
+
+/// The mail `id` as a read shows it: `listed`, and its text and its attachments' names and sizes unless it is blocked.
+/// A mail of HTML alone is read as its text.
+fn opened(id: &str, mail: &Mail) -> Value {
+    let message = MessageParser::new().parse(&mail.bytes);
+    let mut shown = listed(id, mail, message.as_ref());
+    let open = message.filter(|_| shown["blocked"].is_null());
+    shown["text"] = json!(open
+        .as_ref()
+        .and_then(|message| message.body_text(0))
+        .map(|text| text.chars().take(MAX_TEXT).collect::<String>()));
+    shown["attachments"] = open
+        .iter()
+        .flat_map(Message::attachments)
+        .map(|part| json!({ "name": part.attachment_name(), "size_bytes": part.decoded_len() }))
+        .collect();
+    shown
+}
+
+/// The mails after `before`, newest first, a page (`StaffInquiryPage`). The look is audited as `staff`'s.
+///
+/// # Errors
+/// The mailbox cannot be read, or the audit event cannot be written.
+pub async fn inquiries(
+    pool: &PgPool,
+    mailbox: &dyn Mailbox,
+    staff: &str,
+    before: Option<&str>,
+) -> anyhow::Result<Value> {
+    let (ids, more) = page(mailbox.list().await?, before);
+    let mails =
+        futures_util::future::try_join_all(ids.iter().map(|id| mailbox.read(id, HEAD_BYTES)))
+            .await?;
+    let inquiries: Vec<Value> = ids
+        .iter()
+        .zip(&mails)
+        .filter_map(|(id, mail)| {
+            let mail = mail.as_ref()?;
+            Some(listed(
+                id,
+                mail,
+                MessageParser::new().parse(&mail.bytes).as_ref(),
+            ))
+        })
+        .collect();
+    if !inquiries.is_empty() {
+        looked(
+            pool,
+            staff,
+            "inquiry.list",
+            "inquiries",
+            &json!({ "inquiry_ids": ids }),
+        )
+        .await?;
+    }
+    Ok(json!({ "inquiries": inquiries, "next_before": ids.last().filter(|_| more) }))
+}
+
+/// The mail `id` as staff read it (`StaffInquiry`), or `None`: no such mail, or its retention ended. The read is audited
+/// as `staff`'s.
+///
+/// # Errors
+/// The mailbox cannot be read, or the audit event cannot be written.
+pub async fn inquiry(
+    pool: &PgPool,
+    mailbox: &dyn Mailbox,
+    staff: &str,
+    id: &str,
+) -> anyhow::Result<Option<Value>> {
+    if !is_mail(id) {
+        return Ok(None);
+    }
+    let Some(mail) = mailbox.read(id, MAX_BYTES).await? else {
+        return Ok(None);
+    };
+    looked(
+        pool,
+        staff,
+        "inquiry.read",
+        id,
+        &json!({ "attributes": ["mail"] }),
+    )
+    .await?;
+    Ok(Some(opened(id, &mail)))
+}
+
+/// One audit event of `staff` reading people's mail.
+async fn looked(
+    pool: &PgPool,
+    staff: &str,
+    action: &str,
+    object_id: &str,
+    after: &Value,
+) -> anyhow::Result<()> {
+    let mut tx = pool.begin().await?;
+    audit(&mut tx, action, &format!("staff:{staff}"), object_id, after).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The list's query.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Page {
+    /// The last mail of the page before.
+    before: Option<String>,
+}
+
+/// `GET /v1/staff/inquiries`: a page of customers' mails, newest first.
+pub async fn staff_list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(page): Query<Page>,
+) -> Response {
+    let staff = match staff_holding(&state, &headers, |staff| &staff.inquiry_roles).await {
+        Ok(staff) => staff,
+        Err(refused) => return refused.into_response(),
+    };
+    let Some(mailbox) = state.mailbox.as_deref() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    match inquiries(&state.pool, mailbox, &staff, page.before.as_deref()).await {
+        Ok(page) => Json(page).into_response(),
+        Err(error) => failed("inquiries", &error),
+    }
+}
+
+/// `GET /v1/staff/inquiries/{inquiry_id}`: one customer's mail.
+pub async fn staff_read(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let staff = match staff_holding(&state, &headers, |staff| &staff.inquiry_roles).await {
+        Ok(staff) => staff,
+        Err(refused) => return refused.into_response(),
+    };
+    let Some(mailbox) = state.mailbox.as_deref() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    match inquiry(&state.pool, mailbox, &staff, &id).await {
+        Ok(Some(mail)) => Json(mail).into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(error) => failed("inquiry", &error),
+    }
+}
+
+/// The `OpenAPI` paths of the inquiries.
+#[must_use]
+pub fn openapi_paths() -> serde_json::Map<String, Value> {
+    let staff_security = json!([{ "staffToken": [] }]);
+    let staff_unsigned = json!({ "description": "직원 토큰이 없거나 검증되지 않았다." });
+    let staff_forbidden =
+        json!({ "description": "직원 토큰에 문의함 역할(x-member.inquiry_staff)이 없다." });
+    let staff_unavailable = json!({ "description": "문의함이나 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다." });
+    let Value::Object(paths) = json!({
+        "/v1/staff/inquiries": {
+            "get": {
+                "operationId": "staffInquiries",
+                "summary": "고객이 문의 주소로 보낸 메일들, 새것부터 한 쪽. 보낸 사람과 제목은 버킷의 원문에서 그때 읽는다. 보관 기간이 지난 메일은 없다. 볼 때마다 감사 기록 하나를 쓴다.",
+                "security": staff_security,
+                "parameters": [{ "name": "before", "in": "query", "required": false,
+                    "description": "앞 쪽의 next_before.", "schema": { "type": "string" } }],
+                "responses": {
+                    "200": answer("메일 한 쪽.", "StaffInquiryPage"),
+                    "401": staff_unsigned,
+                    "403": staff_forbidden,
+                    "503": staff_unavailable
+                }
+            }
+        },
+        "/v1/staff/inquiries/{inquiry_id}": {
+            "get": {
+                "operationId": "staffInquiry",
+                "summary": "메일 하나: 글자만 보이고(HTML 은 글자로 바꾼다) 첨부는 이름과 크기만 보인다. 바이러스 검사를 통과하지 못했거나 너무 큰 메일은 내용을 싣지 않는다(blocked). 볼 때마다 감사 기록 하나를 쓴다.",
+                "security": staff_security,
+                "parameters": [{ "name": "inquiry_id", "in": "path", "required": true, "schema": { "type": "string" } }],
+                "responses": {
+                    "200": answer("그 메일.", "StaffInquiry"),
+                    "401": staff_unsigned,
+                    "403": staff_forbidden,
+                    "404": { "description": "그런 메일이 없거나 보관 기간이 지났다." },
+                    "503": staff_unavailable
+                }
+            }
+        }
+    }) else {
+        unreachable!("a JSON object literal")
+    };
+    paths
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mail(bytes: &[u8], size: u64) -> Mail {
+        Mail {
+            bytes: bytes.to_vec(),
+            size,
+            at: DateTime::UNIX_EPOCH,
+        }
+    }
+
+    #[test]
+    fn a_page_goes_on_after_the_last_and_ends_with_the_oldest() {
+        let at = |minute: i64| DateTime::UNIX_EPOCH + chrono::Duration::minutes(minute);
+        let mails: Vec<_> = (0..31).map(|n| (at(n), format!("m{n}"))).collect();
+        let (first, more) = page(mails.clone(), None);
+        assert_eq!((first.len(), first[0].as_str(), more), (PAGE, "m30", true));
+        assert_eq!(
+            page(mails.clone(), Some("m1")),
+            (vec!["m0".to_owned()], false)
+        );
+        assert_eq!(page(mails, Some("gone")), (Vec::new(), false));
+        assert!(is_mail("abc123") && !is_mail(SETUP_OBJECT) && !is_mail("") && !is_mail("a/b"));
+    }
+
+    #[test]
+    fn the_first_verdict_is_ses_s_and_a_mail_not_passed_or_too_large_is_not_opened() {
+        let bad = b"X-SES-Spam-Verdict: FAIL\r\nX-SES-Virus-Verdict: FAIL\r\n\
+            From: a@example.test\r\nX-SES-Virus-Verdict: PASS\r\nX-SES-Spam-Verdict: PASS\r\n\r\nhi\r\n";
+        let shown = opened("m", &mail(bad, 9));
+        assert_eq!(
+            (&shown["spam"], &shown["blocked"], &shown["text"]),
+            (&json!(true), &json!("virus"), &Value::Null)
+        );
+        let good = b"X-SES-Spam-Verdict: GRAY\r\nX-SES-Virus-Verdict: PASS\r\n\r\nhi\r\n";
+        let shown = opened("m", &mail(good, 9));
+        assert_eq!(
+            (&shown["spam"], &shown["blocked"]),
+            (&json!(false), &Value::Null)
+        );
+        assert_eq!(shown["text"].as_str().map(str::trim), Some("hi"));
+        assert_eq!(
+            opened("m", &mail(good, MAX_BYTES + 1))["blocked"],
+            "too_large"
+        );
+        assert_eq!(opened("m", &mail(b"\r\nhi\r\n", 9))["blocked"], "virus");
+    }
+
+    #[test]
+    fn a_mail_is_read_as_text_and_its_files_by_name() {
+        // The subject and the text are EUC-KR, as old Korean mail clients write them ("문의").
+        let raw = b"X-SES-Virus-Verdict: PASS\r\nFrom: =?EUC-KR?B?ua7Axw==?= <a@example.test>\r\nSubject: =?EUC-KR?B?ua7Axw==?=\r\n\
+            MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n\
+            --b\r\nContent-Type: text/html; charset=ks_c_5601-1987\r\nContent-Transfer-Encoding: base64\r\n\r\n\
+            PHA+ua7AxzwvcD48c2NyaXB0PmFsZXJ0KDEpPC9zY3JpcHQ+\r\n\
+            --b\r\nContent-Type: application/pdf; name=a.pdf\r\nContent-Disposition: attachment; filename=a.pdf\r\n\
+            Content-Transfer-Encoding: base64\r\n\r\nAAECAw==\r\n--b--\r\n";
+        let shown = opened("m", &self::mail(raw, 9));
+        assert_eq!(shown["subject"], "문의");
+        assert_eq!(shown["from_address"], "a@example.test");
+        let text = shown["text"].as_str().unwrap_or_default();
+        assert!(
+            text.contains("문의") && !text.contains('<') && !text.contains("alert"),
+            "{text}"
+        );
+        assert_eq!(
+            shown["attachments"],
+            json!([{ "name": "a.pdf", "size_bytes": 4 }])
+        );
+    }
+}

@@ -1,5 +1,5 @@
 //! The member contract: every property says whether it is personal, only a
-//! `Contact` and the request bodies hold personal values, and a contact's properties are the columns
+//! `Contact`, a customer's mail and the request bodies hold personal values, and a contact's properties are the columns
 //! it is read from.
 
 use std::error::Error;
@@ -7,10 +7,13 @@ use std::error::Error;
 use foundation_member_api::{schema, Queries, CONTACT_COLUMNS, SEALED_COLUMNS};
 use serde_json::Value;
 
+/// The resources that hold a person's values: a contact, and a mail to the inquiry address.
+const PERSONAL: [&str; 3] = ["Contact", "StaffInquiryHead", "StaffInquiry"];
 const MARKS: [&str; 4] = ["none", "contact", "identity", "sensitive"];
 
 #[test]
-fn every_property_is_marked_and_only_a_contact_holds_a_person() -> Result<(), Box<dyn Error>> {
+fn every_property_is_marked_and_only_a_contact_or_a_mail_holds_a_person(
+) -> Result<(), Box<dyn Error>> {
     let schema = schema()?;
     let resources = schema["$defs"]
         .as_object()
@@ -27,8 +30,8 @@ fn every_property_is_marked_and_only_a_contact_holds_a_person() -> Result<(), Bo
             );
             let request = definition["x-member"]["request"] == true;
             assert!(
-                mark == "none" || resource == "Contact" || request,
-                "{resource}.{name} is personal ({mark}) outside Contact and the request bodies"
+                mark == "none" || PERSONAL.contains(&resource.as_str()) || request,
+                "{resource}.{name} is personal ({mark}) outside {PERSONAL:?} and the request bodies"
             );
         }
     }

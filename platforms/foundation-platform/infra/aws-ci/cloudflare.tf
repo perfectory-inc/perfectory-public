@@ -21,6 +21,9 @@ locals {
     ], [
     "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.tags.project}/source/${local.contract.staff.map_edit_write_slot}-*"
   ]))
+  # The identity provider's (contract identity.smtp), Gongzzang's members' (gongzzang_app.mail) and the inquiry address's,
+  # once there is one (member_api.inquiry).
+  mail_domains = distinct(compact([local.contract.identity.smtp.domain, local.contract.gongzzang_app.mail.domain, try(split("@", local.contract.member_api.inquiry.address)[1], "")]))
 }
 
 # The front door's apply policy, as the IAM user had it.
@@ -100,8 +103,7 @@ data "aws_iam_policy_document" "cloudflare" {
     actions   = ["secretsmanager:GetSecretValue"]
     resources = ["arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.staff.access.client_secret}-*"]
   }
-  # The identity provider's mail domain (contract identity.smtp, W130c) and Gongzzang's members' (gongzzang_app.mail):
-  # infra/identity-edge keeps each SES domain identity beside the DNS records that verify it, these two identities only.
+  # The mail domains: infra/identity-edge keeps each SES domain identity beside the DNS records that verify it, these alone.
   statement {
     sid = "KeepTheMailDomain"
     actions = [
@@ -114,10 +116,7 @@ data "aws_iam_policy_document" "cloudflare" {
       "ses:TagResource",
       "ses:UntagResource",
     ]
-    resources = [
-      "arn:aws:ses:${local.region}:${local.account}:identity/${local.contract.identity.smtp.domain}",
-      "arn:aws:ses:${local.region}:${local.account}:identity/${local.contract.gongzzang_app.mail.domain}",
-    ]
+    resources = [for domain in local.mail_domains : "arn:aws:ses:${local.region}:${local.account}:identity/${domain}"]
   }
   # The edge stacks' plans validate their policy documents as every plan does (the plan role through ReadOnlyAccess).
   statement {

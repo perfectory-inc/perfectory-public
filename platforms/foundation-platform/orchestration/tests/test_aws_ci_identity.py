@@ -93,6 +93,7 @@ SERVICES = {
     "aws_security_group": "ec2",
     "aws_service_discovery_": "servicediscovery",
     "aws_sfn_": "states",
+    "aws_ses_": "ses",
     "aws_sns_": "sns",
     "aws_sqs_": "sqs",
     "aws_ssm_": "ssm",
@@ -102,7 +103,7 @@ SERVICES = {
 # The services a role of the stacks may be assumed by (each role's assume_role_policy).
 TRUSTED_SERVICES = {"apigateway.amazonaws.com", "backup.amazonaws.com", "chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com",
                     "lambda.amazonaws.com", "monitoring.rds.amazonaws.com", "restore-testing.backup.amazonaws.com", "scheduler.amazonaws.com",
-                    "states.amazonaws.com"}
+                    "ses.amazonaws.com", "states.amazonaws.com"}
 # Calls that return a workload's data or run inside it: no plan action may match one.
 DATA_CALLS = [
     "secretsmanager:GetSecretValue", "secretsmanager:BatchGetSecretValue", "logs:GetLogEvents", "logs:FilterLogEvents",
@@ -1072,12 +1073,12 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         for call in ("s3:PutBucketPolicy", "s3:PutBucketPublicAccessBlock", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration", "s3:DeleteBucket"):
             self.assertIn(call, settings["actions"])
         # Bucket settings only on the stacks' own buckets by their names (the audit bucket;
-        # the load test's results; W140: the work store; the customer photo copy; the members' data keys), never a wildcard that would reach the state bucket's (which the
+        # the load test's results; W140: the work store; the customer photo copy; the members' data keys; the customers' mail), never a wildcard that would reach the state bucket's (which the
         # ceiling refuses besides).
         settings_statements = [statement for statement in apply.values() if statement.get("effect", "Allow") == "Allow"
                                and any(action.startswith("s3:PutBucket") for action in statement.get("actions", []))]
         self.assertEqual(sorted(resource for statement in settings_statements for resource in statement["resources"]),
-                         ["${local.audit_bucket}", "${local.customer_photo_copy}", "${local.load_results_bucket}",
+                         ["${local.audit_bucket}", "${local.customer_photo_copy}", "${local.inquiry_bucket}", "${local.load_results_bucket}",
                           "${local.member_keys_bucket}", "${local.work_bucket}"],
                          "the apply role keeps the state bucket's settings")
 
@@ -1446,10 +1447,12 @@ class TheEdgeRoles(unittest.TestCase):
         access = statements["ReadTheAccessClient"]
         self.assertEqual(access["actions"], ["secretsmanager:GetSecretValue"])
         self.assertEqual(access["resources"], ceiling()["NoWorkloadData"]["not_resources"][1:])
-        # W130c: the identity provider's mail domain and Gongzzang's members' (gongzzang_app.mail), these two SES identities only.
+        # W130c: the identity provider's mail domain, Gongzzang's members' and the inquiry address's, these SES identities only.
         mail = statements["KeepTheMailDomain"]
-        self.assertEqual(mail["resources"], [f"arn:aws:ses:${{local.region}}:${{local.account}}:identity/${{local.contract.{domain}}}"
-                                             for domain in ("identity.smtp.domain", "gongzzang_app.mail.domain")])
+        self.assertEqual(mail["resources"], '${[for domain in local.mail_domains : "arn:aws:ses:${local.region}:${local.account}:identity/${domain}"]}')
+        domains = aws_stack.stack(CI_STACK)["locals"]["mail_domains"]
+        self.assertEqual(sorted(re.findall(r"local\.contract\.([a-z_.]+)", domains)),
+                         ["gongzzang_app.mail.domain", "identity.smtp.domain", "member_api.inquiry.address"])
         self.assertTrue(all(action.startswith("ses:") and "*" not in action and "Send" not in action for action in mail["actions"]))
         self.assertEqual(set(statements), {"EncryptTheEdgeStacksState", "AskTheVendorForTheSmokesReadGrant", "TellTheAlarmTopic",
                                            "KeepTheTunnelSecrets", "ValidateThePlansPolicies", "MintTheSlotsItSets",

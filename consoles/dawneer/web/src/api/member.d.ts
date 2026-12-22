@@ -675,6 +675,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/inquiries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 고객이 문의 주소로 보낸 메일들, 새것부터 한 쪽. 보낸 사람과 제목은 버킷의 원문에서 그때 읽는다. 보관 기간이 지난 메일은 없다. 볼 때마다 감사 기록 하나를 쓴다. */
+        get: operations["staffInquiries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/inquiries/{inquiry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 메일 하나: 글자만 보이고(HTML 은 글자로 바꾼다) 첨부는 이름과 크기만 보인다. 바이러스 검사를 통과하지 못했거나 너무 큰 메일은 내용을 싣지 않는다(blocked). 볼 때마다 감사 기록 하나를 쓴다. */
+        get: operations["staffInquiry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/listings/{listing_id}/ownership": {
         parameters: {
             query?: never;
@@ -1531,6 +1565,72 @@ export interface components {
         StaffBusinessRemoval: {
             /** @description 근거: 빼는 까닭과 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다. */
             evidence: string;
+        };
+        /** @description 직원이 연 메일 하나. 원문은 버킷에만 있고 보관 기간이 지나면 지워진다. */
+        StaffInquiry: {
+            /** @description 첨부들, 이름과 크기만. blocked 이면 비어 있다. */
+            attachments: {
+                /** @description 첨부 이름. 없으면 null. */
+                name: string | null;
+                /** @description 첨부 크기(바이트). */
+                size_bytes: number;
+            }[];
+            /**
+             * @description 내용을 싣지 않는 까닭: virus 바이러스 검사를 통과하지 못함, too_large 너무 큼. 없으면 null.
+             * @enum {unknown}
+             */
+            blocked: "virus" | "too_large" | null;
+            /** @description 보낸 주소. 없으면 null. */
+            from_address: string | null;
+            /** @description 보낸 사람이 적은 이름. 없으면 null. */
+            from_name: string | null;
+            /** @description 메일 id (SES 가 붙인 것). */
+            inquiry_id: string;
+            /**
+             * Format: date-time
+             * @description 받은 때.
+             */
+            received_at: string;
+            /** @description 메일 크기(바이트). */
+            size_bytes: number;
+            /** @description SES 의 스팸 판정이 FAIL 이면 true. */
+            spam: boolean;
+            /** @description 제목. 없으면 null. */
+            subject: string | null;
+            /** @description 본문의 글자(HTML 뿐이면 글자로 바꾼 것). blocked 이거나 글자가 없으면 null. */
+            text: string | null;
+        };
+        /** @description 문의함 목록의 메일 하나. */
+        StaffInquiryHead: {
+            /**
+             * @description 내용을 싣지 않는 까닭: virus 바이러스 검사를 통과하지 못함, too_large 너무 큼. 없으면 null.
+             * @enum {unknown}
+             */
+            blocked: "virus" | "too_large" | null;
+            /** @description 보낸 주소. 없으면 null. */
+            from_address: string | null;
+            /** @description 보낸 사람이 적은 이름. 없으면 null. */
+            from_name: string | null;
+            /** @description 메일 id (SES 가 붙인 것). */
+            inquiry_id: string;
+            /**
+             * Format: date-time
+             * @description 받은 때.
+             */
+            received_at: string;
+            /** @description 메일 크기(바이트). */
+            size_bytes: number;
+            /** @description SES 의 스팸 판정이 FAIL 이면 true. */
+            spam: boolean;
+            /** @description 제목. 없으면 null. */
+            subject: string | null;
+        };
+        /** @description 문의함 목록 한 쪽, 새것부터. */
+        StaffInquiryPage: {
+            /** @description 메일들. */
+            inquiries: components["schemas"]["StaffInquiryHead"][];
+            /** @description 다음 쪽의 before. 마지막 쪽이면 null. */
+            next_before: string | null;
         };
         /** @description 직원이 서류의 휴대폰 번호로 회원을 찾는다(본인인증이 안 되거나 명부에 늦게 오르는 사무소의 수동 확인). 번호는 키 해시로만 찾고 남기지 않는다. */
         StaffMemberLookup: {
@@ -3971,6 +4071,100 @@ export interface operations {
                 content?: never;
             };
             /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    staffInquiries: {
+        parameters: {
+            query?: {
+                /** @description 앞 쪽의 next_before. */
+                before?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 메일 한 쪽. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffInquiryPage"];
+                };
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰에 문의함 역할(x-member.inquiry_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 문의함이나 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    staffInquiry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inquiry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 그 메일. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffInquiry"];
+                };
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰에 문의함 역할(x-member.inquiry_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 메일이 없거나 보관 기간이 지났다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 문의함이나 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
             503: {
                 headers: {
                     [name: string]: unknown;

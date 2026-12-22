@@ -13,11 +13,13 @@ enum Segment {
     OneOf(&'static [&'static str]),
     /// An AWS lane's id: `[a-z][a-z0-9_]*`, as orchestration/jobs.v1.json names it.
     LaneId,
+    /// The id Amazon SES gives a mail it receives: letters, digits and hyphens.
+    MailId,
     /// A UUID and one of these custom methods after a colon (`<id>:publish`, AIP-136).
     UuidAction(&'static [&'static str]),
 }
 
-use Segment::{LaneId, Literal, OneOf, Uuid, UuidAction};
+use Segment::{LaneId, Literal, MailId, OneOf, Uuid, UuidAction};
 
 /// The relayed Foundation routes: the steward API and read-only status views.
 const ROUTES: &[(Method, &[Segment])] = &[
@@ -116,7 +118,7 @@ const LISTING_ROUTES: &[(Method, &[Segment])] = &[
 /// The member service's terms: the browser asks `/api/member/<path>` and only these are relayed to
 /// `<api edge>/v1/<path>`: the published versions, and the drafts staff write and another staff member
 /// approves; and a member staff put in a brokerage office, or take out, on the documents they checked (their
-/// registration certificates among them). The member
+/// registration certificates among them); and customers' mail to the inquiry address, read alone. The member
 /// API checks the staff roles and the two-person rule; this list only narrows what a signed-in browser can ask for.
 const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
     (
@@ -226,6 +228,12 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
             Literal("decision"),
         ],
     ),
+    // Customers' mail to the inquiry address: a page of the list, and one mail as text.
+    (Method::GET, &[Literal("staff"), Literal("inquiries")]),
+    (
+        Method::GET,
+        &[Literal("staff"), Literal("inquiries"), MailId],
+    ),
 ];
 
 /// Whether `method path` (path relative to `/catalog/v1/`) may be relayed.
@@ -258,6 +266,13 @@ fn is_lane_id(value: &str) -> bool {
         && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
+fn is_mail_id(value: &str) -> bool {
+    (1..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
 fn matches(routes: &[(Method, &[Segment])], method: &Method, path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     routes.iter().any(|(m, segments)| {
@@ -270,6 +285,7 @@ fn matches(routes: &[(Method, &[Segment])], method: &Method, path: &str) -> bool
                     Literal(literal) => literal == part,
                     Uuid => is_uuid(part),
                     LaneId => is_lane_id(part),
+                    MailId => is_mail_id(part),
                     UuidAction(actions) => part
                         .split_once(':')
                         .is_some_and(|(id, action)| is_uuid(id) && actions.contains(&action)),
@@ -491,6 +507,9 @@ mod tests {
             &Method::POST,
             &format!("staff/business-requests/{member}/decision")
         ));
+        assert!(member_allowed(&Method::GET, "staff/inquiries/abc123"));
+        assert!(!member_allowed(&Method::GET, "staff/inquiries/a%2Fb"));
+        assert!(!member_allowed(&Method::POST, "staff/inquiries/abc123"));
         assert!(
             !member_allowed(&Method::POST, "staff/members/not-a-uuid/brokerages"),
             "a staff route takes a member id alone"

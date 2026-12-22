@@ -6,6 +6,7 @@ import { MENU, movedTo, resolveRoute } from "./lib/routes";
 import { AuditPage } from "./pages/AuditPage";
 import { ComplexesPage } from "./pages/ComplexesPage";
 import { FlowPage } from "./pages/FlowPage";
+import { InquiryListPage, InquiryPage } from "./pages/InquiryPages";
 import { ListingReviewItemPage } from "./pages/ListingReviewItemPage";
 import { ListingReviewListPage } from "./pages/ListingReviewListPage";
 import { ReportItemPage } from "./pages/ReportItemPage";
@@ -107,6 +108,10 @@ export function App() {
           <TermsPage client={client} me={current.sub} />
         ) : page.page === "office-members" ? (
           <OfficeMembersPage client={client} />
+        ) : page.page === "inquiry-list" ? (
+          <InquiryListPage client={client} />
+        ) : page.page === "inquiry" ? (
+          <InquiryPage key={page.inquiryId} client={client} inquiryId={page.inquiryId} />
         ) : page.page === "audit" ? (
           <AuditPage
             key={`${page.actor}/${page.objectType}/${page.objectId}`}

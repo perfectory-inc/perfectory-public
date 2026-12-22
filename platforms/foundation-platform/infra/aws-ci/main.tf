@@ -43,6 +43,8 @@ locals {
   customer_photo_copy = "arn:aws:s3:::${local.contract.customer_photos.copy_bucket}"
   # The members' data keys (infra/aws member-keys.tf, contract member_api.contact_keys).
   member_keys_bucket = "arn:aws:s3:::${local.contract.member_api.contact_keys.bucket}"
+  # The customers' mail (infra/aws inquiries.tf, contract member_api.inquiry).
+  inquiry_bucket = "arn:aws:s3:::${local.contract.member_api.inquiry.bucket}"
   # The workload boundary, the fixed layer's (infra/aws-ci-root), by the name it keeps.
   workload_boundary = "arn:aws:iam::${local.account}:policy${local.ci.path}${local.ci.boundary}"
 }

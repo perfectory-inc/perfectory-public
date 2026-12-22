@@ -37,6 +37,7 @@ pub mod identity;
 pub mod import;
 pub mod import_documents;
 mod inbox;
+pub mod inquiry;
 pub mod link;
 pub mod nice;
 mod office;
@@ -801,6 +802,8 @@ pub struct AppState {
     /// The members' sign-in on the product's own screens; none without the login client's token, and those routes
     /// answer `503`.
     pub sign_in: Option<Arc<sign_in::SignIn>>,
+    /// Customers' mail; none without its bucket, and the inquiry routes answer `503`.
+    pub mailbox: Option<Arc<dyn inquiry::Mailbox>>,
 }
 
 /// The routes.
@@ -929,6 +932,8 @@ pub fn router(state: AppState) -> Router {
             "/v1/staff/business-requests/{claim_id}/decision",
             post(business_review::staff_decide),
         )
+        .route("/v1/staff/inquiries", get(inquiry::staff_list))
+        .route("/v1/staff/inquiries/{inquiry_id}", get(inquiry::staff_read))
         .route("/v1/brokerages/{brokerage_id}", get(brokerage))
         .route(
             "/v1/brokerages/{brokerage_id}/members/{member_id}",
@@ -1237,6 +1242,9 @@ pub struct MemberApiSettings {
     /// public).
     #[arg(long = "sign-in-caller", env = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER", hide_env_values = true, value_parser = non_blank, requires = "sign_in_token")]
     pub sign_in_caller: Option<String>,
+    /// Where SES keeps customers' mail (`s3://<bucket>/<prefix>/`).
+    #[arg(long = "inquiries", env = "FOUNDATION_PLATFORM_MEMBER_API_INQUIRIES", value_parser = non_blank)]
+    pub inquiries: Option<String>,
 }
 
 /// Comma-separated values, trimmed, none empty.
@@ -1333,8 +1341,7 @@ fn members_sign_in(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<si
     ))))
 }
 
-/// The staff who write and approve terms versions, when the settings name the staff audience: the contract's
-/// `x-member.terms_staff` roles.
+/// The staff the console lets in, when the settings name the staff audience: the contract's `x-member` roles.
 ///
 /// # Errors
 /// The contract names no roles, or the verifier cannot be built.
@@ -1342,17 +1349,11 @@ fn staff(settings: &MemberApiSettings, contract: &Value) -> anyhow::Result<Optio
     let Some(audience) = &settings.staff_audience else {
         return Ok(None);
     };
-    let roles: std::collections::BTreeSet<String> =
-        serde_json::from_value(contract["x-member"]["terms_staff"].clone())
-            .context("config/member.contract.json x-member.terms_staff")?;
-    ensure!(!roles.is_empty(), "x-member.terms_staff names no role");
-    let office_roles: std::collections::BTreeSet<String> =
-        serde_json::from_value(contract["x-member"]["office_staff"].clone())
-            .context("config/member.contract.json x-member.office_staff")?;
-    ensure!(
-        !office_roles.is_empty(),
-        "x-member.office_staff names no role"
-    );
+    let roles = |name: &str| -> anyhow::Result<std::collections::BTreeSet<String>> {
+        let roles = enumerated(contract, &format!("/x-member/{name}"))?;
+        ensure!(!roles.is_empty(), "x-member.{name} names no role");
+        Ok(roles.into_iter().collect())
+    };
     let verifier = IdentityTokenVerifier::new(
         &settings.oidc_issuer,
         audience.as_str(),
@@ -1362,8 +1363,9 @@ fn staff(settings: &MemberApiSettings, contract: &Value) -> anyhow::Result<Optio
     .map_err(|error| anyhow::anyhow!("the staff token verifier: {error}"))?;
     Ok(Some(Arc::new(Staff {
         verifier,
-        roles,
-        office_roles,
+        roles: roles("terms_staff")?,
+        office_roles: roles("office_staff")?,
+        inquiry_roles: roles("inquiry_staff")?,
     })))
 }
 
@@ -1440,6 +1442,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
             files: Arc::new(vault::S3MemberKeys::new(&settings.contact_keys).await?),
             synthetic: Arc::new(synthetic::kinds(settings.synthetic.as_deref())?),
             sign_in: members_sign_in(settings)?,
+            mailbox: inquiry::mailbox(settings.inquiries.as_deref()).await?,
         }),
     )
     .with_graceful_shutdown(foundation_shared_kernel::stop::stopped())

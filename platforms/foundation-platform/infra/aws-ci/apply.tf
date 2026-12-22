@@ -272,6 +272,24 @@ data "aws_iam_policy_document" "apply_serving" {
     actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
     resources = [local.customer_photo_copy, local.member_keys_bucket]
   }
+
+  # The customers' mail (infra/aws inquiries.tf): its bucket, made and kept by its name, and the receipt rule that fills
+  # it. SES's receipt rules have no resource to name.
+  statement {
+    sid       = "KeepTheInquiryBucket"
+    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
+    resources = [local.inquiry_bucket]
+  }
+  statement {
+    sid       = "KeepTheInquiryReceipt"
+    actions   = ["ses:CreateReceiptRule", "ses:CreateReceiptRuleSet", "ses:DeleteReceiptRule", "ses:DeleteReceiptRuleSet", "ses:DescribeActiveReceiptRuleSet", "ses:DescribeReceiptRule", "ses:DescribeReceiptRuleSet", "ses:SetActiveReceiptRuleSet", "ses:UpdateReceiptRule"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = local.regional
+    }
+  }
 }
 
 # What watches the account and tells the team: the alarm channel, the budget, Cost Anomaly Detection and IAM Access
@@ -537,7 +555,7 @@ data "aws_iam_policy_document" "apply_identity" {
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
-      values   = ["backup.amazonaws.com", "chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com", "apigateway.amazonaws.com", "restore-testing.backup.amazonaws.com", "scheduler.amazonaws.com", "states.amazonaws.com"]
+      values   = ["backup.amazonaws.com", "chatbot.amazonaws.com", "ec2.amazonaws.com", "ecs-tasks.amazonaws.com", "events.amazonaws.com", "lambda.amazonaws.com", "apigateway.amazonaws.com", "restore-testing.backup.amazonaws.com", "scheduler.amazonaws.com", "ses.amazonaws.com", "states.amazonaws.com"]
     }
   }
   # An instance takes its role through an instance profile of the same managed names (the NAT instance's).
