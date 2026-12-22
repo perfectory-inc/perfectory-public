@@ -355,7 +355,9 @@ async fn run_by_sido(
     } else {
         states.finished_at(&wanted)
     };
-    if unchanged && !rehearsal {
+    if let (true, Some(committer)) = (unchanged, &committer) {
+        // A run whose commit stood but whose current table did not follow it: this one brings it.
+        committer.follow_current_of(versions_contract).await?;
         write_summary(
             &summary_path,
             &json!({

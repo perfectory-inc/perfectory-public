@@ -74,6 +74,8 @@ pub(super) async fn run(
     if base.as_ref().is_some_and(|base| {
         moved.is_empty() && !code_change::moved(Some(&base.code_version), &code)
     }) {
+        // A run whose commit stood but whose current table did not follow it: this one brings it.
+        committer.follow_current_of(versions_contract).await?;
         write_summary(
             &summary_path,
             &json!({

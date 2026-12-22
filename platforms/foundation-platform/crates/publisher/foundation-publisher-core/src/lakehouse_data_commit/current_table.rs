@@ -11,6 +11,7 @@ use lakehouse_domain::{ComputedCurrentTable, LakehouseTableContract};
 pub use lakehouse_domain::{CURRENT_OF_PROPERTY, CURRENT_SNAPSHOT_PROPERTY};
 
 use super::{row_account, LakehouseDataCommitter, RowAccount, StagedFile, Unit};
+use crate::partition_states::{PartitionStates, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY};
 
 /// What keeps a versioned table's current table (`<table>__current`) at
 /// its parent's head. Called after every append to a table that keeps one: the core has no SQL
@@ -225,10 +226,12 @@ impl LakehouseDataCommitter {
     /// `head` ([`CURRENT_OF_PROPERTY`]).
     ///
     /// Nothing when it stands at rows `head` holds unchanged; only the keys of `appended` when it
-    /// stands at `after`'s rows (the snapshot `head` was appended on); every key otherwise. A table
-    /// never built is built when the parent's history at `head` holds at most the maintenance
+    /// stands at `after`'s rows (the snapshot `head` was appended on), and the mark alone when that
+    /// commit appended nothing (one that records what the rows were built from); every key otherwise.
+    /// A table never built is built when the parent's history at `head` holds at most the maintenance
     /// contract's `current_table_first_fill.max_history_rows`, a larger one only in a run the owner
-    /// approved ([`FIRST_BUILD_ENV`]): its first build ranks the whole history.
+    /// approved ([`FIRST_BUILD_ENV`]): its first build ranks the whole history. Of a parent that
+    /// commits a 시도 at a time it waits for the last of them ([`part_way`]).
     /// The reconciler makes the table from its contract.
     pub(super) async fn follow(
         &self,
@@ -248,6 +251,13 @@ impl LakehouseDataCommitter {
             .and_then(|value| value.parse::<i64>().ok());
         let history = self.load(parent.table_name).await?;
         if stands_at.is_none() {
+            if part_way(history.metadata(), head)? {
+                println!(
+                    "current-table-unbuilt table={name} parent={} head={head} (some 시도 stand at another code version or edition: built once, after the last)",
+                    parent.table_name,
+                );
+                return Ok(());
+            }
             let rows = history
                 .metadata()
                 .snapshot_by_id(head)
@@ -277,20 +287,24 @@ impl LakehouseDataCommitter {
         if rows_of(Some(head)) {
             return Ok(());
         }
-        let only = (rows_of(after) && !appended.is_empty()).then_some(appended);
-        let history_bytes = history
-            .metadata()
-            .snapshot_by_id(head)
-            .and_then(|snapshot| {
-                snapshot
-                    .summary()
-                    .additional_properties
-                    .get("total-files-size")
-            })
-            .and_then(|bytes| bytes.parse::<u64>().ok());
-        keeper
-            .follow(parent, current, head, only, history_bytes)
-            .await?;
+        let only = rows_of(after).then_some(appended);
+        // Every key again for a commit of no row wrote the whole table back out (7 GB of the parcel
+        // boundaries for each 시도 whose content stood).
+        if only.is_none_or(|files| !files.is_empty()) {
+            let history_bytes = history
+                .metadata()
+                .snapshot_by_id(head)
+                .and_then(|snapshot| {
+                    snapshot
+                        .summary()
+                        .additional_properties
+                        .get("total-files-size")
+                })
+                .and_then(|bytes| bytes.parse::<u64>().ok());
+            keeper
+                .follow(parent, current, head, only, history_bytes)
+                .await?;
+        }
         let table = self.load(name).await?;
         record_rows_head(name.as_str(), table.metadata());
         // A current table of no row may hold no snapshot: readers then read the rule (no pin).
@@ -337,6 +351,30 @@ fn record_rows_head(name: &str, metadata: &TableMetadata) {
     }
 }
 
+/// Whether the newest commit at `head` or before it left some 시도 at another code version or served
+/// edition than the rest ([`PartitionStates::settled`]).
+///
+/// A run of the others follows and writes their rows again, so a first build now would write them
+/// twice. Never for a table committed whole.
+fn part_way(metadata: &TableMetadata, head: i64) -> anyhow::Result<bool> {
+    let mut at = metadata.snapshot_by_id(head);
+    while let Some(snapshot) = at {
+        let summary = &snapshot.summary().additional_properties;
+        if summary.contains_key(VERSION_SEQ_PROPERTY) {
+            let Some(text) = summary.get(PARTITION_STATE_PROPERTY) else {
+                return Ok(false);
+            };
+            let states: PartitionStates = serde_json::from_str(text)
+                .with_context(|| format!("{PARTITION_STATE_PROPERTY} is not the 시도 states"))?;
+            return Ok(!states.settled());
+        }
+        at = snapshot
+            .parent_snapshot_id()
+            .and_then(|parent| metadata.snapshot_by_id(parent));
+    }
+    Ok(false)
+}
+
 /// Whether a table holds the same rows at snapshot `from` as at its ancestor `to`: every snapshot
 /// after `to` up to `from` only rewrote files (`replace`, the compaction R2 and Spark run).
 fn same_rows(metadata: &TableMetadata, from: i64, to: i64) -> bool {
@@ -355,3 +393,6 @@ fn same_rows(metadata: &TableMetadata, from: i64, to: i64) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+mod tests;
