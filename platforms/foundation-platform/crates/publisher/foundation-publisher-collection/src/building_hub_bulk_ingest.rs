@@ -4,19 +4,15 @@ use std::{collections::BTreeSet, fs, path::PathBuf};
 
 use anyhow::{bail, Context};
 use chrono::Utc;
-use collection_application::ports::{
-    BronzeIngestRepository, BronzeIngestUnitOfWork, CompleteIngestionRunCommand,
-};
+use collection_application::ports::{BronzeIngestRepository, BronzeIngestUnitOfWork};
 use collection_application::{
     plan_public_data_bulk_file_storage_location, public_data_bulk_file_request_params,
-    public_data_bulk_file_source_partition_key, BronzeCommitter, PlannedStreamingBronzeObject,
-    PublicDataBulkFileIdentity, PublicDataBulkFileSourcePartitionKeyInput,
-    PublicDataBulkFileStorageLocationInput, PublicDataBulkFileStorageLocationPlan,
-    StreamingBronzeRecord,
+    public_data_bulk_file_source_partition_key, PublicDataBulkFileIdentity,
+    PublicDataBulkFileSourcePartitionKeyInput, PublicDataBulkFileStorageLocationInput,
+    PublicDataBulkFileStorageLocationPlan,
 };
 use collection_domain::{
-    IngestionRun, IngestionRunStatus, IngestionTrigger, SourceAuthKind, SourceCatalogEntry,
-    SourcePayloadFormat,
+    IngestionTrigger, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat,
 };
 use collection_infrastructure::{
     BuildingHubBulkClient, BuildingHubBulkConfig, BuildingHubBulkDownloadRequest,
@@ -31,6 +27,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use uuid::Uuid;
 
+use crate::bronze_file_landing::{
+    failure_message, land_stream, ProviderFile, StreamLanding, StreamPayload,
+};
 use crate::bronze_object_storage::live_write_bronze_streaming_object_storage_from_env;
 use crate::bulk_streaming_bronze::BronzeStreamingObjectStorageWriter;
 
@@ -638,7 +637,7 @@ fn failed_collection_job_report(
         size_bytes: None,
         checksum_sha256: None,
         reused_bronze_object: false,
-        error_message: Some(truncate_failure_message(&format!("{error:#}"))),
+        error_message: Some(failure_message(&error)),
         duration_ms: elapsed_millis(started_at),
     }
 }
@@ -833,10 +832,6 @@ where
     Uow: BronzeIngestUnitOfWork + ?Sized,
     Storage: ObjectStorageStreamingService + ?Sized,
 {
-    let source = uow
-        .upsert_source_catalog_entry(&source_catalog_entry(config, started_at))
-        .await
-        .context("failed to upsert hub.go.kr bulk source catalog entry")?;
     let provider_file_name = file.provider_file_name.clone();
     let location = plan_streamed_file_location(
         config,
@@ -845,129 +840,56 @@ where
         provider_file_name.clone(),
     )
     .context("failed to plan hub.go.kr bulk Bronze object location")?;
-    let run = uow
-        .create_ingestion_run(&ingestion_run(
-            source.id,
-            run_id,
-            started_at,
-            initial_batch_request_params(config, &provider_file_name, location.object_key.as_str()),
-        ))
-        .await
-        .context("failed to create hub.go.kr bulk ingestion run")?;
-
-    // Route the streaming write + record through the SINGLE Bronze committer: it streams
-    // the body write-once (`CreateOnly` / `If-None-Match: *`, computing sha256 in-flight), then
-    // records the `bronze_object` row from that streamed checksum + size — and on a 412 collision
-    // runs the streaming recovery (idempotent skip if the row exists, else GET-rehash + recover).
-    // Behaviour for the normal (key-absent) path is identical to the previous inline
-    // stream-then-record: same object key, same streamed bytes, same recorded row, same size.
+    let run_params =
+        initial_batch_request_params(config, &provider_file_name, location.object_key.as_str());
     let identity = streamed_file_identity(config, provider_file_name);
     let content_type = file.content_type.clone();
-    let expected_size_bytes = file.expected_size_bytes.with_context(|| {
+    let size_bytes = file.expected_size_bytes.with_context(|| {
         format!(
             "provider file {} omitted Content-Length; streaming single-pass Bronze upload requires an exact length",
             identity.provider_file_id
         )
     })?;
-    let writer = BronzeStreamingObjectStorageWriter::new(
-        storage,
-        content_type.clone(),
-        file.into_body_stream(),
-    );
-    let planned = PlannedStreamingBronzeObject {
-        cache_control: BRONZE_CACHE_CONTROL.to_owned(),
-        expected_size_bytes,
-        record: StreamingBronzeRecord {
-            object_key: location.object_key.clone(),
+    let payload = StreamPayload {
+        object_key: location.object_key.clone(),
+        content_type: content_type.clone(),
+        size_bytes,
+        checksum_sha256: None,
+        writer: BronzeStreamingObjectStorageWriter::new(
+            storage,
             content_type,
-            source_catalog_id: source.id,
-            ingestion_run_id: run.id,
-            source_partition_key: location.source_partition_key.clone(),
-            source_identity_key: location.source_identity_key.clone(),
-            dedupe_key_prefix: format!("{}:{}", config.source_slug, location.source_identity_key),
+            file.into_body_stream(),
+        ),
+    };
+    let outcome = land_stream(
+        uow,
+        StreamLanding {
+            source: &source_catalog_entry(config, started_at),
+            trigger: IngestionTrigger::Manual,
+            run_id,
+            run_params,
+            location,
+            payload,
             request_params: public_data_bulk_file_request_params(&identity),
-            collected_at: started_at,
-            snapshot_period: location.snapshot_period,
-            snapshot_date: location.snapshot_date,
-            snapshot_granularity: location.snapshot_granularity,
-            snapshot_basis: location.snapshot_basis,
-            provider_file_id: Some(identity.provider_file_id),
-            provider_file_name: Some(identity.provider_file_name),
+            provider_file: ProviderFile {
+                id: identity.provider_file_id,
+                name: identity.provider_file_name,
+            },
             provider_updated_at: identity.provider_updated_at,
+            at: started_at,
         },
-    };
-
-    let mut objects_written = 0;
-    let outcome = match BRONZE_COMMITTER
-        .commit_streaming_bulk(&writer, uow, planned)
-        .await
-        .context("failed to commit hub.go.kr bulk Bronze object")
-    {
-        Ok(outcome) => {
-            objects_written += 1;
-            outcome
-        }
-        Err(error) => {
-            return Err(mark_run_failed_after_error(uow, run.id, objects_written, error).await);
-        }
-    };
-
-    let completed = uow
-        .complete_ingestion_run(CompleteIngestionRunCommand {
-            id: run.id,
-            status: IngestionRunStatus::Succeeded,
-            finished_at: Utc::now(),
-            logical_records_seen: 0,
-            objects_written,
-            error_message: None,
-        })
-        .await
-        .context("failed to complete hub.go.kr bulk ingestion run")?;
+    )
+    .await?;
 
     Ok(BuildingHubBulkPersistReport {
-        run_id: completed.id,
+        run_id,
         last_object_key: Some(outcome.object_key),
         last_bronze_object_id: Some(outcome.bronze_object_id),
         checksum_sha256: outcome.checksum_sha256,
         size_bytes: outcome.size_bytes,
-        logical_records_seen: completed.logical_records_seen,
-        objects_written: completed.objects_written,
+        logical_records_seen: 0,
+        objects_written: 1,
     })
-}
-
-/// The single Bronze committer instance. Stateless, so a const is enough.
-const BRONZE_COMMITTER: BronzeCommitter = BronzeCommitter::new();
-
-/// Cache-Control header attached to every streamed Bronze bulk object.
-const BRONZE_CACHE_CONTROL: &str = "no-store, max-age=0";
-
-async fn mark_run_failed_after_error<Uow>(
-    uow: &Uow,
-    run_id: IngestionRunId,
-    objects_written: u64,
-    error: anyhow::Error,
-) -> anyhow::Error
-where
-    Uow: BronzeIngestUnitOfWork + ?Sized,
-{
-    let failure_message = truncate_failure_message(&format!("{error:#}"));
-    let failure_result = uow
-        .complete_ingestion_run(CompleteIngestionRunCommand {
-            id: run_id,
-            status: IngestionRunStatus::Failed,
-            finished_at: Utc::now(),
-            logical_records_seen: 0,
-            objects_written,
-            error_message: Some(failure_message),
-        })
-        .await;
-
-    match failure_result {
-        Ok(_) => error,
-        Err(failure_error) => error.context(format!(
-            "also failed to mark hub.go.kr bulk ingestion run {run_id} as failed: {failure_error}"
-        )),
-    }
 }
 
 fn source_catalog_entry(
@@ -988,29 +910,6 @@ fn source_catalog_entry(
         terms_url: config.terms_url.clone(),
         collection_frequency: None,
         is_active: true,
-        created_at: now,
-        updated_at: now,
-        version: 1,
-    }
-}
-
-const fn ingestion_run(
-    source_catalog_id: SourceCatalogId,
-    run_id: IngestionRunId,
-    now: chrono::DateTime<Utc>,
-    request_params: JsonValue,
-) -> IngestionRun {
-    IngestionRun {
-        id: run_id,
-        source_catalog_id,
-        trigger: IngestionTrigger::Manual,
-        status: IngestionRunStatus::Running,
-        request_params,
-        started_at: now,
-        finished_at: None,
-        logical_records_seen: 0,
-        objects_written: 0,
-        error_message: None,
         created_at: now,
         updated_at: now,
         version: 1,
@@ -1048,19 +947,6 @@ fn parse_positive_usize(name: &str, value: &str) -> anyhow::Result<usize> {
 
 fn elapsed_millis(started_at: chrono::DateTime<Utc>) -> u64 {
     u64::try_from((Utc::now() - started_at).num_milliseconds().max(0)).unwrap_or(u64::MAX)
-}
-
-fn truncate_failure_message(message: &str) -> String {
-    const MAX_FAILURE_MESSAGE_BYTES: usize = 1_000;
-    if message.len() <= MAX_FAILURE_MESSAGE_BYTES {
-        return message.to_owned();
-    }
-
-    let mut end = MAX_FAILURE_MESSAGE_BYTES;
-    while !message.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}...", &message[..end])
 }
 
 #[cfg(test)]
