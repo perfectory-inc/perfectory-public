@@ -25,7 +25,17 @@ import { sanitizeReturnTo } from "@/lib/url";
 // `/dev-x9-test` — X9 path 시각 검증 page. dev 한정.
 // `/fonts` — Pretendard variable subset CSS + woff2 정적 자산 (모든 페이지에 필요).
 // production 빌드는 R2 직결이라 본 prefix 없음. dev 의 *X9 path 시각 검증* 용도.
-const PUBLIC_PATHS = [ROUTES.login, ROUTES.forbidden, AUTH_PATH_PREFIX, "/fonts"];
+// The metadata files Next serves (app/robots.ts, sitemap.ts, opengraph-image.png): search engines and link previews
+// read them without a session.
+const PUBLIC_PATHS = [
+  ROUTES.login,
+  ROUTES.forbidden,
+  AUTH_PATH_PREFIX,
+  "/fonts",
+  "/robots.txt",
+  "/sitemap.xml",
+  "/opengraph-image.png",
+];
 const DEV_ONLY_PUBLIC_PATHS = ["/dev-tiles", "/dev-x9-test", "/preview-floors"];
 
 type PublicMapRoutePolicy = {

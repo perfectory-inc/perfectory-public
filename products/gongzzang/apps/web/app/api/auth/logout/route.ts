@@ -4,6 +4,7 @@ import { env } from "@/lib/env";
 import { buildEndSessionUrl, discoverAs, revokeRefreshToken } from "@/lib/oidc";
 import { deleteSidCookie, SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { denyToken, takeSession } from "@/lib/session/store";
+import { siteOrigin } from "@/lib/site-origin";
 
 export async function POST(req: NextRequest) {
   const sid = req.cookies.get(SID_COOKIE_NAME)?.value;
@@ -44,7 +45,7 @@ export async function POST(req: NextRequest) {
   }
 
   // RP-initiated logout — 주소는 발견 문서의 end_session_endpoint. post_logout_redirect_uri 는 전체 URL.
-  const redirectOrigin = new URL(env.ZITADEL_REDIRECT_URI).origin;
+  const redirectOrigin = siteOrigin();
   const endUrl = await discoverAs(env.ZITADEL_ISSUER)
     .then((as) =>
       buildEndSessionUrl(as, {

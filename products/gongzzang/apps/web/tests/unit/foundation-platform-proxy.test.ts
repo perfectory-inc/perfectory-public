@@ -52,6 +52,14 @@ describe("proxy public map access", () => {
     }
   });
 
+  it("opens the files search engines and link previews read, without sid", async () => {
+    for (const path of ["/robots.txt", "/sitemap.xml", "/opengraph-image.png"]) {
+      const res = await proxy(new NextRequest(`http://localhost:3000${path}`));
+
+      expect(res.status, path).toBe(200);
+    }
+  });
+
   it("refuses a browsing page past its public rate", async () => {
     checkRateMock.mockResolvedValue({ allowed: false, remaining: 0 });
 
