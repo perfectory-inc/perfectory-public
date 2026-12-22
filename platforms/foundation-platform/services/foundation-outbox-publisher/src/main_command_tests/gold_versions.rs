@@ -16,10 +16,6 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
             "build-unit-official-price-versions",
             Command::BuildUnitOfficialPriceVersions,
         ),
-        (
-            "export-parcel-boundary-handoff",
-            Command::ExportParcelBoundaryHandoff,
-        ),
         ("export-scoring-pairs", Command::ExportScoringPairs),
         ("run-tile-step", Command::RunTileStep),
         ("run-map-edit-fold", Command::RunMapEditFold),

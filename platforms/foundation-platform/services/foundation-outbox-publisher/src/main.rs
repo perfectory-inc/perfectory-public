@@ -451,8 +451,6 @@ enum Command {
     PlanIndustrialComplexSilverInputs,
     #[command(name = "load-industrial-complex-silver")]
     LoadIndustrialComplexSilver,
-    #[command(name = "export-parcel-boundary-handoff")]
-    ExportParcelBoundaryHandoff,
     #[command(name = "export-scoring-pairs")]
     ExportScoringPairs,
     /// `build-<kind>-versions` of a Gold the build registry holds, by its job: the name is said once,
@@ -1044,7 +1042,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(industrial_complex_silver_load::plan())
         }
         Command::LoadIndustrialComplexSilver => Box::pin(industrial_complex_silver_load::load()),
-        Command::ExportParcelBoundaryHandoff => Box::pin(parcel_boundary_handoff_export::run()),
         Command::ExportScoringPairs => Box::pin(scoring_pairs_export::run()),
         Command::KindVersions(Table(KindVersions(job))) => {
             Box::pin(kind_versions_build::run_named(job))
