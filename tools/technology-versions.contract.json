@@ -62,6 +62,7 @@
     "postgis/postgis:17-3.5-alpine": "sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f",
     "postgres:17-alpine": "sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
     "public.ecr.aws/aws-cli/aws-cli:2.34.39": "sha256:9718d8901c16f636fe9d135c52fd5e88d7788f25afee1f95049b15a8e458b474",
+    "public.ecr.aws/aws-observability/aws-otel-collector:v0.52.0": "sha256:3e59ab30359e7593c4d43e990284a18641b0ffdc6eda557142014e3739c66923",
     "public.ecr.aws/docker/library/python:3.14.10-slim-trixie": "sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604",
     "quay.io/lakekeeper/catalog:v0.15.3": "sha256:44c71546537d905e6b0a4c4e0b754998e0f8c65b6eab0b7b3c40849082dfb628",
     "python:3.11-bookworm": "sha256:44a0a52367a650db49c0a09d2ecf3abf3940061538a3ec6ae456ba251bd3b149",
