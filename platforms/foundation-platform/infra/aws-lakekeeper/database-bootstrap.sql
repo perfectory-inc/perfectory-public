@@ -24,6 +24,14 @@ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'authz_user') \gexec
 ALTER ROLE :"catalog_user" WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE CONNECTION LIMIT :catalog_limit PASSWORD :'catalog_password';
 ALTER ROLE :"authz_user" WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE CONNECTION LIMIT :authz_limit PASSWORD :'authz_password';
 
+-- A query left behind by a call that gave up ends (no call of either service waits minutes), and so does a transaction
+-- left open, which holds a connection and stops vacuum (Lakekeeper's production guide). Each new connection gets them.
+-- `lakekeeper migrate` sets its own hour; `openfga migrate` keeps these, its tables being a few thousand rows.
+ALTER ROLE :"catalog_user" SET statement_timeout = '5min';
+ALTER ROLE :"catalog_user" SET idle_in_transaction_session_timeout = '10min';
+ALTER ROLE :"authz_user" SET statement_timeout = '5min';
+ALTER ROLE :"authz_user" SET idle_in_transaction_session_timeout = '10min';
+
 -- Handing a database to a role needs the master to be able to act as it (PostgreSQL 16+).
 GRANT :"catalog_user" TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 GRANT :"authz_user" TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
