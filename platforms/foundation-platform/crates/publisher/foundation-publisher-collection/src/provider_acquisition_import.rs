@@ -9,15 +9,12 @@ use std::{fs, io::Read as _, path::PathBuf};
 use anyhow::{anyhow, Context, Result};
 use chrono::{DateTime, NaiveDate, Utc};
 use collection_application::{
-    plan_public_data_bulk_file_storage_location,
-    ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand},
-    public_data_bulk_file_request_params, BronzeCommitter, PlannedStreamingBronzeObject,
-    PublicDataBulkFileIdentity, PublicDataBulkFileStorageLocationInput,
-    StreamingBronzeCommitOutcome, StreamingBronzeRecord,
+    plan_public_data_bulk_file_storage_location, ports::BronzeIngestUnitOfWork,
+    public_data_bulk_file_request_params, PublicDataBulkFileIdentity,
+    PublicDataBulkFileStorageLocationInput, StreamingBronzeCommitOutcome,
 };
 use collection_domain::{
-    IngestionRun, IngestionRunStatus, IngestionTrigger, SourceAuthKind, SourceCatalogEntry,
-    SourcePayloadFormat,
+    IngestionTrigger, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat,
 };
 use foundation_outbox::{
     object_storage::{ByteStream, ObjectWriteMode, StreamingPutObjectRequest},
@@ -35,6 +32,9 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
 
+use crate::bronze_file_landing::{
+    content_named_payload, land_stream, ProviderFile, StreamLanding, StreamPayload,
+};
 use crate::bronze_object_storage::{
     live_write_bronze_streaming_object_storage_from_env, live_write_target_preflight,
 };
@@ -47,10 +47,8 @@ const REPLAY_REQUEST_SCHEMA_VERSION: &str =
     "foundation-platform.provider_acquisition_replay_request.v1";
 const DEFAULT_OUTPUT_PATH: &str = "target/audit/provider-acquisition-import-validation.json";
 const LANDING_CACHE_CONTROL: &str = "no-store, max-age=0";
-const BRONZE_CACHE_CONTROL: &str = "no-store, max-age=0";
 const MIN_DECLARED_SIZE_FOR_RATIO_CHECK_BYTES: u64 = 1_048_576;
 const MIN_REPLAY_TO_DECLARED_SIZE_RATIO_DENOMINATOR: u64 = 2;
-const BRONZE_COMMITTER: BronzeCommitter = BronzeCommitter::new();
 const COMMIT_BRONZE_ENV: &str =
     foundation_shared_kernel::settings::names::PROVIDER_ACQUISITION_COMMIT_BRONZE;
 const SOURCE_SLUG_ENV: &str =
@@ -793,10 +791,6 @@ where
     Storage: ObjectStorageStreamingService + ?Sized,
     Uow: BronzeIngestUnitOfWork + ?Sized,
 {
-    let source = uow
-        .upsert_source_catalog_entry(&source_catalog_entry(config, content_type, started_at))
-        .await
-        .context("failed to upsert provider acquisition source catalog entry")?;
     let run_id = foundation_shared_kernel::ids::IngestionRunId::new(Uuid::new_v4());
     let identity = config.identity();
     let location =
@@ -807,122 +801,41 @@ where
             identity: identity.clone(),
         })
         .context("failed to plan provider acquisition Bronze object location")?;
-    let (object_key, writer) = if config.content_addressed {
-        staged_content_addressed_payload(storage, &location.object_key, staged, content_type)
-            .await?
+    let payload = if config.content_addressed {
+        content_named_payload(storage, &location, content_type, staged.hashed_file()).await?
     } else {
-        (
-            location.object_key.clone(),
-            BronzeStreamingObjectStorageWriter::hashed_file(
+        StreamPayload {
+            object_key: location.object_key.clone(),
+            content_type: content_type.to_owned(),
+            size_bytes: staged.size_bytes,
+            checksum_sha256: None,
+            writer: BronzeStreamingObjectStorageWriter::hashed_file(
                 storage,
                 content_type.to_owned(),
                 staged.hashed_file(),
             ),
-        )
+        }
     };
-    let run = uow
-        .create_ingestion_run(&ingestion_run(
-            source.id,
+    let run_params = initial_bronze_request_params(config, &identity, payload.object_key.as_str());
+    land_stream(
+        uow,
+        StreamLanding {
+            source: &source_catalog_entry(config, content_type, started_at),
+            trigger: IngestionTrigger::Manual,
             run_id,
-            started_at,
-            initial_bronze_request_params(config, &identity, object_key.as_str()),
-        ))
-        .await
-        .context("failed to create provider acquisition ingestion run")?;
-
-    let planned = PlannedStreamingBronzeObject {
-        cache_control: BRONZE_CACHE_CONTROL.to_owned(),
-        expected_size_bytes: staged.size_bytes,
-        record: StreamingBronzeRecord {
-            object_key,
-            content_type: content_type.to_owned(),
-            source_catalog_id: source.id,
-            ingestion_run_id: run.id,
-            source_partition_key: location.source_partition_key.clone(),
-            source_identity_key: location.source_identity_key.clone(),
-            dedupe_key_prefix: format!("{}:{}", config.source_slug, location.source_identity_key),
+            run_params,
+            location,
+            payload,
             request_params: public_data_bulk_file_request_params(&identity),
-            snapshot_period: location.snapshot_period,
-            snapshot_date: location.snapshot_date,
-            snapshot_granularity: location.snapshot_granularity,
-            snapshot_basis: location.snapshot_basis,
-            provider_file_id: Some(identity.provider_file_id),
-            provider_file_name: Some(identity.provider_file_name),
+            provider_file: ProviderFile {
+                id: identity.provider_file_id,
+                name: identity.provider_file_name,
+            },
             provider_updated_at: identity.provider_updated_at,
-            collected_at: started_at,
+            at: started_at,
         },
-    };
-
-    let outcome = match BRONZE_COMMITTER
-        .commit_streaming_bulk(&writer, uow, planned)
-        .await
-        .context("failed to commit provider acquisition replay to Bronze")
-    {
-        Ok(outcome) => outcome,
-        Err(error) => return Err(mark_run_failed_after_error(uow, run.id, 0, error).await),
-    };
-
-    uow.complete_ingestion_run(CompleteIngestionRunCommand {
-        id: run.id,
-        status: IngestionRunStatus::Succeeded,
-        finished_at: Utc::now(),
-        logical_records_seen: 0,
-        objects_written: 1,
-        error_message: None,
-    })
+    )
     .await
-    .context("failed to complete provider acquisition ingestion run")?;
-
-    Ok(outcome)
-}
-
-/// The content-addressed key of the staged bytes and the write port for it, as the VWorld ingest's
-/// spool does: absent, the staged file is uploaded; present with the same checksum and size,
-/// nothing is written and the committer reconciles the ledger (a rerun of the same release);
-/// present with other bytes, the file is refused, since a key that names one checksum cannot hold
-/// another.
-async fn staged_content_addressed_payload<'a, Storage>(
-    storage: &'a Storage,
-    base_key: &foundation_shared_kernel::ObjectKey,
-    staged: &StagedReplayObject,
-    content_type: &str,
-) -> Result<(
-    foundation_shared_kernel::ObjectKey,
-    BronzeStreamingObjectStorageWriter<'a, Storage>,
-)>
-where
-    Storage: ObjectStorageStreamingService + ?Sized,
-{
-    let object_key =
-        collection_domain::build_bronze_content_object_key(base_key, &staged.checksum_sha256)
-            .context("failed to name the content-addressed Bronze key")?;
-    let held = storage
-        .read_object_sha256_and_size_by_rehash(object_key.as_str())
-        .await
-        .with_context(|| format!("failed to read back {}", object_key.as_str()))?;
-    let writer = match held {
-        None => BronzeStreamingObjectStorageWriter::hashed_file(
-            storage,
-            content_type.to_owned(),
-            staged.hashed_file(),
-        ),
-        Some(held)
-            if held.checksum_sha256 == staged.checksum_sha256
-                && held.size_bytes == staged.size_bytes =>
-        {
-            BronzeStreamingObjectStorageWriter::already_present(storage, content_type.to_owned())
-        }
-        Some(held) => {
-            return Err(anyhow!(
-                "{} holds sha256 {} ({} bytes), not the {} staged bytes it names",
-                object_key.as_str(),
-                held.checksum_sha256,
-                held.size_bytes,
-                staged.size_bytes
-            ))
-        }
-    };
-    Ok((object_key, writer))
 }
 
 fn source_catalog_entry(
@@ -950,29 +863,6 @@ fn source_catalog_entry(
     }
 }
 
-const fn ingestion_run(
-    source_catalog_id: foundation_shared_kernel::ids::SourceCatalogId,
-    run_id: foundation_shared_kernel::ids::IngestionRunId,
-    now: DateTime<Utc>,
-    request_params: JsonValue,
-) -> IngestionRun {
-    IngestionRun {
-        id: run_id,
-        source_catalog_id,
-        trigger: IngestionTrigger::Manual,
-        status: IngestionRunStatus::Running,
-        request_params,
-        started_at: now,
-        finished_at: None,
-        logical_records_seen: 0,
-        objects_written: 0,
-        error_message: None,
-        created_at: now,
-        updated_at: now,
-        version: 1,
-    }
-}
-
 fn initial_bronze_request_params(
     config: &ProviderAcquisitionBronzeCommitConfig,
     identity: &PublicDataBulkFileIdentity,
@@ -986,42 +876,6 @@ fn initial_bronze_request_params(
         "sourceSlug": config.source_slug,
         "objectKey": object_key,
     })
-}
-
-async fn mark_run_failed_after_error<Uow>(
-    uow: &Uow,
-    run_id: foundation_shared_kernel::ids::IngestionRunId,
-    objects_written: u64,
-    error: anyhow::Error,
-) -> anyhow::Error
-where
-    Uow: BronzeIngestUnitOfWork + ?Sized,
-{
-    let failure_message = truncate_failure_message(&format!("{error:#}"));
-    let failure_result = uow
-        .complete_ingestion_run(CompleteIngestionRunCommand {
-            id: run_id,
-            status: IngestionRunStatus::Failed,
-            finished_at: Utc::now(),
-            logical_records_seen: 0,
-            objects_written,
-            error_message: Some(failure_message),
-        })
-        .await;
-    match failure_result {
-        Ok(_) => error,
-        Err(failure_error) => error.context(format!(
-            "also failed to mark provider acquisition ingestion run {run_id} as failed: {failure_error}"
-        )),
-    }
-}
-
-fn truncate_failure_message(message: &str) -> String {
-    const LIMIT: usize = 1_000;
-    if message.len() <= LIMIT {
-        return message.to_owned();
-    }
-    format!("{}...", &message[..LIMIT])
 }
 
 fn payload_format_from_replay(content_type: &str, provider_file_name: &str) -> SourcePayloadFormat {
