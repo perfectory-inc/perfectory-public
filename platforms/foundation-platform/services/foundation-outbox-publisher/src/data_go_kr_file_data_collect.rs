@@ -38,19 +38,19 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
-use collection_application::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
+use collection_application::ports::BronzeIngestUnitOfWork;
 use collection_application::{
-    plan_public_data_bulk_file, BronzeCommitter, BronzePayload, PlannedBronzeObject,
-    PublicDataBulkFileIdentity, PublicDataBulkFilePlan, PublicDataBulkFilePlanInput,
+    plan_public_data_bulk_file, PublicDataBulkFileIdentity, PublicDataBulkFilePlan,
+    PublicDataBulkFilePlanInput,
 };
 use collection_domain::{
-    build_bronze_content_object_key, source_slug, BronzeObject, IngestionRun, IngestionRunStatus,
-    IngestionTrigger, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat,
+    build_bronze_content_object_key, source_slug, IngestionTrigger, SourceAuthKind,
+    SourceCatalogEntry, SourcePayloadFormat,
 };
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::ledger_pool;
-use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
+use foundation_shared_kernel::ids::{IngestionRunId, SourceCatalogId};
 use outbound_http_infrastructure::{
     execute_paced, redact_transport_error, slow_down_in_chain, slow_down_of_transport,
     AttemptError, ProviderRate, RateEvidence, ResilienceAudit, ResilienceCtx, SlowDown,
@@ -61,10 +61,10 @@ use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 use uuid::Uuid;
 
+use crate::bronze_file_landing::{land_file, write_local_copy, Landing, ProviderFile};
 use crate::bronze_line_objects::{JsonLinesWriter, LineObjects, Target};
 use crate::bronze_object_storage::{
     live_write_bronze_object_storage_from_env, live_write_target_preflight,
-    BronzeObjectStorageWriter,
 };
 use crate::data_go_kr_onbid_collect::{call_gateway, read_answer, Answer, ResultCodes};
 use crate::public_data_control_support::write_json_file;
@@ -77,8 +77,6 @@ pub(crate) const CONTRACT_JSON: &str = include_str!(
 const PROVIDER: &str = "data.go.kr";
 const PREFIX: &str = "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA";
 const MANIFEST_SCHEMA: &str = "foundation-platform.data_go_kr_file_data_collect.v1";
-const BRONZE_CACHE_CONTROL: &str = "no-store, max-age=0";
-const BRONZE_COMMITTER: BronzeCommitter = BronzeCommitter::new();
 const ZIP_MAGIC: &[u8] = b"PK\x03\x04";
 const SERVICE_KEY_ENV: &str = "DATA_GO_KR_SERVICE_KEY";
 
@@ -954,23 +952,7 @@ fn content_type(format: FileFormat) -> &'static str {
     }
 }
 
-fn write_local_copy(output_dir: &Path, plan: &PublicDataBulkFilePlan) -> anyhow::Result<String> {
-    let name = plan
-        .object_key
-        .as_str()
-        .rsplit('/')
-        .next()
-        .context("a Bronze object key has a leaf")?;
-    let relative = format!("objects/{name}");
-    let path = output_dir.join(&relative);
-    std::fs::create_dir_all(output_dir.join("objects"))?;
-    std::fs::write(&path, &plan.raw_payload)
-        .with_context(|| format!("failed to write {}", path.display()))?;
-    Ok(relative)
-}
-
-/// Commits one file: source row, run row, write-once object, ledger row. Returns the object key,
-/// checksum and the local copy's path relative to `output_dir`.
+/// Commits one file ([`land_file`]). Returns the object key, checksum and the local copy's path relative to `output_dir`.
 #[allow(clippy::too_many_arguments)] // the registered-factory commit's seven, plus which file
 pub(crate) async fn persist<Uow, Storage>(
     contract: &SourceContract,
@@ -986,96 +968,27 @@ where
     Uow: BronzeIngestUnitOfWork + ?Sized,
     Storage: ObjectStorageService + ?Sized,
 {
-    let writer = BronzeObjectStorageWriter::new(storage);
-    let source = uow
-        .upsert_source_catalog_entry(&source_catalog_entry(contract, file, at)?)
-        .await
-        .with_context(|| format!("failed to upsert the {} source", file.dataset_slug))?;
-    let run = uow
-        .create_ingestion_run(&ingestion_run(source.id, file, at))
-        .await
-        .with_context(|| format!("failed to create the {} run", file.dataset_slug))?;
-    let mut plan = plan(file, bytes, run.id, at)?;
-    // The local copy first, so the payload moves into the commit instead of being copied (the
-    // 상가(상권) zip is about 350 MB).
-    let local = write_local_copy(output_dir, &plan)?;
-    let record = bronze_object_record(&source, &run, at, &plan, file, announced);
-    let outcome = BRONZE_COMMITTER
-        .commit(
-            &writer,
-            uow,
-            PlannedBronzeObject {
-                object_key: plan.object_key.as_str().to_owned(),
-                payload: BronzePayload::InMemory(std::mem::take(&mut plan.raw_payload)),
-                content_type: plan.content_type.clone(),
-                cache_control: BRONZE_CACHE_CONTROL.to_owned(),
-                checksum_sha256: plan.checksum_sha256.clone(),
-                record,
-            },
-        )
-        .await
-        .with_context(|| format!("failed to commit {}", plan.object_key.as_str()))?;
-    ensure!(
-        outcome.checksum_sha256 == plan.checksum_sha256,
-        "Bronze holds different bytes at {}",
-        plan.object_key.as_str()
-    );
-    uow.complete_ingestion_run(CompleteIngestionRunCommand {
-        id: run.id,
-        status: IngestionRunStatus::Succeeded,
-        finished_at: Utc::now(),
-        logical_records_seen: 1,
-        objects_written: 1,
-        error_message: None,
-    })
-    .await
-    .with_context(|| format!("failed to complete the {} run", file.dataset_slug))?;
-    Ok((
-        plan.object_key.as_str().to_owned(),
-        plan.checksum_sha256.clone(),
-        local,
-    ))
-}
-
-fn bronze_object_record(
-    source: &SourceCatalogEntry,
-    run: &IngestionRun,
-    at: DateTime<Utc>,
-    plan: &PublicDataBulkFilePlan,
-    file: &ContractFile,
-    announced: &Announced,
-) -> BronzeObject {
     let file_id = provider_file_id(file, announced);
-    BronzeObject {
-        id: BronzeObjectId::new(Uuid::new_v4()),
-        source_catalog_id: source.id,
-        ingestion_run_id: run.id,
-        source_record_id: None,
-        source_partition_key: Some(plan.source_partition_key.clone()),
-        source_identity_key: plan.source_identity_key.clone(),
-        dedupe_key: plan.dedupe_key.clone(),
-        request_params: plan.request_params.clone(),
-        object_key: plan.object_key.clone(),
-        checksum_sha256: plan.checksum_sha256.clone(),
-        content_type: plan.content_type.clone(),
-        size_bytes: plan.size_bytes,
-        logical_record_count: None,
-        collected_at: at,
-        snapshot_period: plan.snapshot_period.clone(),
-        snapshot_date: plan.snapshot_date,
-        snapshot_granularity: plan.snapshot_granularity,
-        snapshot_basis: plan.snapshot_basis,
+    let landing = Landing {
+        source: &source_catalog_entry(contract, file, at)?,
+        trigger: IngestionTrigger::Scheduled,
+        run_params: json!({"operation": file.operation, "objects": 1}),
+        records: None,
         // The portal's file id, and the extension of what arrived (the key's).
-        provider_file_name: plan
-            .object_key
-            .as_str()
-            .rsplit_once('.')
-            .map(|(_, extension)| format!("{file_id}.{extension}")),
-        provider_file_id: Some(file_id),
-        provider_updated_at: None,
-        effective_date: None,
-        created_at: at,
-    }
+        provider_file: Some(ProviderFile {
+            name: format!("{file_id}.{}", extension(arrived(file, &bytes))),
+            id: file_id,
+        }),
+        at,
+    };
+    let mut local = String::new();
+    let landed = land_file(uow, storage, landing, |run| {
+        let plan = plan(file, bytes, run, at)?;
+        local = write_local_copy(output_dir, &plan)?;
+        Ok(plan)
+    })
+    .await?;
+    Ok((landed.object_key, landed.checksum_sha256, local))
 }
 
 fn source_catalog_entry(
@@ -1105,28 +1018,6 @@ fn source_catalog_entry(
         updated_at: now,
         version: 1,
     })
-}
-
-fn ingestion_run(
-    source_catalog_id: SourceCatalogId,
-    file: &ContractFile,
-    now: DateTime<Utc>,
-) -> IngestionRun {
-    IngestionRun {
-        id: IngestionRunId::new(Uuid::new_v4()),
-        source_catalog_id,
-        trigger: IngestionTrigger::Scheduled,
-        status: IngestionRunStatus::Running,
-        request_params: json!({"operation": file.operation, "objects": 1}),
-        started_at: now,
-        finished_at: None,
-        logical_records_seen: 0,
-        objects_written: 0,
-        error_message: None,
-        created_at: now,
-        updated_at: now,
-        version: 1,
-    }
 }
 
 struct Live {
