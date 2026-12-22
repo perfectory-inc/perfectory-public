@@ -272,6 +272,24 @@ fn schema_paths(schema: &Value, at: &str, paths: &mut BTreeSet<String>) {
     }
 }
 
+/// The digest of every built row: shared code that changes a document shows here.
+#[test]
+fn the_documents_are_the_ones_they_were() -> anyhow::Result<()> {
+    let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
+    built(&connection)?;
+    let digests: String = connection.query_row(
+        "SELECT string_agg(concat_ws('|', pnu, row_digest, attached_via, place_id), ' ' ORDER BY pnu) \
+         FROM built",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(
+        digests,
+        "9999910100100010000|8b7298e4314831ebbcf0c7c7e26c27d6583751ae76033e2f075216cc2334a9a8|P-1"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_document_holds_only_the_registry_s_fields() -> anyhow::Result<()> {
     let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
