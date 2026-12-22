@@ -218,6 +218,15 @@ jobs:
         run: |
           trap 'if [ "${RUSTC_WRAPPER:-}" = sccache ]; then sccache --show-stats; fi' EXIT
           cargo xtask verify foundation --part cargo --affected
+      - name: Measure the dependency cache
+        working-directory: ${{ github.workspace }}
+        run: |
+          du -sm platforms/foundation-platform/target tools/xtask/target ~/.cargo/registry
+          rm -rf platforms/foundation-platform/target/debug/incremental
+          time tar -cf "$RUNNER_TEMP/deps.tar.zst" --use-compress-program 'zstd -T0' platforms/foundation-platform/target/debug/deps platforms/foundation-platform/target/debug/build platforms/foundation-platform/target/debug/.fingerprint
+          ls -l "$RUNNER_TEMP/deps.tar.zst"
+          rm -rf platforms/foundation-platform/target/debug
+          time tar -xf "$RUNNER_TEMP/deps.tar.zst" --use-compress-program unzstd
       # Cargo's own per-crate build report (`--timings`): which crates this run spent the longest on.
       - name: Upload cargo build timings
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin)
