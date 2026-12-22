@@ -670,8 +670,8 @@ def pool(job_id, lane, platform=None):
 
 def run_tags(platform, job_id, lane, job_list=None):
     """The run's ECS task: the lane's role and size class, and its kind and lane labels. The lane's sensor and its job
-    carry them (lanes.py). No time number: the platform's one ceiling is the instance's run monitoring
-   ."""
+    carry them (lanes.py). Its time is the platform's one ceiling, the instance's run monitoring, unless a cost holds it
+    (below)."""
     size = platform["collect"]["size_classes"][lane["size"]]
     tags = {
         "ecs/task_overrides": json.dumps({"taskRoleArn": lane_role_arn(platform, lane)}),
@@ -690,30 +690,27 @@ def run_tags(platform, job_id, lane, job_list=None):
         # run's retry resumes after its last commit (W136, 2026-12-11). A job that states no commits is on demand.
         tags[RUN_TASK_KWARGS_TAG] = json.dumps(
             {"capacityProviderStrategy": platform["ecs"]["long_run_capacity_provider_strategy"]})
-    approval = platform["checks"]["code_changed"].get("approved", {}).get(job_id)
-    if approval:
-        # The owner's approved rebuild (code_change.approval): its cost is each run's ceiling on time, which Dagster's
-        # run monitoring holds (owner 2026-12-19: over the approved cost, stop and report).
-        tags["dagster/max_runtime"] = str(run_seconds(platform, job_id, approval["max_cost_usd"]))
+    held = platform["checks"]["code_changed"].get("approved", {}).get(job_id) or lane.get("tiles")
+    if held:
+        # The owner's approved rebuild (code_change.approval), else a tile lane's own cost (tiles.max_cost_usd): each run's
+        # ceiling on time, which Dagster's run monitoring holds (owner 2026-12-19: over the cost, stop and report).
+        tags["dagster/max_runtime"] = str(run_seconds(platform, job_id, held["max_cost_usd"]))
     return tags
 
 
 def run_seconds(platform, job_id, max_cost_usd):
-    """How long a lane's run may run for `max_cost_usd`: the cost over its task's on-demand hourly price (contract
-    checks.code_changed, its size class), with the hourly price of the database a lane restores for its run. The run
-    worker's own small task is not counted."""
+    """How long a lane's run may run for `max_cost_usd`: the cost over its hourly price (hourly_usd)."""
     return int(max_cost_usd / hourly_usd(platform, job_id) * 3600)
 
 
 def hourly_usd(platform, job_id):
-    """The on-demand price of an hour of a lane's run. A job of Dagster's own (checks.launch.jobs) is its block of
-    `dagster`."""
-    price = platform["checks"]["code_changed"]
+    """The on-demand price of an hour of a lane's run (contract checks.code_changed): of every task it holds, its own
+    (run_tags) and the one it starts and waits for (task_of), and of the database it restores (restored_database.py). A
+    job of Dagster's own (checks.launch.jobs) is its block of `dagster`."""
     lane = platform["collect"]["lanes"].get(job_id) or platform["dagster"][job_id]
-    size = platform["collect"]["size_classes"][lane["size"]]
-    hourly = size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]
-    # A lane that restores a database for its run pays for that instance by the hour too (restored_database.py).
-    return hourly + (lane.get("restored_database") or {}).get("hourly_usd", 0)
+    tasks = [platform["collect"]["size_classes"][lane["size"]], *filter(None, [task_of(lane)])]
+    return (sum(run_usage.hourly_usd(task, platform["checks"]["code_changed"]) for task in tasks)
+            + (lane.get("restored_database") or {}).get("hourly_usd", 0))
 
 
 def files_run_tags(platform, job_id, lane, job_list=None):
