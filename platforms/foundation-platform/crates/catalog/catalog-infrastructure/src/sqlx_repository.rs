@@ -73,12 +73,8 @@ impl CatalogRepository for PgCatalogRepository {
 
     /// One filtered page plus the size of the filtered collection, in a single statement.
     ///
-    /// `q` matches with `ILIKE '%…%'`, which **cannot use an index** — Postgres scans all 1,448
-    /// canonical rows for every search. That is deliberate and it is fine at this size: the table
-    /// is written by a batch job a few times a year and read by one screen. It stops being fine
-    /// when the table grows past roughly a hundred thousand rows or when this route starts being
-    /// called per keystroke by many sessions at once; the fix then (scale-ledger S38) is a `pg_trgm` GIN index on
-    /// `name`, which does not exist today. Nothing here claims one does.
+    /// `q` matches with `ILIKE '%…%'`, which `industrial_complex_active_text_idx` answers by trigrams
+    /// from three letters on; Postgres reads the table itself while that is cheaper, as at 1,448 rows.
     ///
     /// The count lives in its own CTE rather than a `COUNT(*) OVER ()` on the page, because a
     /// window function on an empty page returns no row at all — and a request for a page past the
