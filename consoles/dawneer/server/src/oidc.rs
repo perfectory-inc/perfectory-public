@@ -16,15 +16,15 @@
 //! - Userinfo must name the same `sub` as the verified ID token (OIDC Core 1.0 §5.3.2).
 
 use std::collections::BTreeSet;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use base64::Engine as _;
 use openidconnect::core::{
-    CoreAuthDisplay, CoreAuthenticationFlow, CoreClaimName, CoreClaimType, CoreClient,
-    CoreClientAuthMethod, CoreGrantType, CoreIdTokenVerifier, CoreJsonWebKey, CoreJsonWebKeySet,
-    CoreJweContentEncryptionAlgorithm, CoreJweKeyManagementAlgorithm, CoreJwsSigningAlgorithm,
-    CoreResponseMode, CoreResponseType, CoreSubjectIdentifierType, CoreTokenResponse,
-    CoreUserInfoClaims,
+    CoreAuthDisplay, CoreAuthPrompt, CoreAuthenticationFlow, CoreClaimName, CoreClaimType,
+    CoreClient, CoreClientAuthMethod, CoreGrantType, CoreIdTokenVerifier, CoreJsonWebKey,
+    CoreJsonWebKeySet, CoreJweContentEncryptionAlgorithm, CoreJweKeyManagementAlgorithm,
+    CoreJwsSigningAlgorithm, CoreResponseMode, CoreResponseType, CoreSubjectIdentifierType,
+    CoreTokenResponse, CoreUserInfoClaims,
 };
 use openidconnect::{
     AccessTokenHash, AdditionalProviderMetadata, AuthorizationCode, ClientId, ClientSecret,
@@ -36,6 +36,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::config::Config;
+use crate::session::IDLE_TTL;
 
 /// The discovery fields the crate's core metadata leaves out.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -161,6 +162,9 @@ pub enum OidcError {
     /// The issuer could not say what a token stands for.
     #[error("introspection failed: {0}")]
     Introspection(String),
+    /// The person gave their credentials before the longest a session may be left unused.
+    #[error("the credentials were given too long ago")]
+    Stale,
     /// Userinfo failed or names another subject.
     #[error("userinfo failed: {0}")]
     UserInfo(String),
@@ -280,11 +284,12 @@ impl Provider {
         })
     }
 
-    /// A new sign-in: the authorization URL with a fresh `state`, PKCE challenge and nonce.
+    /// A new sign-in: the authorization URL with a fresh `state`, PKCE challenge and nonce. `ask` has the issuer take
+    /// the person's credentials again whatever session it holds.
     #[must_use]
-    pub fn authorize(&self) -> Authorization {
+    pub fn authorize(&self, ask: bool) -> Authorization {
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-        let (url, state, nonce) = self
+        let request = self
             .client
             .authorize_url(
                 CoreAuthenticationFlow::AuthorizationCode,
@@ -296,8 +301,14 @@ impl Provider {
                     .into_iter()
                     .map(Scope::new),
             )
-            .set_pkce_challenge(challenge)
-            .url();
+            .set_max_age(IDLE_TTL)
+            .set_pkce_challenge(challenge);
+        let (url, state, nonce) = if ask {
+            request.add_prompt(CoreAuthPrompt::Login)
+        } else {
+            request
+        }
+        .url();
         Authorization {
             url,
             state: state.secret().clone(),
@@ -324,7 +335,8 @@ impl Provider {
     ///
     /// # Errors
     /// Returns [`OidcError`] when the issuer refuses, the ID token is missing or does not verify,
-    /// the access token is not the ID token's, or userinfo names another subject.
+    /// the access token is not the ID token's, or userinfo names another subject. [`OidcError::Stale`] when the person
+    /// gave their credentials longer ago than [`IDLE_TTL`]: Zitadel 4.21.0's login page does not read `max_age`.
     pub async fn finish(
         &self,
         http: &reqwest::Client,
@@ -362,6 +374,10 @@ impl Provider {
             if actual != *expected {
                 return Err(OidcError::AccessTokenMismatch);
             }
+        }
+        let given = claims.auth_time().map(SystemTime::from);
+        if given.is_none_or(|given| given + IDLE_TTL < SystemTime::now()) {
+            return Err(OidcError::Stale);
         }
         let subject = claims.subject().clone();
         let info: CoreUserInfoClaims = self
