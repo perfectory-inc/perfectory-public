@@ -30,8 +30,6 @@
     "DATABASE_URL",
     "DB_POOL_MAX",
     "SENTRY_DSN",
-    "OTEL_EXPORTER_OTLP_ENDPOINT",
-    "OTEL_SERVICE_NAME",
     "NAVER_MAPS_CLIENT_ID"
   ],
   "tasks": {

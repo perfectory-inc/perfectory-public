@@ -8,7 +8,6 @@ import { PanelEntryView } from "./panel-entry-view";
 import { _resetRegistryForTests, defineKind, defineView } from "./registry";
 import type { PanelStackEntry } from "./types";
 
-// Mock telemetry to avoid OTEL noise
 vi.mock("./telemetry", () => ({
   reportPanelOpened: vi.fn(),
   reportUrlDecodeFailed: vi.fn(),
@@ -108,7 +107,6 @@ function makeRegistry({
     emptyComponent: Empty,
     authGate: { required: false },
     i18nNamespace: "panels.parcel",
-    telemetryAttrs: () => ({}),
   });
 }
 
