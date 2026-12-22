@@ -201,14 +201,14 @@ impl LakehouseDataCommitter {
         if !whole && table.metadata().properties().get(COMPUTED_FROM_PROPERTY) == Some(&mark) {
             return Ok(Computed::Unchanged);
         }
-        let from_empty = table.metadata().current_snapshot().is_none();
+        let from = row_snapshots(table.metadata());
         let mut account = RowAccount::replacing_all_of(Unit::Rows, computed.contract);
         let answer = keeper
             .compute(computed, &pins, &today, &account.group_sql())
             .await?;
         // A batch that found its answer held still says the table is its answer, so the check
         // judges the rows it stands at rather than expecting none.
-        row_account::record(name.as_str(), account.read_all(&answer), from_empty)?;
+        row_account::record(name.as_str(), account.read_all(&answer), from)?;
         let table = self.load(name).await?;
         record_rows_head(name.as_str(), table.metadata());
         let transaction = Transaction::new(&table);
@@ -329,26 +329,35 @@ impl LakehouseDataCommitter {
 /// Records for `name`'s Dagster materialization the newest snapshot that changed its rows, its
 /// data version on the table asset model (`commit_line::SNAPSHOT_ID`). The batch wrote through
 /// DuckDB, not the committer's append; a batch that found its answer held wrote nothing, so the
-/// head, and with it the version, stays. A compaction since (`replace`) changes no row and is
-/// passed over.
+/// head, and with it the version, stays. A compaction since is passed over ([`row_snapshots`]).
 fn record_rows_head(name: &str, metadata: &TableMetadata) {
-    let mut at = metadata.current_snapshot();
-    while let Some(snapshot) =
-        at.filter(|snapshot| snapshot.summary().operation == Operation::Replace)
-    {
-        at = snapshot
-            .parent_snapshot_id()
-            .and_then(|parent| metadata.snapshot_by_id(parent));
-    }
-    if let Some(head) = at {
+    if let Some(head) = row_snapshots(metadata).last() {
         crate::pipes::record(
             name,
             [(
                 super::commit_line::SNAPSHOT_ID.to_owned(),
-                serde_json::json!(head.snapshot_id().to_string()),
+                serde_json::json!(head.to_string()),
             )],
         );
     }
+}
+
+/// The snapshots that hold a table's current rows, newest first: each compaction at the head
+/// (`replace`, which changes no row), then the newest snapshot that changed them. None of an empty
+/// table.
+pub(super) fn row_snapshots(metadata: &TableMetadata) -> Vec<i64> {
+    let mut held = Vec::new();
+    let mut at = metadata.current_snapshot();
+    while let Some(snapshot) = at {
+        held.push(snapshot.snapshot_id());
+        if snapshot.summary().operation != Operation::Replace {
+            break;
+        }
+        at = snapshot
+            .parent_snapshot_id()
+            .and_then(|parent| metadata.snapshot_by_id(parent));
+    }
+    held
 }
 
 /// Whether the newest commit at `head` or before it left some 시도 at another code version or served

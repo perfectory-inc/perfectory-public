@@ -408,7 +408,7 @@ pub(crate) fn publisher(subcommand: &str, env: &[(&str, OsString)]) -> anyhow::R
     child(command, subcommand)
 }
 
-/// Runs a step to its end, its output in this run's and the acceptance gates it judged this run's
+/// Runs a step to its end, its output in this run's and what it judged and measured this run's
 /// to report (`pipes::child_of_the_run`), passed or failed; it fails the run when it fails.
 fn child(mut command: Command, what: &str) -> anyhow::Result<()> {
     let gates = pipes::child_of_the_run(&mut command);

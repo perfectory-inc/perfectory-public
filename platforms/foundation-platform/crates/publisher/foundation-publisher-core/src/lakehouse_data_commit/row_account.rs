@@ -10,7 +10,9 @@
 //!
 //! `now = before − replaced + read − Σ dropped`
 //!
-//! where `before` is the group's rows at the check's previous evaluation. A load that replaces the
+//! where `before` is the group's rows at the check's previous evaluation, when that evaluation counted
+//! the rows the run started from (`from_snapshots`; a load no check followed leaves none to hold the
+//! next one to). A load that replaces the
 //! whole table ([`RowAccount::replacing_all`]) has `replaced = before` for every group, and a group it
 //! did not read must be empty. A group the account does not name must not have changed. Any
 //! difference fails the check: there is no threshold.
@@ -124,9 +126,11 @@ pub struct RowAccount {
     unit: Unit,
     property: Option<String>,
     whole: bool,
-    /// The run's first commit of the table found it empty (a new table, or a declared rebuild made
-    /// again empty): `before` is nothing, whatever the check's previous evaluation counted.
-    from_empty: bool,
+    /// The snapshots that hold the rows the run's first commit of the table found, newest first (the
+    /// head, and what compactions since only rewrote); none of an empty table (a new one, or a declared
+    /// rebuild made again empty), whose `before` is nothing, whatever the check's previous evaluation
+    /// counted. `None` until the commit ([`record`]).
+    from: Option<Vec<i64>>,
     groups: BTreeMap<String, Flow>,
 }
 
@@ -140,7 +144,7 @@ impl RowAccount {
             unit,
             property: property.map(str::to_owned),
             whole: false,
-            from_empty: false,
+            from: None,
             groups: BTreeMap::new(),
         }
     }
@@ -264,7 +268,7 @@ impl RowAccount {
         );
         if other.whole {
             *self = Self {
-                from_empty: self.from_empty,
+                from: self.from.clone(),
                 ..other.clone()
             };
             return Ok(());
@@ -302,7 +306,8 @@ impl RowAccount {
             "unit": self.unit.name(),
             "property": self.property,
             "whole": self.whole,
-            "from_empty": self.from_empty,
+            "from_empty": self.from.as_ref().is_some_and(Vec::is_empty),
+            "from_snapshots": self.from.as_ref().map(|from| from.iter().map(i64::to_string).collect::<Vec<_>>()),
             "groups": groups,
         })
     }
@@ -312,11 +317,11 @@ impl RowAccount {
 static RUN: Mutex<BTreeMap<String, RowAccount>> = Mutex::new(BTreeMap::new());
 
 /// Adds `account` to what the run's commits of `table` accounted for, and records the sum on the
-/// table's materialization; `from_empty`: the commit's parent was no snapshot.
+/// table's materialization; `from`: the snapshots that hold the rows the commit found.
 ///
 /// # Errors
 /// What [`RowAccount::absorb`] refuses.
-pub(super) fn record(table: &str, account: &RowAccount, from_empty: bool) -> anyhow::Result<()> {
+pub(super) fn record(table: &str, account: &RowAccount, from: Vec<i64>) -> anyhow::Result<()> {
     let mut run = RUN.lock().unwrap_or_else(PoisonError::into_inner);
     let sum = match run.get_mut(table) {
         Some(held) => {
@@ -325,7 +330,7 @@ pub(super) fn record(table: &str, account: &RowAccount, from_empty: bool) -> any
         }
         None => {
             let first = RowAccount {
-                from_empty,
+                from: Some(from),
                 ..account.clone()
             };
             run.insert(table.to_owned(), first.clone());
@@ -353,6 +358,7 @@ mod tests {
         assert_eq!(
             account.to_json(),
             json!({"unit": "rows", "property": "pnu", "whole": false, "from_empty": false,
+                   "from_snapshots": null,
                    "groups": {"99": {"read": 10, "dropped": {"unresolved_pnu": 2}, "replaced": 3}}})
         );
         assert_eq!(

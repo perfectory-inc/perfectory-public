@@ -504,7 +504,8 @@ def health_verdict(check, rows, previous, renumbered, account=None, prop=None):
         return table_health.key_verdict(int(row["keys"]), int(row["rows"]), row["sample"])
     if check == ROWS_BY_SIDO:
         return table_health.rows_verdict({row["grp"]: int(row["n"]) for row in rows},
-                                         previous_groups(previous, "rows_by_group"), renumbered, account, prop)
+                                         previous_groups(previous, "rows_by_group"), renumbered, account, prop,
+                                         counted_at=previous[1].get("snapshot_id") if previous else None)
     return table_health.resolution_verdict(
         {row["grp"]: [int(row["n"]), int(row["resolved"]), int(row["estimated"])] for row in rows},
         previous_groups(previous, "resolution_by_group"),

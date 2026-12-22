@@ -144,6 +144,17 @@ class TheTableChecks(unittest.TestCase):
         self.assertTrue(passed, "a first evaluation has no rows before the load: it is the baseline")
         self.assertIn("first evaluation", metadata["account_not_held"])
 
+        # The last evaluation counted 6: held to it when the load started from its rows (8 is 6
+        # compacted), a new baseline when a load nobody judged stands between them.
+        for started, judged in ((["6"], True), (["8", "6"], True), (["8"], False)):
+            found, _ = self.run_checks(after, [ROWS], previous, account={**one_short, "from_snapshots": started})
+            passed, _, metadata = found["contract_rows_by_sido"]
+            self.assertEqual((passed, "account_not_held" in metadata), (not judged, not judged), started)
+        more = {(TABLE, "contract_rows_by_sido"): (True, {**previous[(TABLE, "contract_rows_by_sido")][1],
+                                                          "rows_by_group": json.dumps({"98": 500, "99": 100})})}
+        found, _ = self.run_checks(after, [ROWS], more, account={**account, "from_snapshots": ["8"]})
+        self.assertFalse(found["contract_rows_by_sido"][0], "rows lost since the last evaluation are still refused")
+
         other = {**account, "property": "pnu"}
         found, _ = self.run_checks(after, [ROWS], previous, account=other)
         self.assertIn("the table's 시도 is 'sido_code'", found["contract_rows_by_sido"][2]["unexplained"])
