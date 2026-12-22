@@ -20,8 +20,9 @@ def text(address: str) -> str:
 
 
 class IdentityOnAws(unittest.TestCase):
-    def test_the_master_key_is_written_once_and_moves_nothing(self) -> None:
-        self.assertEqual(body("aws_secretsmanager_secret_version.identity_masterkey")["secret_string_wo_version"], 1)
+    def test_no_apply_can_make_a_second_master_key(self) -> None:
+        made = [address for address in dict(aws_stack.blocks()) if "identity_masterkey" in address]
+        self.assertEqual(made, ["aws_secretsmanager_secret.identity_masterkey"])
         for address in ("aws_ecs_service.identity", "terraform_data.identity_setup", "terraform_data.database_bootstrap"):
             self.assertFalse([name for name in references(body(address)) if "identity_masterkey" in name], address)
 

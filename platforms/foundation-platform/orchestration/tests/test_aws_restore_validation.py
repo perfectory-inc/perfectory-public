@@ -4,8 +4,11 @@ What failing this prevents: a monthly restore that AWS Backup calls COMPLETED wh
 logged in to, passing as a backup we can come back from; and a check that stops without a verdict on the job.
 """
 
+import base64
 import json
 import pathlib
+import shutil
+import subprocess
 import sys
 import unittest
 
@@ -16,6 +19,7 @@ import restore_validation  # noqa: E402
 DETAIL = {"restoreJobId": "job-1", "sourceResourceArn": "arn:aws:rds:ap-northeast-2:000000000000:db:synthetic-db",
           "createdResourceArn": "arn:aws:rds:ap-northeast-2:000000000000:db:awsbackup-restore-test-1"}
 EXPECTED = {"synthetic-db": ["alpha", "beta"]}
+MASTER = "synthetic-master-key-of-32-chars"
 
 
 class FakeRds:
@@ -34,7 +38,9 @@ class FakeSecrets:
     def __init__(self, stages):
         self.stages = stages
 
-    def get_secret_value(self, SecretId, VersionStage):
+    def get_secret_value(self, SecretId, VersionStage="AWSCURRENT"):
+        if SecretId == "master":
+            return {"SecretString": json.dumps({"masterkey": MASTER})}
         if VersionStage not in self.stages:
             raise self.exceptions.ResourceNotFoundException()
         return {"SecretString": json.dumps({"username": "admin", "password": self.stages[VersionStage]})}
@@ -53,11 +59,11 @@ class FakeConnection:
     def __exit__(self, *_):
         return False
 
-    def execute(self, _query):
-        pass
+    def execute(self, query):
+        self.asked = query
 
     def fetchone(self):
-        return self.row
+        return self.row[self.asked] if isinstance(self.row, dict) else self.row
 
     def close(self):
         pass
@@ -87,11 +93,13 @@ class FakeBoto:
         return self.clients[name]
 
 
-def run(stages, password, rows, expected=EXPECTED, canary=None, opens=None):
+def run(stages, password, rows, expected=EXPECTED, canary=None, opens=None, masterkey=None):
     backup = FakeBackup()
     env = {"RESTORE_EXPECTED_DATABASES": json.dumps(expected)}
     if canary:
         env["RESTORE_CANARY"] = json.dumps(canary)
+    if masterkey:
+        env["RESTORE_MASTERKEY"] = json.dumps(masterkey)
     code = restore_validation.main(["restore_validation.py", json.dumps(DETAIL)], env=env,
                                    boto3=FakeBoto(FakeSecrets(stages), backup), connect=connector(password, rows),
                                    run=opens or CheckCanary(password))
@@ -164,6 +172,46 @@ class TheCanaryOpensInThePlatformsCopy(unittest.TestCase):
         code, result = run({"AWSCURRENT": "now"}, "now", self.ROWS, canary={"instance": "catalog", "database": "beta"},
                            opens=opens)
         self.assertEqual((code, result["ValidationStatus"], opens.calls), (0, "SUCCESSFUL", []))
+
+
+def sealed(key, plain):
+    iv = b"0123456789abcdef"
+    return iv + subprocess.run(["openssl", "enc", "-e", "-aes-256-cfb", "-K", key.hex(), "-iv", iv.hex()], input=plain,
+                               stdout=subprocess.PIPE, check=True).stdout
+
+
+@unittest.skipUnless(shutil.which("openssl"), "no openssl here")
+class TheMasterKeyOpensThePlatformsCopy(unittest.TestCase):
+    HELD = {"instance": "synthetic-db", "database": "beta", "owner": "beta_owner", "secret": "master"}
+
+    def drill(self, master, held=HELD, opens=subprocess.run):
+        own_key = bytes(range(200, 232))
+        signing = (base64.urlsafe_b64encode(sealed(master.encode(), own_key)).decode(),
+                   base64.b64encode(sealed(own_key, b'{"kty": "RSA"}')).decode())
+        rows = {"alpha": (3, 10), "postgres": None,
+                "beta": {restore_validation.TABLES: (1, 2), restore_validation.SIGNING_KEY: signing}}
+        return run({"AWSCURRENT": "now"}, "now", rows, masterkey=held, opens=opens)
+
+    def test_the_key_that_opens_the_copy_is_part_of_a_pass(self):
+        code, result = self.drill(MASTER)
+        self.assertEqual((code, result["ValidationStatus"]), (0, "SUCCESSFUL"))
+        self.assertIn("master key opens", result["ValidationStatusMessage"])
+
+    def test_another_key_fails_though_the_cipher_refuses_none(self):
+        code, result = self.drill("a-master-key-made-a-second-time!")
+        self.assertEqual((code, result["ValidationStatus"]), (1, "FAILED"))
+        self.assertIn("the master key does not open beta", result["ValidationStatusMessage"])
+
+    def test_a_failing_openssl_never_puts_the_key_in_the_verdict(self):
+        code, result = self.drill(MASTER, opens=lambda command, **_: subprocess.CompletedProcess(command, 1, b""))
+        self.assertEqual((code, result["ValidationStatus"]), (1, "FAILED"))
+        self.assertNotIn(MASTER.encode().hex(), result["ValidationStatusMessage"])
+        self.assertNotIn(MASTER, result["ValidationStatusMessage"])
+
+    def test_another_instances_copy_reads_no_key(self):
+        code, result = self.drill(MASTER, held={**self.HELD, "instance": "catalog", "secret": "absent"})
+        self.assertEqual((code, result["ValidationStatus"]), (0, "SUCCESSFUL"))
+        self.assertNotIn("master key", result["ValidationStatusMessage"])
 
 
 if __name__ == "__main__":
