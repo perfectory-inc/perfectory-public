@@ -2,11 +2,13 @@
 // production, as they do it. One synthetic member lists a synthetic parcel, the probe's reviewer publishes it, another
 // member reports it, the reviewer takes it down, and each member is told. The listing is a probe's from its first write
 // (the listing API marks it by its member), so no list, map, count or queue of anyone else shows it; the walk checks
-// that too. A step that answers otherwise fails the run (k6's exit 110) and names itself in the log.
+// that too. The listing carries a photo, which must answer at its public address while the listing is published and
+// stop once it is closed, the edge's copies with it. A step that answers otherwise fails the run (k6's exit 110) and names itself in the log.
 //
 // The check runner (orchestration/foundation_dagster/prod_check.py, check load-test) runs it with GONGZZANG_LOAD (the
 // site, its Access token, the probe's members and their password), LOAD_TOKENS and PROBE_REVIEWER (the reviewer's
 // private key, its project and the token endpoint). It logs statuses and step names, never a body or a token.
+import { sha256 } from "k6/crypto";
 import encoding from "k6/encoding";
 import exec from "k6/execution";
 import http from "k6/http";
@@ -113,6 +115,37 @@ function told(who, headers, kind, listingId) {
   }
 }
 
+// A new photo's key: a one-pixel PNG with this walk's own bytes after its end, so that no other walk names the same
+// key, put as the listing form puts one. The PUT goes to the photo store with its signed headers alone.
+function uploadPhoto(site, headers) {
+  const pixel = new Uint8Array(encoding.b64decode(flow.photo_png));
+  const bytes = new Uint8Array(pixel.length + 16);
+  bytes.set(pixel);
+  bytes.set(crypto.getRandomValues(new Uint8Array(16)), pixel.length);
+  const upload = ask("the photo's upload", "POST", site + "/photos", headers, 201, { sha256: sha256(bytes.buffer, "hex"), media_type: "image/png" });
+  const put = http.put(upload.url, bytes.buffer, { headers: upload.headers, tags: { name: "the photo's PUT" } });
+  if (put.status !== 200) throw new Error("the photo's PUT answered " + put.status);
+  return ask("the photo's confirm", "POST", site + "/photos/" + upload.upload_id, headers, 200).key;
+}
+
+// Where a visitor reads the photo `key`: as stored, and the smallest size a screen shows.
+function photoAddresses(key) {
+  const { widths, fit, formats } = connections.parcel_media.display;
+  const format = formats[formats.length - 1].format;
+  return [api + "/" + key, api + "/cdn-cgi/image/width=" + widths[0] + ",fit=" + fit + ",format=" + format + "/" + key];
+}
+
+// The photo answers nowhere within photo_gone_seconds of the close: a queue purges the edge's copies.
+function gone(addresses) {
+  const until = Date.now() + flow.photo_gone_seconds * 1000;
+  for (const url of addresses) {
+    while (http.get(url, { headers: apiHeaders, tags: { name: "the closed listing's photo" }, responseCallback: http.expectedStatuses(200, 404) }).status !== 404) {
+      if (Date.now() > until) throw new Error("the closed listing's photo still answers after " + flow.photo_gone_seconds + " s");
+      sleep(flow.notice_every_seconds);
+    }
+  }
+}
+
 async function walk() {
   const answers = requiredAnswers(ask("the current terms", "GET", api + "/v1/consents/terms", apiHeaders, 200), flow.required_terms);
   const [asLister, asReporter] = gongzzang.members.map((member) =>
@@ -123,13 +156,21 @@ async function walk() {
   const site = gongzzang.site + "/api/proxy/listings";
   const [business] = ask("the lister's businesses", "GET", gongzzang.site + "/api/proxy/me/businesses", asLister, 200).businesses;
   if (business === undefined) throw new Error("the lister represents no business");
-  const draft = ask("the new listing", "POST", site + "?business_id=" + business.business_id, asLister, 201, flow.listing);
+  const key = uploadPhoto(site, asLister);
+  const draft = ask("the new listing", "POST", site + "?business_id=" + business.business_id, asLister, 201, Object.assign({ photos: [key] }, flow.listing));
   const id = draft.listing_id;
   const submitted = ask("the submit", "POST", site + "/" + id + ":submit", ifMatch(draft.version, asLister), 200);
   if (!ask("the review queue", "GET", api + "/v1/review/listings", asReviewer, 200).listings.some((each) => each.listing_id === id)) {
     throw new Error("the reviewer's queue lacks the listing");
   }
   ask("the publish", "POST", api + "/v1/listings/" + id + ":publish", ifMatch(submitted.version, asReviewer), 200);
+
+  // The photo is read twice, so that the edge holds a copy for the close to purge.
+  const addresses = photoAddresses(key);
+  for (const url of addresses.concat(addresses)) {
+    const photo = http.get(url, { headers: apiHeaders, tags: { name: "the published listing's photo" } });
+    if (photo.status !== 200) throw new Error("the published listing's photo answered " + photo.status);
+  }
 
   // Shown to no one: not to a visitor or a member who asks for it, nor on the newest page of either's list.
   ask("a visitor's read of it", "GET", api + "/v1/listings/" + id, apiHeaders, 404);
@@ -143,6 +184,7 @@ async function walk() {
   const report = ask("the report", "POST", site + "/" + id + "/reports", asReporter, 201, { reason: flow.report_reason });
   const decided = ask("the decision", "POST", api + "/v1/review/reports/" + report.report_id + ":decide", asReviewer, 200, { decision: flow.decision, note: flow.note });
   if (decided.listing.status !== "closed") throw new Error("the decision left the listing " + decided.listing.status);
+  gone(addresses);
   told("the reporter", asReporter, "listing_report_decided", id);
   told("the lister", asLister, "listing_taken_down", id);
 }

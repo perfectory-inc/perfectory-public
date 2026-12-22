@@ -312,8 +312,11 @@ fn head(form: &str) -> &str {
     form.split('{').next().unwrap_or(form)
 }
 
-/// The photos among `keys` (all when `None`) that the parcel edge may serve: those of the listings anyone sees.
+/// The photos among `keys` (all when `None`) that the parcel edge may serve: those of the listings anyone sees, and
+/// the member flow probe's while it is published.
 ///
+/// No page names a probe's photo, whose address is its hash; the probe itself asks for it and checks that it is gone
+/// once its listing is closed.
 /// A listing seen by fewer has its photos signed for each who sees it (`GET /v1/listings/{id}/photos`).
 ///
 /// # Errors
@@ -322,7 +325,9 @@ pub async fn shown_photos(
     pool: &PgPool,
     keys: Option<&[String]>,
 ) -> anyhow::Result<BTreeSet<String>> {
-    crate::listed::photos(pool, crate::Audience::Anyone, keys).await
+    let mut shown = crate::listed::photos(pool, crate::Audience::Anyone, keys).await?;
+    shown.extend(crate::listed::probe_photos(pool, keys).await?);
+    Ok(shown)
 }
 
 /// Puts the marker of each of `keys` a shown version names and deletes the marker of each other.

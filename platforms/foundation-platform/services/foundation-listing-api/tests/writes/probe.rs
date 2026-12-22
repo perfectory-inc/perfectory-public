@@ -1,6 +1,7 @@
 //! The member flow probe's listings: shown to no one, and its reviewer and members touch no other.
 
 use super::*;
+use foundation_listing_api::photo::shown_photos;
 
 /// The member service's answer that `token` is `member`, the member flow probe's.
 async fn probe(server: &MockServer, token: &str, member: Uuid) {
@@ -57,9 +58,14 @@ async fn a_probes_listing_is_seen_by_no_one_and_a_probe_touches_no_other() -> Te
 
         // A listing of each, in review; a request that says it is a probe's, or not, changes nothing.
         let mut ids = Vec::new();
+        let photo = format!("media/listing-photo/sha256/{}.png", "a".repeat(64));
         for (who, business) in [(customer_t, firm), (lister_t, probes_firm)] {
             let direct = format!("/v1/listings?business_id={business}");
-            let (_, _, draft) = ask(&app, Method::POST, &direct, who, None, Some(&fields())).await?;
+            let mut listing = fields();
+            if business == probes_firm {
+                listing["photos"] = json!([photo]);
+            }
+            let (_, _, draft) = ask(&app, Method::POST, &direct, who, None, Some(&listing)).await?;
             let one = format!("/v1/listings/{}", draft["listing_id"].as_str().ok_or("no id")?);
             assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), who, Some("\"1\""), None).await?.0, StatusCode::OK);
             ids.push(one);
@@ -104,6 +110,8 @@ async fn a_probes_listing_is_seen_by_no_one_and_a_probe_touches_no_other() -> Te
         .fetch_optional(&pool)
         .await?;
         assert_eq!(kept.as_deref(), Some("probe"));
+        // Its photo alone answers at its address, which the probe knows, until the listing closes.
+        assert_eq!(shown_photos(&pool, None).await?.into_iter().collect::<Vec<_>>(), [photo]);
 
         // A probe's report of the customer's listing, and a customer's of the probe's, are of no listing.
         assert_eq!(ask(&app, Method::POST, &format!("{theirs}/reports"), reporter_t, None, Some(&fake)).await?.0, StatusCode::NOT_FOUND);
@@ -143,6 +151,7 @@ async fn a_probes_listing_is_seen_by_no_one_and_a_probe_touches_no_other() -> Te
         let decide = format!("/v1/review/reports/{report}:decide");
         let (decided, _, taken) = ask(&app, Method::POST, &decide, checker_t, None, Some(&decision)).await?;
         assert_eq!((decided, taken["listing"]["status"].as_str()), (StatusCode::OK, Some("closed")));
+        assert!(shown_photos(&pool, None).await?.is_empty());
 
         // The customer's listing stands as staff published it.
         let (_, _, theirs) = ask(&app, Method::GET, &theirs, None, None, None).await?;

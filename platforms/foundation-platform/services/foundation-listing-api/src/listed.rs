@@ -202,6 +202,22 @@ pub async fn photos(
     .collect())
 }
 
+/// The photos among `keys` (all when `None`) of the member flow probe's published listings, which no audience sees.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn probe_photos(pool: &PgPool, keys: Option<&[String]>) -> anyhow::Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT photo FROM listing.shown_listing AS s \
+         JOIN listing.listing_version AS v USING (listing_id, version), \
+         jsonb_array_elements_text(coalesce(v.attributes -> 'photos', '[]')) AS photo \
+         WHERE s.visibility = 'probe' AND ($1::text[] IS NULL OR photo = ANY($1))",
+    )
+    .bind(keys)
+    .fetch_all(pool)
+    .await?)
+}
+
 /// The deepest zoom a tile is asked at.
 pub const MAX_ZOOM: u8 = 22;
 
