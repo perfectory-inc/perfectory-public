@@ -39,6 +39,8 @@ GRANT SELECT ON TABLE listing.listing_version, listing.listing_current TO founda
 -- What the list, the count and the map read: the shown listings and where each one's parcel is (listing.listed), and how
 -- often those changed, their answers' tag.
 GRANT SELECT ON TABLE listing.shown_listing, listing.listing_place, listing.shown_change TO foundation_listing;
+-- Which listings are the member flow probe's, marked before their first version and shown to no one.
+GRANT SELECT, INSERT ON TABLE listing.probe_listing TO foundation_listing;
 -- Why review rejected a listing, for its owner: the reviewer's reason, read from its own audit events through this view.
 GRANT SELECT ON TABLE listing.rejection_reason TO foundation_listing;
 GRANT INSERT ON TABLE listing.listing_version, listing.outbox_event TO foundation_listing;
@@ -147,7 +149,8 @@ GRANT EXECUTE ON FUNCTION
 -- period (dispute_record) ends through listing.listing_reports_past_retention.
 GRANT USAGE ON SCHEMA listing TO foundation_listing_eraser;
 -- (--shown-photos reads which photos anyone may see, through listing.listed.)
-GRANT SELECT ON TABLE listing.listing_current, listing.shown_listing, listing.listing_place TO foundation_listing_eraser;
+GRANT SELECT ON TABLE listing.listing_current, listing.shown_listing, listing.listing_place,
+    listing.probe_listing TO foundation_listing_eraser;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_eraser;
 GRANT INSERT ON TABLE listing.outbox_event TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer),
@@ -161,7 +164,7 @@ GRANT EXECUTE ON FUNCTION
 -- resume with its outbox event and one audit event of source standing (listing.pause, listing.resume); the version's
 -- triggers hold it to those.
 GRANT USAGE ON SCHEMA listing TO foundation_listing_holder;
-GRANT SELECT ON TABLE listing.listing_current TO foundation_listing_holder;
+GRANT SELECT ON TABLE listing.listing_current, listing.probe_listing TO foundation_listing_holder;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_holder;
 GRANT INSERT ON TABLE listing.outbox_event TO foundation_listing_holder;
 GRANT EXECUTE ON FUNCTION

@@ -148,6 +148,7 @@ pub async fn erase_owners(
             brokerage,
             business,
             contract: recorded,
+            ..
         }) = held(pool, listing_id).await?
         else {
             continue;

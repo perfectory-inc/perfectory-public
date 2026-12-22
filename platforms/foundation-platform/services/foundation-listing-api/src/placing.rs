@@ -307,6 +307,7 @@ pub async fn reask(
             brokerage,
             business,
             contract: recorded,
+            ..
         }) = held(pool, listing_id).await?
         else {
             continue;

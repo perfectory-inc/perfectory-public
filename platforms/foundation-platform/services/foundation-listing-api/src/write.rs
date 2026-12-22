@@ -100,6 +100,8 @@ pub struct Lifecycle {
     pub transitions: Vec<Transition>,
     /// The role keys a reviewer's token holds one of.
     pub reviewers: BTreeSet<String>,
+    /// The role keys of a reviewer of the member flow probe's listings alone.
+    pub probe_reviewers: BTreeSet<String>,
     /// The fields review checked (`x-listing.review_again_on`): `a/b` a path, `*` every element of an array.
     pub review_again_on: Vec<String>,
     /// What a report may say and how a reviewer decides it.
@@ -117,6 +119,9 @@ impl Lifecycle {
             .context("config/listing.contract.json x-listing.transitions")?;
         let reviewers: BTreeSet<String> = serde_json::from_value(declared["reviewers"].clone())
             .context("config/listing.contract.json x-listing.reviewers")?;
+        let probe_reviewers: BTreeSet<String> =
+            serde_json::from_value(declared["probe_reviewers"].clone())
+                .context("config/listing.contract.json x-listing.probe_reviewers")?;
         let review_again_on: Vec<String> =
             serde_json::from_value(declared["review_again_on"].clone())
                 .context("config/listing.contract.json x-listing.review_again_on")?;
@@ -172,9 +177,18 @@ impl Lifecycle {
         Ok(Self {
             transitions,
             reviewers,
+            probe_reviewers,
             review_again_on,
             report,
         })
+    }
+
+    /// Whether `roles` review every listing, and whether they review the member flow probe's.
+    pub(crate) fn reviews(&self, roles: &BTreeSet<String>) -> (bool, bool) {
+        (
+            !roles.is_disjoint(&self.reviewers),
+            !roles.is_disjoint(&self.probe_reviewers),
+        )
     }
 
     /// Whether `after` changes a field of `before` that review checked ([`Self::review_again_on`]), each path's
@@ -266,6 +280,10 @@ pub(crate) struct Caller {
     pub(crate) member: Option<Uuid>,
     /// The token holds a reviewer role.
     pub(crate) reviewer: bool,
+    /// The token holds a role that reviews the member flow probe's listings alone.
+    pub(crate) probe_reviewer: bool,
+    /// The member is the member flow probe's.
+    pub(crate) probe: bool,
 }
 
 /// An answer that ends the write.
@@ -347,16 +365,18 @@ pub(crate) async fn member(state: &AppState, headers: &HeaderMap) -> Result<Opti
 
 pub(crate) async fn caller(writes: &Writes, headers: &HeaderMap) -> Result<Caller, Refusal> {
     let (token, verified) = verified(writes, headers).await?;
-    let reviewer = !verified.roles.is_disjoint(&writes.lifecycle.reviewers);
+    let (reviewer, probe_reviewer) = writes.lifecycle.reviews(&verified.roles);
     // The member service takes a member's token alone: a reviewer's staff token is no member there.
-    let member = match writes.members.member_id(token).await {
-        Err(MemberError::Unauthorized) if reviewer => None,
+    let member = match writes.members.member(token).await {
+        Err(MemberError::Unauthorized) if reviewer || probe_reviewer => None,
         member => member.map_err(unavailable)?,
     };
     Ok(Caller {
         reviewer,
+        probe_reviewer,
         subject: verified.subject,
-        member,
+        member: member.map(|(member, _)| member),
+        probe: member.is_some_and(|(_, probe)| probe),
     })
 }
 
@@ -381,10 +401,9 @@ pub(crate) async fn audience(state: &AppState, headers: &HeaderMap) -> Result<Au
         Ok(false) | Err(MemberError::Unavailable) => Ok(Audience::Anyone),
         Err(MemberError::Unauthorized) => {
             // A reviewer's staff token is no member's there: it reads as anyone.
-            if verified.roles.is_disjoint(&writes.lifecycle.reviewers) {
-                Err(StatusCode::UNAUTHORIZED.into_response())
-            } else {
-                Ok(Audience::Anyone)
+            match writes.lifecycle.reviews(&verified.roles) {
+                (false, false) => Err(StatusCode::UNAUTHORIZED.into_response()),
+                _ => Ok(Audience::Anyone),
             }
         }
     }
@@ -423,11 +442,7 @@ pub(crate) async fn seen(
         .await
         .map_err(failed)?
         .ok_or_else(not_found)?;
-    if parties(writes, &caller, held.owner, held.brokerage, held.business)
-        .await?
-        .0
-        .is_empty()
-    {
+    if parties(writes, &caller, &held).await?.0.is_empty() {
         return Err(not_found());
     }
     Ok((listing, false))
@@ -485,25 +500,26 @@ pub async fn shown_photos(
     }
 }
 
-/// The parties `caller` is of a listing that names `owner` and `brokerage` or `business`, and what they write it as
-/// when they are of its office (their role there) or its business (`business`).
+/// The parties `caller` is of the listing `held`, and what they write it as when they are of its office (their role
+/// there) or its business (`business`). A probe's reviewer is refused any listing but a probe's.
 ///
 /// The owner is a party only while they are still of the listing's office or business: the listing is the office's
 /// (12-02 notifications brief 12.1), and one who left it keeps no hold on it.
 async fn parties(
     writes: &Writes,
     caller: &Caller,
-    owner: Option<Uuid>,
-    brokerage: Option<Uuid>,
-    business: Option<Uuid>,
+    held: &Held,
 ) -> Result<(BTreeSet<Party>, Option<String>), Refusal> {
     let mut parties = BTreeSet::new();
-    if caller.reviewer {
+    if caller.probe_reviewer && !caller.reviewer && !held.probe {
+        return Err(crate::review::not_a_probes());
+    }
+    if caller.reviewer || caller.probe_reviewer {
         parties.insert(Party::Reviewer);
     }
     let mut part = None;
     if let Some(member) = caller.member {
-        let of = match (brokerage, business) {
+        let of = match (held.brokerage, held.business) {
             (Some(brokerage), _) => writes
                 .members
                 .office_membership(brokerage, member)
@@ -521,7 +537,7 @@ async fn parties(
         if let Some((of, written_as)) = of {
             parties.insert(of);
             part = Some(written_as);
-            if owner == Some(member) {
+            if held.owner == Some(member) {
                 parties.insert(Party::Owner);
             }
         }
@@ -607,8 +623,8 @@ pub async fn mine(
         Ok((token, _)) => token,
         Err(refusal) => return refusal,
     };
-    let member = match writes.members.member_id(token).await {
-        Ok(Some(member)) => member,
+    let member = match writes.members.member(token).await {
+        Ok(Some((member, _))) => member,
         Ok(None) => return status(StatusCode::FORBIDDEN, "only a member has listings"),
         Err(error) => return unavailable(error),
     };
@@ -671,7 +687,7 @@ pub async fn newest_one(
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
-    match parties(writes, &caller, held.owner, held.brokerage, held.business).await {
+    match parties(writes, &caller, &held).await {
         Ok((parties, _)) if parties.is_empty() => return StatusCode::NOT_FOUND.into_response(),
         Ok(_) => {}
         Err(refusal) => return refusal,
@@ -946,6 +962,7 @@ async fn office_lister(
 ///
 /// One office or one business the caller is of lists it: a member lists as a broker or as a business whose 대표 the
 /// tax office confirmed.
+#[allow(clippy::too_many_lines)] // one request's checks in the order its refusals are answered
 pub async fn create(
     State(state): State<AppState>,
     Query(params): Query<CreateParams>,
@@ -1024,6 +1041,12 @@ pub async fn create(
     document.insert("updated_at".to_owned(), json!(chrono::Utc::now()));
     document.insert("published_at".to_owned(), Value::Null);
     crate::placing::on_write(writes, &mut document, None).await;
+    if caller.probe {
+        if let Err(error) = crate::mark_probe(&state.pool, listing_id).await {
+            tracing::error!(%error, "a probe's listing could not be marked");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+    }
     let mut response = written(
         &state,
         writes,
@@ -1161,13 +1184,7 @@ async fn transition(
         Ok(caller) => caller,
         Err(refusal) => return refusal,
     };
-    let Held {
-        document: current,
-        owner,
-        brokerage,
-        business,
-        ..
-    } = match held(&state.pool, listing_id).await {
+    let held = match held(&state.pool, listing_id).await {
         Ok(Some(held)) => held,
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
@@ -1175,11 +1192,18 @@ async fn transition(
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
-    let (parties, part) = match parties(writes, &caller, owner, brokerage, business).await {
+    let (parties, part) = match parties(writes, &caller, &held).await {
         Ok((parties, _)) if parties.is_empty() => return StatusCode::NOT_FOUND.into_response(),
         Ok(found) => found,
         Err(refusal) => return refusal,
     };
+    let Held {
+        document: current,
+        owner,
+        brokerage,
+        business,
+        ..
+    } = held;
     let version = current["version"].as_i64().unwrap_or_default();
     match if_match(headers) {
         IfMatch::Absent => {

@@ -178,6 +178,10 @@ pub async fn file(
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
+    // A probe's listing is there for its probe alone, and a probe reports no other.
+    if caller.probe != held.probe {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     if held.owner == Some(member) {
         return status(
             StatusCode::FORBIDDEN,
@@ -304,15 +308,20 @@ const REPORT: &str = "jsonb_build_object('report_id', r.report_id, 'listing_id',
      'decision', CASE WHEN d.report_id IS NULL THEN NULL ELSE jsonb_build_object('decision', d.decision, \
          'note', d.note, 'restrict_until', d.restrict_until, 'decided_by', d.decided_by, 'decided_at', d.decided_at) END)";
 
+/// Whether the report `r` is of the member flow probe's listing.
+const OF_PROBE: &str =
+    "EXISTS (SELECT FROM listing.probe_listing p WHERE p.listing_id = r.listing_id)";
+
 /// `GET /v1/review/reports`: the reports waiting for a decision, the oldest first, in pages as the listing review.
 pub async fn review_queue(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(page): Query<ReviewPage>,
 ) -> Response {
-    if let Err(refusal) = reviewer(&state, &headers).await {
-        return refusal;
-    }
+    let reviewer = match reviewer(&state, &headers).await {
+        Ok(reviewer) => reviewer,
+        Err(refusal) => return refusal,
+    };
     let limit = page.limit.unwrap_or(REVIEW_LIMIT.1);
     if !(1..=REVIEW_LIMIT.0).contains(&limit) {
         return status(StatusCode::BAD_REQUEST, "limit is 1 to 200");
@@ -326,13 +335,14 @@ pub async fn review_queue(
         "SELECT {REPORT}, waited, r.report_id FROM (SELECT *, \
          floor(extract(epoch FROM reported_at) * 1000000)::bigint AS waited FROM listing.listing_report) AS r \
          LEFT JOIN listing.listing_report_decision AS d USING (report_id) \
-         WHERE d.report_id IS NULL AND ($1::bigint IS NULL OR (waited, r.report_id) > ($1, $2)) \
+         WHERE d.report_id IS NULL AND ($1::bigint IS NULL OR (waited, r.report_id) > ($1, $2)) AND {OF_PROBE} = $4 \
          ORDER BY waited, r.report_id LIMIT $3"
     );
     let rows: Result<Vec<(Value, i64, Uuid)>, _> = sqlx::query_as(&query)
         .bind(after.map(|(waited, _)| waited))
         .bind(after.map(|(_, id)| id))
         .bind(limit + 1)
+        .bind(reviewer.probes_alone)
         .fetch_all(&state.pool)
         .await;
     match rows {
@@ -359,21 +369,25 @@ pub async fn review_one(
     headers: HeaderMap,
     Path(report_id): Path<Uuid>,
 ) -> Response {
-    if let Err(refusal) = reviewer(&state, &headers).await {
-        return refusal;
-    }
+    let reviewer = match reviewer(&state, &headers).await {
+        Ok(reviewer) => reviewer,
+        Err(refusal) => return refusal,
+    };
     let read = async {
         let query = format!(
-            "SELECT {REPORT} FROM listing.listing_report r \
+            "SELECT {REPORT}, {OF_PROBE} FROM listing.listing_report r \
              LEFT JOIN listing.listing_report_decision d USING (report_id) WHERE r.report_id = $1"
         );
-        let Some(report): Option<Value> = sqlx::query_scalar(&query)
+        let Some((report, probe)): Option<(Value, bool)> = sqlx::query_as(&query)
             .bind(report_id)
             .fetch_optional(&state.pool)
             .await?
         else {
             return Ok::<_, anyhow::Error>(None);
         };
+        if let Some(refusal) = reviewer.refused(probe) {
+            return Ok(Some(refusal));
+        }
         let listing_id: Uuid = serde_json::from_value(report["listing_id"].clone())?;
         let owner: Option<Uuid> = serde_json::from_value(report["owner_member_id"].clone())?;
         let others = format!(
@@ -394,12 +408,15 @@ pub async fn review_one(
         .fetch_one(&state.pool)
         .await?;
         let listing = held(&state.pool, listing_id).await?.map(|held| held.document);
-        Ok(Some(json!({ "report": report, "listing": listing, "other_reports": others,
-                        "owner_restrictions": restrictions })))
+        Ok(Some(
+            Json(json!({ "report": report, "listing": listing, "other_reports": others,
+                         "owner_restrictions": restrictions }))
+            .into_response(),
+        ))
     }
     .await;
     match read {
-        Ok(Some(document)) => Json(document).into_response(),
+        Ok(Some(answer)) => answer,
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
             tracing::error!(%report_id, error = format!("{error:#}"), "a report read failed");
@@ -417,8 +434,9 @@ struct Decided {
     days: Option<i64>,
 }
 
-/// A report under decision: its listing, reporter, owner and office, and whether it has its decision.
-type Reported = (Uuid, Uuid, Option<Uuid>, Option<Uuid>, bool);
+/// A report under decision: its listing, reporter, owner and office, whether it has its decision, and whether it is of a
+/// probe's listing.
+type Reported = (Uuid, Uuid, Option<Uuid>, Option<Uuid>, bool, bool);
 
 /// `POST /v1/review/reports/{report_id}:decide`: a reviewer's one decision on a report.
 ///
@@ -438,8 +456,8 @@ pub async fn decide(
     else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let subject = match reviewer(&state, &headers).await {
-        Ok(subject) => subject,
+    let reviewer = match reviewer(&state, &headers).await {
+        Ok(reviewer) => reviewer,
         Err(refusal) => return refusal,
     };
     let Ok(writes) = writes(&state) else {
@@ -482,17 +500,20 @@ pub async fn decide(
     };
     let outcome = async {
         let mut tx = state.pool.begin().await?;
-        let report: Option<Reported> = sqlx::query_as(
+        let report: Option<Reported> = sqlx::query_as(&format!(
             "SELECT r.listing_id, r.reporter_member_id, r.owner_member_id, r.brokerage_id, \
-                 EXISTS (SELECT FROM listing.listing_report_decision d WHERE d.report_id = r.report_id) \
-             FROM listing.listing_report r WHERE r.report_id = $1 FOR UPDATE",
-        )
+                 EXISTS (SELECT FROM listing.listing_report_decision d WHERE d.report_id = r.report_id), {OF_PROBE} \
+             FROM listing.listing_report r WHERE r.report_id = $1 FOR UPDATE"
+        ))
         .bind(report_id)
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((listing_id, reporter, owner, office, decided_before)) = report else {
+        let Some((listing_id, reporter, owner, office, decided_before, probe)) = report else {
             return Ok::<_, anyhow::Error>(Err(StatusCode::NOT_FOUND));
         };
+        if reviewer.probes_alone && !probe {
+            return Ok(Err(StatusCode::FORBIDDEN));
+        }
         if decided_before {
             return Ok(Err(StatusCode::CONFLICT));
         }
@@ -506,11 +527,11 @@ pub async fn decide(
         .bind(&decision.decision)
         .bind(note.as_deref())
         .bind(until)
-        .bind(&subject)
+        .bind(&reviewer.subject)
         .execute(&mut *tx)
         .await?;
         let closed = if decision.effect == Effect::Close {
-            take_down(&mut tx, &state, listing_id, &subject, report_id).await?
+            take_down(&mut tx, &state, listing_id, &reviewer.subject, report_id).await?
         } else {
             false
         };
@@ -522,7 +543,7 @@ pub async fn decide(
             &mut tx,
             "listing_report",
             "listing_report.decide",
-            Actor::Member(&subject),
+            Actor::Member(&reviewer.subject),
             &report_id.to_string(),
             Some(&json!({ "decision": null })),
             &json!({ "decision": decision.decision, "restrict_until": until, "listing_closed": closed }),

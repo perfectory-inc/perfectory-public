@@ -168,6 +168,8 @@ pub struct Held {
     pub business: Option<Uuid>,
     /// The contract `$id` it was written under.
     pub contract: String,
+    /// It is the member flow probe's, shown to no one.
+    pub probe: bool,
 }
 
 /// The newest version of `listing_id` with its owner and office or business, or `None`.
@@ -178,21 +180,34 @@ pub async fn held(pool: &PgPool, listing_id: Uuid) -> anyhow::Result<Option<Held
     let query = concat!(
         "SELECT ",
         shaped!(),
-        ", owner_member_id, brokerage_id, business_id, contract FROM listing.listing_current WHERE listing_id = $1"
+        ", owner_member_id, brokerage_id, business_id, contract, \
+         EXISTS (SELECT FROM listing.probe_listing AS p WHERE p.listing_id = l.listing_id) \
+         FROM listing.listing_current AS l WHERE l.listing_id = $1"
     );
-    Ok(
-        sqlx::query_as::<_, (Value, Option<Uuid>, Option<Uuid>, Option<Uuid>, String)>(query)
-            .bind(listing_id)
-            .fetch_optional(pool)
-            .await?
-            .map(|(document, owner, brokerage, business, contract)| Held {
-                document,
-                owner,
-                brokerage,
-                business,
-                contract,
-            }),
-    )
+    Ok(sqlx::query_as::<
+        _,
+        (
+            Value,
+            Option<Uuid>,
+            Option<Uuid>,
+            Option<Uuid>,
+            String,
+            bool,
+        ),
+    >(query)
+    .bind(listing_id)
+    .fetch_optional(pool)
+    .await?
+    .map(
+        |(document, owner, brokerage, business, contract, probe)| Held {
+            document,
+            owner,
+            brokerage,
+            business,
+            contract,
+            probe,
+        },
+    ))
 }
 
 /// The reason of a listing's (`c`) latest rejection while it has not gone back to review since: shown on the rejected
@@ -274,20 +289,36 @@ pub async fn in_review(
     pool: &PgPool,
     after: Option<(i64, Uuid)>,
     limit: i64,
+    probes: bool,
 ) -> anyhow::Result<Vec<(Value, i64, Uuid)>> {
     let query = concat!(
         "SELECT ",
         shaped!(),
         ", waited, listing_id FROM (SELECT *, floor(extract(epoch FROM updated_at) * 1000000)::bigint AS waited \
          FROM listing.listing_current WHERE status = 'in_review') AS waiting \
-         WHERE $1::bigint IS NULL OR (waited, listing_id) > ($1, $2) ORDER BY waited, listing_id LIMIT $3"
+         WHERE ($1::bigint IS NULL OR (waited, listing_id) > ($1, $2)) \
+             AND EXISTS (SELECT FROM listing.probe_listing AS p WHERE p.listing_id = waiting.listing_id) = $4 \
+         ORDER BY waited, listing_id LIMIT $3"
     );
     Ok(sqlx::query_as(query)
         .bind(after.map(|(waited, _)| waited))
         .bind(after.map(|(_, id)| id))
         .bind(limit)
+        .bind(probes)
         .fetch_all(pool)
         .await?)
+}
+
+/// Marks `listing_id`, before its first version, as the member flow probe's: shown to no one.
+///
+/// # Errors
+/// The store refuses the write.
+pub(crate) async fn mark_probe(pool: &PgPool, listing_id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO listing.probe_listing (listing_id) VALUES ($1)")
+        .bind(listing_id)
+        .execute(pool)
+        .await
+        .map(|_| ())
 }
 
 /// Who writes a version and as what: the member (`None` for staff and the system), their `part` (`representative`,
