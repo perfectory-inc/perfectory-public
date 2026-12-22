@@ -240,7 +240,6 @@
         "tools/sigstore/**",
         "rust-toolchain.toml",
         "scripts/tiles/**",
-        "scripts/ci/ci_time_budget.py",
         ".github/workflows/foundation-ci.yml",
         "scripts/catalog/declared_definitions.py",
         "scripts/catalog/definition.v1.schema.json",
@@ -623,13 +622,6 @@
         "paths": [
           "scripts/ci/**",
           ".github/workflows/foundation-ci.yml"
-        ]
-      },
-      {
-        "name": "ci-time-budget-self-test",
-        "paths": [
-          "scripts/ci/**",
-          "tools/ci/**"
         ]
       },
       {

@@ -14,8 +14,7 @@
 #     every run used to download cmake 3.28 only for PATH to keep picking 3.31).
 #  2. On a GitHub-hosted runner, the .deb files of a run that had to download are kept under
 #     ~/.cache/perfectory/apt, keyed by the runner image and the package set. A workflow restores
-#     and saves that directory with actions/cache (key prefix apt-packages-v1-, budgeted in
-#     tools/ci/actions-cache-budget.contract.json); a hit installs with no network at all.
+#     and saves that directory with actions/cache (key prefix apt-packages-v1-); a hit installs with no network at all.
 #     A set kept for another image still saves the download: the files apt asks for by the same
 #     name (package, version, architecture) are copied from it, and apt fetches only the rest.
 #     GitHub runs several image versions at once and main saves one; 2026-11-17..19, 18 of 30
