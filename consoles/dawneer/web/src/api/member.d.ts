@@ -1325,6 +1325,8 @@ export interface components {
              * @description 회원 id (UUID v7).
              */
             member_id: string;
+            /** @description 회원·매물 흐름을 매일 걸어 보는 확인용 회원인가(GET /v1/members/me/id 만 답한다). 매물 서비스는 이 회원의 매물을 아무에게도 보이지 않는다. */
+            probe?: boolean;
         };
         /** @description 동의 또는 철회. 동의는 지금의 판에만 준다. */
         NewConsent: {

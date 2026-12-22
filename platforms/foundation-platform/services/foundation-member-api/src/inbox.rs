@@ -31,7 +31,7 @@ pub const LISTING_NEWS_EVERY: Duration = Duration::from_secs(30);
 
 /// Tells each owner of a listing version review just published or rejected (the version before it was in review), from
 /// the listing service's version events the outbox relay delivered to this service's own `member.listing_event`: one
-/// notification per event, its id the event's, so a second look adds none. A week back is far more than a look misses; an event older than that, or of an owner who left or is synthetic (`identity.synthetic_members`), tells no one.
+/// notification per event, its id the event's, so a second look adds none. A week back is far more than a look misses; an event older than that, or of an owner who left or is synthetic (but the flow probe's), tells no one.
 const TELL_REVIEWED: &str = "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
      SELECT e.event_id, e.owner_member_id, \
          CASE e.status WHEN 'published' THEN 'listing_approved' ELSE 'listing_rejected' END, 'listing', e.listing_id \
@@ -39,13 +39,13 @@ const TELL_REVIEWED: &str = "INSERT INTO member.notification (notification_id, m
      JOIN member.listing_event prior \
          ON prior.listing_id = e.listing_id AND prior.version = e.version - 1 AND prior.status = 'in_review' \
      JOIN member.member_current m ON m.member_id = e.owner_member_id AND m.left_at IS NULL \
-     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
+     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id AND s.kind <> 'probe') \
      WHERE e.status IN ('published', 'rejected') AND e.occurred_at > now() - interval '7 days' \
      ON CONFLICT DO NOTHING";
 
 /// Tells a report's reporter its decision, and the listing's owner what a decision but a dismissal did, from the report
 /// decision events in the service's inbox (the outbox relay delivers them) alone: the reporter's notification id is the event's, the owner's one derived from it, so a
-/// second look adds none. Neither names the other (no actor); a week back, and one who left or is synthetic hears nothing.
+/// second look adds none. Neither names the other (no actor); a week back, and one who left or is synthetic (but the flow probe's) hears nothing.
 /// A listing with no owner who is still a member is its office's: the office's 대표 hears instead, or with none its
 /// longest-standing 소속 공인중개사, never an 중개보조원 (owner 2026-12-02).
 const TELL_DECIDED_REPORTS: &str = "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
@@ -63,7 +63,7 @@ const TELL_DECIDED_REPORTS: &str = "INSERT INTO member.notification (notificatio
           CASE e.decision WHEN 'take_down' THEN 'listing_taken_down' WHEN 'warn' THEN 'listing_warned' \
               WHEN 'restrict' THEN 'posting_restricted' END)) AS told (notification_id, member_id, kind) \
      JOIN member.member_current m ON m.member_id = told.member_id AND m.left_at IS NULL \
-     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
+     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id AND s.kind <> 'probe') \
      WHERE told.kind IS NOT NULL AND e.occurred_at > now() - interval '7 days' \
      ON CONFLICT DO NOTHING";
 

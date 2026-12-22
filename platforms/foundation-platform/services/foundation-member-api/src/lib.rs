@@ -623,7 +623,7 @@ pub enum Proof<'a> {
     /// The HMAC of the person's CI and the keyed hash of the name the agency returned, from their identity
     /// verification.
     Verified(&'a [u8], &'a [u8]),
-    /// A synthetic member's kind (`load` or `temporary`, contract `identity.synthetic_members`).
+    /// A synthetic member's kind (`load`, `temporary` or `probe`, contract `identity.synthetic_members`).
     Synthetic(&'a str),
 }
 
@@ -1041,21 +1041,14 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
     }
 }
 
-/// `GET /v1/members/me/id`: the sign-in token's member id and whether they hold an identity verification (no personal
-/// value, no audit).
+/// `GET /v1/members/me/id`: the sign-in token's member id and whether they hold an identity verification and
+/// are the member flow probe's (no personal value, no audit).
 async fn me_id(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let subject = match subject(&state, &headers).await {
         Ok(subject) => subject,
         Err(refused) => return refused.into_response(),
     };
-    found(
-        synthetic::member_ref(&state, &subject).await.map(|found| {
-            found.map(|(member_id, verified)| {
-                json!({ "member_id": member_id, "identity_verified": verified })
-            })
-        }),
-        "member id",
-    )
+    found(synthetic::member_ref(&state, &subject).await, "member id")
 }
 
 /// `POST /v1/members/me`: signs the sign-in token's person up by their identity verification; `409` when they already
