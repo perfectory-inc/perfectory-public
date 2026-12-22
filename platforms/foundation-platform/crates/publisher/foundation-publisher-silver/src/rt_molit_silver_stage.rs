@@ -23,7 +23,9 @@ use foundation_publisher_core::{acceptance_gates, pipes};
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::{json, Value};
 
-use crate::duckdb_parquet_stage::{table_at, DuckDbParquetStage};
+use crate::duckdb_parquet_stage::{
+    create_contract_table, table_at, with_contract_columns, DuckDbParquetStage,
+};
 
 mod api_pages;
 use crate::place_identity_stage::{CODE_CURRENT_TABLE, DONG_NAME_TABLE, PARCEL_TABLE};
@@ -835,18 +837,64 @@ pub fn place_export(
     Ok(linked)
 }
 
+/// Copies the rows `head` holds of the months of `objects` into the stage as `rt_head`, once a pass.
+///
+/// [`month_changes`] compares each month with them. `head` is the table's rows at the pass's head
+/// (`TablePass::head_rows`), `None` for a table with no snapshot yet.
+///
+/// Read again per month, planning and reading the remote table was most of a month's 4 seconds, and a load of
+/// every month took over 2 hours (2026-12-16).
+///
+/// # Errors
+/// Returns a `DuckDB` failure, or a load identity that holds a quote.
+pub fn read_months(
+    stage: &DuckDbParquetStage,
+    contract: &LakehouseTableContract,
+    head: Option<&str>,
+    objects: &[PlannedObject],
+) -> anyhow::Result<()> {
+    let connection = stage.connection();
+    create_contract_table(connection, contract, "rt_head")?;
+    let (Some(head), false) = (head, objects.is_empty()) else {
+        return Ok(());
+    };
+    let mut months = Vec::with_capacity(objects.len());
+    for object in objects {
+        plain(&object.dataset, "the dataset")?;
+        plain(&object.month, "the month")?;
+        months.push(format!("('{}', '{}')", object.dataset, object.month));
+    }
+    let of = |month: Option<&String>| month.cloned().unwrap_or_default();
+    connection
+        .execute_batch(&format!(
+            // The range is what the reader skips files and row groups by; the pairs are what is asked.
+            "INSERT INTO rt_head BY NAME SELECT {columns} FROM {source} \
+             WHERE deal_ym BETWEEN '{first}' AND '{last}' AND (dataset_slug, deal_ym) IN (VALUES {months});",
+            columns = contract
+                .columns
+                .iter()
+                .map(|column| column.name)
+                .collect::<Vec<_>>()
+                .join(", "),
+            source = with_contract_columns(connection, contract, head)?,
+            first = of(objects.iter().map(|object| &object.month).min()),
+            last = of(objects.iter().map(|object| &object.month).max()),
+            months = months.join(", "),
+        ))
+        .context("DuckDB failed to read the months' rows at the head")
+}
+
 /// Builds `rt_changes` from `rt_staged`: what the month's export changes.
 ///
 /// The month's new or changed names and a removal marker per current name the export no longer
-/// holds, compared with that month's current rows at `head` only (an export is the whole
-/// month). Returns (rows, of them markers).
+/// holds, compared with that month's current rows in `rt_head` ([`read_months`]) only (an export is
+/// the whole month). Returns (rows, of them markers).
 ///
 /// # Errors
 /// Returns a `DuckDB` failure, or a load identity that holds a quote.
 pub fn month_changes(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
-    head: Option<i64>,
     object: &PlannedObject,
     ingested_at_epoch_seconds: i64,
 ) -> anyhow::Result<(u64, u64)> {
@@ -855,9 +903,8 @@ pub fn month_changes(
     silver_changes::removal_changes_within(
         stage,
         contract,
-        head,
-        "rt_staged",
-        "rt_changes",
+        "rt_head",
+        ("rt_staged", "rt_changes"),
         &format!(
             "dataset_slug = '{}' AND deal_ym = '{}'",
             object.dataset, object.month

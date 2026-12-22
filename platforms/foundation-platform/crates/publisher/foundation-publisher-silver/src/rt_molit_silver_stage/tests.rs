@@ -226,13 +226,33 @@ fn a_lot_is_placed_on_a_served_parcel_and_the_month_is_compared_with_itself() ->
         ]
     );
     // No snapshot yet: every row is new, and there is nothing to mark removed.
-    let (rows, removed) = month_changes(&stage, table, None, &object, INGESTED)?;
+    let months = std::slice::from_ref(&object);
+    read_months(&stage, table, None, months)?;
+    let (rows, removed) = month_changes(&stage, table, &object, INGESTED)?;
     assert_eq!((rows, removed), (5, 0));
     let checks = silver_changes::result_checks(&stage, table, "rt_changes")?;
     assert_eq!(
         (checks.rows, checks.duplicate_keys, checks.missing_required),
         (5, 0, 0)
     );
+    // A head that holds them, and the same deals under another month and another kind: only this month is
+    // read, and nothing of it changed.
+    stage.connection().execute_batch(
+        "CREATE TABLE head_fixture AS SELECT * FROM rt_changes \
+         UNION ALL SELECT * REPLACE ('209812' AS deal_ym) FROM rt_changes \
+         UNION ALL SELECT * REPLACE ('another_kind' AS dataset_slug) FROM rt_changes;",
+    )?;
+    read_months(&stage, table, Some("head_fixture"), months)?;
+    let held: i64 = stage
+        .connection()
+        .query_row("SELECT count(*) FROM rt_head", [], |row| row.get(0))?;
+    assert_eq!(held, 5);
+    assert_eq!(month_changes(&stage, table, &object, INGESTED)?, (0, 0));
+    // A deal the export no longer holds gets a removal marker.
+    stage
+        .connection()
+        .execute_batch("DELETE FROM rt_staged WHERE jibun_masked;")?;
+    assert_eq!(month_changes(&stage, table, &object, INGESTED)?, (1, 1));
     Ok(())
 }
 
