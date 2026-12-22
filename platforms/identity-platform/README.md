@@ -64,24 +64,57 @@ Zitadel 과 로그인 화면은 늘 같은 판으로 함께 올립니다. 버전
 
 메일 링크(초대, 비밀번호 재설정)는 요청한 브라우저에서 한 시간 안에 열어야 원래 앱으로 돌아갑니다. 그 밖에는 비밀번호를 정한 뒤 기본 주소로 갑니다. 직원은 더니어, 회원은 공짱 첫 화면입니다(`infra/identity-zitadel` 의 `default_redirect_uri`).
 
-## 직원 비상 계정
+## 직원이 못 들어올 때
 
-직원의 2단계 인증은 선택입니다(`config/staff-login-policy.v1.json`, 사장 결정 12-21). 등록한 사람은 로그인마다 그 수단을 써야 하므로, 사장이 2단계 수단을 잃으면 사장 계정이 잠깁니다. 이를 막는 것이 비상 계정입니다(규모 장부 S29, 계약 `identity.break_glass`).
+직원은 비밀번호만으로 로그인합니다. 2단계(인증 앱, 패스키)는 원하는 사람만 등록하고, 등록한 사람은 로그인마다 그 수단을 씁니다(`config/staff-login-policy.v1.json`). 그래서 인증 앱을 잃은 직원과 잠긴 직원에게는 돌아오는 길이 필요합니다. 비밀번호를 잊은 사람은 로그인 화면의 재설정 메일로 스스로 돌아옵니다.
 
-| 항목 | 내용 |
-| :--- | :--- |
-| 계정 | 직원 조직의 사람 사용자 `break-glass`. 인스턴스 소유자(`IAM_OWNER`)라 콘솔에서 누구의 인증 수단이든 되돌릴 수 있습니다. 평소에는 쓰지 않습니다 |
-| 2단계 | 비밀번호(40자)와 TOTP 비밀값을 AWS 가 만들어 Secrets Manager `perfectory-platform/identity-break-glass` 에 둡니다. 설정 작업이 사용자를 만들 때 둘을 함께 넣으므로(쓰기 전용, 상태 파일에 남지 않음) 등록하는 손 단계가 없습니다 |
-| 경보 | Zitadel 콘솔은 ECS Exec 포트 포워딩으로만 열리므로, 쓰려면 AWS 접근이 먼저 필요합니다. 사람(루트·IAM 사용자·Identity Center 역할)이 이 비밀을 읽으면 그 자체가 사용이고, 곧바로 Slack 에 급한 경보가 갑니다(`infra/aws/identity-break-glass.tf`). 설정 작업이 시작할 때 읽는 것은 역할의 읽기라 경보를 내지 않습니다 |
-| 교체 | 계약의 `identity.break_glass.generation` 을 1 올리면 새 비밀번호·TOTP 와 새 사용자가 만들어집니다 |
+**먼저 쓸 길은 커밋 한 줄입니다.** 계약 `identity.recoveries` 에 한 줄을 더해 배포하면 신원 설정 작업이 한 번만 합니다. 비밀번호와 계정은 그대로입니다.
 
-쓸 때의 순서(사장 손 단계는 이것뿐이고, 평소에는 없습니다):
+```json
+{"user": "owner", "do": "remove_second_factors", "asked": "2026-12-25T09:00:00Z"}
+```
 
-1. AWS 에 로그인(IAM Identity Center)해 Secrets Manager 의 `perfectory-platform/identity-break-glass` 값을 봅니다. 이때 Slack 경보가 갑니다.
-2. 휴대폰 인증 앱에서 「키 직접 입력」으로 `totp_secret` 을 더합니다.
-3. 직원이 Zitadel 을 관리하는 길(ECS Exec 포트 포워딩)로 Zitadel 콘솔을 열고, `break-glass` 와 `password`, 인증 앱의 6자리로 로그인합니다.
-4. 사용자 → 잠긴 계정 → 인증 수단에서 잃어버린 OTP·패스키를 지웁니다. 그 사람은 다음 로그인 때 새 2단계를 등록합니다.
-5. 끝나면 `identity.break_glass.generation` 을 1 올려 커밋합니다(읽힌 비밀번호와 TOTP 를 버림).
+- `user` 는 `owner`(사장) 아니면 Zitadel 사용자 번호입니다. 공개 저장소이니 이름과 메일을 적지 않습니다. 번호는 아래 명령의 `ListUsers` 가 보여 줍니다.
+- `do` 는 `remove_second_factors`(2단계 전부 지우기)나 `unlock`(잠금 풀기)입니다. 둘 다 필요하면 두 줄을 씁니다.
+- `asked` 는 지금 시각(UTC)입니다. 하루가 지난 줄은 아무 일도 하지 않으므로 남겨 두어도 되고, 다시 필요하면 새 시각으로 한 줄을 더합니다.
+- 됐는지는 설정 작업의 로그가 말합니다: `recovery: <번호> had 1 second factors and has none now`, `recovery: <번호> is not locked`.
+
+**배포가 멈춰 있으면 손으로 합니다.** AWS 관리자로 로그인할 수 있는 사람만 할 수 있습니다. AWS 로그인은 AWS 자체 계정이라 Zitadel 이 멈춰도 됩니다. AWS CLI 와 Session Manager 플러그인, `jq` 가 있는 Git Bash 에서 차례대로 합니다.
+
+1. 로그인하고, 신원 서비스의 Exec 을 켜고, 새 작업이 뜨면 길을 엽니다. 이 창은 열어 둡니다.
+
+```bash
+export AWS_PROFILE=<관리자 프로필> AWS_REGION=ap-northeast-2 C=perfectory-platform N=perfectory-platform-identity
+aws sso login
+aws ecs update-service --cluster $C --service $N --enable-execute-command --force-new-deployment --query service.status
+aws ecs wait services-stable --cluster $C --services $N
+TASK=$(aws ecs list-tasks --cluster $C --service-name $N --query 'taskArns[0]' --output text)
+RUNTIME=$(aws ecs describe-tasks --cluster $C --tasks "$TASK" --query "tasks[0].containers[?name=='zitadel'].runtimeId" --output text)
+aws ssm start-session --target "ecs:${C}_${TASK##*/}_$RUNTIME" --document-name AWS-StartPortForwardingSession --parameters portNumber=8080,localPortNumber=18090
+```
+
+2. 다른 창에서 그 사람의 번호를 찾고, 2단계를 지우거나 잠금을 풉니다. 관리 토큰은 화면에 찍지 않습니다.
+
+```bash
+export AWS_PROFILE=<관리자 프로필> AWS_REGION=ap-northeast-2
+TOKEN=$(aws secretsmanager get-secret-value --secret-id perfectory-platform/identity-tokens --query SecretString --output text | jq -r .admin)
+call() { curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" -H 'x-zitadel-instance-host: accounts.perfectory.io' -H 'Content-Type: application/json' -d "$2" "http://localhost:18090/zitadel.user.v2.UserService/$1"; }
+call ListUsers '{"queries":[{"loginNameQuery":{"loginName":"<로그인 이름>"}}]}' | jq -r '.result[] | .userId + " " + .state'
+call ListAuthenticationFactors '{"userId":"<번호>"}' | jq -c '.result[]?'
+call RemoveTOTP '{"userId":"<번호>"}'                        # 인증 앱
+call RemoveU2F '{"userId":"<번호>","u2fId":"<바로 위의 id>"}'  # 보안 키
+call UnlockUser '{"userId":"<번호>"}'                        # 잠긴 계정
+```
+
+3. 첫 창을 닫고(Ctrl+C) Exec 을 끕니다.
+
+```bash
+aws ecs update-service --cluster $C --service $N --disable-execute-command --force-new-deployment --query service.status
+```
+
+`x-zitadel-instance-host` 를 빼면 Zitadel 은 `Instance not found` 라고 답합니다. 같은 까닭으로 이 길에서 브라우저로 여는 Zitadel 콘솔은 빈 화면입니다.
+
+비상 계정 `break-glass`(계약 `identity.break_glass`)는 콘솔로 들어가는 옛 길이고, 위 길이 운영에서 되는 것을 본 뒤 지웁니다.
 
 2단계 수단을 둘 이상 두라는 안내는 지금 로그인 화면에도 정책에도 없습니다. Zitadel v4.23 로그인 정책은 수단의 개수를 요구하거나 권하는 설정이 없고, Login V2 는 수단이 하나도 없을 때만 등록 화면을 띄웁니다(`apps/login` 의 `choose-second-factor-to-setup`). 복구 코드는 API(`GenerateRecoveryCodes`)에만 있고 Login V2 로그인 화면에서는 쓸 수 없습니다.
 

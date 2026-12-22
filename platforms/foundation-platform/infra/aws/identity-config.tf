@@ -50,6 +50,7 @@ locals {
     { name = "TF_VAR_member_project_name", value = local.zitadel.member_project },
     { name = "TF_VAR_audiences", value = jsonencode(local.identity.audiences) },
     { name = "TF_VAR_member_login_policy", value = file("${local.identity_platform}/config/member-login-policy.v1.json") },
+    { name = "TF_VAR_recoveries", value = jsonencode(local.contract.identity.recoveries) },
     # Its generation renews the break-glass account: a new one is a new configuration, which makes the new user.
     { name = "TF_VAR_break_glass", value = jsonencode({ username = local.contract.identity.break_glass.username, generation = local.contract.identity.break_glass.generation }) },
     { name = "TF_VAR_synthetic_members", value = jsonencode(local.contract.identity.synthetic_members) },

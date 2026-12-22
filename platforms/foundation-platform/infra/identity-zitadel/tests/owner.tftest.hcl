@@ -33,6 +33,7 @@ variables {
   load_test             = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.load_test)
   member_import         = jsondecode(file("../../config/aws-platform.contract.json")).member_import.active
   member_link           = { username = jsondecode(file("../../config/aws-platform.contract.json")).identity.zitadel.member_link_username, token_expires = jsondecode(file("../../config/aws-platform.contract.json")).identity.zitadel.member_link_token_expires }
+  recoveries            = []
   smtp_user             = "synthetic"
   smtp_password         = "synthetic" # gitleaks:allow (a synthetic test value, not a credential)
   member_org_name       = "Members"
@@ -244,4 +245,59 @@ run "a_slot_that_is_not_an_address_renames_nobody" {
     values = { user_ids = [] }
   }
   expect_failures = [terraform_data.owner_login]
+}
+
+run "no_line_lets_nobody_in" {
+  command = plan
+  override_data {
+    target = data.zitadel_human_users.owner_setup
+    values = { user_ids = ["999999999999999999"] }
+  }
+  assert {
+    condition     = length(terraform_data.recovery) == 0
+    error_message = "a recovery runs without a line of the contract"
+  }
+}
+
+# A state made again meets the lines of old days: only today's runs.
+run "a_recovery_runs_within_its_day_alone" {
+  command = plan
+  variables {
+    recoveries = [
+      { user = "999999999999999999", do = "remove_second_factors", asked = "2026-01-01T00:00:00Z" },
+      { user = "owner", do = "unlock", asked = timeadd(timestamp(), "-23h") },
+    ]
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_setup
+    values = { user_ids = ["999999999999999999"] }
+  }
+  assert {
+    condition     = [for key in keys(terraform_data.recovery) : split(" ", key)[1]] == ["unlock"]
+    error_message = "an old line runs, or a new one does not"
+  }
+}
+
+run "a_name_is_no_recovery" {
+  command = plan
+  variables {
+    recoveries = [{ user = "someone@example.test", do = "unlock", asked = "2026-01-01T00:00:00Z" }]
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_setup
+    values = { user_ids = ["999999999999999999"] }
+  }
+  expect_failures = [var.recoveries]
+}
+
+run "a_day_to_come_is_no_recovery" {
+  command = plan
+  variables {
+    recoveries = [{ user = "999999999999999999", do = "unlock", asked = "2099-01-01T00:00:00Z" }]
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_setup
+    values = { user_ids = ["999999999999999999"] }
+  }
+  expect_failures = [var.recoveries]
 }
