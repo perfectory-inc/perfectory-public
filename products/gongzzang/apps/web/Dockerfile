@@ -2,7 +2,7 @@
 # with the other AWS images (scripts/deploy/aws-images-build.py), after scripts/ci/generate-declared.sh wrote the
 # web's generated files (lib/platform-hosts.json, lib/listings/listing-filters.json, lib/listings/listing-report.json). One image serves every
 # environment: what differs between them is read at run time (lib/env.ts), never inlined at build.
-FROM node:24.22.3-bookworm@sha256:49f7adaf9f1574bc45c20ea317139b39a59d7e758d0e93745e112fd85cb42623 AS builder
+FROM node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f AS builder
 WORKDIR /app
 # pnpm's version is package.json `packageManager`; corepack reads it. Only the web and the packages it uses install.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml /app/
@@ -28,7 +28,7 @@ RUN NEXT_TELEMETRY_DISABLED=1 \
     INTERNAL_AUTH_SECRET=image-build-internal-auth-secret-32-ok \
     pnpm --filter @gongzzang/web build
 
-FROM node:24.22.3-bookworm@sha256:49f7adaf9f1574bc45c20ea317139b39a59d7e758d0e93745e112fd85cb42623 AS runtime
+FROM node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f AS runtime
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=builder /app/apps/web/.next/standalone /app
