@@ -176,10 +176,13 @@
       "automerge": true
     },
     {
+      "description": "Outside the pull request limit: a base image's security fixes arrive as a new digest of the same tag, and on 2026-12-21 the open drafts of minor updates held all six places, so none arrived.",
       "matchDatasources": ["docker"],
       "matchUpdateTypes": ["patch", "digest", "pin", "pinDigest"],
       "groupName": "container image patch updates",
-      "automerge": true
+      "automerge": true,
+      "prConcurrentLimit": 0,
+      "branchConcurrentLimit": 0
     },
     {
       "matchDatasources": ["pypi"],
