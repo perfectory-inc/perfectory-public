@@ -9,6 +9,13 @@
 // visitor_rate_limit); RETRY_AFTER_SECONDS, the allowance's period, sent with a 429.
 // No path is written here.
 //
+// KEYS, written into this module as ROUTES is, are the key ledger's active keys (config/api-keys.contract.json) by their
+// SHA-256. A partner's server calls API Gateway (infra/aws api-keys.tf), which counts its key's monthly quota and adds
+// the key's own API Gateway id in KEY_ID_HEADER; the partner does not know that id, so a key sent straight here, past
+// its quota, is refused like an unknown one. This check is the authentication (AWS: an API Gateway key is for usage
+// plans, not for authentication). A method whose OpenAPI security asks scopes needs a key that holds them all. A key
+// bound to a recipient (customers:read) is told to the service by RECIPIENT_HEADER; a caller's own never passes.
+//
 // Each GET's body is kept in this data centre's cache (Cloudflare's Cache API) under the service URL and asked again
 // with its ETag every time: the service answers 304 with no body while it is unchanged
 // (crates/technical/foundation-http-validators), so AWS sends headers instead of the page, and a new publish is a new
@@ -18,6 +25,11 @@
 // answer to a request that carries a token is never kept, so no one is served another person's page.
 
 const ROUTES = [];
+const KEYS = {};
+
+const KEY_HEADER = "x-api-key";
+const KEY_ID_HEADER = "x-api-key-id";
+const RECIPIENT_HEADER = "x-customer-recipient";
 
 // if-match: a listing write names the version it changes (foundation-listing-api write.rs).
 const FORWARDED_HEADERS = ["accept", "if-none-match", "if-match", "authorization", "content-type"];
@@ -59,13 +71,21 @@ async function served(request, env, send, store, later) {
   }
   const route = matching.find((r) => r.methods.includes(request.method));
   if (!route) return problem(405, "Method Not Allowed", `This path takes ${allow}.`, { allow });
+  const caller = await keyHolder(request, env);
   if (!(await loadTest(request, env))) {
-    const { success } = await env.VISITOR_RATE_LIMIT.limit({ key: visitorAddress(request, env) });
+    // A key has its own allowance: every partner's server arrives from API Gateway's addresses.
+    const { success } = await env.VISITOR_RATE_LIMIT.limit({ key: caller?.id ?? visitorAddress(request, env) });
     if (!success) {
       return problem(429, "Too Many Requests", "This address has asked too often; wait a few seconds.", {
         "retry-after": env.RETRY_AFTER_SECONDS ?? "10",
       });
     }
+  }
+  if (caller === undefined) return problem(401, "Unauthorized", "This key is not in use, or did not come through the partners' address.");
+  const scopes = route.scopes?.[request.method];
+  if (scopes && !caller) return problem(401, "Unauthorized", "This operation needs a key.");
+  if (scopes && !scopes.every((scope) => caller.scopes.includes(scope))) {
+    return problem(403, "Forbidden", `This key does not hold ${scopes.join(", ")}.`);
   }
 
   const headers = new Headers({
@@ -76,8 +96,10 @@ async function served(request, env, send, store, later) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
+  if (caller?.recipient) headers.set(RECIPIENT_HEADER, caller.recipient);
   const target = `https://${route.origin}${url.pathname}${url.search}`;
-  const shared = request.method === "GET" && !request.headers.has("authorization") ? store : null;
+  // An answer for one recipient is that recipient's alone.
+  const shared = request.method === "GET" && !request.headers.has("authorization") && !caller?.recipient ? store : null;
   const kept = shared ? await shared.match(target) : undefined;
   if (kept?.headers.get("etag")) headers.set("if-none-match", kept.headers.get("etag"));
   // Read whole: a write's body is a small JSON document, and a buffer needs no streaming (duplex) mode.
@@ -117,6 +139,17 @@ function visitorAddress(request, env) {
   return request.headers.get("cf-connecting-ip") ?? "unknown";
 }
 
+/** The ledger's key `request` carries: null with none, undefined when it is not an active key that came through API
+ * Gateway. */
+async function keyHolder(request, env) {
+  const key = request.headers.get(KEY_HEADER);
+  if (key === null) return null;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+  const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const held = env.KEYS?.[hash];
+  return held && request.headers.get(KEY_ID_HEADER) === held.gateway_key ? held : undefined;
+}
+
 /** Whether `request` carries our load test's token. Both sides are hashed so the comparison runs over equal lengths
  * whatever was sent, every byte compared (edge-worker sameToken). */
 async function loadTest(request, env) {
@@ -149,5 +182,5 @@ function problem(status, title, detail, headers = {}) {
 }
 
 export default {
-  fetch: (request, env, ctx) => answer(request, { ...env, ROUTES }, fetch, caches.default, (promise) => ctx.waitUntil(promise)),
+  fetch: (request, env, ctx) => answer(request, { ...env, ROUTES, KEYS }, fetch, caches.default, (promise) => ctx.waitUntil(promise)),
 };

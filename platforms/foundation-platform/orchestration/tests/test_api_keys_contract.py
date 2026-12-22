@@ -13,11 +13,13 @@ import re
 import unittest
 
 import aws_stack
-from aws_stack import statements
+from aws_stack import body, statements
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 LEDGER = json.loads((PLATFORM / "config" / "api-keys.contract.json").read_text(encoding="utf-8"))
+EDGE = PLATFORM / "infra" / "identity-edge"
 CI = PLATFORM / "infra" / "aws-ci"
+WORKER = (EDGE / "api-edge.mjs").read_text(encoding="utf-8")
 
 
 def problems(ledger) -> list[str]:
@@ -72,6 +74,8 @@ class OnlyThroughTheGateway(unittest.TestCase):
                          "context.identity.apiKeyId")
         self.assertEqual(resources["aws_api_gateway_usage_plan_key"]["keys"]["usage_plan_id"],
                          "${aws_api_gateway_usage_plan.keys[each.value.tier].id}")
+        for name, field in (("KEY_HEADER", "header"), ("KEY_ID_HEADER", "id_header")):
+            self.assertIn(f'const {name} = "{LEDGER[field]}";', WORKER)
 
     def test_only_a_hash_leaves_the_stack_and_a_revoked_key_is_off(self) -> None:
         resources = aws_stack.stack()["resource"]
@@ -81,11 +85,19 @@ class OnlyThroughTheGateway(unittest.TestCase):
         stored = resources["aws_ssm_parameter"]["api_key_hashes"]
         self.assertEqual(stored["value"].count("aws_api_gateway_api_key.keys[each.key].value"), 1)
         self.assertIn("sha256(aws_api_gateway_api_key.keys[each.key].value)", stored["value"])
+        edge = (EDGE / "api-edge.tf").read_text(encoding="utf-8")
+        self.assertIn('if try(local.api_ledger.keys[basename(name)].status, "") == "active"', edge)
+
+    def test_an_operation_that_names_no_security_takes_its_document_s(self) -> None:
+        # As OpenAPI reads it: never open by omission.
+        edge = (EDGE / "api-edge.tf").read_text(encoding="utf-8")
+        self.assertIn('try(operation.security, jsondecode(file("${path.module}/../../${document}")).security, [])', edge)
 
     def test_the_edge_apply_reads_the_hashes_and_writes_none(self) -> None:
         hashes = statements("data.aws_iam_policy_document.cloudflare", CI)["ReadTheKeyHashes"]
         self.assertEqual(hashes["actions"], ["ssm:GetParametersByPath"])
         self.assertIn("api-keys.contract.json", hashes["resources"][0])
+        self.assertTrue(body("data.aws_ssm_parameters_by_path.api_keys", EDGE))
 
 
 if __name__ == "__main__":

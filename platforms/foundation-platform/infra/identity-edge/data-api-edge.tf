@@ -4,7 +4,7 @@
 #
 # Staff reach the hostname (the console's Access policy, console-edge.tf) and so does the API edge Worker (api-edge.tf,
 # its Access service token): the public asks the edge (api.perfectory.io), as for the listing API; the key check joins
-# that Worker when the key ledger exists.
+# that Worker (config/api-keys.contract.json).
 
 locals {
   data_api        = local.platform.data_api

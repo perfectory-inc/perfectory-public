@@ -7,24 +7,48 @@
 locals {
   api_edge = local.platform.api_edge
   # Every operation of every fronted document: its service's hostname, its path as an anchored pattern (a {parameter}
-  # is one segment), its methods.
+  # is one segment), its methods, and the scopes a method asks of a key (its security under the ledger's scheme; a
+  # method without one is as open as its document says). An operation without its own security takes its document's.
   api_edge_routes = flatten([for service, document in local.api_edge.apis : [
     for route, operations in jsondecode(file("${path.module}/../../${document}")).paths : {
       origin  = local.platform[service].hostname
       pattern = "^${replace(route, "/\\{[^/}]+\\}/", "[^/]+")}$"
       methods = sort([for method in keys(operations) : upper(method) if contains(["get", "put", "post", "delete", "patch"], method)])
+      scopes = { for method, scopes in {
+        for method, operation in operations : method => [
+          for requirement in try(operation.security, jsondecode(file("${path.module}/../../${document}")).security, []) :
+          requirement[local.api_ledger.security_scheme] if contains(keys(requirement), local.api_ledger.security_scheme)
+        ] if contains(["get", "put", "post", "delete", "patch"], method)
+      } : upper(method) => distinct(flatten(scopes)) if length(scopes) > 0 }
     }
   ]])
+  # The key ledger's active keys by their SHA-256. infra/aws api-keys.tf puts one parameter a key, named by its ledger
+  # id: the hash and the key's API Gateway id, never the value.
+  api_ledger = jsondecode(file("${path.module}/../../config/api-keys.contract.json"))
+  api_edge_keys = { for index, name in data.aws_ssm_parameters_by_path.api_keys.names :
+    jsondecode(nonsensitive(data.aws_ssm_parameters_by_path.api_keys.values[index])).sha256 => {
+      id          = basename(name)
+      gateway_key = jsondecode(nonsensitive(data.aws_ssm_parameters_by_path.api_keys.values[index])).gateway_key
+      scopes      = local.api_ledger.keys[basename(name)].scopes
+      recipient   = try(local.api_ledger.keys[basename(name)].recipient, null)
+    } if try(local.api_ledger.keys[basename(name)].status, "") == "active"
+  }
   # The table goes into the module, not a binding: a JSON binding holds at most 5 KB (Workers limits, environment
   # variable size; Cloudflare 10054 at 6.7 kB, cloudflare-apply 50759153608, 2026-12-21), the script 64 MiB.
   api_edge_source     = file("${path.module}/api-edge.mjs")
   api_edge_routes_tag = "const ROUTES = [];"
+  api_edge_keys_tag   = "const KEYS = {};"
   # The Seoul front (config/cdn-front-door.contract.json doors.api): CloudFront answers the public hostname and asks
   # the Worker on the door's origin hostname, its one custom domain.
   api_edge_front  = jsondecode(file("${path.module}/../../config/cdn-front-door.contract.json"))
   api_edge_door   = local.api_edge_front.doors.api
   api_edge_domain = local.api_edge_door.origin_hostname
   api_edge_viewer = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).visitor_rate_limit
+}
+
+# Empty until the first key: an empty path is an empty list.
+data "aws_ssm_parameters_by_path" "api_keys" {
+  path = trimsuffix(local.api_ledger.ssm_path, "/")
 }
 
 # Our load test's token (contract checks.load.load_tokens api_edge, collect.minted_source_secrets minted_by): made here,
@@ -72,7 +96,9 @@ resource "cloudflare_zero_trust_access_policy" "api_edge" {
 resource "cloudflare_workers_script" "api_edge" {
   account_id         = var.account_id
   script_name        = local.api_edge.worker
-  content            = replace(local.api_edge_source, local.api_edge_routes_tag, "const ROUTES = ${jsonencode(local.api_edge_routes)};")
+  content = replace(replace(local.api_edge_source,
+    local.api_edge_routes_tag, "const ROUTES = ${jsonencode(local.api_edge_routes)};"),
+  local.api_edge_keys_tag, "const KEYS = ${jsonencode(local.api_edge_keys)};")
   main_module        = "api-edge.mjs"
   compatibility_date = local.api_edge.compatibility_date
   bindings = [
@@ -94,8 +120,8 @@ resource "cloudflare_workers_script" "api_edge" {
   observability = { enabled = true }
   lifecycle {
     precondition {
-      condition     = length(split(local.api_edge_routes_tag, local.api_edge_source)) == 2
-      error_message = "api-edge.mjs declares its route table exactly once as `const ROUTES = [];`, which the upload replaces."
+      condition     = alltrue([for tag in [local.api_edge_routes_tag, local.api_edge_keys_tag] : length(split(tag, local.api_edge_source)) == 2])
+      error_message = "api-edge.mjs declares its route table and its keys exactly once each, as `const ROUTES = [];` and `const KEYS = {};`, which the upload replaces."
     }
   }
 }
