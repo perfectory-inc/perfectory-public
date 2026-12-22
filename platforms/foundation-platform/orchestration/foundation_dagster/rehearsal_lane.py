@@ -3,7 +3,7 @@ checked and compared with the table's head, and nothing committed (the publisher
 
 It is an op's job and no run of the lane's assets: a materialization would take the moved inputs and the new code
 version as handled, and the lane would not build them. The lanes that have one are those the contract launches it of
-(checks.launch.lanes, `job` rehearsal); prod-check launch-run alone starts it."""
+(checks.launch.lanes, `jobs` rehearsal); prod-check launch-run alone starts it."""
 
 import json
 import pathlib
@@ -66,4 +66,4 @@ def jobs(lanes, platform, job_list, launcher):
     """The rehearsal jobs of the lanes among `lanes`; `launcher` is lanes.pipes_launcher."""
     return [rehearsal_job(job_id, lanes[job_id], platform, job_list, launcher)
             for job_id, entry in sorted(platform["checks"]["launch"]["lanes"].items())
-            if entry.get("job") == REHEARSAL and job_id in lanes]
+            if REHEARSAL in entry.get("jobs", ()) and job_id in lanes]
