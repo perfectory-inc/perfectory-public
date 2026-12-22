@@ -30,7 +30,7 @@ use foundation_publisher_silver::{
     },
     legal_dong_pairing_stage::{
         at_head, export_changes, export_official_links, export_snapshot, polygon_bound,
-        read_edition_parcels, report_polygons, stage_append, stage_unit, write_append, AppendUnit,
+        report_polygons, stage_append, stage_unit, write_append, AppendUnit, EditionParcels,
         PolygonCounts, APPENDED_FILE, CHANGE_TABLE, HELD_FILE, HISTORY_TABLE, LINKS_FILE,
         PARCEL_TABLE, PROJECTION_FILE, RECORDED_FILE, REVIEW_HANDOFF_FILE, SNAPSHOT_FILE,
         SNAPSHOT_TABLE, STEWARD_FOLD_FILE, SUMMARY_FILE, VALIDATE_FILE,
@@ -128,6 +128,12 @@ fn judge(directory: &Path, parcel_head: i64) -> anyhow::Result<Judged> {
     let stage = stage_in(directory)?;
     let parcels = at_head(&stage, contract(PARCEL_TABLE.as_str())?, parcel_head)?;
     let bound = polygon_bound()?;
+    let source = EditionParcels {
+        stage: &stage,
+        source: &parcels,
+        contract: &parcel_source,
+        bound,
+    };
     let mut polygons = PolygonCounts::new();
     let read = edition_evidence(&rows, &parcel_source, |edition, codes, lots| {
         let codes = codes
@@ -135,16 +141,7 @@ fn judge(directory: &Path, parcel_head: i64) -> anyhow::Result<Judged> {
             .filter(|code| sido.as_deref().is_none_or(|sido| code.starts_with(sido)))
             .cloned()
             .collect();
-        read_edition_parcels(
-            &stage,
-            &parcels,
-            &parcel_source,
-            bound,
-            &mut polygons,
-            edition,
-            &codes,
-            lots,
-        )
+        source.read(&mut polygons, edition, &codes, lots)
     });
     // The lane declares the gate's check, so every read reports its verdict, a refused one too.
     report_polygons(&polygons, bound)?;

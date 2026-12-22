@@ -7,8 +7,8 @@ use lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name;
 use serde_json::{json, Value};
 
 use super::{
-    export_changes, export_official_links, export_snapshot, newest_snapshot, read_edition_parcels,
-    stage_append, stage_crosswalk, stage_unit, write_append, AppendUnit, PolygonCounts,
+    export_changes, export_official_links, export_snapshot, newest_snapshot, stage_append,
+    stage_crosswalk, stage_unit, write_append, AppendUnit, EditionParcels, PolygonCounts,
     APPEND_FILE, CHANGE_TABLE, CROSSWALK_TABLE, LINKS_FILE, POLYGON_GATE, RECORDED_FILE,
     SNAPSHOT_FILE,
 };
@@ -330,9 +330,13 @@ fn an_editions_parcels_are_read_with_their_land_and_a_point_is_skipped_and_count
     };
     let mut counts = PolygonCounts::new();
     let read = |bound, counts: &mut PolygonCounts, edition: &str, lots| {
-        read_edition_parcels(
-            &stage, "parcels", &contract, bound, counts, edition, &codes, lots,
-        )
+        EditionParcels {
+            stage: &stage,
+            source: "parcels",
+            contract: &contract,
+            bound,
+        }
+        .read(counts, edition, &codes, lots)
     };
     let parcels = read(lenient, &mut counts, "209906", None)?.context("loaded")?;
     let [(pnu, jimok, area)] = parcels.as_slice() else {
