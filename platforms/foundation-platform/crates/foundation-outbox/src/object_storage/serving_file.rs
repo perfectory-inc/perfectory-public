@@ -176,14 +176,28 @@ impl<T: DeserializeOwned + Serialize + Send + Sync> ServingFileStore<T> {
     /// The store refuses, or the bytes are not the record's.
     pub async fn take(&self, record: &ServingFile<T>, path: &Path) -> Result<(), PublishError> {
         let aside = path.with_extension("next");
-        let bytes = self.storage.get_file(&record.key, &aside).await?;
-        if bytes != record.bytes || file_sha256(&aside)? != record.sha256 {
+        let taken = self.take_aside(record, &aside, path).await;
+        if taken.is_err() {
+            // Half a file would fill the disk the service answers from.
+            let _ = std::fs::remove_file(&aside);
+        }
+        taken
+    }
+
+    async fn take_aside(
+        &self,
+        record: &ServingFile<T>,
+        aside: &Path,
+        path: &Path,
+    ) -> Result<(), PublishError> {
+        let bytes = self.storage.get_file(&record.key, aside).await?;
+        if bytes != record.bytes || file_sha256(aside)? != record.sha256 {
             return Err(refused(format!(
                 "{} is not the file its record names",
                 record.key
             )));
         }
-        std::fs::rename(&aside, path).map_err(|error| {
+        std::fs::rename(aside, path).map_err(|error| {
             refused(format!(
                 "failed to move a serving file to {}: {error}",
                 path.display()

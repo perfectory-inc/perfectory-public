@@ -32,7 +32,7 @@ pub struct Place {
     pub place_id: String,
     /// What kind of place it is (`parcel`, `building`, …).
     pub unit: String,
-    /// The 시도 the registry keeps it under.
+    /// The 시도 the registry keeps it under, or `national` (a 읍면동's).
     pub scope: String,
     /// `current`, `historic` or `redirected`.
     pub status: String,
