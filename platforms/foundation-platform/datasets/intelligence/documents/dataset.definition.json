@@ -55,10 +55,11 @@
       "id": "gold-complex-document-facts",
       "type": "gold_table",
       "title": "산업단지 고시에서 읽은 사실(패널용)",
-      "description": "단지마다 패널이 말해도 되는 사실: 손 확인 정밀도 관문을 넘은 사실 종류만, 종류마다 그것을 말하는 가장 새 고시의 첨부 하나에서, 읽은 쪽과 함께. 사실 작업의 접기 단계가 그 run 에 사실이 쌓인 첨부의 단지만 한 줄씩 쌓고, 단지마다 가장 새 줄이 현재다. 관문이나 사실 판이 바뀌면 전부 다시 접는다(선언된 예외). 첫 run 전이라 아직 흐르지 않는다.",
-      "status": "contract_only",
+      "description": "단지마다 가장 새 고시부터 열어 처음으로 스스로 맞는 용지별 면적표(행의 합이 합계와 같다) 하나와 그 고시·쪽을 적는다. 표를 못 찾은 단지는 고시만 적고 \"못 읽음\"이다. 새 고시가 오거나 공식 면적이나 읽는 규칙이 바뀐 단지만 다시 읽어 한 줄 쌓고, 단지마다 가장 새 줄이 현재다. 공식 장부와의 관계는 내보낼 때마다 다시 정한다.",
+      "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
         "platforms/intelligence-platform/config/document-extraction.contract.json"
       ]
@@ -110,34 +111,54 @@
       "description": "사실 판마다 문서 하나를 읽은 기록을 사실보다 뒤에 쌓는다. 첫 run 전이라 아직 흐르지 않는다."
     },
     {
-      "from": "intelligence-document-fact",
-      "to": "gold-complex-document-facts",
-      "relation": "feeds",
-      "status": "partial",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/intelligence_documents_load.rs"
-      ],
-      "description": "인용 달린 사실 가운데 관문이 들인 (종류, 방법, 쪽 방법)만 단지의 패널 문서로 접는다. 첫 run 전이라 아직 흐르지 않는다."
-    },
-    {
       "from": "silver-industrial-complex-notice-attachment",
       "to": "gold-complex-document-facts",
       "relation": "feeds",
-      "status": "partial",
+      "status": "implemented",
       "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/intelligence_documents_load.rs"
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
+        "platforms/intelligence-platform/jobs/document_text/document_text/area_run.py"
       ],
-      "description": "사실의 첨부 해시를 그 단지 코드와 첨부 순서로 잇는다. 첫 run 전이라 아직 흐르지 않는다."
+      "description": "단지의 고시 첨부(PDF·HWP·HWPX)를 새 고시부터 연다."
     },
     {
       "from": "silver-industrial-complex-notice-detail",
       "to": "gold-complex-document-facts",
       "relation": "feeds",
-      "status": "partial",
+      "status": "implemented",
       "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/intelligence_documents_load.rs"
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
+        "platforms/intelligence-platform/jobs/document_text/document_text/area_run.py"
       ],
-      "description": "고시 번호·제목·고시일: 종류마다 가장 새 고시를 고르고 출처로 적는다. 첫 run 전이라 아직 흐르지 않는다."
+      "description": "고시 번호·제목·날짜를 출처로 적는다."
+    },
+    {
+      "from": "gold-industrial-complex-profile",
+      "to": "gold-complex-document-facts",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
+        "platforms/intelligence-platform/jobs/document_text/document_text/area_run.py"
+      ],
+      "description": "표의 합계를 견줄 단지의 공식 면적을 읽는다. 바뀐 단지는 다시 읽는다."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "complex_document_facts",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "The 용지별 면적 of each industrial complex as its notices print it (publisher run-complex-document-facts): the complexes whose newest notice, official area or reading rules are not those of their row in gold.complex_document_facts are read newest notice first, a batch at a time, and each gets one appended row, its table or the notice that could not be read. The first run reads every complex (about 27 core-hours, measured 2026-12-23); a stopped run goes on where it was.",
+      "pipeline_graph_edges": [
+        "silver-industrial-complex-notice-attachment-to-gold-complex-document-facts",
+        "silver-industrial-complex-notice-detail-to-gold-complex-document-facts",
+        "gold-industrial-complex-profile-to-gold-complex-document-facts"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when a complex gets a new notice or its official area moves: `unchanged` otherwise."
+      }
     }
   ]
 }

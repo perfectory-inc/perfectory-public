@@ -247,6 +247,8 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
                 # photo copy read the confirmed listing photos (the reconciler to retire their old public copies).
                 self.assertTrue(BRONZE.match(prefix) or prefix == parcel["prefix"] or prefix in owned or prefix in reads
                                 or (prefix in MEDIA and name == "media_reconcile")
+                                # The notices' reader opens their stored attachments.
+                                or (prefix == MEDIA_FORMS["display"].split("{sha256}")[0] and name == "complex_document_facts")
                                 or (prefix == MEDIA_FORMS["listing_photo"].split("{sha256}")[0]
                                     and name in (aws_stack.contract()["customer_photos"]["lane"], "media_reconcile")),
                                 f"{name} reads {prefix}")

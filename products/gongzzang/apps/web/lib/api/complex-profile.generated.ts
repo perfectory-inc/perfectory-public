@@ -41,6 +41,12 @@ export const IndustrialComplexGoldProfileSchema = z.object({
           sha256: z.string().regex(/^[0-9a-f]{64}$/),
           media_format: z.string(),
         }),
+        standing: z.string().nullish(),
+        total_m2: z.number().nullish(),
+        register: z.object({
+          area_m2: z.number(),
+          as_of: z.string(),
+        }).nullish(),
         facts: z.array(z.object({
           value: z.object({
             label: z.string(),

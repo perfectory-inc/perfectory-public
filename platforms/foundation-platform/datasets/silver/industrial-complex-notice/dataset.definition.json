@@ -41,7 +41,7 @@
       "type": "silver_table",
       "title": "산업단지 고시 읽은 기록",
       "description": "ILIS 고시 상세를 읽을 때마다(실패 포함) 고시 하나에 한 행을 쌓는다: 고시 번호·단지 코드·제목·고시일·종류·첨부 수. 수집기가 다음 실행에 물을 고시를 이 표에서 계산한다.",
-      "status": "contract_only",
+      "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
@@ -53,8 +53,8 @@
       "id": "silver-industrial-complex-notice-attachment",
       "type": "silver_table",
       "title": "산업단지 고시 첨부",
-      "description": "고시마다 그 첨부(PDF·HWP·HWPX·ZIP·그림, 그 밖은 bin)를 내용 해시로 한 번씩 쌓는다: 파일 이름·제공자 크기·출처 URL·받은 시각·형식·바이트 수. 바이트는 공용 content-addressed 미디어 저장소에 한 번만 있다. 읽기·추출은 이 표로 저장소를 찾아 intelligence platform 이 ai-server 에서 나중에 한다",
-      "status": "contract_only",
+      "description": "고시마다 그 첨부(PDF·HWP·HWPX·ZIP·그림, 그 밖은 bin)를 내용 해시로 한 번씩 쌓는다: 파일 이름·제공자 크기·출처 URL·받은 시각·형식·바이트 수. 바이트는 공용 content-addressed 미디어 저장소에 한 번만 있다. 용지별 면적은 complex_document_facts 가 이 표로 저장소를 찾아 읽는다",
+      "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
@@ -68,7 +68,7 @@
       "from": "source-ilis",
       "to": "silver-industrial-complex-notice-detail",
       "relation": "feeds",
-      "status": "partial",
+      "status": "implemented",
       "via": [
         "collect-industrial-complex-notice-attachments",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines.rs"
@@ -82,7 +82,7 @@
       "from": "source-ilis",
       "to": "silver-industrial-complex-notice-attachment",
       "relation": "feeds",
-      "status": "partial",
+      "status": "implemented",
       "via": [
         "collect-industrial-complex-notice-attachments",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines.rs"
@@ -96,7 +96,7 @@
       "from": "silver-industrial-complex-notice-detail",
       "to": "source-ilis",
       "relation": "schedules",
-      "status": "partial",
+      "status": "implemented",
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_notice_collect.rs"
       ],

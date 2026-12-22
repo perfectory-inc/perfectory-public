@@ -1,0 +1,169 @@
+"""Each complex's 용지별 면적 from its notices: newest first, stopping at the first proven table.
+
+    python -m document_text.area_run --plan plan.jsonl --out area.jsonl [--jobs N]
+
+A plan line is one complex: its code, its official area and its attachments, newest notice first,
+each with the address its bytes are fetched from. An output line is one complex: `read` with the
+table and where it stands, `unread` with what its documents were, or `unreachable` when one of them
+did not download, which says nothing of the complex. A complex already in the
+output is not read again, so a stopped run goes on where it was.
+
+A notice that holds the complex's plan without giving it ends the search at that notice: its table
+says the official area and does not add up, or a later one that does not add up contradicts it
+(`newer_plan_unread`), or it adds up to another area (`newer_plan_other_area`, kept with its rows
+and the 기정 합계 beside its own: the official area there says the notice changes the very plan the official register still holds). What an older
+notice says is the plan it replaced.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import signal
+import tempfile
+import time
+import urllib.request
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from dataclasses import asdict
+from pathlib import Path
+
+from .area_table import AreaTable, Grid, page_grids, says_the_whole, standing_tables, whole_complex
+from .extract import convert_to_pdf
+
+DOCUMENT_SECONDS = 240
+# A page of a drawing holds tens of thousands of lines and no table worth their search.
+DRAWING_OBJECTS = 20_000
+# A plan of nearly the complex's area is its newer plan; one further off is a 단계's, or that of
+# another code of the same complex (their notices are shared), and says nothing of this one.
+NEARLY = 0.2
+NEWER_PLAN = ("newer_plan_unread", "newer_plan_other_area")
+
+
+class TooSlow(Exception):
+    pass
+
+
+class Unreachable(Exception):
+    pass
+
+
+def _expired(*_: object) -> None:
+    raise TooSlow
+
+
+def page_tables(pdf: Path) -> tuple[list[list[tuple[int, list[Grid]]]], int, int]:
+    """The grids of the pages that speak of 토지이용 (and of the page after each), by each reading of
+    the rules; the pages, and how many of them are pictures."""
+    import pdfplumber  # the image's pinned dependency; unit tests never reach here
+
+    read: list[tuple[int, tuple[list[Grid], ...]]] = []
+    pictures = 0
+    with pdfplumber.open(pdf) as document:
+        follows = False
+        for number, page in enumerate(document.pages, start=1):
+            text = re.sub(r"\s", "", page.extract_text() or "")
+            pictures += len(text) < 20
+            speaks = "토지이용" in text and sum(char.isdigit() for char in text) > 40
+            if (speaks or follows) and len(page.objects.get("line", [])) + len(page.rects) + len(page.curves) <= DRAWING_OBJECTS:
+                read.append((number, page_grids(page)))
+            follows = speaks
+            page.flush_cache()
+        readings = [[(number, grids[way]) for number, grids in read] for way in range(3)]
+        return readings, len(document.pages), pictures
+
+
+def changes(table: AreaTable, official: float) -> bool:
+    """Whether the table is of a plan that changes the one of the official area."""
+    return any(abs(total - official) <= 1.0 for total in table.replaced)
+
+
+def read_document(source: Path, media_format: str, official: float, scratch: Path) -> dict:
+    """What one document says of the complex: `read`, one of NEWER_PLAN, or why neither."""
+    pdf = source if media_format == "pdf" else convert_to_pdf(source, scratch, DOCUMENT_SECONDS // 2)
+    readings, pages, pictures = page_tables(pdf)
+    found, fallen = standing_tables(readings)
+    printed = any(says_the_whole(reading, official) for reading in readings) or any(abs(table.total - official) <= 1.0 for table in fallen)
+    found.sort(key=lambda entry: (not changes(entry[1], official), abs(entry[1].total - official)))
+    nearest = found[0][1].total if found else 0.0
+    for outcome, total in (("read", official), ("newer_plan_other_area", nearest)):
+        whole = whole_complex(found, total)
+        if whole and abs(total - official) <= official * NEARLY:
+            page, table = whole
+            rows = [asdict(row) for row in table.rows]
+            return {"outcome": outcome, "page_number": page, "total_m2": table.total, "replaced_m2": table.replaced, "rows": rows}
+    if printed:
+        return {"outcome": "newer_plan_unread"}
+    if found:
+        return {"outcome": "other_area", "totals": sorted({table.total for _, table in found})}
+    return {"outcome": "scan" if pictures * 2 > pages else "no_table"}
+
+
+def download(url: str, to: Path) -> None:
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as reply:
+                to.write_bytes(reply.read())
+            return
+        except OSError:
+            if attempt == 2:
+                raise Unreachable from None  # not its text: it may hold the address
+            time.sleep(2**attempt)
+
+
+def read_complex(plan: dict) -> dict:
+    line = {"official_complex_code": plan["official_complex_code"], "official_area_m2": plan["official_area_m2"], "outcome": "unread"}
+    seen: list[dict] = []
+    signal.signal(signal.SIGALRM, _expired)
+    replaced_by = None
+    for attachment in plan["attachments"]:
+        if replaced_by not in (None, attachment["notice_sequence"]):
+            break
+        note = {key: attachment[key] for key in ("sha256", "media_format", "notice_sequence")}
+        with tempfile.TemporaryDirectory(prefix="area-") as scratch:
+            source = Path(scratch) / f"document.{attachment['media_format']}"
+            try:
+                download(attachment["url"], source)
+                signal.alarm(DOCUMENT_SECONDS)
+                found = read_document(source, attachment["media_format"], plan["official_area_m2"], Path(scratch))
+            except TooSlow:
+                found = {"outcome": "too_slow"}
+            except Unreachable:
+                return {**line, "outcome": "unreachable", "before": seen}
+            except Exception as error:  # one file's failure is that file's outcome
+                found = {"outcome": "failed", "error": type(error).__name__}  # not its text: it may hold the address
+            finally:
+                signal.alarm(0)
+        if found["outcome"] == "read":
+            return {**line, **note, **found, "before": seen}
+        seen.append({**note, **found})
+        if found["outcome"] in NEWER_PLAN:
+            replaced_by = attachment["notice_sequence"]
+    return {**line, "before": seen}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--plan", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--jobs", type=int, default=8)
+    args = parser.parse_args(argv)
+    done = set()
+    if args.out.exists():
+        done = {json.loads(line)["official_complex_code"] for line in args.out.read_text(encoding="utf-8").splitlines()}
+    plans = [json.loads(line) for line in args.plan.read_text(encoding="utf-8").splitlines()]
+    plans = [plan for plan in plans if plan["official_complex_code"] not in done]
+    counts: Counter = Counter()
+    with ProcessPoolExecutor(args.jobs, max_tasks_per_child=20) as pool, args.out.open("a", encoding="utf-8") as out:
+        for finished in as_completed([pool.submit(read_complex, plan) for plan in plans]):
+            line = finished.result()
+            out.write(json.dumps(line, ensure_ascii=False) + "\n")
+            out.flush()
+            counts[line["outcome"]] += 1
+    print(json.dumps({"complexes": len(plans), **counts}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

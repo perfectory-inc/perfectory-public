@@ -355,6 +355,34 @@ impl R2ObjectStorage {
         &self.client
     }
 
+    /// An address the object `key` can be read from for `seconds`, for a reader that holds no key.
+    ///
+    /// # Errors
+    ///
+    /// Returns `PublishError` when the lifetime is over a week or the key pair cannot sign.
+    pub async fn signed_get_address(
+        &self,
+        key: &str,
+        seconds: u64,
+    ) -> Result<String, PublishError> {
+        let failed = |error: &dyn std::error::Error| {
+            PublishError::Infrastructure(format!("{key} cannot be signed: {error}"))
+        };
+        let expires = aws_sdk_s3::presigning::PresigningConfig::expires_in(
+            std::time::Duration::from_secs(seconds),
+        )
+        .map_err(|error| failed(&error))?;
+        let request = self
+            .client
+            .get_object()
+            .bucket(&self.bucket_name)
+            .key(key)
+            .presigned(expires)
+            .await
+            .map_err(|error| failed(&error))?;
+        Ok(request.uri().to_owned())
+    }
+
     /// The bucket this client names.
     #[must_use]
     pub fn bucket_name(&self) -> &str {

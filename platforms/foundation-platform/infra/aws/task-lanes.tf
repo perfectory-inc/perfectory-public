@@ -28,6 +28,16 @@ variable "tiles_image" {
   }
 }
 
+variable "documents_image" {
+  description = "The release's documents task image by digest (orchestration/deploy/Dockerfile.aws-documents, linux/arm64: the notices' reader, the publisher and the lane runner), from the commit's verified record; null: the record is of a release before that image, and there is no task definition yet."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.documents_image == null || (startswith(coalesce(var.documents_image, "-"), "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(coalesce(var.documents_image, "-"), "${local.contract.images.repository}@"))))
+    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+  }
+}
+
 locals {
   # Each lane with a task of its own (its whole run's, `task`, or its files', `files.task`), to that task in one shape:
   # the lane's role, and its agent and its disk beyond Fargate's default, or null.
@@ -44,7 +54,7 @@ locals {
     agent                 = try(task.agent, null)
   } }
   # Each task's image, by the name the release's record gives it (the task's image).
-  task_lane_images = { raon = var.raon_image, tiles = var.tiles_image }
+  task_lane_images = { raon = var.raon_image, tiles = var.tiles_image, documents = var.documents_image }
   # Each task's containers log to the platform's group, under the lane's prefix (the execution role's one grant).
   task_lane_logs = { for id, task in local.task_lanes : id => {
     logDriver = "awslogs"
