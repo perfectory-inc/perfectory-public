@@ -132,6 +132,7 @@ export function InquiryPage({ client, inquiryId }: { client: DawneerClient; inqu
               <h2 className="mt-6 text-sm font-semibold">첨부 (이름과 크기만 보입니다)</h2>
               <ul className="mt-1 text-sm text-slate-600">
                 {mail.data.attachments.map((file, index) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a read-only list; two attachments can share a name or have none
                   <li key={`${index}-${file.name}`}>
                     {file.name ?? "이름 없음"} ({kilobytes(file.size_bytes)})
                   </li>

@@ -226,6 +226,7 @@ export function CatalogSearch({ client }: { client: DawneerClient }) {
           {trail.length > 1 ? (
             <nav className="mb-2 flex flex-wrap items-center gap-1 text-xs text-slate-500">
               {trail.map((entity, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the trail only grows and is cut at its end, and may pass one table twice
                 <span key={`${entity.urn}-${index}`} className="flex items-center gap-1">
                   {index > 0 ? <span>›</span> : null}
                   <button

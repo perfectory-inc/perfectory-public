@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const packageRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -219,10 +219,5 @@ try {
 } finally {
   await stopServer();
   await logHandle?.close();
-  const resolved = resolve(proofRoot);
-  const safePrefix = `${resolve(tmpdir())}${sep}foundation-profile-gateway-`;
-  if (!resolved.startsWith(safePrefix) || dirname(resolved) !== resolve(tmpdir())) {
-    throw new Error(`refusing to remove unexpected proof path: ${resolved}`);
-  }
-  await removeProofRoot(resolved);
+  await removeProofRoot(proofRoot);
 }

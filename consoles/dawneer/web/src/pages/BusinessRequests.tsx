@@ -55,6 +55,7 @@ function Readings({ certificate }: { certificate: StaffBusinessCertificate }) {
 					/>
 					{certificate.evidence.map((e, at) => (
 						<span
+							// biome-ignore lint/suspicious/noArrayIndexKey: a read-only list; the same field can come twice
 							key={`${e.field}-${at}`}
 							aria-hidden="true"
 							className="absolute border-2 border-red-600 text-xs text-red-700"
@@ -75,6 +76,7 @@ function Readings({ certificate }: { certificate: StaffBusinessCertificate }) {
 			<figcaption>
 				<ol className="list-decimal pl-5">
 					{certificate.evidence.map((e, at) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: a read-only list; the same field can come twice
 						<li key={`${e.field}-${at}`}>
 							{FIELD_LABEL[e.field]} → {e.text} ({Math.round(e.confidence)}%)
 						</li>

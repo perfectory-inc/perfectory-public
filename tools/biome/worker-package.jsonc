@@ -1,6 +1,6 @@
 // What every Worker and console package (Dawneer's web, the foundation gateways) lints with besides
-// one-library-per-role.jsonc: their sources, not the build output or wrangler's state, and no rule set of
-// Biome's own. Each package's biome.json extends the two (root SSOT program item 13: five copies of this).
+// one-library-per-role.jsonc: their sources, not the build output or wrangler's state, with Biome's
+// recommended rules. Each package's biome.json extends the two (root SSOT program item 13: five copies of this).
 {
   "$schema": "https://biomejs.dev/schemas/2.5.12/schema.json",
   "files": {
@@ -8,7 +8,16 @@
   },
   "linter": {
     "rules": {
-      "preset": "none"
+      "preset": "recommended",
+      // A promise nobody waits for: its failure is lost, and a Worker may end before it does.
+      "nursery": { "noFloatingPromises": "error", "noMisusedPromises": "error" }
     }
-  }
+  },
+  "overrides": [
+    {
+      // A test that reads a missing value fails on the spot, which is what it is for.
+      "includes": ["**/test/**"],
+      "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }
+    }
+  ]
 }

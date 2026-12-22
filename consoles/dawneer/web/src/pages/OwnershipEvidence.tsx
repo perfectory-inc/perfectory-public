@@ -79,6 +79,7 @@ function DeedCard({
 				{deed.owners?.length ? (
 					<ol className="list-decimal pl-5">
 						{deed.owners.map((o, at) => (
+							// biome-ignore lint/suspicious/noArrayIndexKey: a read-only list; owners carry no name or number here
 							<li key={at}>
 								올린 회원 실명 {mark(o.is_lister, "본인인증 없음")} · 사업자
 								대표 {mark(o.is_representative, "사업자 없음")}
@@ -104,6 +105,7 @@ function DeedCard({
 					<dd>
 						<ol className="list-decimal pl-5">
 							{deed.evidence.map((e, at) => (
+								// biome-ignore lint/suspicious/noArrayIndexKey: a read-only list; the same field can come twice
 								<li key={at}>
 									{FIELD_LABEL[e.field]} → {e.text ?? "(개인, 이름 숨김)"} ·{" "}
 									{e.page}쪽 · 신뢰도 {Math.round(e.confidence)}% · 상자 왼쪽{" "}

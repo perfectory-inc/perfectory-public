@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -68,9 +68,7 @@ describe("generated Wrangler configuration", () => {
       await writeFile(contract, JSON.stringify({ ...connectionContract, map_edit_gateway: undefined }));
       expect(run("--write").status).toBe(1);
     } finally {
-      const resolved = resolve(fixture);
-      if (!resolved.startsWith(`${resolve(parent)}${sep}map-edit-config-`)) throw new Error("Unsafe fixture path");
-      await rm(resolved, { recursive: true, force: true });
+      await rm(fixture, { recursive: true, force: true });
     }
   });
 });

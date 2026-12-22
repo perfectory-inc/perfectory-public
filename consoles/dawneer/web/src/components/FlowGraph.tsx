@@ -149,11 +149,11 @@ export function FlowGraph({ view, selected, onSelect }: { view: FlowView; select
     return { nodes: [...stages, ...datasets], edges, bounds: { x: left, y: top - HEADING - PAD, width: right - left } };
   }, [layout.data, view, selected]);
 
-  const frame = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLElement>(null);
   if (layout.isError) return <p className="text-sm text-red-700">그림을 그리지 못했습니다: {layout.error.message}</p>;
   if (!drawn) return <p className="p-6 text-sm text-slate-500">그림을 그리는 중…</p>;
   return (
-    <div ref={frame} className="h-[min(78vh,860px)] min-h-[420px] rounded-xl border border-slate-200 bg-white" aria-label="데이터 흐름 지도">
+    <section ref={frame} className="h-[min(78vh,860px)] min-h-[420px] rounded-xl border border-slate-200 bg-white" aria-label="데이터 흐름 지도">
       <ReactFlow
         nodes={drawn.nodes}
         edges={drawn.edges}
@@ -171,6 +171,6 @@ export function FlowGraph({ view, selected, onSelect }: { view: FlowView; select
         <Background gap={24} color="#e2e8f0" />
         <Controls showInteractive={false} />
       </ReactFlow>
-    </div>
+    </section>
   );
 }

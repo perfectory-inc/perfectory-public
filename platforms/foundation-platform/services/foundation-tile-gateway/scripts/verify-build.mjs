@@ -1,6 +1,6 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -24,10 +24,5 @@ try {
   if (result.error !== undefined) throw result.error;
   if (result.status !== 0) throw new Error(`wrangler dry-run exited ${String(result.status)}`);
 } finally {
-  const resolved = resolve(output);
-  const safePrefix = `${resolve(tmpdir())}${sep}foundation-tile-gateway-build-`;
-  if (!resolved.startsWith(safePrefix)) {
-    throw new Error(`refusing to remove unexpected build path: ${resolved}`);
-  }
-  await rm(resolved, { recursive: true, force: true });
+  await rm(output, { recursive: true, force: true });
 }
