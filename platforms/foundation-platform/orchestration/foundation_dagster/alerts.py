@@ -52,7 +52,7 @@ import datetime
 import json
 import os
 
-from dagster import (AssetKey, DagsterEventType, DagsterRunStatus, DefaultSensorStatus, Definitions, RunsFilter,
+from dagster import (AssetCheckKey, AssetKey, DagsterEventType, DagsterRunStatus, DefaultSensorStatus, Definitions, RunsFilter,
                      SensorEvaluationContext, SkipReason, StaticPartitionsDefinition, sensor)
 from dagster._core.definitions.data_version import CachingStaleStatusResolver, StaleCauseCategory, StaleStatus
 from dagster._core.definitions.events import AssetKeyPartitionKey
@@ -63,10 +63,14 @@ from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_C
 # Dagster's own clock: what it stamps events with, and what its tests freeze (dagster._core.test_utils.freeze_time).
 from dagster._time import get_current_timestamp
 
+from foundation_dagster import by_pnu_rollback
 from foundation_dagster import code_change
 from foundation_dagster import collect_lane
+from foundation_dagster import data_status
 from foundation_dagster import findings
 from foundation_dagster import instigators
+from foundation_dagster import operator_requests
+from foundation_dagster import outbox
 from foundation_dagster import sido_partitions
 
 TOPIC_ENVIRONMENT = "DAGSTER_ALARM_TOPIC_ARN"
@@ -135,20 +139,25 @@ def publish(message):
     return True
 
 
+def says(state, name):
+    """A title in the words of the console's data status (data_status.py): the state and what the lane is of."""
+    return f"{data_status.WORDS[state]}: {data_status.title(name)}"
+
+
 def lane_failed(name, run_id, why):
-    return notification(":rotating_light: Lane failed",
+    return notification(f":rotating_light: {says(data_status.FAILED, name)}",
                         f"lane `{name}` · {why} · run `{run_id}` · location `{LOCATION}`",
                         ["dagster", "lane-failure", name])
 
 
 def lane_stale(name, asset):
-    return notification(":hourglass: Lane is not fresh",
+    return notification(f":hourglass: {says(data_status.LATE, name)}",
                         f"lane `{name}` · asset `{asset}` is FAIL · location `{LOCATION}`",
                         ["dagster", "freshness", name])
 
 
 def lane_behind(name, asset):
-    return notification(":hourglass: Lane is behind its inputs",
+    return notification(f":hourglass: {says(data_status.LATE, name)}",
                         f"lane `{name}` · asset `{asset}` has not caught up for a day · location `{LOCATION}`",
                         ["dagster", "behind", name])
 
@@ -161,7 +170,7 @@ def instigator_drift(name, stored, declared):
 
 
 def lane_recovered(name, by):
-    return notification(":white_check_mark: Lane recovered",
+    return notification(f":white_check_mark: {says(data_status.OK, name)}",
                         f"lane `{name}` · {by} · location `{LOCATION}`",
                         ["dagster", "recovered", name])
 
@@ -178,7 +187,7 @@ def new_names(metadata, told):
 
 
 def lane_check_failed(name, check, run_id, names=()):
-    return notification(":warning: Lane check failed",
+    return notification(f":warning: {says(data_status.FAILED, name)}",
                         f"lane `{name}` · check `{check}`{named(names)} · run `{run_id}` · location `{LOCATION}`",
                         ["dagster", "lane-check", name])
 
@@ -343,13 +352,17 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
         # The first tick starts at the newest status change and the states as they are: an incident before the
         # sensor's start was its predecessors' to send.
         state = {"after": newest_status_change(instance), "open": {}, "seen": {
-            key.to_user_string(): record.updated_at.timestamp() for key, record in freshness.items()}}
+            key.to_user_string(): record.updated_at.timestamp() for key, record in freshness.items()},
+            "began": get_current_timestamp()}
         judge_findings(instance, context.repository_def.asset_graph, state)
         context.update_cursor(json.dumps(state, sort_keys=True))
         return SkipReason("started at the newest run status change; nothing sent")
     state = json.loads(context.cursor)
     opened, sent = state["open"], 0
     started = get_current_timestamp()
+    if "failed" not in state:
+        # A sensor starting over (or from before it kept them) sent nothing of what had failed: it still failed.
+        state["failed"] = failed_lanes(instance)
 
     def spent():
         return get_current_timestamp() - started >= TICK_BUDGET.total_seconds()
@@ -364,11 +377,14 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
             continue
         name = run_name(instance, run)
         if kind == DagsterEventType.RUN_SUCCESS:
+            state["failed"].pop(name, None)
             if name in opened and not str(opened[name]).startswith(OWN_END):
                 del opened[name]
                 sent += publish(lane_recovered(name, f"run `{run_id}` succeeded"))
             continue
         why = incident(instance, run)
+        if why is not None:
+            state["failed"][name] = run_id
         if why is not None and name not in opened:
             opened[name] = run_id
             sent += publish(lane_failed(name, run_id, why))
@@ -387,12 +403,72 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
     for judge in (lambda: judge_findings(instance, context.repository_def.asset_graph, state),
                   lambda: judge_behind(instance, context.repository_def.asset_graph, state, get_current_timestamp()),
                   lambda: judge_drift(instance, context.repository_def, state)):
-        if not spent():
-            sent += judge()
+        if spent():
+            break
+        sent += judge()
+    else:
+        if state["after"] == (changes[-1][0] if changes else state["after"]):
+            tell_data_status(context, freshness, state)
     context.update_cursor(json.dumps(state, sort_keys=True))
     if not sent:
         return SkipReason(f"{len(changes)} run status change(s), {len(opened)} open incident(s), nothing new")
     return None
+
+
+def failed_lanes(instance):
+    """{lane: run id} of each lane whose newest finished run is a failure nothing starts again."""
+    found = {}
+    for lane in collect_lane.contract()["collect"]["lanes"]:
+        for record in instance.get_run_records(limit=1, filters=RunsFilter(
+                tags={collect_lane.LANE_TAG: lane}, statuses=[DagsterRunStatus.SUCCESS, DagsterRunStatus.FAILURE])):
+            run = record.dagster_run
+            if run.status == DagsterRunStatus.FAILURE and incident(instance, run) is not None:
+                found[lane] = run.run_id
+    return found
+
+
+def data_facts(instance, asset_graph, freshness, state, now):
+    """What data_status.judge reads, from this tick's judges, by lane: the one judge_behind read (a tile bake's assets
+    are not named by theirs), else the asset's op, which a lane names."""
+
+    def lane(asset):
+        return state.get("behind_lanes", {}).get(asset) or asset_graph.get(AssetKey.from_user_string(asset.split("[")[0])).assets_def.node_def.name
+
+    behind, unread = {}, set()
+    for asset, since in state.get("behind", {}).items():
+        if now - since >= BEHIND_FOR.total_seconds():
+            behind[lane(asset)] = min(since, behind.get(lane(asset), since))
+        elif since - state.get("began", float("-inf")) < 2 * BEHIND_EVERY.total_seconds():
+            unread.add(lane(asset))  # behind since before the sensor started over, for how long it cannot say
+    if "behind_read" not in state:
+        unread = {name for name, each in collect_lane.contract()["collect"]["lanes"].items()
+                  if collect_lane.started_by_inputs(each)}
+    checks = {name: AssetCheckKey(AssetKey(["outbox", "catalog"]), name) for name in (outbox.DELIVERED, outbox.CHECK)}
+    newest_of = newest_evaluations(instance, [key for key in checks.values() if key in asset_graph.asset_check_keys])
+    newest, queue = newest_of.get(checks[outbox.DELIVERED]), newest_of.get(checks[outbox.CHECK])
+    bakes = {AssetKey(["collect", name]): name for name, each in collect_lane.contract()["collect"]["lanes"].items()
+             if each["command"] == collect_lane.BAKE_COMMAND}
+    held = {}
+    for record in instance.get_asset_records([key for key in bakes if asset_graph.has(key)]):
+        latest = record.asset_entry.last_materialization
+        metadata = (latest.asset_materialization.metadata or {}) if latest is not None else {}
+        if by_pnu_rollback.ROLLED_BACK in metadata:
+            held[bakes[record.asset_entry.asset_key]] = str(metadata[by_pnu_rollback.ROLLED_BACK].value)
+    return {"failed": state["failed"], "held": held, "check_failed": state["check_failed"], "named": state["named_by"],
+            "stale": {lane(key.to_user_string()): record.updated_at.timestamp() for key, record in freshness.items()
+                      if record.freshness_state.value == "FAIL"},
+            "behind": behind, "unread": unread, "queue_stuck": queue is not None and not queue[1],
+            "silent": set(new_names(newest[2], [])[0]) if newest is not None and not newest[1] else set()}
+
+
+def tell_data_status(context, freshness, state):
+    """The tick's judgement for the console (data_status.py). A database that does not answer fails no alarm: the row's
+    age says it."""
+    try:
+        facts = data_facts(context.instance, context.repository_def.asset_graph, freshness, state, get_current_timestamp())
+        data_status.write(data_status.judge(facts, collect_lane.contract()), state, operator_requests.connect)
+    except Exception as error:  # noqa: BLE001 - whatever it is, the alarms go on
+        context.log.warning(f"the data status was not written: {type(error).__name__}")
 
 
 def finding_checks(asset_graph):
@@ -409,6 +485,13 @@ def judge_findings(instance, asset_graph, state):
     many it sent."""
     keys = finding_checks(asset_graph)
     newest_of = newest_evaluations(instance, keys)
+    if "check_failed" not in state:
+        state["check_failed"] = {key.to_user_string(): asset_lane(instance, key.asset_key)
+                                 for key, (_, passed, metadata, _) in newest_of.items()
+                                 if not passed and NOT_JUDGED not in metadata}
+        state["named_by"] = {key.to_user_string(): [run_id, new_names(metadata, [])[0]]
+                             for key, (_, passed, metadata, run_id) in newest_of.items()
+                             if not passed and NAMES in metadata}
     if state.get("checks") is None:
         state["checks"] = {key.to_user_string(): newest[0] for key, newest in newest_of.items()}
         return 0
@@ -424,8 +507,12 @@ def judge_findings(instance, asset_graph, state):
             continue
         name = asset_lane(instance, key.asset_key)
         names, new = new_names(metadata, told.pop(check, []))
+        state["check_failed"].pop(check, None)
+        state["named_by"].pop(check, None)
+        if not passed:
+            state["check_failed"][check] = name
         if not passed and names:
-            told[check] = names
+            told[check], state["named_by"][check] = names, [run_id, names]
         if not passed and (name not in opened or new):
             opened.setdefault(name, CHECK_INCIDENT + check)
             sent += publish(lane_check_failed(name, key.name, run_id, new))
@@ -537,6 +624,7 @@ def judge_behind(instance, asset_graph, state, now):
         return 0
     state["behind_read"] = now
     behind, since = behind_loads(instance, asset_graph), state.setdefault("behind", {})
+    state["behind_lanes"] = {asset: name for asset, (name, _) in behind.items()}
     for asset in set(since) - set(behind):
         del since[asset]
     opened, sent = state["open"], 0

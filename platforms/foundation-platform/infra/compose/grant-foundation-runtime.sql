@@ -51,6 +51,8 @@ ALTER DEFAULT PRIVILEGES FOR ROLE foundation_migrator IN SCHEMA catalog, serving
 -- request (`PgOperatorActionLedger::record`); nothing in the tree fills `consumed_at` yet
 -- (2026-11-19), and the door that does will get a column grant on `consumed_at, outcome` alone.
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE catalog.operator_action FROM foundation_api;
+-- The console's data status is the judge's to write (infra/aws/foundation-runtime-grants-aws.sql); the API reads it.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE catalog.data_status FROM foundation_api;
 
 -- The audit record: both roles read it and write it through its two
 -- doors only. No application role holds INSERT, UPDATE, DELETE or TRUNCATE on any audit table, and
