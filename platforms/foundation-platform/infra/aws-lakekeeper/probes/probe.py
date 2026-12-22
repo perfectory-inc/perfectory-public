@@ -400,6 +400,29 @@ def step_lake_scope(canary=None):
           s3_status(lambda: s3.get_object(Bucket="foundation-platform-lakehouse-prod", Key=absent_object)))
 
 
+def step_lake_describe_only():
+    """T5: the reconciler gives every lane `describe` on the warehouse (its WAREHOUSE_GRANT), which shows a table the
+    lane holds no grant on and opens none of its files: no storage credential, no remote signing, no commit."""
+    table = "w109_smoke_history"
+    check(f"{PRINCIPAL} holds no grant on silver.{table}", True, table not in DECLARED.get(PRINCIPAL, {}))
+    jwt = my_token()
+    place = f"/catalog/v1/{prefix(jwt)}/namespaces/silver/tables/{table}"
+    for delegation in ("vended-credentials", "remote-signing"):
+        status, kind, body = call("GET", place, jwt, headers={"X-Iceberg-Access-Delegation": delegation})
+        if not check(f"load silver.{table} asking for {delegation}: its metadata", 200, status, error=kind):
+            continue
+        config = vended_s3(body)
+        check(f"asking for {delegation}: no storage credential", 0, sum(key.endswith(
+            ("access-key-id", "secret-access-key", "session-token")) for key in config))
+        check(f"asking for {delegation}: no remote signing", False, str(config.get("s3.remote-signing-enabled")).lower() == "true")
+        check(f"asking for {delegation}: no storage-credentials", 0, len(body.get("storage-credentials") or []))
+    status, kind, _ = call("GET", f"{place}/credentials", jwt)
+    check("the credential endpoint", 403, status, error=kind)
+    status, kind, _ = call("POST", place, jwt, {"requirements": [], "updates": [
+        {"action": "set-properties", "updates": {"w109.probe": "1"}}]})
+    check("a commit", 403, status, error=kind)
+
+
 def step_lake_privileges():
     """T7/T31: a lane may append and move refs on what it writes, and nothing that changes a table's shape."""
     cat = catalog()
@@ -823,6 +846,7 @@ STEPS = {
     "loop": lambda seconds: step_loop(seconds),
     "lake-setup": lambda: step_lake_setup(),
     "lake-scope": lambda *canary: step_lake_scope(*canary),
+    "lake-describe-only": lambda: step_lake_describe_only(),
     "lake-privileges": lambda: step_lake_privileges(),
     "lake-duckdb": lambda: step_lake_duckdb(),
     "lake-history": lambda commits: step_lake_history(commits),

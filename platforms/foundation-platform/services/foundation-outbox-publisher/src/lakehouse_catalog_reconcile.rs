@@ -11,7 +11,8 @@
 //! 5. registers each lane's principal and grants it what the declaration says on each table, and
 //!    takes back from a declared lane a grant its declaration no longer holds: a lane that stops
 //!    reading or writing a table loses it in the deploy that says so (W136, 2026-12-15: two lanes
-//!    whose host twins left kept a select they no longer declared, and the deploy failed on it);
+//!    whose host twins left kept a select they no longer declared, and the deploy failed on it).
+//!    Every lane also holds [`WAREHOUSE_GRANT`] on the warehouse, by rule, not by declaration;
 //! 6. brings back a declared table that is gone but still held by the warehouse's soft deletion
 //!    (Lakekeeper's undrop, the newest dropped table of that name) instead of making it again empty:
 //!    a drop is undone by the next apply, with its rows and snapshots;
@@ -227,8 +228,18 @@ async fn deleted_tabulars(api: &Management, warehouse_id: &str) -> anyhow::Resul
     }
 }
 
-/// A lane's grant on one table: (privilege, Lakekeeper user id).
+/// A lane's grant on one table, or on the warehouse: (privilege, Lakekeeper user id).
 type Grant = (String, String);
+
+/// What every declared lane holds on the warehouse itself.
+///
+/// A principal with grants on tables alone makes `OpenFGA` walk every table of the warehouse to
+/// answer whether it may see the warehouse, which each `GET /config` asks (lakekeeper#2292): about
+/// 1,600 database queries a connection at 297 tables, past the 3-second deadline with eight lanes
+/// connecting at once. `describe` answers from one tuple. It shows every table's metadata and
+/// neither reads nor writes one: Lakekeeper hands out a table's storage credential only to a holder
+/// of `select` or `write` (the canary's `lake-describe-only`).
+const WAREHOUSE_GRANT: &str = "describe";
 
 /// The Lakekeeper grant a declared privilege is: `select` and `write` are Lakekeeper's own; `pin`, a
 /// table a lane tags but does not load (a by-PNU bake pins the Gold snapshot it serves), is `write`,
@@ -392,19 +403,44 @@ fn declared_grants(declaration: &Declaration, table: &str) -> BTreeSet<Grant> {
         .collect()
 }
 
+/// The grants the rule gives on the warehouse: [`WAREHOUSE_GRANT`] to every lane declared.
+fn declared_warehouse_grants(declaration: &Declaration) -> BTreeSet<Grant> {
+    declaration
+        .lanes
+        .keys()
+        .map(|lane| (WAREHOUSE_GRANT.to_owned(), lane.clone()))
+        .collect()
+}
+
+/// The requests that make (`writes`) or take back (`deletes`) these grants.
+///
+/// At most 100 a request: Lakekeeper passes them on as one `OpenFGA` write, which refuses more
+/// (its `max_tuples_per_write`), and the lanes that get the warehouse's grant are more than that.
+fn grant_requests(change: &str, grants: &[Grant]) -> Vec<Value> {
+    grants
+        .chunks(100)
+        .map(|some| {
+            let changes: Vec<Value> = some
+                .iter()
+                .map(|(kind, user)| json!({"type": kind, "user": user}))
+                .collect();
+            json!({change: changes})
+        })
+        .collect()
+}
+
 /// The grants to make (declared, not live), the grants to take back (live, not declared, held by a
 /// declared lane or a retired lane's principal: the declaration is the whole of what a lane may do)
 /// and the drift (live, not declared, held by a principal no lane is or was). The operator's own assignments (its ownership of what
 /// it created) are none of them.
 fn grant_changes(
     live: &BTreeSet<Grant>,
+    declared: &BTreeSet<Grant>,
     declaration: &Declaration,
-    table: &str,
 ) -> (Vec<Grant>, Vec<Grant>, Vec<Grant>) {
-    let declared = declared_grants(declaration, table);
     let missing = declared.difference(live).cloned().collect();
     let (revoke, extra) = live
-        .difference(&declared)
+        .difference(declared)
         .filter(|(_, user)| *user != declaration.operator)
         .cloned()
         .partition(|(_, user)| {
@@ -704,6 +740,43 @@ impl Management {
             answer["error"]["type"].as_str().unwrap_or("")
         );
         Ok(answer)
+    }
+
+    /// Brings the assignments at `path` (those of `what`: a table or the warehouse) to `declared`, and
+    /// returns the drift it may not take back ([`grant_changes`]).
+    async fn settle_grants(
+        &self,
+        path: &str,
+        what: &str,
+        declared: &BTreeSet<Grant>,
+        declaration: &Declaration,
+    ) -> anyhow::Result<Vec<String>> {
+        let answer = self.call(Method::GET, path, None, OK).await?;
+        let live: BTreeSet<Grant> = answer["assignments"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|item| {
+                let who = item["user"]
+                    .as_str()
+                    .map_or_else(|| format!("role:{}", item["role"]), str::to_owned);
+                (item["type"].as_str().unwrap_or("").to_owned(), who)
+            })
+            .collect();
+        let (missing, revoke, extra) = grant_changes(&live, declared, declaration);
+        for (done, change, grants) in [("made", "writes", missing), ("revoked", "deletes", revoke)]
+        {
+            for request in grant_requests(change, &grants) {
+                self.call(Method::POST, path, Some(&request), DONE).await?;
+            }
+            if !grants.is_empty() {
+                println!("{}", json!({done: "grants", "on": what, "grants": grants}));
+            }
+        }
+        Ok(extra
+            .iter()
+            .map(|(kind, user)| format!("grant {kind} on {what} to {user}: not declared"))
+            .collect())
     }
 }
 
@@ -1068,6 +1141,15 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         api.call(Method::POST, "/management/v1/user", Some(&request), DONE)
             .await?;
     }
+    drift.extend(
+        api.settle_grants(
+            &format!("/management/v1/permissions/warehouse/{warehouse_id}/assignments"),
+            "the warehouse",
+            &declared_warehouse_grants(&declaration),
+            &declaration,
+        )
+        .await?,
+    );
     for (table, id) in &table_ids {
         if declaration.protects(table) {
             let path = format!("/management/v1/warehouse/{warehouse_id}/table/{id}/protection");
@@ -1080,52 +1162,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         }
         let path =
             format!("/management/v1/permissions/warehouse/{warehouse_id}/table/{id}/assignments");
-        let answer = api.call(Method::GET, &path, None, OK).await?;
-        let live: BTreeSet<Grant> = answer["assignments"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|item| {
-                let who = item["user"]
-                    .as_str()
-                    .map_or_else(|| format!("role:{}", item["role"]), str::to_owned);
-                (item["type"].as_str().unwrap_or("").to_owned(), who)
-            })
-            .collect();
-        let (missing, revoke, extra) = grant_changes(&live, &declaration, table);
-        if !missing.is_empty() {
-            let writes: Vec<Value> = missing
-                .iter()
-                .map(|(kind, user)| json!({"type": kind, "user": user}))
-                .collect();
-            api.call(Method::POST, &path, Some(&json!({"writes": writes})), DONE)
-                .await?;
-            println!(
-                "{}",
-                json!({"made": "grants", "table": table, "grants": missing})
-            );
-        }
-        if !revoke.is_empty() {
-            let deletes: Vec<Value> = revoke
-                .iter()
-                .map(|(kind, user)| json!({"type": kind, "user": user}))
-                .collect();
-            api.call(
-                Method::POST,
-                &path,
-                Some(&json!({"deletes": deletes})),
-                DONE,
-            )
-            .await?;
-            println!(
-                "{}",
-                json!({"revoked": "grants", "table": table, "grants": revoke})
-            );
-        }
+        let declared = declared_grants(&declaration, table);
         drift.extend(
-            extra
-                .iter()
-                .map(|(kind, user)| format!("grant {kind} on {table} to {user}: not declared")),
+            api.settle_grants(&path, table, &declared, &declaration)
+                .await?,
         );
     }
 
