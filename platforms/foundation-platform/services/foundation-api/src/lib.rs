@@ -113,7 +113,7 @@ fn probe_readiness(address: SocketAddr, path: &str) -> anyhow::Result<()> {
 }
 
 async fn shutdown_signal() {
-    let _ = tokio::signal::ctrl_c().await;
+    foundation_shared_kernel::stop::stopped().await;
     info!("shutdown signal received");
 }
 

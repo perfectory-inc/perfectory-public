@@ -23,9 +23,7 @@ pub(super) async fn run_publisher() -> anyhow::Result<()> {
     let worker = OutboxWorker::new(pool, broadcaster, config, OutboxScope::Catalog);
     let task = tokio::spawn(async move { worker.run(shutdown_rx).await });
 
-    tokio::signal::ctrl_c()
-        .await
-        .context("failed to listen for shutdown signal")?;
+    foundation_shared_kernel::stop::stopped().await;
     shutdown_tx
         .send(true)
         .context("failed to send shutdown signal")?;

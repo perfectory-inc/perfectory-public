@@ -1422,7 +1422,6 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     tokio::spawn(business::decide_claims(pool.clone(), queries.clone()));
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the member API listens");
-    // shortcut: [scale-ledger S42] no graceful shutdown (a stop drops reads in flight), until the service is deployed.
     axum::serve(
         listener,
         router(AppState {
@@ -1443,6 +1442,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
             sign_in: members_sign_in(settings)?,
         }),
     )
+    .with_graceful_shutdown(foundation_shared_kernel::stop::stopped())
     .await?;
     Ok(())
 }

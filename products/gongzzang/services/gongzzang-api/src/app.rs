@@ -389,6 +389,22 @@ async fn async_main() -> Result<(), StartupError> {
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
+    .with_graceful_shutdown(stopped())
     .await
     .map_err(|source| StartupError::Serve { source })
+}
+
+/// Resolves when the task is asked to stop: ECS sends SIGTERM, a terminal Ctrl-C.
+async fn stopped() {
+    #[cfg(unix)]
+    if let Ok(mut terminate) =
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+    {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = tokio::signal::ctrl_c() => {}
+        }
+        return;
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
