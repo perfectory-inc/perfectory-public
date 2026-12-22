@@ -48,8 +48,8 @@
   "reconciler": {
     "drift": "report",
     "tables": [],
-    "lanes": {},
-    "reason": "The reconciler makes the warehouse, the namespaces and the operator, as on prod; it reports drift and does not fail on it, because the probes make smoke tables and grants of their own."
+    "lanes": {"lane-a": {}, "lane-b": {}},
+    "reason": "The reconciler makes the warehouse, the namespaces, the operator and the lanes with their describe on the warehouse, as on prod (their table grants are the probes', on the smoke tables: lake-setup); it reports drift and does not fail on it, because the probes make smoke tables and grants of their own."
   },
   "upgrade_canary": {
     "steps": [
@@ -58,6 +58,7 @@
       {"test": "T4", "run": ["bootstrap", "lake-escape-create"]},
       {"test": "T4", "run": ["lane-a", "lake-escape-create"]},
       {"test": "T5", "run": ["lane-a", "lake-scope"]},
+      {"test": "T5", "run": ["lane-b", "lake-describe-only"]},
       {"test": "T6", "run": ["lane-a", "identity"]},
       {"test": "T6", "run": ["outsider", "identity"]},
       {"test": "T7", "run": ["lane-a", "authz-denied"]},

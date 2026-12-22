@@ -70,7 +70,57 @@ fn the_generated_declaration_passes_the_reconcilers_checks() -> anyhow::Result<(
     }))?;
     assert!(!declared.tables.is_empty());
     assert_eq!(validate(&declared)?.len(), declared.tables.len());
+    assert!(!declared.lanes.is_empty());
+    assert_eq!(
+        declared_warehouse_grants(&declared),
+        declared
+            .lanes
+            .keys()
+            .map(|lane| ("describe".to_owned(), lane.clone()))
+            .collect(),
+        "a lane without it walks the whole warehouse on every connection"
+    );
     Ok(())
+}
+
+/// The warehouse's own grants settle as a table's do: a new lane gets the rule's, a lane that holds
+/// more loses it, a retired one loses all, and anyone else's is drift.
+#[test]
+fn every_lane_holds_describe_on_the_warehouse_and_no_more() -> anyhow::Result<()> {
+    let mut declared = declaration(&[TABLE.as_str()], json!({LANE: {}, "oidc~new": {}}))?;
+    declared.retired_principals = vec!["oidc~retired".to_owned()];
+    let grant = |kind: &str, who: &str| (kind.to_owned(), who.to_owned());
+    let live: BTreeSet<Grant> = [
+        grant("ownership", OPERATOR),
+        grant("describe", LANE),
+        grant("select", LANE),
+        grant("describe", "oidc~retired"),
+        grant("describe", "oidc~other"),
+    ]
+    .into();
+    let (missing, revoke, extra) =
+        grant_changes(&live, &declared_warehouse_grants(&declared), &declared);
+    assert_eq!(missing, vec![grant("describe", "oidc~new")]);
+    assert_eq!(
+        revoke,
+        vec![grant("describe", "oidc~retired"), grant("select", LANE)]
+    );
+    assert_eq!(extra, vec![grant("describe", "oidc~other")]);
+    Ok(())
+}
+
+/// More lanes than one `OpenFGA` write takes are sent in several, none lost.
+#[test]
+fn a_request_holds_at_most_a_hundred_grants() {
+    let grants: Vec<Grant> = (0..119)
+        .map(|lane| ("describe".to_owned(), format!("oidc~{lane}")))
+        .collect();
+    let sizes: Vec<usize> = grant_requests("writes", &grants)
+        .iter()
+        .map(|request| request["writes"].as_array().map_or(0, Vec::len))
+        .collect();
+    assert_eq!(sizes, vec![100, 19]);
+    assert!(grant_requests("deletes", &[]).is_empty());
 }
 
 /// Gold, which the serving bakes pin, is protected (W142b, coordinator 2026-12-16); Silver is not, and
@@ -115,7 +165,11 @@ fn missing_grants_are_made_and_undeclared_ones_are_drift_but_the_operators_are_n
         ("write".to_owned(), "oidc~other".to_owned()),
     ]
     .into();
-    let (missing, revoke, extra) = grant_changes(&live, &declared, TABLE.as_str());
+    let (missing, revoke, extra) = grant_changes(
+        &live,
+        &declared_grants(&declared, TABLE.as_str()),
+        &declared,
+    );
     assert_eq!(missing, vec![("select".to_owned(), LANE.to_owned())]);
     assert!(revoke.is_empty());
     assert_eq!(extra, vec![("write".to_owned(), "oidc~other".to_owned())]);
@@ -134,7 +188,11 @@ fn a_grant_a_declared_lane_no_longer_declares_is_taken_back() -> anyhow::Result<
         ("write".to_owned(), LANE.to_owned()),
     ]
     .into();
-    let (missing, revoke, extra) = grant_changes(&live, &declared, TABLE.as_str());
+    let (missing, revoke, extra) = grant_changes(
+        &live,
+        &declared_grants(&declared, TABLE.as_str()),
+        &declared,
+    );
     assert!(missing.is_empty());
     assert_eq!(revoke, vec![("select".to_owned(), LANE.to_owned())]);
     assert!(extra.is_empty());
@@ -154,7 +212,11 @@ fn a_retired_lanes_grants_are_taken_back() -> anyhow::Result<()> {
         ("select".to_owned(), "oidc~other".to_owned()),
     ]
     .into();
-    let (missing, revoke, extra) = grant_changes(&live, &declared, TABLE.as_str());
+    let (missing, revoke, extra) = grant_changes(
+        &live,
+        &declared_grants(&declared, TABLE.as_str()),
+        &declared,
+    );
     assert!(missing.is_empty());
     assert_eq!(
         revoke,
@@ -180,7 +242,7 @@ fn a_pin_is_a_lakekeeper_write() -> anyhow::Result<()> {
     ]
     .into();
     assert_eq!(grants, expected);
-    let (missing, revoke, extra) = grant_changes(&expected, &declared, TABLE.as_str());
+    let (missing, revoke, extra) = grant_changes(&expected, &grants, &declared);
     assert!(missing.is_empty() && revoke.is_empty() && extra.is_empty());
     Ok(())
 }
