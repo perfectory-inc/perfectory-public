@@ -542,11 +542,13 @@ resource "zitadel_application_oidc" "access" {
 
 # Zitadel's own management console, the ZITADEL project's built-in app (the break-glass account's way in): not in
 # this state, so its login version is set through the application API and read back, Login V2 on the issuer as the
-# staff apps'. Run once per instance host; anything but exactly one ZITADEL project and one Console app fails it.
+# staff apps', and its redirect and post-logout URIs only on the issuer: Zitadel adds a new name's URIs when its
+# ExternalDomain changes and never removes the old name's (command/system_model.go; the move off id.perfectory.io, owner
+# 2026-12-23). Run once per instance host; anything but exactly one ZITADEL project and one Console app fails it.
 # Zitadel names the Console app "Management Console" when it sets an instance up (command/instance.go).
 # Not the provider's zitadel_application_oidc: it would own every field of an app Zitadel itself creates and upgrades.
 resource "terraform_data" "console_app_login_v2" {
-  triggers_replace = [var.issuer_host, "login_v2"]
+  triggers_replace = [var.issuer_host, "login_v2", "issuer_uris"]
   provisioner "local-exec" {
     interpreter = ["/bin/sh", "-c"]
     command     = <<-EOT
@@ -555,17 +557,21 @@ resource "terraform_data" "console_app_login_v2" {
       only() { n=$(printf '%s' "$1" | jq "(.$2 // []) | length"); [ "$n" = 1 ] || { echo "identity config: $n $3, not exactly one" >&2; return 1; }; printf '%s' "$1" | jq -r ".$2[0].id"; }
       project=$(only "$(call zitadel.project.v2beta.ProjectService/ListProjects '{"filters":[{"projectNameFilter":{"projectName":"ZITADEL","method":"TEXT_FILTER_METHOD_EQUALS"}}]}')" projects "ZITADEL projects")
       app=$(only "$(call zitadel.app.v2beta.AppService/ListApplications "{\"projectId\":\"$project\",\"filters\":[{\"nameFilter\":{\"name\":\"Management Console\",\"method\":\"TEXT_FILTER_METHOD_EQUALS\"}}]}")" applications "Console apps")
-      v2() { version=$(call zitadel.app.v2beta.AppService/GetApplication "{\"id\":\"$app\"}" | jq -c '.app.oidcConfig.loginVersion // {}'); [ "$(printf '%s' "$version" | jq -r '.loginV2.baseUri // "" | rtrimstr("/")')" = "$${LOGIN%/}" ]; }
-      # Zitadel refuses an update that changes nothing (400, aws-apply 50824355119), so an app on Login V2 is left alone.
-      v2 && { echo "identity config: the Console app signs in on Login V2"; exit 0; }
-      echo "identity config: the Console app's login version is $version; setting Login V2"
-      call zitadel.app.v2beta.AppService/UpdateApplication "{\"projectId\":\"$project\",\"id\":\"$app\",\"oidcConfigurationRequest\":{\"loginVersion\":{\"loginV2\":{\"baseUri\":\"$LOGIN\"}}}}" > /dev/null
+      read_app() { current=$(call zitadel.app.v2beta.AppService/GetApplication "{\"id\":\"$app\"}"); version=$(printf '%s' "$current" | jq -c '.app.oidcConfig.loginVersion // {}'); }
+      own() { printf '%s' "$current" | jq -c --arg own "https://$INSTANCE/" "[.app.oidcConfig.$1[]? | select(startswith(\$own))]"; }
+      settled() { read_app; [ "$(printf '%s' "$version" | jq -r '.loginV2.baseUri // "" | rtrimstr("/")')" = "$${LOGIN%/}" ] && [ "$(printf '%s' "$current" | jq '[.app.oidcConfig.redirectUris[]?, .app.oidcConfig.postLogoutRedirectUris[]?] | length')" = "$(( $(own redirectUris | jq length) + $(own postLogoutRedirectUris | jq length) ))" ]; }
+      # Zitadel refuses an update that changes nothing (400, aws-apply 50824355119), so a settled app is left alone.
+      settled && { echo "identity config: the Console app signs in on Login V2 with URIs on the issuer alone"; exit 0; }
+      redirect=$(own redirectUris)
+      [ "$redirect" != "[]" ] || { echo "identity config: the Console app has no redirect URI on $INSTANCE; left as it is" >&2; exit 1; }
+      echo "identity config: the Console app's login version is $version; setting Login V2 and the issuer's URIs alone"
+      call zitadel.app.v2beta.AppService/UpdateApplication "$(jq -cn --arg project "$project" --arg app "$app" --arg login "$LOGIN" --argjson redirect "$redirect" --argjson post "$(own postLogoutRedirectUris)" '{projectId: $project, id: $app, oidcConfigurationRequest: {loginVersion: {loginV2: {baseUri: $login}}, redirectUris: $redirect, postLogoutRedirectUris: $post}}')" > /dev/null
       # Zitadel answers reads from its projections, which can trail the update by a moment (aws-apply 50806250887).
       for try in 1 2 3 4 5 6 7 8 9 10; do
-        v2 && { echo "identity config: the Console app signs in on Login V2"; exit 0; }
+        settled && { echo "identity config: the Console app signs in on Login V2 with URIs on the issuer alone"; exit 0; }
         sleep 3
       done
-      echo "identity config: the Console app's login version read back as $version, not Login V2 at $LOGIN"
+      echo "identity config: the Console app read back with login version $version and URIs $(printf '%s' "$current" | jq -c '[.app.oidcConfig.redirectUris, .app.oidcConfig.postLogoutRedirectUris]')"
       exit 1
     EOT
     environment = {
@@ -580,10 +586,11 @@ resource "terraform_data" "console_app_login_v2" {
 
 # How many users hold a passkey or security key when the issuer moves: WebAuthn binds each to the name it was made on,
 # so those made before the move stop working on the new name (owner 2026-12-23, coordinator: count it and report).
-# Only reads; a failed count is logged, never a failed apply.
+# Only reads; a failed count is reported, never a failed apply. OpenTofu hides the output of a provisioner whose
+# configuration holds a sensitive value (the token), so the line goes to a file the report below prints.
 # shortcut: one read for this move, removed with contract public_issuer.also_served.
 resource "terraform_data" "passkeys_at_the_move" {
-  triggers_replace = [var.issuer_host]
+  triggers_replace = [var.issuer_host, "report"]
   provisioner "local-exec" {
     interpreter = ["/bin/sh", "-c"]
     command     = <<-EOT
@@ -602,7 +609,7 @@ resource "terraform_data" "passkeys_at_the_move" {
         done
         echo "identity config: $held users hold a passkey or security key made on the name before $INSTANCE"
       }
-      count || echo "identity config: passkeys not counted"
+      count > /tmp/passkeys 2>&1 || echo "identity config: passkeys not counted: $(tail -n 1 /tmp/passkeys)" > /tmp/passkeys
     EOT
     environment = {
       TOKEN    = var.admin_token
@@ -612,6 +619,14 @@ resource "terraform_data" "passkeys_at_the_move" {
     }
   }
   depends_on = [terraform_data.console_app_login_v2]
+}
+
+resource "terraform_data" "passkeys_report" {
+  triggers_replace = [terraform_data.passkeys_at_the_move.id]
+  provisioner "local-exec" {
+    interpreter = ["/bin/sh", "-c"]
+    command     = "cat /tmp/passkeys"
+  }
 }
 
 # Login V2 is no longer forced on the whole instance (it was, from the instance's creation): each app's own login

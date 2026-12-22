@@ -6,7 +6,6 @@
     "scheme": "https",
     "host": "accounts.perfectory.io",
     "origin_port": 8080,
-    "also_served": ["id.perfectory.io"],
-    "also_served_reason": "The old name the edge still serves beside host while the issuer moves from id.perfectory.io to accounts.perfectory.io (owner 2026-12-23: the login's name, as Google's and Kakao's; no old name kept before launch). The tunnel and DNS took accounts first; now host is accounts, and the Cloudflare Access sign-in stays on this name until Zitadel serves accounts, because the edge and AWS applies run side by side. Then this list is removed. Zitadel serves every name its instance holds, so both work in between."
+    "old_domain_reason": "id.perfectory.io, the issuer's name until owner 2026-12-23, stays in Zitadel's instance domains in its database: removing a custom domain takes system-level permission (zitadel.instance.v2 InstanceService RemoveCustomDomain, system.domain.write, which cannot be called from an instance context) and the configuration holds only the instance's IAM_OWNER. No DNS record or tunnel route names it, so no request reaches it."
   }
 }
