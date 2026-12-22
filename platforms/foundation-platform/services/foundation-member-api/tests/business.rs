@@ -22,7 +22,7 @@ use foundation_member_api::erasure;
 use foundation_member_api::identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson};
 use foundation_member_api::roster::PgRealEstateBrokerRoster;
 use foundation_member_api::title_deed::ownership;
-use foundation_member_api::vault::{MemberKeys, Vault};
+use foundation_member_api::vault::{Columns, MemberKeys, Vault};
 use foundation_member_api::{schema, Claim, Queries, Refusal};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -34,10 +34,10 @@ struct TestVault;
 
 #[async_trait]
 impl Vault for TestVault {
-    async fn seal(&self, _: Uuid, _: &str, _: Uuid, _: &str) -> anyhow::Result<Vec<u8>> {
+    async fn seal(&self, _: Uuid, _: Uuid, _: Columns<&str>) -> anyhow::Result<Columns<Vec<u8>>> {
         anyhow::bail!("a business claim seals nothing")
     }
-    async fn open(&self, _: Uuid, _: &str, _: Uuid, _: &[u8]) -> anyhow::Result<String> {
+    async fn open(&self, _: Uuid, _: Uuid, _: Columns<&[u8]>) -> anyhow::Result<Columns<String>> {
         anyhow::bail!("a business claim opens nothing")
     }
     async fn lookup(&self, _: &str) -> anyhow::Result<Vec<u8>> {
@@ -842,15 +842,20 @@ struct NamedVault;
 
 #[async_trait]
 impl Vault for NamedVault {
-    async fn seal(&self, _: Uuid, _: &str, _: Uuid, _: &str) -> anyhow::Result<Vec<u8>> {
+    async fn seal(&self, _: Uuid, _: Uuid, _: Columns<&str>) -> anyhow::Result<Columns<Vec<u8>>> {
         anyhow::bail!("reading a certificate seals nothing")
     }
-    async fn open(&self, _: Uuid, column: &str, _: Uuid, _: &[u8]) -> anyhow::Result<String> {
+    async fn open(
+        &self,
+        _: Uuid,
+        _: Uuid,
+        sealed: Columns<&[u8]>,
+    ) -> anyhow::Result<Columns<String>> {
         anyhow::ensure!(
-            column == "name",
+            matches!(sealed, [Some(_), None, None]),
             "reading a certificate opens the name alone"
         );
-        Ok("합성 대표".to_owned())
+        Ok([Some("합성 대표".to_owned()), None, None])
     }
     async fn lookup(&self, _: &str) -> anyhow::Result<Vec<u8>> {
         anyhow::bail!("reading a certificate looks up no phone")
@@ -1082,11 +1087,11 @@ struct DeedVault;
 
 #[async_trait]
 impl Vault for DeedVault {
-    async fn seal(&self, _: Uuid, _: &str, _: Uuid, _: &str) -> anyhow::Result<Vec<u8>> {
+    async fn seal(&self, _: Uuid, _: Uuid, _: Columns<&str>) -> anyhow::Result<Columns<Vec<u8>>> {
         anyhow::bail!("a deed seals nothing")
     }
-    async fn open(&self, _: Uuid, _: &str, _: Uuid, _: &[u8]) -> anyhow::Result<String> {
-        Ok("합성 대표".to_owned())
+    async fn open(&self, _: Uuid, _: Uuid, _: Columns<&[u8]>) -> anyhow::Result<Columns<String>> {
+        Ok([Some("합성 대표".to_owned()), None, None])
     }
     async fn lookup(&self, _: &str) -> anyhow::Result<Vec<u8>> {
         anyhow::bail!("a deed looks up no phone")
