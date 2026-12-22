@@ -15,6 +15,7 @@ use catalog_application::verify_real_estate_broker::{BrokerRegister, BrokerRegis
 use catalog_domain::real_estate_broker::{BrokerMatch, BrokerVerifyQuery};
 use chrono::{TimeZone, Utc};
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_member_api::SEALED_COLUMNS;
 use foundation_member_api::{
     business::{BusinessStatus, Registered},
     canary,
@@ -22,7 +23,7 @@ use foundation_member_api::{
     erasure::ErasureLedger,
     import::{self, Directory, OldBroker, OldBusiness, OldMember, OldOffices, Report},
     import_documents::{self, DocumentFolders, OldDocument, OldFiles},
-    vault::{phone_digits, MemberKeys, Vault},
+    vault::{phone_digits, Columns, MemberKeys, Vault},
 };
 use serde_json::json;
 use sqlx::{postgres::PgPoolOptions, Executor, PgPool};
@@ -64,6 +65,12 @@ async fn as_import_role(pool: &PgPool) -> anyhow::Result<PgPool> {
         .await?)
 }
 
+fn sealed(member_id: Uuid, column: &str, contact_id: Uuid, value: &str) -> Vec<u8> {
+    let mut sealed = format!("{column}:{contact_id}:{member_id}:").into_bytes();
+    sealed.extend(value.bytes().map(|byte| !byte));
+    sealed
+}
+
 /// Seals by flipping bytes behind the column, contact and member; a CI's HMAC is its bytes folded into 32.
 struct TestVault;
 
@@ -72,26 +79,31 @@ impl Vault for TestVault {
     async fn seal(
         &self,
         member_id: Uuid,
-        column: &str,
         contact_id: Uuid,
-        value: &str,
-    ) -> anyhow::Result<Vec<u8>> {
-        let mut sealed = format!("{column}:{contact_id}:{member_id}:").into_bytes();
-        sealed.extend(value.bytes().map(|byte| !byte));
-        Ok(sealed)
+        values: Columns<&str>,
+    ) -> anyhow::Result<Columns<Vec<u8>>> {
+        let mut all = Columns::default();
+        for ((column, value), out) in SEALED_COLUMNS.into_iter().zip(values).zip(&mut all) {
+            *out = value.map(|value| sealed(member_id, column, contact_id, value));
+        }
+        Ok(all)
     }
 
     async fn open(
         &self,
         member_id: Uuid,
-        column: &str,
         contact_id: Uuid,
-        sealed: &[u8],
-    ) -> anyhow::Result<String> {
-        let value = sealed
-            .strip_prefix(format!("{column}:{contact_id}:{member_id}:").as_bytes())
-            .ok_or_else(|| anyhow::anyhow!("sealed to another member, column or contact"))?;
-        Ok(String::from_utf8(value.iter().map(|byte| !byte).collect())?)
+        sealed: Columns<&[u8]>,
+    ) -> anyhow::Result<Columns<String>> {
+        let mut all = Columns::default();
+        for ((column, sealed), out) in SEALED_COLUMNS.into_iter().zip(sealed).zip(&mut all) {
+            let Some(sealed) = sealed else { continue };
+            let value = sealed
+                .strip_prefix(format!("{column}:{contact_id}:{member_id}:").as_bytes())
+                .ok_or_else(|| anyhow::anyhow!("sealed to another member, column or contact"))?;
+            *out = Some(String::from_utf8(value.iter().map(|byte| !byte).collect())?);
+        }
+        Ok(all)
     }
 
     async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>> {

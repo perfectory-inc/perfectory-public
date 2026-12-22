@@ -2409,7 +2409,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description result identity_refused: 본인인증 기관이 토큰을 받지 않았다(위조·재사용·만료). result consent_not_current: consents 에 가입이 묻는 지금의 판이 아닌 id 가 있다. */
+            /** @description result invalid: 연락처의 전화번호에 숫자가 없다. result identity_refused: 본인인증 기관이 토큰을 받지 않았다(위조·재사용·만료). result consent_not_current: consents 에 가입이 묻는 지금의 판이 아닌 id 가 있다. */
             422: {
                 headers: {
                     [name: string]: unknown;
