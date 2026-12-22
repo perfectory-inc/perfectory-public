@@ -221,6 +221,20 @@ pub fn manifest_history_key(
     ))
 }
 
+/// `{manifest_history_dir}/format-{format}.json`: the last state served in pack format `format`,
+/// which a Worker that still reads that format serves once the live manifest names another
+/// (`src/index.ts` of foundation-by-pnu-gateway builds the same key). No history key: a rollback
+/// names the state by its own.
+///
+/// # Errors
+/// Returns an error when the lane has no layout in the contract.
+pub fn manifest_format_state_key(lane: ByPnuLane, format: u16) -> anyhow::Result<String> {
+    Ok(format!(
+        "{}format-{format}.json",
+        manifest_history_prefix(lane)?
+    ))
+}
+
 /// The directory every replaced manifest is kept under, with its trailing `/`.
 ///
 /// # Errors
@@ -326,6 +340,10 @@ mod tests {
             format!("serving/buildings/by-pnu/manifest-history/20261003T101500Z-{SHA}.json")
         );
         assert!(is_manifest_history_key(lane, &key));
+        assert!(!is_manifest_history_key(
+            lane,
+            &manifest_format_state_key(lane, 1)?
+        ));
         assert!(!is_manifest_history_key(ByPnuLane::Parcel, &key));
         assert!(manifest_history_key(lane, "2026-10-03T10:15:00Z", SHA).is_err());
         assert!(manifest_history_key(lane, "20261003T101500Z", &SHA.to_uppercase()).is_err());

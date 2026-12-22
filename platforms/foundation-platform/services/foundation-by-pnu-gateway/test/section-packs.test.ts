@@ -295,6 +295,23 @@ describe("foundation building gateway section packs", () => {
     expect(response.status).toBe(503);
   });
 
+  it("a lane published in another pack format is served from the last state of this Worker's own", async () => {
+    if (runtime === undefined) throw new Error("Miniflare did not start");
+    const another = sectionPacks([], { format_version: PACK_POLICY.format_version + 1 });
+    const kept = `${GATEWAY.object_key.manifest_history_dir}/format-${PACK_POLICY.format_version}.json`;
+    await (await runtime.getR2Bucket(R2_BINDING)).put(kept, manifest(sectionPacks([])));
+    await serve(another);
+    const response = await get(PNU_A);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(documents.base[PNU_A]);
+    // A kept state is no way around a manifest of its own format that it cannot trust.
+    await runtime.dispose();
+    runtime = await start();
+    await (await runtime.getR2Bucket(R2_BINDING)).put(kept, manifest(sectionPacks([])));
+    await serve(sectionPacks([], { sections: [] }));
+    expect((await get(PNU_A)).status).toBe(503);
+  });
+
   it("answers 304 to its own ETag, from R2 and from the edge cache", async () => {
     await serve(sectionPacks([]));
     const first = await get(PNU_A);

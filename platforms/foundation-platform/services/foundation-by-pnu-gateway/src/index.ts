@@ -196,6 +196,19 @@ function forgetPlans(): void {
   planMemory.clear();
 }
 
+function parsedJson(text: string | undefined): unknown {
+  try {
+    return text === undefined ? null : JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function namesAnotherFormat(raw: unknown): boolean {
+  const format = (raw as { section_packs?: { format_version?: unknown } } | null)?.section_packs?.format_version;
+  return typeof format === "number" && format !== packPolicy.format_version;
+}
+
 async function resolvePlan(reads: PackReads, lane: ServedLane): Promise<ServingPlan> {
   const known = planMemory.get(lane.manifestObject);
   const cached = await caches.default.match(manifestCacheUrl(lane));
@@ -214,19 +227,24 @@ async function resolvePlan(reads: PackReads, lane: ServedLane): Promise<ServingP
   }
   // The manifest is read under the same bounded retries as the packs (contract
   // `read_path.r2_retry_scope`): one transient R2 error on it answered 503 at once (2026-10-18).
-  const object = await withRetry(reads, { section: "manifest", key: lane.manifestObject, phase: "manifest" }, async () => {
-    const got = await reads.bucket.get(lane.manifestObject);
-    return got === null || !("body" in got) ? null : { text: await got.text(), etag: got.etag };
-  }).catch((error: unknown) => {
-    throw new LaneOutage(error instanceof PackReadUnavailable ? "manifest-unavailable" : "unexpected");
-  });
-  if (object === null) throw new LaneOutage("manifest-invalid");
-  let plan: ServingPlan | null = null;
-  try {
-    plan = parseManifest(JSON.parse(object.text), lane);
-  } catch {
-    plan = null;
+  const read = (key: string) =>
+    withRetry(reads, { section: "manifest", key, phase: "manifest" }, async () => {
+      const got = await reads.bucket.get(key);
+      return got === null || !("body" in got) ? null : { text: await got.text(), etag: got.etag };
+    }).catch((error: unknown) => {
+      throw new LaneOutage(error instanceof PackReadUnavailable ? "manifest-unavailable" : "unexpected");
+    });
+  let object = await read(lane.manifestObject);
+  let raw = parsedJson(object?.text);
+  if (namesAnotherFormat(raw)) {
+    // The lane was published in a pack format this Worker does not read: it serves the last state of its own
+    // format, which the publish kept (`manifest_format_state_key`), until the Worker that reads the new one is
+    // deployed. The packs that state names are kept `superseded_generation_keep_days`.
+    object = await read(`${lane.manifestHistoryDir}/format-${packPolicy.format_version}.json`);
+    raw = parsedJson(object?.text);
   }
+  if (object === null) throw new LaneOutage("manifest-invalid");
+  const plan = parseManifest(raw, lane);
   if (plan === null) throw new LaneOutage("manifest-invalid");
   planMemory.set(lane.manifestObject, { version: object.etag, plan });
   const response = new Response(object.text, {
