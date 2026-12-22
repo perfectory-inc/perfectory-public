@@ -5,7 +5,7 @@ description: Use when scripts/guard/monorepo-guard.sh (or one of the guards it r
 
 # Respond to a monorepo guard failure
 
-Run all: `bash scripts/guard/monorepo-guard.sh`.
+Run what your commits can break, as CI does: `bash scripts/guard/monorepo-guard.sh --branch` (all: no argument).
 Run one: `bash scripts/guard/<name>.sh`.
 Each script's header comment documents the real incident it prevents — read it
 before "fixing" anything.
