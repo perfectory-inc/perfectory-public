@@ -23,6 +23,7 @@ of what a running lane does.
 """
 
 import datetime
+import functools
 import importlib
 import json
 import os
@@ -73,9 +74,29 @@ def waiting_minute(collect_lane):
 
 
 def load(contract=None, step_retry=ONE_ATTEMPT):
-    """foundation_dagster/lanes.py loaded afresh; `contract` the AWS
+    """foundation_dagster/lanes.py loaded; `contract` the AWS
     contract (by default the real one with every lane's pause cleared), and `step_retry` its lanes' one step retry
-    (collect.step_retry; by default one attempt, so a failing run here waits no minutes)."""
+    (collect.step_retry; by default one attempt, so a failing run here waits no minutes). Building every lane takes
+    seconds, so a process does it once for each retry and release image, and again under a patched collect_lane."""
+    from foundation_dagster import collect_lane
+
+    if not AS_IMPORTED:
+        AS_IMPORTED.update(vars(collect_lane))
+    if contract is None and all(vars(collect_lane)[name] is value for name, value in AS_IMPORTED.items()):
+        return loaded_once(json.dumps(step_retry), os.environ.get("DAGSTER_CURRENT_IMAGE"))
+    return load_afresh(contract, step_retry)
+
+
+# collect_lane's names as the first load found them.
+AS_IMPORTED = {}
+
+
+@functools.cache
+def loaded_once(step_retry, _image):
+    return load_afresh(None, json.loads(step_retry))
+
+
+def load_afresh(contract, step_retry):
     from foundation_dagster import collect_lane
 
     real = collect_lane.contract
