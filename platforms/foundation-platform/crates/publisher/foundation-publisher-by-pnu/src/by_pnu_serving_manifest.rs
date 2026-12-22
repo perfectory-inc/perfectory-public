@@ -260,6 +260,32 @@ impl ServingManifest {
     /// Refuses a manifest that breaks [`Self::check_writable`].
     pub fn to_bytes(&self) -> anyhow::Result<Vec<u8>> {
         self.check_writable()?;
+        self.serialized()
+    }
+
+    /// The bytes of a manifest the history held, to be served again. Packs of an earlier format keep
+    /// the format and sections they were baked with: the contract's bind the next bake, and holding
+    /// them to it would leave no way back over a format change.
+    ///
+    /// # Errors
+    /// Refuses what [`Self::to_bytes`] refuses, except packs of another format than the contract's,
+    /// which only have to be readable.
+    pub fn restored_bytes(&self) -> anyhow::Result<Vec<u8>> {
+        match &self.section_packs {
+            Some(packs) if packs.is_other_format()? => {
+                packs.check_readable()?;
+                Self {
+                    section_packs: None,
+                    ..self.clone()
+                }
+                .check_writable()?;
+                self.serialized()
+            }
+            _ => self.to_bytes(),
+        }
+    }
+
+    fn serialized(&self) -> anyhow::Result<Vec<u8>> {
         let mut body =
             serde_json::to_vec_pretty(self).context("failed to serialize the serving manifest")?;
         body.push(b'\n');

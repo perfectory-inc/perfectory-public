@@ -9,7 +9,7 @@
 
 use anyhow::{ensure, Context};
 
-use crate::by_pnu_section_pack_manifest::SectionPacksState;
+use crate::by_pnu_section_pack_manifest::{SectionPacksState, SectionState};
 use crate::by_pnu_serving_manifest::ServedManifest;
 use crate::by_pnu_serving_store::ByPnuServingStore;
 use crate::r2_layout::by_pnu;
@@ -25,20 +25,26 @@ pub fn fewer_patches(back: &SectionPacksState, live: &SectionPacksState) -> bool
         && live.patches.ends_with(&back.patches)
 }
 
+/// Each section of `back` with the live generation of the same section.
+fn beside_live<'a>(
+    back: &'a SectionPacksState,
+    live: &'a SectionPacksState,
+) -> impl Iterator<Item = (&'a SectionState, Option<u64>)> {
+    back.sections.iter().map(|section| {
+        let same = live.sections.iter().find(|live| live.name == section.name);
+        (section, same.map(|live| live.generation))
+    })
+}
+
 /// Whether `back` names the same sections as `live`, each at its generation or an older one, and at
-/// least one older: a step back to a previous pack generation.
+/// least one older: a step back to a previous pack generation. Packs of an earlier format may lack a
+/// section the newer one added (the parcel lane's `places`).
 pub fn older_generation(back: &SectionPacksState, live: &SectionPacksState) -> bool {
-    back.sections.len() == live.sections.len()
-        && back
-            .sections
-            .iter()
-            .zip(&live.sections)
-            .all(|(back, live)| back.name == live.name && back.generation <= live.generation)
-        && back
-            .sections
-            .iter()
-            .zip(&live.sections)
-            .any(|(back, live)| back.generation < live.generation)
+    (back.sections.len() == live.sections.len() || back.format_version < live.format_version)
+        && beside_live(back, live)
+            .all(|(back, live)| live.is_some_and(|live| back.generation <= live))
+        && beside_live(back, live)
+            .any(|(back, live)| live.is_some_and(|live| back.generation < live))
 }
 
 /// Refuses a step back to a generation that no longer holds every base pack it served.
@@ -50,8 +56,8 @@ pub async fn ensure_still_held(
     back: &SectionPacksState,
     live: &SectionPacksState,
 ) -> anyhow::Result<()> {
-    for (section, newer) in back.sections.iter().zip(&live.sections) {
-        if section.generation == newer.generation {
+    for (section, newer) in beside_live(back, live) {
+        if Some(section.generation) == newer {
             continue;
         }
         let held = store

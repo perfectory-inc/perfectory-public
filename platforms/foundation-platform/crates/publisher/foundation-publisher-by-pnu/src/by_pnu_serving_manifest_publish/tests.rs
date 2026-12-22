@@ -106,6 +106,8 @@ impl Fixture {
             },
             target,
             dry_run: false,
+            // No packs, so nobody is asked.
+            gateway_base_url: String::new(),
         }
     }
 
@@ -257,6 +259,7 @@ fn a_served_state_names_the_generations_and_the_newest_patch() -> anyhow::Result
     let manifest = serde_json::json!({
         "published_at_utc": "2026-01-02T00:00:00Z",
         "section_packs": {
+            "format_version": 1,
             "sections": [{"name": "documents", "generation": 2}, {"name": "places", "generation": 1}],
             "patches": [{"patch": 7, "units": ["1", "2"]}, {"patch": 5, "units": ["1"]}],
             "document_count": 100,
@@ -268,6 +271,7 @@ fn a_served_state_names_the_generations_and_the_newest_patch() -> anyhow::Result
         serde_json::json!({
             "published_at_utc": "2026-01-02T00:00:00Z",
             "generations": {"documents": 2, "places": 1},
+            "pack_format": 1,
             "patches": 2,
             "newest_patch": 7,
             "documents": 100,

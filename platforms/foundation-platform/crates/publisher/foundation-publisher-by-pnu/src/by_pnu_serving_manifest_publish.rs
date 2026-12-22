@@ -97,7 +97,7 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     println!(
         "{}",
         serde_json::json!({"rollback": lane.name(), "dry_run": config.dry_run, "rollback_to": key,
-                           "served": served_state(&served.bytes)?, "back": served_state(&manifest.to_bytes()?)?})
+                           "served": served_state(&served.bytes)?, "back": served_state(&manifest.restored_bytes()?)?})
     );
     Ok(())
 }
@@ -121,6 +121,7 @@ fn served_state(manifest: &[u8]) -> anyhow::Result<serde_json::Value> {
     Ok(serde_json::json!({
         "published_at_utc": manifest["published_at_utc"],
         "generations": generations,
+        "pack_format": packs["format_version"],
         "patches": packs["patches"].as_array().map_or(0, Vec::len),
         "newest_patch": packs["patches"][0]["patch"],
         "documents": packs["document_count"],
@@ -135,6 +136,8 @@ pub struct RollbackConfig {
     pub target: String,
     /// Checked and printed, never written.
     pub dry_run: bool,
+    /// The lane's public gateway, asked before the packs step back to another format.
+    pub gateway_base_url: String,
 }
 
 impl RollbackConfig {
@@ -173,6 +176,7 @@ impl RollbackConfig {
             })?,
             target: named.unwrap_or_else(|| previous_generation::PREVIOUS_PACK_STATE.to_owned()),
             dry_run: flag("ROLLBACK_DRY_RUN")?,
+            gateway_base_url: format!("https://{}", lane.policy()?.public_hostname),
         })
     }
 }
@@ -187,8 +191,7 @@ pub async fn roll_back(
 ) -> anyhow::Result<ServingManifest> {
     let lane = store.lane();
     let existing = read_existing(store).await?;
-    let key = resolve_rollback_key(store, &config.target, &existing.manifest).await?;
-    let mut manifest = rollback(store, &key, &existing.manifest).await?;
+    let (_, mut manifest) = resolve(config, store, &existing.manifest).await?;
     // Pin the snapshot the next change set is computed against before anyone relies on it, and
     // release the older pins only once this manifest is live. A rollback is the way back from a bad
     // publish; an unpinnable snapshot (already expired) must not block it. The older pins then stay,
@@ -209,7 +212,7 @@ pub async fn roll_back(
             None
         }
     };
-    let body = manifest.to_bytes()?;
+    let body = manifest.restored_bytes()?;
     if let Err(error) = commit(store, Some(&existing), &body).await {
         if !settle_failed_write(store, &snapshot_pins, &manifest, &body, &error).await {
             return Err(error);
@@ -401,8 +404,28 @@ pub async fn check_rollback(
     store: &ByPnuServingStore,
 ) -> anyhow::Result<(String, ServingManifest)> {
     let existing = read_existing(store).await?;
-    let key = resolve_rollback_key(store, &config.target, &existing.manifest).await?;
-    let manifest = rollback(store, &key, &existing.manifest).await?;
+    resolve(config, store, &existing.manifest).await
+}
+
+/// The history key and the manifest a rollback writes, after every gate: packs of another format
+/// than the live ones go back only to a gateway that reads them.
+async fn resolve(
+    config: &RollbackConfig,
+    store: &ByPnuServingStore,
+    served: &ServedManifest,
+) -> anyhow::Result<(String, ServingManifest)> {
+    let key = resolve_rollback_key(store, &config.target, served).await?;
+    let manifest = rollback(store, &key, served).await?;
+    if let (Some(back), Some(live)) = (&manifest.section_packs, &served.section_packs) {
+        if back.format_version != live.format_version {
+            require_gateway_reads_packs(
+                store.lane(),
+                &config.gateway_base_url,
+                back.format_version,
+            )
+            .await?;
+        }
+    }
     Ok((key, manifest))
 }
 
@@ -497,6 +520,39 @@ struct GatewayCapabilities {
     /// before the registry names none.
     #[serde(default)]
     document_schemas: std::collections::BTreeMap<String, Vec<u32>>,
+    /// The one pack format the gateway reads; a gateway built before it was named says none.
+    #[serde(default)]
+    pack_format_version: Option<u16>,
+}
+
+/// Refuses unless the lane's public gateway says it reads packs of `format_version`.
+async fn require_gateway_reads_packs(
+    lane: ByPnuLane,
+    gateway_base_url: &str,
+    format_version: u16,
+) -> anyhow::Result<()> {
+    gateway_capabilities(
+        lane,
+        gateway_base_url,
+        |why| {
+            format!(
+                "{why}; packs of format {format_version} would turn every request into a 503 — \
+                 deploy the gateway that reads them first"
+            )
+        },
+        |capabilities| {
+            (capabilities.unit != lane.unit()
+                || capabilities.pack_format_version != Some(format_version))
+            .then(|| {
+                format!(
+                    "reads {} packs of format {:?}",
+                    capabilities.unit, capabilities.pack_format_version
+                )
+            })
+        },
+    )
+    .await
+    .map(drop)
 }
 
 /// Refuses unless the lane's public gateway says it reads manifest `schema_version`.

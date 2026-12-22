@@ -88,6 +88,7 @@ async fn a_rollback_serves_the_previous_pack_generation_while_it_is_kept() -> an
         output: lane.output(),
         target: PREVIOUS_PACK_STATE.to_owned(),
         dry_run,
+        gateway_base_url: lane.gateway.uri(),
     };
     // The dry run names generation 1 and writes nothing.
     let (key, manifest) = check_rollback(&config(true), &lane.store).await?;
@@ -129,6 +130,81 @@ async fn a_rollback_serves_the_previous_pack_generation_while_it_is_kept() -> an
     assert_eq!(
         joined(lane.answer(PNU_A).await?)?,
         object(&rows[0], SNAPSHOT)?
+    );
+    Ok(())
+}
+
+/// A new pack format keeps its way back. Two states of the earlier format step back without asking
+/// anyone, whatever format the contract bakes next; a step back over the change goes only to a
+/// gateway that says it reads the earlier format.
+#[tokio::test]
+async fn a_rollback_over_a_pack_format_change_asks_the_gateway_first() -> anyhow::Result<()> {
+    use crate::r2_layout::by_pnu;
+
+    let rows = vec![spark_row()?, empty_row(PNU_B)];
+    let lane = Lane::serving_objects("rollback-format", &rows).await?;
+    lane.cut_over(&rows).await?;
+    let documents = vec![sections::DOCUMENTS.to_owned()];
+    let rebaked = lane
+        .bake_sections(&rows, SNAPSHOT, None, &documents, 2)
+        .await?;
+    lane.publish(lane.summaries("rebake", &[&rebaked])?, SNAPSHOT, None, None)
+        .await?;
+    let contract = crate::by_pnu_gateway_contract::section_pack_policy()?.format_version;
+    let earlier = contract - 1;
+    let say_format = |key: &str, format: u16| -> anyhow::Result<()> {
+        let path = lane.root.join(key);
+        let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+        if manifest["section_packs"].is_object() {
+            manifest["section_packs"]["format_version"] = json!(format);
+        }
+        std::fs::write(path, serde_json::to_vec(&manifest)?)?;
+        Ok(())
+    };
+    let live = by_pnu::manifest_key(super::LANE)?;
+    for key in lane
+        .store
+        .list_all(&by_pnu::manifest_history_prefix(super::LANE)?)
+        .await?
+    {
+        say_format(&key, earlier)?;
+    }
+    let config = RollbackConfig {
+        output: lane.output(),
+        target: PREVIOUS_PACK_STATE.to_owned(),
+        dry_run: false,
+        gateway_base_url: lane.gateway.uri(),
+    };
+
+    // Nothing answers: the gateway reads what it serves, and both states are of that format.
+    lane.gateway.reset().await;
+    say_format(live, earlier)?;
+    let (_, manifest) = check_rollback(&config, &lane.store).await?;
+    manifest.restored_bytes()?;
+    assert_eq!(generations(manifest.section_packs.as_ref()), vec![1]);
+
+    // The live state is of the new format: a gateway of the new format would answer 503 for the old.
+    say_format(live, contract)?;
+    for (reads, accepted) in [(contract, false), (earlier, true)] {
+        lane.gateway.reset().await;
+        Mock::given(method("GET"))
+            .and(path(
+                super::LANE.policy()?.request_path.capabilities.clone(),
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "unit": super::LANE.unit(),
+                "manifest_schema_versions": [2, 3, 4],
+                "pack_format_version": reads,
+            })))
+            .mount(&lane.gateway)
+            .await;
+        let rolled = roll_back(&config, &lane.store).await;
+        assert_eq!(rolled.is_ok(), accepted, "{:?}", rolled.err());
+    }
+    let served = lane.live().await?.section_packs.context("packs")?;
+    assert_eq!(
+        (generations(Some(&served)), served.format_version),
+        (vec![1], earlier)
     );
     Ok(())
 }
@@ -188,6 +264,7 @@ async fn a_lane_of_one_generation_rolls_back_its_newest_pack_patch() -> anyhow::
         output: lane.output(),
         target: PREVIOUS_PACK_STATE.to_owned(),
         dry_run,
+        gateway_base_url: lane.gateway.uri(),
     };
     let (_, manifest) = check_rollback(&config(true), &lane.store).await?;
     let back = manifest.section_packs.context("the dry run names packs")?;
@@ -264,6 +341,7 @@ async fn the_preview_read_is_held_to_the_recorded_state_with_its_pack_patch() ->
         output: lane.output(),
         target: PREVIOUS_PACK_STATE.to_owned(),
         dry_run,
+        gateway_base_url: lane.gateway.uri(),
     };
     let (key, manifest) = check_rollback(&config(true), &lane.store).await?;
     let back = manifest.section_packs.context("packs")?;
@@ -466,6 +544,7 @@ async fn the_parcel_lane_rolls_back_to_the_generation_its_publish_replaced() -> 
         output: output.clone(),
         target: PREVIOUS_PACK_STATE.to_owned(),
         dry_run,
+        gateway_base_url: gateway.uri(),
     };
     let (_, named) = check_rollback(&config(true), &store).await?;
     assert_eq!(generations(named.section_packs.as_ref()), vec![1, 1]);
@@ -505,6 +584,7 @@ async fn a_pack_only_lane_never_rolls_back_to_its_objects() -> anyhow::Result<()
             output: lane.output(),
             target: key.clone(),
             dry_run,
+            gateway_base_url: lane.gateway.uri(),
         };
         let refused = if dry_run {
             check_rollback(&config, &lane.store).await.err()
