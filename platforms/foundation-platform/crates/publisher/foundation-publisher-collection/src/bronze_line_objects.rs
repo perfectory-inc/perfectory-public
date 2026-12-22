@@ -5,15 +5,14 @@
 //! group, and closes the object it is filling at the first group boundary once the contract's
 //! `close_after_seconds` have passed since that object's first group, as Kinesis Data Firehose's
 //! buffering interval and the Kafka Connect S3 sink's `rotate.interval.ms` do. Each object closes
-//! through the one commit seam ([`BronzeCommitter::commit`]) in an ingestion run of its own, so a
+//! through the one landing of a file ([`land_file`]) in an ingestion run of its own, so a
 //! run killed part way keeps every object it closed; a lane's stop and error paths still call
 //! [`JsonLinesWriter::finish`], so what was read is committed. A dry run writes each object under
 //! `objects/` of its output directory instead.
 //!
 //! The lane says only what is its own ([`LineObjects`]): its source, the name of its object number
 //! `n` (the lane's key form), whether the key carries the checksum, and what it
-//! adds to the request parameters as an object closes. Everything else — the gzip, the plan, the
-//! run row, the commit, the checksum check, the ledger row, the local copy — is here, once.
+//! adds to the request parameters as an object closes. The gzip and the plan are here, once.
 
 use std::io::Write as _;
 use std::path::Path;
@@ -22,29 +21,24 @@ use std::time::{Duration, Instant};
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, Utc};
-use collection_application::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
+use collection_application::ports::BronzeIngestUnitOfWork;
 use collection_application::{
-    plan_public_data_bulk_file, BronzeCommitter, BronzePayload, PlannedBronzeObject,
-    PublicDataBulkFileIdentity, PublicDataBulkFilePlan, PublicDataBulkFilePlanInput,
+    plan_public_data_bulk_file, PublicDataBulkFileIdentity, PublicDataBulkFilePlan,
+    PublicDataBulkFilePlanInput,
 };
-use collection_domain::{
-    build_bronze_content_object_key, BronzeObject, IngestionRun, IngestionRunStatus,
-    IngestionTrigger, SourceCatalogEntry,
-};
+use collection_domain::{build_bronze_content_object_key, IngestionTrigger, SourceCatalogEntry};
 use foundation_outbox::ObjectStorageService;
-use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId};
+use foundation_shared_kernel::ids::IngestionRunId;
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 use uuid::Uuid;
 
-use crate::bronze_object_storage::BronzeObjectStorageWriter;
+use crate::bronze_file_landing::{land_file, write_local_copy, Landing};
 
 /// The writer's contract: when it closes an object.
 pub const CONTRACT_JSON: &str =
     include_str!("../../../../contracts/lakehouse/bronze-line-objects.contract.json");
 
-const BRONZE_COMMITTER: BronzeCommitter = BronzeCommitter::new();
-const BRONZE_CACHE_CONTROL: &str = "no-store, max-age=0";
 const CONTENT_TYPE: &str = "application/gzip";
 
 #[derive(Debug, Deserialize)]
@@ -225,6 +219,10 @@ where
         let file_id = (lane.file_id)(number);
         let at = lane.collected_at;
         let params = (lane.params)();
+        let run_params = merged(
+            json!({"operation": lane.operation, "object": number, "lines": open.lines}),
+            &params,
+        );
         let plan = move |run| -> anyhow::Result<PublicDataBulkFilePlan> {
             let mut plan = plan_public_data_bulk_file(PublicDataBulkFilePlanInput {
                 source_slug: &lane.source.slug,
@@ -249,25 +247,29 @@ where
                             format!("failed to content-qualify {}", plan.object_key.as_str())
                         })?;
             }
+            plan.request_params = merged(plan.request_params, &params);
             Ok(plan)
         };
         let object = match &self.target {
             Target::Live { uow, storage } => {
-                let run_params = merged(
-                    json!({"operation": lane.operation, "object": number, "lines": open.lines}),
-                    &params,
-                );
-                commit_object(
-                    *uow,
-                    *storage,
-                    &lane.source,
-                    plan,
+                let landing = Landing {
+                    source: &lane.source,
+                    trigger: IngestionTrigger::Scheduled,
                     run_params,
-                    &params,
-                    open.lines,
+                    records: Some(u64::try_from(open.lines)?),
+                    provider_file: None,
                     at,
-                )
-                .await?
+                };
+                let landed = land_file(*uow, *storage, landing, plan).await?;
+                LineObject {
+                    object_key: landed.object_key,
+                    checksum_sha256: landed.checksum_sha256,
+                    size_bytes: landed.size_bytes,
+                    lines: open.lines,
+                    local_path: None,
+                    written: true,
+                    new: landed.new,
+                }
             }
             Target::DryRun { output_dir } => {
                 let plan = plan(IngestionRunId::new(Uuid::new_v4()))?;
@@ -288,128 +290,6 @@ where
     }
 }
 
-/// Commits one planned object of `source` in an ingestion run of its own: the source row, the run
-/// row, the write-once object, its ledger row, the checksum check, the completed run. The plan is
-/// made for the run's id. `run_params` are the run's request parameters, `params` what the lane
-/// adds to the object's, `records` how many records it holds.
-///
-/// The writer's own commit, and the one a lane uses for an object that is not lines (a list
-/// answer kept as served).
-///
-/// # Errors
-/// Fails when the ledger or the store refuses, or Bronze holds different bytes at the key.
-#[allow(clippy::too_many_arguments)] // the run's and the object's parts, each once
-pub async fn commit_object<Uow, Storage>(
-    uow: &Uow,
-    storage: &Storage,
-    source: &SourceCatalogEntry,
-    plan: impl FnOnce(IngestionRunId) -> anyhow::Result<PublicDataBulkFilePlan>,
-    run_params: JsonValue,
-    params: &JsonValue,
-    records: usize,
-    at: DateTime<Utc>,
-) -> anyhow::Result<LineObject>
-where
-    Uow: BronzeIngestUnitOfWork + ?Sized,
-    Storage: ObjectStorageService + ?Sized,
-{
-    let writer = BronzeObjectStorageWriter::new(storage);
-    let source = uow
-        .upsert_source_catalog_entry(source)
-        .await
-        .with_context(|| format!("failed to upsert the source {}", source.slug))?;
-    let run = uow
-        .create_ingestion_run(&IngestionRun {
-            id: IngestionRunId::new(Uuid::new_v4()),
-            source_catalog_id: source.id,
-            trigger: IngestionTrigger::Scheduled,
-            status: IngestionRunStatus::Running,
-            request_params: run_params,
-            started_at: at,
-            finished_at: None,
-            logical_records_seen: 0,
-            objects_written: 0,
-            error_message: None,
-            created_at: at,
-            updated_at: at,
-            version: 1,
-        })
-        .await
-        .with_context(|| format!("failed to create the {} run", source.slug))?;
-    let plan = plan(run.id)?;
-    let key = plan.object_key.as_str().to_owned();
-    let record = BronzeObject {
-        id: BronzeObjectId::new(Uuid::new_v4()),
-        source_catalog_id: source.id,
-        ingestion_run_id: run.id,
-        source_record_id: None,
-        source_partition_key: Some(plan.source_partition_key.clone()),
-        source_identity_key: plan.source_identity_key.clone(),
-        dedupe_key: plan.dedupe_key.clone(),
-        request_params: merged(plan.request_params.clone(), params),
-        object_key: plan.object_key.clone(),
-        checksum_sha256: plan.checksum_sha256.clone(),
-        content_type: plan.content_type.clone(),
-        size_bytes: plan.size_bytes,
-        logical_record_count: u64::try_from(records).ok(),
-        collected_at: at,
-        snapshot_period: plan.snapshot_period.clone(),
-        snapshot_date: plan.snapshot_date,
-        snapshot_granularity: plan.snapshot_granularity,
-        snapshot_basis: plan.snapshot_basis,
-        provider_file_id: None,
-        provider_file_name: None,
-        provider_updated_at: None,
-        effective_date: None,
-        created_at: at,
-    };
-    let checksum_sha256 = plan.checksum_sha256.clone();
-    let size_bytes = plan.size_bytes;
-    let outcome = BRONZE_COMMITTER
-        .commit(
-            &writer,
-            uow,
-            PlannedBronzeObject {
-                object_key: key.clone(),
-                payload: BronzePayload::InMemory(plan.raw_payload),
-                content_type: plan.content_type,
-                cache_control: BRONZE_CACHE_CONTROL.to_owned(),
-                checksum_sha256: checksum_sha256.clone(),
-                record,
-            },
-        )
-        .await
-        .with_context(|| format!("failed to commit {key}"))?;
-    ensure!(
-        outcome.checksum_sha256 == checksum_sha256,
-        "Bronze holds different bytes at {key}"
-    );
-    uow.complete_ingestion_run(CompleteIngestionRunCommand {
-        id: run.id,
-        status: IngestionRunStatus::Succeeded,
-        finished_at: Utc::now(),
-        logical_records_seen: u64::try_from(records).unwrap_or(u64::MAX),
-        objects_written: 1,
-        error_message: None,
-    })
-    .await
-    .with_context(|| format!("failed to complete the {} run", source.slug))?;
-    let row = uow
-        .find_bronze_object_by_object_key(source.id, &key)
-        .await
-        .with_context(|| format!("failed to read the ledger row of {key}"))?
-        .with_context(|| format!("the ledger holds no row for the committed {key}"))?;
-    Ok(LineObject {
-        object_key: key,
-        checksum_sha256,
-        size_bytes,
-        lines: records,
-        local_path: None,
-        written: true,
-        new: row.ingestion_run_id == run.id,
-    })
-}
-
 /// `base` with the keys of `extra` added (an `extra` that is not an object adds nothing).
 fn merged(mut base: JsonValue, extra: &JsonValue) -> JsonValue {
     if let (Some(base), Some(extra)) = (base.as_object_mut(), extra.as_object()) {
@@ -418,23 +298,6 @@ fn merged(mut base: JsonValue, extra: &JsonValue) -> JsonValue {
         }
     }
     base
-}
-
-/// Writes `plan`'s bytes under `objects/` of `output_dir`; returns the path relative to it.
-fn write_local_copy(output_dir: &Path, plan: &PublicDataBulkFilePlan) -> anyhow::Result<String> {
-    let name = plan
-        .object_key
-        .as_str()
-        .rsplit('/')
-        .next()
-        .context("a Bronze object key has a leaf")?;
-    let relative = format!("objects/{name}");
-    let path = output_dir.join(&relative);
-    std::fs::create_dir_all(output_dir.join("objects"))
-        .with_context(|| format!("failed to create {}", output_dir.join("objects").display()))?;
-    std::fs::write(&path, &plan.raw_payload)
-        .with_context(|| format!("failed to write {}", path.display()))?;
-    Ok(relative)
 }
 
 #[cfg(test)]

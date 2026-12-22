@@ -32,6 +32,7 @@
 use foundation_publisher_core::test_support;
 use foundation_publisher_core::{free_space, public_data_control_support, runtime_environment};
 
+pub mod bronze_file_landing;
 pub mod bronze_line_objects;
 pub mod bronze_object_members;
 pub mod bronze_object_storage;

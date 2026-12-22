@@ -137,7 +137,10 @@ async fn a_table_is_committed_once_and_a_local_copy_kept() -> anyhow::Result<()>
     let uow = RecordingLedger::default();
     let object = persist(&config, &fetched, at(), &uow, &storage).await?;
     assert!(object.written);
-    assert_eq!(std::fs::read(&object.local_path)?, fetched.bytes);
+    assert_eq!(
+        std::fs::read(config.output_dir.join(&object.local_path))?,
+        fetched.bytes
+    );
     assert!(root.join("bronze").join(&object.object_key).exists());
     let sha = "2e858b05b900ddca9e932ba4a8500debf2215987a81e950d8a42ddd35b2a1155";
     assert_eq!(object.checksum_sha256, sha);

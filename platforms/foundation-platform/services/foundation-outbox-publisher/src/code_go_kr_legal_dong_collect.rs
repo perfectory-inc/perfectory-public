@@ -2,8 +2,8 @@
 //!
 //! `code.go.kr` (행정표준코드관리시스템) is a registered provider (the naming registry),
 //! so the response lands as a Bronze object with a canonical `source_slug`, a `sha256`,
-//! a `catalog.bronze_object` ledger row and the write-once `CreateOnly` policy of the
-//! [`BronzeCommitter`]. Nothing here reads the response beyond its HTTP status: the parser lives in
+//! a `catalog.bronze_object` ledger row and the write-once policy of the one file landing
+//! ([`land_file`]). Nothing here reads the response beyond its HTTP status: the parser lives in
 //! `scripts/lakehouse/jobs/code_go_kr_legal_dong.py`, and a response it cannot read stops the
 //! load there.
 //!
@@ -32,36 +32,32 @@
 //! It writes Bronze and its ledger row only: the host copy's pending-load handoff ended with it, and
 //! the load reads Bronze once root PR-B moves it.
 
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, NaiveDate, Utc};
-use collection_application::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
+use collection_application::ports::BronzeIngestUnitOfWork;
 use collection_application::{
-    plan_public_data_bulk_file, BronzeCommitter, BronzePayload, PlannedBronzeObject,
-    PublicDataBulkFileIdentity, PublicDataBulkFilePlan, PublicDataBulkFilePlanInput,
+    plan_public_data_bulk_file, PublicDataBulkFileIdentity, PublicDataBulkFilePlan,
+    PublicDataBulkFilePlanInput,
 };
 use collection_domain::{
-    build_bronze_content_object_key, source_slug, BronzeObject, IngestionRun, IngestionRunStatus,
-    IngestionTrigger, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat,
+    build_bronze_content_object_key, source_slug, IngestionTrigger, SourceAuthKind,
+    SourceCatalogEntry, SourcePayloadFormat,
 };
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::ledger_pool;
 use foundation_publisher_silver::code_go_kr_legal_dong_contract::CONTRACT_JSON;
-use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId, SourceCatalogId};
+use foundation_shared_kernel::ids::{IngestionRunId, SourceCatalogId};
 use reqwest::header::{CONTENT_TYPE, COOKIE, REFERER, SET_COOKIE};
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 use uuid::Uuid;
 
+use crate::bronze_file_landing::{land_file, write_local_copy, Landing, ProviderFile};
 use crate::bronze_object_storage::{
     live_write_bronze_object_storage_from_env, live_write_target_preflight,
-    BronzeObjectStorageWriter,
 };
 use crate::public_data_control_support::write_json_file;
 use foundation_shared_kernel::settings;
@@ -71,8 +67,6 @@ use outbound_http_infrastructure::{slow_down_of_transport, ProviderRate};
 const PROVIDER: &str = "code.go.kr";
 const PREFIX: &str = "FOUNDATION_PLATFORM_CODE_GO_KR_LEGAL_DONG";
 const MANIFEST_SCHEMA: &str = "foundation-platform.code_go_kr_legal_dong_collect.v2";
-const BRONZE_CACHE_CONTROL: &str = "no-store, max-age=0";
-const BRONZE_COMMITTER: BronzeCommitter = BronzeCommitter::new();
 /// The second half of the Bronze `source_slug`; the endpoint catalog lists it.
 pub(crate) const DATASET_SLUG: &str = "legal_dong_code";
 /// The provider-native operation, recorded in lineage and in the Bronze object key.
@@ -385,7 +379,8 @@ pub(crate) struct ManifestObject {
     object_key: String,
     checksum_sha256: String,
     size_bytes: u64,
-    local_path: PathBuf,
+    /// Relative to the output directory, so whoever mounts that elsewhere reads the same file.
+    local_path: String,
     provider_file_name: String,
     content_type: String,
     written: bool,
@@ -422,28 +417,10 @@ fn plan(
     Ok(plan)
 }
 
-/// Keeps a local copy of the bytes for the handoff, under the object's own file name.
-fn write_local_copy(output_dir: &Path, plan: &PublicDataBulkFilePlan) -> anyhow::Result<PathBuf> {
-    let name = plan
-        .object_key
-        .as_str()
-        .rsplit('/')
-        .next()
-        .context("a Bronze object key has a leaf")?;
-    let path = output_dir.join("objects").join(name);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create {}", parent.display()))?;
-    }
-    std::fs::write(&path, &plan.raw_payload)
-        .with_context(|| format!("failed to write {}", path.display()))?;
-    Ok(path)
-}
-
 fn manifest_object(
     item: &Fetched,
     plan: &PublicDataBulkFilePlan,
-    local_path: PathBuf,
+    local_path: String,
     written: bool,
 ) -> ManifestObject {
     ManifestObject {
@@ -468,83 +445,37 @@ where
     Uow: BronzeIngestUnitOfWork + ?Sized,
     Storage: ObjectStorageService + ?Sized,
 {
-    let writer = BronzeObjectStorageWriter::new(storage);
-    let source = uow
-        .upsert_source_catalog_entry(&source_catalog_entry(at)?)
-        .await
-        .with_context(|| format!("failed to upsert the {DATASET_SLUG} source"))?;
-    let run = uow
-        .create_ingestion_run(&ingestion_run(source.id, at, config))
-        .await
-        .with_context(|| format!("failed to create the {DATASET_SLUG} run"))?;
-    let plan = plan(item, run.id, at)?;
-    let record = bronze_object_record(&source, &run, at, item, &plan);
-    let outcome = BRONZE_COMMITTER
-        .commit(
-            &writer,
-            uow,
-            PlannedBronzeObject {
-                object_key: plan.object_key.as_str().to_owned(),
-                payload: BronzePayload::InMemory(plan.raw_payload.clone()),
-                content_type: plan.content_type.clone(),
-                cache_control: BRONZE_CACHE_CONTROL.to_owned(),
-                checksum_sha256: plan.checksum_sha256.clone(),
-                record,
-            },
-        )
-        .await
-        .with_context(|| format!("failed to commit {}", plan.object_key.as_str()))?;
-    ensure!(
-        outcome.checksum_sha256 == plan.checksum_sha256,
-        "Bronze holds different bytes at {}",
-        plan.object_key.as_str()
-    );
-    let local = write_local_copy(&config.output_dir, &plan)?;
-    uow.complete_ingestion_run(CompleteIngestionRunCommand {
-        id: run.id,
-        status: IngestionRunStatus::Succeeded,
-        finished_at: Utc::now(),
-        logical_records_seen: 1,
-        objects_written: 1,
-        error_message: None,
+    let landing = Landing {
+        source: &source_catalog_entry(at)?,
+        trigger: IngestionTrigger::Scheduled,
+        run_params: json!({
+            "operation": OPERATION,
+            "objects": 1,
+            "rate": config.rate.evidence(),
+        }),
+        records: None,
+        provider_file: Some(ProviderFile {
+            id: item.provider_file_id.clone(),
+            name: item.provider_file_name.clone(),
+        }),
+        at,
+    };
+    let mut local_path = String::new();
+    let landed = land_file(uow, storage, landing, |run| {
+        let plan = plan(item, run, at)?;
+        local_path = write_local_copy(&config.output_dir, &plan)?;
+        Ok(plan)
     })
-    .await
-    .with_context(|| format!("failed to complete the {DATASET_SLUG} run"))?;
-    Ok(manifest_object(item, &plan, local, true))
-}
-
-fn bronze_object_record(
-    source: &SourceCatalogEntry,
-    run: &IngestionRun,
-    at: DateTime<Utc>,
-    item: &Fetched,
-    plan: &PublicDataBulkFilePlan,
-) -> BronzeObject {
-    BronzeObject {
-        id: BronzeObjectId::new(Uuid::new_v4()),
-        source_catalog_id: source.id,
-        ingestion_run_id: run.id,
-        source_record_id: None,
-        source_partition_key: Some(plan.source_partition_key.clone()),
-        source_identity_key: plan.source_identity_key.clone(),
-        dedupe_key: plan.dedupe_key.clone(),
-        request_params: plan.request_params.clone(),
-        object_key: plan.object_key.clone(),
-        checksum_sha256: plan.checksum_sha256.clone(),
-        content_type: plan.content_type.clone(),
-        size_bytes: plan.size_bytes,
-        logical_record_count: None,
-        collected_at: at,
-        snapshot_period: plan.snapshot_period.clone(),
-        snapshot_date: plan.snapshot_date,
-        snapshot_granularity: plan.snapshot_granularity,
-        snapshot_basis: plan.snapshot_basis,
-        provider_file_id: Some(item.provider_file_id.clone()),
-        provider_file_name: Some(item.provider_file_name.clone()),
-        provider_updated_at: None,
-        effective_date: None,
-        created_at: at,
-    }
+    .await?;
+    Ok(ManifestObject {
+        object_key: landed.object_key,
+        checksum_sha256: landed.checksum_sha256,
+        size_bytes: landed.size_bytes,
+        local_path,
+        provider_file_name: item.provider_file_name.clone(),
+        content_type: item.content_type.clone(),
+        written: true,
+    })
 }
 
 fn source_catalog_entry(now: DateTime<Utc>) -> anyhow::Result<SourceCatalogEntry> {
@@ -568,32 +499,6 @@ fn source_catalog_entry(now: DateTime<Utc>) -> anyhow::Result<SourceCatalogEntry
     })
 }
 
-fn ingestion_run(
-    source_catalog_id: SourceCatalogId,
-    now: DateTime<Utc>,
-    config: &CollectConfig,
-) -> IngestionRun {
-    IngestionRun {
-        id: IngestionRunId::new(Uuid::new_v4()),
-        source_catalog_id,
-        trigger: IngestionTrigger::Scheduled,
-        status: IngestionRunStatus::Running,
-        request_params: json!({
-            "operation": OPERATION,
-            "objects": 1,
-            "rate": config.rate.evidence(),
-        }),
-        started_at: now,
-        finished_at: None,
-        logical_records_seen: 0,
-        objects_written: 0,
-        error_message: None,
-        created_at: now,
-        updated_at: now,
-        version: 1,
-    }
-}
-
 fn manifest_json(
     config: &CollectConfig,
     contract: &SourceContract,
@@ -614,14 +519,7 @@ fn manifest_json(
             "object_key": object.object_key,
             "checksum_sha256": object.checksum_sha256,
             "size_bytes": object.size_bytes,
-            // Relative to the manifest, so a Spark container that mounts the directory elsewhere
-            // reads the same file.
-            "local_path": object
-                .local_path
-                .strip_prefix(&config.output_dir)
-                .unwrap_or(&object.local_path)
-                .to_string_lossy()
-                .replace('\\', "/"),
+            "local_path": object.local_path,
             "provider_file_name": object.provider_file_name,
             "content_type": object.content_type,
             "written": object.written,

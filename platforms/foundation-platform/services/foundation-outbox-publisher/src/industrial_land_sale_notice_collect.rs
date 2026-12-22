@@ -35,8 +35,8 @@ use collection_application::{
     PublicDataBulkFilePlanInput,
 };
 use collection_domain::{
-    build_bronze_content_object_key, source_slug, SourceAuthKind, SourceCatalogEntry,
-    SourcePayloadFormat,
+    build_bronze_content_object_key, source_slug, IngestionTrigger, SourceAuthKind,
+    SourceCatalogEntry, SourcePayloadFormat,
 };
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::object_storage::ObjectStorageStreamingService;
@@ -51,7 +51,8 @@ use sha2::{Digest, Sha256};
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use crate::bronze_line_objects::{commit_object, JsonLinesWriter, LineObjects, Target};
+use crate::bronze_file_landing::{land_file, Landing};
+use crate::bronze_line_objects::{JsonLinesWriter, LineObjects, Target};
 use crate::bronze_object_storage::{
     live_write_bronze_object_storage_from_env, live_write_bronze_streaming_object_storage_from_env,
     live_write_target_preflight,
@@ -1237,32 +1238,31 @@ async fn persist_list(
         &format!("industrial_land_sale_notice_{}_collect", source.name()),
         at,
     )?;
-    let committed = commit_object(
-        uow,
-        storage,
-        &entry,
-        |run| {
-            plan(
-                &common.provider,
-                dataset,
-                operation,
-                &file_id,
-                &format!("{file_id}.json"),
-                raw,
-                "application/json",
-                run,
-                at,
-            )
-        },
-        json!({"operation": operation}),
-        &JsonValue::Null,
-        1,
+    let landing = Landing {
+        source: &entry,
+        trigger: IngestionTrigger::Scheduled,
+        run_params: json!({"operation": operation}),
+        records: Some(1),
+        provider_file: None,
         at,
-    )
+    };
+    let landed = land_file(uow, storage, landing, |run| {
+        plan(
+            &common.provider,
+            dataset,
+            operation,
+            &file_id,
+            &format!("{file_id}.json"),
+            raw,
+            "application/json",
+            run,
+            at,
+        )
+    })
     .await?;
     Ok(Committed {
-        object_key: committed.object_key,
-        new: committed.new,
+        object_key: landed.object_key,
+        new: landed.new,
     })
 }
 
