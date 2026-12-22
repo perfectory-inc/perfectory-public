@@ -5,7 +5,8 @@
 //! `attributes` object beside the few columns no field redesign touches (`COLUMNS`). A read joins the
 //! two back into the contract's shape in the database, so a new field reaches the API by the contract
 //! alone. Postgres is the record, every version kept; each goes out with its outbox event to the
-//! member service. A listing and the list are read from Postgres, so a write is seen at once; the list takes each listing's point and place attributes from the lakehouse (`places`).
+//! member service. A listing and the list are read from Postgres, so a write is seen at once; the list takes each
+//! listing's point and place attributes from memory, which the background fills from the lakehouse (`places`).
 
 pub mod activity;
 pub mod erase;
@@ -243,8 +244,8 @@ pub async fn page(
         .filter_map(|document| document["place_id"].as_str().map(str::to_owned))
         .collect();
     let located = match places {
-        Some(places) if !wanted.is_empty() => places.of(&wanted).await,
-        _ => BTreeMap::new(),
+        Some(places) => places.of(&wanted),
+        None => BTreeMap::new(),
     };
     // shortcut: [scale-ledger S37] the filter judges every public listing in memory, until there are too many for
     // that (then the same filter is served as SQL and tiles).
@@ -1029,6 +1030,9 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
     }
     if let Some(writes) = &writes {
         placing::ask_again_in_background(pool.clone(), Arc::clone(writes));
+    }
+    if let Some(places) = &places {
+        Arc::clone(places).keep(pool.clone()).await;
     }
     let photos = match (&settings.photo_vendor, &settings.photo_vendor_alias) {
         (Some(vendor), Some(alias)) => match photo::Photos::from_vendor(vendor, alias).await {
