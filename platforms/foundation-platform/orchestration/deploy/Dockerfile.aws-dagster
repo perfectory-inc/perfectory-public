@@ -4,7 +4,7 @@
 # image (Dockerfile.aws, infra/aws/code-servers.tf). The release workflow tags it by a hash of exactly these
 # inputs and builds it only when that tag is not there yet (scripts/deploy/aws-images-build.py), so its digest
 # and the service stay put across code releases. linux/arm64 only: only AWS runs it.
-FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+FROM python:3.14.11-slim-trixie@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
