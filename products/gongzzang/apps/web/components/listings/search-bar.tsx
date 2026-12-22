@@ -63,6 +63,11 @@ function DataApiSearch() {
   const data = results.data;
   const groups = data?.groups.filter((g) => g.hits.length > 0) ?? [];
   const empty = data !== undefined && groups.length === 0 && data.lots.length === 0;
+  // The answer apart from the near candidates the API offers under the regions typed.
+  const lotGroups = (["exact", "similar"] as const).map((matched) => ({
+    matched,
+    lots: data?.lots.filter((lot) => lot.matched === matched) ?? [],
+  }));
   const showList = open && query !== "";
 
   return (
@@ -94,17 +99,22 @@ function DataApiSearch() {
           {results.isPending ? <p className="px-3 py-2 text-sm">{t("loading")}</p> : null}
           {empty ? <p className="px-3 py-2 text-sm">{t("empty")}</p> : null}
           {notice ? <p className="px-3 py-2 text-sm">{notice}</p> : null}
-          {data && data.lots.length > 0 ? (
-            <ResultGroup title={t("group.lot")}>
-              {data.lots.map((lot) => (
-                <ResultButton
-                  key={lot.pnu}
-                  label={lot.label}
-                  onClick={() => void choose(lotTarget(lot))}
-                />
-              ))}
-            </ResultGroup>
-          ) : null}
+          {lotGroups.map(({ matched, lots }) =>
+            lots.length > 0 ? (
+              <ResultGroup
+                key={matched}
+                title={t(matched === "exact" ? "group.lot" : "group.lotSimilar")}
+              >
+                {lots.map((lot) => (
+                  <ResultButton
+                    key={lot.pnu}
+                    label={lot.label}
+                    onClick={() => void choose(lotTarget(lot))}
+                  />
+                ))}
+              </ResultGroup>
+            ) : null,
+          )}
           {groups.map((group) => (
             <ResultGroup
               key={group.kind}

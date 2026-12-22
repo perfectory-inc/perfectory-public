@@ -86,6 +86,17 @@ pub struct NameHit {
     pub lon: Option<f64>,
 }
 
+/// How the typed words name a lot's dong or an address's road.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum LotMatch {
+    /// Word for word (`lot::names`): the answer.
+    Exact,
+    /// Its last word only near what was typed, the words above it exact (`lot::names_above`): a
+    /// candidate to offer apart from the answer.
+    Similar,
+}
+
 /// A parcel a lot number or a road address names.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct LotHit {
@@ -96,6 +107,27 @@ pub struct LotHit {
     /// The dong's name and the lot number, or the road's and the building number, as a person
     /// writes it.
     pub label: String,
+    /// Exact: the dong or road the words name. Similar: a near one under the regions typed.
+    pub matched: LotMatch,
+}
+
+/// How `place` names a hit whose whole names are `names`: exact, near under the regions it gives,
+/// or not at all (another region's same number is never offered).
+fn fit(
+    place: &str,
+    names: &[String],
+    synonyms: &BTreeMap<String, Vec<String>>,
+) -> Option<LotMatch> {
+    if names.iter().any(|name| lot::names(place, name, synonyms)) {
+        Some(LotMatch::Exact)
+    } else if names
+        .iter()
+        .any(|name| lot::names_above(place, name, synonyms))
+    {
+        Some(LotMatch::Similar)
+    } else {
+        None
+    }
 }
 
 /// A name as the engine holds it.
@@ -254,7 +286,7 @@ pub async fn search(
 async fn lots(
     state: &AppState,
     typed_lot: Option<lot::Lot>,
-    dongs: Vec<(String, String)>,
+    dongs: Vec<(String, String, LotMatch)>,
     roads: Vec<Road>,
     limit: usize,
 ) -> Result<Vec<LotHit>, Refusal> {
@@ -277,6 +309,8 @@ async fn lots(
                     &typed,
                     left,
                 )?);
+                // The answers before the candidates, each kind in the engine's order.
+                hits.sort_by_key(|hit| hit.matched);
                 anyhow::Ok(hits)
             })
             .await
@@ -293,50 +327,56 @@ async fn lots(
     })
 }
 
-/// The dongs a lot number may lie in: the region hits with a legal-dong code that `typed` names
-/// word for word (`lot::names`), never one the engine found near.
+/// The dongs a lot number may lie in: the region hits with a legal-dong code `typed` names
+/// (`fit`), the exact ones first.
 fn dongs_of(
     found: SearchResults<NameDocument>,
     typed: &lot::Lot,
     synonyms: &BTreeMap<String, Vec<String>>,
-) -> Vec<(String, String)> {
-    found
+) -> Vec<(String, String, LotMatch)> {
+    let mut dongs: Vec<(String, String, LotMatch)> = found
         .hits
         .into_iter()
-        .filter(|hit| {
-            lot::region_names(&hit.result.display_name, &hit.result.aliases)
-                .iter()
-                .any(|name| lot::names(&typed.place, name, synonyms))
-        })
         .filter_map(|hit| {
+            let names = lot::region_names(&hit.result.display_name, &hit.result.aliases);
+            let matched = fit(&typed.place, &names, synonyms)?;
             let code = hit.result.legal_dong_code?;
-            lot::is_dong_code(&code).then_some((code, hit.result.display_name))
+            lot::is_dong_code(&code).then_some((code, hit.result.display_name, matched))
         })
-        .take(LOT_DONGS)
-        .collect()
+        .collect();
+    dongs.sort_by_key(|dong| dong.2);
+    dongs.truncate(LOT_DONGS);
+    dongs
 }
 
-/// The roads a building number may stand on: the road hits with their sigungu that `typed` names
-/// word for word, its dong and ri words aside (`lot::road_words`).
+/// The roads a building number may stand on: the road hits with their sigungu `typed` names
+/// (`fit`), its dong and ri words aside (`lot::road_words`), the exact ones first.
 fn roads_of(
     found: SearchResults<NameDocument>,
     typed: &lot::Lot,
     synonyms: &BTreeMap<String, Vec<String>>,
 ) -> Vec<Road> {
     let words = lot::road_words(&typed.place);
-    found
+    let mut roads: Vec<Road> = found
         .hits
         .into_iter()
-        .filter(|hit| lot::names(&words, &hit.result.display_name, synonyms))
         .filter_map(|hit| {
+            let matched = fit(
+                &words,
+                std::slice::from_ref(&hit.result.display_name),
+                synonyms,
+            )?;
             Some(Road {
                 sigungu: hit.result.sigungu?,
                 name: hit.result.name,
                 shown: hit.result.display_name,
+                matched,
             })
         })
-        .take(LOT_DONGS)
-        .collect()
+        .collect();
+    roads.sort_by_key(|road| road.matched);
+    roads.truncate(LOT_DONGS);
+    roads
 }
 
 /// One query of the multi-search: the words among the names of one filter, nearest first when a
@@ -424,7 +464,7 @@ pub struct LotTables<'a> {
 pub fn lots_of(
     parcels: &Arc<Mutex<duckdb::Connection>>,
     tables: &LotTables<'_>,
-    dongs: &[(String, String)],
+    dongs: &[(String, String, LotMatch)],
     typed: &lot::Lot,
     limit: usize,
 ) -> anyhow::Result<Vec<LotHit>> {
@@ -450,7 +490,7 @@ pub fn lots_of(
          WHERE o.pnu >= ? AND o.pnu < ? ORDER BY c.pnu LIMIT ?"
     ))?;
     let mut hits: Vec<LotHit> = Vec::new();
-    for (code, shown) in dongs {
+    for (code, shown, matched) in dongs {
         let from = lot::prefix(code, typed);
         // ':' follows '9': every code with the prefix sorts below it.
         let until = format!("{from}:");
@@ -469,6 +509,7 @@ pub fn lots_of(
                 pnu,
                 place_id,
                 label,
+                matched: *matched,
             });
         }
         let olds = moved
@@ -500,6 +541,7 @@ pub fn lots_of(
                     pnu,
                     place_id,
                     label,
+                    matched: *matched,
                 });
             }
         }
@@ -518,6 +560,8 @@ pub struct Road {
     pub name: String,
     /// Its name as shown, with its 시군구.
     pub shown: String,
+    /// How the typed words name it.
+    pub matched: LotMatch,
 }
 
 /// The parcels of the building number `typed` on each of `roads`, at most `limit` in all.
@@ -582,6 +626,7 @@ pub fn addresses_of(
                 pnu,
                 place_id,
                 label: format!("{} {number}", road.shown),
+                matched: road.matched,
             });
         }
     }
@@ -614,6 +659,32 @@ mod tests {
     }
 
     #[test]
+    fn a_lot_is_an_answer_word_for_word_a_candidate_near_under_the_regions_typed_and_never_elsewhere(
+    ) {
+        let synonyms = BTreeMap::new();
+        let named = |dong: &str| vec![dong.to_owned()];
+        let typed = "가상도 나상시 다상읍 라상리";
+        assert_eq!(
+            fit(typed, &named("가상도 나상시 다상읍 라상리"), &synonyms),
+            Some(LotMatch::Exact)
+        );
+        assert_eq!(
+            fit(
+                "가상도 나상시 다상읍 라재리",
+                &named("가상도 나상시 다상읍 라상리"),
+                &synonyms
+            ),
+            Some(LotMatch::Similar),
+            "a typo of the ri under the regions typed is offered as a candidate"
+        );
+        // Owner report 2026-12-22: another 도's near ri with the same number is not offered at all.
+        assert_eq!(
+            fit(typed, &named("마상도 바상군 사상읍 라문리"), &synonyms),
+            None
+        );
+    }
+
+    #[test]
     fn a_lot_number_finds_the_parcels_of_its_prefix_in_each_dong() -> anyhow::Result<()> {
         let connection = copy(
             "('9999910100100120000', 'p1'), ('9999910100100120003', 'p2'), \
@@ -622,8 +693,16 @@ mod tests {
         )?;
         let parcels = Arc::new(Mutex::new(connection));
         let dongs = vec![
-            ("9999910100".to_owned(), "가상시 가동".to_owned()),
-            ("9999910200".to_owned(), "가상시 나동".to_owned()),
+            (
+                "9999910100".to_owned(),
+                "가상시 가동".to_owned(),
+                LotMatch::Exact,
+            ),
+            (
+                "9999910200".to_owned(),
+                "가상시 나동".to_owned(),
+                LotMatch::Similar,
+            ),
         ];
         let typed = lot::parse("가동 12").ok_or_else(|| anyhow::anyhow!("not a lot"))?;
         let hits = lots_of(&parcels, &TABLES, &dongs, &typed, 10)?;
@@ -638,6 +717,12 @@ mod tests {
                 ("p2", "가상시 가동 12-3"),
                 ("p5", "가상시 나동 12")
             ]
+        );
+        let matched: Vec<LotMatch> = hits.iter().map(|hit| hit.matched).collect();
+        assert_eq!(
+            matched,
+            [LotMatch::Exact, LotMatch::Exact, LotMatch::Similar],
+            "each hit carries its dong's match"
         );
         let typed = lot::parse("가동 산 12").ok_or_else(|| anyhow::anyhow!("not a lot"))?;
         let hits = lots_of(&parcels, &TABLES, &dongs[..1], &typed, 10)?;
@@ -662,7 +747,11 @@ mod tests {
                ('9999910300100150000', 'p4');",
         )?;
         let parcels = Arc::new(Mutex::new(connection));
-        let dongs = vec![("9999910100".to_owned(), "가상시 가동".to_owned())];
+        let dongs = vec![(
+            "9999910100".to_owned(),
+            "가상시 가동".to_owned(),
+            LotMatch::Exact,
+        )];
         let found = |typed: &str| -> anyhow::Result<Vec<(String, String)>> {
             let typed = lot::parse(typed).ok_or_else(|| anyhow::anyhow!("not a lot"))?;
             Ok(lots_of(&parcels, &TABLES, &dongs, &typed, 10)?
@@ -701,11 +790,13 @@ mod tests {
                 sigungu: "99999".to_owned(),
                 name: "가나대로".to_owned(),
                 shown: "가상도 하나시 가나대로".to_owned(),
+                matched: LotMatch::Exact,
             },
             Road {
                 sigungu: "99998".to_owned(),
                 name: "가나대로".to_owned(),
                 shown: "가상도 두나시 가나대로".to_owned(),
+                matched: LotMatch::Similar,
             },
         ];
         let typed = lot::parse("가나대로 12").ok_or_else(|| anyhow::anyhow!("not a number"))?;

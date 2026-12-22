@@ -179,6 +179,25 @@ pub fn names(
     !typed.is_empty() && read_from(&typed, &forms)
 }
 
+/// Whether the words typed above `place`'s last word name `full_name`'s words above its last.
+///
+/// Word for word (`names`): what a near hit must still match exactly. `다상읍 라재리` may mean `… 다상읍 라상리`,
+/// never a ri of another 읍; one word typed gives nothing above it.
+// shortcut: words glued without spaces are one word, so nothing above them is given; split at a 시군구 or 읍면 when a report shows it.
+#[must_use]
+pub fn names_above(
+    place: &str,
+    full_name: &str,
+    synonyms: &std::collections::BTreeMap<String, Vec<String>>,
+) -> bool {
+    let place = plain(place);
+    let Some((above, _)) = place.trim().rsplit_once(char::is_whitespace) else {
+        return true;
+    };
+    let name_above = full_name.rsplit_once(' ').map_or("", |(above, _)| above);
+    names(above, name_above, synonyms)
+}
+
 /// A region's whole names: `display_name`, and it with each former name (`aliases`, a code that
 /// moved into it) for its last word.
 #[must_use]
@@ -251,6 +270,22 @@ mod tests {
         assert!(former
             .iter()
             .any(|name| names("다상읍 옛라리", name, &synonyms)));
+        assert!(
+            names_above("다상읍 라재리", region, &synonyms),
+            "a near ri under the 읍 typed"
+        );
+        assert!(
+            names_above("라재리", region, &synonyms),
+            "nothing above typed"
+        );
+        assert!(
+            !names_above("마상읍 라상리", region, &synonyms),
+            "another 읍"
+        );
+        assert!(
+            !names_above("마상도 나상시 다상읍 라상리", region, &synonyms),
+            "another 도"
+        );
         let road = "가상도 나상시 가나대로";
         assert!(names(
             &road_words("나상시 다상읍 가나대로"),
