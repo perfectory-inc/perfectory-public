@@ -126,31 +126,6 @@ fn load_data_go_kr_file_data_silver_command_is_explicit() -> anyhow::Result<()> 
 }
 
 #[test]
-fn load_legal_dong_code_snapshot_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "load-legal-dong-code-snapshot"
-        ])?,
-        Command::LoadLegalDongCodeSnapshot
-    );
-    Ok(())
-}
-
-#[test]
-fn parcel_registry_commands_are_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "probe-parcel-registry"])?,
-        Command::ProbeParcelRegistry
-    );
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "load-parcel-registry"])?,
-        Command::LoadParcelRegistry
-    );
-    Ok(())
-}
-
-#[test]
 fn legal_dong_pairing_commands_are_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([

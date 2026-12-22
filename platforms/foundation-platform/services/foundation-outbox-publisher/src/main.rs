@@ -66,7 +66,6 @@ mod data_go_kr_onbid_collect;
 mod data_go_kr_rtms_collect;
 mod dbase_table;
 mod describe_checks;
-mod describe_requirements;
 mod industrial_complex_address_resolution_build;
 mod industrial_complex_address_source_collect;
 mod industrial_complex_boundary_load;
@@ -220,12 +219,6 @@ enum Command {
     LoadDataGoKrOnbidSilver,
     #[command(name = "load-data-go-kr-file-data-silver")]
     LoadDataGoKrFileDataSilver,
-    #[command(name = "load-legal-dong-code-snapshot")]
-    LoadLegalDongCodeSnapshot,
-    #[command(name = "probe-parcel-registry")]
-    ProbeParcelRegistry,
-    #[command(name = "load-parcel-registry")]
-    LoadParcelRegistry,
     #[command(name = "export-legal-dong-pairing-inputs")]
     ExportLegalDongPairingInputs,
     #[command(name = "append-legal-dong-code-changes")]
@@ -234,8 +227,6 @@ enum Command {
     IntelligenceDocuments,
     #[command(name = "collect-rt-molit-real-transaction")]
     CollectRtMolitRealTransaction,
-    #[command(name = "load-rt-molit-real-transaction-silver")]
-    LoadRtMolitRealTransactionSilver,
     #[command(name = "collect-courtauction-go-kr")]
     CollectCourtauctionGoKr,
     #[command(name = "check-courtauction-go-kr-reach")]
@@ -504,14 +495,6 @@ fn main() -> anyhow::Result<()> {
     let command = match Cli::parse().invocation {
         None => Command::RunPublisher,
         Some(Invocation::Run(command)) => command,
-        Some(Invocation::DescribeRequirements { commands }) => {
-            println!(
-                "{}",
-                describe_requirements::answer(&commands, Command::has_subcommand)
-            );
-            return Ok(());
-        }
-        Some(Invocation::CheckSettings) => return describe_requirements::check(),
         Some(Invocation::DescribeChecks { commands }) => {
             println!(
                 "{}",
@@ -668,14 +651,10 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::LoadDataGoKrFileDataSilver => {
             Box::pin(data_go_kr_file_data_silver_load::run())
         }
-        Command::LoadLegalDongCodeSnapshot => Box::pin(legal_dong_code_snapshot_load::run()),
-        Command::ProbeParcelRegistry => Box::pin(parcel_registry_load::probe()),
-        Command::LoadParcelRegistry => Box::pin(parcel_registry_load::run()),
         Command::ExportLegalDongPairingInputs => Box::pin(legal_dong_pairing_load::export()),
         Command::AppendLegalDongCodeChanges => Box::pin(legal_dong_pairing_load::append_changes()),
         Command::IntelligenceDocuments => Box::pin(intelligence_documents_load::run()),
         Command::LoadCourtauctionGoKrSilver => Box::pin(courtauction_silver_load::run()),
-        Command::LoadRtMolitRealTransactionSilver => Box::pin(rt_molit_silver_load::run()),
         Command::CollectRtMolitRealTransaction => {
             Box::pin(rt_molit_real_transaction_collect::run())
         }

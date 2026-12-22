@@ -125,14 +125,14 @@ pub struct LiveWritePreflightSettings {
     storage: BronzeStorageSettings,
 }
 
-pub async fn bronze_object_storage_from_env() -> anyhow::Result<Box<dyn ObjectStorageService>> {
+async fn bronze_object_storage_from_env() -> anyhow::Result<Box<dyn ObjectStorageService>> {
     match settings::load::<BronzeStorageSettings>()?.driver()? {
         BronzeObjectStorageDriver::R2 => Ok(Box::new(R2ObjectStorage::from_env()?)),
         BronzeObjectStorageDriver::Local(root) => Ok(Box::new(FileObjectStorage::new(root)?)),
     }
 }
 
-pub async fn bronze_streaming_object_storage_from_env(
+async fn bronze_streaming_object_storage_from_env(
 ) -> anyhow::Result<Box<dyn ObjectStorageStreamingService>> {
     match settings::load::<BronzeStorageSettings>()?.driver()? {
         BronzeObjectStorageDriver::R2 => Ok(Box::new(R2ObjectStorage::from_env()?)),
