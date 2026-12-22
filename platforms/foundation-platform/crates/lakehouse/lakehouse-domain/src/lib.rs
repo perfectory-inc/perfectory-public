@@ -45,14 +45,6 @@ mod unit_price_panel;
 /// Provider-neutral table contracts.
 pub mod lakehouse;
 
-/// Provider-neutral Lakehouse quality-rule contract and evaluator.
-pub mod lakehouse_quality;
-
-/// Lakehouse Registry ownership and artifact metadata.
-pub mod lakehouse_registry;
-
-/// Spark batch run summary handoff contracts.
-pub mod lakehouse_run_summary;
 /// The table-name rules of the naming registry.
 pub mod naming;
 mod table_name;
@@ -147,22 +139,6 @@ pub use lakehouse::{
     SILVER_PARCEL_BOUNDARIES, SILVER_PARCEL_LINEAGE, SILVER_PARCEL_LINEAGE_RUN,
     SILVER_PARCEL_NUMBER_CHANGE_HISTORY, SILVER_PARCEL_REGISTRY, SILVER_REAL_TRANSACTION,
     SILVER_REAL_TRANSACTION_REJECTED, SILVER_REGISTERED_FACTORY, SILVER_SIGUNGU_CROSSWALK,
-};
-pub use lakehouse_quality::{
-    evaluate_lakehouse_quality_rules, LakehouseQualityError, LakehouseQualityEvaluation,
-    LakehouseQualityRules, LAKEHOUSE_QUALITY_RULES_SCHEMA_VERSION,
-};
-pub use lakehouse_registry::{
-    LakehouseArtifactFormat, LakehouseAssetKind, LakehouseAssetStatus, LakehouseCatalogProvider,
-    LakehouseDataAsset, LakehouseDatasetVersion, LakehouseDatasetVersionState,
-    LakehouseEnvironment, LakehouseNamespaceStatus, LakehouseObjectArtifact, LakehouseOwnerService,
-    LakehouseRegistryLayer, LakehouseStorageNamespace, LakehouseStorageProvider,
-    ParseLakehouseRegistryWireError,
-};
-pub use lakehouse_run_summary::{
-    required_quality_metric_names, SparkRunIcebergReadbackValidation, SparkRunInput,
-    SparkRunSummary, SparkRunSummaryError, SparkRunTarget, SparkRunWriteDisposition,
-    SparkRunWriteMode, SPARK_RUN_SUMMARY_SCHEMA_VERSION,
 };
 pub use parcel_marker::GOLD_PARCEL_MARKER;
 pub use place_filter_attribute::GOLD_PLACE_FILTER_ATTRIBUTE;

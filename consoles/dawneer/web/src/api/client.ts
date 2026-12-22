@@ -122,7 +122,6 @@ export interface PipelineGraph {
 				reason?: string;
 				observed?: {
 					finished_at_unix_seconds?: number;
-					recorded_at_unix_seconds?: number;
 				};
 			}
 		>;

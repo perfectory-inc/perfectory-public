@@ -139,9 +139,9 @@ def kebab(name):
 
 
 # A table node's name is its data contract's (SSOT item 6): the node id is the table name in kebab
-# case, and the table name and its runtime binding are filled from the Rust contract artifact, never written.
+# case, and the table name is filled from the Rust contract artifact, never written.
 TABLE_TYPES = ("silver_table", "gold_table", "intelligence_table")
-TABLE_FIELDS = ("table_name", "runtime_bindings")
+TABLE_FIELDS = ("table_name",)
 CONTRACTS_PATH = "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 
 
@@ -161,7 +161,7 @@ def table_ids(root):
 
 
 def with_table_names(definitions, ids):
-    """`definitions` with each table node's name and binding filled from its contract (`table_ids`)."""
+    """`definitions` with each table node's name filled from its contract (`table_ids`)."""
     for group, definition in definitions.items():
         for node in definition.get("assets", []):
             if node.get("type") not in TABLE_TYPES or "table_name" in node:
@@ -172,8 +172,7 @@ def with_table_names(definitions, ids):
                                       f"case ({CONTRACTS_PATH}); name the node after its table")
             at_end = list(node).index("evidence_refs") + 1 if "evidence_refs" in node else len(node)
             fields = list(node.items())
-            fields[at_end:at_end] = [("table_name", table),
-                                     ("runtime_bindings", [{"kind": "lakehouse_contract", "value": table}])]
+            fields[at_end:at_end] = [("table_name", table)]
             node.clear()
             node.update(fields)
     return definitions

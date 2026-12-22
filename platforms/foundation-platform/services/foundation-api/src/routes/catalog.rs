@@ -26,7 +26,6 @@ use foundation_contracts::catalog::{
     VectorTileRuntimeManifestResponse,
 };
 use foundation_shared_kernel::ids::{ComplexId, ParcelId, StaffId};
-use lakehouse_application::RecordLakehouseBatchRunInput;
 use lakehouse_domain::IndustrialComplexGoldPointer;
 use lakehouse_domain::LakehouseError;
 use serde::Deserialize;
@@ -437,44 +436,6 @@ pub async fn get_vector_tile_runtime_manifest(
         .into_response())
 }
 
-#[utoipa::path(
-    post,
-    path = "/catalog/v1/lakehouse/batch-runs",
-    operation_id = "recordLakehouseBatchRun",
-    request_body = serde_json::Value,
-    responses((status = 201, body = serde_json::Value)),
-    security(("bearerAuth" = []))
-)]
-pub async fn record_lakehouse_batch_run(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Extension(principal): Extension<AuthorizedPrincipal>,
-    Json(body): Json<serde_json::Value>,
-) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
-    let raw_summary = serde_json::to_string(&body)
-        .map_err(|error| ApiError::BadRequest(format!("invalid summary JSON: {error}")))?;
-    let summary = state
-        .record_lakehouse_batch_run
-        .execute(RecordLakehouseBatchRunInput {
-            summary_json: raw_summary,
-            recorded_by_staff_id: StaffId::new(principal.principal_id),
-            request_id: request_id_from_headers(&headers),
-        })
-        .await?;
-
-    Ok((
-        StatusCode::CREATED,
-        Json(serde_json::json!({
-            "schema_version": summary.schema_version,
-            "job_name": summary.job_name,
-            "contract": summary.contract,
-            "row_count": summary.row_count,
-            "persisted_row_count": summary.persisted_row_count,
-            "source_snapshot_count": summary.source_snapshot_count,
-        })),
-    ))
-}
-
 fn industrial_complex_response(
     complex: IndustrialComplex,
     gold_pointer: Option<IndustrialComplexGoldPointer>,
@@ -721,9 +682,7 @@ impl From<CatalogError> for ApiError {
 impl From<LakehouseError> for ApiError {
     fn from(error: LakehouseError) -> Self {
         match error {
-            LakehouseError::InvalidContract(message)
-            | LakehouseError::InvalidLakehouseBatchRun(message)
-            | LakehouseError::InvalidLakehouseRegistryInput(message) => Self::BadRequest(message),
+            LakehouseError::InvalidContract(message) => Self::BadRequest(message),
             LakehouseError::IndustrialComplexGoldPointerVersionConflict { expected, current } => {
                 Self::Conflict(format!(
                     "industrial complex gold pointer version mismatch: expected_current_version={expected:?}, current={current:?}"

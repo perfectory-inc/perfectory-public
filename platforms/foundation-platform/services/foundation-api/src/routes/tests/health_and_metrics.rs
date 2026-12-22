@@ -169,10 +169,6 @@ async fn metrics_returns_prometheus_text_contract() -> Result<(), Box<dyn Error>
     assert!(payload.contains("# HELP foundation_api_database_ready"));
     assert!(payload.contains("# TYPE foundation_api_database_ready gauge"));
     assert!(payload.contains("foundation_api_database_ready"));
-    // No database rows, no lakehouse series: a family with no series writes nothing (`prometheus_text`).
-    assert!(
-        !payload.contains("foundation_platform_lakehouse_batch_last_success_created_at_seconds")
-    );
     assert!(payload.contains("foundation_api_build_info"));
     assert!(payload.contains(env!("CARGO_PKG_VERSION")));
 
@@ -295,36 +291,6 @@ async fn router_rejects_over_concurrency_and_records_overload_metric(
 }
 
 #[test]
-fn metrics_body_renders_lakehouse_freshness_metrics() {
-    let metrics = vec![LakehouseBatchRunMetric {
-        contract: "silver.industrial_complex".to_owned(),
-        created_at_unix_seconds: 1_779_120_000,
-        recorded_at_unix_seconds: 1_779_120_030,
-        row_count: 42,
-    }];
-
-    let payload = super::metrics_body(
-        true,
-        true,
-        &db_pool_metric(),
-        super::MetricsBodyInput {
-            lakehouse_batch_runs: &metrics,
-            ..empty_metrics_body_input()
-        },
-    );
-
-    assert!(payload.contains(
-        "foundation_platform_lakehouse_batch_last_success_created_at_seconds{contract=\"silver.industrial_complex\"} 1779120000"
-    ));
-    assert!(payload.contains(
-        "foundation_platform_lakehouse_batch_last_success_recorded_at_seconds{contract=\"silver.industrial_complex\"} 1779120030"
-    ));
-    assert!(payload.contains(
-        "foundation_platform_lakehouse_batch_last_success_row_count{contract=\"silver.industrial_complex\"} 42"
-    ));
-}
-
-#[test]
 fn metrics_body_renders_ingestion_run_metrics() {
     let metrics = vec![IngestionRunMetric {
         source_slug: "vworldkr__cadastral".to_owned(),
@@ -386,32 +352,6 @@ fn metrics_body_renders_outbox_queue_metrics() {
     assert!(payload.contains("foundation_platform_outbox_retry_event_count{scope=\"catalog\"} 2"));
     assert!(payload
         .contains("foundation_platform_outbox_oldest_pending_age_seconds{scope=\"catalog\"} 600"));
-}
-
-#[test]
-fn slo_policy_only_targets_exported_catalog_outbox_scope() -> Result<(), Box<dyn Error>> {
-    let policy: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../contracts/observability/slo-policy.v1.example.json"
-    ))?;
-    let objectives = policy["objectives"]
-        .as_array()
-        .ok_or_else(|| std::io::Error::other("SLO policy objectives must be an array"))?;
-    let outbox_objectives = objectives
-        .iter()
-        .filter(|objective| objective["scope_kind"] == "outbox_scope")
-        .collect::<Vec<_>>();
-
-    assert_eq!(outbox_objectives.len(), 1);
-    let objective = outbox_objectives[0];
-    assert_eq!(objective["id"], "outbox-catalog-fanout");
-    assert_eq!(objective["scope"], "catalog");
-    assert_eq!(
-        objective["metric"],
-        "foundation_platform_outbox_oldest_pending_age_seconds"
-    );
-    assert_eq!(objective["max_pending_age_seconds"], 600);
-    assert_eq!(objective["severity"], "ticket");
-    Ok(())
 }
 
 #[test]

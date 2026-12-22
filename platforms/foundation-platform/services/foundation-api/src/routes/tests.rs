@@ -6,9 +6,7 @@ use super::{
 use crate::identity_authorization::{
     AuthorizedPrincipal, IdentityAuthorization, IdentityAuthorizationError, RequiredPrincipalKind,
 };
-use crate::state::{
-    ApiDatabasePoolMetric, AppState, IngestionRunMetric, LakehouseBatchRunMetric, OutboxQueueMetric,
-};
+use crate::state::{ApiDatabasePoolMetric, AppState, IngestionRunMetric, OutboxQueueMetric};
 use crate::traffic::{TrafficConfig, TrafficRuntime};
 use async_trait::async_trait;
 use axum::body::{to_bytes, Body};
@@ -71,7 +69,6 @@ fn db_pool_metric() -> ApiDatabasePoolMetric {
 
 fn empty_metrics_body_input<'a>() -> super::MetricsBodyInput<'a> {
     super::MetricsBodyInput {
-        lakehouse_batch_runs: &[],
         ingestion_runs: &[],
         outbox_queues: &[],
     }

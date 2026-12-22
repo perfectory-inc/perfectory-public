@@ -247,7 +247,6 @@ mod tests {
 
     use foundation_outbox::object_storage::R2ObjectStorageConfig;
     use foundation_shared_kernel::settings;
-    use lakehouse_domain::LakehouseOwnerService;
 
     use super::preflight;
     use crate::runtime_environment::{
@@ -302,7 +301,7 @@ mod tests {
     }
 
     fn production_bucket() -> &'static str {
-        LakehouseOwnerService::FoundationPlatform.production_r2_bucket_name()
+        RuntimeEnvironment::Production.foundation_r2_bucket()
     }
 
     fn refusal(env: &BTreeMap<String, String>) -> String {

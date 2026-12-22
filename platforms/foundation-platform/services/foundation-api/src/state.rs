@@ -17,8 +17,7 @@ use foundation_normalization_application::{
 };
 use foundation_normalization_infrastructure::PgNormalizationUnitOfWork;
 use lakehouse_application::ports::IndustrialComplexGoldPointerReader;
-use lakehouse_application::RecordLakehouseBatchRun;
-use lakehouse_infrastructure::{PgIndustrialComplexGoldPointerReader, PgLakehouseBatchRunAudit};
+use lakehouse_infrastructure::PgIndustrialComplexGoldPointerReader;
 use metrics_exporter_prometheus::{
     Matcher, PrometheusBuilder, PrometheusHandle, PrometheusRecorder,
 };
@@ -328,7 +327,6 @@ pub struct AppState {
     pub update_complex: UpdateIndustrialComplex,
     pub archive_complex: ArchiveIndustrialComplex,
     pub append_map_edit: AppendMapEdit,
-    pub record_lakehouse_batch_run: RecordLakehouseBatchRun,
     pub submit_normalization_proposal: SubmitNormalizationProposal,
     pub review_normalization_proposal: ReviewNormalizationProposal,
     pub apply_normalization_proposal: ApplyNormalizationProposal,
@@ -524,14 +522,6 @@ impl ApiHttpMetrics {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LakehouseBatchRunMetric {
-    pub contract: String,
-    pub created_at_unix_seconds: i64,
-    pub recorded_at_unix_seconds: i64,
-    pub row_count: i64,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IngestionRunMetric {
     pub source_slug: String,
     pub status: String,
@@ -551,14 +541,6 @@ pub struct OutboxQueueMetric {
 }
 
 #[derive(sqlx::FromRow)]
-struct LakehouseBatchRunMetricRow {
-    contract: String,
-    created_at_unix_seconds: i64,
-    recorded_at_unix_seconds: i64,
-    row_count: i64,
-}
-
-#[derive(sqlx::FromRow)]
 struct IngestionRunMetricRow {
     source_slug: String,
     status: String,
@@ -575,17 +557,6 @@ struct OutboxQueueMetricRow {
     pending_event_count: i64,
     retry_event_count: i64,
     oldest_pending_age_seconds: i64,
-}
-
-impl From<LakehouseBatchRunMetricRow> for LakehouseBatchRunMetric {
-    fn from(row: LakehouseBatchRunMetricRow) -> Self {
-        Self {
-            contract: row.contract,
-            created_at_unix_seconds: row.created_at_unix_seconds,
-            recorded_at_unix_seconds: row.recorded_at_unix_seconds,
-            row_count: row.row_count,
-        }
-    }
 }
 
 impl From<IngestionRunMetricRow> for IngestionRunMetric {
@@ -795,8 +766,6 @@ impl AppState {
         let register_complex = RegisterIndustrialComplex::new(catalog_uow.clone());
         let update_complex = UpdateIndustrialComplex::new(catalog_uow.clone());
         let archive_complex = ArchiveIndustrialComplex::new(catalog_uow);
-        let lakehouse_batch_audit = Arc::new(PgLakehouseBatchRunAudit::new(pool.clone()));
-        let record_lakehouse_batch_run = RecordLakehouseBatchRun::new(lakehouse_batch_audit);
         let submit_normalization_proposal =
             SubmitNormalizationProposal::new(normalization_uow.clone());
         let review_normalization_proposal =
@@ -821,7 +790,6 @@ impl AppState {
             update_complex,
             archive_complex,
             append_map_edit,
-            record_lakehouse_batch_run,
             submit_normalization_proposal,
             review_normalization_proposal,
             apply_normalization_proposal,
@@ -893,24 +861,6 @@ impl AppState {
         self.http_metrics.render()
     }
 
-    pub async fn latest_lakehouse_batch_run_metrics(&self) -> Vec<LakehouseBatchRunMetric> {
-        let query =
-            sqlx::query_as::<_, LakehouseBatchRunMetricRow>(LAKEHOUSE_BATCH_RUN_METRICS_SQL)
-                .fetch_all(&self.database_pool);
-
-        match tokio::time::timeout(Duration::from_millis(500), query).await {
-            Ok(Ok(rows)) => rows
-                .into_iter()
-                .map(LakehouseBatchRunMetric::from)
-                .collect(),
-            Ok(Err(error)) => {
-                tracing::warn!(%error, "metric query failed: lakehouse batch runs");
-                Vec::new()
-            }
-            Err(_) => Vec::new(),
-        }
-    }
-
     pub async fn latest_ingestion_run_metrics(&self) -> Vec<IngestionRunMetric> {
         let query = sqlx::query_as::<_, IngestionRunMetricRow>(INGESTION_RUN_METRICS_SQL)
             .fetch_all(&self.database_pool);
@@ -945,17 +895,6 @@ impl AppState {
 /// column the schema lacks fails there, not silently at run time: the ingestion query read
 /// `bronze_object.payload_size_bytes` (the column is `size_bytes`) from its first day, every
 /// scrape returned no rows, and the three ingestion alerts could never fire (2026-11-07 readiness sweep).
-pub const LAKEHOUSE_BATCH_RUN_METRICS_SQL: &str = "SELECT DISTINCT ON (contract)
-                    contract,
-                    EXTRACT(EPOCH FROM created_at)::BIGINT AS created_at_unix_seconds,
-                    EXTRACT(EPOCH FROM recorded_at)::BIGINT AS recorded_at_unix_seconds,
-                    row_count
-             FROM catalog.lakehouse_batch_run
-             WHERE source_snapshot_truncated = false
-               AND persisted_row_count = row_count
-               AND write_disposition <> 'validate_only'
-             ORDER BY contract ASC, created_at DESC, recorded_at DESC, id DESC";
-
 pub const INGESTION_RUN_METRICS_SQL: &str = "SELECT DISTINCT ON (source.slug)
                     source.slug AS source_slug,
                     run.status,
@@ -1000,8 +939,7 @@ pub const OUTBOX_QUEUE_METRICS_SQL: &str = "SELECT scope,
              ORDER BY scope ASC";
 
 /// Every metric query by name, for the schema test.
-pub const METRICS_QUERIES: [(&str, &str); 3] = [
-    ("lakehouse batch runs", LAKEHOUSE_BATCH_RUN_METRICS_SQL),
+pub const METRICS_QUERIES: [(&str, &str); 2] = [
     ("ingestion runs", INGESTION_RUN_METRICS_SQL),
     ("outbox queues", OUTBOX_QUEUE_METRICS_SQL),
 ];

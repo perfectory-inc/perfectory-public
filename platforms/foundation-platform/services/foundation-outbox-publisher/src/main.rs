@@ -98,7 +98,6 @@ mod lakehouse_catalog_writes_check;
 mod lakehouse_query;
 mod lakehouse_reader;
 mod lakehouse_rebuild_publish;
-mod lakehouse_registry_control;
 #[cfg(test)]
 mod test_crosswalk;
 use foundation_publisher_silver::land_use_silver_export;
@@ -438,14 +437,10 @@ enum Command {
     LakehouseQuery(answers_file::AnswersFile),
     #[command(name = "lakehouse-rebuild-publish")]
     LakehouseRebuildPublish,
-    #[command(name = "seed-lakehouse-registry")]
-    SeedLakehouseRegistry,
     #[command(name = "verify-static-release-toolchain")]
     VerifyStaticReleaseToolchain,
     #[command(name = "verify-lakehouse-engine-extensions")]
     VerifyLakehouseEngineExtensions,
-    #[command(name = "verify-lakehouse-registry")]
-    VerifyLakehouseRegistry,
     #[command(name = "check-lakehouse-catalog-writes")]
     CheckLakehouseCatalogWrites,
     #[command(name = "reconcile-lakehouse-catalog")]
@@ -878,7 +873,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         // main() runs it before any runtime starts and exits with its outcome.
         Command::LakehouseQuery(answers) => Box::pin(lakehouse_query::run(answers)),
         Command::LakehouseRebuildPublish => Box::pin(lakehouse_rebuild_publish::run()),
-        Command::SeedLakehouseRegistry => Box::pin(lakehouse_registry_control::seed()),
         Command::VerifyStaticReleaseToolchain => Box::pin(async {
             static_release_toolchain::verify(std::time::Duration::from_secs(30))
                 .await
@@ -887,7 +881,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::VerifyLakehouseEngineExtensions => {
             Box::pin(async { foundation_publisher_silver::duckdb_extensions::verify() })
         }
-        Command::VerifyLakehouseRegistry => Box::pin(lakehouse_registry_control::verify()),
         Command::CheckLakehouseCatalogWrites => Box::pin(lakehouse_catalog_writes_check::run()),
         Command::ReconcileLakehouseCatalog => Box::pin(lakehouse_catalog_reconcile::run()),
         Command::RunDataGoKrFileDataSilver => {

@@ -24,8 +24,7 @@ use tracing::warn;
 
 use crate::identity_authorization::{IdentityAuthorizationError, RequiredPrincipalKind};
 use crate::state::{
-    ApiDatabasePoolMetric, AppState, IngestionRunMetric, LakehouseBatchRunMetric,
-    OutboxQueueMetric, SchemaReadiness,
+    ApiDatabasePoolMetric, AppState, IngestionRunMetric, OutboxQueueMetric, SchemaReadiness,
 };
 use crate::traffic::{TrafficConfig, TrafficRuntime};
 
@@ -109,7 +108,6 @@ fn application_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .merge(system_routes())
         .merge(complex_catalog_routes(state))
         .merge(parcel_catalog_routes())
-        .merge(lakehouse_catalog_routes(state))
         .merge(map_catalog_routes(state))
         .merge(normalization::routes(state))
         .merge(lineage_review::routes(state))
@@ -219,18 +217,6 @@ fn parcel_catalog_routes() -> Router<Arc<AppState>> {
     )
 }
 
-fn lakehouse_catalog_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
-    Router::new().route(
-        "/catalog/v1/lakehouse/batch-runs",
-        protected_route(
-            post(catalog::record_lakehouse_batch_run),
-            state,
-            STAFF_LAKEHOUSE_BATCH_AUDIT,
-            None,
-        ),
-    )
-}
-
 fn map_catalog_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
     Router::new()
         .route(
@@ -270,11 +256,6 @@ const SERVICE_CATALOG_READ: IdentityRoutePolicy = IdentityRoutePolicy {
     required_principal_kind: RequiredPrincipalKind::Service,
     resource: "foundation.catalog",
     action: "read",
-};
-const STAFF_LAKEHOUSE_BATCH_AUDIT: IdentityRoutePolicy = IdentityRoutePolicy {
-    required_principal_kind: RequiredPrincipalKind::Staff,
-    resource: "foundation.lakehouse",
-    action: "batch_audit",
 };
 const STAFF_SPATIAL_MAP_EDIT: IdentityRoutePolicy = IdentityRoutePolicy {
     required_principal_kind: RequiredPrincipalKind::Staff,
@@ -319,10 +300,9 @@ const SERVICE_NORMALIZATION_PROPOSE: IdentityRoutePolicy = IdentityRoutePolicy {
 /// `config/identity-route-policies.contract.json` (checked by `routes::tests::route_policies`), and
 /// Identity checks its staff role matrix and workload policy against that file.
 #[cfg(test)]
-const ROUTE_POLICIES: [IdentityRoutePolicy; 10] = [
+const ROUTE_POLICIES: [IdentityRoutePolicy; 9] = [
     STAFF_CATALOG_WRITE,
     SERVICE_CATALOG_READ,
-    STAFF_LAKEHOUSE_BATCH_AUDIT,
     STAFF_SPATIAL_MAP_EDIT,
     STAFF_METADATA_READ,
     STAFF_LINEAGE_REVIEW,
@@ -544,11 +524,6 @@ async fn metrics(State(state): State<Arc<AppState>>) -> ([(HeaderName, &'static 
         false
     };
     let database_pool = state.database_pool_metric();
-    let lakehouse_batch_runs = if database_ready {
-        state.latest_lakehouse_batch_run_metrics().await
-    } else {
-        Vec::new()
-    };
     let ingestion_runs = if database_ready {
         state.latest_ingestion_run_metrics().await
     } else {
@@ -564,7 +539,6 @@ async fn metrics(State(state): State<Arc<AppState>>) -> ([(HeaderName, &'static 
         schema_ready,
         &database_pool,
         MetricsBodyInput {
-            lakehouse_batch_runs: &lakehouse_batch_runs,
             ingestion_runs: &ingestion_runs,
             outbox_queues: &outbox_queues,
         },
@@ -576,7 +550,6 @@ async fn metrics(State(state): State<Arc<AppState>>) -> ([(HeaderName, &'static 
 
 #[derive(Clone, Copy)]
 struct MetricsBodyInput<'a> {
-    lakehouse_batch_runs: &'a [LakehouseBatchRunMetric],
     ingestion_runs: &'a [IngestionRunMetric],
     outbox_queues: &'a [OutboxQueueMetric],
 }
@@ -610,24 +583,6 @@ fn metrics_body(
             "version" => env!("CARGO_PKG_VERSION")
         )
         .set(1.0);
-        for metric in metrics.lakehouse_batch_runs {
-            let labels = [("contract", metric.contract.clone())];
-            metrics::gauge!(
-                "foundation_platform_lakehouse_batch_last_success_created_at_seconds",
-                &labels
-            )
-            .set(metric.created_at_unix_seconds as f64);
-            metrics::gauge!(
-                "foundation_platform_lakehouse_batch_last_success_recorded_at_seconds",
-                &labels
-            )
-            .set(metric.recorded_at_unix_seconds as f64);
-            metrics::gauge!(
-                "foundation_platform_lakehouse_batch_last_success_row_count",
-                &labels
-            )
-            .set(metric.row_count as f64);
-        }
         for metric in metrics.ingestion_runs {
             let labels = [
                 ("source", metric.source_slug.clone()),
@@ -714,18 +669,6 @@ const SCRAPE_GAUGES: &[(&str, &str)] = &[
         "Foundation Platform API build metadata.",
     ),
     (
-        "foundation_platform_lakehouse_batch_last_success_created_at_seconds",
-        "Latest successful lakehouse batch run creation time by contract.",
-    ),
-    (
-        "foundation_platform_lakehouse_batch_last_success_recorded_at_seconds",
-        "Latest successful lakehouse batch run audit record time by contract.",
-    ),
-    (
-        "foundation_platform_lakehouse_batch_last_success_row_count",
-        "Latest successful lakehouse batch row count by contract.",
-    ),
-    (
         "foundation_platform_ingestion_run_last_finished_at_seconds",
         "Latest finished Bronze ingestion run time by source and status.",
     ),
@@ -799,9 +742,6 @@ fn canonical_route_label(path: &str) -> String {
             "/catalog/v1/complexes/{id}/digital-twin-assets".to_owned()
         }
         ["catalog", "v1", "industry-groups"] => "/catalog/v1/industry-groups".to_owned(),
-        ["catalog", "v1", "lakehouse", "batch-runs"] => {
-            "/catalog/v1/lakehouse/batch-runs".to_owned()
-        }
         ["catalog", "v1", "map-edits", _] => "/catalog/v1/map-edits/{unit}".to_owned(),
         ["catalog", "v1", "parcels", _, "industry-assignments"] => {
             "/catalog/v1/parcels/{id}/industry-assignments".to_owned()

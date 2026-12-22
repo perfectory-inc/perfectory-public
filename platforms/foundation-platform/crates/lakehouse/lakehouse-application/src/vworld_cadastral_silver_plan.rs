@@ -86,7 +86,7 @@ pub struct VWorldCadastralSilverParcelBoundaryHandoff {
     /// Newline-delimited JSON records for a downstream `GeoParquet` writer, not final lakehouse
     /// storage.
     pub jsonl: String,
-    /// Quality metrics keyed using the same convention as `SparkRunSummary`.
+    /// Quality metrics, keyed by name.
     pub quality_metrics: BTreeMap<String, u64>,
     /// Number of distinct source snapshots represented by the handoff.
     pub source_snapshot_count: u64,

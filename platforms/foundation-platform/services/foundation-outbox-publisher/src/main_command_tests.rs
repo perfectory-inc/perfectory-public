@@ -484,24 +484,6 @@ fn import_provider_acquisition_landing_command_is_explicit() -> anyhow::Result<(
 }
 
 #[test]
-fn seed_lakehouse_registry_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "seed-lakehouse-registry"])?,
-        Command::SeedLakehouseRegistry
-    );
-    Ok(())
-}
-
-#[test]
-fn verify_lakehouse_registry_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "verify-lakehouse-registry"])?,
-        Command::VerifyLakehouseRegistry
-    );
-    Ok(())
-}
-
-#[test]
 fn boundary_publication_commands_are_explicit() -> anyhow::Result<()> {
     let cases = [
         (

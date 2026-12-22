@@ -212,7 +212,6 @@
             "type": "string",
             "enum": [
               "ingestion_source",
-              "lakehouse_contract",
               "outbox_scope"
             ]
           },

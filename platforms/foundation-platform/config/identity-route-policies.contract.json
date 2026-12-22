@@ -5,7 +5,6 @@
     { "principal_kind": "service", "resource": "foundation.catalog", "action": "read" },
     { "principal_kind": "service", "resource": "foundation.normalization", "action": "propose" },
     { "principal_kind": "staff", "resource": "foundation.catalog", "action": "write" },
-    { "principal_kind": "staff", "resource": "foundation.lakehouse", "action": "batch_audit" },
     { "principal_kind": "staff", "resource": "foundation.lineage", "action": "adjudicate" },
     { "principal_kind": "staff", "resource": "foundation.lineage", "action": "review" },
     { "principal_kind": "staff", "resource": "foundation.metadata", "action": "read" },

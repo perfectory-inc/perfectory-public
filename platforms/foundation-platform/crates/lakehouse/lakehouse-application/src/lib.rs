@@ -18,9 +18,6 @@ pub mod building_register_unit_area_silver_plan;
 /// Silver normalization helpers for official building-register unit rows.
 pub mod building_register_unit_silver_plan;
 
-/// Use case for building canonical industrial-complex Silver handoff JSONL.
-pub mod build_industrial_complex_silver_handoff;
-
 /// Derivation of the injected address resolution for the industrial-complex producer.
 pub mod industrial_complex_address_resolution_plan;
 
@@ -42,17 +39,8 @@ pub mod ports;
 /// Polygonal geometry primitives shared by the Silver boundary normalizers.
 pub mod polygonal_geometry;
 
-/// Use case for selecting validated Lakehouse batch promotion candidates.
-pub mod get_lakehouse_promotion_candidate;
-
 /// Industrial-complex Gold pointer publication.
 pub mod publish_industrial_complex_gold_pointer;
-
-/// Use case for recording validated Lakehouse batch run summaries.
-pub mod record_lakehouse_batch_run;
-
-/// Governed Registry artifact registration.
-pub mod register_lakehouse_object_artifact;
 
 mod silver_quality;
 mod silver_row_json;
@@ -60,9 +48,6 @@ mod silver_row_json;
 /// Silver normalization helpers for `VWorld` cadastral parcel-boundary rows.
 pub mod vworld_cadastral_silver_plan;
 
-pub use build_industrial_complex_silver_handoff::{
-    BuildIndustrialComplexSilverHandoff, BuildIndustrialComplexSilverHandoffInput,
-};
 pub use building_register_basis::{BuildingRegisterBasisIndex, BuildingRegisterUnitParent};
 pub use building_register_floor_silver_plan::{
     build_building_register_floor_entity_context_pack_input,
@@ -136,7 +121,6 @@ pub use industrial_complex_silver_plan::{
     IndustrialComplexSilverRowsInput,
 };
 
-pub use get_lakehouse_promotion_candidate::GetLakehousePromotionCandidate;
 pub use polygonal_geometry::{
     geometry_area, geometry_bounding_box, geometry_centroid, geometry_to_wkb, ring_winding,
     BoundingBoxAccumulator, GeoPoint, GeometryBoundingBox, LinearRing, ParsedPolygonalGeometry,
@@ -145,11 +129,6 @@ pub use polygonal_geometry::{
 pub use publish_industrial_complex_gold_pointer::{
     PublishIndustrialComplexGoldPointer, PublishIndustrialComplexGoldPointerCommand,
     PublishIndustrialComplexGoldPointerInput,
-};
-pub use record_lakehouse_batch_run::{RecordLakehouseBatchRun, RecordLakehouseBatchRunInput};
-pub use register_lakehouse_object_artifact::{
-    RegisterLakehouseObjectArtifact, RegisterLakehouseObjectArtifactCommand,
-    RegisterLakehouseObjectArtifactInput, RegisterLakehouseObjectArtifactReceipt,
 };
 pub use vworld_cadastral_silver_plan::{
     build_vworld_cadastral_silver_parcel_boundary_handoff,
