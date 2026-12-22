@@ -397,13 +397,15 @@ async function packResponse(
   return timed(new Response(body, { status: 200, headers, encodeBody: "manual" }), "document");
 }
 
-/// What the lane reads: its manifest schemas, and the majors of the registered subject it
+/// What the lane reads: its manifest schemas, its one pack format (a rollback asks before it steps
+/// back over a format change), and the majors of the registered subject it
 /// serves, which the publisher asks before it publishes a major (can-i-deploy).
 function capabilities(lane: ServedLane): Response {
   return new Response(
     `${JSON.stringify({
       unit: lane.unit,
       manifest_schema_versions: MANIFEST_SCHEMA_VERSIONS,
+      pack_format_version: packPolicy.format_version,
       document_schemas: documentSchemas(lane.name),
     })}\n`,
     {

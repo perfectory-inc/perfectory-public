@@ -264,9 +264,14 @@ describe.each(LANES)("foundation $lane gateway", ({ lane, gateway: GATEWAY, docu
     const response = await get(`https://catalog.example.test${GATEWAY.request_path.capabilities}`);
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    const answer = (await response.json()) as { unit: string; manifest_schema_versions: number[] };
+    const answer = (await response.json()) as {
+      unit: string;
+      manifest_schema_versions: number[];
+      pack_format_version: number;
+    };
     expect(answer.unit).toBe(UNIT_NAME);
     expect(answer.manifest_schema_versions).toEqual([...MANIFEST_SCHEMA_VERSIONS]);
+    expect(answer.pack_format_version).toBe(packPolicy.format_version);
     // The publisher writes this schema; the Worker it publishes for must read it.
     expect(answer.manifest_schema_versions).toContain(GATEWAY_PATCHES.manifest_schema_version);
   });
