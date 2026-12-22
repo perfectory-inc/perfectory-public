@@ -385,3 +385,25 @@ async fn a_writer_reads_its_current_table_and_never_its_history() -> anyhow::Res
     );
     Ok(())
 }
+
+#[test]
+fn a_column_named_with_a_word_sql_keeps_passes_through() -> anyhow::Result<()> {
+    // `intelligence.document_fact` holds `check`.
+    let dir = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(dir.path())?;
+    let facts = contract("intelligence.document_fact")?;
+    let columns = facts
+        .columns
+        .iter()
+        .map(|column| format!("NULL AS \"{}\"", column.name))
+        .collect::<Vec<_>>()
+        .join(", ");
+    stage.connection().execute_batch(&format!(
+        "CREATE TABLE unit AS SELECT {columns}, 'x' AS other;\n\
+         CREATE TABLE head AS SELECT * EXCLUDE (other) FROM unit"
+    ))?;
+    let pass = PassRows::open(&stage, facts, Some("head"))?;
+    assert_eq!(pass.add(&stage, "unit")?, 1);
+    assert_eq!(count(&stage, pass.current())?, 2);
+    Ok(())
+}

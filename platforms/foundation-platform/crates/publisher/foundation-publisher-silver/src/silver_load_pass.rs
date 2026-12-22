@@ -292,7 +292,7 @@ impl PassRows {
         self.contract
             .columns
             .iter()
-            .map(|column| column.name)
+            .map(|column| format!("\"{}\"", column.name))
             .collect::<Vec<_>>()
             .join(", ")
     }

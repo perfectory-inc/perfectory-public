@@ -1396,7 +1396,7 @@ pub fn with_contract_columns(
                 column.logical_type
             );
         };
-        added.push(format!("CAST(NULL AS {sql_type}) AS {}", column.name));
+        added.push(format!("CAST(NULL AS {sql_type}) AS \"{}\"", column.name));
     }
     if added.is_empty() {
         return Ok(source.to_owned());
@@ -1438,7 +1438,8 @@ pub fn create_contract_table(
         .map(|column| {
             let sql_type = duckdb_type(column.logical_type)
                 .with_context(|| format!("a {} column has no reader", column.logical_type))?;
-            Ok(format!("{} {sql_type}", column.name))
+            // Quoted: a column may be a word SQL keeps (`check`).
+            Ok(format!("\"{}\" {sql_type}", column.name))
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
     connection.execute_batch(&format!(

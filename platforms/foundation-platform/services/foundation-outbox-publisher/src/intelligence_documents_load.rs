@@ -13,23 +13,20 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount, StagedFile,
-};
+use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     intelligence_documents_stage::{
         export_fold_inputs, plan_facts, plan_text, relation, stage_run_rows, ATTACHMENT_TABLE,
         COMPLEX_FACTS, DETAIL_TABLE, FACT, FACT_OUTCOME, TEXT_OUTCOME, TEXT_PAGE,
     },
-    onbid_silver_stage::write,
     process_memory,
-    row_account_count::staged_account,
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Map, Value};
 
 use crate::onbid_silver_load::{contract, head, locked, seconds};
+use crate::silver_load_lane::TablePass;
 use foundation_shared_kernel::settings;
 
 const STEP_ENV: &str = "FOUNDATION_PLATFORM_INTELLIGENCE_DOCUMENTS_STEP";
@@ -159,36 +156,17 @@ impl Lakehouse {
             )?;
             let mut appended = false;
             if rows > 0 {
-                let expected_head = head(&self.catalog, table_contract.table_name).await?;
-                let shape = self
-                    .committer
-                    .table_shape(table_contract.table_name)
-                    .await?;
-                let staged = write(&*locked(&self.stage)?, &shape, table, "id_run_rows", run_id)?;
-                // What the run's rows become: each one read, and the head's current rows of their keys.
-                let account = {
-                    let guard = locked(&self.stage)?;
-                    let at_head = expected_head
-                        .map(|_| relation(&guard, table_contract, expected_head))
-                        .transpose()?;
-                    staged_account(
-                        guard.connection(),
-                        table_contract,
-                        staged.as_slice(),
-                        at_head.as_deref(),
-                    )?
-                };
-                // A run the table already records is reported, not appended again.
-                appended = append(
-                    &self.committer,
+                // One commit for the run. A run the table already records is reported, not appended again.
+                let mut pass = TablePass::open(
                     &self.catalog,
-                    table_contract.table_name,
-                    staged.as_ref(),
-                    run_id,
-                    expected_head,
-                    &account,
+                    Some(&self.committer),
+                    &self.stage,
+                    table_contract,
+                    false,
                 )
                 .await?;
+                pass.add(&self.stage, &[run_id.to_owned()], Some("id_run_rows"))?;
+                appended = pass.commit(&self.committer, &self.stage).await?.appended;
             }
             tables.insert(
                 (*table).to_owned(),
@@ -365,38 +343,4 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     summary["memory_peak_bytes"] = json!(process_memory::cgroup_peak_bytes());
     println!("intelligence-documents-summary-json {summary}");
     Ok(())
-}
-
-/// Appends one object's file (or none) to `table` on `expected_head`, recording the object.
-///
-/// The one-object commit the Silver loads shared before the pass; this load is its last
-/// user, and it goes with the load's own Lakekeeper switch.
-async fn append(
-    committer: &LakehouseDataCommitter,
-    catalog: &IcebergRestCatalog,
-    table: lakehouse_domain::TableName,
-    file: Option<&StagedFile>,
-    object_key: &str,
-    expected_head: Option<i64>,
-    account: &RowAccount,
-) -> anyhow::Result<bool> {
-    let already_ingested = catalog
-        .load_ingested_batch_objects(table)
-        .await?
-        .with_context(|| format!("{table} does not exist"))?;
-    let outcome = committer
-        .append_at_head(
-            DataAppend {
-                table_name: table,
-                contract: contract(table.as_str())?,
-                files: file.map_or(&[][..], std::slice::from_ref),
-                batch: &[object_key.to_owned()],
-                already_ingested: &already_ingested,
-                summary: std::collections::BTreeMap::new(),
-                account,
-            },
-            expected_head,
-        )
-        .await?;
-    Ok(matches!(outcome, AppendOutcome::Appended { .. }))
 }
