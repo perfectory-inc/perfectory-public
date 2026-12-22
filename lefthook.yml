@@ -103,7 +103,7 @@ pre-push:
 
 # The artifacts the declared definitions generate (the job list, the pipeline graph,
 # the lane lines, ...) are not committed. A checkout, a merge and a rebase write them, as CI does after
-# every checkout (scripts/ci/generate-declared.sh, about two seconds). `lefthook install` adds these
+# every checkout (scripts/ci/generate-declared.sh, about two seconds). `python scripts/ci/aqua.py exec -- lefthook install` adds these
 # hooks to a clone made before them.
 post-checkout:
   commands:
