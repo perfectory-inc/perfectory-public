@@ -130,12 +130,12 @@
       "enabled": false
     },
     {
-      "description": "pnpm overrides are rendered from tools/npm/security-overrides.contract.json into each tree's pnpm-workspace.yaml, not edited.",
+      "description": "A pnpm override is a security floor `pnpm audit --fix` wrote, or the technology contract's pin; neither is a release to follow.",
       "matchDepTypes": ["pnpm.overrides"],
       "enabled": false
     },
     {
-      "description": "pnpm-workspace.yaml holds the rendered overrides and the reviewed allowBuilds; a fix moves the contract, not this file.",
+      "description": "pnpm-workspace.yaml holds the overrides and the reviewed allowBuilds.",
       "matchFileNames": ["**/pnpm-workspace.yaml"],
       "enabled": false
     },

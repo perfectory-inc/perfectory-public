@@ -101,7 +101,10 @@ trap 'git worktree remove --force "$work/base"' EXIT
 
 scanner "$work/base" json old.json
 scanner "$PWD" json new.json
-# The npm fix proposal (cargo xtask npm prepare-advisory-fix) reads the head's findings.
+# The run keeps the head's findings as an artifact.
 mkdir -p "${REPORT%/*}"
 cp "$work/out/new.json" "$REPORT"
-reporter old.json new.json
+reporter old.json new.json || {
+  echo "::error::An npm package: run 'pnpm audit --fix' and then 'pnpm install' beside its pnpm-lock.yaml; pnpm writes the floor into pnpm-workspace.yaml."
+  exit 1
+}

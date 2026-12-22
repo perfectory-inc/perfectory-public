@@ -10,8 +10,7 @@ on:
   # The launch gate's merge queue (tools/github/main-launch-gate.json); nothing starts one while it is off.
   merge_group:
   # A new advisory reaches main without any commit. The daily run finds it before
-  # the next pull request does, and the failed run carries the prepared fix:
-  # cargo xtask npm open-advisory-fix-pr <run-id>.
+  # the next pull request does.
   schedule:
     - cron: "17 21 * * *"
 permissions:
@@ -78,12 +77,6 @@ jobs:
       # area declared it, so `verify` never entered it and its ten unit tests ran
       # nowhere. This workflow is the right home: it has no `paths:` filter, so an
       # xtask change can never fail to retrigger it.
-      # The guard chain renders and checks every tree's npm overrides
-      # (scripts/guard/npm-security-overrides.sh); it runs on the Node the trees pin.
-      - name: Set up Node
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0 (SHA pin)
-        with:
-          node-version: "24.22.3"
       # The pinned fetcher's own tests: a real HTTP server answers 500 and 504
       # before 200, then stays down while the fetcher serves the file from its cache; and aqua.py's.
       - name: Pinned release fetcher tests
@@ -163,14 +156,6 @@ jobs:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
           CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: bash scripts/ci/osv-scan.sh
-      # When the ratchet (or anything before it) fails, raise the npm floors the
-      # report asks for, regenerate every lock with the pinned toolchain and keep
-      # the result as a patch. Nothing is pushed: no workflow holds a write token
-      # (tools/github/workflow-permissions.json). The maintainer applies it with
-      # cargo xtask npm open-advisory-fix-pr <run-id>.
-      - name: Prepare npm advisory fix
-        if: failure()
-        run: cargo xtask npm prepare-advisory-fix target/supply-chain/osv-report.json target/supply-chain/npm-advisory-fix
       - name: Upload supply-chain artifacts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin)
