@@ -2,7 +2,8 @@
 //! data-go-kr-onbid.contract.json `media`) against every table that names its keys, as the Dagster
 //! lane `media_reconcile`: the Silver indexes of `media.reconcile.index_tables`, a
 //! row a `(sha256, media_format)`, and the tables of `media.reconcile.key_list_tables`, whose JSON
-//! column holds a list of object keys (a listing's photos).
+//! column holds a list of object keys, or with `hashed` a list of entries naming theirs by
+//! `sha256` and `media_format` (an announcement's attachments).
 //!
 //! - missing: an index names a key R2 does not hold, a broken photo. The collector stores a file
 //!   before the Bronze line that names it, and the listing is taken after the indexes are read, so a
@@ -59,11 +60,15 @@ struct Store {
 struct KeyList {
     column: String,
     path: String,
+    /// The list's entries are objects naming a stored file by `sha256` and `media_format`, not keys.
+    #[serde(default)]
+    hashed: bool,
 }
 
 impl KeyList {
-    /// The distinct keys the rows of `source` list, as `key`. The column and the path come from the
-    /// contract and go into SQL, so they are names and a dotted path only.
+    /// The distinct keys the rows of `source` list, as `key` (or, `hashed`, as `sha256` and
+    /// `media_format`; an entry without a hash stored nothing). The column and the path come from
+    /// the contract and go into SQL, so they are names and `$` or a dotted path only.
     fn query(&self, source: &str) -> anyhow::Result<String> {
         let name = |part: &str| {
             !part.is_empty()
@@ -73,12 +78,22 @@ impl KeyList {
         };
         ensure!(
             name(&self.column)
-                && self
-                    .path
-                    .strip_prefix("$.")
-                    .is_some_and(|path| path.split('.').all(name)),
+                && (self.path == "$"
+                    || self
+                        .path
+                        .strip_prefix("$.")
+                        .is_some_and(|path| path.split('.').all(name))),
             "a key list must name a column and a dotted path: {self:?}"
         );
+        if self.hashed {
+            return Ok(format!(
+                "SELECT DISTINCT json_extract_string(entry, '$.sha256') AS sha256, \
+                 json_extract_string(entry, '$.media_format') AS media_format \
+                 FROM (SELECT unnest(json_extract({}, '{}[*]')) AS entry FROM {source}) \
+                 WHERE json_extract_string(entry, '$.sha256') IS NOT NULL",
+                self.column, self.path
+            ));
+        }
         Ok(format!(
             "SELECT DISTINCT key FROM (SELECT unnest(json_extract_string({}, '{}[*]')) AS key FROM {source}) \
              WHERE key IS NOT NULL",
@@ -311,6 +326,11 @@ pub async fn run() -> anyhow::Result<()> {
                     Ok(())
                 },
             ),
+            Some(list) if list.hashed => reader.each_row(&list.query(&source)?, |row: IndexRow| {
+                referenced.insert(key_of(&store.prefix, &row.sha256, &row.media_format)?);
+                keys += 1;
+                Ok(())
+            }),
             Some(list) => reader.each_row(&list.query(&source)?, |row: ListedRow| {
                 match listed_key(&store.prefix, &row.key)? {
                     Some(key) => {
@@ -529,6 +549,7 @@ mod tests {
         let list = KeyList {
             column: "listing_json".to_owned(),
             path: "$.photos".to_owned(),
+            hashed: false,
         };
         assert!(list
             .query("t")
@@ -537,13 +558,23 @@ mod tests {
         let bad = KeyList {
             column: "listing_json".to_owned(),
             path: "$.photos') --".to_owned(),
+            hashed: false,
         };
         assert!(bad.query("t").is_err());
         let bad = KeyList {
             column: "a; DROP".to_owned(),
             path: "$.photos".to_owned(),
+            hashed: false,
         };
         assert!(bad.query("t").is_err());
+        let attachments = KeyList {
+            column: "atch_file_list_json".to_owned(),
+            path: "$".to_owned(),
+            hashed: true,
+        };
+        let query = attachments.query("t").unwrap();
+        assert!(query.contains("json_extract(atch_file_list_json, '$[*]')"));
+        assert!(query.contains("AS sha256") && query.contains("AS media_format"));
     }
 
     #[test]
