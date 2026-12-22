@@ -9,7 +9,6 @@ if [ ! -f "$helper" ]; then
   echo "FAIL github-policy-json-self-test: missing $helper" >&2
   exit 1
 fi
-helper_absolute="$(pwd -P)/$helper"
 
 test_root="$(mktemp -d)"
 cleanup() {

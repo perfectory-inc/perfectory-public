@@ -203,7 +203,7 @@ in_repository_probe=""
 # Named individually because it is the one whose fixtures were found in the
 # wreckage (the other, judgment-position-exit-codes, is now a Semgrep rule). The sweep below covers the rest when it is asked for.
 # shellcheck disable=SC2043  # one guard named here; the sweep below runs the rest through the same body
-for guard in build-coupling-baseline-self-test; do
+for guard in images-hold-what-they-compile-self-test; do
   new_canary
   canary="$CANARY"
   before="$(canary_state "$canary")"

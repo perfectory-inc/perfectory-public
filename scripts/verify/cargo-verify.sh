@@ -118,14 +118,7 @@ done
 VERIFY_IMAGE="perfectory-verify:local"
 # The context is the repository root because the image copies `rust-toolchain.toml`, which lives
 # there and is the single toolchain pin — assembling a smaller context elsewhere would either
-# duplicate the pin or hand the guard a computed path, and
-# `scripts/guard/check-container-runtime-policy.sh` requires a literal repository-relative one so a
-# context is auditable. The root `.dockerignore` narrows what that costs to the two files it needs.
-#
-# The command carries no redirection and ends at its context on purpose: that guard reads the whole
-# logical line and treats every trailing token as another context, so a `>log` or a closing paren
-# beside the `.` reads as two contexts and is refused. Build output therefore streams; it is a few
-# lines once the layers are cached. `set -e` makes a failed build stop the run.
+# duplicate the pin. The root `.dockerignore` narrows what that costs to the files it needs.
 (
   cd "$REPO_POSIX"
   MSYS_NO_PATHCONV=1 docker build -f ./tools/verify-image/Dockerfile -t "$VERIFY_IMAGE" .

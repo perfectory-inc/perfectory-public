@@ -2,8 +2,7 @@
 #
 # `scripts/verify/cargo-verify.sh` and the release build (compose.verify-image.yml) build the
 # verification image from here because
-# `scripts/guard/check-container-runtime-policy.sh` requires a literal repository-relative context,
-# and the image has to copy `rust-toolchain.toml` — the single toolchain pin, which
+# the image has to copy `rust-toolchain.toml` — the single toolchain pin, which
 # lives at the root and must not be duplicated into a build directory.
 #
 # Everything is excluded and the two files that image needs are added back, so the daemon receives a
