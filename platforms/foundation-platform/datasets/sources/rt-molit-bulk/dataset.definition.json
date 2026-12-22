@@ -7,7 +7,7 @@
       "id": "source-rt-molit-bulk",
       "type": "source_group",
       "title": "실거래가 벌크 (rt.molit.go.kr)",
-      "description": "국토교통부 실거래가 공개시스템 조건별 자료제공의 전국 월 CSV 12종(사장 결정 2026-10-30: 이용안내의 자동화 조항을 알고 벌크 경로를 유지). 수집기와 Silver 적재가 돈다. 이력 백필이 차는 중이라 partial 이다.",
+      "description": "국토교통부 실거래가 공개시스템 조건별 자료제공의 전국 월 CSV 12종. 2026-12-03 을 마지막으로 더 받지 않고(실거래가는 data.go.kr API 로만 받는다), 쌓인 Bronze 를 Silver 적재가 이력으로 읽는다.",
       "status": "partial",
       "owner": "foundation-platform",
       "evidence_refs": [
