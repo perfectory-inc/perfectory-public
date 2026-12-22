@@ -9,14 +9,13 @@ use foundation_publisher_by_pnu::by_pnu_serving_manifest_publish;
 use foundation_publisher_core::{
     lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
 };
+use foundation_shared_kernel::settings;
 use lakehouse_domain::{
     LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
 };
-use lakehouse_infrastructure::{
-    IcebergRestCatalog, IcebergSnapshotSummary, LakehouseCatalogConfig,
-};
+use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 
-use super::{rehearsal::Rehearsal, Serves, PARTITIONS_ENV};
+use super::{Serves, PARTITIONS_ENV, REHEARSAL_ENV};
 use crate::{
     by_pnu_gateway_contract::ByPnuLane,
     gold_versions_commit as versions,
@@ -65,8 +64,7 @@ pub(super) fn content_columns(versions_contract: &LakehouseTableContract) -> Vec
 /// the catalog and the committer it writes with, the versions table's history and base commit, and
 /// the inputs it reads at (a shadow's are its replaced build's).
 pub(super) struct Plan {
-    pub(super) rehearsal: Option<Rehearsal>,
-    pub(super) catalog_config: LakehouseCatalogConfig,
+    pub(super) rehearsal: bool,
     pub(super) catalog: IcebergRestCatalog,
     pub(super) committer: Option<LakehouseDataCommitter>,
     /// Whether this run created the versions table.
@@ -94,19 +92,23 @@ pub(super) async fn plan(
 ) -> anyhow::Result<Plan> {
     let versions_contract = contract(table.as_str())?;
     // A rehearsal reads with the reader's catalog token and writes nothing.
-    let rehearsal = Rehearsal::from_env()?;
+    let rehearsal = settings::one(REHEARSAL_ENV)?
+        .map(|value| settings::switch(&value))
+        .transpose()
+        .map_err(|why| anyhow::anyhow!("{REHEARSAL_ENV} {why}"))?
+        .unwrap_or(false);
     // The catalog as the run's environment names it: on AWS the lane's Lakekeeper client, whose
     // grants decide what it reads and writes; on the host its token.
-    let settings = if rehearsal.is_some() {
+    let catalog_settings = if rehearsal {
         CatalogSettings::reader_from_env()?
     } else {
         CatalogSettings::from_env()?
     };
-    let catalog_config = settings.config.clone();
-    let catalog = settings.rest_catalog().await?;
-    let committer = match rehearsal {
-        Some(_) => None,
-        None => Some(LakehouseDataCommitter::from_env().await?),
+    let catalog = catalog_settings.rest_catalog().await?;
+    let committer = if rehearsal {
+        None
+    } else {
+        Some(LakehouseDataCommitter::from_env().await?)
     };
     let created = match &committer {
         Some(committer) => committer.create_table_if_absent(versions_contract).await?,
@@ -116,7 +118,7 @@ pub(super) async fn plan(
     // A rehearsal of a table that does not exist yet rehearses its first build.
     let history = catalog.load_main_snapshot_history(table).await?;
     ensure!(
-        rehearsal.is_some() || history.is_some(),
+        rehearsal || history.is_some(),
         "{table} does not exist after its creation"
     );
     let history = history.unwrap_or_default();
@@ -139,7 +141,7 @@ pub(super) async fn plan(
     } = versions::planned_inputs(
         &catalog,
         table.as_str(),
-        if rehearsal.is_some() {
+        if rehearsal {
             table.as_str()
         } else {
             served_table.as_str()
@@ -148,12 +150,8 @@ pub(super) async fn plan(
         served_edition,
     )
     .await?;
-    let edition = rehearsal
-        .as_ref()
-        .map_or(edition, |rehearsal| rehearsal.edition.clone());
     Ok(Plan {
         rehearsal,
-        catalog_config,
         catalog,
         committer,
         created,

@@ -15,8 +15,8 @@ fn only_a_build_of_versions_is_a_lane_build() {
 fn a_commit_changed_the_table_and_nothing_to_do_did_not() -> anyhow::Result<()> {
     assert_eq!(outcome_word(&json!({"outcome": "committed"}))?, "changed");
     assert_eq!(outcome_word(&json!({"outcome": "unchanged"}))?, "unchanged");
-    // A rehearsal writes nothing: no lane runs one, and its word is refused.
-    assert!(outcome_word(&json!({"outcome": "rehearsed"})).is_err());
+    assert_eq!(outcome_word(&json!({"outcome": "rehearsed"}))?, "unchanged");
+    assert!(outcome_word(&json!({"outcome": "another"})).is_err());
     assert!(outcome_word(&json!({})).is_err());
     Ok(())
 }

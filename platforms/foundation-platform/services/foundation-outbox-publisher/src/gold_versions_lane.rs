@@ -78,19 +78,20 @@ fn is_versions_build(command: &str) -> bool {
 }
 
 /// The job's word for the build's summary, as the host script read it: `committed` changed the
-/// table; `unchanged` did not.
+/// table; `unchanged` and `rehearsed` did not.
 fn outcome_word(summary: &Value) -> anyhow::Result<&'static str> {
     match summary["outcome"]
         .as_str()
         .context("the build's summary names no outcome")?
     {
         "committed" => Ok("changed"),
-        "unchanged" => Ok("unchanged"),
+        // A rehearsal built and compared, and left the table as it was.
+        "unchanged" | "rehearsed" => Ok("unchanged"),
         // An input's current table is not built yet: Dagster shows it as a hold.
         "held" => Ok("held"),
         other => {
             anyhow::bail!(
-                "the build's summary says {other:?}: neither committed, unchanged nor held"
+                "the build's summary says {other:?}: neither committed, unchanged, rehearsed nor held"
             )
         }
     }

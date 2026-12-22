@@ -21,7 +21,7 @@ use std::{
     time::Instant,
 };
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{ensure, Context};
 use foundation_publisher_core::code_change;
 use foundation_publisher_silver::{
     administrative_boundary_served_stage,
@@ -78,7 +78,6 @@ mod checks;
 mod kinds;
 mod plan;
 pub(crate) use plan::{part_ranges, requested_partitions, sido_range};
-mod rehearsal;
 mod replaced;
 mod whole;
 
@@ -233,7 +232,6 @@ async fn run_by_sido(
     );
     let Plan {
         rehearsal,
-        catalog_config,
         catalog,
         committer,
         created,
@@ -289,7 +287,7 @@ async fn run_by_sido(
     if let Some(period) = stage.period() {
         code = format!("{code}.{period}");
     }
-    if let (Some(base), None) = (&base, &rehearsal) {
+    if let (Some(base), false) = (&base, rehearsal) {
         versions::pin(&catalog, table, base.snapshot_id, &base.pins).await?;
     }
     let work = Path::new(&summary_path)
@@ -322,7 +320,7 @@ async fn run_by_sido(
     // Dagster partition (a run of every 시도 would give them one data version).
     let requested = requested_partitions(settings::one(PARTITIONS_ENV)?.as_deref())?;
     ensure!(
-        per_sido_commits == requested.is_some() || (rehearsal.is_some() && requested.is_none()),
+        per_sido_commits == requested.is_some() || (rehearsal && requested.is_none()),
         "{table}: a run is asked for its 시도 when the table commits a 시도 at a time, for none when \
          it is committed whole ({PARTITIONS_ENV})"
     );
@@ -357,7 +355,7 @@ async fn run_by_sido(
     } else {
         states.finished_at(&wanted)
     };
-    if unchanged && rehearsal.is_none() {
+    if unchanged && !rehearsal {
         write_summary(
             &summary_path,
             &json!({
@@ -371,7 +369,7 @@ async fn run_by_sido(
     }
     // A moved input whose base pin its table no longer holds has no base side to read.
     let lost = match &base {
-        Some(base) if rehearsal.is_none() => versions::lost_pins(&catalog, base, &moved).await?,
+        Some(base) if !rehearsal => versions::lost_pins(&catalog, base, &moved).await?,
         _ => BTreeMap::new(),
     };
     if !lost.is_empty() {
@@ -380,7 +378,7 @@ async fn run_by_sido(
         );
     }
     // A rehearsal builds every row of its candidate.
-    let every_pnu = rehearsal.is_some()
+    let every_pnu = rehearsal
         || !lost.is_empty()
         || base.as_ref().is_none_or(|base| {
             code_change::moved(Some(&base.code_version), &code)
@@ -433,22 +431,17 @@ async fn run_by_sido(
         Ok(rules) => Ok(rules),
         Err(_) => DocumentRules::load(table.as_str()).await?,
     };
-    let read = if rehearsal.is_some() {
-        LakehouseRead::with_catalog(&catalog_config)?
-    } else {
-        LakehouseRead::from_env()?
-    };
+    let read = LakehouseRead::from_env()?;
     // The spool a run of this identity kept in the work store (W129, `kind_versions_spool_store`):
     // a restart takes it back instead of reading every input again. A rehearsal keeps nothing.
-    let kept = match &rehearsal {
-        None => {
-            let key = spool_key(
-                &versions::run_id(table, &pins, &code, &edition),
-                as_of.as_deref(),
-            );
-            SpoolStore::from_env(kind.job, &key).await?
-        }
-        Some(_) => None,
+    let kept = if rehearsal {
+        None
+    } else {
+        let key = spool_key(
+            &versions::run_id(table, &pins, &code, &edition),
+            as_of.as_deref(),
+        );
+        SpoolStore::from_env(kind.job, &key).await?
     };
     let spool_dir = Spool::new(work.join("spool"))?;
     let session_dir = Spool::new(work.join("spool-session"))?;
@@ -579,8 +572,6 @@ async fn run_by_sido(
     let mut phases = Phases::default();
     *phases.0.entry("targets").or_default() += targets_millis;
     let mut checks = Vec::new();
-    // What a rehearsal wrote, a file a 시도.
-    let mut rehearsed = Vec::new();
     if let Err(why) = &document_rules {
         checks.push(json!({
             "table": table, "check": DOCUMENTS_CHECK, "skipped": why, "blocking": true,
@@ -756,26 +747,23 @@ async fn run_by_sido(
                     "시도 {sido} of {table} breaks {}: nothing of it was appended",
                     refused.join(", ")
                 );
-                ensure!(per_sido_commits && rehearsal.is_none(), "{why}");
+                ensure!(per_sido_commits && !rehearsal, "{why}");
                 held.push(hold(table.as_str(), sido, why));
                 continue;
             }
             let at = Instant::now();
-            // A rehearsal writes every built row of the 시도; a run that commits stages the changed
-            // ones.
-            let sido_files = match &rehearsal {
-                Some(rehearsal) => {
-                    rehearsed.push(rehearsal.write(connection, sido, &commit.content_columns)?);
-                    Vec::new()
-                }
-                None => versions::stage(
+            // A run that commits stages the changed rows; a rehearsal keeps the 시도's diff alone.
+            let sido_files = if rehearsal {
+                Vec::new()
+            } else {
+                versions::stage(
                     &duck,
                     shape
                         .as_ref()
                         .context("a run that commits knows its table's shape")?,
                     &run,
                     versions_contract,
-                )?,
+                )?
             };
             phases.add("stage", at);
             (sido_diff, sido_renumbered, sido_digests, sido_files)
@@ -786,7 +774,7 @@ async fn run_by_sido(
         if let Some(sido_renumbered) = &sido_renumbered {
             *renumbered.get_or_insert_with(Default::default) += sido_renumbered.clone();
         }
-        if rehearsal.is_some() {
+        if rehearsal {
             diff += sido_diff;
             continue;
         }
@@ -941,28 +929,21 @@ async fn run_by_sido(
         &declared,
         &mut checks,
     )?;
-    // A rehearsal stops here: what it built is in its files, and nothing is appended or tagged.
-    if let Some(rehearsal) = &rehearsal {
-        drop(duck);
+    // A rehearsal stops here: nothing is appended or tagged. A diff that is not empty is the code's
+    // only when no input, edition or code version moved since the head's build.
+    if rehearsal {
         let summary = json!({
             "job": kind.job, "engine": "duckdb", "table": table, "outcome": "rehearsed",
-            "rehearsed_edition": edition, "pins": pins, "code_version": code,
-            "files": rehearsed, "rows": rows, "diff_against_head": diff, "checks": checks,
+            "served_edition": edition, "pins": pins, "code_version": code,
+            "moved_inputs": moved, "moved_code_or_edition": moved_code_or_edition,
+            "rows": rows, "diff": diff, "checks": checks,
             "phase_millis": phases.0, "read_millis": read.read_millis,
             "duckdb_memory_limit_bytes": memory_limit,
             "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
             "seconds": started.elapsed().as_secs_f64(),
         });
         write_summary(&summary_path, &summary)?;
-        write_summary(
-            &rehearsal.dir.join("summary.json").display().to_string(),
-            &summary,
-        )?;
-        println!(
-            "rehearsed {table} edition {edition}: {} 시도 written to {}, nothing committed",
-            rehearsed.len(),
-            rehearsal.dir.display()
-        );
+        println!("rehearsed {table} edition {edition}: nothing committed");
         return Ok(());
     }
     if per_sido_commits {
