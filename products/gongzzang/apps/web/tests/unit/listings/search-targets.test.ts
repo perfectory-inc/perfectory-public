@@ -13,10 +13,10 @@ const hit = (over: Partial<NameHit>): NameHit => ({
 
 describe("search result targets", () => {
   it("opens a lot's parcel", () => {
-    expect(lotTarget({ pnu: PNU, place_id: "p1", label: "l" })).toEqual({
+    expect(lotTarget({ pnu: PNU, place_id: "p1", label: "l", matched: "exact" })).toEqual({
       panel: { kind: "parcel", id: PNU, view: "summary" },
     });
-    expect(lotTarget({ pnu: "123", place_id: "p1", label: "l" })).toBeNull();
+    expect(lotTarget({ pnu: "123", place_id: "p1", label: "l", matched: "exact" })).toBeNull();
   });
 
   it("opens a complex, reads a place, or moves the map", () => {
