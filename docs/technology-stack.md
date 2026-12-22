@@ -122,7 +122,7 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 | Silver 적재 / Foundation | 발행기 안의 DuckDB | 레인의 SQL fixture 시험(`cargo test`) | 같은 발행기 + R2/Iceberg 자격증명 | 같은 발행기 + R2/Iceberg 자격증명 | 실행 중. Spark 는 Iceberg 표 유지보수에만 남음 |
 | Gold projection / Foundation | 발행기 안의 DuckDB + 공통 판 드라이버(`kind_versions_build`) | 레인의 SQL fixture 시험(`cargo test`) | 같은 발행기 + R2/Iceberg 읽기 자격증명 | 같은 발행기 + R2/Iceberg 읽기 자격증명 | 판 표는 발행기가 짓는다 |
 | Iceberg 조회 / Foundation | 발행기의 `lakehouse-query`(DuckDB) | 작은 Iceberg 표 시험 | 카탈로그가 내주는 읽기 자격증명 | 같은 명령 + 카탈로그가 내주는 읽기 자격증명 | 실행 중. Dagster 자산 검사가 이 명령으로 읽음 |
-| 데이터 전달(edge) / Foundation | `wrangler dev --local` + local R2(각 게이트웨이 `verify:local`) | workerd 시험·생성 구성 drift 검사(`config:check`), `tofu test` 모의 프로바이더 | 미리보기 Worker·레인(`*-preview`) | Cloudflare Worker custom domain, 문 셋은 서울 CloudFront 앞문 뒤 | 실행 중 |
+| 데이터 전달(edge) / Foundation | 각 게이트웨이의 `pnpm test`(Miniflare 의 workerd·R2) | workerd 시험·생성 구성 drift 검사(`config:check`), `tofu test` 모의 프로바이더 | 미리보기 Worker·레인(`*-preview`) | Cloudflare Worker custom domain, 문 셋은 서울 CloudFront 앞문 뒤 | 실행 중 |
 | Catalog publish / Foundation | 기준은 dev R2 + local Postgres지만 출시 전 private 설정은 production R2/catalog 공유 | logging/protected smoke | staging R2/Postgres | production R2/Postgres | code path 실행 중, production rollout gate 필요 |
 | normalization proposal / Intelligence | local PostgreSQL workflow + mock/provider gateway | mock or explicit protected LLM lane | LLM provider credentials 필요 | LLM provider/quotas/approval policy 필요 | proposal adapter/worker 존재, provider standard 미선정 |
 | normalization review/apply / Foundation | review/apply against local Postgres | fixture DB | staging approval gate | production approval gate | Foundation write authority; Intelligence write 권한 없음 |

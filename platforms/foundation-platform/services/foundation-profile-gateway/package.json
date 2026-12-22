@@ -11,12 +11,11 @@
   },
   "scripts": {
     "lint": "biome lint .",
-    "build:check": "node scripts/verify-build.mjs",
+    "build:check": "wrangler deploy --dry-run",
     "config:check": "node scripts/render-wrangler-config.mjs --check",
     "config:render": "node scripts/render-wrangler-config.mjs --write",
     "test": "vitest run --passWithNoTests=false",
-    "typecheck": "tsc --noEmit",
-    "verify:local": "node scripts/verify-local.mjs"
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",

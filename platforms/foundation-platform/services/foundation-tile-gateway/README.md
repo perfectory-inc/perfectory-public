@@ -55,10 +55,9 @@ pnpm run config:check
 pnpm run typecheck
 pnpm test
 pnpm run build:check
-pnpm run verify:local
 ```
 
-`build:check`는 기존 gateway와 동일한 Wrangler dry-run 번들 검증이다. `verify:local`은
+`build:check`는 Wrangler dry-run 번들 검증이다. `test/tile-runtime.test.ts`는
 실제 workerd, 로컬 R2와 Cache API에서 synthetic PMTiles의 압축·캐시 동작을 검증한다.
 테스트 archive는 header·root directory를 직접 인코딩하며 실제 지명·필지·운영 데이터를 담지 않는다.
 config 테스트는 별도 임시 설정을 변조해 검사 실패도 증명한다.

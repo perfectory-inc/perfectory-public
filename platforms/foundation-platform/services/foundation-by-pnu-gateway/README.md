@@ -107,13 +107,7 @@ corepack pnpm@12.21.0 run config:check
 corepack pnpm@12.21.0 run typecheck
 corepack pnpm@12.21.0 test
 corepack pnpm@12.21.0 run build:check
-corepack pnpm@12.21.0 run verify:local
 ```
-
-`verify:local`은 OS 임시 디렉터리의 Wrangler local R2에 묶음 manifest 와 발행자의 골든 묶음,
-읽히면 안 되는 객체 하나, Bronze 모양 객체를 넣고 `wrangler dev --local`을 실행한다. manifest 의 묶음이 담은
-문서가 서빙되는지, 그리고 GET/304/404/405/403을 실제 HTTP로 검증한 뒤 프로세스 트리와
-임시 상태를 제거한다. 원격 R2나 deploy 명령을 호출하지 않는다.
 
 ## Cloudflare 운영 연결
 
