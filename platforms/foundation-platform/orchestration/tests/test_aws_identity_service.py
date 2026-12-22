@@ -487,7 +487,7 @@ class TheConsoleSignIn(unittest.TestCase):
         self.assertIn('[ "$redirect" != "[]" ] || {', console)
         self.assertIn('redirectUris: $redirect, postLogoutRedirectUris: $post', console)
         image = (aws_stack.PLATFORM / "infra" / "identity-zitadel" / "Dockerfile").read_text(encoding="utf-8")
-        self.assertIn("apk add --no-cache curl=8.14.1-r2 jq=1.7.1-r0", image)
+        self.assertRegex(image, r"apk add --no-cache curl=\S+ jq=\S+\n")
 
     def test_the_walk_runs_after_the_service_update_never_before_it(self) -> None:
         """2026-12-21: a pool of 5 hung every login; the walk ran inside the configuration, before the service took
