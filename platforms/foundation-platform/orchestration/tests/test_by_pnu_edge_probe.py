@@ -29,6 +29,7 @@ PARCEL = CONTRACT["parcel_by_pnu_gateway"]
 JSON_TYPE = PARCEL["content_type"]
 POLICY = CONTRACT["by_pnu_section_packs"]["edge_probe"]
 MEDIA_LANE = POLICY["media"]["documents_lane"]
+OUTAGE = CONTRACT["by_pnu_section_packs"]["read_path"]["outage_header"]
 PNU_GONE, PNU = "9999900000100000000", "9999900000200000000"
 PHOTO = b"\xff\xd8\xff synthetic photo"
 SHA = hashlib.sha256(PHOTO).hexdigest()
@@ -206,12 +207,33 @@ class TheProbe(EdgeFixture):
         self.assertEqual(self.reads(BLOB), 0)
         self.assertIn("names a blob; nothing to read", self.output)
 
-    def test_a_lane_not_cut_over_is_skipped_and_nothing_probed_fails(self):
-        env = {probe.sample_variable("parcel"): self.env[probe.sample_variable("parcel")]}
-        self.assertEqual(self.run_probe(env), 0, self.output)
-        self.assertIn(f"{MEDIA_LANE}: {probe.sample_variable(MEDIA_LANE)} is not set", self.output)
+    def test_2026_12_19_a_lane_without_a_sample_whose_manifest_the_worker_cannot_read_fails(self):
+        # The 실거래 lane answered 503 to everyone for three days: it had no sample, so nothing asked it.
+        lane = "parcel-real-transaction"
+        path = f"{prefix(lane)}{probe.UNBAKED_PNU}"
+        self.assertEqual(self.run_probe(), 0, self.output)
+        self.assertEqual(self.reads(path), 1, "every lane the Worker serves is asked, sampled or not")
+        Edge.routes[path] = [(503, {OUTAGE: "manifest-invalid"}, b"")]
+        self.assertEqual(self.run_probe(), 1)
+        self.assertIn(f"{lane}: GET {path} answered 503 (manifest-invalid)", self.output)
+        # Never published: nothing to read yet.
+        Edge.routes[path] = [(503, {OUTAGE: "manifest-absent"}, b"")]
+        self.assertEqual(self.run_probe(), 0, self.output)
+
+    def test_an_edge_none_of_whose_lanes_was_published_fails(self):
+        for _lane, path, _ in probe.served_lanes(CONTRACT, "parcel"):
+            Edge.routes[f"{path}{probe.UNBAKED_PNU}"] = [(503, {OUTAGE: "manifest-absent"}, b"")]
         self.assertEqual(self.run_probe({}), 1)
         self.assertIn("no lane was probed", self.output)
+
+    def test_a_lane_keyed_by_a_suffix_is_asked_a_key_its_pattern_admits(self):
+        lane = "unit-price"
+        suffix = CONTRACT["by_pnu_lanes"][lane]["document_key_suffix"]["pattern"]
+        asked = []
+        with mock.patch.object(probe.Probe, "get", lambda one, path: asked.append(path) or (404, {}, b"")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            probe.Probe(CONTRACT, self.base).unsampled(lane, "/p/")
+        self.assertRegex(asked[0], f"^/p/{probe.UNBAKED_PNU}/(?:{suffix})$")
 
 
 class TheContract(unittest.TestCase):

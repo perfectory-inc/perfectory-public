@@ -369,7 +369,6 @@ async fn the_parcel_lane_rolls_back_to_the_generation_its_publish_replaced() -> 
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "unit": lane.unit(),
             "manifest_schema_versions": [1, 2, 3, 4],
-            "document_schemas": crate::schema_registry::document_schemas(lane.name())?,
         })))
         .mount(&gateway)
         .await;

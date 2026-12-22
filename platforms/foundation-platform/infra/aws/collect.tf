@@ -29,7 +29,9 @@ locals {
   # Each lane's prefixes, a Silver refresh lane's from its source contract (generated, SSOT item 35).
   lane_prefixes = jsondecode(file("${path.module}/../../config/collect-lane-prefixes.v1.json")).lanes
   vendor_lanes = merge({ for id, lane in local.collect.lanes : id => {
-    write_prefixes = concat(local.lane_prefixes[id].write_prefixes, ["${local.collect.state_prefix}${id}/"])
+    # A by-PNU bake also writes its lane's gate sample, which the edge probe reads.
+    write_prefixes = concat(local.lane_prefixes[id].write_prefixes, ["${local.collect.state_prefix}${id}/"],
+    lane.command == "run-by-pnu-bake" ? ["${local.gate_samples}${lane.environment.LANE}/"] : [])
     read_prefixes  = local.lane_prefixes[id].read_prefixes
     tile_prefixes  = try(concat(lane.tiles.r2_prefixes, [local.tile_runtime_manifest.object_key, local.tile_runtime_manifest.copies_prefix]), [])
     basin_reads    = local.basin_on && lane.command == "run-by-pnu-bake"
@@ -40,7 +42,7 @@ locals {
     }
     (local.by_pnu_smoke) = {
       write_prefixes = []
-      read_prefixes  = ["control/by-pnu-gate-sample/"]
+      read_prefixes  = [local.gate_samples]
     }
     (local.check_r2_list) = {
       write_prefixes = []
@@ -69,6 +71,8 @@ locals {
   } }
   # Its callers are infra/aws-ci's role perfectory-ci-cloudflare (the Worker deploy's smoke) and the edge probe's Lambda
   # (edge-probe.tf), each of which may invoke this alias alone.
+  # The key's root is the publisher's (foundation-publisher-core r2_layout/by_pnu.rs gate_sample_key).
+  gate_samples = "control/by-pnu-gate-sample/"
   by_pnu_smoke = local.contract.ci.cloudflare.vend_alias
   # The production checks' r2-list (contract checks.r2_list, W134d): read-only on its areas' prefixes; its caller is the
   # check task's role alone (check.tf).

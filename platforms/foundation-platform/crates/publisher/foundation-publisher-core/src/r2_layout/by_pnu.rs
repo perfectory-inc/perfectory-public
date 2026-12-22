@@ -221,18 +221,29 @@ pub fn manifest_history_key(
     ))
 }
 
-/// `{manifest_history_dir}/format-{format}.json`: the last state served in pack format `format`,
-/// which a Worker that still reads that format serves once the live manifest names another
+/// `{manifest_history_dir}/before-change.json`: the state served before the last change of pack
+/// format or document schema, which a Worker that does not read the change yet serves on
 /// (`src/index.ts` of foundation-by-pnu-gateway builds the same key). No history key: a rollback
 /// names the state by its own.
 ///
 /// # Errors
 /// Returns an error when the lane has no layout in the contract.
-pub fn manifest_format_state_key(lane: ByPnuLane, format: u16) -> anyhow::Result<String> {
+pub fn manifest_before_change_key(lane: ByPnuLane) -> anyhow::Result<String> {
     Ok(format!(
-        "{}format-{format}.json",
+        "{}before-change.json",
         manifest_history_prefix(lane)?
     ))
+}
+
+/// `control/by-pnu-gate-sample/{lane}/{published}-{sha256, 12 digits}.json`: keys of documents the
+/// lane serves, which the edge probe and the Worker deploy's smoke ask for (the newest by name).
+#[must_use]
+pub fn gate_sample_key(lane: ByPnuLane, published_compact: &str, sha256: &str) -> String {
+    format!(
+        "control/by-pnu-gate-sample/{}/{published_compact}-{}.json",
+        lane.name(),
+        sha256.get(..12).unwrap_or(sha256)
+    )
 }
 
 /// The directory every replaced manifest is kept under, with its trailing `/`.
@@ -342,7 +353,7 @@ mod tests {
         assert!(is_manifest_history_key(lane, &key));
         assert!(!is_manifest_history_key(
             lane,
-            &manifest_format_state_key(lane, 1)?
+            &manifest_before_change_key(lane)?
         ));
         assert!(!is_manifest_history_key(ByPnuLane::Parcel, &key));
         assert!(manifest_history_key(lane, "2026-10-03T10:15:00Z", SHA).is_err());

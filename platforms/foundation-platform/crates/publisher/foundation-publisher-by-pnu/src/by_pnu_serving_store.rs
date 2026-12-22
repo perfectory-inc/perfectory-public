@@ -405,20 +405,42 @@ impl ByPnuServingStore {
         .map(|_| ())
     }
 
-    /// Keeps the exact bytes of the last manifest of pack format `format`, for the Worker that still
-    /// reads it: over an earlier one, as a lane may switch, step back and switch again.
+    /// Stores the lane's gate sample under `key` ([`by_pnu::gate_sample_key`]), create-only.
     ///
     /// # Errors
     /// Returns an error when the write fails.
-    pub async fn write_manifest_format_state(
+    pub async fn write_gate_sample(
         &self,
-        format: u16,
+        key: &str,
+        body: &[u8],
+        sha256: &str,
+    ) -> anyhow::Result<()> {
+        let policy = self.lane.policy()?;
+        self.create_only(
+            key,
+            body,
+            sha256,
+            &policy.content_type,
+            &policy.manifest_cache_control,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// Keeps the exact bytes of the last manifest before a change of pack format or document
+    /// schema, for the Worker that does not read the change yet: over the one before an earlier
+    /// change.
+    ///
+    /// # Errors
+    /// Returns an error when the write fails.
+    pub async fn write_manifest_before_change(
+        &self,
         body: &[u8],
         sha256: &str,
     ) -> anyhow::Result<()> {
         let policy = self.lane.policy()?;
         self.put(PutObjectRequest {
-            key: by_pnu::manifest_format_state_key(self.lane, format)?,
+            key: by_pnu::manifest_before_change_key(self.lane)?,
             body: body.to_vec(),
             content_type: policy.content_type.clone(),
             cache_control: policy.manifest_cache_control.clone(),

@@ -169,8 +169,8 @@ cloud = json.loads((root / "cloud.json").read_text())
 hosts = json.loads((root / "hosts.json").read_text())
 serving = cloud[hosts[host]["worker"]]["serving"]
 if "-D" not in sys.argv:
-    # A body read: the document the fixture gives the path, else the host's capabilities answer (can-i-deploy).
-    print(json.dumps(hosts[host].get("bodies", {}).get("/" + path, hosts[host].get("capabilities", {}))))
+    # A body read: the document the fixture gives the path.
+    print(json.dumps(hosts[host].get("bodies", {}).get("/" + path, {})))
     sys.exit(0)
 status = hosts[host]["paths"].get("/" + path, 404)
 if host in os.environ.get("FIXTURE_BROKEN", "").split() and not serving.startswith("00000000-"):
@@ -357,39 +357,31 @@ class TheWorkersDeployFromCi(unittest.TestCase):
             self.assertNotIn(f"https://{block(gateway)['public_hostname']}", reads)
             self.assertNotIn(block(gateway)["public_hostname"], probed)
 
-    def set_capabilities(self, hostname, answer):
-        hosts = json.loads((self.root / "hosts.json").read_text())
-        hosts[hostname]["capabilities"] = answer
-        (self.root / "hosts.json").write_text(json.dumps(hosts))
-
-    def test_can_i_deploy_passes_a_version_that_reads_every_major_the_serving_one_reads(self):
-        # The parcel Worker serves the public auction subject; its serving version
-        # names the majors it reads, and the new one (this tree's registry) reads the same.
-        subject = "foundation-platform.parcel_public_auction_by_pnu"
-        self.set_capabilities(production_hostname("parcel_by_pnu_gateway"), {"document_schemas": {subject: [1]}})
+    def test_a_document_major_moved_in_a_generated_registry_deploys_every_worker_that_bundles_it(self):
+        # 2026-12-18: the registry is generated and not tracked, so its change was in no diff and no Worker was deployed.
+        registry = "platforms/foundation-platform/contracts/schema-registry/registry.json"
+        generator = self.tree / "scripts/catalog/declared_definitions.py"
+        generator.parent.mkdir(parents=True)
+        # `show --root R --rev REV --path P`: the stand-in's definition is one tracked file it prints.
+        generator.write_text("import subprocess, sys\na = sys.argv\nsys.stdout.write(subprocess.run(['git', '-C', a[3], 'show', "
+                             "a[5] + ':definition.json'], capture_output=True, text=True, check=True).stdout)\n")
+        definition = self.tree / "definition.json"
+        definition.write_text((self.tree / registry).read_text())
+        self.git("rm", "-q", "--cached", registry)
+        (self.tree / ".gitignore").write_text(f"/{registry}\n")
+        self.commit()
         self.assertEqual(self.ci(), 0, self.output.getvalue())
-        self.assertIn("parcel-gateway: can-i-deploy: the new version reads every major", self.output.getvalue())
-
-    def test_can_i_deploy_does_not_compare_a_serving_version_built_before_the_registry(self):
+        (self.root / "calls.log").unlink()
         self.assertEqual(self.ci(), 0, self.output.getvalue())
-        self.assertIn(f"parcel-gateway: {production_hostname('parcel_by_pnu_gateway')} names no document schemas it reads",
-                      self.output.getvalue())
-
-    def test_can_i_deploy_refuses_a_version_that_drops_a_major_still_served_before_any_upload(self):
-        # 2026-10-29: a reader built against one version list was put in front of documents of
-        # another (the web preview refused the public auction's v2). Here the serving version reads a
-        # major this tree's registry does not list: the new version could not read what is served.
-        subject = "foundation-platform.parcel_public_auction_by_pnu"
-        self.set_capabilities(production_hostname("parcel_by_pnu_gateway"), {"document_schemas": {subject: [1, 7]}})
-        self.assertEqual(self.ci(), 1)
-        preview, live = self.names["parcel-gateway"]
-        self.assertNotIn(preview, self.acted_on("versions upload"))
-        self.assertNotIn(live, self.acted_on("versions upload"))
-        self.assertIn("parcel-gateway: the deploy of", self.output.getvalue())
-        self.assertIn("can-i-deploy", self.output.getvalue())
-        self.assertIn("not 7", self.output.getvalue())
-        # The other Workers deployed all the same.
-        self.assertIn(self.names["building-gateway"][-1], self.acted_on("versions deploy"))
+        self.assertEqual(self.acted_on("versions upload"), [], "the same registry deploys nothing")
+        moved = definition.read_text().replace('"major": 1', '"major": 9', 1)
+        definition.write_text(moved)
+        (self.tree / registry).write_text(moved)
+        self.commit()
+        self.assertEqual(self.ci(), 0, self.output.getvalue())
+        self.assertEqual(set(self.acted_on("versions upload")),
+                         {name for worker in ("parcel-gateway", "building-gateway", "unit-price-gateway")
+                          for name in self.names[worker]})
 
     def without(self, worker_id):
         cloud = self.cloud()
@@ -568,8 +560,9 @@ class TheWorkersDeployFromCi(unittest.TestCase):
         probed = {entry["host"]: entry for entry in self.probes()}
         hosts = json.loads((self.root / "hosts.json").read_text())
         self.assertEqual(set(probed), {host for host, served in hosts.items()
-                                       if served["worker"] in self.names["parcel-gateway"] + self.names["building-gateway"]},
-                         "unit-price, not cut over, is held to its capabilities only")
+                                       if served["worker"] in self.names["parcel-gateway"] + self.names["building-gateway"]
+                                       + self.names["unit-price-gateway"]},
+                         "unit-price has no sample, and its manifest is asked for all the same")
         self.assertEqual(probed[parcel]["samples"], {
             "FOUNDATION_PLATFORM_PARCEL_BY_PNU_SERVING_MONITOR_SAMPLE_PATH": [SAMPLES[1]],
             "FOUNDATION_PLATFORM_BUILDING_BY_PNU_SERVING_MONITOR_SAMPLE_PATH": [SAMPLES[2]]})
@@ -579,7 +572,6 @@ class TheWorkersDeployFromCi(unittest.TestCase):
         self.assertEqual(json.loads(invoke[invoke.index("--payload") + 1]),
                          {"call": "credentials", "lane": "by-pnu-smoke", "run_id": "7"})
         self.assertEqual({call["key"] for call in calls[1:]}, {"reader-key"}, "R2 is read with the vended reader only")
-        self.assertIn("the unit-price lane has no gate sample", self.output.getvalue())
 
     def test_outside_actions_the_by_pnu_workers_fail_before_the_vendor_is_called(self):
         self.assertEqual(self.ci(GITHUB_RUN_ID=""), 1)

@@ -181,6 +181,8 @@ pub async fn publish(
         // A pack-only lane's first publish writes its first manifest.
         None => pack_only_envelope(config)?,
     };
+    // A whole generation names the documents the edge probe asks this lane for.
+    let mut sample = Vec::new();
     let mut state = match &config.summary_dir {
         None => reflected(config, &live)?,
         Some(dir) => {
@@ -192,7 +194,15 @@ pub async fn publish(
                     .filter_map(|summary| summary.takeover.as_ref()),
             )?;
             match summaries[0].patch {
-                None => base(config, store, &live, &summaries, gateway_base_url).await?,
+                None => {
+                    let candidates = summaries
+                        .iter()
+                        .flat_map(|summary| summary.equality.sample_candidates.iter().cloned())
+                        .collect();
+                    let size = section_pack_policy()?.cutover_gate.latency_sample_size;
+                    sample = equality::ranked_sample(candidates, size)?;
+                    base(config, store, &live, &summaries, gateway_base_url).await?
+                }
                 Some(patch) => patched(config, store, &live, &summaries, patch).await?,
             }
         }
@@ -209,6 +219,14 @@ pub async fn publish(
         )
         .await?,
     );
+    // Before the manifest: a sample that cannot be written stops the publish with nothing moved.
+    if !sample.is_empty() {
+        let body = serde_json::to_vec(&serde_json::json!({ "sample": sample }))?;
+        let checksum = format!("{:x}", Sha256::digest(&body));
+        let published = published_at_utc.replace(['-', ':'], "");
+        let key = crate::r2_layout::by_pnu::gate_sample_key(config.lane, &published, &checksum);
+        store.write_gate_sample(&key, &body, &checksum).await?;
+    }
     let manifest = with_packs(&live, state.clone(), published_at_utc)?;
     let body = manifest.to_bytes()?;
     let stored = stored.map(|(bytes, version)| StoredManifest {
@@ -530,8 +548,6 @@ async fn base(
                 state.schema_version,
             )
             .await?;
-            manifest_publish::require_gateway_reads_documents(config.lane, gateway_base_url, [])
-                .await?;
             Ok(state)
         }
         Some(current) => {
@@ -556,13 +572,6 @@ async fn base(
             // and public-auction g2 served v2 documents under a v1 record (2026-10-28).
             let baked = manifest_publish::document_schema_version(config.lane);
             if whole {
-                // A registered subject's new major goes out only to a gateway that reads it.
-                manifest_publish::require_gateway_reads_documents(
-                    config.lane,
-                    gateway_base_url,
-                    current.served_document_schema_versions(),
-                )
-                .await?;
                 baked.clone_into(&mut next.document_schema_version);
                 next.document_schema_revision =
                     manifest_publish::document_schema_revision(config.lane);
