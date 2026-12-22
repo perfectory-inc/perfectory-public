@@ -232,7 +232,7 @@ def database_url(client, platform):
 
     secret = json.loads(client.get_secret_value(
         SecretId=platform["database"]["foundation"]["audit_importer_secret"])["SecretString"])
-    return "postgres://{}:{}@{}:{}/{}?sslmode=require".format(
+    return "postgres://{}:{}@{}:{}/{}?sslmode=verify-full".format(
         urllib.parse.quote(secret["username"], safe=""), urllib.parse.quote(secret["password"], safe=""),
         secret["host"], secret["port"], secret["dbname"])
 

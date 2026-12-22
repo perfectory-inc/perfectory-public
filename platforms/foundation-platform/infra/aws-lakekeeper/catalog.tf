@@ -23,7 +23,7 @@ locals {
     LAKEKEEPER__PG_PORT                   = tostring(local.database.port)
     LAKEKEEPER__PG_USER                   = local.databases.catalog.username
     LAKEKEEPER__PG_DATABASE               = local.databases.catalog.name
-    LAKEKEEPER__PG_SSL_MODE               = "require"
+    LAKEKEEPER__PG_SSL_MODE               = "verify-full"
     LAKEKEEPER__PG_READ_POOL_CONNECTIONS  = tostring(local.catalog.read_pool_connections)
     LAKEKEEPER__PG_WRITE_POOL_CONNECTIONS = tostring(local.catalog.write_pool_connections)
     LAKEKEEPER__LISTEN_PORT               = tostring(local.catalog.port)
@@ -50,7 +50,7 @@ locals {
     { name = "LAKEKEEPER__PG_ENCRYPTION_KEY", valueFrom = "${aws_secretsmanager_secret.catalog_encryption_key.arn}:key::" },
     { name = "LAKEKEEPER__OPENFGA__API_KEY", valueFrom = "${aws_secretsmanager_secret.authz_key.arn}:key::" },
   ]
-  catalog_environment = [for name in sort(keys(local.catalog_settings)) : { name = name, value = local.catalog_settings[name] }]
+  catalog_environment = concat([for name in sort(keys(local.catalog_settings)) : { name = name, value = local.catalog_settings[name] }], [local.database_roots])
   # What T35 holds: a deploy of an open catalog is refused before any task definition is registered.
   catalog_fails_closed = (
     local.catalog_settings.LAKEKEEPER__AUTHZ_BACKEND == "openfga"

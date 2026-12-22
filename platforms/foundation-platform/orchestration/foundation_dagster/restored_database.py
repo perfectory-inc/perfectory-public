@@ -146,7 +146,7 @@ def lease(rds, platform, job_id, run_id, lane, log, now=None, sleep=time.sleep, 
         yield (f"postgres://{urllib.parse.quote(instance['MasterUsername'], safe='')}:"
                f"{urllib.parse.quote(password, safe='')}@{instance['Endpoint']['Address']}:"
                f"{instance['Endpoint']['Port']}/{urllib.parse.quote(instance.get('DBName') or 'postgres', safe='')}"
-               "?sslmode=require")
+               "?sslmode=verify-full")
     finally:
         delete(rds, name, log)
 

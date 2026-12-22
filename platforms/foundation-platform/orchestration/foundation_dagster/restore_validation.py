@@ -69,7 +69,7 @@ def ask(connect, endpoint, logins, database, statement, answers=True):
     for username, password in logins:
         try:
             connection = connect(host=endpoint["Address"], port=endpoint["Port"], dbname=database, user=username,
-                                 password=password, sslmode="require", connect_timeout=30)
+                                 password=password, sslmode="verify-full", connect_timeout=30)
         except Exception as error:  # noqa: BLE001 - the next stage's password may be the snapshot's
             refused = error
             continue
@@ -111,7 +111,7 @@ def open_canary(run, endpoint, logins, database, env):
     """Whether check-canary opens the canary's contact in the copy's `database`, logging in as the first login that works.
     The password goes in PGPASSWORD, never in the URL; the command's own errors go to the task's log."""
     for username, password in logins:
-        url = f"postgres://{quote(username, safe='')}@{endpoint['Address']}:{endpoint['Port']}/{database}?sslmode=require"
+        url = f"postgres://{quote(username, safe='')}@{endpoint['Address']}:{endpoint['Port']}/{database}?sslmode=verify-full"
         done = run(list(CHECK_CANARY), env={**env, env_name("MEMBER_API_DATABASE_URL"): url,
                                             "PGPASSWORD": password},
                    stdout=subprocess.PIPE, text=True, timeout=300, check=False)

@@ -11,7 +11,7 @@ locals {
   authz_database_environment = [
     { name = "OPENFGA_DATASTORE_ENGINE", value = "postgres" },
     # Host and database only; the login and its password come apart (they overwrite the URI's).
-    { name = "OPENFGA_DATASTORE_URI", value = "postgres://${local.database.address}:${local.database.port}/${local.databases.authz.name}?sslmode=require" },
+    { name = "OPENFGA_DATASTORE_URI", value = "postgres://${local.database.address}:${local.database.port}/${local.databases.authz.name}?sslmode=verify-full&sslrootcert=${local.trust.file}" },
     { name = "OPENFGA_DATASTORE_USERNAME", value = local.databases.authz.username },
     { name = "OPENFGA_LOG_FORMAT", value = "json" },
     # Warnings and errors only: at info it logged every check's whole request and answer (grpc_req_complete), two thirds
@@ -103,7 +103,10 @@ resource "aws_ecs_task_definition" "authz_migrate" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
-  container_definitions = jsonencode([{
+  volume {
+    name = "trust"
+  }
+  container_definitions = jsonencode([merge(local.trust.container, { logConfiguration = local.logs["authz-migrate"] }), {
     name             = "migrate"
     image            = local.authz_image
     essential        = true
@@ -111,6 +114,8 @@ resource "aws_ecs_task_definition" "authz_migrate" {
     # The login's 5 minutes a statement (database-bootstrap.sql) are for serving: an index may build for longer.
     environment      = concat(local.authz_database_environment, [{ name = "PGOPTIONS", value = "-cstatement_timeout=0" }])
     secrets          = local.authz_database_secrets
+    dependsOn        = [local.trust.after]
+    mountPoints      = [local.trust.mount]
     logConfiguration = local.logs["authz-migrate"]
   }])
   depends_on = [aws_secretsmanager_secret_version.database]
@@ -146,7 +151,10 @@ resource "aws_ecs_task_definition" "authz" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
-  container_definitions = jsonencode([{
+  volume {
+    name = "trust"
+  }
+  container_definitions = jsonencode([merge(local.trust.container, { logConfiguration = local.logs["authz"] }), {
     name         = "openfga"
     image        = local.authz_image
     essential    = true
@@ -181,6 +189,8 @@ resource "aws_ecs_task_definition" "authz" {
       retries     = 3
       startPeriod = 30
     }
+    dependsOn        = [local.trust.after]
+    mountPoints      = [local.trust.mount]
     logConfiguration = local.logs["authz"]
   }])
   depends_on = [aws_secretsmanager_secret_version.database, aws_secretsmanager_secret_version.authz_key]

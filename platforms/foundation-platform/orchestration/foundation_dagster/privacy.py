@@ -229,7 +229,7 @@ def database_url(client, platform, role="member_erase"):
     erasure_secret), over TLS."""
     secret = json.loads(client.get_secret_value(
         SecretId=platform["database"]["foundation"]["erasure_secret"])["SecretString"])
-    return "postgres://{}:{}@{}:{}/{}?sslmode=require&application_name=privacy-erasure".format(
+    return "postgres://{}:{}@{}:{}/{}?sslmode=verify-full&application_name=privacy-erasure".format(
         urllib.parse.quote(secret[f"{role}_username"], safe=""), urllib.parse.quote(secret[f"{role}_password"], safe=""),
         secret["host"], secret["port"], secret["dbname"])
 

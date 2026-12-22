@@ -97,7 +97,11 @@ resource "aws_ecs_task_definition" "restore_sign_in" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
+  volume {
+    name = "trust"
+  }
   container_definitions = jsonencode([
+    local.trust.container,
     {
       # Zitadel's image, pulled while there is a way out: the ECS agent pulls a waiting container's image only once its
       # turn comes (amazon-ecs-agent dependencygraph/graph.go, ECS_PULL_DEPENDENT_CONTAINERS_UPFRONT off by default).
@@ -112,7 +116,7 @@ resource "aws_ecs_task_definition" "restore_sign_in" {
       essential  = false
       entryPoint = ["python", "orchestration/foundation_dagster/restore_sign_in.py"]
       command    = ["close"]
-      dependsOn  = [{ containerName = "image", condition = "SUCCESS" }]
+      dependsOn  = [{ containerName = "image", condition = "SUCCESS" }, local.trust.after]
       environment = [
         { name = "AWS_REGION", value = local.contract.region },
         { name = "SECURITY_GROUP", value = aws_security_group.restore_sign_in.id },
@@ -120,11 +124,12 @@ resource "aws_ecs_task_definition" "restore_sign_in" {
       ]
     },
     {
-      name      = "zitadel"
-      image     = local.identity_images["zitadel"]
-      essential = false
-      command   = ["start", "--masterkeyFromEnv", "--tlsMode", "external"]
-      dependsOn = [{ containerName = "close", condition = "SUCCESS" }]
+      name        = "zitadel"
+      image       = local.identity_images["zitadel"]
+      essential   = false
+      command     = ["start", "--masterkeyFromEnv", "--tlsMode", "external"]
+      dependsOn   = [{ containerName = "close", condition = "SUCCESS" }]
+      mountPoints = [local.trust.mount]
       # Its database's host is the copy's, which the state machine names; without it Zitadel has none, never the live one.
       environment = [for each in local.zitadel_environment : each if each.name != "ZITADEL_DATABASE_POSTGRES_HOST"]
       secrets     = local.zitadel_secrets

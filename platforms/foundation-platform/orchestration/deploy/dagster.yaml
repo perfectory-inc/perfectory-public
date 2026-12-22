@@ -15,7 +15,8 @@ storage:
       password:
         env: DAGSTER_PG_PASSWORD
       params:
-        sslmode: require
+        # The roots the server's certificate is checked against: PGSSLROOTCERT, which both images set.
+        sslmode: verify-full
 
 run_coordinator:
   module: dagster._core.run_coordinator

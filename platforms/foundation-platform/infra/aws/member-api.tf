@@ -422,7 +422,8 @@ resource "aws_ecs_task_definition" "member_api" {
       # The password reaches sqlx as PGPASSWORD (the URL names none), as the listing task's (listing-api.tf).
       environment = [
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LISTEN", value = "127.0.0.1:${local.member_api_service.api_port}" },
-        { name = "FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL", value = "postgres://${local.foundation.member_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-member-api" },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL", value = "postgres://${local.foundation.member_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=verify-full&application_name=foundation-member-api" },
+        local.database_roots,
         { name = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS", value = local.contact_keys_url },

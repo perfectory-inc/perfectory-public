@@ -363,12 +363,29 @@ locals {
     { name = "PGHOST", value = aws_db_instance.platform.address },
     { name = "PGPORT", value = tostring(aws_db_instance.platform.port) },
     # The server proves it is ours: its certificate is signed by RDS's roots for the region and names this address (the
-    # bundle: https://truststore.pki.rds.amazonaws.com/ap-northeast-2/ap-northeast-2-bundle.pem). sqlx takes the
-    # certificates themselves from this variable; libpq takes a file, which psql_trusts writes.
+    # bundle: https://truststore.pki.rds.amazonaws.com/ap-northeast-2/ap-northeast-2-bundle.pem).
     { name = "PGSSLMODE", value = "verify-full" },
-    { name = "PGSSLROOTCERT", value = file("${path.module}/../../config/rds-ca.crt") },
+    local.database_roots,
   ]
-  psql_trusts = "printf '%s' \"$PGSSLROOTCERT\" > /tmp/rds-ca.pem && export PGSSLROOTCERT=/tmp/rds-ca.pem"
+  # sqlx takes the certificates themselves from this variable; libpq takes a file, which psql_trusts writes.
+  database_roots = { name = "PGSSLROOTCERT", value = file("${path.module}/../../config/rds-ca.crt") }
+  psql_trusts    = "printf '%s' \"$PGSSLROOTCERT\" > /tmp/rds-ca.pem && export PGSSLROOTCERT=/tmp/rds-ca.pem"
+  # Zitadel, OpenTofu and node-postgres take a file and have no shell of ours before them: the task's first container
+  # writes it to a volume they mount.
+  trust = {
+    container = {
+      name        = "trust"
+      image       = local.postgres_image
+      essential   = false
+      entryPoint  = ["/bin/sh", "-c"]
+      command     = ["printf '%s' \"$PGSSLROOTCERT\" > /trust/rds-ca.pem"]
+      environment = [local.database_roots]
+      mountPoints = [{ sourceVolume = "trust", containerPath = "/trust" }]
+    }
+    mount = { sourceVolume = "trust", containerPath = "/trust", readOnly = true }
+    file  = "/trust/rds-ca.pem"
+    after = { containerName = "trust", condition = "SUCCESS" }
+  }
 }
 
 resource "aws_iam_role" "one_off_execution" {

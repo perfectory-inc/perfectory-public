@@ -156,7 +156,11 @@ resource "aws_ecs_task_definition" "gongzzang" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
+  volume {
+    name = "trust"
+  }
   container_definitions = jsonencode([
+    merge(local.trust.container, { logConfiguration = local.gongzzang_logs }),
     {
       name      = "api"
       image     = var.gongzzang_api_image
@@ -165,7 +169,8 @@ resource "aws_ecs_task_definition" "gongzzang" {
       environment = [
         { name = "APP_ENV", value = "production" },
         { name = "API_LISTEN_ADDR", value = "127.0.0.1:${local.gongzzang_service.api_port}" },
-        { name = "DATABASE_URL", value = "${local.gongzzang_db_url.api}?sslmode=require&application_name=gongzzang-api" },
+        { name = "DATABASE_URL", value = "${local.gongzzang_db_url.api}?sslmode=verify-full&application_name=gongzzang-api" },
+        local.database_roots,
         { name = "DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.gongzzang_api.per_task) },
         { name = "ZITADEL_ISSUER", value = local.gongzzang_issuer },
         # The tunnel's edge writes the caller's address (cloudflared forwards Cloudflare's headers).
@@ -189,8 +194,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "HOSTNAME", value = "127.0.0.1" },
         { name = "PORT", value = tostring(local.gongzzang_service.web_port) },
         { name = "GONGZZANG_API_URL", value = "http://127.0.0.1:${local.gongzzang_service.api_port}" },
-        # node-postgres with libpq's meaning of require (encrypted, the server's certificate not checked), as sqlx's.
-        { name = "DATABASE_URL", value = "${local.gongzzang_db_url.web}?sslmode=require&uselibpqcompat=true&application_name=gongzzang-web" },
+        { name = "DATABASE_URL", value = "${local.gongzzang_db_url.web}?sslmode=verify-full&sslrootcert=${local.trust.file}&application_name=gongzzang-web" },
         { name = "DB_POOL_MAX", value = tostring(local.contract.database.connection_budget.clients.gongzzang_web.per_task) },
         { name = "ZITADEL_ISSUER", value = local.gongzzang_issuer },
         { name = "ZITADEL_REDIRECT_URI", value = local.gongzzang_callback },
@@ -203,7 +207,8 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "ZITADEL_ORGANIZATION_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:member_org_id::" },
         { name = "NAVER_MAPS_CLIENT_ID", valueFrom = "${local.gongzzang_placed}:${local.gongzzang.placed.NAVER_MAPS_CLIENT_ID}::" },
       ])
-      dependsOn        = [{ containerName = "api", condition = "HEALTHY" }]
+      dependsOn        = [{ containerName = "api", condition = "HEALTHY" }, local.trust.after]
+      mountPoints      = [local.trust.mount]
       healthCheck      = merge(local.health_check, { command = ["CMD", "node", "-e", "fetch('http://127.0.0.1:${local.gongzzang_service.web_port}/').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))"], startPeriod = 30 })
       logConfiguration = local.gongzzang_logs
     },

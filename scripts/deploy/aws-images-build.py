@@ -127,7 +127,7 @@ AGENT_PACKAGES = PLATFORM_TREE / "config" / "provider-agent-packages.contract.js
 DAGSTER_DOCKERFILE = "orchestration/deploy/Dockerfile.aws-dagster"
 # Everything the Dagster image is made of (paths in the platform tree): its tag is a hash of these bytes.
 DAGSTER_INPUTS = (DAGSTER_DOCKERFILE, "orchestration/deploy/requirements-aws.txt",
-                  "orchestration/deploy/dagster.yaml", "orchestration/deploy/workspace.yaml")
+                  "orchestration/deploy/dagster.yaml", "orchestration/deploy/workspace.yaml", "config/rds-ca.crt")
 # The release's compose image that carries the migrator (foundation-release-build.py compose_builds).
 RUNTIME_IMAGE = "foundation-platform-runtime"
 # The staff console (the release's compose image) and the identity runtime (identity-api, its migrator and provisioner;

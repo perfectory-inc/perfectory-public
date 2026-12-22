@@ -1004,7 +1004,7 @@ def database_url(client, platform, role="runtime"):
     """The foundation database as one of its roles (`runtime`, or `publisher`: the runtime role's rights and the
     publication revisions' INSERT), over TLS."""
     secret = json.loads(client.get_secret_value(SecretId=platform["database"]["foundation"][f"{role}_secret"])["SecretString"])
-    return "postgres://{}:{}@{}:{}/{}?sslmode=require".format(
+    return "postgres://{}:{}@{}:{}/{}?sslmode=verify-full".format(
         urllib.parse.quote(secret["username"], safe=""), urllib.parse.quote(secret["password"], safe=""),
         secret["host"], secret["port"], secret["dbname"])
 

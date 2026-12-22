@@ -52,7 +52,7 @@ def connect():
                             dbname=os.environ["FOUNDATION_PLATFORM_OPERATOR_REQUESTS_DB"],
                             user=os.environ["FOUNDATION_PLATFORM_OPERATOR_REQUESTS_USER"],
                             password=os.environ["FOUNDATION_PLATFORM_OPERATOR_REQUESTS_PASSWORD"],
-                            sslmode="require", connect_timeout=10, application_name=SENSOR)
+                            sslmode="verify-full", connect_timeout=10, application_name=SENSOR)
 
 
 def decide(rows, jobs, now):

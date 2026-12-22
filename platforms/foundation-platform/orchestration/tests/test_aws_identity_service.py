@@ -377,7 +377,7 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn('{ name = "IDENTITY_API_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" }', api)
         self.assertIn('{ name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:api::" }', api)
         url = api[api.index("IDENTITY_DATABASE_URL"):].split("value = ", 1)[1].split(" }", 1)[0]
-        self.assertRegex(url, r'^"postgres://\$\{local\.identity\.database\.api\}@[^:@/]+\}:\$\{[^}]+\}/\$\{local\.identity\.database\.name\}\?sslmode=require"$')
+        self.assertRegex(url, r'^"postgres://\$\{local\.identity\.database\.api\}@[^:@/]+\}:\$\{[^}]+\}/\$\{local\.identity\.database\.name\}\?sslmode=verify-full"$')
         self.assertIn("aws_secretsmanager_secret.identity_results.arn", json.dumps(body("data.aws_iam_policy_document.staff_execution")))
         self.assertNotIn("aws_secretsmanager_secret.identity_results.arn", json.dumps(body("local.identity_execution_secrets")["service"]))
         # The results exist before the task starts: the service waits for the configuration that writes them.

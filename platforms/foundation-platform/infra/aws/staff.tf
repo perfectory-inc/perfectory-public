@@ -164,7 +164,8 @@ resource "aws_ecs_task_definition" "staff" {
       essential = true
       environment = [
         { name = "IDENTITY_API_BIND_ADDR", value = "127.0.0.1:${local.identity_service.api_port}" },
-        { name = "IDENTITY_DATABASE_URL", value = "postgres://${local.identity.database.api}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.identity.database.name}?sslmode=require" },
+        { name = "IDENTITY_DATABASE_URL", value = "postgres://${local.identity.database.api}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.identity.database.name}?sslmode=verify-full" },
+        local.database_roots,
         { name = "IDENTITY_ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
       ]
       secrets = [
@@ -185,7 +186,8 @@ resource "aws_ecs_task_definition" "staff" {
       environment = concat([
         { name = "MALLOC_ARENA_MAX", value = "2" },
         # Its own role (contract database.foundation.staff_username): the runtime role's rights and alone the operator ledger's INSERT.
-        { name = "DATABASE_URL", value = "postgres://${local.foundation.staff_username}@${local.staff_database}?sslmode=require&application_name=foundation-api" },
+        { name = "DATABASE_URL", value = "postgres://${local.foundation.staff_username}@${local.staff_database}?sslmode=verify-full&application_name=foundation-api" },
+        local.database_roots,
         { name = "FOUNDATION_PLATFORM_API_BIND_ADDR", value = "127.0.0.1:${local.staff_service.api_port}" },
         # Its pool, from the instance's one connection budget (contract database.connection_budget).
         { name = "FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.staff_foundation_api.per_task) },
@@ -220,7 +222,8 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "DAWNEER_FOUNDATION_API_BASE_URL", value = "http://127.0.0.1:${local.staff_service.api_port}" },
         # Listing review goes to the listing API through the API edge, which passes the staff token on.
         { name = "DAWNEER_LISTING_API_BASE_URL", value = "https://${local.contract.api_edge.hostname}" },
-        { name = "DAWNEER_DATABASE_URL", value = "postgres://${local.staff.session_username}@${local.staff_database}?sslmode=require&application_name=dawneer" },
+        { name = "DAWNEER_DATABASE_URL", value = "postgres://${local.staff.session_username}@${local.staff_database}?sslmode=verify-full&application_name=dawneer" },
+        local.database_roots,
         { name = "RUST_LOG", value = local.contract.logs.level },
       ]
       secrets = [

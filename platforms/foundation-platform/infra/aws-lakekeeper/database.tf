@@ -26,8 +26,25 @@ locals {
     { name = "PGPORT", value = tostring(local.database.port) },
     # The server proves it is ours, as the platform's (infra/aws foundation-database.tf database_address).
     { name = "PGSSLMODE", value = "verify-full" },
-    { name = "PGSSLROOTCERT", value = file("${path.module}/../../config/rds-ca.crt") },
+    local.database_roots,
   ]
+  # sqlx takes the certificates themselves from this variable; libpq and OpenFGA take a file.
+  database_roots = { name = "PGSSLROOTCERT", value = file("${path.module}/../../config/rds-ca.crt") }
+  # OpenFGA's image has no shell: the task's first container writes the file to a volume it mounts.
+  trust = {
+    container = {
+      name        = "trust"
+      image       = local.postgres_image
+      essential   = false
+      entryPoint  = ["/bin/sh", "-c"]
+      command     = ["printf '%s' \"$PGSSLROOTCERT\" > /trust/rds-ca.pem"]
+      environment = [local.database_roots]
+      mountPoints = [{ sourceVolume = "trust", containerPath = "/trust" }]
+    }
+    mount = { sourceVolume = "trust", containerPath = "/trust", readOnly = true }
+    file  = "/trust/rds-ca.pem"
+    after = { containerName = "trust", condition = "SUCCESS" }
+  }
   master_secret = local.database.master_secret
 }
 

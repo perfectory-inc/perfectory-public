@@ -41,7 +41,11 @@ resource "aws_ecs_task_definition" "owner_password" {
     operating_system_family = "LINUX"
     cpu_architecture        = "ARM64"
   }
+  volume {
+    name = "trust"
+  }
   container_definitions = jsonencode([
+    merge(local.trust.container, { logConfiguration = local.identity_logs }),
     {
       # The service's Zitadel, for this task alone (identity-config.tf).
       name             = "zitadel"
@@ -51,6 +55,8 @@ resource "aws_ecs_task_definition" "owner_password" {
       environment      = local.zitadel_environment
       secrets          = local.zitadel_secrets
       linuxParameters  = { initProcessEnabled = true }
+      dependsOn        = [local.trust.after]
+      mountPoints      = [local.trust.mount]
       healthCheck      = merge(local.health_check, { command = ["CMD", "/app/zitadel", "ready"], startPeriod = 60 })
       logConfiguration = local.identity_logs
     },

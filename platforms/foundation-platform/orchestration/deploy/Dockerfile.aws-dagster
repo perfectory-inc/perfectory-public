@@ -19,6 +19,9 @@ RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requ
     && mkdir -p /opt/dagster/home \
     && chown dagster:dagster /opt/dagster/home
 
+COPY config/rds-ca.crt /opt/foundation-platform/current/config/rds-ca.crt
+# RDS's own roots, for libpq: the instance's storage (dagster.yaml) asks for verify-full.
+ENV PGSSLROOTCERT=/opt/foundation-platform/current/config/rds-ca.crt
 COPY orchestration/deploy/dagster.yaml /opt/dagster/home/dagster.yaml
 COPY orchestration/deploy/workspace.yaml /opt/dagster/workspace.yaml
 

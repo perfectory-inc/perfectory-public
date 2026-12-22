@@ -100,7 +100,7 @@ class LeaseTest(unittest.TestCase):
         rds, logs = FakeRds(), []
         with lease(rds, logs) as url:
             self.assertTrue(url.startswith("postgres://old_admin:"))
-            self.assertTrue(url.endswith("@restored.internal:5432/gongzzang?sslmode=require"))
+            self.assertTrue(url.endswith("@restored.internal:5432/gongzzang?sslmode=verify-full"))
         restore = dict(rds.calls)["restore"]
         self.assertEqual(restore["DBSnapshotIdentifier"], LANE["restored_database"]["snapshot"])
         self.assertEqual(restore["DBSubnetGroupName"], "platform-subnets")
@@ -133,7 +133,7 @@ class LeaseTest(unittest.TestCase):
         rds = FakeRds({name: {"DBInstanceIdentifier": name, "DBInstanceStatus": "creating", "TagList": [],
                               "MasterUsername": "old_admin", "Endpoint": {"Address": "restored.internal", "Port": 5432}}})
         with lease(rds, []) as url:
-            self.assertTrue(url.endswith("@restored.internal:5432/postgres?sslmode=require"))
+            self.assertTrue(url.endswith("@restored.internal:5432/postgres?sslmode=verify-full"))
         self.assertEqual([call for call, _ in rds.calls], ["restore", "modify", "delete"])
         self.assertEqual(list(rds.instances), ["platform-db"])
 
