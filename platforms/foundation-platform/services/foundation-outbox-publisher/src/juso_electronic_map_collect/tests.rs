@@ -6,9 +6,9 @@ use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{
-    answer_code, ask, check_file, classify, code_deadline, last_day, next_stop, persist, plan,
-    provider_file_id, quarantine, read_cursor, read_header, source_contract, take_records, windows,
-    write_cursor, Outcome, Received, Stop,
+    answer_code, ask, check_file, classify, code_deadline, collect_code, last_day, next_stop,
+    persist, plan, provider_file_id, quarantine, read_cursor, read_header, source_contract,
+    take_records, windows, write_cursor, Config, Live, Outcome, ProviderRate, Received, Stop,
 };
 use foundation_outbox::FileObjectStorage;
 use foundation_publisher_collection::recording_ledger::RecordingLedger;
@@ -683,5 +683,84 @@ async fn a_received_file_is_recorded_with_its_header() -> anyhow::Result<()> {
         })
     );
     std::fs::remove_dir_all(&root)?;
+    Ok(())
+}
+
+// A file larger than what is left of the run's bytes is received whole and passed, so the next run
+// starts after it; the cap only stops the window after it.
+#[tokio::test]
+async fn a_file_over_the_byte_cap_is_landed_and_passed() -> anyhow::Result<()> {
+    let mut contract = source_contract()?;
+    contract.backfill.max_bytes_per_run = 1;
+    contract.backfill.first_day = day("2099-01-01")?;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(contract.path.clone()))
+        .and(query_param("req_dt", "20990101"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(record(
+            1,
+            "20990101",
+            "AlterD.JUSUGE.20990101.ZIP",
+            "300006",
+            'N',
+            &zip("one"),
+        )))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir()?;
+    let config = Config {
+        base_uri: server.uri(),
+        app_key: Some(KEY.to_owned()),
+        rate: ProviderRate::new("juso.test"),
+        live_write: true,
+        output_dir: dir.path().join("out"),
+        state_dir: dir.path().join("state"),
+        base_inbox: dir.path().join("inbox"),
+    };
+    let live = Live {
+        uow: RecordingLedger::default(),
+        storage: Box::new(FileObjectStorage::new(dir.path().join("bronze"))?),
+        streaming: Box::new(FileObjectStorage::new(dir.path().join("bronze"))?),
+    };
+    let (mut requests, mut bytes, mut landed, mut asked) = (0, 0, Vec::new(), Vec::new());
+    let stop = collect_code(
+        &contract,
+        &config,
+        KEY,
+        Some(&live),
+        "300006",
+        &mut requests,
+        &mut bytes,
+        chrono::DateTime::parse_from_rfc3339("2099-02-01T03:04:05Z")?.to_utc(),
+        std::time::Instant::now() + Duration::from_secs(60),
+        &mut landed,
+        &mut asked,
+    )
+    .await?;
+    assert_eq!(stop, Stop::ByteCap);
+    assert_eq!(landed.len(), contract.kinds_of("300006")?.len());
+    assert_eq!(
+        read_cursor(
+            &config.state_dir,
+            "300006",
+            "M",
+            contract.backfill.first_day
+        )?,
+        day("2099-01-11")?
+    );
+    Ok(())
+}
+
+// The codes share the run's bytes in this order, so a monthly code's past months only take what the
+// day's changes leave.
+#[test]
+fn the_daily_codes_are_asked_before_the_monthly_one() -> anyhow::Result<()> {
+    let published: Vec<_> = source_contract()?
+        .request_codes
+        .into_values()
+        .map(|code| code.published)
+        .collect();
+    assert_eq!(published, ["daily", "daily", "daily", "monthly"]);
     Ok(())
 }

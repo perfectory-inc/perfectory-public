@@ -779,8 +779,8 @@ impl Config {
     }
 }
 
-struct Live {
-    uow: PgBronzeIngestUnitOfWork,
+struct Live<Uow> {
+    uow: Uow,
     storage: Box<dyn ObjectStorageService>,
     /// The base files are gigabytes: they stream from the disk.
     streaming: Box<dyn ObjectStorageStreamingService>,
@@ -838,11 +838,11 @@ pub(crate) fn code_deadline(
 
 /// One request code's run: its windows in order, each landed in full before the cursor moves.
 #[allow(clippy::too_many_arguments)] // the contract, the run's settings and its running totals
-async fn collect_code(
+async fn collect_code<Uow: BronzeIngestUnitOfWork>(
     contract: &SourceContract,
     config: &Config,
     app_key: &str,
-    live: Option<&Live>,
+    live: Option<&Live<Uow>>,
     request_code: &str,
     requests: &mut usize,
     bytes: &mut u64,
