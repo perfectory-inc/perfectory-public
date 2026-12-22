@@ -392,69 +392,6 @@ impl IdentityAuthorization for RejectingIdentityAuthorization {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct IngestionRunMetric {
-    pub source_slug: String,
-    pub status: String,
-    pub finished_at_unix_seconds: i64,
-    pub duration_seconds: i64,
-    pub logical_records_seen: i64,
-    pub objects_written: i64,
-    pub raw_response_size_bytes: i64,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct OutboxQueueMetric {
-    pub scope: String,
-    pub pending_event_count: i64,
-    pub retry_event_count: i64,
-    pub oldest_pending_age_seconds: i64,
-}
-
-#[derive(sqlx::FromRow)]
-struct IngestionRunMetricRow {
-    source_slug: String,
-    status: String,
-    finished_at_unix_seconds: i64,
-    duration_seconds: i64,
-    logical_records_seen: i64,
-    objects_written: i64,
-    raw_response_size_bytes: i64,
-}
-
-#[derive(sqlx::FromRow)]
-struct OutboxQueueMetricRow {
-    scope: String,
-    pending_event_count: i64,
-    retry_event_count: i64,
-    oldest_pending_age_seconds: i64,
-}
-
-impl From<IngestionRunMetricRow> for IngestionRunMetric {
-    fn from(row: IngestionRunMetricRow) -> Self {
-        Self {
-            source_slug: row.source_slug,
-            status: row.status,
-            finished_at_unix_seconds: row.finished_at_unix_seconds,
-            duration_seconds: row.duration_seconds,
-            logical_records_seen: row.logical_records_seen,
-            objects_written: row.objects_written,
-            raw_response_size_bytes: row.raw_response_size_bytes,
-        }
-    }
-}
-
-impl From<OutboxQueueMetricRow> for OutboxQueueMetric {
-    fn from(row: OutboxQueueMetricRow) -> Self {
-        Self {
-            scope: row.scope,
-            pending_event_count: row.pending_event_count,
-            retry_event_count: row.retry_event_count,
-            oldest_pending_age_seconds: row.oldest_pending_age_seconds,
-        }
-    }
-}
-
 impl AppState {
     pub async fn bootstrap(traffic: TrafficConfig) -> anyhow::Result<Self> {
         let config = AppConfig::from_env()?;
@@ -620,88 +557,24 @@ impl AppState {
     pub fn database_pool(&self) -> sqlx::PgPool {
         self.database_pool.clone()
     }
-
-    pub async fn latest_ingestion_run_metrics(&self) -> Vec<IngestionRunMetric> {
-        let query = sqlx::query_as::<_, IngestionRunMetricRow>(INGESTION_RUN_METRICS_SQL)
-            .fetch_all(&self.database_pool);
-
-        match tokio::time::timeout(Duration::from_millis(500), query).await {
-            Ok(Ok(rows)) => rows.into_iter().map(IngestionRunMetric::from).collect(),
-            Ok(Err(error)) => {
-                tracing::warn!(%error, "metric query failed: ingestion runs");
-                Vec::new()
-            }
-            Err(_) => Vec::new(),
-        }
-    }
-
-    pub async fn outbox_queue_metrics(&self) -> Vec<OutboxQueueMetric> {
-        let query = sqlx::query_as::<_, OutboxQueueMetricRow>(OUTBOX_QUEUE_METRICS_SQL)
-            .fetch_all(&self.database_pool);
-
-        match tokio::time::timeout(Duration::from_millis(500), query).await {
-            Ok(Ok(rows)) => rows.into_iter().map(OutboxQueueMetric::from).collect(),
-            Ok(Err(error)) => {
-                tracing::warn!(%error, "metric query failed: outbox queues");
-                Vec::new()
-            }
-            Err(_) => Vec::new(),
-        }
-    }
 }
 
-/// The queries the pipeline graph's runtime state reads, public so the schema test proves each one against the
-/// migrated database (`tests/metrics_queries_match_schema.rs`). A query that names a
-/// column the schema lacks fails there, not silently at run time: the ingestion query read
-/// `bronze_object.payload_size_bytes` (the column is `size_bytes`) from its first day, every
-/// read returned no rows and nothing said so (2026-11-07 readiness sweep).
-pub const INGESTION_RUN_METRICS_SQL: &str = "SELECT DISTINCT ON (source.slug)
-                    source.slug AS source_slug,
-                    run.status,
-                    EXTRACT(EPOCH FROM run.finished_at)::BIGINT AS finished_at_unix_seconds,
-                    EXTRACT(EPOCH FROM (run.finished_at - run.started_at))::BIGINT AS duration_seconds,
-                    run.logical_records_seen,
-                    run.objects_written,
-                    COALESCE(object_stats.raw_response_size_bytes, 0)::BIGINT AS raw_response_size_bytes
-             FROM catalog.ingestion_run run
-             JOIN catalog.source_catalog source
-               ON source.id = run.source_catalog_id
-             LEFT JOIN (
-                 SELECT ingestion_run_id,
-                        COALESCE(SUM(size_bytes), 0)::BIGINT AS raw_response_size_bytes
-                 FROM catalog.bronze_object
-                 GROUP BY ingestion_run_id
-             ) object_stats
-               ON object_stats.ingestion_run_id = run.id
-             WHERE run.finished_at IS NOT NULL
-             ORDER BY source.slug ASC, run.finished_at DESC, run.started_at DESC, run.id DESC";
+/// What the staff data status reads (`routes/data_catalog/data_status.rs`): Dagster's one judged row.
+pub const DATA_STATUS_SQL: &str = "SELECT judged_at, document FROM catalog.data_status";
 
-pub const OUTBOX_QUEUE_METRICS_SQL: &str = "SELECT scope,
-                    COUNT(*) FILTER (WHERE published_at IS NULL)::BIGINT AS pending_event_count,
-                    COUNT(*) FILTER (
-                        WHERE published_at IS NULL
-                          AND retry_count > 0
-                    )::BIGINT AS retry_event_count,
-                    COALESCE(
-                        EXTRACT(EPOCH FROM (
-                            now() - MIN(occurred_at) FILTER (WHERE published_at IS NULL)
-                        ))::BIGINT,
-                        0
-                    ) AS oldest_pending_age_seconds
-             FROM (
-                 SELECT 'catalog' AS scope, published_at, retry_count, occurred_at
-                 FROM catalog.outbox_event
-                 UNION ALL
-                 SELECT 'listing' AS scope, published_at, retry_count, occurred_at
-                 FROM listing.outbox_event
-             ) outbox
-             GROUP BY scope
-             ORDER BY scope ASC";
+/// Each source's newest object, and the newest day a provider said its data is of: a day taken from when we asked is not
+/// one.
+pub const NEWEST_DELIVERY_SQL: &str = "SELECT source.slug, max(object.collected_at) AS newest_at,
+            max(object.snapshot_date) FILTER (WHERE object.snapshot_basis IN
+                ('provider_snapshot_date', 'provider_file_period', 'provider_updated_at')) AS as_of
+     FROM catalog.bronze_object AS object
+     JOIN catalog.source_catalog AS source ON source.id = object.source_catalog_id
+     GROUP BY source.slug";
 
-/// Every metric query by name, for the schema test.
-pub const METRICS_QUERIES: [(&str, &str); 2] = [
-    ("ingestion runs", INGESTION_RUN_METRICS_SQL),
-    ("outbox queues", OUTBOX_QUEUE_METRICS_SQL),
+/// Both by name, public so the schema test runs each on the migrated database.
+pub const DATA_STATUS_QUERIES: [(&str, &str); 2] = [
+    ("data status", DATA_STATUS_SQL),
+    ("newest delivery", NEWEST_DELIVERY_SQL),
 ];
 
 #[cfg(test)]

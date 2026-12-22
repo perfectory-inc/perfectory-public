@@ -48,8 +48,7 @@
           "owner",
           "viewer_policy",
           "nodes",
-          "edges",
-          "runtime"
+          "edges"
         ],
         "properties": {
           "schema_version": {
@@ -82,9 +81,6 @@
             "items": {
               "$ref": "#/components/schemas/PipelineGraphEdge"
             }
-          },
-          "runtime": {
-            "$ref": "#/components/schemas/PipelineGraphRuntime"
           }
         }
       },
@@ -260,57 +256,6 @@
             "items": {
               "type": "string"
             }
-          }
-        }
-      },
-      "PipelineGraphRuntime": {
-        "type": "object",
-        "required": [
-          "database_ready",
-          "nodes"
-        ],
-        "properties": {
-          "database_ready": {
-            "type": "boolean"
-          },
-          "nodes": {
-            "type": "object",
-            "additionalProperties": {
-              "$ref": "#/components/schemas/PipelineGraphRuntimeNode"
-            }
-          }
-        }
-      },
-      "PipelineGraphRuntimeNode": {
-        "type": "object",
-        "required": [
-          "status",
-          "reason",
-          "observed"
-        ],
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "healthy",
-              "running",
-              "waiting",
-              "stale",
-              "failed",
-              "blocked",
-              "manual_approval",
-              "missing",
-              "disabled",
-              "unknown",
-              "planned"
-            ]
-          },
-          "reason": {
-            "type": "string"
-          },
-          "observed": {
-            "type": "object",
-            "additionalProperties": true
           }
         }
       },

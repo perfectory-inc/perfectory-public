@@ -11,7 +11,7 @@
 GRANT INSERT ON TABLE catalog.publication_revision TO foundation_publisher;
 
 -- The console's run-now requests on AWS: the code location's sensor
--- operator_run_now reads the ledger's rows as foundation_operator_requests, which may read that one table and nothing else.
+-- operator_run_now reads the ledger's rows as foundation_operator_requests, which may read that one table of the ledger's.
 -- A run-now row starts a lane job, so only the staff task's role may insert one: every lane run connects as the runtime
 -- role. The shared file grants the runtime role the INSERT (the data host's foundation-api is that role); here it is
 -- the staff role's alone, which reads and writes the rest through its membership of the runtime role.
@@ -19,6 +19,8 @@ REVOKE INSERT ON TABLE catalog.operator_action FROM foundation_api;
 GRANT INSERT ON TABLE catalog.operator_action TO foundation_staff;
 GRANT USAGE ON SCHEMA catalog TO foundation_operator_requests;
 GRANT SELECT ON TABLE catalog.operator_action TO foundation_operator_requests;
+-- And writes the one row it judges once a minute, the console's data status (alerts.py, data_status.py).
+GRANT SELECT, INSERT, UPDATE ON TABLE catalog.data_status TO foundation_operator_requests;
 -- The same role is the code server's observer of the listing store (contract collect.observed_sources listing_store): it
 -- executes the function that gives the store's head, and reads no listing.
 GRANT USAGE ON SCHEMA listing TO foundation_operator_requests;

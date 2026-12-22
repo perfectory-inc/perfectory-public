@@ -23,8 +23,7 @@ use Segment::{LaneId, Literal, MailId, OneOf, Uuid, UuidAction};
 
 /// The relayed Foundation routes: the steward API and read-only status views.
 const ROUTES: &[(Method, &[Segment])] = &[
-    // What the pipeline last collected, loaded and delivered, as Foundation checks it live (the
-    // graph's runtime overlay). Read-only.
+    // Every dataset and what feeds it. Read-only.
     (Method::GET, &[Literal("pipeline-graph")]),
     // The canonical industrial complexes, read-only; edits stay with their owners.
     (Method::GET, &[Literal("complexes")]),
@@ -70,6 +69,8 @@ const DATA_CATALOG_ROUTES: &[(Method, &[Segment])] = &[
     (Method::GET, &[Literal("entity")]),
     // The AWS lanes the job list declares; their runs are Dagster's own screen.
     (Method::GET, &[Literal("lanes")]),
+    // Every source's state, as Dagster last judged it.
+    (Method::GET, &[Literal("data-status")]),
     // Run one lane once now.
     (
         Method::POST,
@@ -317,7 +318,7 @@ mod tests {
         );
         assert!(
             allowed(&Method::GET, "pipeline-graph"),
-            "the operations status reads its live runtime overlay"
+            "the data flow map reads it"
         );
         assert!(
             !allowed(&Method::POST, "pipeline-graph"),

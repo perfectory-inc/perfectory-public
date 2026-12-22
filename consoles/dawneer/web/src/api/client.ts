@@ -31,6 +31,8 @@ export type CatalogNeighbourhood =
 	DataCatalogSchemas["DataCatalogNeighbourhood"];
 export type AwsLane = DataCatalogSchemas["AwsLane"];
 export type AwsLanes = DataCatalogSchemas["AwsLanes"];
+export type DataStatus = DataCatalogSchemas["DataStatus"];
+export type DataState = DataCatalogSchemas["DataState"];
 export type RunNowRequest = DataCatalogSchemas["RunNowRequest"];
 export type RunNowRecorded = DataCatalogSchemas["RunNowRecorded"];
 export type AuditEvent = DataCatalogSchemas["AuditEventView"];
@@ -108,9 +110,8 @@ export type FieldRead = MemberComponents["schemas"]["FieldRead"];
 
 /**
  * The parts of `GET /catalog/v1/pipeline-graph` this console reads. The document has no OpenAPI
- * schema: it is the registry `docs/catalog/pipeline-graph.v1.json` with Foundation's live
- * `runtime` overlay (`pipeline_graph.rs`), so only the fields read here are named, optional where
- * the registry or the overlay may leave them out.
+ * schema: it is the registry `docs/catalog/pipeline-graph.v1.json`, so only the fields read here
+ * are named, optional where the registry may leave them out.
  */
 export interface PipelineGraph {
 	nodes: {
@@ -335,6 +336,11 @@ export class DawneerClient {
 		return this.call("lanes", {}, "data-catalog");
 	}
 
+	/** Every source's state as last judged, and whether that is recent. */
+	dataStatus(): Promise<DataStatus> {
+		return this.call("data-status", {}, "data-catalog");
+	}
+
 	/** Runs one lane once now; recorded with who and why. */
 	runLaneNow(laneId: string, request: RunNowRequest): Promise<RunNowRecorded> {
 		return this.call(
@@ -368,7 +374,7 @@ export class DawneerClient {
 		return response.blob();
 	}
 
-	/** The pipeline graph with Foundation's live check of collection, loads and delivery. */
+	/** The pipeline graph: every dataset and what feeds it. */
 	pipelineGraph(): Promise<PipelineGraph> {
 		return this.call("pipeline-graph");
 	}
