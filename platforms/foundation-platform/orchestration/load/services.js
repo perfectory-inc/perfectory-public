@@ -204,6 +204,8 @@ function signInMember(member, answers) {
   const cookies = Object.entries(jar.cookiesForURL(gongzzang.site)).map(([name, values]) => name + "=" + values[0]).join("; ");
   const answered = Object.assign({ "Content-Type": "application/json" }, siteHeaders);
   signInStep("POST", gongzzang.site + "/api/proxy/me/consents", JSON.stringify({ answers }), answered, jar, "setup consents");
+  const list = signInStep("GET", gongzzang.site + flow.member_list, null, Object.assign({ Accept: "application/json" }, siteHeaders), jar, "setup member list");
+  if (!(JSON.parse(list.body).listings.length > 0)) throw new Error("a signed-in member's list holds no listing");
   return cookies;
 }
 
