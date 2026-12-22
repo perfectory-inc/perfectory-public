@@ -34,12 +34,23 @@ data "aws_iam_policy_document" "reader" {
   }
   statement {
     sid       = "DescribeTheServices"
-    actions   = ["cloudwatch:DescribeAlarms", "cloudwatch:GetMetricData", "cloudwatch:ListMetrics", "ecs:Describe*", "ecs:List*"]
+    actions   = ["cloudwatch:DescribeAlarmHistory", "cloudwatch:DescribeAlarms", "cloudwatch:GetMetricData", "cloudwatch:ListMetrics", "ecs:Describe*", "ecs:List*"]
     resources = ["*"]
     condition {
       test     = "StringEquals"
       variable = "aws:RequestedRegion"
       values   = [local.contract.region]
+    }
+  }
+  # The Slack service's own metrics are in us-east-1 alone (check alarm-history, alarm_checks.py CHAT_REGION).
+  statement {
+    sid       = "ReadTheSlackServicesCounts"
+    actions   = ["cloudwatch:GetMetricData"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = ["us-east-1"]
     }
   }
   # CloudTrail's event history of the account's calls (checks ecs-events: RunTask and ECS's refusals; token-requests:
@@ -139,6 +150,22 @@ resource "aws_iam_role_policy" "check_r2_list" {
   name   = "r2-list"
   role   = aws_iam_role.check.id
   policy = data.aws_iam_policy_document.check_r2_list.json
+}
+
+# alarm-drill (alarm_checks.py): the one write of the check's role on AWS, the state of the one alarm that watches no
+# service. CloudWatch sets it back at its next evaluation. Not in the reader policy, which later readers attach.
+data "aws_iam_policy_document" "check_alarm_drill" {
+  statement {
+    sid       = "SetTheDrillsOneAlarm"
+    actions   = ["cloudwatch:SetAlarmState"]
+    resources = [aws_cloudwatch_metric_alarm.edge_probe_silent.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "check_alarm_drill" {
+  name   = "alarm-drill"
+  role   = aws_iam_role.check.id
+  policy = data.aws_iam_policy_document.check_alarm_drill.json
 }
 
 resource "aws_iam_role_policy_attachment" "check_reader" {

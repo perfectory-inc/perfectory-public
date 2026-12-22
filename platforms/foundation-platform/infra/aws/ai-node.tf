@@ -68,8 +68,7 @@ resource "aws_cloudwatch_log_group" "ai_node" {
   retention_in_days = local.contract.logs.retention_days
 }
 
-# Armed once the node reports (contract ai_node.registered). Their OK goes out only after an ALARM, as every alarm's
-# of this stack (dagster.tf local.alarm_name_prefix). Silent: the agent's memory metric has had no sample for
+# Armed once the node reports (contract ai_node.registered). Silent: the agent's memory metric has had no sample for
 # silent_minutes, whatever stopped it (the node, its agent, its network, its credentials).
 resource "aws_cloudwatch_metric_alarm" "ai_node_silent" {
   alarm_name          = "${local.project}-ai-node-silent"
@@ -84,7 +83,6 @@ resource "aws_cloudwatch_metric_alarm" "ai_node_silent" {
   threshold           = 1
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "breaching"
-  alarm_actions       = [aws_sns_topic.alarms.arn]
 
   lifecycle {
     enabled = local.ai_node.registered
@@ -106,7 +104,6 @@ resource "aws_cloudwatch_metric_alarm" "ai_node_disk" {
   threshold           = each.value
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "missing"
-  alarm_actions       = [aws_sns_topic.alarms.arn]
 }
 
 moved {

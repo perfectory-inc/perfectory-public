@@ -404,7 +404,6 @@ class TheSignIn(unittest.TestCase):
         alarm = text.split('resource "aws_cloudwatch_metric_alarm" "edge_probe_sign_in"', 1)[1].split("\n}\n", 1)[0]
         self.assertIn('dimensions          = { Service = "identity.sign_in" }', alarm)
         self.assertIn('treat_missing_data  = "breaching"', alarm)
-        self.assertIn("aws_sns_topic.alarms.arn", alarm)
         self.assertIn('actions   = ["ssm:GetParameter"]', text)
         config = (STACK / "identity-config.tf").read_text(encoding="utf-8")
         self.assertIn("tofu output -json sign_in_probe > /results/sign_in_probe.json", config)

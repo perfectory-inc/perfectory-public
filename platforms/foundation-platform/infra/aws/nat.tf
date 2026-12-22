@@ -69,5 +69,4 @@ resource "aws_cloudwatch_metric_alarm" "nat_saturated" {
   threshold           = local.nat_baseline_bytes_per_period * local.nat_saturated.percent / 100
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alarms.arn]
 }

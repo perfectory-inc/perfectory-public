@@ -90,7 +90,6 @@ resource "aws_cloudwatch_metric_alarm" "listing_photo_purge_dead" {
   threshold           = 0
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alarms.arn]
 }
 
 resource "aws_cloudwatch_log_group" "listing_api" {
