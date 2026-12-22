@@ -173,7 +173,6 @@ resource "aws_ecs_task_definition" "staff" {
       ]
       linuxParameters  = { initProcessEnabled = true }
       healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/identity-api", "--healthcheck"], startPeriod = 30 })
-      restartPolicy    = local.restart_policy
       logConfiguration = local.staff_logs
     },
     {
@@ -206,7 +205,6 @@ resource "aws_ecs_task_definition" "staff" {
       dependsOn        = [{ containerName = "identity", condition = "HEALTHY" }]
       linuxParameters  = { initProcessEnabled = true }
       healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/foundation-api", "--healthcheck"], startPeriod = 30 })
-      restartPolicy    = local.restart_policy
       logConfiguration = local.staff_logs
     },
     {
@@ -234,7 +232,6 @@ resource "aws_ecs_task_definition" "staff" {
       ]
       dependsOn        = [{ containerName = "api", condition = "HEALTHY" }]
       linuxParameters  = { initProcessEnabled = true }
-      restartPolicy    = local.restart_policy
       logConfiguration = local.staff_logs
     },
     ], local.staff_cutover ? [
@@ -250,7 +247,6 @@ resource "aws_ecs_task_definition" "staff" {
       # After the console it serves, which starts once the API is healthy: so ECS stops the tunnel first, then the console.
       dependsOn        = [{ containerName = "console", condition = "START" }]
       healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
-      restartPolicy    = local.restart_policy
       logConfiguration = local.staff_logs
     },
   ] : []))

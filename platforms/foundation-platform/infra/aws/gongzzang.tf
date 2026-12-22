@@ -179,7 +179,6 @@ resource "aws_ecs_task_definition" "gongzzang" {
       ])
       # The image is Debian with bash and no curl: the liveness route over bash's own TCP.
       healthCheck      = merge(local.health_check, { command = ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${local.gongzzang_service.api_port} && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"], startPeriod = 15 })
-      restartPolicy    = local.restart_policy
       logConfiguration = local.gongzzang_logs
     },
     {
@@ -206,7 +205,6 @@ resource "aws_ecs_task_definition" "gongzzang" {
       ])
       dependsOn        = [{ containerName = "api", condition = "HEALTHY" }]
       healthCheck      = merge(local.health_check, { command = ["CMD", "node", "-e", "fetch('http://127.0.0.1:${local.gongzzang_service.web_port}/').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))"], startPeriod = 30 })
-      restartPolicy    = local.restart_policy
       logConfiguration = local.gongzzang_logs
     },
     {
@@ -219,7 +217,6 @@ resource "aws_ecs_task_definition" "gongzzang" {
       dependsOn   = [{ containerName = "web", condition = "HEALTHY" }]
       # Healthy only while the tunnel holds a connection to the edge, as the member task's (member-api.tf).
       healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
-      restartPolicy    = local.restart_policy
       logConfiguration = local.gongzzang_logs
     },
   ])

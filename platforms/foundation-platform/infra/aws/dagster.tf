@@ -520,8 +520,6 @@ resource "aws_ecs_task_definition" "dagster" {
       name        = each.key
       command     = local.dagster_processes[each.key].command
       healthCheck = local.dagster_processes[each.key].healthCheck
-      # Not in dagster_container: a run ends once and is not started again.
-      restartPolicy = local.restart_policy
     }),
   ])
   # The role's secret has its value before a task reads it.

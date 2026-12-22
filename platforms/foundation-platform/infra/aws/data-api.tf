@@ -167,7 +167,6 @@ resource "aws_ecs_task_definition" "data_api" {
       name      = "meilisearch"
       image     = local.data_api_engine_image
       essential = true
-      # No restart_policy: its index is in the container and `init` fills it once a task, so when it ends the task does.
       # Every interface: the Dagster lane's runs reach it by Cloud Map; its security group admits only them.
       environment = [
         { name = "MEILI_ENV", value = "production" },
@@ -225,7 +224,6 @@ resource "aws_ecs_task_definition" "data_api" {
       # registry copy, so a deployment whose task cannot answer places and regions never turns healthy and rolls back
       # (2026-12-22: asked the filter attributes, which read no copy, one without a copy passed).
       healthCheck      = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.data_api_service.api_port}${local.data_api.health.path}', timeout=4)"], startPeriod = 15 })
-      restartPolicy    = local.restart_policy
       logConfiguration = local.data_api_logs
     },
     {
@@ -238,7 +236,6 @@ resource "aws_ecs_task_definition" "data_api" {
       dependsOn   = [{ containerName = "api", condition = "HEALTHY" }]
       # Healthy only while the tunnel holds a connection to the edge, as the identity task's (identity.tf).
       healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
-      restartPolicy    = local.restart_policy
       logConfiguration = local.data_api_logs
     },
   ])

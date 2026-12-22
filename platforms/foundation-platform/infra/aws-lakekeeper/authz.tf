@@ -181,7 +181,6 @@ resource "aws_ecs_task_definition" "authz" {
       retries     = 3
       startPeriod = 30
     }
-    restartPolicy    = local.restart_policy
     logConfiguration = local.logs["authz"]
   }])
   depends_on = [aws_secretsmanager_secret_version.database, aws_secretsmanager_secret_version.authz_key]
