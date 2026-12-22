@@ -1212,14 +1212,14 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
     def test_logs_query_reads_one_platform_group_and_redacts_what_it_prints(self):
         logs = Logs(["Running", "Complete"], [[{"field": "@timestamp", "value": "t"}, {"field": "@message", "value": "SecretAccessKey=abc123def"},
                                               {"field": "@ptr", "value": "p"}]])
-        code, lines = run(["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "run 3f50", "stream": "ledger", "minutes": 5}'],
+        code, lines = run(["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "run 3f50", "stream": "ledger", "minutes": 43200}'],
                           clients={"logs": logs})
         self.assertEqual(code, 0)
         self.assertEqual(logs.started["logGroupName"], "/perfectory-platform/dagster")
         # Its own query text, never a caller's: the caller gives the text to find and nothing of the query.
         self.assertEqual(logs.started["queryString"], 'fields @timestamp, @logStream, @message | filter @message like "run 3f50" '
                                                       'and @logStream like "ledger" | sort @timestamp desc | limit 100')
-        self.assertEqual(logs.started["startTime"], 1_000_000 - 300)
+        self.assertEqual(logs.started["startTime"], 1_000_000 - 30 * 86400)
         self.assertEqual(set(lines[0]), {"@timestamp", "@message"})
         self.assertNotIn("abc123def", lines[0]["@message"])
         code, lines = run(["logs-query", '{"log_group": "/perfectory-platform/dagster", "contains": "x"}'], clients={"logs": Logs(["Failed"])})
