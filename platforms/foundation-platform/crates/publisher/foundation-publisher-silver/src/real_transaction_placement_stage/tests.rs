@@ -529,6 +529,38 @@ fn a_main_building_whose_floor_area_is_the_deal_s_links_the_parcel_it_stands_on(
 }
 
 #[test]
+fn the_training_s_narrower_read_holds_every_masked_deal() -> anyhow::Result<()> {
+    let lots = [
+        "3**", "산3**", " 30* ", "산 3*", "300", "산300", "300-1", "",
+    ];
+    let deals: Vec<String> = lots
+        .iter()
+        .enumerate()
+        .map(|(at, lot)| deal(&format!("m-{at}"), OTHER_NAME, lot, "2098-04-02", 800.0))
+        .collect();
+    let parcel = pnu(OTHER, 300, 0);
+    let land = [(parcel.clone(), "공장용지", 800.0)];
+    let masked = |rows: &str| -> anyhow::Result<Vec<String>> {
+        let connection = inputs(&deals, &[], std::slice::from_ref(&parcel), &land, &[])?;
+        connection.execute_batch(&format!("DELETE FROM deals_raw WHERE NOT ({rows});"))?;
+        candidates_from(
+            &connection,
+            &inference(true),
+            "code_names",
+            "code_current_read",
+        )?;
+        Ok(connection
+            .prepare("SELECT row_id FROM masked_all ORDER BY 1")?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?)
+    };
+    let every = masked("TRUE")?;
+    assert_eq!(every.len(), 4);
+    assert_eq!(masked(super::MASKED_LOT_ROWS)?, every);
+    Ok(())
+}
+
+#[test]
 fn the_training_s_pairs_are_the_pairs_the_scoring_compares() -> anyhow::Result<()> {
     // The export a model is trained on is the scoring's own pairs, one row per
     // (deal, candidate) with both sides' columns, so training and scoring never disagree on them.

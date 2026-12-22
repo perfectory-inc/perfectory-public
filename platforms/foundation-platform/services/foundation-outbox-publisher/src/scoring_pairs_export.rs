@@ -152,9 +152,8 @@ async fn export(
         pins: &pins,
     };
     versions::code_tables_into(connection, &source)?;
-    // shortcut: [scale-ledger S45] every deal of the nation is read (a deal names no PNU before it is placed); a deal
-    // outside the 시도 meets no candidate. Narrow by its address's code if the read outgrows the task.
-    placement::deal_rows_into(connection, &source, "deals_raw")?;
+    // Every masked deal of the nation, not the 시도's alone: each dataset's kept share is counted over all of them.
+    placement::masked_deal_rows_into(connection, &source, "deals_raw")?;
     let edition = served_edition()?;
     for (at, (sido, rows)) in ranges.iter().enumerate() {
         for (input, table) in placement::PNU_INPUTS {
