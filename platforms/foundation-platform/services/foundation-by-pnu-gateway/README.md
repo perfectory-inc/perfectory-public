@@ -75,7 +75,6 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
     종류·경과)를 남긴다.
   - 미리보기 버전은 `Server-Timing` 을 낸다: `outcome`, `r2;dur=…;desc="gets=… retries=…"`, 항목마다
     `pack-{항목};dur=…;desc="{memory|edge|r2}-{whole|head}[+range]"`, `total`.
-  - 새 코드는 버전 비율로 올리고 내린다(`scripts/ops/by-pnu-gateway-canary.sh <레인> rollout`).
     묶음 경로를 끄던 `*_PACK_SERVING` 바인딩은 은퇴했다 — 끌 객체 경로가 없다.
   `?packs=g{n}` 은 미리보기 Worker(바인딩 `FOUNDATION_PLATFORM_BUILDING_PACK_PREVIEW=true`, 계약
   `section_packs.preview_worker`, `wrangler.<레인>.jsonc` 의 `env.preview`)에서만 미발행 세대를 서빙하고, 운영 경로에서는
@@ -132,10 +131,8 @@ corepack pnpm@12.21.0 run verify:local
 7. 배포 전에 `show-building-by-pnu-serving-state`로 묶음 세대가 실제로 구워져 있고 manifest 가 그
    세대를 가리키는지 확인한다 — manifest 가 없으면 Worker는 설계대로 503만 낸다.
 
-배포와 Dashboard 변경은 이 코드 작업의 범위 밖이다. 연결이 끝난 뒤의 코드 배포는 데이터 호스트가 main 을 배포한
-뒤 레인마다 미리보기 → 운영 순서로 스스로 한다. 묶음
-경로를 버전 비율로 켜고 끄는 카나리아는 여전히 운영자의 `by-pnu-gateway-canary.sh` 이고, 트래픽이 나뉘어 있는 동안
-자동 배포는 그 Worker 를 건드리지 않는다.
+배포와 Dashboard 변경은 이 코드 작업의 범위 밖이다. 연결이 끝난 뒤의 코드 배포는 main 의 릴리스 빌드가
+끝나면 `cloudflare-apply` 워크플로가 레인마다 미리보기 → 운영 순서로 한다.
 
 ## 되돌리기
 

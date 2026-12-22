@@ -49,8 +49,7 @@ use super::{
 /// A read bound: the largest land source holds about a thousand objects of a few members each.
 const MAX_MEMBER_ROWS: i64 = 200_000;
 /// The command that measures what the ledger holds and nobody has read yet.
-pub(in crate::remote_lakehouse_job) const MEASURE_COMMAND: &str =
-    "scripts/ops/bronze-object-members.sh";
+pub(in crate::remote_lakehouse_job) const MEASURE_COMMAND: &str = "measure-bronze-object-members";
 /// The region of a national lane's one object.
 const NATIONAL: &str = "national";
 
