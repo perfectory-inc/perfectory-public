@@ -669,12 +669,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fastrand"
-version = "2.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
-
-[[package]]
 name = "featured-content-domain"
 version = "0.1.0"
 dependencies = [
@@ -729,14 +723,11 @@ dependencies = [
 name = "foundation-platform-client"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "circuit-breaker",
  "gongzzang-workspace-hack",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
- "sha2",
- "tempfile",
  "thiserror 1.0.69",
 ]
 
@@ -880,10 +871,8 @@ dependencies = [
  "axum",
  "axum-client-ip",
  "base64 0.22.1",
- "chrono",
  "clap",
  "foundation-platform-client",
- "gongzzang-persistence",
  "gongzzang-workspace-hack",
  "product-identity-infrastructure",
  "reqwest 0.12.28",
@@ -894,7 +883,6 @@ dependencies = [
  "shared-kernel",
  "sqlx",
  "subtle",
- "tempfile",
  "thiserror 1.0.69",
  "tokio",
  "tower",
@@ -947,7 +935,6 @@ name = "gongzzang-workspace-hack"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
- "bitflags",
  "cc",
  "chrono",
  "crypto-common",
@@ -959,7 +946,6 @@ dependencies = [
  "futures-task",
  "futures-util",
  "getrandom 0.2.17",
- "getrandom 0.4.3",
  "libc",
  "log",
  "memchr",
@@ -1478,12 +1464,6 @@ dependencies = [
  "pkg-config",
  "vcpkg",
 ]
-
-[[package]]
-name = "linux-raw-sys"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "litemap"
@@ -2360,19 +2340,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustix"
-version = "1.1.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
-dependencies = [
- "bitflags",
- "errno",
- "libc",
- "linux-raw-sys",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "rustls"
 version = "0.23.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3104,19 +3071,6 @@ dependencies = [
  "serde_json",
  "shared-kernel",
  "thiserror 1.0.69",
-]
-
-[[package]]
-name = "tempfile"
-version = "3.27.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
-dependencies = [
- "fastrand",
- "getrandom 0.4.3",
- "once_cell",
- "rustix",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -34,3 +34,19 @@ packages:
     supported_envs:
       - linux/amd64
       - windows/amd64
+  - type: github_release
+    repo_owner: Boshen
+    repo_name: cargo-shear
+    description: Finds unused Cargo dependencies
+    asset: cargo-shear-{{.Arch}}-{{.OS}}.{{.Format}}
+    format: tar.gz
+    replacements:
+      amd64: x86_64
+      linux: unknown-linux-gnu
+      windows: pc-windows-msvc
+    overrides:
+      - goos: windows
+        format: zip
+    supported_envs:
+      - linux/amd64
+      - windows/amd64

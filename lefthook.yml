@@ -146,6 +146,9 @@ checks:
       run: python3 scripts/ci/aqua.py exec -- ruff check --no-cache .
     shellcheck:
       run: git ls-files '*.sh' ':!tools/semgrep/rules' | xargs python3 scripts/ci/aqua.py exec -- shellcheck
+    # Every crate a Cargo.toml names is used by its code.
+    unused-crates:
+      run: git ls-files '*Cargo.lock' | xargs -n1 dirname | xargs -n1 python3 scripts/ci/aqua.py exec -- cargo-shear --locked
     # A published document's schema changes only by a compatible revision.
     schema-registry:
       run: python3 platforms/foundation-platform/scripts/schema_registry.py check --platform platforms/foundation-platform --base origin/main

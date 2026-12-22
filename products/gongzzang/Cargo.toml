@@ -75,7 +75,6 @@ sqlx = { version = "0.8", default-features = false, features = [
     "migrate",
 ] }
 thiserror = "1"
-tempfile = "3"
 tokio = "1"
 tower = "0.5"
 tower-http = "0.6"

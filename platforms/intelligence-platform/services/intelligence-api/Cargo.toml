@@ -13,7 +13,6 @@ workspace = true
 clap.workspace = true
 axum.workspace = true
 chrono.workspace = true
-intelligence-contracts = { path = "../../crates/intelligence-contracts" }
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
 intelligence-normalization-application = { path = "../../crates/normalization/intelligence-normalization-application" }
@@ -32,3 +31,4 @@ intelligence-workspace-hack.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true
+intelligence-contracts = { path = "../../crates/intelligence-contracts" }
