@@ -42,7 +42,7 @@
   },
   "secrets": {
     "rule": "One secret is one writer and one set of readers (coordinator 2026-12-21): values with the same writer and the same readers are keys of one secret's JSON, and a value several roles read is one secret they all may read, never a copy.",
-    "in_state": "What the Cloudflare and random providers keep in the state, having no write-only field for it (Cloudflare 5.30.0, random 3.9.1): an account token's value, a tunnel token, an Access service token's client_secret, the Access identity provider's client_secret, a Worker's secret_text bindings. Each such block carries a one-line comment, to move when its provider has a write-only field. The state is kept as a secret is: only state_readers read its bucket and keys. Every Secrets Manager version is written write-only.",
+    "in_state": "What the Cloudflare and random providers keep in the state, having no write-only field for it (Cloudflare 5.30.0, random 3.9.1): an account token's value, a tunnel token, an Access service token's client_secret, the Access identity provider's client_secret, a Worker's secret_text bindings, the alerts' Slack webhook address. Each such block carries a one-line comment, to move when its provider has a write-only field. The state is kept as a secret is: only state_readers read its bucket and keys. Every Secrets Manager version is written write-only.",
     "declared_reason": "Each secret by who writes it and who reads it, which orchestration/tests/test_aws_secrets_declared.py holds equal to what the stacks grant: a writer is terraform:<stack> or a policy document <stack>:<document>, a reader a policy document or <stack>:terraform (a stack that reads the value itself). What no stack grants is named here alone: person:owner and person:coordinator put a value by hand, person:break-glass is whoever opens the break-glass account in an emergency (reading it is an urgent alarm), person:owner signs in with the trial member's and Zitadel owner's first password, cloudflare:gongzzang-access is the Access application in front of the Gongzzang site that checks the load test's service token. A lane's readers (collect.lanes database and secrets) and the Worker that checks a minted slot (collect.minted_source_secrets gateway) are the contract's already and not repeated. in_state: why a value a stack reads lands in the state.",
     "declared": {
       "perfectory-lakekeeper-dev/r2-warehouse-credential": {"writers": ["person:owner"], "readers": ["aws-ci:canary"]},
@@ -265,7 +265,7 @@
         "identity-edge": {
           "dir": "infra/identity-edge",
           "state_key": "identity-edge/terraform.tfstate",
-          "variables": ["account_id", "state_kms_key_id", "state_kms_region"]
+          "variables": ["account_id", "slack_webhook_url", "state_kms_key_id", "state_kms_region"]
         },
         "shape-ledger": {
           "dir": "infra/shape-ledger",

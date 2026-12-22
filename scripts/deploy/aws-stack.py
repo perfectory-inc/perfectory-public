@@ -235,6 +235,12 @@ def account_id(_: dict, __: dict) -> str:
     return value
 
 
+def slack_webhook_url(_: dict, __: dict) -> str:
+    value = edge_secret("PERFECTORY_CI_EDGE_SLACK_WEBHOOK")
+    mask([value])
+    return value
+
+
 def state_kms_key_id(c: dict, _: dict) -> str:
     return c["ci"]["cloudflare"]["state_key_alias"]
 
@@ -545,6 +551,7 @@ PRODUCERS: dict[str, Callable[[dict, dict], object]] = {
     "slack_channel_id": slack("SlackChannelId"),
     "environment": environment,
     "account_id": account_id,
+    "slack_webhook_url": slack_webhook_url,
     "state_kms_key_id": state_kms_key_id,
     "state_kms_region": state_kms_region,
 }

@@ -18,9 +18,10 @@ mock_provider "aws" {
 }
 
 variables {
-  account_id       = "00000000000000000000000000000000"
-  state_kms_key_id = "alias/synthetic"
-  state_kms_region = "ap-northeast-2"
+  account_id        = "00000000000000000000000000000000"
+  slack_webhook_url = "https://hooks.slack.com/services/synthetic"
+  state_kms_key_id  = "alias/synthetic"
+  state_kms_region  = "ap-northeast-2"
 }
 
 run "every_binding_is_within_the_contract_s_margin_of_its_limit" {

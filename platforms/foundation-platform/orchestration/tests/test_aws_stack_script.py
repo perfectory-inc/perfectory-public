@@ -1246,6 +1246,10 @@ class TheEdgeStacks(unittest.TestCase):
             self.assertEqual(workflow.count(f"{name}: ${{{{ secrets.{secret} }}}}"),
                              len(self.contract["ci"]["cloudflare"]["stacks"]) + (name == "CLOUDFLARE_ACCOUNT_ID"))
         self.assertEqual(workflow.count("CLOUDFLARE_API_TOKEN: ${{ secrets.PERFECTORY_CI_WORKERS_DEPLOY_TOKEN }}"), 1)
+        # The alarm channel's webhook goes to the one stack that makes the alerts.
+        webhook = "PERFECTORY_CI_EDGE_SLACK_WEBHOOK: ${{ secrets.PERFECTORY_CI_EDGE_SLACK_WEBHOOK }}"
+        self.assertEqual(workflow.count(webhook), 1)
+        self.assertIn(webhook, workflow.split("\n  identity-edge:\n")[1].split("\n  shape-ledger:\n")[0])
         scope = json.loads((ROOT / "tools" / "ci" / "change-scope.json").read_text(encoding="utf-8"))
         self.assertIn(".github/workflows/cloudflare-apply.yml", scope["workflows"]["foundation-release-build.yml"]["paths"])
 

@@ -96,6 +96,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PERFECTORY_CI_TOFU_STATE_TOKEN_ID: ${{ secrets.PERFECTORY_CI_TOFU_STATE_TOKEN_ID }}
           PERFECTORY_CI_TOFU_STATE_TOKEN: ${{ secrets.PERFECTORY_CI_TOFU_STATE_TOKEN }}
+          PERFECTORY_CI_EDGE_SLACK_WEBHOOK: ${{ secrets.PERFECTORY_CI_EDGE_SLACK_WEBHOOK }}
         run: |
           if [ "$EVENT" = schedule ]; then
             TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py plan identity-edge --commit "$COMMIT" --no-lock --require-no-changes --summary "$GITHUB_STEP_SUMMARY"
