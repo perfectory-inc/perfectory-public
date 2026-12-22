@@ -97,13 +97,8 @@ jobs:
           persist-credentials: false
           # Back to the newest commit with a release.
           fetch-depth: 200
-      - name: Count each image's known vulnerabilities
-        run: |
-          bash scripts/ci/osv-scan.sh images target/supply-chain/images.md
-          cat target/supply-chain/images.md >>"$GITHUB_STEP_SUMMARY"
       # BuildKit's own rules, without building: a warning is listed, never judged.
       - name: Check every Dockerfile
-        if: always()
         run: |
           while IFS= read -r -d '' dockerfile; do
             # An image this repository builds first (`name:local`) stands as an empty one.
@@ -115,6 +110,10 @@ jobs:
               { echo "#### $dockerfile"; echo; sed 's/^/    /' "$RUNNER_TEMP/check"; echo; } | tee -a "$GITHUB_STEP_SUMMARY"
             fi
           done < <(git ls-files -z '*Dockerfile' '*Dockerfile.*' ':!*.dockerignore')
+      - name: Count each image's known vulnerabilities
+        run: |
+          bash scripts/ci/osv-scan.sh images target/supply-chain/images.md
+          cat target/supply-chain/images.md >>"$GITHUB_STEP_SUMMARY"
   # The repository against tools/github (the part the workflow token can read) and
   # Renovate's pulse while main has advisories. The job fails on drift or silence and names each
   # finding in a `repository-drift` annotation; when that verdict changes, `repository-alert` tells
