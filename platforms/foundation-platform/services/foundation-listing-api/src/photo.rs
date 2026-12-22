@@ -134,7 +134,7 @@ impl Photos {
 
     /// Sends `photos` to be purged before their markers are deleted: a send that fails leaves the markers, which the
     /// next pass deletes and sends again.
-    async fn purge(&self, photos: &[String]) -> anyhow::Result<()> {
+    pub(crate) async fn purge(&self, photos: &[String]) -> anyhow::Result<()> {
         match &self.purge {
             Some(purge) if !photos.is_empty() => purge.send(photos).await,
             _ => Ok(()),
