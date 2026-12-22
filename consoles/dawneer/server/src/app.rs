@@ -244,7 +244,7 @@ fn address(headers: &HeaderMap) -> Option<String> {
     sent.parse().ok().map(|address: IpAddr| address.to_string())
 }
 
-/// Has the member API put `event` (`sign_in`, `sign_out`) of `token`'s staff member in the audit record. The person does
+/// Has the member API put `event` (`sign_in`, `sign_out`, `sign_out_idle`) of `token`'s staff member in the audit record. The person does
 /// not wait for it; one that is not written is an error in the log, and the issuer's own events still hold the sign-in.
 fn note(state: &AppState, token: String, event: &'static str, headers: &HeaderMap) {
     let Ok(target) = state.config.listing_base.join("v1/staff/sessions") else {
@@ -350,14 +350,39 @@ async fn current(state: &AppState, headers: &HeaderMap) -> Option<(String, Sessi
     Some((id, session))
 }
 
-/// The browser's session and how long it lives if the person does nothing more.
+/// The browser's session and how long it lives if the person does nothing more. One left unused goes on record as it is
+/// found ended: an open screen asks at that moment by itself, a closed one when it is opened again.
 async fn live(state: &AppState, headers: &HeaderMap) -> Option<(String, Session, Duration)> {
     let id = CookieJar::from_headers(headers)
         .get(SESSION_COOKIE)?
         .value()
         .to_owned();
-    let (session, left) = state.sessions.get(&id).await?;
-    Some((id, session, left))
+    match state.sessions.get(&id).await {
+        Ok((session, left)) => Some((id, session, left)),
+        Err(ended) => {
+            if let Some(ended) = ended {
+                if let Some(token) = last_token(state, &ended).await {
+                    note(state, token, "sign_out_idle", headers);
+                }
+            }
+            None
+        }
+    }
+}
+
+/// A token of a session that is no longer stored, for the record of its end: an unused session outlives its access token.
+async fn last_token(state: &AppState, ended: &Session) -> Option<String> {
+    if ended.access_remaining() > REFRESH_MARGIN {
+        return Some(ended.access_token.clone());
+    }
+    let refresh_token = ended.refresh_token.as_deref()?;
+    match state.provider.refresh(&state.http, refresh_token).await {
+        Ok(tokens) => Some(tokens.access_token),
+        Err(error) => {
+            tracing::error!(%error, "the end of an unused session was not put on record");
+            None
+        }
+    }
 }
 
 /// The person did something on the screen. Only this keeps a session from ending unused: the screens also ask by
@@ -383,7 +408,7 @@ async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Respo
     if !csrf_ok(&state, &headers, &session) {
         return plain(StatusCode::FORBIDDEN, "missing or wrong CSRF token");
     }
-    if let Some(token) = access_token(&state, &id, &session).await {
+    if let Ok(token) = access_token(&state, &id, &session).await {
         note(&state, token, "sign_out", &headers);
     }
     {
@@ -483,7 +508,7 @@ async fn refresh(
 /// `rejected` and has time left is used as it is.
 async fn refreshed(state: &AppState, id: &str, rejected: Option<&str>) -> Result<String, NoToken> {
     let _turn = state.refreshing.lock().await;
-    let session = state.sessions.get(id).await.ok_or(NoToken::Ended)?;
+    let (session, _) = state.sessions.get(id).await.map_err(|_| NoToken::Ended)?;
     if rejected != Some(session.access_token.as_str())
         && session.access_remaining() > REFRESH_MARGIN
     {
@@ -506,7 +531,7 @@ async fn refreshed(state: &AppState, id: &str, rejected: Option<&str>) -> Result
         }
         Err(error @ OidcError::RefreshRefused(_)) => {
             // During a release two servers run: the other one may have spent the token first.
-            if let Some(latest) = state.sessions.get(id).await {
+            if let Ok((latest, _)) = state.sessions.get(id).await {
                 if latest.access_token != session.access_token {
                     return Ok(latest.access_token);
                 }

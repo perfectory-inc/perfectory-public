@@ -71,6 +71,8 @@ pub enum SessionEvent {
     SignIn,
     /// Signed out.
     SignOut,
+    /// Left the session unused until it ended.
+    SignOutIdle,
 }
 
 const ROLES: [&str; 3] = ["representative", "broker", "assistant"];
@@ -390,6 +392,7 @@ pub async fn session(
     let action = match session.event {
         SessionEvent::SignIn => "staff.sign_in",
         SessionEvent::SignOut => "staff.sign_out",
+        SessionEvent::SignOutIdle => "staff.sign_out_idle",
     };
     match looked(&state.pool, &staff, action, &staff, &json!({})).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -531,7 +534,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
                     "204": { "description": "남겼다." },
                     "401": unsigned,
                     "403": { "description": "직원의 토큰이 아니다(역할이 하나도 없다)." },
-                    "422": { "description": "event 가 sign_in 이나 sign_out 이 아니다." },
+                    "422": { "description": "event 가 아는 값이 아니다." },
                     "503": unavailable
                 }
             }
