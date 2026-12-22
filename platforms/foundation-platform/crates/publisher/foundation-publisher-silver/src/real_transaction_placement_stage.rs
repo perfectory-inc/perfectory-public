@@ -685,6 +685,32 @@ pub fn deal_rows_into(
     )
 }
 
+/// The 실거래 rows `masked.sql` can take: every lot it reads as masked holds a `*`.
+const MASKED_LOT_ROWS: &str = "contains(jibun_raw, '*')";
+
+/// As [`deal_rows_into`], only the deals whose lot the provider masked: all that the candidates and
+/// the training's pairs ([`pairs_sql`]) read.
+///
+/// The rows are dropped before a deal's newest is chosen, so `source` reads the current table (one
+/// row a deal): over the history, a deal no longer masked would come back as it was.
+///
+/// # Errors
+/// As [`deal_rows_into`].
+pub fn masked_deal_rows_into(
+    connection: &duckdb::Connection,
+    source: &Source<'_>,
+    target: &str,
+) -> anyhow::Result<()> {
+    current_rows_into(
+        connection,
+        source,
+        RT_SOURCE.as_str(),
+        &DEAL_COLUMNS,
+        target,
+        MASKED_LOT_ROWS,
+    )
+}
+
 /// Leaves `table` (one of [`PNU_INPUTS`]) as `place` reads it, from `input` at the pin of `source`.
 ///
 /// The served `edition`'s parcels, or a register's current rows; `rows` keeps rows by their `pnu`
