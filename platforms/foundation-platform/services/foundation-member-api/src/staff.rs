@@ -9,11 +9,13 @@
 use std::collections::BTreeSet;
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Request, State},
     http::{HeaderMap, StatusCode},
+    middleware::Next,
     response::{IntoResponse, Response},
     Json,
 };
+use foundation_shared_kernel::staff_address;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -51,6 +53,24 @@ pub struct StaffBrokeragePlacement {
 pub struct StaffBrokerageRemoval {
     /// The memo of why, and what was checked.
     pub evidence: String,
+}
+
+/// The body of a session's note (`StaffSession`).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StaffSession {
+    /// What the staff member did.
+    pub event: SessionEvent,
+}
+
+/// What a staff member did with their console session.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionEvent {
+    /// Signed in.
+    SignIn,
+    /// Signed out.
+    SignOut,
 }
 
 const ROLES: [&str; 3] = ["representative", "broker", "assistant"];
@@ -324,6 +344,59 @@ pub(crate) async fn staff_holding(
     }
 }
 
+/// Keeps the address the staff console sent for the request's staff events.
+pub async fn from_address(request: Request, next: Next) -> Response {
+    let sent = request.headers().get(staff_address::HEADER).cloned();
+    let sent = sent.as_ref().and_then(|value| value.to_str().ok());
+    staff_address::within(sent, next.run(request)).await
+}
+
+/// Audits `staff`'s look at `object_id` (what they saw in `after`): a look that cannot be recorded is not answered.
+///
+/// # Errors
+/// The audit event cannot be written.
+pub async fn looked(
+    pool: &PgPool,
+    staff: &str,
+    action: &str,
+    object_id: &str,
+    after: &Value,
+) -> anyhow::Result<()> {
+    let mut tx = pool.begin().await?;
+    let staff = format!("staff:{staff}");
+    audit(&mut tx, action, &staff, object_id, after).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// `POST /v1/staff/sessions`: the console notes that the token's staff member signed in or out. Any staff member.
+pub async fn session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(session): Json<StaffSession>,
+) -> Response {
+    let Some(access) = state.staff.as_deref() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let Some(token) = bearer(&headers) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    // A member can ask for a token of this audience too; what makes one staff is a role of its project.
+    let staff = match access.verifier.verify_member(token).await {
+        Ok(verified) if verified.roles.is_empty() => return StatusCode::FORBIDDEN.into_response(),
+        Ok(verified) => verified.subject,
+        Err(error) => return refused(error).into_response(),
+    };
+    let action = match session.event {
+        SessionEvent::SignIn => "staff.sign_in",
+        SessionEvent::SignOut => "staff.sign_out",
+    };
+    match looked(&state.pool, &staff, action, &staff, &json!({})).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => failed("a session's note", &error),
+    }
+}
+
 /// The answer to a staff write or read that failed.
 pub(crate) fn failed(what: &str, error: &anyhow::Error) -> Response {
     tracing::error!(what, error = format!("{error:#}"), "a staff request failed");
@@ -359,10 +432,23 @@ pub async fn brokerages(
     headers: HeaderMap,
     Path(member_id): Path<Uuid>,
 ) -> Response {
-    if let Err(refused) = staff_subject(&state, &headers).await {
-        return refused.into_response();
-    }
-    match state.queries.staff_brokerages(&state.pool, member_id).await {
+    let staff = match staff_subject(&state, &headers).await {
+        Ok(staff) => staff,
+        Err(refused) => return refused.into_response(),
+    };
+    let read = async {
+        let read = state
+            .queries
+            .staff_brokerages(&state.pool, member_id)
+            .await?;
+        if read.is_some() {
+            let member = member_id.to_string();
+            let seen = json!({ "seen": "brokerages" });
+            looked(&state.pool, &staff, "staff.member_read", &member, &seen).await?;
+        }
+        anyhow::Ok(read)
+    };
+    match read.await {
         Ok(Some(memberships)) => Json(memberships).into_response(),
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => failed("member offices", &error),
@@ -435,6 +521,21 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
     let unavailable =
         json!({ "description": "직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다." });
     let Value::Object(paths) = json!({
+        "/v1/staff/sessions": {
+            "post": {
+                "operationId": "staffSession",
+                "summary": "직원 콘솔이 직원의 로그인과 로그아웃을 감사 기록에 남긴다. 접속한 주소는 콘솔이 머리글로 보낸다.",
+                "security": security,
+                "requestBody": body("StaffSession"),
+                "responses": {
+                    "204": { "description": "남겼다." },
+                    "401": unsigned,
+                    "403": { "description": "직원의 토큰이 아니다(역할이 하나도 없다)." },
+                    "422": { "description": "event 가 sign_in 이나 sign_out 이 아니다." },
+                    "503": unavailable
+                }
+            }
+        },
         "/v1/staff/members/lookup": {
             "post": {
                 "operationId": "staffMemberLookup",

@@ -9,6 +9,7 @@
 //! listing's point and place attributes from memory, which the background fills from the lakehouse (`places`).
 
 pub mod activity;
+mod audit;
 pub mod erase;
 pub mod filter;
 pub mod hold;
@@ -38,6 +39,7 @@ use axum::{
     Json, Router,
 };
 use foundation_shared_kernel::settings::non_blank;
+use foundation_shared_kernel::staff_address;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
@@ -575,10 +577,21 @@ pub fn router(state: AppState) -> Router {
             get(report::review_one).post(report::decide),
         )
         .with_state(state)
+        .layer(axum::middleware::from_fn(from_address))
         // The edge keeps each body and asks again with its tag (foundation_http_validators).
         .layer(axum::middleware::from_fn(
             foundation_http_validators::validate,
         ))
+}
+
+/// Keeps the address the staff console sent for the request's staff events.
+async fn from_address(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let sent = request.headers().get(staff_address::HEADER).cloned();
+    let sent = sent.as_ref().and_then(|value| value.to_str().ok());
+    staff_address::within(sent, next.run(request)).await
 }
 
 /// The most listings one page holds, and how many a page holds unasked.

@@ -179,7 +179,7 @@ test("a transition reaches the operation that takes its method, with the version
   const submit = await answer(
     new Request("https://api.example.test/v1/listings/abc:submit", {
       method: "POST",
-      headers: { authorization: "Bearer member", "if-match": '"3"' },
+      headers: { authorization: "Bearer member", "if-match": '"3"', "x-staff-address": "192.0.2.7", "cf-connecting-ip": "198.51.100.9" },
     }),
     env(),
     send,
@@ -187,9 +187,24 @@ test("a transition reaches the operation that takes its method, with the version
   assert.equal(submit.status, 200);
   assert.equal(asked[0].url, "https://listing.example.test/v1/listings/abc:submit");
   assert.equal(asked[0].headers.get("if-match"), '"3"');
+  assert.equal(asked[0].headers.get("x-staff-address"), "192.0.2.7, 198.51.100.9", "what was said, then who asked");
   const del = await answer(new Request("https://api.example.test/v1/listings/abc:submit", { method: "DELETE" }), env(), send);
   assert.equal(del.status, 405);
   assert.equal(del.headers.get("allow"), "GET, POST, PUT");
+});
+
+test("where a token's caller works from is what they said, when it is an address, and always who asked", async () => {
+  const passed = async (headers) => {
+    asked.length = 0;
+    await answer(new Request("https://api.example.test/v1/listings/abc", { headers: { "cf-connecting-ip": "198.51.100.9", ...headers } }), env(), send);
+    return asked[0].headers.get("x-staff-address");
+  };
+  const authorization = "Bearer staff";
+  for (const said of ["\u00ff", "192.0.2.7, 192.0.2.8", "here"]) {
+    assert.equal(await passed({ authorization, "x-staff-address": said }), "invalid, 198.51.100.9", said);
+  }
+  assert.equal(await passed({ authorization }), "198.51.100.9");
+  assert.equal(await passed({ "x-staff-address": "192.0.2.7" }), null, "no token, no staff");
 });
 
 test("a browser app of the list reads the answer and its preflight is answered here; another origin is refused", async () => {

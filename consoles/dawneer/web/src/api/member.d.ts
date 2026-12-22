@@ -813,6 +813,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 직원 콘솔이 직원의 로그인과 로그아웃을 감사 기록에 남긴다. 접속한 주소는 콘솔이 머리글로 보낸다. */
+        post: operations["staffSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1670,6 +1687,14 @@ export interface components {
              * @description 링크가 닫히는 때.
              */
             url_expires_at: string;
+        };
+        /** @description 직원 콘솔이 알리는 직원의 로그인이나 로그아웃. 누구인지는 토큰이 말한다. */
+        StaffSession: {
+            /**
+             * @description sign_in 로그인, sign_out 스스로 누른 로그아웃. 쓰지 않아 끊긴 것은 남지 않는다.
+             * @enum {unknown}
+             */
+            event: "sign_in" | "sign_out";
         };
         /** @description 등기부에서 읽은 소재지와 소유자, 그 대조. 소유자 이름은 남기지 않고 키 해시로만 맞춘다(본인인증 실명, 사업자의 국세청 확인 대표). 소재지는 장소로 놓여(place_id) 매물의 장소와 맞춘다. */
         StaffTitleDeed: {
@@ -4681,6 +4706,56 @@ export interface operations {
                 content?: never;
             };
             /** @description 직원 토큰 검증이나 로그인 디렉터리(Zitadel)가 설정되지 않았거나 답하지 않았다. 디렉터리가 답하지 않았으면 회원 쪽은 이미 바뀌었다: 같은 요청을 다시 보내면 로그인 쪽도 끝난다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    staffSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffSession"];
+            };
+        };
+        responses: {
+            /** @description 남겼다. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원의 토큰이 아니다(역할이 하나도 없다). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description event 가 sign_in 이나 sign_out 이 아니다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
             503: {
                 headers: {
                     [name: string]: unknown;
