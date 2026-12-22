@@ -93,7 +93,7 @@ RUNTIME=$(aws ecs describe-tasks --cluster $C --tasks "$TASK" --query "tasks[0].
 aws ssm start-session --target "ecs:${C}_${TASK##*/}_$RUNTIME" --document-name AWS-StartPortForwardingSession --parameters portNumber=8080,localPortNumber=18090
 ```
 
-2. 다른 창에서 그 사람의 번호를 찾고, 2단계를 지우거나 잠금을 풉니다. 관리 토큰은 화면에 찍지 않습니다.
+2. 다른 창에서 그 사람의 번호를 찾고, 2단계를 지우거나 잠금을 풉니다. 관리 토큰은 화면에 찍지 않습니다. 이 토큰을 읽으면 Slack 에 경보가 울립니다. 정상입니다.
 
 ```bash
 export AWS_PROFILE=<관리자 프로필> AWS_REGION=ap-northeast-2
@@ -113,8 +113,6 @@ aws ecs update-service --cluster $C --service $N --disable-execute-command --for
 ```
 
 `x-zitadel-instance-host` 를 빼면 Zitadel 은 `Instance not found` 라고 답합니다. 같은 까닭으로 이 길에서 브라우저로 여는 Zitadel 콘솔은 빈 화면입니다.
-
-비상 계정 `break-glass`(계약 `identity.break_glass`)는 콘솔로 들어가는 옛 길이고, 위 길이 운영에서 되는 것을 본 뒤 지웁니다.
 
 2단계 수단을 둘 이상 두라는 안내는 지금 로그인 화면에도 정책에도 없습니다. Zitadel v4.23 로그인 정책은 수단의 개수를 요구하거나 권하는 설정이 없고, Login V2 는 수단이 하나도 없을 때만 등록 화면을 띄웁니다(`apps/login` 의 `choose-second-factor-to-setup`). 복구 코드는 API(`GenerateRecoveryCodes`)에만 있고 Login V2 로그인 화면에서는 쓸 수 없습니다.
 
