@@ -3736,7 +3736,7 @@
       "api_port": 8080,
       "log_prefix": "listing-api"
     },
-    "scaling_reason": "Scales out as Gongzzang and the data API do (coordinator 2026-12-22): its least stays the one task, so no cost moves, and up to 3 on CPU. Several tasks are safe: the store is its state (a write appends one past the newest version or answers 412, a report or decision is one locked transaction), the photo purge queue's consumers compete for its messages, the hourly photo reconcile and the one-off photo rehome only move a listing still in the old form (a second copy's append of the same version fails, it does not write twice), and each task's place copy is its own read-only cache. Its pool is the task's (FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS, database.connection_budget.clients.listing_api) at the max_tasks. Before: Owner 2026-12-17 (coordinator: the listing server is on now, the platform account only): one always-on task of 0.25 vCPU and 0.5 GB, Fargate's least, about 8.3 USD a month (0.25 x 0.037248 + 0.5 x 0.004088 USD an hour, ARM in Seoul, 730 hours). The list's copy is the published listings of silver.listing_version, a few hundred rows today.",
+    "scaling_reason": "Scales out as Gongzzang and the data API do (coordinator 2026-12-22): its least stays the one task, so no cost moves, and up to 3 on CPU. Several tasks are safe: the store is its state (a write appends one past the newest version or answers 412, a report or decision is one locked transaction), the photo purge queue's consumers compete for its messages, the hourly photo reconcile and the one-off photo rehome only move a listing still in the old form (a second copy's append of the same version fails, it does not write twice). Its pool is the task's (FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS, database.connection_budget.clients.listing_api) at the max_tasks. Before: Owner 2026-12-17 (coordinator: the listing server is on now, the platform account only): one always-on task of 0.25 vCPU and 0.5 GB, Fargate's least, about 8.3 USD a month (0.25 x 0.037248 + 0.5 x 0.004088 USD an hour, ARM in Seoul, 730 hours).",
     "task": {
       "family": "perfectory-platform-listing-api",
       "execution_role": "perfectory-platform-listing-api-execution",
@@ -3744,7 +3744,6 @@
       "security_group": "perfectory-platform-listing-api",
       "log_group": "/perfectory-platform/listing-api"
     },
-    "catalog_principal": "listing-api",
     "photos": { "vend_alias": "listing_photos" },
     "photos_reason": "A member's listing photo upload (services/foundation-listing-api src/photo.rs): the task's role (task.role) may invoke only this alias of the R2 credential vendor (infra/aws collect.tf r2_vend), which mints an hour's read-write keys on the photo keys alone, the naming contract's listing_photo_upload, listing_photo and listing_photo_public prefixes; the service presigns each PUT and GET and copies each confirmed upload with them, puts and deletes the markers of shown photos, and asks again before they expire. No key is placed by hand. Cost: a vendor call an hour, inside Lambda's free tier, 0 USD a month.",
     "photo_purge": {
@@ -3757,17 +3756,10 @@
       "dead_letter_days": 14
     },
     "photo_purge_reason": "A listing photo leaves the parcel edge at once (coordinator 2026-12-21): Cloudflare keeps a shown photo a year (r2-connections parcel_media.marked cache_control) and nothing else caches it (infra/cdn sends the marked paths past CloudFront's cache), so whatever deletes a marker or a photo (the listing API's mark and reconcile, the erasure run) sends the photo's key to queue, and the listing API purges its URLs from perfectory.io's cache (the original and each display size the contract makes, on each photo host: infra/aws listing-api.tf) with the token ci.cloudflare.tokens.photo_purge_secret, deleting a message only after Cloudflare took it. delay_seconds: a view that read the marker just before its delete has put its copy by then, so the purge removes it. wait_seconds: long polling, about 130,000 receives a month, inside SQS's free million. A key sent twice is purged twice, which is harmless. After max_receives receives a message moves to dead_letter_queue, kept dead_letter_days, whose depth tells the alarm topic. Cost: 0 USD a month (SQS's free tier; purging is free on every plan).",
-    "reads": {
-      "config/listing.contract.json": [
-        "x-listing.place_registry",
-        "x-listing.place_markers",
-        "x-listing.place_attributes"
-      ]
-    },
     "tunnel": "perfectory-listing-api",
     "edge_secret": "perfectory-platform/listing-api-edge", "edge_secret_reason": "The listing task's tunnel token and its Access service token to the member API in one secret (keys tunnel_token, client_id, client_secret): infra/identity-edge writes both, the listing task's execution role alone reads both (contract secrets.rule).",
     "hostname": "listing-api.perfectory.io",
-    "reason": "The domain-2 listing API (services/foundation-listing-api) is one always-on task of two containers: foundation-listing-api on api_port (loopback; the code location's image, which carries its DuckDB build and extensions) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret), as the data API's (data_api). It reads one listing from the store as database.foundation.listing_username, and the list from the store too, the places it stands on from the lakehouse as catalog_principal: one Lakekeeper principal with select on the tables its contracts name (reads), generated into the declaration's services (scripts/catalog/declared_definitions.py service_grants), its client injected by task.execution_role alone (infra/aws-lakekeeper parameters.tf). Nothing comes in to the task: the tunnel is its one way in."
+    "reason": "The domain-2 listing API (services/foundation-listing-api) is one always-on task of two containers: foundation-listing-api on api_port (loopback; the code location's image) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret), as the data API's (data_api). It reads the store alone, as database.foundation.listing_username: a listing, the list, the count and the map's tiles, each listing's place from the row the lane listing_place_load keeps of its parcel (listing.listing_place). It holds no catalog client. Nothing comes in to the task: the tunnel is its one way in."
   },
   "member_import": {
     "family": "perfectory-platform-member-import",

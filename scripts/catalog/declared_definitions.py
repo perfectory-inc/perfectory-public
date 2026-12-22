@@ -763,8 +763,7 @@ def lakekeeper_declaration(documents, aws):
 
 def service_grants(aws, held, current_of, platform_root=None):
     """{principal: {"select": [table]}} of the platform's always-on services that read the catalog: every block of
-    config/aws-platform.contract.json with a `catalog_principal` and `reads` (the domain-1 data API data_api;
-    the domain-2 listing API listing_api). A service's tables are
+    config/aws-platform.contract.json with a `catalog_principal` and `reads` (the domain-1 data API data_api). A service's tables are
     the values its contracts name (`reads`: {contract file: [dotted field path]}), so the grant follows the code's own
     declaration and is never a hand list; a versioned table's current table comes with it. Select only:
     no service writes a table. Refuses a table the catalog does not hold (the service could not read it) and a field

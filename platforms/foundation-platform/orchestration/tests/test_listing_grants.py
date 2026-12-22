@@ -32,7 +32,7 @@ ERASER_ROLE = "foundation_listing_eraser"
 # through the functions that remove a listing closed past its retention and a report decided past its own.
 ERASER_HELD = {
     "SCHEMA listing": "USAGE",
-    "TABLE listing.listing_current": "SELECT",
+    "TABLE listing.listing_current, listing.shown_listing, listing.listing_place": "SELECT",
     "TABLE listing.listing_version": "SELECT, INSERT",
     "TABLE listing.outbox_event": "INSERT",
     "FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer), "

@@ -5,8 +5,8 @@
 //! `attributes` object beside the few columns no field redesign touches (`COLUMNS`). A read joins the
 //! two back into the contract's shape in the database, so a new field reaches the API by the contract
 //! alone. Postgres is the record, every version kept; each goes out with its outbox event to the
-//! member service. A listing and the list are read from Postgres, so a write is seen at once; the list takes each
-//! listing's point and place attributes from memory, which the background fills from the lakehouse (`places`).
+//! member service. Every read is Postgres's, so a write is seen at once; a listing's point and place attributes are its
+//! parcel's row there, which the lane `listing_place_load` fills from the lakehouse (`listed`).
 
 pub mod activity;
 pub mod erase;
@@ -14,25 +14,21 @@ pub mod filter;
 pub mod hold;
 pub mod members;
 pub mod photo;
-mod places;
 pub mod placing;
 mod purge;
 pub mod rehome;
 pub mod report;
+pub mod review;
 pub mod write;
 pub mod write_openapi;
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    net::SocketAddr,
-    path::PathBuf,
-    sync::Arc,
-};
+use std::{net::SocketAddr, sync::Arc};
 
 use anyhow::{anyhow, bail, Context};
 use axum::{
-    extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    extract::{Path, Query, Request, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    middleware::Next,
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -67,54 +63,9 @@ macro_rules! shaped {
     };
 }
 
-pub use places::{Listed, ListingPlaces, Located, Page};
+mod listed;
 
-/// What the public sees of the listings in `versions`.
-///
-/// Each one's newest published, paused or closed version, when that one is published, narrowed by `and`
-/// (` AND …` or empty). A revision in draft or review never hides it; a pause or a close does. The one statement of the rule: the store's read of one
-/// listing and the list both run it.
-#[must_use]
-pub fn shown(versions: &str, and: &str) -> String {
-    format!(
-        "SELECT * FROM (SELECT DISTINCT ON (listing_id) * FROM {versions} \
-         WHERE status IN ('published', 'paused', 'closed'){and} ORDER BY listing_id, version DESC) AS newest \
-         WHERE status = 'published'"
-    )
-}
-
-/// Who reads, and so which visibilities of a shown listing they see.
-///
-/// The contract's `visibility`, and the one rule every read applies over [`shown`]. The list keeps a page to what its caller sees, the one read answers
-/// `404` for any other, and the photos the edge serves are those [`Audience::Anyone`] sees. A listing's holders (its
-/// owner, a member of its office, a representative of its business) and reviewers see it whatever its visibility, on
-/// the one read; a version that names no visibility is seen by none but them.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Audience {
-    /// Anyone, signed in or not.
-    Anyone,
-    /// A member who represents a tax-office-verified business now; a broker of an office alone is not one.
-    VerifiedBusiness,
-}
-
-impl Audience {
-    /// The visibilities this audience sees.
-    #[must_use]
-    pub const fn visibilities(self) -> &'static [&'static str] {
-        match self {
-            Self::Anyone => &["public"],
-            Self::VerifiedBusiness => &["public", "verified_business"],
-        }
-    }
-
-    /// Whether this audience sees `listing` (a version in the contract's shape).
-    #[must_use]
-    pub fn sees(self, listing: &Value) -> bool {
-        listing["visibility"]
-            .as_str()
-            .is_some_and(|visibility| self.visibilities().contains(&visibility))
-    }
-}
+pub use listed::{page, published, tile, Audience, Listed, Page, MAX_ZOOM};
 
 /// A listing's newest version, whatever its stage: the one its owner edits.
 const NEWEST: &str = concat!(
@@ -192,89 +143,6 @@ impl Contract {
             .map(|error| error.to_string())
             .collect()
     }
-}
-
-/// What the public sees of `listing_id` in the contract's shape ([`shown`]), or `None`: no such
-/// listing, or none of its versions is published, or it was closed.
-///
-/// # Errors
-/// The store cannot be read.
-pub async fn published(pool: &PgPool, listing_id: Uuid) -> anyhow::Result<Option<Value>> {
-    let query = format!(
-        "SELECT {} FROM ({}) AS shown",
-        shaped!(),
-        shown("listing.listing_version", " AND listing_id = $1")
-    );
-    Ok(sqlx::query_scalar(&query)
-        .bind(listing_id)
-        .fetch_optional(pool)
-        .await?)
-}
-
-/// One page of the public listings `audience` sees, read from the store.
-///
-/// The store's [`shown`] versions, newest id first, each with where its place is (`places`; none without them),
-/// that `filter` keeps and whose point is in `bbox` (west, south, east, north), after `after` (an id), at most
-/// `limit` of them.
-///
-/// # Errors
-/// The store cannot be read.
-pub async fn page(
-    pool: &PgPool,
-    places: Option<&ListingPlaces>,
-    audience: Audience,
-    after: Option<&str>,
-    limit: u32,
-    filter: Option<&filter::Filter>,
-    bbox: Option<[f64; 4]>,
-) -> anyhow::Result<Page> {
-    let query = format!(
-        "SELECT {} FROM ({}) AS shown ORDER BY listing_id DESC",
-        shaped!(),
-        shown("listing.listing_version", "")
-    );
-    let seen: Vec<Value> = sqlx::query_scalar::<_, Value>(&query)
-        .fetch_all(pool)
-        .await?
-        .into_iter()
-        .filter(|document| audience.sees(document))
-        .collect();
-    let wanted: BTreeSet<String> = seen
-        .iter()
-        .filter_map(|document| document["place_id"].as_str().map(str::to_owned))
-        .collect();
-    let located = places.map_or_else(BTreeMap::new, |places| places.of(&wanted));
-    // shortcut: [scale-ledger S37] the filter judges every public listing in memory, until there are too many for
-    // that (then the same filter is served as SQL and tiles).
-    let kept: Vec<Listed> = seen
-        .into_iter()
-        .map(|document| {
-            let at = document["place_id"]
-                .as_str()
-                .and_then(|place| located.get(place))
-                .cloned()
-                .unwrap_or_default();
-            Listed {
-                document,
-                point: at.point,
-                place: at.place,
-            }
-        })
-        .filter(|listed| filter.is_none_or(|filter| filter.keeps(&listed.document, &listed.place)))
-        .filter(|listed| {
-            bbox.is_none_or(|bbox| listed.point.is_some_and(|at| places::within(at, bbox)))
-        })
-        .collect();
-    Ok(Page {
-        number_matched: kept.len() as u64,
-        listings: kept
-            .into_iter()
-            .filter(|listed| {
-                after.is_none_or(|after| listed.document["listing_id"].as_str() < Some(after))
-            })
-            .take(limit as usize)
-            .collect(),
-    })
 }
 
 /// The newest version of `listing_id` in the contract's shape, whatever its stage, or `None`.
@@ -509,13 +377,11 @@ pub async fn append(pool: &PgPool, contract: &Contract, listing: &Value) -> anyh
     Ok(())
 }
 
-/// What every request reads: the store, and the places when the service has a catalog.
+/// What every request reads.
 #[derive(Clone)]
 pub struct AppState {
     /// The listing store.
     pub pool: PgPool,
-    /// Where the listed listings are; `None` lists every listing without a point or place attributes.
-    pub places: Option<Arc<ListingPlaces>>,
     /// What the list's filter may name (the contract's filters).
     pub queryables: Arc<filter::Queryables>,
     /// What the writes need; `None` answers every write `503`.
@@ -530,6 +396,7 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route("/v1/listings", get(listings).post(write::create))
         .route("/v1/listings/queryables", get(queryables))
+        .route("/v1/listings/tiles/{z}/{x}/{y}", get(listing_tile))
         .route("/v1/listings/mine", get(write::mine))
         .route("/v1/listings/activity", get(activity::activity))
         .route("/v1/listings/photos", post(photo::upload))
@@ -542,8 +409,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/listings/{listing_id}/newest", get(write::newest_one))
         .route("/v1/listings/{listing_id}/photos", get(write::shown_photos))
         .route("/v1/listings/{listing_id}/reports", post(report::file))
-        .route("/v1/review/listings", get(write::review_queue))
-        .route("/v1/review/listings/{listing_id}", get(write::review_one))
+        .route("/v1/review/listings", get(review::review_queue))
+        .route("/v1/review/listings/{listing_id}", get(review::review_one))
         .route("/v1/review/reports", get(report::review_queue))
         // POST is the decision, `{report_id}:decide` (report::decide), as a listing's transition.
         .route(
@@ -555,6 +422,7 @@ pub fn router(state: AppState) -> Router {
         .layer(axum::middleware::from_fn(
             foundation_http_validators::validate,
         ))
+        .layer(axum::middleware::from_fn(a_callers_own))
 }
 
 /// The most listings one page holds, and how many a page holds unasked.
@@ -577,6 +445,16 @@ pub struct ListParams {
     /// The answer's form: `json` (the default, a `ListingPage`) or `geojson` (a feature collection
     /// for the map).
     pub f: Option<String>,
+}
+
+/// The filter a request asks for, or why it is none (the `400`).
+fn asked_filter(
+    state: &AppState,
+    text: Option<&str>,
+    lang: Option<&str>,
+) -> Result<Option<filter::Filter>, String> {
+    text.map(|text| filter::Filter::parse(lang, text, &state.queryables))
+        .transpose()
 }
 
 /// `west,south,east,north`, west not east of east and south not north of north.
@@ -628,12 +506,7 @@ async fn listings(
         return (StatusCode::BAD_REQUEST, "limit is 1 to 100").into_response();
     }
     let lang = params.filter_lang.as_deref();
-    let filter = match params
-        .filter
-        .as_deref()
-        .map(|text| filter::Filter::parse(lang, text, &state.queryables))
-        .transpose()
-    {
+    let filter = match asked_filter(&state, params.filter.as_deref(), lang) {
         Ok(filter) => filter,
         Err(why) => return (StatusCode::BAD_REQUEST, why).into_response(),
     };
@@ -652,9 +525,8 @@ async fn listings(
     };
     match page(
         &state.pool,
-        state.places.as_deref(),
         audience,
-        params.after.map(|id| id.to_string()).as_deref(),
+        params.after,
         limit,
         filter.as_ref(),
         bbox,
@@ -671,7 +543,7 @@ async fn listings(
                 .map_or(Value::Null, |last| last.document["listing_id"].clone());
             if geojson {
                 return (
-                    [(axum::http::header::CONTENT_TYPE, "application/geo+json")],
+                    [(header::CONTENT_TYPE, "application/geo+json")],
                     Json(feature_collection(&listings, number_matched, &next)),
                 )
                     .into_response();
@@ -690,10 +562,67 @@ async fn listings(
     }
 }
 
+/// `GET /v1/listings/tiles/{z}/{x}/{y}`'s query: the list's filter.
+#[derive(Debug, Deserialize)]
+struct TileParams {
+    filter: Option<String>,
+    #[serde(rename = "filter-lang")]
+    filter_lang: Option<String>,
+}
+
+/// `GET /v1/listings/tiles/{z}/{x}/{y}`: the listings its caller sees and the filter keeps, as a map tile ([`tile`]).
+async fn listing_tile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((z, x, y)): Path<(u8, u32, u32)>,
+    Query(params): Query<TileParams>,
+) -> Response {
+    if z > MAX_ZOOM || x >> z != 0 || y >> z != 0 {
+        return (StatusCode::BAD_REQUEST, "there is no such tile").into_response();
+    }
+    let lang = params.filter_lang.as_deref();
+    let filter = match asked_filter(&state, params.filter.as_deref(), lang) {
+        Ok(filter) => filter,
+        Err(why) => return (StatusCode::BAD_REQUEST, why).into_response(),
+    };
+    let audience = match write::audience(&state, &headers).await {
+        Ok(audience) => audience,
+        Err(refusal) => return refusal,
+    };
+    match tile(&state.pool, audience, filter.as_ref(), (z, x, y)).await {
+        Ok(tile) => (
+            [(header::CONTENT_TYPE, "application/vnd.mapbox-vector-tile")],
+            tile,
+        )
+            .into_response(),
+        Err(error) => {
+            tracing::error!(
+                error = format!("{error:#}"),
+                "the listing store did not answer a tile"
+            );
+            StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
+    }
+}
+
+/// An answer to a request with a token is its caller's alone: no cache on the way keeps it, however the same address
+/// answers anyone else.
+async fn a_callers_own(request: Request, next: Next) -> Response {
+    let own = request.headers().contains_key(header::AUTHORIZATION);
+    let mut response = next.run(request).await;
+    if own {
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        );
+    }
+    response
+}
+
 /// `GET /v1/listings/queryables`: what the list's filter may name (OGC API Features Part 3).
 async fn queryables(State(state): State<AppState>) -> Response {
     (
-        [(axum::http::header::CONTENT_TYPE, "application/schema+json")],
+        [(header::CONTENT_TYPE, "application/schema+json")],
         Json(state.queryables.document.clone()),
     )
         .into_response()
@@ -706,7 +635,7 @@ async fn listing(
     Path(listing_id): Path<Uuid>,
 ) -> Response {
     match write::seen(&state, &headers, listing_id).await {
-        Ok(listing) => Json(listing).into_response(),
+        Ok((listing, _)) => Json(listing).into_response(),
         Err(refusal) => refusal,
     }
 }
@@ -783,6 +712,29 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                         "400": { "description": "limit 이 1~100 밖이거나, 필터를 읽을 수 없거나 queryables 밖의 속성을 말하거나, bbox·f 가 틀렸다." },
                         "401": { "description": "로그인 토큰이 맞지 않다." },
                         "503": { "description": "매물 저장소를 읽지 못했거나 토큰 발급자가 답하지 않았다." }
+                    }
+                }
+            },
+            "/v1/listings/tiles/{z}/{x}/{y}": {
+                "get": {
+                    "operationId": "listingTile",
+                    "summary": "지도 타일(MVT): 목록과 같은 규칙으로 부른 이가 보는 매물. 층 listings 에 점마다 count(매물 수), 하나면 listing_id, 한 필지면 pnu. 줌 14 부터 필지마다, 그 전은 칸마다 묶는다. 한 줌에서 매물은 타일 하나에만 있다.",
+                    "security": [{}, { "member": [] }],
+                    "parameters": [
+                        {"name": "z", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 0, "maximum": MAX_ZOOM}},
+                        {"name": "x", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 0}},
+                        {"name": "y", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 0}},
+                        {"name": "filter", "in": "query", "description": "목록의 filter 와 같다.", "schema": {"type": "string"}},
+                        {"name": "filter-lang", "in": "query", "schema": {"type": "string", "enum": [filter::FILTER_LANG], "default": filter::FILTER_LANG}}
+                    ],
+                    "responses": {
+                        "200": {
+                            "description": "타일. 매물이 없으면 0 바이트.",
+                            "content": {"application/vnd.mapbox-vector-tile": {"schema": {"type": "string", "format": "binary"}}}
+                        },
+                        "400": {"description": "그런 타일이 없거나 필터가 맞지 않다."},
+                        "401": {"description": "로그인 토큰이 맞지 않다."},
+                        "503": {"description": "매물 저장소를 읽지 못했거나 토큰 발급자가 답하지 않았다."}
                     }
                 }
             },
@@ -884,10 +836,6 @@ pub struct ListingApiSettings {
     /// (aws-platform.contract.json `database.connection_budget.clients.listing_api`), counted at the service's `max_tasks`.
     #[arg(long = "db-max-connections", env = "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", value_parser = clap::value_parser!(u32).range(1..))]
     pub db_max_connections: u32,
-    /// Where the places are read (a `DuckDB` stage). The catalog is the service principal's
-    /// (`FOUNDATION_PLATFORM_LAKEHOUSE_*`); without one the list answers `503`.
-    #[arg(long = "copy-dir", env = "FOUNDATION_PLATFORM_LISTING_API_COPY_DIR", value_parser = non_blank, default_value = "/tmp/listing-copy")]
-    pub copy_dir: String,
     /// The issuer of the members' sign-in tokens; with the audience and the member service, the service takes writes.
     #[arg(long = "oidc-issuer", env = "FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER", value_parser = non_blank)]
     pub oidc_issuer: Option<String>,
@@ -1007,16 +955,6 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
         .listen
         .parse()
         .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
-    let places = match ListingPlaces::from_env(PathBuf::from(&settings.copy_dir)).await {
-        Ok(places) => Some(Arc::new(places)),
-        Err(error) => {
-            tracing::warn!(
-                error = format!("{error:#}"),
-                "no lakehouse catalog: the list has no points"
-            );
-            None
-        }
-    };
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the listing API listens");
     let queryables = Arc::new(filter::Queryables::from_contract(&schema()?)?);
@@ -1026,9 +964,6 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
     }
     if let Some(writes) = &writes {
         placing::ask_again_in_background(pool.clone(), Arc::clone(writes));
-    }
-    if let Some(places) = &places {
-        Arc::clone(places).keep(pool.clone()).await;
     }
     let photos = match (&settings.photo_vendor, &settings.photo_vendor_alias) {
         (Some(vendor), Some(alias)) => match photo::Photos::from_vendor(vendor, alias).await {
@@ -1083,7 +1018,6 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
         listener,
         router(AppState {
             pool,
-            places,
             queryables,
             writes,
             photos,
@@ -1098,23 +1032,7 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
 mod tests {
     use serde_json::{json, Value};
 
-    use super::{bbox, feature_collection, Audience, Listed};
-
-    #[test]
-    fn anyone_sees_a_public_listing_a_verified_business_also_its_own_and_none_one_unsaid() {
-        let at = |visibility: Value| json!({ "visibility": visibility });
-        let seen = |audience: Audience| {
-            [
-                json!("public"),
-                json!("verified_business"),
-                json!("private"),
-                Value::Null,
-            ]
-            .map(|visibility| audience.sees(&at(visibility)))
-        };
-        assert_eq!(seen(Audience::Anyone), [true, false, false, false]);
-        assert_eq!(seen(Audience::VerifiedBusiness), [true, true, false, false]);
-    }
+    use super::{bbox, feature_collection, Listed};
 
     #[test]
     fn a_box_is_four_numbers_west_to_east_south_to_north() {
@@ -1133,12 +1051,10 @@ mod tests {
             Listed {
                 document: json!({"listing_id": "a"}),
                 point: Some([127.1235, 36.1235]),
-                place: Value::Null,
             },
             Listed {
                 document: json!({"listing_id": "b"}),
                 point: None,
-                place: Value::Null,
             },
         ];
         let collection = feature_collection(&listings, 7, &Value::Null);

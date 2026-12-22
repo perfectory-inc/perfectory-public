@@ -22,10 +22,10 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "title": "매물 목록·개수 API",
-      "description": "GET /v1/listings 가 게시된 매물을 id 가 새것부터 쪽마다, 개수와 함께 낸다. 매물 저장소에서 공개 규칙(foundation-listing-api shown, 하나 읽기와 같은 문장)으로 바로 읽어 쓰기 직후 보인다. filter(CQL2-JSON)는 계약의 x-listing.filter 속성만 말하고(GET /v1/listings/queryables), 서비스가 판정한다. bbox·f=geojson·장소 필터는 매물의 place_id 로 대표 장소의 현재 번호(장소 등록부)와 그 필지의 마커 점(gold.parcel_marker), 장소 속성 행을 레이크하우스에서 붙인다(배경이 30초마다 읽어 기억). 레이크하우스가 늦거나 없으면 점만 비고 목록은 그대로다.",
+      "description": "GET /v1/listings 와 GET /v1/listings/tiles 가 게시된 매물을 목록(id 가 새것부터 쪽마다, 개수와 함께)과 지도 타일로 낸다. 둘 다 매물 저장소의 뷰 listing.listed 하나를 읽어 누가 무엇을 보는지가 같고, 쓰기 직후 보인다. filter(CQL2-JSON)는 계약의 x-listing.filter 속성만 말하고(GET /v1/listings/queryables), SQL 조건이 되어 저장소가 판정한다. 지도의 점과 필지 속성은 매물이 놓인 필지 표(listing.listing_place)에서 온다: 아직 채워지지 않은 필지는 점만 비고 목록은 그대로다.",
       "evidence_refs": [
         "platforms/foundation-platform/services/foundation-listing-api/src/lib.rs",
-        "platforms/foundation-platform/services/foundation-listing-api/src/places.rs",
+        "platforms/foundation-platform/services/foundation-listing-api/src/listed.rs",
         "platforms/foundation-platform/services/foundation-listing-api/src/filter.rs"
       ],
       "surface_kind": "api"
@@ -41,6 +41,16 @@
         "platforms/foundation-platform/services/foundation-listing-api/src/lib.rs"
       ],
       "description": "매물마다 가장 새 판이 게시 상태일 때 그 판을 목록이 저장소에서 바로 읽는다."
+    },
+    {
+      "from": "serving-listing-place",
+      "to": "listing-list",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-listing-api/src/listed.rs"
+      ],
+      "description": "매물이 적은 PNU 로 그 필지의 점과 필터 속성을 조인한다."
     }
   ],
   "aws_jobs": [

@@ -2,18 +2,19 @@
 //!
 //! Basic CQL2 and `in`, over the properties the contract marks `x-listing.filter` and the place
 //! attributes of the filter catalog's `places` section. Each queryable has one owner:
-//! a listing property is read from the listing's document, a place attribute from its place's row of
-//! `gold.place_filter_attribute` (its `x-filter.column`). A place attribute whose `x-filter.op` is
+//! a listing property is read from the shown listing's scalar values (`fields` of `listing.listed`), a place attribute
+//! from its parcel's (`place`, by its `x-filter.column`). A place attribute whose `x-filter.op` is
 //! `prefix` takes CQL2 `like` with a pattern of digits and a final `%`, and no other `like`.
 //!
-//! The service judges it itself over the copy's public documents. The Rust CQL2 libraries do not fit:
+//! The store judges it ([`Filter::condition`]), its names and values all bound. The Rust CQL2 libraries do not fit:
 //! `cql2` turns on `serde_json`'s `preserve_order` for the whole workspace (its JSON key order) and
 //! `ogc-cql2` needs the GEOS and PROJ C libraries.
 
-use std::{cmp::Ordering, collections::BTreeMap};
+use std::collections::BTreeMap;
 
 use anyhow::Context;
 use serde_json::{json, Map, Value};
+use sqlx::{Postgres, QueryBuilder};
 
 /// The filter language the list takes (`filter-lang`), and the only one.
 pub const FILTER_LANG: &str = "cql2-json";
@@ -27,9 +28,9 @@ pub const FILTER_CATALOG: &str = include_str!("../../../config/filter-catalog.co
 /// Where a queryable's value is read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Attribute {
-    /// The listing document's property of this name.
+    /// The listing's property of this name, a scalar.
     Listing(String),
-    /// The place row's column of this name (`gold.place_filter_attribute`).
+    /// The parcel's attribute of this name (a column of `gold.place_filter_attribute`).
     Place(String),
 }
 
@@ -106,7 +107,7 @@ impl Queryables {
         })
     }
 
-    /// The place row's columns the queryables read, each once.
+    /// The place attributes the queryables read, each once: what the lane `listing_place_load` keeps of a parcel.
     #[must_use]
     pub fn place_columns(&self) -> Vec<&str> {
         let mut columns: Vec<&str> = self
@@ -196,82 +197,96 @@ impl Filter {
         expression(&value, &queryables.names)
     }
 
-    /// Whether `listing`, at `place` (its place's row, null when it has none), is kept: only when the
-    /// filter is true of it, not false or unknown (a property it lacks or holds null).
-    #[must_use]
-    pub fn keeps(&self, listing: &Value, place: &Value) -> bool {
-        self.judge(&(listing, place)) == Some(true)
-    }
-
-    /// Three-valued: `None` is unknown.
-    fn judge(&self, listing: &(&Value, &Value)) -> Option<bool> {
+    /// This filter as a condition of the query that reads `listing.listed(…) AS l`.
+    ///
+    /// It is true only of a listing the filter is true of: a property it lacks or holds null, or one of another kind
+    /// than the value it is compared with, makes SQL's unknown.
+    pub fn condition(&self, query: &mut QueryBuilder<'_, Postgres>) {
         match self {
-            Self::And(all) => all
-                .iter()
-                .try_fold(true, |known, filter| match filter.judge(listing) {
-                    Some(false) => Err(()),
-                    Some(true) => Ok(known),
-                    None => Ok(false),
-                })
-                .map_or(Some(false), |known| known.then_some(true)),
-            Self::Or(any) => any
-                .iter()
-                .try_fold(false, |unknown, filter| match filter.judge(listing) {
-                    Some(true) => Err(()),
-                    Some(false) => Ok(unknown),
-                    None => Ok(true),
-                })
-                .map_or(Some(true), |unknown| (!unknown).then_some(false)),
-            Self::Not(filter) => filter.judge(listing).map(|holds| !holds),
-            Self::Compare(comparison, property, value) => {
-                let ordering = order(present(listing, property)?, value)?;
-                Some(match comparison {
-                    Comparison::Eq => ordering == Ordering::Equal,
-                    Comparison::Ne => ordering != Ordering::Equal,
-                    Comparison::Lt => ordering == Ordering::Less,
-                    Comparison::Le => ordering != Ordering::Greater,
-                    Comparison::Gt => ordering == Ordering::Greater,
-                    Comparison::Ge => ordering != Ordering::Less,
-                })
+            Self::And(all) => joined(query, all, " AND "),
+            Self::Or(any) => joined(query, any, " OR "),
+            Self::Not(filter) => {
+                query.push("(NOT ");
+                filter.condition(query);
+                query.push(")");
             }
-            Self::In(property, values) => {
-                let held = present(listing, property)?;
-                Some(
-                    values
-                        .iter()
-                        .any(|value| order(held, value) == Some(Ordering::Equal)),
-                )
+            // The kind is asked before the cast: only a CASE keeps that order.
+            Self::Compare(comparison, attribute, value) => {
+                let (kind, cast) = match value {
+                    Value::Number(_) => ("number", "::float8"),
+                    Value::Bool(_) => ("boolean", "::boolean"),
+                    _ => ("string", " #>> '{}'"),
+                };
+                query.push("(CASE WHEN jsonb_typeof(");
+                attribute.value(query);
+                query.push(format!(") = '{kind}' THEN ("));
+                attribute.value(query);
+                query.push(format!("{cast}) {} ", comparison.sql()));
+                match value {
+                    Value::Number(number) => query.push_bind(number.as_f64()),
+                    Value::Bool(bool) => query.push_bind(*bool),
+                    // By code point, as JSON strings compare.
+                    other => query
+                        .push_bind(other.as_str().map(str::to_owned))
+                        .push(" COLLATE \"C\""),
+                };
+                query.push(" END)");
             }
-            Self::IsNull(property) => Some(present(listing, property).is_none()),
-            Self::Prefix(property, digits) => Some(
-                present(listing, property)?
-                    .as_str()?
-                    .starts_with(digits.as_str()),
-            ),
+            Self::In(attribute, values) => {
+                query.push("(");
+                attribute.value(query);
+                query.push(" = ANY(").push_bind(values.clone()).push("))");
+            }
+            Self::IsNull(attribute) => {
+                query.push("(");
+                attribute.value(query);
+                query.push(" IS NULL)");
+            }
+            Self::Prefix(attribute, digits) => {
+                query.push("starts_with(");
+                attribute.value(query);
+                query
+                    .push(" #>> '{}', ")
+                    .push_bind(digits.clone())
+                    .push(")");
+            }
         }
     }
 }
 
-/// The value of `attribute` for a listing and its place's row, `None` when it is absent or null.
-fn present<'a>(
-    &(listing, place): &(&'a Value, &'a Value),
-    attribute: &Attribute,
-) -> Option<&'a Value> {
-    match attribute {
-        Attribute::Listing(name) => listing.get(name),
-        Attribute::Place(column) => place.get(column),
+/// `filters`, all of them or one of them, in brackets.
+fn joined(query: &mut QueryBuilder<'_, Postgres>, filters: &[Filter], by: &str) {
+    for (index, filter) in filters.iter().enumerate() {
+        query.push(if index == 0 { "(" } else { by });
+        filter.condition(query);
     }
-    .filter(|value| !value.is_null())
+    query.push(")");
 }
 
-/// How `held` orders against `value`; `None` when they are of different kinds (or a boolean is
-/// ordered, which only `=` and `<>` ask of it, both of which read `Equal`).
-fn order(held: &Value, value: &Value) -> Option<Ordering> {
-    match (held, value) {
-        (Value::Number(a), Value::Number(b)) => a.as_f64()?.partial_cmp(&b.as_f64()?),
-        (Value::String(a), Value::String(b)) => Some(a.cmp(b)),
-        (Value::Bool(a), Value::Bool(b)) => Some(a.cmp(b)),
-        _ => None,
+impl Attribute {
+    /// Its value as `jsonb`, SQL's null when it is absent or null.
+    fn value(&self, query: &mut QueryBuilder<'_, Postgres>) {
+        let (from, name) = match self {
+            Self::Listing(name) => ("l.fields", name),
+            Self::Place(column) => ("l.place", column),
+        };
+        query
+            .push(format!("nullif({from} -> "))
+            .push_bind(name.clone())
+            .push("::text, 'null'::jsonb)");
+    }
+}
+
+impl Comparison {
+    const fn sql(self) -> &'static str {
+        match self {
+            Self::Eq => "=",
+            Self::Ne => "<>",
+            Self::Lt => "<",
+            Self::Le => "<=",
+            Self::Gt => ">",
+            Self::Ge => ">=",
+        }
     }
 }
 
@@ -383,12 +398,6 @@ mod tests {
         Queryables::from_contract(&crate::schema()?)
     }
 
-    fn keeps(filter: &str, listing: &Value) -> anyhow::Result<bool> {
-        Filter::parse(None, filter, &queryables()?)
-            .map(|filter| filter.keeps(listing, &Value::Null))
-            .map_err(anyhow::Error::msg)
-    }
-
     #[test]
     fn the_queryables_are_the_contracts_filters_without_its_own_keys() -> anyhow::Result<()> {
         let document = queryables()?.document;
@@ -424,67 +433,49 @@ mod tests {
     }
 
     #[test]
-    fn a_filter_keeps_a_listing_only_when_it_is_true_of_it() -> anyhow::Result<()> {
-        let lease = json!({"deal_type": "lease", "deposit_krw": 50_000_000, "monthly_rent_krw": 2_000_000, "category": null});
-        let sale = r#"{"op":"=","args":[{"property":"deal_type"},"sale"]}"#;
-        assert!(!keeps(sale, &lease)?);
-        assert!(keeps(
-            &format!(r#"{{"op":"not","args":[{sale}]}}"#),
-            &lease
-        )?);
-        let cheap = r#"{"op":"and","args":[{"op":"in","args":[{"property":"deal_type"},["lease","sale"]]},{"op":"<=","args":[{"property":"deposit_krw"},100000000]}]}"#;
-        assert!(keeps(cheap, &lease)?);
-        // An absent or null property is unknown: neither it nor its negation keeps the listing.
-        let priced = r#"{"op":">=","args":[{"property":"sale_price_krw"},1]}"#;
-        assert!(!keeps(priced, &lease)?);
-        assert!(!keeps(
-            &format!(r#"{{"op":"not","args":[{priced}]}}"#),
-            &lease
-        )?);
-        assert!(keeps(
-            &format!(r#"{{"op":"or","args":[{priced},{cheap}]}}"#),
-            &lease
-        )?);
-        assert!(keeps(
-            r#"{"op":"isNull","args":[{"property":"category"}]}"#,
-            &lease
-        )?);
+    fn like_is_a_digit_prefix_on_a_prefix_queryable_alone() -> anyhow::Result<()> {
+        let queryables = queryables()?;
+        let like = |name: &str, pattern: &str| {
+            let filter = json!({"op": "like", "args": [{"property": name}, pattern]});
+            Filter::parse(None, &filter.to_string(), &queryables)
+        };
+        assert!(like("admin_code", "99999%").is_ok());
+        assert!(like("admin_code", "9_9%").is_err());
+        assert!(like("jimok", "0%").is_err());
         Ok(())
     }
 
     #[test]
-    fn a_place_attribute_is_read_from_the_place_row_alone() -> anyhow::Result<()> {
-        let queryables = queryables()?;
-        assert!(queryables.place_columns().contains(&"jimok"));
-        let listing = json!({"deal_type": "sale"});
-        let place = json!({"pnu": "9999910100100010000", "jimok": "08", "area": 1200.5});
-        let on = |text: &str, place: &Value| {
-            Filter::parse(None, text, &queryables).map(|filter| filter.keeps(&listing, place))
-        };
-        let factory_lot = r#"{"op":"and","args":[{"op":"in","args":[{"property":"jimok"},["08","09"]]},{"op":">=","args":[{"property":"area_m2"},1000]}]}"#;
-        assert_eq!(on(factory_lot, &place), Ok(true));
-        // No row (the table not built yet, or the place unresolved): a place filter keeps nothing.
-        assert_eq!(on(factory_lot, &Value::Null), Ok(false));
-        let region = r#"{"op":"like","args":[{"property":"admin_code"},"99999%"]}"#;
-        assert_eq!(on(region, &place), Ok(true));
-        assert_eq!(
-            on(
-                r#"{"op":"like","args":[{"property":"admin_code"},"11%"]}"#,
-                &place
-            ),
-            Ok(false)
-        );
-        // like is a digit prefix, on a prefix queryable alone.
-        assert!(on(
-            r#"{"op":"like","args":[{"property":"admin_code"},"9_9%"]}"#,
-            &place
+    fn a_condition_binds_every_name_and_value() -> anyhow::Result<()> {
+        let filter = Filter::parse(
+            None,
+            r#"{"op":"or","args":[{"op":"=","args":[{"property":"primary_pnu"},"'; DROP TABLE x"]},{"op":"in","args":[{"property":"jimok"},["08' OR true"]]}]}"#,
+            &queryables()?,
         )
-        .is_err());
-        assert!(on(
-            r#"{"op":"like","args":[{"property":"jimok"},"0%"]}"#,
-            &place
-        )
-        .is_err());
+        .map_err(anyhow::Error::msg)?;
+        let mut query = sqlx::QueryBuilder::new("");
+        filter.condition(&mut query);
+        for text in ["DROP", "OR true", "jimok", "primary_pnu"] {
+            assert!(!query.sql().contains(text), "{text}");
+        }
+        Ok(())
+    }
+
+    /// The store keeps, of a listing's columns, the primary PNU alone beside its attributes (`fields`).
+    #[test]
+    fn a_listing_filter_is_an_attribute_or_the_primary_pnu() -> anyhow::Result<()> {
+        let contract = crate::schema()?;
+        let columns: Vec<&String> = contract["properties"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(_, property)| {
+                property["x-listing"]["store"] == "column"
+                    && !property["x-listing"]["filter"].is_null()
+            })
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(columns, ["primary_pnu"]);
         Ok(())
     }
 
