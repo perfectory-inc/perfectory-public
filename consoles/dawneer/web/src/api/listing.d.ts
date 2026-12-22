@@ -547,7 +547,7 @@ export interface components {
             transaction_method: "direct" | "brokerage";
             /**
              * Format: date-time
-             * @description 이 판이 생긴 때.
+             * @description 이 매물이 마지막으로 바뀐 때(장소만 이은 판은 앞 판의 때를 그대로 둔다).
              */
             updated_at: string;
             /** @description 판 번호. 바뀔 때마다 1 씩 는다. */

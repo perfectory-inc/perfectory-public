@@ -1259,6 +1259,7 @@ async fn a_place_not_had_in_time_waits_and_the_service_asks_again() -> TestResul
         assert_eq!(created, StatusCode::CREATED);
         assert_eq!((&draft["place_id"], draft["place_unresolved_reason"].as_str()), (&Value::Null, Some("pending")));
         let id: Uuid = draft["listing_id"].as_str().ok_or("no id")?.parse()?;
+        let drafted = newest(&pool, id).await?.ok_or("no listing")?["updated_at"].clone();
 
         let (contract, lifecycle, lookup) = (Contract::load()?, Lifecycle::from_contract(&schema()?)?, Lookup::new(&members.uri())?);
         let mut asked = std::collections::BTreeMap::new();
@@ -1269,6 +1270,7 @@ async fn a_place_not_had_in_time_waits_and_the_service_asks_again() -> TestResul
             (Some(2), Some("draft"), Some("place-late"), Some("place-late")),
             "a place version, the status kept"
         );
+        assert_eq!(now["updated_at"], drafted, "placing is no edit: the date stays");
         let source: String = sqlx::query_scalar(
             "SELECT source FROM listing.audit_event WHERE action = 'listing.place' AND object_id = $1",
         )
@@ -1277,6 +1279,20 @@ async fn a_place_not_had_in_time_waits_and_the_service_asks_again() -> TestResul
         .await?;
         assert_eq!(source, "listing");
         assert_eq!(reask(&pool, &contract, &lifecycle, &lookup, &mut asked).await?, Placing::default(), "nothing waits");
+
+        // One-off (2026-12-22): a place version dated as a change is dated back once.
+        sqlx::query(
+            "INSERT INTO listing.listing_version (listing_id, version, status, published_at, updated_at, primary_pnu, place_id, \
+             contract, attributes, owner_member_id, brokerage_id, business_id, action) \
+             SELECT listing_id, version + 1, status, published_at, now() + interval '1 day', primary_pnu, place_id, \
+             contract, attributes, owner_member_id, brokerage_id, business_id, 'place' FROM listing.listing_current",
+        )
+        .execute(&pool)
+        .await?;
+        assert_eq!(reask(&pool, &contract, &lifecycle, &lookup, &mut asked).await?, Placing { asked: 1, placed: 1 });
+        let now = newest(&pool, id).await?.ok_or("no listing")?;
+        assert_eq!((&now["updated_at"], now["place_id"].as_str()), (&drafted, Some("place-late")));
+        assert_eq!(reask(&pool, &contract, &lifecycle, &lookup, &mut asked).await?, Placing::default(), "dated back once");
         Ok(())
     })
     .await
