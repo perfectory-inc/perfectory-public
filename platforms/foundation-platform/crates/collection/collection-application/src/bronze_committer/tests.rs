@@ -35,7 +35,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 fn sample_object_key() -> anyhow::Result<ObjectKey> {
     Ok(collection_domain::build_bronze_object_key(
         collection_domain::BronzeObjectKeyParts {
-            source_slug: "industryland__industrial_complex",
+            source_slug: "industrylandorkr__industrial_complex",
             partition_path: "sigungu=11680/bjdong=10300",
             leaf_name: "page-000001",
             extension: "json",
@@ -537,7 +537,7 @@ async fn commit_public_data_page_rejects_invalid_identity_before_write() -> Test
             &writer,
             &uow,
             PublicDataPageCommitInput {
-                source_slug: "industryland__industrial_complex",
+                source_slug: "industrylandorkr__industrial_complex",
                 ingest_date: collected_at.date_naive(),
                 ingestion_run_id: run_id,
                 request: IlisIndustrialComplexPageRequest {
@@ -590,7 +590,7 @@ async fn commit_public_data_page_compiles_same_key_and_records_matching_row() ->
     // Reference: the object identity the standalone plan would have produced.
     let expected_plan =
         plan_ilis_industrial_complex_bronze_page(IlisIndustrialComplexBronzePagePlanInput {
-            source_slug: "industryland__industrial_complex",
+            source_slug: "industrylandorkr__industrial_complex",
             ingest_date,
             ingestion_run_id: run_id,
             request: request.clone(),
@@ -608,7 +608,7 @@ async fn commit_public_data_page_compiles_same_key_and_records_matching_row() ->
             &writer,
             &uow,
             PublicDataPageCommitInput {
-                source_slug: "industryland__industrial_complex",
+                source_slug: "industrylandorkr__industrial_complex",
                 ingest_date,
                 ingestion_run_id: run_id,
                 request,
@@ -676,7 +676,7 @@ async fn commit_public_data_page_recovers_when_object_exists_but_row_missing() -
     // and checksum, simulating a prior run's R2 write whose DB record then failed.
     let expected_plan =
         plan_ilis_industrial_complex_bronze_page(IlisIndustrialComplexBronzePagePlanInput {
-            source_slug: "industryland__industrial_complex",
+            source_slug: "industrylandorkr__industrial_complex",
             ingest_date,
             ingestion_run_id: run_id,
             request: request.clone(),
@@ -698,7 +698,7 @@ async fn commit_public_data_page_recovers_when_object_exists_but_row_missing() -
             &writer,
             &uow,
             PublicDataPageCommitInput {
-                source_slug: "industryland__industrial_complex",
+                source_slug: "industrylandorkr__industrial_complex",
                 ingest_date,
                 ingestion_run_id: run_id,
                 request,

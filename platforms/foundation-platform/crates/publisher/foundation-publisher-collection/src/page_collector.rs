@@ -406,7 +406,7 @@ mod tests {
         };
         let plan =
             plan_ilis_industrial_complex_bronze_page(IlisIndustrialComplexBronzePagePlanInput {
-                source_slug: "industryland__industrial_complex",
+                source_slug: "industrylandorkr__industrial_complex",
                 ingest_date: started_at().date_naive(),
                 ingestion_run_id: run_id,
                 request: request.clone(),
@@ -425,7 +425,7 @@ mod tests {
     fn source_entry() -> SourceCatalogEntry {
         SourceCatalogEntry {
             id: SourceCatalogId::new(Uuid::nil()),
-            slug: "industryland__industrial_complex".to_owned(),
+            slug: "industrylandorkr__industrial_complex".to_owned(),
             name: "probe".to_owned(),
             provider: "data.go.kr".to_owned(),
             dataset_name: "real-transaction-industrial-trade".to_owned(),
@@ -483,7 +483,7 @@ mod tests {
             &ProbeLane,
             source_entry(),
             running_run(run_id),
-            "industryland__industrial_complex",
+            "industrylandorkr__industrial_complex",
             started_at(),
             pages,
             &uow,

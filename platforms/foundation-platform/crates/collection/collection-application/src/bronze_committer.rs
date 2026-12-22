@@ -135,7 +135,7 @@ pub struct StreamingBronzeCommitOutcome {
 /// pre-building a [`PlannedBronzeObject`].
 #[derive(Clone, Debug)]
 pub struct PublicDataPageCommitInput<'a, Req> {
-    /// Stable lowercase source slug, for example `industryland__industrial_complex`.
+    /// Stable lowercase source slug, for example `industrylandorkr__industrial_complex`.
     pub source_slug: &'a str,
     /// Ingestion date recorded as run context (the readable object key is not date-partitioned).
     pub ingest_date: NaiveDate,
