@@ -217,10 +217,6 @@ async fn async_main() -> Result<(), StartupError> {
             get(routes::businesses::list_my_businesses).post(routes::businesses::claim_business),
         )
         .route(
-            "/me/identity-verifications",
-            axum::routing::post(routes::identity_verifications::start_identity_verification),
-        )
-        .route(
             "/me/business-certificates",
             axum::routing::post(routes::businesses::upload_business_certificate)
                 // base64 makes the photo a third larger.
@@ -253,17 +249,7 @@ async fn async_main() -> Result<(), StartupError> {
     let membership_state = routes::membership::MembershipState {
         members: members.clone(),
     };
-    // 가입 전이라 회원 확인 없이 로그인만 확인해요(본인인증 기록도: 본인인증 전 회원은 아직 온전한 회원이 아니에요).
-    let sign_up_router: Router<()> = Router::new()
-        .route("/me/membership", get(routes::membership::membership))
-        .route(
-            "/me/sign-up",
-            axum::routing::post(routes::membership::sign_up),
-        )
-        .route(
-            "/me/identity",
-            axum::routing::post(routes::membership::record_identity),
-        )
+    let sign_up_router: Router<()> = sign_up_routes()
         .with_state(membership_state.clone())
         .layer(middleware::from_fn_with_state(
             backend_authorization_state.clone(),
@@ -407,4 +393,69 @@ async fn stopped() {
         return;
     }
     let _ = tokio::signal::ctrl_c().await;
+}
+
+/// 가입까지의 경로: 아직 회원이 아닐 수 있어 로그인만 확인해요(`signed_in_layer`). 본인인증이 가입보다 먼저예요.
+fn sign_up_routes() -> Router<routes::membership::MembershipState> {
+    Router::new()
+        .route("/me/membership", get(routes::membership::membership))
+        .route(
+            "/me/identity-verifications",
+            axum::routing::post(routes::identity_verifications::start_identity_verification),
+        )
+        .route(
+            "/me/sign-up",
+            axum::routing::post(routes::membership::sign_up),
+        )
+        .route(
+            "/me/identity",
+            axum::routing::post(routes::membership::record_identity),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use product_identity_infrastructure::middleware::{MemberToken, SignedIn};
+    use tower::ServiceExt as _;
+
+    use super::sign_up_routes;
+    use crate::routes::membership::MembershipState;
+
+    /// A person with a sign-in and no member yet reaches the member service on every step of a sign-up.
+    #[tokio::test]
+    async fn every_step_of_a_sign_up_takes_someone_who_is_no_member_yet() {
+        let claims = serde_json::from_value(serde_json::json!({
+            "sub": "a-sign-in", "jti": "a-token", "exp": 0, "iss": "an-issuer", "aud": "a-project",
+        }))
+        .unwrap();
+        let app = sign_up_routes()
+            .with_state(MembershipState { members: None })
+            .layer(axum::Extension(SignedIn {
+                claims,
+                token: MemberToken("a-token".into()),
+            }));
+        for (path, body) in [
+            (
+                "/me/identity-verifications",
+                r#"{"return_url":"https://web.example.invalid/back"}"#,
+            ),
+            ("/me/sign-up", r#"{"consents":[],"identity_token":"a.b"}"#),
+            ("/me/identity", r#"{"identity_token":"a.b"}"#),
+        ] {
+            let request = Request::post(path)
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap();
+            // No member service here: its 503 says the request came as far as asking it.
+            assert_eq!(
+                app.clone().oneshot(request).await.unwrap().status(),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "{path}"
+            );
+        }
+    }
 }
