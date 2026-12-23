@@ -113,14 +113,14 @@ locals {
   } }
 }
 
-# The parent of every credential the vendor mints: a dedicated Cloudflare account API token, perfectory-r2-vend-prod, R2
-# "Admin Read & Write" (R2's temp-access-credentials endpoint takes no narrower one; upstream Lakekeeper storage-s3
-# "Cloudflare R2", v0.15.1), never CLOUDFLARE_API_TOKEN and never the Lakekeeper dev rig's token. The owner puts its
-# value once; OpenTofu makes the slot only and never holds a value. The token is
-# account-wide, so the slot's own policy refuses every reader but the vendor, the applier included.
+# The parent of every credential the vendor signs: perfectory-r2-vend-prod, a Cloudflare account API token of its own
+# (infra/cloudflare-tokens), never CLOUDFLARE_API_TOKEN and never the Lakekeeper canary's token. The vendor signs with it
+# (r2-vend/r2_credentials.py), so it needs object read and write on the buckets the vendor serves and nothing else. The
+# owner puts its value once; OpenTofu makes the slot only and never holds a value. The slot's own policy refuses every
+# reader but the vendor, the applier included.
 resource "aws_secretsmanager_secret" "r2_mint_token" {
   name        = "${local.project}/r2-mint-token"
-  description = "<account id>:<token> of the Cloudflare account API token perfectory-r2-vend-prod (R2 Admin Read & Write) the vendor mints R2 temporary credentials from. Put by the owner; read only by the vendor."
+  description = "<account id>:<token> of the Cloudflare account API token perfectory-r2-vend-prod the vendor signs R2 temporary credentials with. Put by the owner; read only by the vendor."
 }
 
 data "aws_iam_policy_document" "r2_mint_token" {
