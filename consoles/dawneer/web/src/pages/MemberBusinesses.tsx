@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { DawneerClient } from "../api/client";
+import { ConfirmAction } from "../components/ConfirmAction";
 
 const VERIFIED_LABEL: Record<string, string> = {
 	nts: "국세청 조회",
@@ -98,17 +99,16 @@ export function MemberBusinesses({
 									<span className="font-mono">{businessNo(b.business_no)}</span>{" "}
 									· {VERIFIED_LABEL[b.verified_by] ?? b.verified_by}
 								</span>
-								<button
-									type="button"
+								<ConfirmAction
+									label="빼기"
+									question={`이 회원을 사업자 ${businessNo(b.business_no)} 의 대표에서 뺄까요? 그 사업자의 일을 바로 못 하게 됩니다.`}
 									disabled={busy || !removal.trim()}
-									onClick={() => {
+									onConfirm={() => {
 										onNotice(null);
 										remove.mutate(b.business_id);
 									}}
 									className="rounded border border-red-300 px-2 py-0.5 text-red-700 disabled:opacity-40"
-								>
-									빼기
-								</button>
+								/>
 							</li>
 						))}
 					</ul>

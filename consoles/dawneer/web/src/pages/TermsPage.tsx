@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import type { ConsentTerms, DawneerClient, TermsDraft } from "../api/client";
 import { ApiError } from "../api/client";
+import { ConfirmAction } from "../components/ConfirmAction";
 import {
   koreaToday,
   TERMS_KIND_LABEL,
@@ -82,8 +83,8 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
       <div>
         <h1 className="text-xl font-semibold">약관</h1>
         <p className="mt-1 text-sm text-slate-500">
-          직원이 초안을 쓰고, 그 개정을 쓰지 않은 다른 직원이 승인하면 시행일에 게시됩니다. 게시된 판은 고칠 수
-          없으니 바꾸려면 새 판 id 로 새 초안을 씁니다. 중대한 변경은 회원에게 다음 로그인 때 다시 묻습니다.
+          직원이 초안을 쓰고 승인하면 시행일에 게시됩니다. 쓴 직원이 승인해도 됩니다. 게시된 판은 고칠 수 없으니
+          바꾸려면 새 판 id 로 새 초안을 씁니다. 중대한 변경은 회원에게 다음 로그인 때 다시 묻습니다.
         </p>
         {notice && <p className="mt-3 rounded bg-slate-100 px-3 py-2 text-sm">{notice}</p>}
       </div>
@@ -159,22 +160,20 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
                           >
                             고치기
                           </button>
-                          <button
-                            type="button"
+                          <ConfirmAction
+                            label="승인"
+                            question={`"${draft.version.title}" 개정 ${draft.revision}을(를) 승인할까요? ${draft.version.effective_from} 에 회원에게 게시되고, 그 뒤에는 고칠 수 없습니다.`}
                             className="text-green-700 hover:underline disabled:opacity-50"
                             disabled={busy}
-                            onClick={() => decide.mutate({ draft, decision: "approved" })}
-                          >
-                            승인
-                          </button>
-                          <button
-                            type="button"
+                            onConfirm={() => decide.mutate({ draft, decision: "approved" })}
+                          />
+                          <ConfirmAction
+                            label="철회"
+                            question={`"${draft.version.title}" 초안을 철회할까요? 되돌릴 수 없고, 다시 하려면 새 초안을 써야 합니다.`}
                             className="text-red-700 hover:underline disabled:opacity-50"
                             disabled={busy}
-                            onClick={() => decide.mutate({ draft, decision: "withdrawn" })}
-                          >
-                            철회
-                          </button>
+                            onConfirm={() => decide.mutate({ draft, decision: "withdrawn" })}
+                          />
                         </>
                       )}
                     </td>

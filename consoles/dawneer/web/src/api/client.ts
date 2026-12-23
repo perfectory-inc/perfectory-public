@@ -62,7 +62,7 @@ export type ReportDecision =
 
 /** A terms version the member service published (its contract): its wording never changes once published. */
 export type ConsentTerms = MemberComponents["schemas"]["ConsentTerms"];
-/** A terms draft's latest revision and whether another staff member approved (published) or withdrew it. */
+/** A terms draft's latest revision and whether staff approved (published) or withdrew it. */
 export type TermsDraft = MemberComponents["schemas"]["TermsDraft"];
 /** Approving publishes the revision on its effective date; withdrawing ends the draft. */
 export type TermsDecision = MemberComponents["schemas"]["TermsDecision"];
