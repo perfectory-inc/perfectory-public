@@ -13,10 +13,13 @@ use std::{collections::BTreeMap, path::Path, time::Instant};
 use anyhow::{ensure, Context};
 use foundation_publisher_core::lakehouse_catalog::CatalogSettings;
 use foundation_publisher_silver::{
+    building_energy_stage::ENERGY,
     dataset_stage::{self, DatasetStage},
     duckdb::Connection,
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
+    factory_kind_stage::FACTORIES,
     kind_versions_stage::{build_in_parts, load_region, spool, KindVersionsStage, PARCEL_SOURCE},
+    land_ownership_stage::OWNERSHIP,
     parcel_nearby_stage::{NearbyPins, Source},
     parcel_panel_stage::PANEL,
     process_memory,
@@ -56,6 +59,30 @@ pub(crate) const DEMOLITIONS_FOLDER: Comparison = Comparison {
     stage: &DEMOLITIONS,
     folder: dataset_stage::demolitions,
     held: "demolition_total",
+};
+
+pub(crate) const ENERGY_FOLDER: Comparison = Comparison {
+    job: "build-parcel-energy-dataset-versions",
+    table: "gold.parcel_energy_use",
+    stage: &ENERGY,
+    folder: dataset_stage::energy,
+    held: "json_array_length(energy_json, '$.months')",
+};
+
+pub(crate) const FACTORIES_FOLDER: Comparison = Comparison {
+    job: "build-parcel-factories-dataset-versions",
+    table: "gold.parcel_factory",
+    stage: &FACTORIES,
+    folder: dataset_stage::factories,
+    held: "factory_total",
+};
+
+pub(crate) const OWNERSHIP_FOLDER: Comparison = Comparison {
+    job: "build-parcel-ownership-dataset-versions",
+    table: "gold.parcel_ownership",
+    stage: &OWNERSHIP,
+    folder: dataset_stage::ownership,
+    held: "owner_total",
 };
 
 pub(crate) const PARCEL_LAND_FOLDER: Comparison = Comparison {

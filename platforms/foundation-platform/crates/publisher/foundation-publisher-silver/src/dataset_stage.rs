@@ -177,6 +177,48 @@ pub fn demolitions() -> anyhow::Result<DatasetStage> {
     )
 }
 
+/// The 건물 에너지 of each parcel (`datasets/by-pnu/energy`).
+///
+/// # Errors
+/// The folder's definition is refused ([`DatasetStage::of`]).
+pub fn energy() -> anyhow::Result<DatasetStage> {
+    DatasetStage::of(
+        include_str!("../../../../datasets/by-pnu/energy/dataset.yaml"),
+        &[(
+            "document.sql",
+            include_str!("../../../../datasets/by-pnu/energy/document.sql"),
+        )],
+    )
+}
+
+/// The 등록공장 of each parcel (`datasets/by-pnu/factories`).
+///
+/// # Errors
+/// The folder's definition is refused ([`DatasetStage::of`]).
+pub fn factories() -> anyhow::Result<DatasetStage> {
+    DatasetStage::of(
+        include_str!("../../../../datasets/by-pnu/factories/dataset.yaml"),
+        &[(
+            "document.sql",
+            include_str!("../../../../datasets/by-pnu/factories/document.sql"),
+        )],
+    )
+}
+
+/// The 토지소유 of each parcel (`datasets/by-pnu/ownership`).
+///
+/// # Errors
+/// The folder's definition is refused ([`DatasetStage::of`]).
+pub fn ownership() -> anyhow::Result<DatasetStage> {
+    DatasetStage::of(
+        include_str!("../../../../datasets/by-pnu/ownership/dataset.yaml"),
+        &[(
+            "document.sql",
+            include_str!("../../../../datasets/by-pnu/ownership/document.sql"),
+        )],
+    )
+}
+
 fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contract_by_table_name(table)
         .with_context(|| format!("no lakehouse contract for {table}"))
@@ -544,4 +586,4 @@ impl KindVersionsStage for DatasetStage {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

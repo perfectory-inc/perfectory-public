@@ -1,0 +1,9 @@
+# 등록공장. 원천은 통째로 새 판이 온다: 가장 새 판의 줄만 읽는다.
+table: gold.parcel_factory
+key: [pnu]
+split: sido
+reads:
+  factories:
+    table: silver.registered_factory
+    columns: [company_name, complex_name, products]
+sql: document.sql

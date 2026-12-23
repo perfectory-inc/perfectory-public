@@ -19,6 +19,9 @@ REHEARSAL_FACTS = ("table", "served_edition", "code_version", "moved_inputs", "m
 # one-off: until the lane is built from its dataset folder. Its rehearsal builds one 시도 twice from the same inputs, by
 # the lane's stage and by the folder, and compares the two (the publisher's dataset_rehearsal).
 DATASET_BUILDS = {"gold_parcel_demolitions_versions_build": "build-parcel-demolitions-dataset-versions",
+                  "gold_parcel_energy_versions_build": "build-parcel-energy-dataset-versions",
+                  "gold_parcel_factories_versions_build": "build-parcel-factories-dataset-versions",
+                  "gold_parcel_ownership_versions_build": "build-parcel-ownership-dataset-versions",
                   "gold_parcel_panel_versions_build": "build-parcel-land-dataset-versions",
                   "gold_parcel_register_masters_versions_build": "build-parcel-register-masters-dataset-versions"}
 

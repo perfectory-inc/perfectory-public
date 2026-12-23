@@ -1,12 +1,11 @@
 //! The closed list of `dataset.yaml`. That a folder builds the rows of the stage it replaces is that
-//! stage's test (`record_kind_stage/tests.rs`), but for the land folder's, which are here: a part of a stage is
-//! not the stage's own test.
+//! stage's test over its own made-up inputs ([`beside_stage`]), but for the land folder's, which are here.
 
 use duckdb::Connection;
 
 use super::{parcel_land, DatasetStage};
 use crate::{
-    kind_versions_stage::{changed_for_test, read_for_test, KindVersionsStage},
+    kind_versions_stage::{build_in_parts, changed_for_test, read_for_test, KindVersionsStage},
     parcel_panel_stage::{
         tests::{load, EDITION},
         PANEL,
@@ -35,6 +34,40 @@ fn a_definition_past_the_closed_list_is_refused() {
         assert!(DatasetStage::of(&changed, &files).is_err(), "{to}");
     }
     assert!(DatasetStage::of(DEFINITION, &files).is_ok());
+}
+
+/// The folder's documents and those of them with a place id, then the rows only the stage and only the folder built,
+/// digest and all, from the inputs `connection` holds.
+///
+/// # Errors
+/// Either side does not build.
+pub fn beside_stage(
+    connection: &Connection,
+    stage: &dyn KindVersionsStage,
+    folder: &DatasetStage,
+    edition: &str,
+) -> anyhow::Result<[(i64, i64); 2]> {
+    assert_eq!(folder.inputs(), stage.inputs());
+    let stages: [(&str, &dyn KindVersionsStage); 2] =
+        [("stage_rows", stage), ("folder_rows", folder)];
+    for (rows, stage) in stages {
+        read_for_test(stage, connection, edition, "")?;
+        build_in_parts(
+            stage,
+            connection,
+            true,
+            "999990000000000001",
+            "2099-01-03T00:00:00Z",
+        )?;
+        connection.execute_batch(&format!("CREATE OR REPLACE TABLE {rows} AS FROM built"))?;
+    }
+    let pair = |sql: &str| -> anyhow::Result<(i64, i64)> {
+        Ok(connection.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?)))?)
+    };
+    Ok([
+        pair("SELECT count(*), count(place_id) FROM folder_rows")?,
+        pair(&rows_on_one_side_sql("stage_rows", "folder_rows"))?,
+    ])
 }
 
 /// The folder's rows and the parcel document's own, on the document's made-up parcels: what they say.
