@@ -13,11 +13,11 @@ locals {
   account  = local.contract.account.id
   region   = local.contract.region
 
-  # The stacks CI applies, and the directory of each one's state key in the state bucket.
+  # The stacks CI applies, and the directory of each one's state key in the state bucket, with the states a move is between.
   ci_stacks = { for name, stack in local.ci.stacks : name => stack if stack.applied_by == "ci" }
   lakekeeper = { for name, stack in local.ci_stacks : name => jsondecode(file("${path.module}/../../config/lakekeeper-${stack.environment}.contract.json"))
   if lookup(stack, "environment", null) != null }
-  ci_state_keys = [for name, stack in local.ci_stacks : lookup(stack, "environment", null) == null ? local.contract.state.key : local.lakekeeper[name].state_key]
+  ci_state_keys = distinct(concat(local.contract.state.moves.keys, [for name, stack in local.ci_stacks : lookup(stack, "environment", null) == null ? local.contract.state.key : local.lakekeeper[name].state_key]))
 
   state_bucket = "arn:aws:s3:::${local.contract.state.bucket}"
   # What the apply role may create and change: roles and managed policies named <name>-... or under /<name>/.

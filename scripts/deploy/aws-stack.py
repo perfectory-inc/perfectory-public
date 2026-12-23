@@ -25,6 +25,8 @@ Every plan is validated before anything is printed or applied, the same in a pul
 each document and setting it carries is held under its size limit (oversized, contract ci.size_limits) and checked by IAM's own validator, Access
 Analyzer ValidatePolicy, which stops the plan on an ERROR finding (invalid); and no delete may take what a resource the plan
 keeps still holds while it runs (still_held), which no plan can order and the API refuses.
+A plan that would create a resource another AWS stack's state already holds is refused (held_elsewhere): the resource
+exists, and its declaration moved without its state (contract state.moves, scripts/deploy/state_moves.py).
 `--no-lock` (a pull request's plan): the plan role reads the state and writes nothing, not even the lock.
 `--require-no-changes`: exit 3 when the plan is not empty (CI's check of the stack only SSO applies).
 A change to a stack only SSO applies: once its branch's CI is green but for that difference, SSO applies it from the
@@ -86,6 +88,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.error
 from typing import Callable
@@ -427,11 +430,42 @@ def record_place(c: dict, name: str, stack: dict) -> tuple[str, str, dict] | Non
                  "env": {"AWS_ACCESS_KEY_ID": key_id, "AWS_SECRET_ACCESS_KEY": secret, "AWS_REGION": "auto"}})
     if name not in c["ci"]["stacks"]:
         return None
+    return c["state"]["bucket"], f"{state_directory(state_key(c, name, stack))}/{INPUTS_RECORD}", {"args": [], "env": {}}
+
+
+def state_key(c: dict, name: str, stack: dict) -> str:
+    """The key of an AWS stack's state in the state bucket."""
     if stack.get("environment"):
-        key = json.loads((PLATFORM / "config" / f"lakekeeper-{stack['environment']}.contract.json").read_text(encoding="utf-8"))["state_key"]
-    else:
-        key = c["ci"]["state_key"] if stack["applied_by"] == "iam" else c["state"]["key"]
-    return c["state"]["bucket"], f"{state_directory(key)}/{INPUTS_RECORD}", {"args": [], "env": {}}
+        return json.loads((PLATFORM / "config" / f"lakekeeper-{stack['environment']}.contract.json").read_text(encoding="utf-8"))["state_key"]
+    if name == "ci-root":
+        return c["ci"]["root"]["state_key"]
+    return c["ci"]["state_key"] if stack["applied_by"] == "iam" else c["state"]["key"]
+
+
+def state_moves() -> object:
+    spec = importlib.util.spec_from_file_location("state_moves", ROOT / "scripts" / "deploy" / "state_moves.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def moved_state(c: dict, name: str, stack: dict, work: pathlib.Path, env: dict, plan: bool) -> pathlib.Path | None:
+    """Move what the stack's files took from the other state of contract state.moves (state_moves.py), before its plan: the
+    local state a plan is made from, None when nothing moves and for an apply, which moved the states themselves."""
+    keys = c["state"]["moves"]["keys"]
+    if stack.get("edge") or stack["applied_by"] != "ci" or state_key(c, name, stack) not in keys:
+        return None
+    key = state_key(c, name, stack)
+    (other,) = [each for each in keys if each != key]
+    files = {state_key(c, each, found): PLATFORM / found["dir"] for each, found in c["ci"]["stacks"].items()}
+    module = state_moves()
+    moves = work / "moves"
+    shutil.rmtree(moves, ignore_errors=True)
+    moves.mkdir()
+    moves.chmod(0o700)
+    # A state alone is moved, with no stack's configuration and so no variables: only the binary of tofu_args is used.
+    states = module.States(c, moves, env, tofu_args("validate", inputs=None)[0], aws)
+    return module.settle(states, name, key, other, files[key], files.get(other), plan)
 
 
 def state_directory(key: str) -> str:
@@ -466,6 +500,39 @@ def inputs_record(c: dict, name: str, stack: dict, body: str | None = None) -> s
         return target.read_text(encoding="utf-8").strip() if body is None else body
     finally:
         target.unlink(missing_ok=True)
+
+
+# What names a resource to AWS, by the attribute its type has.
+NAMING = ("name", "bucket", "identifier", "family", "function_name")
+
+
+def named(address: str, attributes: dict | None) -> tuple[str, str] | None:
+    """(the resource's address without its instance key, its name to AWS), or None for one without a known name."""
+    name = next((str(attributes[key]) for key in NAMING if attributes.get(key)), None) if attributes else None
+    return (address.split("[")[0], name) if name else None
+
+
+def held_elsewhere(c: dict, name: str, stack: dict, plan: dict) -> list[str]:
+    """The resources the plan would create that another AWS stack's state holds (the same address and the same name: two
+    stacks may each have an aws_security_group.database of their own), as `<address> in <state key>`. Every state of the
+    bucket is read, a retired stack's too: the revert of a split leaves its state behind."""
+    creates = {named(each["address"], each["change"].get("after")) for each in plan.get("resource_changes", [])
+               if each["change"]["actions"] == ["create"]} - {None}
+    if stack.get("edge") or not creates or stack.get("unplanned_by_ci"):
+        return []
+    bucket, own = c["state"]["bucket"], state_key(c, name, stack)
+    found = []
+    for key in json.loads(aws("s3api", "list-objects-v2", "--bucket", bucket, "--query", "Contents[].Key")):
+        if not key.endswith(".tfstate") or key == own:
+            continue
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "state"
+            aws("s3api", "get-object", "--bucket", bucket, "--key", key, str(path))
+            state = json.loads(path.read_text(encoding="utf-8"))
+        there = {named(".".join(filter(None, (each.get("module"), each["type"], each["name"]))), instance.get("attributes"))
+                 for each in state.get("resources", []) if each["mode"] == "managed" for instance in each["instances"]}
+        found += [f"{address} in {key}" for address, _ in sorted(creates & there)]
+    return found
 
 
 PRODUCERS: dict[str, Callable[[dict, dict], object]] = {
@@ -855,6 +922,7 @@ def run(arguments: argparse.Namespace) -> int:
     # A rollback applies the stack as an earlier commit had it (`--tree`, the files `rollback` took from that commit).
     stack_dir = (pathlib.Path(arguments.tree) if arguments.tree else ROOT) / PLATFORM.relative_to(ROOT) / stack["dir"]
     inputs, plan_file, backend = work / "inputs.tfvars.json", work / "plan", work / "backend.hcl"
+    override = stack_dir / "state_moves_override.tf.json"
     try:
         values = variables(c, stack, commit, arguments.runtime_commit, work)
         inputs.write_text(json.dumps(values), encoding="utf-8")
@@ -871,6 +939,9 @@ def run(arguments: argparse.Namespace) -> int:
                 with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
                     handle.write("changes=false\nchanged=[]\n")
             return 0
+        moved = moved_state(c, arguments.stack, stack, work, env, arguments.command == "plan")
+        if moved:
+            override.write_text(json.dumps({"terraform": {"backend": {"local": {"path": str(moved)}}}}), encoding="utf-8")
         backend_config = []
         if stack.get("edge"):
             edge_backend(c, stack, backend)
@@ -925,6 +996,11 @@ def run(arguments: argparse.Namespace) -> int:
         wrong = invalid(plan, c["region"])
         if wrong:
             raise fail(f"{arguments.stack}: IAM's policy validation refuses what the apply would send: {'; '.join(wrong)}")
+        elsewhere = held_elsewhere(c, arguments.stack, stack, plan)
+        if elsewhere:
+            raise fail(f"{arguments.stack}: the plan would create what another stack's state already holds: "
+                       f"{'; '.join(elsewhere[:10])} ({len(elsewhere)} in all). A declaration that moved takes its state with "
+                       "it (contract state.moves); a new resource takes an address no other stack has")
         holds = still_held(plan)
         if holds:
             raise fail(f"{arguments.stack}: the apply would delete what running tasks still hold, which the API refuses: "
@@ -976,8 +1052,9 @@ def run(arguments: argparse.Namespace) -> int:
             print(after_apply(arguments.stack), flush=True)
         return code
     finally:
-        for path in (inputs, plan_file, backend, work / "release.tfvars.json"):
+        for path in (inputs, plan_file, backend, override, work / "release.tfvars.json"):
             path.unlink(missing_ok=True)
+        shutil.rmtree(work / "moves", ignore_errors=True)
 
 
 def after_apply(name: str) -> str | None:
