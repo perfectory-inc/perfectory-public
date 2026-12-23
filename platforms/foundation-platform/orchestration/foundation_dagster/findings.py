@@ -45,6 +45,13 @@ tables are materialized before the check fails the run, so what reads them start
 stopped every file of its lane). The load reports `to_see` in its findings, {} from a clean run: each name (a file's
 slug) is in the alarm, sent again when another joins (alerts.NAMES), and its reasons stand here.
 
+source_taken: WARN when the ledger held something newer than the table that a Silver refresh could not load (SILVER_COMMAND):
+a release that lacks a file, or an object its lane cannot read. The refresh printed it to stdout, and nobody saw
+`skipped_incomplete_release=20261025` for six days (2026-12-10). A release's files arrive over days, so the incident is
+sent for what is still left out WAITS after it was first seen (alerts.judge_findings), and not again for the same one.
+The refresh reports `left_out` in its findings, {name: why}, {} when it took everything; a land lane's editions step
+reports it, not its commit, which such a release never starts (edition_lane.py).
+
 Only the bake's command reports served_current, heads_warm and first_sido_held (COMMAND), the bake's and the profile
 export's served_matches_gold (VERIFYING_COMMANDS), only the versions command
 base_pins_held (VERSIONS_COMMAND) and only the edition collector served_edition_current (EDITION_COMMAND), so only their
@@ -58,6 +65,8 @@ did not materialize (every collector's freshness, definitions.freshness_policy),
 (alerts.judge_behind) and a sensor whose stored state a hand set against its code (alerts.judge_drift).
 """
 
+import datetime
+
 from dagster import AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, MetadataValue
 
 from foundation_dagster import collect_lane
@@ -69,8 +78,11 @@ FIRST_SIDO_HELD = "first_sido_held"
 SERVED_EDITION_CURRENT = "served_edition_current"
 SERVED_MATCHES_GOLD = "served_matches_gold"
 LOAD_CLEAN = "load_clean"
+SOURCE_TAKEN = "source_taken"
 CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM, FIRST_SIDO_HELD, SERVED_EDITION_CURRENT, SERVED_MATCHES_GOLD,
-          LOAD_CLEAN)
+          LOAD_CLEAN, SOURCE_TAKEN)
+# How long what a failed check names must stay before it is an incident; a check not here is one at once.
+WAITS = {SOURCE_TAKEN: datetime.timedelta(days=3)}
 # The summary's entry a command reports them in.
 SUMMARY_KEY = "findings"
 # The command that reports them: the by-PNU bake's (by_pnu_bake_lane.rs, foundation_publisher_core::pipes::Findings).
@@ -86,6 +98,8 @@ PROFILE_COMMAND = VERIFYING_COMMANDS[1]
 # The commands that report load_clean: every load of Bronze objects in passes (silver_load_lane.rs run_passes).
 LOAD_COMMANDS = ("run-court-auction-silver", "run-data-go-kr-file-data-silver", "run-legal-dong-code-snapshot-silver",
                  "run-onbid-public-auction-silver", "run-rt-molit-real-transaction-silver")
+# The command that reports source_taken: every hub and land lane's Silver refresh (silver_refresh.rs).
+SILVER_COMMAND = "run-silver-refresh"
 # The metadata key of the things a failed check found bad, by name (alerts.py reads it).
 NAMES = "names"
 
@@ -113,7 +127,10 @@ def specs(key, command):
             "(findings.py)."))] * (command == EDITION_COMMAND) + [
         AssetCheckSpec(LOAD_CLEAN, asset=key, blocking=True, description=(
             "Every object the load owed is loaded, in time, and none needs a person's look (findings.py)."))] * (
-        command in LOAD_COMMANDS)
+        command in LOAD_COMMANDS) + [
+        AssetCheckSpec(SOURCE_TAKEN, asset=key, description=(
+            "The ledger holds no release or object newer than the table that the run could not load "
+            "(findings.py)."))] * (command == SILVER_COMMAND)
 
 
 def results(key, summary):
@@ -160,11 +177,12 @@ def results(key, summary):
                       "live drifted": int(verified.get("live_drifted") or 0),
                       "live failed": int(verified.get("live_failed") or 0),
                       "differing": ", ".join(verified.get("differing") or []) or "none"}))
-    to_see = found.get("to_see")
-    if isinstance(to_see, dict):
-        results.append(AssetCheckResult(
-            check_name=LOAD_CLEAN, asset_key=key, passed=not to_see, severity=AssetCheckSeverity.ERROR,
-            metadata={NAMES: ", ".join(sorted(to_see)), "reasons": MetadataValue.json(to_see)} if to_see else {}))
+    for check, severity, named in ((LOAD_CLEAN, AssetCheckSeverity.ERROR, found.get("to_see")),
+                                   (SOURCE_TAKEN, AssetCheckSeverity.WARN, found.get("left_out"))):
+        if isinstance(named, dict):
+            results.append(AssetCheckResult(
+                check_name=check, asset_key=key, passed=not named, severity=severity,
+                metadata={NAMES: ", ".join(sorted(named)), "reasons": MetadataValue.json(named)} if named else {}))
     lost = found.get("lost_base_pins")
     if isinstance(lost, dict):
         results.append(AssetCheckResult(check_name=BASE_PINS_HELD, asset_key=key, passed=not lost,

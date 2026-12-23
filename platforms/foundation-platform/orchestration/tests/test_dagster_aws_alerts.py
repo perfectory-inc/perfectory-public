@@ -502,6 +502,56 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         cursor, sent = run_and_tick(cursor)
         self.assertIn("Lane recovered", sent[-1])
 
+    def test_what_a_silver_refresh_left_out_is_sent_once_when_it_stays_past_its_wait(self):
+        from dagster import AssetKey, AssetSpec, Definitions, MaterializeResult, multi_asset
+
+        findings, key = self.alerts.findings, AssetKey(["silver", "x", "editions"])
+        left_out, clock = {}, [1_000_000.0]
+        day = 86_400
+
+        @multi_asset(specs=[AssetSpec(key)], check_specs=findings.specs(key, findings.SILVER_COMMAND))
+        def editions():
+            yield MaterializeResult(asset_key=key)
+            yield from findings.results(key, {findings.SUMMARY_KEY: {"left_out": dict(left_out)}})
+
+        repository = Definitions(assets=[editions]).get_repository_def()
+
+        def tick(cursor=None, run=False, days=0):
+            if run:
+                self.launch(editions, "x_silver")
+            clock[0] += days * day
+            before = len(self.topic.messages)
+            with mock.patch.object(self.alerts, "get_current_timestamp", lambda: clock[0]):
+                cursor = self.tick(repository, cursor)
+            return cursor, self.texts()[before:]
+
+        cursor, _ = tick()
+        left_out["x 20990101"] = "the ledger lacks a file of this release"
+        cursor, sent = tick(cursor, run=True)
+        self.assertEqual(sent, [], "its files may still be arriving")
+        # Another run that finds it again does not start its wait again.
+        left_out["x 20990201"] = "the ledger lacks a file of this release"
+        cursor, sent = tick(cursor, run=True, days=2)
+        self.assertEqual(sent, [])
+        # No run since: the tick itself sees the wait end.
+        cursor, sent = tick(cursor, days=1)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("check `source_taken`", sent[0])
+        self.assertIn("`x 20990101`", sent[0])
+        self.assertNotIn("20990201", sent[0])
+        cursor, sent = tick(cursor)
+        self.assertEqual(sent, [])
+        cursor, sent = tick(cursor, days=2)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("`x 20990201`", sent[0])
+        self.assertNotIn("20990101", sent[0])
+        left_out.clear()
+        cursor, sent = tick(cursor, run=True)
+        self.assertIn("Lane recovered", sent[-1])
+        # Left out again later: it waits again.
+        left_out["x 20990101"] = "the ledger lacks a file of this release"
+        self.assertEqual(tick(cursor, run=True)[1], [])
+
     def test_a_service_left_behind_its_gold_is_its_lanes_incident_until_a_run_serves_the_gold_head(self):
         from dagster import AssetKey, AssetSpec, Definitions, MaterializeResult, multi_asset
 

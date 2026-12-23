@@ -51,8 +51,8 @@ import datetime
 import json
 import os
 
-from dagster import (AssetKey, DagsterEventType, DagsterRunStatus, DefaultSensorStatus, Definitions, RunsFilter,
-                     SensorEvaluationContext, SkipReason, StaticPartitionsDefinition, sensor)
+from dagster import (AssetKey, DagsterEventType, DagsterRunStatus, DefaultSensorStatus, Definitions, MetadataValue,
+                     RunsFilter, SensorEvaluationContext, SkipReason, StaticPartitionsDefinition, sensor)
 from dagster._core.definitions.data_version import CachingStaleStatusResolver, StaleCauseCategory, StaleStatus
 from dagster._core.event_api import RunStatusChangeRecordsFilter
 from dagster._core.loader import LoadingContext
@@ -336,7 +336,7 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
         # sensor's start was its predecessors' to send.
         state = {"after": newest_status_change(instance), "open": {}, "seen": {
             key.to_user_string(): record.updated_at.timestamp() for key, record in freshness.items()}}
-        judge_findings(instance, context.repository_def.asset_graph, state)
+        judge_findings(instance, context.repository_def.asset_graph, state, get_current_timestamp())
         context.update_cursor(json.dumps(state, sort_keys=True))
         return SkipReason("started at the newest run status change; nothing sent")
     state = json.loads(context.cursor)
@@ -376,7 +376,7 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
         elif record.freshness_state.value == "PASS" and opened.get(name) == asset:
             del opened[name]
             sent += publish(lane_recovered(name, f"asset `{asset}` is fresh"))
-    for judge in (lambda: judge_findings(instance, context.repository_def.asset_graph, state),
+    for judge in (lambda: judge_findings(instance, context.repository_def.asset_graph, state, get_current_timestamp()),
                   lambda: judge_behind(instance, context.repository_def.asset_graph, state, get_current_timestamp()),
                   lambda: judge_drift(instance, context.repository_def, state)):
         if not spent():
@@ -393,10 +393,12 @@ def finding_checks(asset_graph):
                   key=lambda key: key.to_user_string())
 
 
-def judge_findings(instance, asset_graph, state):
+def judge_findings(instance, asset_graph, state, now):
     """The lanes' findings checks newly evaluated since the cursor (`state["checks"]`, a storage id per check): a failure
     opens the lane's incident unless one is open, the same check passing again ends it; one that names (NAMES) something
-    it had not is sent though an incident is open (its run's failure opened it, or an earlier name). A cursor without them (the
+    it had not is sent though an incident is open (its run's failure opened it, or an earlier name). What a check of
+    findings.WAITS names counts only once it was named that long (`state["waiting"]`: when each was first seen), so its
+    evaluation is read again until then. A cursor without them (the
     sensor's first tick, or one from before them) starts at their newest evaluations and sends nothing. Answers how
     many it sent."""
     keys = finding_checks(asset_graph)
@@ -405,13 +407,25 @@ def judge_findings(instance, asset_graph, state):
         state["checks"] = {key.to_user_string(): newest[0] for key, newest in newest_of.items()}
         return 0
     opened, told, sent = state["open"], state.setdefault("named", {}), 0
+    waiting = state.setdefault("waiting", {})
     for key in keys:
         newest = newest_of.get(key)
         check = key.to_user_string()
         if newest is None or newest[0] <= state["checks"].get(check, -1):
             continue
         record_id, passed, metadata, run_id = newest
-        state["checks"][check] = record_id
+        since = waiting.pop(check, {})
+        if key.name in findings.WAITS and not passed and NOT_JUDGED not in metadata:
+            named, _ = new_names(metadata, [])
+            waiting[check] = since = {each: since.get(each, now) for each in named}
+            due = [each for each in named if now - since[each] >= findings.WAITS[key.name].total_seconds()]
+            if not due:
+                continue
+            metadata = {**metadata, NAMES: MetadataValue.text(", ".join(due))}
+            if due == named:
+                state["checks"][check] = record_id
+        else:
+            state["checks"][check] = record_id
         if NOT_JUDGED in metadata:
             continue
         name = asset_lane(instance, key.asset_key)

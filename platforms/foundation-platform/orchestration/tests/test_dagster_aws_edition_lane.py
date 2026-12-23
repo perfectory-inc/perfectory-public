@@ -70,6 +70,14 @@ class ALaneByEdition(unittest.TestCase):
         self.assertTrue(inputs)
         self.assertEqual(set(self.graph.get(self.edition_lane.editions_key(JOB_ID)).parent_keys), set(inputs))
 
+    def test_the_editions_say_what_the_ledger_holds_that_no_edition_took(self):
+        # A release that is not complete starts no commit, so the lane's own step would never say it.
+        checks = {key for key in self.graph.asset_check_keys if key.name == "source_taken"}
+        editions = self.edition_lane.editions_key(JOB_ID)
+        self.assertIn(dagster.AssetCheckKey(editions, "source_taken"), checks)
+        lanes = [job for job, lane in CONTRACT["collect"]["lanes"].items() if lane["command"] == "run-silver-refresh"]
+        self.assertEqual(len(checks), len(lanes), "one a lane")
+
     def test_a_commit_takes_only_the_owed_editions_exported_at_the_exports_version(self):
         instance = dagster.DagsterInstance.ephemeral()
         version = self.module.export_version(JOB_ID, self.lane, self.declaration)
@@ -135,10 +143,14 @@ class ALaneByEdition(unittest.TestCase):
     def test_the_editions_step_adds_each_new_edition_as_a_partition(self):
         instance = dagster.DagsterInstance.ephemeral()
         instance.add_dynamic_partitions(f"{JOB_ID}_editions", ["20990101"])
-        env, _ = self.run_step(self.edition_lane.editions_key(JOB_ID), {"editions": ["20990101", "20990201"]},
+        env, _ = self.run_step(self.edition_lane.editions_key(JOB_ID), {
+            "editions": ["20990101", "20990201"], "findings": {"left_out": {"x 20990301": "it lacks a file"}}},
                                instance=instance)
         self.assertEqual(env[f"{self.lane['env_prefix']}_STEP"], "editions")
         self.assertEqual(instance.get_dynamic_partitions(f"{JOB_ID}_editions"), ["20990101", "20990201"])
+        taken = dagster.AssetCheckKey(self.edition_lane.editions_key(JOB_ID), "source_taken")
+        [record] = instance.event_log_storage.get_asset_check_execution_history(taken, limit=1)
+        self.assertFalse(record.event.asset_check_evaluation.passed)
 
     def test_an_export_runs_its_partitions_edition_and_records_its_handoffs(self):
         summary = {"edition": "20990101", "rows": 5, "handoffs": ["work/x/a.parquet"]}

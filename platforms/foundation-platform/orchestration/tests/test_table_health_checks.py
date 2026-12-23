@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import sys
 import unittest
 
@@ -15,6 +16,8 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PLATFORM / "scripts/ops"))
 
 from test_internal_http import load_quality_job  # noqa: E402
+
+from foundation_dagster import table_health  # noqa: E402
 
 try:
     import duckdb
@@ -165,6 +168,28 @@ class TheTableChecks(unittest.TestCase):
             "99": {"read": 20, "dropped": {}, "replaced": 0}, "98": {"read": 20, "dropped": {}, "replaced": 0}}}
         found, _ = self.run_checks(before, [ROWS], previous, account=rebuilt)
         self.assertTrue(found["contract_rows_by_sido"][0], "a rebuild made again empty starts from nothing")
+
+    def test_a_rule_that_rejects_a_larger_share_than_before_warns(self):
+        def judged(read, dropped, previous):
+            account = {"groups": {"99": {"read": read, "dropped": dropped, "replaced": 0}}} if read else {}
+            passed, found = table_health.rejected_verdict(account, previous)
+            return passed, json.loads(found["shares"]) if "shares" in found else None, found.get("names")
+
+        shares = {"invalid_area_m2": 0.01}
+        self.assertEqual(judged(100_000, {"invalid_area_m2": 1_000}, None), (True, shares, None), "the first is the baseline")
+        self.assertEqual(judged(100_000, {"invalid_area_m2": 2_000}, shares)[0], True)
+        self.assertEqual(judged(100_000, {"invalid_area_m2": 2_001}, shares)[::2], (False, "invalid_area_m2"))
+        self.assertEqual(judged(100_000, {"blank_unit": 101}, shares)[::2], (False, "blank_unit"), "a rule new to reject")
+        self.assertEqual(judged(500, {"invalid_area_m2": 100}, shares)[0], True, "too few rows to tell")
+        self.assertEqual(judged(0, {}, shares), (True, shares, None), "a run that read nothing keeps the last shares")
+        self.assertEqual(judged(0, {}, None), (True, None, None))
+        self.assertEqual(judged(1_000, {"blank_line": 900}, {}), (True, {}, None), "no rule rejected these")
+
+    def test_the_reasons_that_are_no_rejection_are_the_row_accounts_own(self):
+        source = (pathlib.Path(table_health.__file__).resolve().parents[2] / "crates" / "publisher"
+                  / "foundation-publisher-core" / "src" / "lakehouse_data_commit" / "row_account.rs").read_text("utf-8")
+        own = re.findall(r'pub const [A-Z_]+: Self = Self\(Cow::Borrowed\("(\w+)"\)\);', source)
+        self.assertEqual(sorted(own), sorted(table_health.NOT_A_REJECTION))
 
     def test_a_few_removals_pass(self):
         before = [(f"99999{i:014d}", None, None, None, "current") for i in range(10_000)]

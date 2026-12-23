@@ -576,8 +576,8 @@ fn an_object_the_export_would_refuse_is_left_out_and_named() -> anyhow::Result<(
     let candidates = land::candidates(&rule(), &measured, converts_price)?;
     assert_eq!(candidates.found.len(), 1);
     assert_eq!(candidates.refused.len(), 2, "{:?}", candidates.refused);
-    assert!(candidates.refused[0].contains("SYNTHETIC-02"));
-    assert!(candidates.refused[1].contains("no date"));
+    assert!(candidates.refused[0].0.contains("SYNTHETIC-02"));
+    assert!(candidates.refused[1].1.contains("no date"));
     // Without it 98 is uncovered, so there is no release rather than a guessed one.
     assert!(land::select(&rule(), &candidates.found, Some(&sido(&["97", "98"])?)).is_err());
     Ok(())

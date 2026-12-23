@@ -214,9 +214,11 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
         self.assertTrue(found[(first.asset_key, first.name)].passed)
         for key in keys[1:]:
             evaluation = found[(key.asset_key, key.name)]
+            if key.name == module.ROWS_REJECTED:
+                self.assertTrue(evaluation.passed, "the run's commits recorded no rejected row")
+                continue
             self.assertFalse(evaluation.passed)
             self.assertEqual(evaluation.severity, dagster.AssetCheckSeverity.ERROR, key)
-
 
     def test_a_current_table_the_lane_writes_is_not_read_for_a_contract_it_does_not_have(self):
         # 2026-12-17: gold_search_name_versions_build loaded, then its contract step failed reading
@@ -256,6 +258,8 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
         profiles = (PUBLISHER / "industrial_complex_gold_profile_export.rs").read_text(encoding="utf-8")
         builds = (PUBLISHER / "kind_versions_build.rs").read_text(encoding="utf-8")
         passes = (PUBLISHER / "silver_load_lane.rs").read_text(encoding="utf-8")
+        refresh = (REPOSITORY / "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src"
+                   / "remote_lakehouse_job/silver_refresh.rs").read_text(encoding="utf-8")
         self.assertRegex(NATIONAL_CHECKS.read_text(encoding="utf-8"),
                          r"if let Some\(gate\) = check\.bound \{[^}]*gate_verdict\(\s*gate,")
         declared, unreported = set(), set()
@@ -280,6 +284,9 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                     continue
                 elif spec.name == findings.LOAD_CLEAN and lane["command"] in findings.LOAD_COMMANDS \
                         and '"to_see": found' in passes:
+                    continue
+                elif spec.name == findings.SOURCE_TAKEN and lane["command"] == findings.SILVER_COMMAND \
+                        and '"left_out": left_out' in refresh:
                     continue
                 elif spec.name == findings.FIRST_SIDO_HELD and lane["command"] == findings.COMMAND \
                         and "findings.first_sido = Some(" in bake:

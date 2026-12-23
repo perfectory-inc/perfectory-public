@@ -25,6 +25,7 @@ from dagster import (AllPartitionMapping, AssetDep, AssetKey, AssetRecordsFilter
 from dagster._core.definitions.data_version import CODE_VERSION_TAG
 
 from foundation_dagster import collect_lane
+from foundation_dagster import findings
 from foundation_dagster import instigators
 
 EDITIONS, EXPORTS = "editions", "exports"
@@ -144,7 +145,7 @@ def definitions(job_id, lane, platform, job_list, deps, versions, started, launc
             raise collect_lane.step_failure(context, job_id, key.path[-1], error, load=False) from None
 
     @asset(key=owed_key, group_name=group, deps=deps, code_version=versions[0], retry_policy=retry_policy,
-           automation_condition=started, kinds={"iceberg"},
+           automation_condition=started, kinds={"iceberg"}, check_specs=findings.specs(owed_key, lane["command"]),
            description=f"The editions {job_id}'s table lacks, oldest first: each a partition of its exports.")
     def editions(context):
         answer = run(context, owed_key, step_environment(lane, EDITIONS))
@@ -157,7 +158,8 @@ def definitions(job_id, lane, platform, job_list, deps, versions, started, launc
             context.instance.add_dynamic_partitions(parts.name, added)
             context.log.info(f"{job_id}: new editions {added}")
         return MaterializeResult(data_version=DataVersion(digest(owed)),
-                                 metadata={EDITIONS: owed, "added": added, "outcome": answer["outcome"]})
+                                 metadata={EDITIONS: owed, "added": added, "outcome": answer["outcome"]},
+                                 check_results=findings.results(owed_key, answer["report"].summary))
 
     @asset(key=export_key, group_name=group, partitions_def=parts, deps=[owed_key], code_version=versions[1],
            retry_policy=retry_policy, automation_condition=export_condition(), kinds={"parquet"},

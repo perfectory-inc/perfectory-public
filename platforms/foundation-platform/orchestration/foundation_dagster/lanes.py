@@ -106,6 +106,7 @@ from foundation_dagster import by_pnu_rollback, refetch, rehearsal_lane  # noqa:
 from foundation_dagster import restored_database  # noqa: E402
 from foundation_dagster import sido_partitions  # noqa: E402
 from foundation_dagster import source_read_checks  # noqa: E402
+from foundation_dagster import table_health  # noqa: E402
 from foundation_dagster import task_lane  # noqa: E402
 from foundation_dagster import tile_lane, tile_manifest  # noqa: E402
 from foundation_dagster import acceptance_gates  # noqa: E402
@@ -514,6 +515,8 @@ CHECK_MODULES = "platforms/foundation-platform/orchestration/foundation_dagster/
 # What a run's commits of a table said became of the rows they read, on its materialization
 # (foundation_publisher_core lakehouse_data_commit::row_account::ROW_ACCOUNT).
 ROW_ACCOUNT = "row_account"
+# The check of what each rule of a table's load rejected (table_health.rejected_verdict).
+ROWS_REJECTED = "rows_rejected"
 
 
 def commanded(gate):
@@ -834,7 +837,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                   "The run read its source to the end (changed or unchanged) and saved its state.")),
                               *unfetched_specs, *time_limit_specs, *stop_specs, *summary_specs, *gate_specs(keys),
                               # Whether a serving run left the service behind its Gold (findings.py, W134).
-                              *findings.specs(key, lane["command"]), *sido_partitions.specs(key, parts)])
+                              # A lane by edition reports them on its editions (edition_lane.py).
+                              *([] if edition_lane.by_edition(lane) else findings.specs(key, lane["command"])),
+                              *sido_partitions.specs(key, parts)])
     def collector(context, config: sido_partitions.RunScope):
         import boto3
 
@@ -1335,7 +1340,10 @@ def contract_definitions(job_id, lane, platform, declaration):
     @multi_asset_check(name=f"{job_id}_contract", can_subset=True, specs=[
         AssetCheckSpec(check, asset=table_key(table), blocking=True,
                        description=f"{check} of the data contract of {table} (contract_rules.py), after each load.")
-        for table, check in pairs])
+        for table, check in pairs] + [
+        AssetCheckSpec(ROWS_REJECTED, asset=table_key(table), description=(
+            f"No rule of {table}'s load rejected a larger share of what it read than before (table_health.py)."))
+        for table in tables])
     def contract(context):
         import boto3
 
@@ -1365,7 +1373,15 @@ def contract_definitions(job_id, lane, platform, declaration):
         if any(not result.passed and result.severity == AssetCheckSeverity.ERROR for _, result in judged):
             # A blocking check that refused fails the run; the same tables meet the same rule in a new run.
             collect_lane.no_run_retry(context)
-        yield from in_selection((result for _, result in judged), context,
+        last = latest_evaluations(context.instance)([(table, ROWS_REJECTED) for table in tables])
+
+        def rejected(table):
+            shares = last.get((table, ROWS_REJECTED), (True, {}))[1].get("shares")
+            passed, metadata = table_health.rejected_verdict(accounts[table], None if shares is None else json.loads(shares))
+            return AssetCheckResult(asset_key=table_key(table), check_name=ROWS_REJECTED, passed=passed,
+                                    severity=AssetCheckSeverity.WARN, metadata=metadata)
+
+        yield from in_selection((*(result for _, result in judged), *map(rejected, tables)), context,
                                 unjudged="the contract step gave no verdict of it")
         # A table the lane rebuilds was judged on its rebuild's branch (collect_lane.contract_checks): published when
         # none of its blocking checks refused it, `main` left as it is otherwise.

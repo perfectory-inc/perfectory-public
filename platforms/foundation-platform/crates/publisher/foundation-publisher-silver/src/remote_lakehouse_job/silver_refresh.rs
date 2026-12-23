@@ -23,7 +23,7 @@
 //! table's own record, the lane's existing export, the same load.
 use foundation_publisher_core::code_change;
 use foundation_shared_kernel::settings;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{ensure, Context};
 use lakehouse_infrastructure::IcebergRestCatalog;
@@ -111,8 +111,12 @@ pub(super) async fn run() -> anyhow::Result<()> {
     if lane.contract()?.land.is_some() {
         return run_land(lane, &mut lookup, plan).await;
     }
-    let line = run_lane(lane, &mut lookup, plan).await?.0;
-    finish(&line, plan, serde_json::json!({ "line": line }));
+    let (line, _, left_out) = run_lane(lane, &mut lookup, plan).await?;
+    finish(
+        &line,
+        plan,
+        serde_json::json!({ "line": line, "findings": { "left_out": left_out } }),
+    );
     Ok(())
 }
 
@@ -134,6 +138,23 @@ fn finish(line: &str, plan: bool, summary: serde_json::Value) {
         "unchanged"
     };
     foundation_publisher_core::pipes::outcome(word, Some(&summary));
+}
+
+/// What the ledger holds newer than the table that a run could not load, by name (a lane's release, an object), and why:
+/// the `source_taken` check says one that stays (orchestration/foundation_dagster/findings.py).
+type LeftOut = BTreeMap<String, String>;
+
+/// The releases of `lane` a run skipped because they are not complete.
+fn incomplete(lane: &str, releases: impl IntoIterator<Item = String>) -> LeftOut {
+    releases
+        .into_iter()
+        .map(|release| {
+            (
+                format!("{lane} {release}"),
+                "the ledger lacks a file of this release".to_owned(),
+            )
+        })
+        .collect()
 }
 
 /// The family lanes of `selected` (comma-separated tables), all of them when nothing is selected.
@@ -166,6 +187,7 @@ async fn run_family(
     ensure!(!lanes.is_empty(), "the HUB lane family has no lanes");
     let mut changed = Vec::new();
     let mut finished = Vec::new();
+    let mut left_out = LeftOut::new();
     let mut resumes = None;
     for lane in lanes {
         // A lane that would start too late to end inside the unit waits for the next run: a
@@ -176,7 +198,8 @@ async fn run_family(
             resumes = Some(lane.id());
             break;
         }
-        let (line, decision) = run_lane(lane, lookup, plan).await?;
+        let (line, decision, lane_left_out) = run_lane(lane, lookup, plan).await?;
+        left_out.extend(lane_left_out);
         // A lane's line is not the run's: the script reads the last `silver-refresh-outcome`.
         println!(
             "{}",
@@ -201,7 +224,7 @@ async fn run_family(
     finish(
         &line,
         plan,
-        serde_json::json!({ "line": line, "tables": finished }),
+        serde_json::json!({ "line": line, "tables": finished, "findings": { "left_out": left_out } }),
     );
     Ok(())
 }
@@ -212,12 +235,12 @@ pub(super) fn family_lane_line(line: &str) -> String {
         .replacen("silver-refresh-plan ", "silver-refresh-lane-plan ", 1)
 }
 
-/// One lane's refresh: its outcome line and its decision.
+/// One lane's refresh: its outcome line, its decision and what it left out.
 async fn run_lane(
     lane: Lane,
     lookup: &mut impl FnMut(&str) -> Option<String>,
     plan: bool,
-) -> anyhow::Result<(String, Decision)> {
+) -> anyhow::Result<(String, Decision, LeftOut)> {
     let contract = lane.contract()?;
     let runtime = runtime(lane, lookup)?;
     // One step at a time: the ledger read, then nothing else.
@@ -235,20 +258,19 @@ async fn run_lane(
     pool.close().await;
     let ledger = ledger?;
     if contract.releases_each_object {
-        return refresh_each_object(&contract, &ledger, &runtime, plan).await;
+        let (line, decision) = refresh_each_object(&contract, &ledger, &runtime, plan).await?;
+        return Ok((line, decision, LeftOut::new()));
     }
     // Every complete release, oldest first: each newer than the newest the table holds loads, one commit each, so a
     // rebuilt table replays the ledger's history; an older one decides `newer_release_loaded` and reads nothing.
     let releases = release::select_all(&contract.roles, &ledger)?;
-    if let Some(newest) = releases.last() {
-        for month in &newest.skipped_incomplete {
-            println!(
-                "silver-refresh lane={} skipped_incomplete_release={}",
-                lane.id(),
-                crate::hub_provider_release::ProviderMonth::containing(*month).vintage()
-            );
-        }
-    }
+    let left_out = incomplete(
+        lane.id(),
+        releases
+            .iter()
+            .flat_map(|release| &release.skipped_incomplete)
+            .map(|month| crate::hub_provider_release::ProviderMonth::containing(*month).vintage()),
+    );
     let catalog = lakehouse_catalog().await?;
     // The run's line: the newest release it loaded, else the newest release.
     let (mut loaded, mut held) = (None, None);
@@ -291,7 +313,7 @@ async fn run_lane(
         let loads = !matches!(decision, Decision::Unchanged(_));
         if loads && plan {
             // A plan names the first release a run would load.
-            return Ok((line, decision));
+            return Ok((line, decision, left_out));
         }
         if loads {
             println!("{line}");
@@ -300,9 +322,10 @@ async fn run_lane(
             held = Some((line, decision));
         }
     }
-    loaded
+    let (line, decision) = loaded
         .or(held)
-        .context("the ledger holds no complete release")
+        .context("the ledger holds no complete release")?;
+    Ok((line, decision, left_out))
 }
 
 /// The run's catalog (`CatalogSettings`: on Lakekeeper, the lane's client).
@@ -324,7 +347,7 @@ pub(super) enum LandStep {
     Export(String),
     /// Every release the table lacks, oldest first, each whose export Dagster recorded (with the rows it converted,
     /// when it converted every region); the first without one ends the run, so no edition commits before an older one.
-    Commit(std::collections::BTreeMap<String, Exported>),
+    Commit(BTreeMap<String, Exported>),
 }
 
 /// What Dagster recorded of an edition's export (`edition_lane.exported`): the rows it converted (none: its handoffs
@@ -333,7 +356,7 @@ pub(super) enum LandStep {
 pub(super) struct Exported {
     pub rows: Option<u64>,
     #[serde(default)]
-    pub rejected_row_reasons: std::collections::BTreeMap<String, u64>,
+    pub rejected_row_reasons: BTreeMap<String, u64>,
 }
 
 /// The step of a land lane's run: `<prefix>_STEP`, an export's `<prefix>_EDITION`, a commit's `<prefix>_EXPORTED`
@@ -394,9 +417,6 @@ async fn refresh_land(
     let export = crate::land_use_silver_export::export_command(&contract.export)
         .context("a land lane runs a land export")?;
     let candidates = land::candidates(rule, measured, |name| export.converts_member(name))?;
-    for refused in &candidates.refused {
-        println!("silver-refresh lane={lane} refused_object={refused}");
-    }
     let catalog = lakehouse_catalog().await?;
     let sido = match rule.completeness {
         land::Completeness::Sido => Some(land::read_sido_calendar(&catalog).await?),
@@ -406,13 +426,16 @@ async fn refresh_land(
     // loads, one commit each, so a rebuilt table replays the ledger's history; an older one decides
     // `newer_release_loaded` and reads nothing.
     let releases = land::select_all(rule, &candidates.found, sido.as_ref())?;
-    if let Some(newest) = releases.last() {
-        for skipped in &newest.skipped_incomplete {
-            println!("silver-refresh lane={lane} skipped_incomplete_release={skipped}");
-        }
-    }
     match step {
         LandStep::Editions => {
+            // Reported by this step alone: a release that is not complete starts no export and no commit.
+            let mut left_out = incomplete(
+                lane,
+                releases
+                    .iter()
+                    .flat_map(|release| release.skipped_incomplete.clone()),
+            );
+            left_out.extend(candidates.refused.iter().cloned());
             let ingested = catalog
                 .load_ingested_batch_objects(contract.table)
                 .await?
@@ -446,7 +469,7 @@ async fn refresh_land(
             let line = editions_line(contract.lane, &editions);
             Ok((
                 line.clone(),
-                serde_json::json!({ "line": line, "editions": editions }),
+                serde_json::json!({ "line": line, "editions": editions, "findings": { "left_out": left_out } }),
             ))
         }
         LandStep::Export(edition) => {
@@ -462,8 +485,7 @@ async fn refresh_land(
             let rows: Option<u64> = handoffs.iter().map(|(_, rows, _)| *rows).sum();
             // What the regions read and rejected, by reason: Dagster keeps it on the export and gives it to the
             // commit with the rows (edition_lane.exported), for the release's row account.
-            let mut unkept: std::collections::BTreeMap<String, u64> =
-                std::collections::BTreeMap::new();
+            let mut unkept: BTreeMap<String, u64> = BTreeMap::new();
             for rows in handoffs.iter().flat_map(|(_, _, unkept)| unkept) {
                 *unkept.entry(rows.reason.name().to_owned()).or_default() += rows.rows;
             }
@@ -535,7 +557,7 @@ async fn commit_land(
     rule: &land::LandRule,
     candidates: &[land::Candidate],
     releases: &[land::LandRelease],
-    exported: &std::collections::BTreeMap<String, Exported>,
+    exported: &BTreeMap<String, Exported>,
     runtime: &Runtime,
     catalog: &IcebergRestCatalog,
     plan: bool,
@@ -762,7 +784,7 @@ pub(super) struct HubManifest {
     pub rejected_rows: u64,
     /// The rejected rows by reason (the export's `rejected_row_reasons`).
     #[serde(default)]
-    pub rejected_row_reasons: std::collections::BTreeMap<String, u64>,
+    pub rejected_row_reasons: BTreeMap<String, u64>,
     pub pnu_ok: u64,
     pub pnu_bad: u64,
     pub parts: Vec<HubPart>,

@@ -167,8 +167,8 @@ pub(in crate::remote_lakehouse_job) struct Candidate {
 pub(in crate::remote_lakehouse_job) struct Candidates {
     pub found: Vec<Candidate>,
     /// Objects whose members the export would refuse (two members it reads, a vintage that is
-    /// no date), for the log; they are never loaded.
-    pub refused: Vec<String>,
+    /// no date), each with why; they are never loaded.
+    pub refused: Vec<(String, String)>,
 }
 
 /// Reads the members of every object of the source. An object without a settled reading refuses
@@ -218,10 +218,12 @@ pub(in crate::remote_lakehouse_job) fn candidates(
             [] => continue,
             [name] if converted == 1 && converts(name.as_str()) => *name,
             many => {
-                result.refused.push(format!(
-                    "{} holds {} members the lane's rule reads and {converted} its export converts",
-                    object.object_key,
-                    many.len()
+                result.refused.push((
+                    object.object_key.clone(),
+                    format!(
+                        "holds {} members the lane's rule reads and {converted} its export converts",
+                        many.len()
+                    ),
                 ));
                 continue;
             }
@@ -261,9 +263,9 @@ pub(in crate::remote_lakehouse_job) fn candidates(
             continue;
         }
         if vintage.len() != 8 || NaiveDate::parse_from_str(&vintage, "%Y%m%d").is_err() {
-            result.refused.push(format!(
-                "{} names the vintage {vintage:?}, which is no date",
-                object.object_key
+            result.refused.push((
+                object.object_key.clone(),
+                format!("names the vintage {vintage:?}, which is no date"),
             ));
             continue;
         }

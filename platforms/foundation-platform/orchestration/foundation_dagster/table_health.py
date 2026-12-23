@@ -14,7 +14,9 @@ In its place every table is held, after each load that changed it, to three chec
 - `contract_resolution`: the rows the resolver placed (its identity column not null) and placed by an
   inferred method (`method_kind`), per group (`source` in its output), against the previous evaluation; in its output
   (`gold.place_link`) also each group's share of every outcome (the method that placed a row, or the reason none
-  did: the method list's names) and a sample of its unplaced rows, shown, not judged.
+  did: the method list's names) and a sample of its unplaced rows, shown, not judged;
+- `rows_rejected`: the share of the rows the run read that each rule of the load rejected, against the previous
+  evaluation (WARN).
 
 The previous evaluation is Dagster's own (the check's metadata in its event log; no second store), as
 place_identity_checks.py first read it. Every number is the acceptance gates' list's: `table_key_unique`,
@@ -33,6 +35,9 @@ from foundation_dagster import acceptance_gates
 KEY = "table_key_unique"
 ROWS = "table_rows_by_sido"
 RESOLUTION = "parcel_source_resolution"
+REJECTED = "table_rows_rejected"
+# The reasons of a row account that are no rejection by a rule of the load (row_account.rs `Reason`'s own names).
+NOT_A_REJECTION = ("unresolved_pnu", "duplicate_key", "blank_line", "outside_edition", "older_than_current")
 # The group of a table with no code column, and of a row whose code is empty.
 WHOLE = "all"
 NONE = "none"
@@ -134,6 +139,29 @@ def account_verdict(now, before, account, prop):
                    if expected.get(group, 0) != now.get(group, 0)}
     findings["unexplained_groups"] = json.dumps(unexplained, sort_keys=True)
     return not unexplained, findings
+
+
+def rejected_verdict(account, previous):
+    """(passed, findings) of the share of the rows a run read (`account`, account_verdict's) that each rule of the load
+    rejected, against `previous`, the shares by rule this check last recorded (None at the first): a rule grew when it
+    rejected more rows than the gate's floor and a share over the gate's growth of its last one. A run that read nothing
+    keeps the last shares."""
+    groups = (account.get("groups") or {}).values()
+    read, rejected = sum(flow["read"] for flow in groups), {}
+    for flow in groups:
+        for reason, rows in flow["dropped"].items():
+            if reason not in NOT_A_REJECTION and rows:
+                rejected[reason] = rejected.get(reason, 0) + rows
+    if not read:
+        return True, {"read": 0, **({"shares": json.dumps(previous, sort_keys=True)} if previous is not None else {})}
+    shares = {reason: rows / read for reason, rows in rejected.items()}
+    growth, floor = acceptance_gates.threshold(REJECTED, "share_growth"), acceptance_gates.argument(REJECTED, "floor_rows")
+    grew = {} if previous is None else {
+        reason: [previous.get(reason, 0), share] for reason, share in shares.items()
+        if rejected[reason] > floor and not (previous.get(reason) and growth.admits(share / previous[reason]))}
+    return not grew, {"read": read, "rejected": json.dumps(rejected, sort_keys=True),
+                      "shares": json.dumps(shares, sort_keys=True),
+                      **({"names": ", ".join(sorted(grew)), "grew": json.dumps(grew, sort_keys=True)} if grew else {})}
 
 
 def rows_verdict(now, previous, renumbered, account=None, prop=None):

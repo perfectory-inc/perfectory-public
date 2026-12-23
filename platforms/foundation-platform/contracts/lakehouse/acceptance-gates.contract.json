@@ -627,6 +627,42 @@
       }
     },
     {
+      "id": "table_rows_rejected",
+      "name": "A load rejects no more of what it reads than before",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "conformity",
+      "severity": "warning",
+      "description": "Of the rows a run's commits of a Lakekeeper table read (the shared commit's row_account), the share each rule of its converter rejected, against the share the check last recorded of that rule in Dagster's event log. A rule that rejected nothing before and rejects now counts as grown. The reasons that are no rejection (a blank line, a repeated key, a row of another edition or older than the current one) and an unplaced parcel, which parcel_source_resolution judges, are not counted. Declared on every table its data contract judges.",
+      "businessImpact": "The Dagster asset check fails (WARN, not blocking: the rows that passed are loaded) and is sent once, so a column the provider changed is seen the day its rows start to be dropped and not from a count nobody reads.",
+      "authoritativeDefinitions": [
+        {
+          "type": "decision",
+          "url": "ADR-0609"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/orchestration/foundation_dagster/table_health.py"
+        ],
+        "thresholds": {
+          "share_growth": {
+            "measure": "a rule's rejected share over the share it last rejected",
+            "mustBeLessOrEqualTo": 2,
+            "unit": "times",
+            "reason": "A source's own bad rows stay about the same share from one release to the next; a changed column makes a rule reject most of a file. Set 2026-12-23 without a per-table measurement, to be read again against the first releases."
+          }
+        },
+        "arguments": {
+          "floor_rows": {
+            "value": 100,
+            "unit": "rows",
+            "reason": "The fewest rejected rows of a rule that fail, the floor table_rows_by_sido uses: a daily load reads few rows, and a handful of bad ones doubles its share."
+          }
+        }
+      }
+    },
+    {
       "id": "industrial_complex_parts_add_up",
       "name": "An industrial complex's area is the sum of its parts'",
       "type": "custom",
