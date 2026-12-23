@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use crate::{
     audit,
+    papers::{Area, PaperStore, S3Papers},
     vault::{MemberKeys, S3MemberKeys},
     Answer, AppState,
 };
@@ -189,6 +190,9 @@ pub struct EraseSettings {
     /// Each member's data key (`s3://<bucket>/<prefix>/`): the erasure deletes theirs.
     #[arg(long = "contact-keys", env = foundation_shared_kernel::settings::names::MEMBER_API_CONTACT_KEYS, value_parser = non_blank)]
     pub contact_keys: String,
+    /// The members' papers (`s3://<bucket>/<prefix>/`): the erasure deletes theirs.
+    #[arg(long = "papers", env = foundation_shared_kernel::settings::names::MEMBER_API_PAPERS, value_parser = non_blank)]
+    pub papers: String,
     /// `<kind>=<days>` for each kind of `config/privacy-retention.contract.json` this store keeps after a leaving
     /// (`on_leave: keep`), which the erasure run passes: each must be one of [`EXPIRIES`], and every one of them given.
     #[arg(long = "keep", value_parser = kept)]
@@ -266,11 +270,55 @@ const LEFT_BEHIND: &str =
      WHERE a.object_key IS NOT NULL AND a.attempted_at < now() - interval '1 day' \
      AND NOT EXISTS (SELECT 1 FROM member.broker_document d WHERE d.object_key = a.object_key)";
 
+/// The papers staff were to paint that nobody needs painted now, named as [`PAPERS`]' are: uploaded over `$1` days ago for
+/// a listing that closed or a claim staff decided, or for neither. What an old member held there is for staff to paint.
+const NEEDED_NO_MORE: &str = "SELECT d.document_id, d.member_id, d.object_key FROM member.broker_document d \
+     WHERE (SELECT k.waits_for FROM member.paper_masking k WHERE k.document_id = d.document_id \
+            ORDER BY k.masked_at DESC, k.masking_id DESC LIMIT 1) IS NOT NULL \
+     AND d.document_type IN ('power_of_attorney', 'seal_certificate', 'title_deed') \
+     AND d.recorded_at < now() - make_interval(days => $1) \
+     AND NOT EXISTS (SELECT 1 FROM member.listing_document l WHERE l.document_id = d.document_id \
+         AND NOT coalesce((SELECT e.status = 'closed' FROM member.listing_event e \
+             WHERE e.listing_id = l.listing_id::text ORDER BY e.version DESC, e.occurred_at DESC LIMIT 1), false)) \
+     AND NOT EXISTS (SELECT 1 FROM member.business_claim c \
+         WHERE d.document_id IN (c.power_of_attorney, c.seal_certificate) \
+         AND NOT EXISTS (SELECT 1 FROM member.business_claim_review r WHERE r.claim_id = c.claim_id))";
+
+/// The members who left with a paper staff were to paint.
+const LEFT_WAITING: &str = "SELECT DISTINCT p.member_id FROM \
+     (SELECT document_id AS paper_id, member_id FROM member.broker_document \
+      UNION ALL SELECT certificate_id, member_id FROM member.business_certificate) p \
+     WHERE (SELECT k.waits_for FROM member.paper_masking k WHERE coalesce(k.document_id, k.certificate_id) = p.paper_id \
+            ORDER BY k.masked_at DESC, k.masking_id DESC LIMIT 1) IS NOT NULL \
+     AND (SELECT v.left_at FROM member.member_version v WHERE v.member_id = p.member_id \
+          ORDER BY v.version DESC LIMIT 1) IS NOT NULL";
+
+/// Deletes `object_key` of `member_id`, or with none all their papers, wherever they are.
+async fn end_paper(
+    papers: &dyn PaperStore,
+    member_id: Uuid,
+    object_key: Option<&str>,
+) -> anyhow::Result<()> {
+    for area in Area::ALL {
+        papers.delete(area, member_id, object_key).await?;
+    }
+    Ok(())
+}
+
+/// Deletes the pages staff were to paint of members who left, whose rows go with their erasure.
+async fn end_left_waiting(pool: &PgPool, papers: &dyn PaperStore) -> anyhow::Result<()> {
+    let members: Vec<Uuid> = sqlx::query_scalar(LEFT_WAITING).fetch_all(pool).await?;
+    for member_id in members {
+        papers.delete(Area::Waiting, member_id, None).await?;
+    }
+    Ok(())
+}
+
 /// Deletes each photo [`LEFT_BEHIND`] names, then the attempt that named it.
-async fn end_left_behind(pool: &PgPool, keys: &dyn MemberKeys) -> anyhow::Result<()> {
+async fn end_left_behind(pool: &PgPool, papers: &dyn PaperStore) -> anyhow::Result<()> {
     let photos: Vec<(Uuid, String)> = sqlx::query_as(LEFT_BEHIND).fetch_all(pool).await?;
     for (member_id, object_key) in photos {
-        keys.shred(member_id, Some(&object_key)).await?;
+        end_paper(papers, member_id, Some(&object_key)).await?;
         sqlx::query("DELETE FROM member.business_certificate_attempt WHERE object_key = $1")
             .bind(&object_key)
             .execute(pool)
@@ -279,16 +327,16 @@ async fn end_left_behind(pool: &PgPool, keys: &dyn MemberKeys) -> anyhow::Result
     Ok(())
 }
 
-/// Deletes each of `papers` (its id, its member, its file): the file, then its rows. How many it ended.
+/// Deletes each of the papers `past` (its id, its member, its file) from `papers`: the file, then its rows. How many it ended.
 async fn end_papers(
     pool: &PgPool,
-    keys: &dyn MemberKeys,
-    papers: Vec<(Uuid, Uuid, String)>,
+    papers: &dyn PaperStore,
+    past: Vec<(Uuid, Uuid, String)>,
 ) -> anyhow::Result<u64> {
     let mut ended = 0;
-    for (document_id, member_id, object_key) in papers {
+    for (document_id, member_id, object_key) in past {
         // The file first: a run failing after it leaves the rows, which the next run names and ends again.
-        keys.shred(member_id, Some(&object_key)).await?;
+        end_paper(papers, member_id, Some(&object_key)).await?;
         let mut tx = pool.begin().await?;
         for statement in PAPER_ROWS {
             sqlx::query(statement)
@@ -397,7 +445,7 @@ async fn restore_leaving(tx: &mut PgConnection, member_id: Uuid) -> sqlx::Result
 /// The store refuses a read or a write, or a paper's file is not deleted.
 pub async fn hold_left(
     pool: &PgPool,
-    keys: &dyn MemberKeys,
+    papers: &dyn PaperStore,
     waiting: &[Uuid],
     at_once: &[String],
 ) -> anyhow::Result<Vec<Value>> {
@@ -420,7 +468,7 @@ pub async fn hold_left(
         }
         let restored = restore_leaving(&mut tx, member_id).await?;
         tx.commit().await?;
-        let papers = sqlx::query_as(
+        let past = sqlx::query_as(
             "SELECT document_id, member_id, object_key FROM member.broker_document \
              WHERE member_id = $1 AND document_type = ANY($2)",
         )
@@ -428,10 +476,10 @@ pub async fn hold_left(
         .bind(at_once)
         .fetch_all(pool)
         .await?;
-        let papers = end_papers(pool, keys, papers).await?;
+        let ended = end_papers(pool, papers, past).await?;
         lines.push(
             json!({ "member_id": member_id, "waiting": true, "left_at_restored": restored,
-            "papers": papers }),
+            "papers": ended }),
         );
     }
     Ok(lines)
@@ -467,7 +515,7 @@ pub async fn ordered(
     Ok(())
 }
 
-/// Erases each of `members` and deletes each one's data key, then ends each kept kind past its days in `keep`.
+/// Erases each of `members` and deletes each one's data key and papers, then ends each kept kind past its days in `keep`.
 ///
 /// One line a member in the order given: what it deleted, `skipped: unknown` for an id the store never had, or
 /// `skipped: canary` for the canary. Each member's data key goes too, the unknown's as well (a store restored from
@@ -475,11 +523,12 @@ pub async fn ordered(
 /// ([`EXPIRIES`]) run whoever left, also on a day with no member.
 ///
 /// # Errors
-/// `keep` is not exactly [`EXPIRIES`]' kinds, the store refuses a read or a write, or a key is not deleted (the members
+/// `keep` is not exactly [`EXPIRIES`]' kinds, the store refuses a read or a write, or a key or a paper is not deleted (the members
 /// before it are erased; a second run finishes the rest).
 pub async fn erase(
     pool: &PgPool,
     keys: &dyn MemberKeys,
+    papers: &dyn PaperStore,
     members: &[Uuid],
     keep: &[(String, u16)],
 ) -> anyhow::Result<Vec<Value>> {
@@ -499,7 +548,8 @@ pub async fn erase(
                 .fetch_optional(&mut *tx)
                 .await?;
         let Some(subject) = subject else {
-            keys.shred(member_id, None).await?;
+            keys.shred(member_id).await?;
+            end_paper(papers, member_id, None).await?;
             lines.push(json!({ "member_id": member_id, "skipped": "unknown" }));
             continue;
         };
@@ -526,7 +576,8 @@ pub async fn erase(
             deleted.insert(table.to_owned(), json!(rows));
         }
         tx.commit().await?;
-        keys.shred(member_id, None).await?;
+        keys.shred(member_id).await?;
+        end_paper(papers, member_id, None).await?;
         let mut line =
             json!({ "member_id": member_id, "zitadel_sub": subject, "deleted": deleted });
         if restored {
@@ -536,11 +587,11 @@ pub async fn erase(
     }
     for (kind, statement, days) in expiries {
         let expired = if kind == PAPERS {
-            let papers = sqlx::query_as(statement)
+            let past = sqlx::query_as(statement)
                 .bind(i32::from(days))
                 .fetch_all(pool)
                 .await?;
-            end_papers(pool, keys, papers).await
+            end_papers(pool, papers, past).await
         } else {
             sqlx::query(statement)
                 .bind(i32::from(days))
@@ -552,7 +603,17 @@ pub async fn erase(
         .with_context(|| format!("ending {kind} past its period"))?;
         tracing::info!(kind, expired, "kept rows past their period deleted");
     }
-    end_left_behind(pool, keys)
+    let unneeded = sqlx::query_as(NEEDED_NO_MORE)
+        .bind(1_i32)
+        .fetch_all(pool)
+        .await?;
+    end_papers(pool, papers, unneeded)
+        .await
+        .context("deleting the papers nobody needs painted")?;
+    end_left_waiting(pool, papers)
+        .await
+        .context("deleting the papers of members who left")?;
+    end_left_behind(pool, papers)
         .await
         .context("deleting the photos no document has")?;
     Ok(lines)
@@ -570,11 +631,12 @@ pub async fn run(settings: &EraseSettings) -> anyhow::Result<Vec<Value>> {
         .await
         .context("the member store does not connect")?;
     let keys = S3MemberKeys::new(&settings.contact_keys).await?;
-    let mut lines = hold_left(&pool, &keys, &settings.waiting, &settings.at_once).await?;
+    let papers = S3Papers::new(&settings.papers).await?;
+    let mut lines = hold_left(&pool, &papers, &settings.waiting, &settings.at_once).await?;
     if let (Some(by), Some(reason)) = (&settings.ordered_by, &settings.reason) {
         ordered(&pool, &settings.now, by, reason).await?;
     }
-    lines.extend(erase(&pool, &keys, &settings.members, &settings.keep).await?);
+    lines.extend(erase(&pool, &keys, &papers, &settings.members, &settings.keep).await?);
     Ok(lines)
 }
 

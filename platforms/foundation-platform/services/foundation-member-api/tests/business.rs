@@ -6,7 +6,8 @@
 //! in a business on documents they checked, and take them out, each with one audit event and never the memo. A member
 //! of an office claims no business, and a business's member claims or joins no office.
 
-use std::collections::BTreeMap;
+mod shared;
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -17,13 +18,15 @@ use foundation_member_api::business::{
     StaffBusinessPlacement,
 };
 use foundation_member_api::business_review::{BusinessDecided, StaffBusinessDecision};
-use foundation_member_api::certificate::{read_imported, Job, Line, TextReader};
+use foundation_member_api::certificate::Line;
 use foundation_member_api::erasure;
 use foundation_member_api::identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson};
+use foundation_member_api::papers::{self, waits, Masked, PaperId};
 use foundation_member_api::roster::PgRealEstateBrokerRoster;
-use foundation_member_api::title_deed::{ownership, title_deed_opened};
+use foundation_member_api::title_deed::{self, ownership, title_deed_opened};
 use foundation_member_api::vault::{MemberKeys, Vault};
 use foundation_member_api::{schema, Claim, Queries, Refusal};
+use shared::{papers as kept_in, MemoryPapers, NoReader};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -50,33 +53,6 @@ impl Vault for TestVault {
             hmac[at % 32] ^= byte;
         }
         Ok(hmac.to_vec())
-    }
-}
-
-/// The members' objects without S3: a link names the object it opens.
-struct LinkedFiles;
-
-#[async_trait]
-impl MemberKeys for LinkedFiles {
-    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
-        Ok(None)
-    }
-    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
-        Ok(true)
-    }
-    async fn shred(&self, _: Uuid, _: Option<&str>) -> anyhow::Result<()> {
-        Ok(())
-    }
-    async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<()> {
-        Ok(())
-    }
-    async fn view_url(
-        &self,
-        member_id: Uuid,
-        name: &str,
-        _: std::time::Duration,
-    ) -> anyhow::Result<String> {
-        Ok(format!("https://example.invalid/{member_id}/{name}"))
     }
 }
 
@@ -747,6 +723,7 @@ async fn staff_see_a_members_certificates_newest_first_with_a_link_and_each_look
             ("certificates/older", None, Some("no_text"), "2026-01-01T00:00:00Z"),
             ("certificates/newer", Some("9999900001"), None, "2026-01-02T00:00:00Z"),
         ] {
+            let certificate_id = Uuid::now_v7();
             sqlx::query(
                 "INSERT INTO member.business_certificate (certificate_id, member_id, object_key, sha256, media_type, \
                  bytes, business_no, unread_reason, trade_name, sectors, items, recorded_at, evidence) \
@@ -754,7 +731,7 @@ async fn staff_see_a_members_certificates_newest_first_with_a_link_and_each_look
                  jsonb_build_array(jsonb_build_object('field', 'trade_name', 'text', '합성 상회', 'confidence', 71.5, \
                  'left', 0.1, 'top', 0.2, 'width', 0.5, 'height', 0.03)))",
             )
-            .bind(Uuid::now_v7())
+            .bind(certificate_id)
             .bind(member_id)
             .bind(object)
             .bind(business_no)
@@ -762,26 +739,30 @@ async fn staff_see_a_members_certificates_newest_first_with_a_link_and_each_look
             .bind(at)
             .execute(&pool)
             .await?;
+            let paper = Masked {
+                pages: vec![Vec::new(); 2],
+                waits_for: reason.map(|_| waits::UNREAD),
+                ..Masked::default()
+            };
+            papers::record(&mut *pool.acquire().await?, PaperId::Certificate(certificate_id), &paper, None).await?;
         }
+        let kept = kept_in(Arc::new(MemoryPapers::default()), Arc::new(NoReader));
         let seen = queries
-            .staff_certificates(&pool, &LinkedFiles, "staff-1", member_id)
+            .staff_certificates(&pool, &kept, "staff-1", member_id)
             .await?
             .ok_or("the member was not found")?;
-        let links: Vec<&str> = seen.iter().filter_map(|c| c["url"].as_str()).collect();
-        assert_eq!(
-            links,
-            [
-                format!("https://example.invalid/{member_id}/certificates/newer"),
-                format!("https://example.invalid/{member_id}/certificates/older"),
-            ]
-        );
+        for (at, name, masking) in [(0, "newer", "done"), (1, "older", "waiting")] {
+            let link = |page| format!("https://example.invalid/{member_id}/certificates/{name}/{page}.jpg");
+            assert_eq!(seen[at]["pages"], serde_json::json!([link(1), link(2)]));
+            assert_eq!(seen[at]["masking"], masking);
+        }
         assert_eq!(seen[0]["business_no"], "9999900001");
         assert_eq!(seen[0]["sectors"], serde_json::json!(["제조업"]));
         assert_eq!(seen[1]["unread_reason"], "no_text");
         assert_eq!(seen[0]["evidence"][0]["confidence"], 71.5);
         assert!(seen[0]["url_expires_at"].is_string());
         assert!(queries
-            .staff_certificates(&pool, &LinkedFiles, "staff-1", Uuid::now_v7())
+            .staff_certificates(&pool, &kept, "staff-1", Uuid::now_v7())
             .await?
             .is_none());
         let audited: Vec<(String, String)> = sqlx::query_as(
@@ -791,179 +772,6 @@ async fn staff_see_a_members_certificates_newest_first_with_a_link_and_each_look
         .fetch_all(&pool)
         .await?;
         assert_eq!(audited, [("staff:staff-1".to_owned(), member_id.to_string())]);
-        Ok(())
-    })
-    .await
-}
-
-/// The tax office as an imported certificate asks it: number, opening date and 대표 alone.
-struct ImportedRegistry;
-
-#[async_trait]
-impl BusinessRegistry for ImportedRegistry {
-    async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered> {
-        let opened =
-            chrono::NaiveDate::from_ymd_opt(2020, 1, 1).ok_or_else(|| anyhow::anyhow!("a date"))?;
-        let asked_only_three = asked.trade_name.is_empty() && asked.address.is_empty();
-        Ok(
-            if asked_only_three
-                && asked.business_no == "9999900001"
-                && asked.start_date == opened
-                && asked.name == "합성 대표"
-            {
-                Registered::Open
-            } else {
-                Registered::NoMatch
-            },
-        )
-    }
-}
-
-/// Textract on synthetic photos: a photo's bytes are its object's name.
-struct ImportedPhotos;
-
-#[async_trait]
-impl TextReader for ImportedPhotos {
-    async fn lines(&self, document: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
-        let (opened, named) = match document {
-            b"certificates/right" => ("2020 년 01 월 01 일", "합 성 대 표"),
-            b"certificates/wrong-date" => ("2021 년 01 월 01 일", "합 성 대 표"),
-            b"certificates/someone-else" => ("2020 년 01 월 01 일", "다 른 대 표"),
-            _ => return Ok(None),
-        };
-        Ok(Some(
-            [
-                "사 업 자 등 록 증",
-                "등록번호 : 999-99-00001",
-                "상 호 : 합성 상회",
-            ]
-            .into_iter()
-            .map(str::to_owned)
-            .chain([
-                format!("대 표 자 : {named}"),
-                format!("개 업 연 월 일 : {opened}"),
-            ])
-            .map(|text| Line {
-                text,
-                ..Line::default()
-            })
-            .collect(),
-        ))
-    }
-}
-
-/// A vault whose every member's verified name is 합성 대표.
-struct NamedVault;
-
-#[async_trait]
-impl Vault for NamedVault {
-    async fn seal(&self, _: Uuid, _: &str, _: Uuid, _: &str) -> anyhow::Result<Vec<u8>> {
-        anyhow::bail!("reading a certificate seals nothing")
-    }
-    async fn open(&self, _: Uuid, column: &str, _: Uuid, _: &[u8]) -> anyhow::Result<String> {
-        anyhow::ensure!(
-            column == "name",
-            "reading a certificate opens the name alone"
-        );
-        Ok("합성 대표".to_owned())
-    }
-    async fn lookup(&self, _: &str) -> anyhow::Result<Vec<u8>> {
-        anyhow::bail!("reading a certificate looks up no phone")
-    }
-    async fn identity(&self, _: &str) -> anyhow::Result<Vec<u8>> {
-        anyhow::bail!("reading a certificate makes no CI hash")
-    }
-}
-
-/// The member's objects: a photo is its own name.
-struct ImportedFiles;
-
-#[async_trait]
-impl MemberKeys for ImportedFiles {
-    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
-        Ok(None)
-    }
-    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
-        Ok(true)
-    }
-    async fn shred(&self, _: Uuid, _: Option<&str>) -> anyhow::Result<()> {
-        Ok(())
-    }
-    async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<()> {
-        Ok(())
-    }
-    async fn object(&self, _: Uuid, name: &str) -> anyhow::Result<Vec<u8>> {
-        Ok(name.as_bytes().to_vec())
-    }
-    async fn view_url(&self, _: Uuid, _: &str, _: std::time::Duration) -> anyhow::Result<String> {
-        anyhow::bail!("no link")
-    }
-}
-
-#[tokio::test]
-#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn an_imported_certificate_is_read_once_and_raises_its_membership_only_when_the_tax_office_finds_it(
-) -> TestResult {
-    run_in_disposable_database("member_imported_certificates", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member_import', session_user)",
-        )
-        .execute(&pool)
-        .await?;
-        let (member_id, business_id) = imported_representative(&pool, "9999900001").await?;
-        // Read in this order: the misread date first, while the membership is still the import's.
-        for (at, object) in [
-            (1_i32, "certificates/someone-else"),
-            (2, "certificates/wrong-date"),
-            (3, "certificates/right"),
-            (4, "certificates/blank"),
-        ] {
-            sqlx::query(
-                "INSERT INTO member.business_certificate (certificate_id, member_id, object_key, sha256, media_type, \
-                 bytes, unread_reason, source, recorded_at) \
-                 VALUES ($1, $2, $3, $4, 'image/png', 1, 'not_read', 'gongzzang-import', \
-                 timestamptz '2026-01-01' + make_interval(days => $5))",
-            )
-            .bind(Uuid::now_v7())
-            .bind(member_id)
-            .bind(object)
-            .bind(at.to_string().repeat(64))
-            .bind(at)
-            .execute(&pool)
-            .await?;
-        }
-        let report = read_imported(&pool, &NamedVault, &ImportedFiles, &ImportedPhotos, &ImportedRegistry).await?;
-        assert_eq!(
-            (report.read, report.business_no, report.start_date, report.name, report.valid, report.verified),
-            (4, 3, 3, 3, 1, 1)
-        );
-        assert_eq!(
-            report.not_verified,
-            BTreeMap::from([
-                ("no_number".to_owned(), 1),
-                ("not_the_representative".to_owned(), 1),
-                ("tax_office_02".to_owned(), 1),
-            ])
-        );
-        let verified_by: String = sqlx::query_scalar(
-            "SELECT verified_by FROM member.business_membership_current WHERE business_id = $1 AND member_id = $2",
-        )
-        .bind(business_id)
-        .bind(member_id)
-        .fetch_one(&pool)
-        .await?;
-        assert_eq!(verified_by, "nts");
-        let reasons: Vec<Option<String>> = sqlx::query_scalar(
-            "SELECT unread_reason FROM member.business_certificate WHERE unread_reason IS DISTINCT FROM 'not_read' \
-             ORDER BY object_key",
-        )
-        .fetch_all(&pool)
-        .await?;
-        assert_eq!(reasons, [Some("unreadable".to_owned()), None, None, None]);
-        // Read once: a second run pays for nothing.
-        let again = read_imported(&pool, &NamedVault, &ImportedFiles, &ImportedPhotos, &ImportedRegistry).await?;
-        assert_eq!(again.read, 0);
         Ok(())
     })
     .await
@@ -1111,38 +919,6 @@ impl Vault for DeedVault {
     }
 }
 
-/// Textract's jobs on synthetic deeds: `job-read` read a co-owned deed, `job-running` still reads, any other is gone.
-struct DeedJobs;
-
-#[async_trait]
-impl TextReader for DeedJobs {
-    async fn lines(&self, _: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
-        anyhow::bail!("a deed is read where it is kept")
-    }
-    async fn job(&self, job: &str) -> anyhow::Result<Job> {
-        Ok(match job {
-            "job-read" => Job::Read(
-                [
-                    "[토지] 예시도 예시시 예시동 1-1 고유번호 0000-0000-000000",
-                    "합성 대표 (공유자)",
-                    "700101-*******",
-                    "주식회사합성 (공유자) 110111-1234569",
-                ]
-                .into_iter()
-                .map(|text| Line {
-                    text: text.to_owned(),
-                    confidence: 90.0,
-                    page: 1,
-                    ..Line::default()
-                })
-                .collect(),
-            ),
-            "job-running" => Job::Running,
-            _ => Job::Refused("job_gone"),
-        })
-    }
-}
-
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn staff_see_a_listings_title_deed_read_and_its_owners_compared_with_the_lister_and_the_business(
@@ -1166,26 +942,40 @@ async fn staff_see_a_listings_title_deed_read_and_its_owners_compared_with_the_l
         assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
         let business: Uuid = sqlx::query_scalar("SELECT business_id FROM member.business").fetch_one(&pool).await?;
         let listing = Uuid::now_v7();
-        let mut deeds = BTreeMap::new();
-        for job in ["job-read", "job-running", "job-gone"] {
+        // A co-owned deed read, one the reader refused, and one that only arrived: the newest is shown first.
+        let read = [
+            "[토지] 예시도 예시시 예시동 1-1 고유번호 0000-0000-000000",
+            "합성 대표 (공유자)",
+            "700101-*******",
+            "주식회사합성 (공유자) 110111-1234569",
+        ]
+        .map(|text| Line { text: text.to_owned(), confidence: 90.0, page: 1, ..Line::default() });
+        for paper in [
+            Some(Masked { pages: vec![Vec::new()], lines: read.to_vec(), ..Masked::default() }),
+            Some(Masked { pages: vec![Vec::new()], waits_for: Some(waits::UNREAD), ..Masked::default() }),
+            None,
+        ] {
             let document_id = document(&pool, owner, "title_deed").await?;
-            sqlx::query("INSERT INTO member.listing_document (document_id, listing_id, textract_job) VALUES ($1, $2, $3)")
+            sqlx::query("INSERT INTO member.listing_document (document_id, listing_id) VALUES ($1, $2)")
                 .bind(document_id)
                 .bind(listing)
-                .bind(job)
                 .execute(&pool)
                 .await?;
-            deeds.insert(document_id.to_string(), job);
+            if let Some(paper) = paper {
+                let deed = title_deed::reading(&DeedVault, &paper).await?;
+                let mut tx = pool.begin().await?;
+                papers::record(&mut tx, PaperId::Document(document_id), &paper, None).await?;
+                title_deed::record(&mut tx, document_id, deed).await?;
+                tx.commit().await?;
+            }
         }
-        let seen = ownership(&pool, (&DeedVault, &LinkedFiles, &DeedJobs), "staff-1", listing, Some(business)).await?;
-        let by_job: BTreeMap<&str, &serde_json::Value> = seen
-            .iter()
-            .filter_map(|card| Some((*deeds.get(card["document_id"].as_str()?)?, &card["deed"])))
-            .collect();
-        assert_eq!(by_job.len(), 3);
-        assert_eq!(by_job["job-running"]["state"], "reading");
-        assert_eq!(by_job["job-gone"]["unread_reason"], "job_gone");
-        let read = by_job["job-read"];
+        let store = kept_in(Arc::new(MemoryPapers::default()), Arc::new(NoReader));
+        let seen = ownership(&pool, &store, "staff-1", listing, Some(business)).await?;
+        let masking: Vec<&serde_json::Value> = seen.iter().map(|card| &card["masking"]).collect();
+        assert_eq!(masking, ["running", "waiting", "done"]);
+        assert_eq!(seen[0]["deed"]["state"], "reading");
+        assert_eq!(seen[1]["deed"]["unread_reason"], "refused");
+        let read = &seen[2]["deed"];
         assert_eq!(read["address"], "예시도 예시시 예시동 1-1");
         assert_eq!(
             read["owners"],
@@ -1216,7 +1006,7 @@ async fn staff_see_a_listings_title_deed_read_and_its_owners_compared_with_the_l
         assert!(!title_deed_opened(&pool, Uuid::now_v7(), ago).await?, "another listing's");
         // Their owner left: no one's to see while they wait for the erasure.
         foundation_member_api::erasure::left(&pool, owner).await?;
-        assert!(ownership(&pool, (&DeedVault, &LinkedFiles, &DeedJobs), "staff-1", listing, Some(business))
+        assert!(ownership(&pool, &store, "staff-1", listing, Some(business))
             .await?
             .is_empty());
         sqlx::query("DELETE FROM member.listing_document").execute(&pool).await?;
@@ -1226,35 +1016,19 @@ async fn staff_see_a_listings_title_deed_read_and_its_owners_compared_with_the_l
     .await
 }
 
-/// The objects the erasure deleted: (member, the one object, or none for all of theirs).
-#[derive(Default)]
-struct Shreds(std::sync::Mutex<Vec<(Uuid, Option<String>)>>);
+/// The members' keys, none of which is deleted here.
+struct NoKeys;
 
 #[async_trait]
-impl MemberKeys for Shreds {
+impl MemberKeys for NoKeys {
     async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
-        Ok(None)
+        anyhow::bail!("no key is read")
     }
     async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
-        Ok(true)
+        anyhow::bail!("no key is made")
     }
-    async fn shred(&self, member_id: Uuid, only: Option<&str>) -> anyhow::Result<()> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push((member_id, only.map(str::to_owned)));
-        Ok(())
-    }
-    async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<()> {
-        Ok(())
-    }
-    async fn view_url(
-        &self,
-        _: Uuid,
-        name: &str,
-        _: std::time::Duration,
-    ) -> anyhow::Result<String> {
-        Ok(format!("https://example.invalid/{name}"))
+    async fn shred(&self, _: Uuid) -> anyhow::Result<()> {
+        anyhow::bail!("no member is erased")
     }
 }
 
@@ -1296,7 +1070,7 @@ async fn a_papers_go_once_its_listings_closed_and_its_claims_were_decided_their_
                     .execute(&pool)
                     .await?;
             }
-            sqlx::query("INSERT INTO member.title_deed_reading (document_id, unread_reason) VALUES ($1, 'job_gone')")
+            sqlx::query("INSERT INTO member.title_deed_reading (document_id, unread_reason) VALUES ($1, 'refused')")
                 .bind(document_id)
                 .execute(&pool)
                 .await?;
@@ -1321,11 +1095,11 @@ async fn a_papers_go_once_its_listings_closed_and_its_claims_were_decided_their_
         }
         let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30)]
             .map(|(kind, days)| (kind.to_owned(), days));
-        let keys = Shreds::default();
-        assert!(erasure::erase(&pool, &keys, &[], &keep).await?.is_empty());
+        let kept_papers = MemoryPapers::default();
+        assert!(erasure::erase(&pool, &NoKeys, &kept_papers, &[], &keep).await?.is_empty());
         // Only the paper on the one listing closed past its days and the papers of the one claim decided past them go,
         // each file first, then every row of it; the claim and its decision stay. The photo no document has goes too.
-        let mut shredded = std::mem::take(&mut *keys.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        let mut shredded = kept_papers.deleted();
         shredded.sort();
         let mut gone = [papers[0], decided[0].1[0], decided[0].1[1]];
         gone.sort();
@@ -1354,8 +1128,8 @@ async fn a_papers_go_once_its_listings_closed_and_its_claims_were_decided_their_
         want.sort();
         assert_eq!(kept, want);
         // A second run ends nothing more.
-        erasure::erase(&pool, &keys, &[], &keep).await?;
-        assert!(keys.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty());
+        erasure::erase(&pool, &NoKeys, &kept_papers, &[], &keep).await?;
+        assert!(kept_papers.deleted().is_empty());
         Ok(())
     })
     .await

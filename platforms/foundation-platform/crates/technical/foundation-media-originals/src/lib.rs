@@ -51,7 +51,7 @@ pub fn dimensions(source: &[u8]) -> Option<(u32, u32)> {
 /// [`MasterError`] when the source does not decode, is over `max_source_pixels`, or the encoder
 /// fails.
 pub fn display_master(source: &[u8], max_source_pixels: u64) -> Result<Vec<u8>, MasterError> {
-    let image = decode_upright(source, max_source_pixels)?;
+    let image = upright(source, max_source_pixels)?;
     let mut out = Vec::new();
     image
         .write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png)
@@ -59,7 +59,11 @@ pub fn display_master(source: &[u8], max_source_pixels: u64) -> Result<Vec<u8>, 
     Ok(out)
 }
 
-fn decode_upright(source: &[u8], max_pixels: u64) -> Result<DynamicImage, MasterError> {
+/// The pixels of a received image, turned upright by its EXIF orientation.
+///
+/// # Errors
+/// [`MasterError`] when the source does not decode or is over `max_pixels`.
+pub fn upright(source: &[u8], max_pixels: u64) -> Result<DynamicImage, MasterError> {
     let mut reader = ImageReader::new(Cursor::new(source))
         .with_guessed_format()
         .map_err(image::ImageError::IoError)?;

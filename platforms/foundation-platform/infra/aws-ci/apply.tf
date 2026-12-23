@@ -298,12 +298,13 @@ data "aws_iam_policy_document" "apply_serving" {
     resources = [local.customer_photo_copy, local.member_keys_bucket]
   }
 
-  # The customers' mail (infra/aws inquiries.tf): its bucket, made and kept by its name, and the receipt rule that fills
-  # it. SES's receipt rules have no resource to name.
+  # The members' papers (infra/aws member-papers.tf), whose versions this role may not turn on: what is painted over or
+  # deleted there is gone. The customers' mail (infra/aws inquiries.tf): its bucket, made and kept by its name, and the
+  # receipt rule that fills it. SES's receipt rules have no resource to name.
   statement {
     sid       = "KeepTheInquiryBucket"
     actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
-    resources = [local.inquiry_bucket]
+    resources = [local.inquiry_bucket, local.member_papers_bucket]
   }
   statement {
     sid       = "KeepTheInquiryReceipt"

@@ -6,7 +6,12 @@
 //! once, and nothing of a member who left is written again. Their offices follow without verifying again: a broker
 //! where the roster finds them, a business's 대표 when the tax office holds it open, once.
 
-use std::collections::{BTreeMap, BTreeSet};
+mod shared;
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use tokio::sync::Mutex;
 
@@ -18,16 +23,18 @@ use foundation_disposable_database::{
     login, run_in_disposable_database, run_in_production_database, TestResult,
 };
 use foundation_member_api::{
-    business::{BusinessStatus, Registered},
+    business::{Asked, BusinessRegistry, BusinessStatus, Registered},
     canary,
     certificate::ImportedReading,
     erasure::ErasureLedger,
     import::{self, Directory, OldBroker, OldBusiness, OldMember, OldOffices, Report},
-    import_documents::{self, DocumentFolders, OldDocument, OldFiles},
+    import_documents::{self, import_documents, DocumentFolders, OldDocument, OldFiles, Tools},
     import_listings::{import_listings, read_listings, OldListing, Owners},
-    vault::{phone_digits, MemberKeys, Vault},
+    papers::Area,
+    vault::{phone_digits, Vault},
 };
 use serde_json::json;
+use shared::{papers, MemoryPapers, Reads, Sheet};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -136,6 +143,8 @@ const fn counted(imported: u64, changed: u64, unchanged: u64, left: u64, compare
         brokerages: 0,
         businesses: 0,
         documents: 0,
+        numbers_painted: 0,
+        waiting_for_staff: 0,
         certificates: ImportedReading {
             read: 0,
             business_no: 0,
@@ -162,39 +171,6 @@ struct TestOldFiles(BTreeMap<String, Vec<u8>>);
 impl OldFiles for TestOldFiles {
     async fn get(&self, key: &str) -> anyhow::Result<Option<Vec<u8>>> {
         Ok(self.0.get(key).cloned())
-    }
-}
-
-/// The member bucket: each object kept, as (member, name, media type).
-#[derive(Default)]
-struct TestMemberFiles(Mutex<Vec<(Uuid, String, String)>>);
-
-#[async_trait]
-impl MemberKeys for TestMemberFiles {
-    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
-        Ok(None)
-    }
-    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
-        Ok(true)
-    }
-    async fn shred(&self, _: Uuid, _: Option<&str>) -> anyhow::Result<()> {
-        Ok(())
-    }
-    async fn keep(
-        &self,
-        member_id: Uuid,
-        name: &str,
-        _: Vec<u8>,
-        media_type: &str,
-    ) -> anyhow::Result<()> {
-        self.0
-            .lock()
-            .await
-            .push((member_id, name.to_owned(), media_type.to_owned()));
-        Ok(())
-    }
-    async fn view_url(&self, _: Uuid, _: &str, _: std::time::Duration) -> anyhow::Result<String> {
-        anyhow::bail!("the import opens no object")
     }
 }
 
@@ -434,42 +410,39 @@ async fn an_old_office_follows_its_member_without_verifying_again() -> TestResul
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn an_old_members_documents_are_kept_beside_their_key_once() -> TestResult {
+async fn an_old_members_documents_are_kept_painted_once() -> TestResult {
     run_in_production_database("member_import_documents", |admin| async move {
         let importer = login(&admin, "foundation_member_import").await?;
         let members = [person(1, true, Some("one@example.com"), 1, 9)];
         import::import(&importer, &TestVault, &TestDirectory::default(), &TestLedger::default(), &members).await?;
-        let folders = DocumentFolders {
-            url: "s3://synthetic-old/documents/".to_owned(),
-            business_registration: "business-registration/".to_owned(),
-            broker: "broker-license/".to_owned(),
-        };
+        // One shows its member's number whole, as old certificates do.
+        let certificate = Sheet::new(900, &["등록번호 : 999-99-00001", "주민등록번호 : 700101-1234567"]);
+        let license = Sheet::new(901, &["중개사무소 등록증"]);
         let old = TestOldFiles(BTreeMap::from([
-            ("business-registration/a.pdf".to_owned(), b"%PDF-1.7 synthetic".to_vec()),
-            ("broker-license/b.png".to_owned(), b"\x89PNG\r\n\x1a\nsynthetic".to_vec()),
+            ("business-registration/a.jpg".to_owned(), certificate.photo()?),
+            ("broker-license/b.jpg".to_owned(), license.photo()?),
             ("business-registration/c.html".to_owned(), b"<html>".to_vec()),
-            ("business-registration/d.jpg".to_owned(), b"\xFF\xD8\xFFsynthetic".to_vec()),
-            ("broker-license/d.jpg".to_owned(), b"\xFF\xD8\xFFother".to_vec()),
+            ("business-registration/d.jpg".to_owned(), license.photo()?),
+            ("broker-license/d.jpg".to_owned(), certificate.photo()?),
+            ("broker-license/e.jpg".to_owned(), b"\xFF\xD8\xFFsynthetic".to_vec()),
         ]));
-        let document = |n: u128, kind: &str, key: &str| OldDocument {
-            user_id: Uuid::from_u128(n),
-            document_type: kind.to_owned(),
-            file_key: key.to_owned(),
-        };
         let documents = [
-            document(1, "BUSINESS_REGISTRATION", "documents/business-registration/a.pdf"),
+            document("BUSINESS_REGISTRATION", "documents/business-registration/a.jpg"),
             // A bare key is looked for in each folder.
-            document(1, "license", "b.png"),
-            document(1, "BUSINESS_REGISTRATION", "documents/business-registration/c.html"),
-            document(1, "OFFICE", "documents/broker-license/missing.jpg"),
+            document("license", "b.jpg"),
+            document("BUSINESS_REGISTRATION", "documents/business-registration/c.html"),
+            document("OFFICE", "documents/broker-license/missing.jpg"),
             // A bare name in both folders may be anyone's.
-            document(1, "license", "d.jpg"),
-            document(9, "license", "b.png"),
+            document("license", "d.jpg"),
+            document("license", "e.jpg"),
+            OldDocument { user_id: Uuid::from_u128(9), ..document("license", "b.jpg") },
         ];
-        let files = TestMemberFiles::default();
+        let store = Arc::new(MemoryPapers::default());
+        let papers = papers(store.clone(), Arc::new(Reads(vec![certificate, license])));
+        let tools = Tools { papers: &papers, vault: &TestVault, registry: &ImportedRegistry, pages: 3 };
         let mut report = Report::default();
-        import_documents::import_documents(&importer, &files, &old, &folders, &documents, &mut report).await?;
-        assert_eq!(report.documents, 2);
+        import_documents(&importer, &tools, &old, &folders(), &documents, &mut report).await?;
+        assert_eq!((report.documents, report.numbers_painted, report.waiting_for_staff), (2, 1, 0));
         let skipped: Vec<(&str, u64)> = report.skipped.iter().map(|(why, n)| (why.as_str(), *n)).collect();
         assert_eq!(
             skipped,
@@ -477,28 +450,30 @@ async fn an_old_members_documents_are_kept_beside_their_key_once() -> TestResult
                 ("document:ambiguous", 1),
                 ("document:no_file", 1),
                 ("document:not_a_member", 1),
+                ("document:unreadable", 1),
                 ("document:unsupported_type", 1)
             ]
         );
-        let certificates: Vec<(String, Option<String>, String, String)> = sqlx::query_as(
-            "SELECT source, unread_reason, media_type, object_key FROM member.business_certificate",
+        let (member_id, certificate_id, object, numbers): (Uuid, Uuid, String, Vec<u8>) = sqlx::query_as(
+            "SELECT c.member_id, c.certificate_id, c.object_key, k.numbers FROM member.business_certificate c \
+             JOIN member.paper_masking k USING (certificate_id) \
+             WHERE c.source = 'gongzzang-import' AND c.business_no = '9999900001' AND k.pages = 1 AND k.waits_for IS NULL",
         )
-        .fetch_all(&admin)
+        .fetch_one(&admin)
         .await?;
-        let documents_kept: Vec<(String, String, String)> =
-            sqlx::query_as("SELECT document_type, media_type, object_key FROM member.broker_document")
-                .fetch_all(&admin)
-                .await?;
-        assert_eq!(certificates.len(), 1);
+        assert_eq!(TestVault.open(member_id, "paper_numbers", certificate_id, &numbers).await?, "7001011");
+        let kept_document: String = sqlx::query_scalar(
+            "SELECT d.object_key FROM member.broker_document d JOIN member.paper_masking k USING (document_id) \
+             WHERE d.document_type = 'license' AND d.media_type = 'image/jpeg' AND k.numbers IS NULL",
+        )
+        .fetch_one(&admin)
+        .await?;
+        assert!(object.starts_with("certificates/") && kept_document.starts_with("broker-licenses/"));
         assert_eq!(
-            (certificates[0].0.as_str(), certificates[0].1.as_deref(), certificates[0].2.as_str()),
-            ("gongzzang-import", Some("not_read"), "application/pdf")
+            store.names(Area::Kept),
+            [(member_id, format!("{kept_document}/1.jpg")), (member_id, format!("{object}/1.jpg"))]
         );
-        assert_eq!(documents_kept.len(), 1);
-        assert_eq!((documents_kept[0].0.as_str(), documents_kept[0].1.as_str()), ("license", "image/png"));
-        let kept: Vec<String> = files.0.lock().await.iter().map(|(_, name, _)| name.clone()).collect();
-        assert_eq!(kept, [certificates[0].3.clone(), documents_kept[0].2.clone()], "each row names its file");
-        assert!(kept[0].starts_with("certificates/") && kept[1].starts_with("broker-licenses/"));
+        assert!(store.names(Area::Arriving).is_empty() && store.names(Area::Waiting).is_empty());
         assert_eq!(
             count(&admin, "SELECT count(*) FROM member.audit_event WHERE source = 'member_import' AND after ? 'document_id'").await?,
             2
@@ -506,9 +481,177 @@ async fn an_old_members_documents_are_kept_beside_their_key_once() -> TestResult
 
         // A second run keeps no file again.
         let mut again = Report::default();
-        import_documents::import_documents(&importer, &files, &old, &folders, &documents, &mut again).await?;
-        assert_eq!(again.documents, 0);
-        assert_eq!(files.0.lock().await.len(), 2);
+        import_documents(&importer, &tools, &old, &folders(), &documents, &mut again).await?;
+        assert_eq!((again.documents, again.certificates.read), (0, 0));
+        assert_eq!(store.names(Area::Kept).len(), 2);
+        Ok(())
+    })
+    .await
+}
+
+fn folders() -> DocumentFolders {
+    DocumentFolders {
+        url: "s3://synthetic-old/documents/".to_owned(),
+        business_registration: "business-registration/".to_owned(),
+        broker: "broker-license/".to_owned(),
+    }
+}
+
+/// Old user 1's document of type `kind` at `key`.
+fn document(kind: &str, key: &str) -> OldDocument {
+    OldDocument {
+        user_id: Uuid::from_u128(1),
+        document_type: kind.to_owned(),
+        file_key: key.to_owned(),
+    }
+}
+
+/// The tax office as an imported certificate asks it: number, opening date and 대표 alone.
+struct ImportedRegistry;
+
+#[async_trait]
+impl BusinessRegistry for ImportedRegistry {
+    async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered> {
+        let asked_only_three = asked.trade_name.is_empty() && asked.address.is_empty();
+        Ok(
+            if asked_only_three
+                && asked.business_no == "9999900001"
+                && asked.start_date.to_string() == "2020-01-01"
+                && asked.name == "홍길동"
+            {
+                Registered::Open
+            } else {
+                Registered::NoMatch
+            },
+        )
+    }
+}
+
+/// Certificates of one business, read in this order: the misread ones first, while the membership is still the import's.
+fn imported_certificates() -> Vec<Sheet> {
+    [
+        (900, "2020 년 01 월 01 일", "다 른 대 표"),
+        (901, "2021 년 01 월 01 일", "홍 길 동"),
+        (902, "2020 년 01 월 01 일", "홍 길 동"),
+    ]
+    .map(|(width, opened, named)| {
+        let (named, opened) = (
+            format!("대 표 자 : {named}"),
+            format!("개 업 연 월 일 : {opened}"),
+        );
+        let lines = [
+            "사 업 자 등 록 증",
+            "등록번호 : 999-99-00001",
+            "상 호 : 합성 상회",
+            &named,
+            &opened,
+        ];
+        Sheet::new(width, &lines)
+    })
+    .into()
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_imported_certificate_raises_its_membership_only_when_the_tax_office_finds_it(
+) -> TestResult {
+    run_in_production_database("member_import_certificates", |admin| async move {
+        let importer = login(&admin, "foundation_member_import").await?;
+        let members = [person(1, true, Some("one@example.com"), 1, 9)];
+        import::import(
+            &importer,
+            &TestVault,
+            &TestDirectory::default(),
+            &TestLedger::default(),
+            &members,
+        )
+        .await?;
+        let offices = OldOffices {
+            brokers: Vec::new(),
+            businesses: vec![OldBusiness {
+                user_id: Uuid::from_u128(1),
+                business_no: Some("9999900001".to_owned()),
+                representative_name: Some("홍길동".to_owned()),
+                verified_name: Some("홍길동".to_owned()),
+                held: true,
+            }],
+        };
+        import::import_offices(
+            &importer,
+            &TestRoster,
+            &TestTaxOffice::default(),
+            &offices,
+            &mut Report::default(),
+        )
+        .await?;
+        let sheets = imported_certificates();
+        // And one the reader takes nothing from.
+        let blank = Sheet::new(903, &[]);
+        let mut files = BTreeMap::new();
+        let mut documents = Vec::new();
+        for sheet in sheets.iter().chain([&blank]) {
+            let key = format!("business-registration/{}.jpg", sheet.width);
+            documents.push(document(
+                "BUSINESS_REGISTRATION",
+                &format!("documents/{key}"),
+            ));
+            files.insert(key, sheet.photo()?);
+        }
+        let store = Arc::new(MemoryPapers::default());
+        let papers = papers(store.clone(), Arc::new(Reads(sheets)));
+        let tools = Tools {
+            papers: &papers,
+            vault: &TestVault,
+            registry: &ImportedRegistry,
+            pages: 3,
+        };
+        let mut all = Report::default();
+        import_documents(
+            &importer,
+            &tools,
+            &TestOldFiles(files),
+            &folders(),
+            &documents,
+            &mut all,
+        )
+        .await?;
+        assert_eq!((all.documents, all.waiting_for_staff), (4, 1));
+        assert_eq!(
+            store.names(Area::Waiting).len(),
+            1,
+            "staff paint what the reader refused"
+        );
+        let report = all.certificates;
+        assert_eq!(
+            (
+                report.read,
+                report.business_no,
+                report.start_date,
+                report.name,
+                report.valid,
+                report.verified
+            ),
+            (4, 3, 3, 3, 1, 1)
+        );
+        assert_eq!(
+            report.not_verified,
+            BTreeMap::from([
+                ("no_number".to_owned(), 1),
+                ("not_the_representative".to_owned(), 1),
+                ("tax_office_02".to_owned(), 1),
+            ])
+        );
+        let verified_by: String =
+            sqlx::query_scalar("SELECT verified_by FROM member.business_membership_current")
+                .fetch_one(&admin)
+                .await?;
+        assert_eq!(verified_by, "nts");
+        let reasons: Vec<Option<String>> = sqlx::query_scalar(
+            "SELECT unread_reason FROM member.business_certificate ORDER BY certificate_id",
+        )
+        .fetch_all(&admin)
+        .await?;
+        assert_eq!(reasons, [None, None, None, Some("no_text".to_owned())]);
         Ok(())
     })
     .await

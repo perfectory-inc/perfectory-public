@@ -180,7 +180,7 @@ fn claim_refusal(outcome: &str) -> (&'static str, &'static str, StatusCode) {
 /// 등록증 사진의 가장 큰 크기(회원 서비스의 한도, Textract 한 번 읽기의 한도).
 pub const CERTIFICATE_MAX_BYTES: usize = 10 * 1024 * 1024;
 
-/// `POST /me/business-certificates` 요청 — 사업자등록증 사진(JPEG·PNG, 또는 한 쪽짜리 PDF)과 그 종류. 웹 중계가
+/// `POST /me/business-certificates` 요청 — 사업자등록증 사진(JPEG·PNG 또는 PDF)과 그 종류. 웹 중계가
 /// JSON 만 옮겨서 사진은 base64 로 와요.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -202,7 +202,7 @@ pub async fn upload_business_certificate(
     let unreadable = || {
         problem(
             "certificate-unreadable",
-            "등록증을 읽을 수 없는 파일이에요. 선명한 사진이나 한 쪽짜리 PDF 로 다시 올려 주세요",
+            "열 수 없는 파일이에요. 선명한 사진이나 PDF 로 다시 올려 주세요",
             StatusCode::UNPROCESSABLE_ENTITY,
             None,
         )
@@ -221,6 +221,7 @@ pub async fn upload_business_certificate(
         CertificateUploaded::Read(reading) => {
             return Ok((StatusCode::CREATED, Json(reading)).into_response())
         }
+        CertificateUploaded::Refused(why) if why == TOO_MANY_PAGES => return Err(too_many_pages()),
         CertificateUploaded::Refused(_) => return Err(unreadable()),
         CertificateUploaded::TooLarge => return Err(too_large()),
         CertificateUploaded::TooMany => (
@@ -263,7 +264,7 @@ pub struct UploadDocumentRequest {
     pub photo: String,
 }
 
-/// `POST /me/business-documents` — 담당자 서류 사진을 회원 서비스에 넘겨요(읽지 않고 직원이 봐요). 그 id(201)를 웹이
+/// `POST /me/business-documents` — 담당자 서류 사진을 회원 서비스에 넘겨요(직원이 봐요). 그 id(201)를 웹이
 /// 신청에 넣어요.
 #[tracing::instrument(skip(state, auth, body), fields(actor = %auth.member_id))]
 pub async fn upload_business_document(
@@ -274,7 +275,7 @@ pub async fn upload_business_document(
     let invalid = || {
         problem(
             "document-invalid",
-            "위임장이나 인감증명서 사진을 다시 올려 주세요",
+            "열 수 없는 파일이에요. 다시 올려 주세요",
             StatusCode::UNPROCESSABLE_ENTITY,
             None,
         )
@@ -303,6 +304,7 @@ pub async fn upload_business_document(
             "등기부는 내 매물에만 올릴 수 있어요",
             StatusCode::UNPROCESSABLE_ENTITY,
         ),
+        DocumentUploaded::Refused(why) if why == TOO_MANY_PAGES => return Err(too_many_pages()),
         DocumentUploaded::Refused(_) => return Err(invalid()),
         DocumentUploaded::TooLarge => return Err(too_large()),
         DocumentUploaded::TooMany => (
@@ -322,6 +324,18 @@ pub async fn upload_business_document(
         ),
     };
     Err(problem(type_id, title, status, None))
+}
+
+/// 회원 서비스가 쪽이 너무 많은 파일을 거절한 까닭.
+const TOO_MANY_PAGES: &str = "too_many_pages";
+
+fn too_many_pages() -> ProblemResponse {
+    problem(
+        "document-too-many-pages",
+        "쪽이 너무 많아요",
+        StatusCode::UNPROCESSABLE_ENTITY,
+        None,
+    )
 }
 
 fn too_large() -> ProblemResponse {

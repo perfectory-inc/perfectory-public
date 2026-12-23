@@ -3,8 +3,8 @@
 //! It is read as it is uploaded: the business claim's fields come filled as the certificate writes them, and its
 //! 업태·종목 are kept, which the tax office's API never returns.
 //!
-//! The photo is kept beside its member's data key ([`crate::vault::MemberKeys::keep`]), outside every database backup, and goes with
-//! them when they are erased. What the certificate says is ruled here ([`read`]) from Textract's lines; the 대표's
+//! It is kept as pictures whose resident registration numbers are painted over ([`crate::papers`]), and goes with its
+//! member when they are erased. What the certificate says is ruled here ([`read`]) from Textract's lines; the 대표's
 //! birth date or resident number is never taken, and the text is not kept: only, for each field read, the box of the
 //! line it was read from and that line's confidence ([`evidence`]), so staff see where on the photo it came from.
 
@@ -15,9 +15,8 @@ use anyhow::Context as _;
 use async_trait::async_trait;
 use aws_lc_rs::digest::{digest, SHA256};
 use aws_sdk_textract::{
-    operation::get_document_text_detection::GetDocumentTextDetectionError,
     primitives::Blob,
-    types::{Block, BlockType, Document, DocumentLocation, Geometry, JobStatus, S3Object},
+    types::{Block, BlockType, Document, Geometry},
 };
 use axum::{
     extract::State,
@@ -32,15 +31,16 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::business::{Asked, BusinessRegistry, Registered};
+use crate::papers::{self, Masked, PaperId, Papers};
 use crate::staff::is_member;
-use crate::vault::{MemberKeys, Vault};
+use crate::vault::Vault;
 use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
 
 /// The most a photo may be: Textract's limit for one synchronous call.
 pub const MAX_BYTES: usize = 10 * 1024 * 1024;
-/// How long a staff member's link to a certificate's photo opens it.
-const VIEW_SECONDS: u64 = 300;
-/// What Textract reads in one call (a PDF of one page).
+/// How long an uploaded certificate may take to open, inside its request.
+const OPENS_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+/// What we open.
 pub const MEDIA_TYPES: [&str; 3] = ["image/jpeg", "image/png", "application/pdf"];
 
 /// Where a line is on its page: ratios of the page's width and height, from its upper-left corner (Textract
@@ -68,6 +68,18 @@ pub struct Line {
     pub frame: Frame,
     /// Its page, from 1 (0 when the reader names none).
     pub page: u32,
+    /// Its words, in order; none where the reader tells none apart.
+    pub words: Vec<Word>,
+}
+
+/// A word of a line and where its corners are: its own top left, top right, bottom right and bottom left, as ratios of
+/// the page's width and height.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Word {
+    /// What it reads.
+    pub text: String,
+    /// Its corners, as its letters stand (a page may be held sideways).
+    pub corners: [(f32, f32); 4],
 }
 
 impl AsRef<str> for Line {
@@ -79,32 +91,24 @@ impl AsRef<str> for Line {
 /// Reads the lines of text in a document.
 #[async_trait]
 pub trait TextReader: Send + Sync {
-    /// The lines of `document`, top to bottom; `None` when the reader refuses it (not a document it can read).
+    /// The lines of `document`, a picture of one page, top to bottom; `None` when the reader refuses it.
     async fn lines(&self, document: &[u8]) -> anyhow::Result<Option<Vec<Line>>>;
-    /// Starts reading the stored object `key` of `bucket`, a document of several pages (a title deed): the job's id,
-    /// or `None` when the reader refuses it.
-    async fn start(&self, _bucket: &str, _key: &str) -> anyhow::Result<Option<String>> {
-        anyhow::bail!("this reader reads no stored document")
-    }
-    /// Where the job `job` is.
-    async fn job(&self, _job: &str) -> anyhow::Result<Job> {
-        anyhow::bail!("this reader reads no stored document")
-    }
 }
 
-/// Where a reading of a stored document is.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Job {
-    /// Still reading.
-    Running,
-    /// Read nothing, and why (the reader's word: `failed`, `job_gone`).
-    Refused(&'static str),
-    /// Its lines, page by page, top to bottom.
-    Read(Vec<Line>),
+/// Where `block`'s own corners are, its top left first.
+fn corners_of(block: &Block) -> Option<[(f32, f32); 4]> {
+    let polygon = block.geometry()?.polygon();
+    let corners: Vec<(f32, f32)> = polygon.iter().map(|point| (point.x(), point.y())).collect();
+    corners.try_into().ok()
 }
 
-/// The lines among Textract's blocks.
+/// The lines among Textract's blocks, each with its words.
 fn lines_of(blocks: &[Block]) -> Vec<Line> {
+    let words: BTreeMap<&str, &Block> = blocks
+        .iter()
+        .filter(|block| block.block_type() == Some(&BlockType::Word))
+        .filter_map(|block| Some((block.id()?, block)))
+        .collect();
     blocks
         .iter()
         .filter(|block| block.block_type() == Some(&BlockType::Line))
@@ -122,10 +126,19 @@ fn lines_of(blocks: &[Block]) -> Vec<Line> {
                         height: frame.height(),
                     })
                     .unwrap_or_default(),
-                page: block
-                    .page()
-                    .and_then(|page| u32::try_from(page).ok())
-                    .unwrap_or(1),
+                page: 1,
+                words: block
+                    .relationships()
+                    .iter()
+                    .flat_map(aws_sdk_textract::types::Relationship::ids)
+                    .filter_map(|id| {
+                        let word = words.get(id.as_str())?;
+                        Some(Word {
+                            text: word.text()?.to_owned(),
+                            corners: corners_of(word)?,
+                        })
+                    })
+                    .collect(),
             })
         })
         .collect()
@@ -137,7 +150,11 @@ pub struct Textract(aws_sdk_textract::Client);
 impl Textract {
     /// Textract in the task's region.
     pub async fn new() -> Self {
-        let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
+        // Textract takes about a page a second of an account: a page refused for that is sent again, a little later.
+        let config = aws_config::defaults(aws_config::BehaviorVersion::latest())
+            .retry_config(aws_config::retry::RetryConfig::standard().with_max_attempts(6))
+            .load()
+            .await;
         Self(aws_sdk_textract::Client::new(&config))
     }
 }
@@ -164,77 +181,10 @@ impl TextReader for Textract {
                 return Ok(None);
             }
             Err(error) => {
-                return Err(anyhow::Error::new(error).context("Textract did not read a certificate"))
+                return Err(anyhow::Error::new(error).context("Textract did not read a page"))
             }
         };
         Ok(Some(lines_of(read.blocks())))
-    }
-
-    async fn start(&self, bucket: &str, key: &str) -> anyhow::Result<Option<String>> {
-        let location = DocumentLocation::builder()
-            .s3_object(S3Object::builder().bucket(bucket).name(key).build())
-            .build();
-        match self
-            .0
-            .start_document_text_detection()
-            .document_location(location)
-            .send()
-            .await
-        {
-            Ok(started) => Ok(started.job_id().map(str::to_owned)),
-            Err(error)
-                if error.as_service_error().is_some_and(|refused| {
-                    refused.is_bad_document_exception()
-                        || refused.is_unsupported_document_exception()
-                        || refused.is_document_too_large_exception()
-                        || refused.is_invalid_parameter_exception()
-                }) =>
-            {
-                Ok(None)
-            }
-            Err(error) => {
-                Err(anyhow::Error::new(error).context("Textract did not start reading a document"))
-            }
-        }
-    }
-
-    async fn job(&self, job: &str) -> anyhow::Result<Job> {
-        let mut lines = Vec::new();
-        let mut next: Option<String> = None;
-        loop {
-            let sent = self
-                .0
-                .get_document_text_detection()
-                .job_id(job)
-                .set_next_token(next.take())
-                .send()
-                .await;
-            let page = match sent {
-                Ok(page) => page,
-                // A job's result is kept seven days.
-                Err(error)
-                    if error.as_service_error().is_some_and(
-                        GetDocumentTextDetectionError::is_invalid_job_id_exception,
-                    ) =>
-                {
-                    return Ok(Job::Refused("job_gone"))
-                }
-                Err(error) => {
-                    return Err(anyhow::Error::new(error)
-                        .context("Textract did not say how a reading went"))
-                }
-            };
-            match page.job_status() {
-                Some(JobStatus::InProgress) => return Ok(Job::Running),
-                Some(JobStatus::Succeeded | JobStatus::PartialSuccess) => {}
-                _ => return Ok(Job::Refused("failed")),
-            }
-            lines.extend(lines_of(page.blocks()));
-            match page.next_token() {
-                Some(token) => next = Some(token.to_owned()),
-                None => return Ok(Job::Read(lines)),
-            }
-        }
     }
 }
 
@@ -404,6 +354,7 @@ pub fn evidence(lines: &[Line], reading: &Reading) -> Value {
                 "field": traced.field,
                 "text": traced.text,
                 "confidence": line.confidence,
+                "page": line.page,
                 "left": line.frame.left,
                 "top": line.frame.top,
                 "width": line.frame.width,
@@ -478,7 +429,7 @@ pub(crate) fn photo_type(headers: &HeaderMap) -> Result<&'static str, Reason> {
         .ok_or(Reason::PhotoType)
 }
 
-/// 사업자등록증 사진(JPEG·PNG, 또는 한 쪽짜리 PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 사진은 회원과 함께 지워진다.
+/// 사업자등록증 사진(JPEG·PNG·PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 올린 그대로는 남기지 않는다: 쪽마다 그림으로 바꿔 주민등록번호의 뒤 6자리를 칠한 것만 남기고, 회원과 함께 지워진다.
 #[utoipa::path(
     post,
     path = "/v1/members/me/business-certificates",
@@ -488,7 +439,7 @@ pub(crate) fn photo_type(headers: &HeaderMap) -> Result<&'static str, Reason> {
         (status = 201, description = "올린 등록증과 읽은 것(못 읽었으면 unread_reason).", body = contract::BusinessCertificate),
         (status = 413, description = "10MB 를 넘는다."),
         (status = 415, description = "JPEG·PNG·PDF 가 아니다."),
-        (status = 422, description = "code empty 빈 본문, unreadable 읽을 수 없는 문서(여러 쪽 PDF·암호 PDF·깨진 파일). 아무것도 남기지 않는다."),
+        (status = 422, description = "code empty 빈 본문, unreadable 열 수 없는 파일(깨졌거나 암호가 걸림), too_many_pages 쪽이 x-member.certificates.pages 보다 많음. 아무것도 남기지 않는다."),
         (status = 429, description = "지난 하루 읽기가 x-member.certificates.per_day 에 닿았다(못 읽은 것도 센다, 한 장마다 유료 읽기)."),
     )
 )]
@@ -510,22 +461,27 @@ pub(crate) async fn upload(
         return Err(Reason::TooManyUploads.into());
     }
     tx.commit().await?;
-    let lines = match state.reader.lines(&photo).await {
-        Ok(lines) => lines.ok_or(Reason::PhotoUnreadable)?,
+    let most = state.queries.certificate_pages;
+    let read_pages = async {
+        let Some(opened) = state.papers.opener.open(&photo, most, OPENS_WITHIN).await? else {
+            return Ok(Err(Reason::PhotoUnreadable));
+        };
+        if opened.count > most {
+            return Ok(Err(Reason::TooManyPages));
+        }
+        state.papers.mask(opened.pages, false).await.map(Ok)
+    };
+    let paper = match read_pages.await {
+        Ok(paper) => paper?,
         Err(error) => {
             give_an_upload_back(&state.pool, member_id, "certificate").await;
             return Err(Problem::unavailable(error));
         }
     };
-    let reading = read(&lines);
-    let reason = unread_reason(&lines, &reading);
-    let unsure = unsure(&lines, &reading, state.queries.certificate_confidence_floor);
-    let evidence = evidence(&lines, &reading);
-    drop(lines);
-    let mut certificate = keep(
-        &state, member_id, media_type, photo, &reading, reason, &evidence,
-    )
-    .await?;
+    let reading = read(&paper.lines);
+    let floor = state.queries.certificate_confidence_floor;
+    let unsure = unsure(&paper.lines, &reading, floor);
+    let mut certificate = keep(&state, member_id, media_type, &photo, &paper, &reading).await?;
     certificate["unsure"] = json!(unsure);
     Ok((StatusCode::CREATED, Json(certificate)))
 }
@@ -584,44 +540,39 @@ pub(crate) async fn give_an_upload_back(pool: &PgPool, member_id: Uuid, kind: &s
     }
 }
 
-/// Keeps `photo` and what was read in it as `member_id`'s certificate: the certificate as `BusinessCertificate`.
-async fn keep(
-    state: &AppState,
-    member_id: Uuid,
-    media_type: &str,
-    photo: axum::body::Bytes,
+/// What a certificate's row says of its file.
+pub(crate) struct File<'a> {
+    /// What it was uploaded as.
+    pub media_type: &'a str,
+    /// Its bytes' SHA-256 in hexadecimal digits.
+    pub sha256: &'a str,
+    /// How many they were.
+    pub bytes: i32,
+    /// `upload`, or the import's `gongzzang-import`.
+    pub source: &'a str,
+}
+
+/// Writes `member_id`'s certificate `certificate_id`, whose pages are kept as `object`: what `paper` says and how it was
+/// painted (`sealed`: its numbers' first digits). Why its number was not read, if it was not.
+pub(crate) async fn record(
+    tx: &mut sqlx::PgConnection,
+    (member_id, certificate_id, object): (Uuid, Uuid, &str),
+    file: &File<'_>,
+    (paper, sealed): (&Masked, Option<Vec<u8>>),
     reading: &Reading,
-    reason: Option<&str>,
-    evidence: &Value,
-) -> anyhow::Result<Value> {
-    let certificate_id = Uuid::now_v7();
-    let sha256 = digest(&SHA256, &photo)
-        .as_ref()
-        .iter()
-        .fold(String::new(), |mut hex, byte| {
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        });
-    let bytes = i32::try_from(photo.len()).context("a photo past i32")?;
-    let object = format!("certificates/{certificate_id}");
-    // The photo first, no transaction waiting for it: a photo not kept leaves no row. A photo whose row then fails
-    // stays until its member is erased, which deletes every object under them (MemberKeys::shred).
-    state
-        .files
-        .keep(member_id, &object, photo.into(), media_type)
-        .await?;
-    let mut tx = state.pool.begin().await?;
+) -> anyhow::Result<Option<&'static str>> {
+    let reason = unread_reason(&paper.lines, reading);
     sqlx::query(
         "INSERT INTO member.business_certificate (certificate_id, member_id, object_key, sha256, media_type, bytes, \
-         business_no, unread_reason, trade_name, start_date, address, sectors, items, evidence) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+         business_no, unread_reason, trade_name, start_date, address, sectors, items, evidence, source) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
     )
     .bind(certificate_id)
     .bind(member_id)
-    .bind(&object)
-    .bind(&sha256)
-    .bind(media_type)
-    .bind(bytes)
+    .bind(object)
+    .bind(file.sha256)
+    .bind(file.media_type)
+    .bind(file.bytes)
     .bind(&reading.business_no)
     .bind(reason)
     .bind(&reading.trade_name)
@@ -629,9 +580,50 @@ async fn keep(
     .bind(&reading.address)
     .bind(&reading.sectors)
     .bind(&reading.items)
-    .bind(evidence)
+    .bind(evidence(&paper.lines, reading))
+    .bind(file.source)
     .execute(&mut *tx)
     .await?;
+    papers::record(tx, PaperId::Certificate(certificate_id), paper, sealed).await?;
+    Ok(reason)
+}
+
+/// `body`'s SHA-256 in hexadecimal digits.
+pub(crate) fn sha256(body: &[u8]) -> String {
+    digest(&SHA256, body)
+        .as_ref()
+        .iter()
+        .fold(String::new(), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
+}
+
+/// Keeps `paper`, painted from the uploaded `photo`, as `member_id`'s certificate: the certificate as
+/// `BusinessCertificate`.
+async fn keep(
+    state: &AppState,
+    member_id: Uuid,
+    media_type: &str,
+    photo: &[u8],
+    paper: &Masked,
+    reading: &Reading,
+) -> anyhow::Result<Value> {
+    let certificate_id = Uuid::now_v7();
+    let object = format!("certificates/{certificate_id}");
+    let file = File {
+        media_type,
+        sha256: &sha256(photo),
+        bytes: i32::try_from(photo.len()).context("a photo past i32")?,
+        source: "upload",
+    };
+    // The pages first, no transaction waiting for them: pages not kept leave no row. Pages whose row then fails stay
+    // until their member is erased, which deletes every paper under them.
+    state.papers.keep(member_id, &object, paper).await?;
+    let sealed = papers::seal(&*state.vault, member_id, certificate_id, paper).await?;
+    let mut tx = state.pool.begin().await?;
+    let of = (member_id, certificate_id, object.as_str());
+    let reason = record(&mut tx, of, &file, (paper, sealed), reading).await?;
     audit(
         &mut tx,
         "business.certificate",
@@ -647,7 +639,7 @@ async fn keep(
     Ok(certificate)
 }
 
-/// 직원이 회원이 올린 사업자등록증을 본다: 최신 20장, 각 사진을 5분 동안 여는 서명 링크와 읽은 것. 볼 때마다 감사한다.
+/// 직원이 회원이 올린 사업자등록증을 본다: 최신 20장, 각 쪽을 5분 동안 여는 서명 링크(주민등록번호 뒤 6자리는 칠해져 있다)와 읽은 것. 볼 때마다 감사한다.
 #[utoipa::path(
     get,
     path = "/v1/staff/members/{member_id}/business-certificates",
@@ -662,16 +654,15 @@ pub(crate) async fn staff_list(
     caller: Caller<Staff>,
     Path(member_id): Path<Uuid>,
 ) -> Answer<Json<Vec<Value>>> {
-    let files = state.files.as_ref();
     let certificates = state
         .queries
-        .staff_certificates(&state.pool, files, &caller.staff_id, member_id)
+        .staff_certificates(&state.pool, &state.papers, &caller.staff_id, member_id)
         .await?;
     Ok(Json(certificates.ok_or(Reason::NoSuchMember)?))
 }
 
 impl Queries {
-    /// `member_id`'s certificates as `staff` see them, the newest first, each with a link to its photo; `None` when they
+    /// `member_id`'s certificates as `staff` see them, the newest first, each with links to its pages; `None` when they
     /// are no member now. The look is audited, with the certificates it showed.
     ///
     /// # Errors
@@ -679,7 +670,7 @@ impl Queries {
     pub async fn staff_certificates(
         &self,
         pool: &PgPool,
-        files: &dyn MemberKeys,
+        papers: &Papers,
         staff: &str,
         member_id: Uuid,
     ) -> anyhow::Result<Option<Vec<Value>>> {
@@ -687,26 +678,26 @@ impl Queries {
         if !is_member(&mut reads, member_id).await? {
             return Ok(None);
         }
-        let rows: Vec<(String, Value)> = sqlx::query_as(
-            "SELECT object_key, jsonb_build_object('certificate_id', certificate_id, \
-             'business_no', business_no, 'unread_reason', unread_reason, 'trade_name', trade_name, \
-             'start_date', start_date, 'address', address, 'sectors', to_jsonb(sectors), \
-             'items', to_jsonb(items), 'evidence', evidence, 'media_type', media_type, \
-             'recorded_at', recorded_at) \
-             FROM member.business_certificate WHERE member_id = $1 \
-             ORDER BY recorded_at DESC, certificate_id DESC LIMIT 20",
-        )
+        let rows: Vec<(String, Option<i16>, Option<bool>, Value)> = sqlx::query_as(&format!(
+            "SELECT c.object_key, k.pages, k.waits_for IS NOT NULL, \
+             jsonb_build_object('certificate_id', c.certificate_id, \
+             'business_no', c.business_no, 'unread_reason', c.unread_reason, 'trade_name', c.trade_name, \
+             'start_date', c.start_date, 'address', c.address, 'sectors', to_jsonb(c.sectors), \
+             'items', to_jsonb(c.items), 'evidence', c.evidence, 'recorded_at', c.recorded_at) \
+             FROM member.business_certificate c {} WHERE c.member_id = $1 \
+             ORDER BY c.recorded_at DESC, c.certificate_id DESC LIMIT 20",
+            papers::newest("certificate_id", "c.certificate_id")
+        ))
         .bind(member_id)
         .fetch_all(&mut *reads)
         .await?;
         // Signing a link may wait for our credentials: no connection waits with it.
         drop(reads);
-        let lasts = std::time::Duration::from_secs(VIEW_SECONDS);
-        let expires_at = chrono::Utc::now() + lasts;
         let mut certificates = Vec::with_capacity(rows.len());
-        for (object, mut certificate) in rows {
-            certificate["url"] = json!(files.view_url(member_id, &object, lasts).await?);
-            certificate["url_expires_at"] = json!(expires_at);
+        for (object, pages, waiting, mut certificate) in rows {
+            papers
+                .shown(member_id, &object, pages.zip(waiting), &mut certificate)
+                .await?;
             certificates.push(certificate);
         }
         let shown: Vec<&Value> = certificates.iter().map(|c| &c["certificate_id"]).collect();
@@ -727,7 +718,7 @@ impl Queries {
 /// What reading the old Gongzzang's certificates came to: counts alone.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct ImportedReading {
-    /// Certificates sent to Textract (one paid page each).
+    /// Certificates read.
     pub read: u64,
     /// Of them, those whose 등록번호 was read.
     pub business_no: u64,
@@ -743,115 +734,32 @@ pub struct ImportedReading {
     pub not_verified: BTreeMap<String, u64>,
 }
 
-/// Reads each certificate the old Gongzzang's import kept and nobody has read, once.
+/// Counts what the imported certificate `lines` say and raises the membership it bears out, or counts why not (owner
+/// 2026-12-21).
 ///
-/// Of members who have not left; what it says is a new row beside the unread one (the table is append-only). Owner
-/// 2026-12-21: when the tax office
-/// finds its number, opening date and 대표 (01) for a business the member holds by the import, the membership is
-/// raised to the tax office's, asked with the member's own verified name, which the certificate must name as its 대표;
-/// otherwise it stays as it is, and nobody is asked to verify again.
+/// When the tax office finds its number, opening date and 대표 (01) for a business the member holds by the import, the
+/// membership is raised to the tax office's, asked with the member's own verified name, which the certificate must name as
+/// its 대표; otherwise it stays as it is, and nobody is asked to verify again.
 ///
 /// # Errors
-/// The store cannot be read or written, or a photo cannot be read. Textract down stops the reading (counted).
-pub async fn read_imported(
+/// The store cannot be read or written.
+pub(crate) async fn bear_out(
     pool: &PgPool,
     vault: &dyn Vault,
-    files: &dyn MemberKeys,
-    reader: &dyn TextReader,
     registry: &dyn BusinessRegistry,
-) -> anyhow::Result<ImportedReading> {
-    let waiting: Vec<(Uuid, String, String, String, i32)> = sqlx::query_as(
-        "SELECT c.member_id, c.object_key, c.sha256, c.media_type, c.bytes FROM member.business_certificate c \
-         JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
-         WHERE c.source = 'gongzzang-import' AND c.unread_reason = 'not_read' AND NOT EXISTS \
-         (SELECT FROM member.business_certificate r WHERE r.member_id = c.member_id \
-          AND r.object_key = c.object_key AND r.unread_reason IS DISTINCT FROM 'not_read') \
-         ORDER BY c.recorded_at, c.certificate_id",
-    )
-    .fetch_all(pool)
-    .await?;
-    let mut report = ImportedReading::default();
-    for (member_id, object, sha256, media_type, bytes) in waiting {
-        let photo = files.object(member_id, &object).await?;
-        let lines = match reader.lines(&photo).await {
-            Ok(lines) => lines,
-            Err(error) => {
-                tracing::warn!(
-                    error = format!("{error:#}"),
-                    "an imported certificate was not read"
-                );
-                *report
-                    .not_verified
-                    .entry("reader_unavailable".to_owned())
-                    .or_default() += 1;
-                break;
-            }
-        };
-        report.read += 1;
-        let (reading, reason, names, evidence) = lines.map_or_else(
-            || {
-                (
-                    Reading::default(),
-                    Some("unreadable"),
-                    Vec::new(),
-                    json!([]),
-                )
-            },
-            |lines| {
-                let reading = read(&lines);
-                let reason = unread_reason(&lines, &reading);
-                let evidence = evidence(&lines, &reading);
-                (reading, reason, representatives(&lines), evidence)
-            },
-        );
-        report.business_no += u64::from(reading.business_no.is_some());
-        report.start_date += u64::from(reading.start_date.is_some());
-        report.name += u64::from(!names.is_empty());
-        let mut tx = pool.begin().await?;
-        sqlx::query(
-            "INSERT INTO member.business_certificate (certificate_id, member_id, object_key, sha256, media_type, \
-             bytes, business_no, unread_reason, trade_name, start_date, address, sectors, items, evidence, source) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'gongzzang-import')",
-        )
-        .bind(Uuid::now_v7())
-        .bind(member_id)
-        .bind(&object)
-        .bind(&sha256)
-        .bind(&media_type)
-        .bind(bytes)
-        .bind(&reading.business_no)
-        .bind(reason)
-        .bind(&reading.trade_name)
-        .bind(reading.start_date)
-        .bind(&reading.address)
-        .bind(&reading.sectors)
-        .bind(&reading.items)
-        .bind(&evidence)
-        .execute(&mut *tx)
-        .await?;
-        crate::import::audit(
-            &mut tx,
-            member_id,
-            "modify",
-            &json!({ "certificate_read": true }),
-        )
-        .await?;
-        tx.commit().await?;
-        if let Err(why) = raise(
-            pool,
-            vault,
-            registry,
-            member_id,
-            &reading,
-            &names,
-            &mut report,
-        )
-        .await?
-        {
-            *report.not_verified.entry(why.to_owned()).or_default() += 1;
-        }
+    member_id: Uuid,
+    (lines, reading): (&[Line], &Reading),
+    report: &mut ImportedReading,
+) -> anyhow::Result<()> {
+    let names = representatives(lines);
+    report.read += 1;
+    report.business_no += u64::from(reading.business_no.is_some());
+    report.start_date += u64::from(reading.start_date.is_some());
+    report.name += u64::from(!names.is_empty());
+    if let Err(why) = raise(pool, vault, registry, member_id, reading, &names, report).await? {
+        *report.not_verified.entry(why.to_owned()).or_default() += 1;
     }
-    Ok(report)
+    Ok(())
 }
 
 /// Raises `member_id`'s imported membership of the business `reading` names to the tax office's when the certificate
@@ -1061,6 +969,7 @@ mod tests {
                 height: 0.03,
             },
             page: 1,
+            words: Vec::new(),
         };
         let lines = [
             at("등록번호 : 000-00-00000", 99.5, 0.1),
@@ -1076,7 +985,7 @@ mod tests {
         assert_eq!(
             kept[1],
             serde_json::json!({
-                "field": "trade_name", "text": "예시 금속", "confidence": 71.0,
+                "field": "trade_name", "text": "예시 금속", "confidence": 71.0, "page": 1,
                 "left": 0.1_f32, "top": 0.2_f32, "width": 0.5_f32, "height": 0.03_f32,
             })
         );

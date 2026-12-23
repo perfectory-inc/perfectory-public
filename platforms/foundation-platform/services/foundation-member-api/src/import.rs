@@ -14,6 +14,7 @@
 //! active. Then every member is read back and compared with the copy. Only counts leave the command.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use anyhow::{bail, ensure, Context};
 use async_trait::async_trait;
@@ -30,8 +31,10 @@ use crate::{
     business::{self, BusinessStatus, NtsRegistry, Registered, NTS_VALIDATE_URL},
     erasure::{self, ErasureLedger},
     office::{ineligible, role},
+    papers::{open::Opener, Papers, S3Papers},
     roster::PgRealEstateBrokerRoster,
     vault::{phone_digits, Vault},
+    Queries,
 };
 
 /// The one definition of what the import reads and what it drops.
@@ -207,8 +210,12 @@ pub struct Report {
     pub brokerages: u64,
     /// Business memberships of 대표 this run added, by the tax office's standing.
     pub businesses: u64,
-    /// Old document files this run kept beside their members' keys.
+    /// Old document files this run kept, their numbers painted over.
     pub documents: u64,
+    /// Of them, those that showed a whole resident registration number.
+    pub numbers_painted: u64,
+    /// Of them, those staff must paint themselves.
+    pub waiting_for_staff: u64,
     /// What reading the imported business certificates came to.
     pub certificates: crate::certificate::ImportedReading,
     /// What giving the old listings their owners came to.
@@ -242,6 +249,9 @@ pub struct ImportSettings {
     /// Each member's data key, wrapped, outside every database backup (`s3://<bucket>/<prefix>/`).
     #[arg(long = "contact-keys", env = foundation_shared_kernel::settings::names::MEMBER_API_CONTACT_KEYS, value_parser = non_blank)]
     pub contact_keys: String,
+    /// The members' papers (`s3://<bucket>/<prefix>/`).
+    #[arg(long = "papers", env = foundation_shared_kernel::settings::names::MEMBER_API_PAPERS, value_parser = non_blank)]
+    pub papers: String,
     /// The KMS key that makes a phone's and a CI's HMAC.
     #[arg(long = "lookup-key", env = foundation_shared_kernel::settings::names::MEMBER_API_LOOKUP_KEY, value_parser = non_blank)]
     pub lookup_key: String,
@@ -1224,23 +1234,24 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     import_offices(&pool, &roster, &registry, &offices, &mut report).await?;
     report.listings = crate::import_listings::import_listings(&pool, &members, &listings).await?;
     let folders = crate::import_documents::DocumentFolders::of(&contract)?;
-    let files = crate::vault::S3MemberKeys::new(&settings.contact_keys).await?;
+    let papers = Papers {
+        store: Arc::new(S3Papers::new(&settings.papers).await?),
+        opener: Opener::own()?,
+        reader: Arc::new(crate::certificate::Textract::new().await),
+    };
+    let tools = crate::import_documents::Tools {
+        papers: &papers,
+        vault: &vault,
+        registry: &registry,
+        pages: Queries::from_contract(&crate::schema()?)?.document_pages,
+    };
     crate::import_documents::import_documents(
         &pool,
-        &files,
+        &tools,
         &crate::import_documents::S3OldFiles::new(&folders.url).await?,
         &folders,
         &documents,
         &mut report,
-    )
-    .await?;
-    // Owner 2026-12-21: each certificate the run kept is read once, as it was kept (the reads are paid).
-    report.certificates = crate::certificate::read_imported(
-        &pool,
-        &vault,
-        &files,
-        &crate::certificate::Textract::new().await,
-        &registry,
     )
     .await?;
     Ok(report)
