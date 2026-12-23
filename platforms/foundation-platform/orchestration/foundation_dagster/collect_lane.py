@@ -706,8 +706,7 @@ def run_seconds(platform, job_id, max_cost_usd):
 
 
 def hourly_usd(platform, job_id):
-    """The on-demand price of an hour of a lane's run. A job no lane runs (checks.launch.jobs) is the contract's
-    block its entry names."""
+    """The on-demand price of an hour of a lane's run, or of a job's (checks.launch.jobs names its block)."""
     price = platform["checks"]["code_changed"]
     block, _, name = platform["checks"]["launch"]["jobs"].get(job_id, {}).get("block", "").partition(".")
     lane = platform["collect"]["lanes"].get(job_id) or platform[block][name]
