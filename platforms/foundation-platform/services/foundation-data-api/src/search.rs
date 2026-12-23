@@ -313,6 +313,7 @@ async fn lots(
             status: &state.parcel_status,
         };
         let mut hits = lots_of(connection, &tables, &dongs, &typed, limit)?;
+        let mut roads = roads;
         if let Some(words) = road_words {
             let named = under(
                 connection,
@@ -328,6 +329,8 @@ async fn lots(
                 &typed,
                 limit,
             )?);
+            // Read just now, in every region the words name.
+            roads.retain(|road| road.matched != LotMatch::Exact || road.name != named.name);
         }
         hits.extend(addresses_of(
             connection,
@@ -661,7 +664,7 @@ pub fn addresses_under(
     let (Some(first), Some(last)) = (ranks.keys().min(), ranks.keys().max()) else {
         return Ok(Vec::new());
     };
-    // One read, not one a 시군구: the table is in their order, and a road's name is in many of them.
+    // One read, not one a 시군구: the table is in the order of the roads' names.
     let mut statement = connection.prepare(&format!(
         "SELECT sigungu, pnu, place_id, sub_no, underground FROM {table} \
          WHERE sigungu BETWEEN ? AND ? AND road_name = ? AND main_no = ? \
