@@ -1,32 +1,44 @@
 //! The start of a data API task (`init-search-serving`, its init container): the shared volume gets the index lane's
-//! `DuckDB` copy, the search-only key and the words said for the regions, and the task's empty engine the names.
+//! `DuckDB` copy, the names' snapshot the task's engine starts from, the search-only key that is in it and the words said
+//! for the regions, which the lane read from that same engine.
 //!
-//! It takes the lane's copy and writes none. A scope with no copy yet (a new one) is answered from the copy written
-//! last under another, until the lane's first run writes its own. With none at all it fails, so the deployment rolls
-//! back and the old task answers (2026-12-22: started without one, places and regions were 503 for hours).
+//! It takes the lane's files and writes none, and reads nothing of the lakehouse. A scope with no file yet (a new one)
+//! is answered from the one written last under another, until the lane's first run writes its own, and an engine
+//! release the lane has not run yet starts from the release before's. With none at all it fails, so the deployment
+//! rolls back and the old task answers (2026-12-22: started without one, places and regions were 503 for hours).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use anyhow::Context as _;
-use foundation_outbox::object_storage::{write_record, PARCEL_COPY};
+use anyhow::{ensure, Context as _};
+use foundation_outbox::{
+    object_storage::{names_snapshot, write_record, PARCEL_COPY},
+    webhook::hmac_sha256,
+};
 use foundation_shared_kernel::settings;
-use meilisearch_sdk::client::Client;
 use serde_json::json;
 
 use crate::search_name_index_sync::{
-    fill, index_contract, run_scope, search_key, serving_store, table_head, CopyAbout, KEY_ENV,
-    WORK_ENV,
+    index_contract, run_scope, serving_store, CopyAbout, NamesAbout, ENGINE_IMAGE_ENV, KEY_ENV,
 };
 
-/// The task's engine, on its loopback.
-const URL_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_URL";
 /// The volume the service reads.
 const SERVING_DIR_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_SERVING_DIR";
+/// Where the engine beside it finds the snapshot it starts from (its `MEILI_IMPORT_SNAPSHOT`).
+const SNAPSHOT_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_IMPORT_SNAPSHOT";
 
-/// Fills one task's volume and engine.
+/// The engine's key of `uid` under `master_key`, which a snapshot carries by its `uid` alone: the hexadecimal
+/// HMAC-SHA256 of the uid (Meilisearch docs, Keys API). The image check asks the engine with it.
+pub fn search_only_key(master_key: &str, uid: &str) -> anyhow::Result<String> {
+    Ok(format!(
+        "{:x}",
+        hmac_sha256(master_key.as_bytes(), &[uid.as_bytes()])?
+    ))
+}
+
+/// Fills one task's volume.
 ///
 /// # Errors
-/// A setting is missing, no scope has a copy, or the lakehouse, the engine or the work store refuses.
+/// A setting is missing, no scope has a copy or a snapshot, or the work store refuses.
 pub async fn run() -> anyhow::Result<()> {
     let contract = index_contract()?;
     let scope = run_scope()?;
@@ -41,30 +53,32 @@ pub async fn run() -> anyhow::Result<()> {
     // Which copy it is, for the service that follows the store's record from here.
     write_record(&copy, &path.with_extension("json"))?;
 
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
-    let head = table_head(&catalog, &contract)
-        .await?
-        .context("the names' table holds no snapshot yet")?;
-    let client = Client::new(
-        settings::required(URL_ENV)?,
-        Some(settings::required(KEY_ENV)?),
-    )
-    .context("the search engine's address is not usable")?;
-    let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
-    let (filled, _) = fill(&client, &contract, &scope, head, None, &work, None).await?;
-    // The words the engine itself was given: the service reads a typed address by the same ones.
-    let said = client.index(&contract.index).get_synonyms().await?;
-    std::fs::write(
-        dir.join(&contract.serving_files.said_names),
-        serde_json::to_vec(&said)?,
-    )
-    .with_context(|| format!("failed to leave the said names in {}", dir.display()))?;
-    let key = search_key(&client, &contract).await?;
+    let kind = names_snapshot(&settings::required(ENGINE_IMAGE_ENV)?)?;
+    let snapshots = serving_store::<NamesAbout>(&scope, kind).await?;
+    let names = match snapshots.record_to_serve().await? {
+        Some(own) => own,
+        None => snapshots.newest_names().await?.context(
+            "no scope has a snapshot of the names in the work store: the index lane writes it",
+        )?,
+    };
+    snapshots
+        .take(&names, Path::new(&settings::required(SNAPSHOT_ENV)?))
+        .await?;
+    // The words of that snapshot: the service reads a typed address by the ones its engine was given.
+    ensure!(
+        !names.about.said.is_empty(),
+        "{} is of a run before the lane said the regions' words: the index lane writes a new one",
+        names.key
+    );
+    let said = dir.join(&contract.serving_files.said_names);
+    std::fs::write(&said, serde_json::to_vec(&names.about.said)?)
+        .with_context(|| format!("failed to leave the said names in {}", said.display()))?;
+    let key = search_only_key(&settings::required(KEY_ENV)?, &contract.search_only_uid)?;
     std::fs::write(dir.join(&contract.serving_files.search_key), key)
         .with_context(|| format!("failed to leave the search key in {}", dir.display()))?;
     println!(
         "search-serving {}",
-        json!({"copy": copy.key, "parcels": copy.about.parcels, "names": filled.names, "said": said.len(), "scope": scope})
+        json!({"copy": copy.key, "parcels": copy.about.parcels, "snapshot": names.key, "names": names.about.names, "scope": scope})
     );
     Ok(())
 }

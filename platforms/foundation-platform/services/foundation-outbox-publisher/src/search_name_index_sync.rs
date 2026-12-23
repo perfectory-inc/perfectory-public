@@ -153,12 +153,12 @@ pub struct CopyAbout {
 /// What the names' snapshot says about itself: the table's commit it holds, how many names, and the words said for
 /// the regions as its engine holds them (none in a record written before the lane said them).
 #[derive(Clone, Debug, Deserialize, Serialize)]
-struct NamesAbout {
+pub struct NamesAbout {
     version_seq: i64,
     snapshot_id: i64,
-    names: usize,
+    pub names: usize,
     #[serde(default)]
-    said: SaidNames,
+    pub said: SaidNames,
 }
 
 /// Where the lane leaves the `kind` of file of its scope.
