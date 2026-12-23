@@ -4,10 +4,11 @@ one daily asset, defined once the member service runs (member_api.service.desire
 `privacy/erasure` reads every request in the erasure ledger (the audit bucket, outside every database backup) and each
 day erases again every one whose `after_leave_days` have passed since the request, so a restored database or Zitadel
 loses what a leaving erased the first time the run follows the restore (the restore's runbook runs it before traffic
-comes back). A leaving still inside them is erased nothing; the run only holds it as left (a restore that took the
-leaving back would show the member again) and takes its listings down:
+comes back). A leaving still inside them is erased only the papers of the contract's `at_once`; the run holds it as left
+(a restore that took the leaving back would show the member again) and takes its listings down. One who asked not to wait
+is erased by a run a person starts with their id (`erase_now`, run_config), and each day again as any other erased one:
 
-1. the member API's `erase --waiting <member_id>… <member_id…>` as the erasure role foundation_member_erase, deleting each one's data key
+1. the member API's `erase --at-once <document_type> --waiting <member_id>… <member_id…>` as the erasure role foundation_member_erase, deleting each one's data key
    (member_api.contact_keys, so their contact opens in no backup either): takes every id as left (it
    appends the leaving a restore took back), deletes its contact, interests, notifications and memberships, one JSON
    line a member (`skipped: unknown` for an id the store never had), then ends the kinds the member store keeps after
@@ -38,12 +39,14 @@ does an id the member store does not know: the ledger, not the database, says wh
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 from foundation_dagster import collect_lane
 
@@ -52,6 +55,11 @@ JOB = "privacy_erasure_job"
 RETENTION = collect_lane.PLATFORM_ROOT / "config" / "privacy-retention.contract.json"
 MEMBER_API = "/opt/foundation-platform/release/foundation-member-api"
 LISTING_API = "/opt/foundation-platform/release/foundation-listing-api"
+# The op of the asset privacy/erasure, whose config a run by hand gives.
+OP = "privacy__erasure"
+# Who ordered an erasure before its days, as the audit chain names a GitHub account: perfectory-ops' prod-check workflow
+# writes its own actor there.
+ORDERED_BY = re.compile(r"^github:[0-9]+$")
 
 
 def retention():
@@ -77,11 +85,11 @@ def ledger(s3, bucket, ledger):
     return dict(keys(ledger["requests_prefix"])), {member for member, _at in keys(ledger["results_prefix"])}
 
 
-def split(requests, now, days):
-    """(the members whose `days` since they asked to leave have passed, the ones still waiting), each sorted. The
-    ledger's time counts, so a restored database moves no one's day."""
+def split(requests, early, now, days):
+    """(the members whose `days` since they asked to leave have passed or who are in `early`: erased already, or told
+    not to wait; the ones still waiting), each sorted. The ledger's time counts, so a restored database moves no one's day."""
     limit = now - datetime.timedelta(days=days)
-    due = sorted(member for member, at in requests.items() if at <= limit)
+    due = sorted(member for member, at in requests.items() if at <= limit or member in early)
     return due, sorted(set(requests) - set(due))
 
 
@@ -89,6 +97,24 @@ def overdue(requests, results, erased, now, days):
     """The requests older than `days` that no run has finished: no result before this run, and not erased by it."""
     limit = now - datetime.timedelta(days=days)
     return sorted(member for member, at in requests.items() if at < limit and member not in results | erased)
+
+
+def run_config(lane, args, platform):
+    """launch-run's run config of a run told to erase members before their days (`erase_now`, their ids, and `ordered_by`),
+    else empty; ValueError when they are not such an order."""
+    if not {"erase_now", "ordered_by"} & set(args):
+        return {}
+    members, by = args.get("erase_now"), args.get("ordered_by")
+    if f"{lane}_job" != JOB:
+        raise ValueError("erase_now and ordered_by are privacy_erasure's")
+    if not platform["privacy"]["erase"]["delete"]:
+        raise ValueError("privacy.erase.delete is false: a run erases nobody")
+    if not isinstance(members, list) or not members or not all(isinstance(each, str) for each in members):
+        raise ValueError("erase_now is the ids of the members who left and asked to be erased now")
+    if not isinstance(by, str) or not ORDERED_BY.match(by):
+        raise ValueError("ordered_by is github:<account id>, which the prod-check workflow writes")
+    config = {"erase_now": sorted({str(uuid.UUID(each)) for each in members}), "ordered_by": by, "reason": args["reason"].strip()}
+    return {"ops": {OP: {"config": config}}}
 
 
 # ---------------------------------------------------------------- the stores
@@ -107,6 +133,11 @@ def kept(terms, store):
             if (kind["on_leave"] == "keep" or "days_after_close" in kind) and owner(kind) == store}
 
 
+def at_once(terms):
+    """The document types a leaving member's papers go by at the next run, before their after_leave_days."""
+    return sorted(each for kind in terms["kinds"] for each in kind.get("at_once", []))
+
+
 def keep_arguments(days):
     return [argument for kind, count in sorted(days.items()) for argument in ("--keep", f"{kind}={count}")]
 
@@ -117,12 +148,22 @@ def contact_keys(platform):
     return f"s3://{keys['bucket']}/{keys['prefix']}"
 
 
-def erase_members(members, waiting, url, days, keys, run=subprocess.run):
+def order_arguments(order):
+    """The arguments of an order to erase before the days (the asset's config), or none."""
+    if not order["erase_now"]:
+        return []
+    return [*(argument for member in order["erase_now"] for argument in ("--now", member)),
+            f"--ordered-by={order['ordered_by']}", f"--reason={order['reason']}"]
+
+
+def erase_members(members, waiting, url, days, keys, papers, order, run=subprocess.run):
     """The member API's `erase` as the erasure role, deleting each of `members`' data key at `keys`, holding each of
-    `waiting` as left and nothing more, and ending each kept kind past its `days` ({kind: days}): {member_id: its line}."""
+    `waiting` as left and deleting their papers of the types `papers` alone, recording who gave `order`, and ending each
+    kept kind past its `days` ({kind: days}): {member_id: its line}."""
     env = {**os.environ, collect_lane.env_name("MEMBER_API_DATABASE_URL"): url,
            collect_lane.env_name("MEMBER_API_CONTACT_KEYS"): keys}
     done = run([os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", MEMBER_API), "erase", *keep_arguments(days),
+                *(argument for paper in papers for argument in ("--at-once", paper)), *order_arguments(order),
                 *(argument for member in waiting for argument in ("--waiting", member)), *members],
                env=env, capture_output=True, text=True, check=False)
     if done.returncode != 0:
@@ -363,7 +404,7 @@ def run_tags(platform):
 
 def definitions(platform=None, terms=None):
     """The erasure asset and its automation sensor, or nothing while the member service does not run."""
-    from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, Definitions,
+    from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, Definitions, Field,
                          MaterializeResult, asset, define_asset_job)
 
     from foundation_dagster import instigators
@@ -376,6 +417,9 @@ def definitions(platform=None, terms=None):
     key = AssetKey(["privacy", "erasure"])
 
     @asset(key=key, group_name=KIND, kinds={"postgres", "s3"},
+           # A person's order alone fills these (run_config); the cron's run gives none.
+           config_schema={"erase_now": Field([str], default_value=[]), "ordered_by": Field(str, default_value=""),
+                          "reason": Field(str, default_value="")},
            automation_condition=AutomationCondition.on_cron(*collect_lane.cron_of(platform["privacy"]["erase"]["beat"])),
            description="Every leaving in the erasure ledger, erased again from the member store, its listings and Zitadel "
                        "(config/privacy-retention.contract.json).")
@@ -386,7 +430,12 @@ def definitions(platform=None, terms=None):
         s3 = session.client("s3")
         now = datetime.datetime.now(datetime.timezone.utc)
         requests, results = ledger(s3, bucket, entries)
-        due, waiting = split(requests, now, terms["after_leave_days"])
+        order = context.op_execution_context.op_config
+        strangers = set(order["erase_now"]) - set(requests)
+        if strangers:
+            raise RuntimeError(f"{len(strangers)} of erase_now never asked to leave (the ledger holds no request): nothing "
+                               "is erased; the member leaves first")
+        due, waiting = split(requests, results | set(order["erase_now"]), now, terms["after_leave_days"])
         deadline = terms["after_leave_days"] + terms["request_deadline_days"]
         listing_url = database_url(session.client("secretsmanager"), platform, "listing_eraser")
         listing_days = kept(terms, "listing")
@@ -402,7 +451,7 @@ def definitions(platform=None, terms=None):
                                    "privacy.erase.delete")
             return MaterializeResult(metadata=found)
         answers = erase_members(due, waiting, database_url(session.client("secretsmanager"), platform),
-                                kept(terms, "member"), contact_keys(platform))
+                                kept(terms, "member"), contact_keys(platform), at_once(terms), order)
         known = {member for member, line in answers.items() if "skipped" not in line}
         lines = {member: answers[member] for member in due}
         erased = known & set(due)
@@ -423,6 +472,7 @@ def definitions(platform=None, terms=None):
             raise RuntimeError(f"{unknown} leaving(s) of a member the store does not know, {len(late)} past the "
                                f"{deadline}-day deadline unerased")
         return MaterializeResult(metadata={"requests": len(requests), "members_waiting": len(waiting),
+                                           "papers_at_once": sum(line.get("papers", 0) for line in answers.values()),
                                            "erased": len(erased), "skipped": unknown, "results_written": len(written),
                                            "listings_closed": closed["listings_closed"],
                                            "listings_expired": closed["listings_expired"],
@@ -436,7 +486,7 @@ def definitions(platform=None, terms=None):
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description="Starts privacy/erasure on its cron with its run's role and size.")
     job = define_asset_job(JOB, selection=[key], run_tags=run_tags(platform), description=(
-        "The erasure run by hand: after a restore, before traffic comes back."))
+        "The erasure run by hand: after a restore, before traffic comes back, or for members who asked not to wait."))
     return Definitions(assets=[privacy_erasure], sensors=[sensor], jobs=[job])
 
 

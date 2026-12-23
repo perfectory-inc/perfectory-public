@@ -67,14 +67,31 @@ class TheLedger(unittest.TestCase):
 
     def test_a_member_is_erased_only_once_their_days_since_the_request_are_over(self):
         requests = {"over": days_ago(31), "today": days_ago(30), "young": days_ago(29), "new": NOW}
-        self.assertEqual(privacy.split(requests, NOW, 30), (["over", "today"], ["new", "young"]))
+        self.assertEqual(privacy.split(requests, set(), NOW, 30), (["over", "today"], ["new", "young"]))
+        self.assertEqual(privacy.split(requests, {"young"}, NOW, 30), (["over", "today", "young"], ["new"]),
+                         "one erased before their days is erased again after a restore")
+
+    def test_only_an_erasure_that_deletes_takes_an_order_and_it_names_who_gave_it(self):
+        platform = {"privacy": {"erase": {"delete": True}}}
+        order = {"reason": " they asked ", "ordered_by": "github:99999", "erase_now": ["99999999-0000-7000-8000-000000000001"]}
+        self.assertEqual(privacy.run_config("privacy_erasure", {"reason": "count"}, platform), {})
+        self.assertEqual(privacy.run_config("privacy_erasure", order, platform),
+                         {"ops": {privacy.OP: {"config": {**order, "reason": "they asked"}}}})
+        for lane, given, delete in (("event_log_cleanup", order, True), ("privacy_erasure", order, False),
+                                    ("privacy_erasure", {**order, "ordered_by": "someone"}, True),
+                                    ("privacy_erasure", {**order, "erase_now": []}, True),
+                                    ("privacy_erasure", {**order, "erase_now": ["x"]}, True),
+                                    ("privacy_erasure", {key: order[key] for key in ("reason", "erase_now")}, True)):
+            with self.assertRaises(ValueError):
+                privacy.run_config(lane, given, {"privacy": {"erase": {"delete": delete}}})
 
 
 class TheStores(unittest.TestCase):
     def test_erase_answers_for_every_member_or_the_run_fails(self):
         def run(command, env, **_):
             self.assertEqual(command[1:], ["erase", "--keep", "consent_record=1095", "--keep", "ownership_document=30",
-                                           "--keep", "rejoin_check=365", "--waiting", "w1", *command[10:]])
+                                           "--keep", "rejoin_check=365", "--at-once", "seal_certificate", "--now", "m1",
+                                           "--ordered-by=github:9", "--reason=they asked", "--waiting", "w1", *members])
             self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL", env)
             self.assertEqual(env["FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS"], "s3://keys/members/")
             out = "\n".join(json.dumps(each) for each in [
@@ -82,12 +99,15 @@ class TheStores(unittest.TestCase):
                 {"member_id": "m2", "skipped": "unknown"}])
             return type("Done", (), {"returncode": 0, "stdout": out, "stderr": ""})
 
-        days = privacy.kept(privacy.retention(), "member")
-        found = privacy.erase_members(["m1", "m2"], ["w1"], "postgres://x", days, "s3://keys/members/", run=run)
+        days, papers = privacy.kept(privacy.retention(), "member"), privacy.at_once(privacy.retention())
+        order = {"erase_now": ["m1"], "ordered_by": "github:9", "reason": "they asked"}
+        members = ["m1", "m2"]
+        found = privacy.erase_members(members, ["w1"], "postgres://x", days, "s3://keys/members/", papers, order, run=run)
         self.assertEqual(found["m2"]["skipped"], "unknown")
         self.assertTrue(found["w1"]["left_at_restored"])
         with self.assertRaises(RuntimeError):
-            privacy.erase_members(["m1", "m2", "m3"], ["w1"], "postgres://x", days, "s3://keys/members/", run=run)
+            members = ["m1", "m2", "m3"]
+            privacy.erase_members(members, ["w1"], "postgres://x", days, "s3://keys/members/", papers, order, run=run)
 
     def test_erase_owner_closes_the_erased_members_listings_or_the_run_fails(self):
         days = privacy.kept(privacy.retention(), "listing")
@@ -360,15 +380,16 @@ class DefinedWithTheMemberService(unittest.TestCase):
         now = datetime.datetime.now(datetime.timezone.utc)
         over = privacy.retention()["after_leave_days"]
         s3 = FakeS3({f"{LEDGER['requests_prefix']}{member}.json": now - datetime.timedelta(days=days)
-                     for member, days in (("old", over), ("young", over - 1))})
+                     for member, days in (("old", over), ("asked", 1), ("young", over - 1))})
+        order = {"erase_now": ["asked"], "ordered_by": "github:9", "reason": "they asked"}
         session = mock.Mock()
         session.client.side_effect = lambda name: {"s3": s3}.get(name, mock.Mock(spec=[]))
         asked = {}
 
-        def erase_members(members, waiting, *_):
-            asked["erase"] = (members, waiting)
-            return {"old": line("old", "1", contact_version=1),
-                    "young": {"member_id": "young", "waiting": True, "left_at_restored": True}}
+        def erase_members(members, waiting, _url, _days, _keys, papers, given):
+            asked["erase"] = (members, waiting, papers, given)
+            return {"old": line("old", "1", contact_version=1), "asked": line("asked", "2", contact_version=1),
+                    "young": {"member_id": "young", "waiting": True, "left_at_restored": True, "papers": 1}}
 
         def erase_owners(members, *_):
             asked["listings"] = members
@@ -382,12 +403,17 @@ class DefinedWithTheMemberService(unittest.TestCase):
                 erase_members=erase_members, erase_owners=erase_owners, delete_users=delete_users,
                 delete_stale_markers=lambda *_, **__: 0):
             sys.modules["boto3"].Session.return_value = session
-            result = erasure(dagster.build_asset_context())
-        self.assertEqual(asked, {"erase": (["old"], ["young"]), "listings": ["old", "young"], "zitadel": ["1"]},
-                         "a waiting member's listings come down and nothing of theirs is deleted")
-        self.assertEqual([key for key, _body in s3.put], [f"{LEDGER['results_prefix']}old.json"])
-        self.assertEqual((result.metadata["erased"], result.metadata["members_waiting"], result.metadata["skipped"]),
-                         (1, 1, 0))
+            with self.assertRaisesRegex(RuntimeError, "never asked to leave"):
+                erasure(dagster.build_asset_context(asset_config={**order, "erase_now": ["stranger"]}))
+            self.assertEqual(asked, {})
+            result = erasure(dagster.build_asset_context(asset_config=order))
+        self.assertEqual(asked, {"erase": (["asked", "old"], ["young"], ["seal_certificate"], order),
+                                 "listings": ["asked", "old", "young"], "zitadel": ["1", "2"]},
+                         "a waiting member's listings come down and nothing but the papers of at_once is deleted")
+        self.assertEqual([key for key, _body in s3.put],
+                         [f"{LEDGER['results_prefix']}{member}.json" for member in ("asked", "old")])
+        self.assertEqual((result.metadata["erased"], result.metadata["members_waiting"], result.metadata["skipped"],
+                          result.metadata["papers_at_once"]), (2, 1, 0, 1))
 
 
 if __name__ == "__main__":
