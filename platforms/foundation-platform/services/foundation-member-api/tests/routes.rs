@@ -16,7 +16,7 @@ use axum::{
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use foundation_disposable_database::{
     issuer::{issuer, token},
-    run_in_disposable_database, TestResult,
+    login, run_in_production_database, TestResult,
 };
 use foundation_identity_token::IdentityTokenVerifier;
 use foundation_member_api::{
@@ -42,8 +42,6 @@ use wiremock::{
     matchers::{method, path},
     Mock, MockServer, ResponseTemplate,
 };
-
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 const MEMBERS: &str = "member-project";
 const STAFF: &str = "staff-project";
@@ -446,11 +444,8 @@ async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_suspended_member_and_a_staff_member_without_the_role_are_refused_at_the_next_request(
 ) -> TestResult {
-    run_in_disposable_database("member_routes", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query("INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)")
-            .execute(&pool)
-            .await?;
+    run_in_production_database("member_routes", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let (issuer, zitadel) = (issuer().await, MockServer::start().await);
         Mock::given(method("GET"))
             .and(path("/v2/users/member-sub"))
@@ -466,8 +461,8 @@ async fn a_suspended_member_and_a_staff_member_without_the_role_are_refused_at_t
             .mount(&zitadel)
             .await;
         let app = service(pool.clone(), &issuer.uri(), &zitadel.uri())?;
-        let member_id = member(&pool, "member-sub", false).await?;
-        let left = member(&pool, "left-sub", true).await?;
+        let member_id = member(&admin, "member-sub", false).await?;
+        let left = member(&admin, "left-sub", true).await?;
         let theirs = token(&issuer.uri(), MEMBERS, "member-sub", &[])?;
         let staff = token(&issuer.uri(), STAFF, "staff-sub", &["Operator"])?;
         // The same staff member's token once the role was taken: Zitadel's next one names none.
@@ -499,14 +494,14 @@ async fn a_suspended_member_and_a_staff_member_without_the_role_are_refused_at_t
         let kept: Vec<(i32, bool, String, String)> = sqlx::query_as(
             "SELECT version, suspended, staff_subject, reason FROM member.member_suspension ORDER BY version",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         let row = |version, suspended| (version, suspended, "staff-sub".to_owned(), "합성 까닭".to_owned());
         assert_eq!(kept, [row(1, true), row(2, false)]);
         let audited: Vec<(String, String, String)> = sqlx::query_as(
             "SELECT action, actor_subject, after::text FROM member.audit_event ORDER BY event_id",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         let actions: Vec<&str> = audited.iter().map(|(action, _, _)| action.as_str()).collect();
         assert_eq!(actions, ["member.staff_suspend", "member.staff_restore"]);
@@ -566,13 +561,8 @@ async fn waiting_paper(
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn the_synthetic_papers_go_a_members_way_and_are_looked_at_again() -> TestResult {
-    run_in_disposable_database("member_paper_check", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
+    run_in_production_database("member_paper_check", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let issuer = issuer().await;
         let (mut state, _) = parts(pool.clone(), &issuer.uri(), &issuer.uri())?;
         state.papers = Arc::new(shared::papers(
@@ -609,31 +599,28 @@ async fn the_synthetic_papers_go_a_members_way_and_are_looked_at_again() -> Test
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn staff_paint_the_paper_left_to_them_and_until_then_nothing_is_decided_on_it() -> TestResult
 {
-    run_in_disposable_database("member_paper_review", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query("INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)")
-            .execute(&pool)
-            .await?;
+    run_in_production_database("member_paper_review", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let issuer = issuer().await;
         let (mut state, identities) = parts(pool.clone(), &issuer.uri(), &issuer.uri())?;
         let store = Arc::new(MemoryPapers::default());
         state.papers = Arc::new(shared::papers(store.clone(), Arc::new(NoReader)));
         let app = router(&state, identities)?;
         let staff = token(&issuer.uri(), STAFF, "staff-sub", &["BrokerVerifier"])?;
-        let member_id = member(&pool, "member-sub", false).await?;
-        let left = member(&pool, "left-sub", true).await?;
+        let member_id = member(&admin, "member-sub", false).await?;
+        let left = member(&admin, "left-sub", true).await?;
         let page = Sheet::new(300, &["700101-1234567"]).photo()?;
-        let deed = waiting_paper(&pool, &store, member_id, "title_deed", page.clone()).await?;
+        let deed = waiting_paper(&admin, &store, member_id, "title_deed", page.clone()).await?;
         let mut agents = Vec::new();
         for kind in ["power_of_attorney", "seal_certificate"] {
-            agents.push(waiting_paper(&pool, &store, member_id, kind, page.clone()).await?);
+            agents.push(waiting_paper(&admin, &store, member_id, kind, page.clone()).await?);
         }
-        let theirs = waiting_paper(&pool, &store, left, "title_deed", page).await?;
+        let theirs = waiting_paper(&admin, &store, left, "title_deed", page).await?;
         let listing = Uuid::now_v7();
         sqlx::query("INSERT INTO member.listing_document (document_id, listing_id) VALUES ($1, $2)")
             .bind(deed)
             .bind(listing)
-            .execute(&pool)
+            .execute(&admin)
             .await?;
         let claim = Uuid::now_v7();
         sqlx::query(
@@ -644,11 +631,11 @@ async fn staff_paint_the_paper_left_to_them_and_until_then_nothing_is_decided_on
         .bind(member_id)
         .bind(agents[0])
         .bind(agents[1])
-        .execute(&pool)
+        .execute(&admin)
         .await?;
         sqlx::query("INSERT INTO member.business_claim_decision (claim_id, outcome) VALUES ($1, 'delegated')")
             .bind(claim)
-            .execute(&pool)
+            .execute(&admin)
             .await?;
 
         let (status, seen) = ask(&app, Method::GET, "/v1/staff/papers", &staff, None).await?;
@@ -705,11 +692,8 @@ async fn staff_paint_the_paper_left_to_them_and_until_then_nothing_is_decided_on
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> TestResult {
-    run_in_disposable_database("member_waits", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query("INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)")
-            .execute(&pool)
-            .await?;
+    run_in_production_database("member_waits", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         // One connection: `Beyond` finds it free, or the request fails.
         let one = PgPoolOptions::new()
             .max_connections(1)
@@ -749,7 +733,7 @@ async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> T
         let office = Uuid::now_v7();
         sqlx::query("INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) VALUES ($1, '99999', '99999-2099-00001')")
             .bind(office)
-            .execute(&pool)
+            .execute(&admin)
             .await?;
         sqlx::query(
             "INSERT INTO member.brokerage_membership_version (brokerage_id, member_id, version, role, active) \
@@ -757,7 +741,7 @@ async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> T
         )
         .bind(office)
         .bind(&member_id)
-        .execute(&pool)
+        .execute(&admin)
         .await?;
         let people = format!("/v1/members/me/brokerages/{office}/members");
         let (status, people) = ask(&app, Method::GET, &people, &theirs, None).await?;
