@@ -342,6 +342,15 @@ pub async fn ownership(
     }
     let mut tx = pool.begin().await?;
     let ids: Vec<&Value> = shown.iter().map(|card| &card["document_id"]).collect();
+    sqlx::query(
+        "INSERT INTO member.listing_document_look (document_id, listing_id, staff_subject) \
+         SELECT document_id::uuid, $2, $3 FROM jsonb_array_elements_text($1) AS document_id",
+    )
+    .bind(json!(ids))
+    .bind(listing_id)
+    .bind(staff)
+    .execute(&mut *tx)
+    .await?;
     audit(
         &mut tx,
         "staff.document_view",
@@ -352,6 +361,45 @@ pub async fn ownership(
     .await?;
     tx.commit().await?;
     Ok(shown)
+}
+
+/// `?since=` of [`opened`]: when the version under review was written.
+#[derive(Deserialize)]
+pub struct Since {
+    since: chrono::DateTime<chrono::Utc>,
+}
+
+/// `GET /v1/listings/{listing_id}/ownership/opened`: `{"title_deed": …}`, whether staff opened a title deed uploaded for
+/// the listing since `since`. The listing service asks it as a reviewer publishes.
+pub async fn opened(
+    State(state): State<AppState>,
+    Path(listing_id): Path<Uuid>,
+    Query(Since { since }): Query<Since>,
+) -> Response {
+    match title_deed_opened(&state.pool, listing_id, since).await {
+        Ok(opened) => Json(json!({ "title_deed": opened })).into_response(),
+        Err(error) => failed("whether a listing's title deed was opened", &error.into()),
+    }
+}
+
+/// Whether staff opened a title deed uploaded for `listing_id` since `since`.
+///
+/// # Errors
+/// The store refuses the read.
+pub async fn title_deed_opened(
+    pool: &PgPool,
+    listing_id: Uuid,
+    since: chrono::DateTime<chrono::Utc>,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM member.listing_document_look l JOIN member.broker_document d USING (document_id) \
+         WHERE l.listing_id = $1 AND l.looked_at >= $2 AND d.document_type = $3)",
+    )
+    .bind(listing_id)
+    .bind(since)
+    .bind(KIND)
+    .fetch_one(pool)
+    .await
 }
 
 /// What a deed's reading row holds, its place beside it.

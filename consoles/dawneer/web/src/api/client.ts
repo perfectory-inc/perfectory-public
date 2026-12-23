@@ -153,6 +153,10 @@ export class ApiError extends Error {
 	constructor(
 		readonly status: number,
 		message: string,
+		/** Why, as a code of the API's, when it gives one. */
+		readonly reason?: string,
+		/** Until when that holds, an RFC 3339 time. */
+		readonly until?: string,
 	) {
 		super(message);
 	}
@@ -168,13 +172,22 @@ export type Fetch = typeof fetch;
 // "Illegal invocation" — so the default is a wrapper that calls it unbound, at call time.
 const browserFetch: Fetch = (input, init) => fetch(input, init);
 
-async function readError(response: Response): Promise<string> {
+async function refused(response: Response): Promise<ApiError> {
 	const text = await response.text();
 	try {
-		const body = JSON.parse(text) as { error?: string };
-		return body.error ?? text;
+		const body = JSON.parse(text) as {
+			error?: string;
+			reason?: string;
+			until?: string;
+		};
+		return new ApiError(
+			response.status,
+			body.error ?? text,
+			body.reason,
+			body.until,
+		);
 	} catch {
-		return text || response.statusText;
+		return new ApiError(response.status, text || response.statusText);
 	}
 }
 
@@ -204,8 +217,7 @@ export class DawneerClient {
 			credentials: "same-origin",
 		});
 		if (response.status === 401) throw new NotSignedIn();
-		if (!response.ok)
-			throw new ApiError(response.status, await readError(response));
+		if (!response.ok) throw await refused(response);
 		if (response.status === 204) return undefined as T;
 		return (await response.json()) as T;
 	}
@@ -348,8 +360,7 @@ export class DawneerClient {
 			},
 		);
 		if (response.status === 401) throw new NotSignedIn();
-		if (!response.ok)
-			throw new ApiError(response.status, await readError(response));
+		if (!response.ok) throw await refused(response);
 		return response.blob();
 	}
 
@@ -640,8 +651,7 @@ export async function loadSession(
 		credentials: "same-origin",
 	});
 	if (response.status === 401) return null;
-	if (!response.ok)
-		throw new ApiError(response.status, await readError(response));
+	if (!response.ok) throw await refused(response);
 	return (await response.json()) as SessionInfo;
 }
 

@@ -77,8 +77,9 @@ GRANT INSERT ON TABLE member.brokerage_invite TO foundation_member;
 -- Staff's suspension of a member and its lifting, a version each.
 GRANT INSERT ON TABLE member.member_suspension TO foundation_member;
 -- A member's documents (an agent's power of attorney and seal certificate, a direct listing's title deed), the listing a
--- document is for and what Textract read in a deed.
-GRANT INSERT ON TABLE member.broker_document, member.listing_document, member.title_deed_reading TO foundation_member;
+-- document is for, each look staff took at it and what Textract read in a deed.
+GRANT INSERT ON TABLE member.broker_document, member.listing_document, member.listing_document_look,
+    member.title_deed_reading TO foundation_member;
 -- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member).
 GRANT INSERT ON TABLE member.identity_verification TO foundation_member;
 -- A synthetic member's mark (identity.synthetic_members), made with the member at its first look.

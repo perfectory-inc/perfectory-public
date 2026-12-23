@@ -2,7 +2,7 @@
 //!
 //! A report and a decision are appended, each with its outbox event and one audit event of source `listing`, in one
 //! transaction; a report is open until it has its decision. A `take_down` closes the listing in the decision's
-//! transaction when it is published (the reviewer's close, audited as `listing.close`), and a `restrict` refuses the
+//! transaction unless it is closed already (the reviewer's close, audited as `listing.close`), and a `restrict` refuses the
 //! owner's, and the listing's office's, new listings and submits until its end ([`restricted`]).
 
 // A refusal is the request's answer itself, made once per request: boxing it buys nothing.
@@ -25,7 +25,7 @@ use crate::{
     append_in, held, published,
     write::{
         audit_object, caller, note_refused, review_cursor, reviewer, status, writes, Actor,
-        Refusal, ReviewPage, NOTE_MAX_CHARS, REVIEW_LIMIT,
+        ReviewPage, NOTE_MAX_CHARS, REVIEW_LIMIT,
     },
     AppState, Held,
 };
@@ -41,7 +41,7 @@ pub const DECIDED: &str = foundation_outbox::LISTING_REPORT_DECIDED;
 pub enum Effect {
     /// Nothing.
     None,
-    /// Closes the listing when it is published.
+    /// Closes the listing unless it is closed already.
     Close,
     /// Tells the owner.
     NotifyOwner,
@@ -102,7 +102,7 @@ struct Filed {
 /// The store refuses the read.
 pub async fn restricted(
     pool: &PgPool,
-    member: Uuid,
+    member: Option<Uuid>,
     office: Option<Uuid>,
     business: Option<Uuid>,
 ) -> anyhow::Result<Option<DateTime<Utc>>> {
@@ -115,17 +115,6 @@ pub async fn restricted(
     .bind(business)
     .fetch_one(pool)
     .await?)
-}
-
-/// The answer to a write by a restricted member or office.
-pub(crate) fn refused_until(until: DateTime<Utc>) -> Refusal {
-    status(
-        StatusCode::FORBIDDEN,
-        &format!(
-            "posting is restricted until {}",
-            until.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-        ),
-    )
 }
 
 /// Appends an outbox event of `kind` in `tx`.
@@ -558,8 +547,8 @@ pub async fn decide(
     }
 }
 
-/// Closes `listing_id` in `tx` when its newest version is published: the reviewer's close, with its version, outbox
-/// event and `listing.close` audit event naming the report; `false` when it was not published.
+/// Closes `listing_id` in `tx`: the reviewer's close, with its version, outbox event and `listing.close` audit event
+/// naming the report; `false` when it was closed already.
 async fn take_down(
     tx: &mut PgConnection,
     state: &AppState,
@@ -750,7 +739,7 @@ pub fn operations(paths: &mut Value, report: &Reporting) {
     });
     paths["/v1/review/reports/{report_id}:decide"]["post"] = json!({
         "operationId": "decideReport",
-        "summary": "신고에 한 번 결정한다. take_down 은 게시 중인 매물을 같은 트랜잭션에서 닫고, restrict 는 소유자와 매물의 사무소가 days 일 동안 새 매물·제출을 못 한다.",
+        "summary": "신고에 한 번 결정한다. take_down 은 아직 안 닫힌 매물을 같은 트랜잭션에서 닫고, restrict 는 소유자와 매물의 사무소가 days 일 동안 새 매물·제출을 못 한다.",
         "security": [{ "member": [] }],
         "parameters": [report_param],
         "requestBody": { "required": true, "content": { "application/json": { "schema": {
