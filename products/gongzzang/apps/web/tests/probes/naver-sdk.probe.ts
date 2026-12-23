@@ -1,7 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, type Page, type TestInfo, test } from "@playwright/test";
-import { plantAuthenticatedSession } from "../e2e/auth";
 
 const OUT_DIR = "var/sample";
 const MAP_BOOT_TIMEOUT_MS = 15_000;
@@ -53,7 +52,7 @@ async function writeProbeJson(
   return path;
 }
 
-async function openAuthenticatedListings(page: Page) {
+async function openListings(page: Page) {
   await page.goto("/listings", { waitUntil: "load", timeout: 60_000 });
   await page.waitForTimeout(MAP_BOOT_TIMEOUT_MS);
 }
@@ -280,13 +279,9 @@ async function captureCadastralLayer(page: Page): Promise<unknown> {
 }
 
 test.describe("Naver SDK probes", () => {
-  test.beforeEach(async ({ baseURL, context }) => {
-    await plantAuthenticatedSession(context, { baseURL });
-  });
-
   test("catalogs style layers and rendered feature-state support", async ({ page }, testInfo) => {
     test.setTimeout(300_000);
-    await openAuthenticatedListings(page);
+    await openListings(page);
 
     await writeProbeJson(
       testInfo,
@@ -306,7 +301,7 @@ test.describe("Naver SDK probes", () => {
 
   test("catalogs cadastral layer availability", async ({ page }, testInfo) => {
     test.setTimeout(120_000);
-    await openAuthenticatedListings(page);
+    await openListings(page);
     const result = await captureCadastralLayer(page);
     await writeProbeJson(testInfo, "naver-cadastral-layer.json", result);
     expect(result).toBeDefined();
@@ -314,13 +309,9 @@ test.describe("Naver SDK probes", () => {
 });
 
 hardwareGlTest.describe("hardware GL vector source reload", () => {
-  hardwareGlTest.beforeEach(async ({ baseURL, context }) => {
-    await plantAuthenticatedSession(context, { baseURL });
-  });
-
   hardwareGlTest("vector source reload", async ({ page }, testInfo) => {
     hardwareGlTest.setTimeout(120_000);
-    await openAuthenticatedListings(page);
+    await openListings(page);
 
     const renderer = await page.evaluate(() => {
       const gl = document.createElement("canvas").getContext("webgl");

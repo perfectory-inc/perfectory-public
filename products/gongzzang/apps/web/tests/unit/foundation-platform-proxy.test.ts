@@ -103,23 +103,16 @@ describe("proxy public map access", () => {
     expect(res.headers.get("x-middleware-request-x-csp-nonce")).toBeNull();
   });
 
-  it("allows Naver HTTP resources only for local production preview CSP", async () => {
+  it("holds a production page to the same CSP whatever host name it is opened on", async () => {
     vi.stubEnv("NODE_ENV", "production");
     try {
-      const localReq = new NextRequest("http://localhost:3900/login");
-      const localRes = await proxy(localReq);
-      const localCsp = localRes.headers.get("content-security-policy") ?? "";
-
-      expect(cspDirective(localCsp, "script-src")).toContain(" http: https:");
-      expect(cspDirective(localCsp, "img-src")).toContain(" http: https:");
-      expect(cspDirective(localCsp, "connect-src")).toContain(" http: https:");
-
-      const productionReq = new NextRequest("https://gongzzang.com/login");
+      const productionReq = new NextRequest("http://localhost:3900/login");
       const productionRes = await proxy(productionReq);
       const productionCsp = productionRes.headers.get("content-security-policy") ?? "";
 
       expect(cspDirective(productionCsp, "script-src")).not.toContain(" http:");
       expect(cspDirective(productionCsp, "img-src")).not.toContain(" http:");
+      expect(cspDirective(productionCsp, "connect-src")).not.toContain(" http: ");
       // The gl SDK fetches its style JSON from map.pstatic.net; without this the map stays blank.
       expect(cspDirective(productionCsp, "connect-src")).toContain("https://*.pstatic.net");
       // A listing photo's presigned PUT and its owner's signed GET.

@@ -46,6 +46,10 @@ export R2_BUCKET=e2e-photos LEDGER_BUCKET=e2e-ledger CONTACT_KEY LOOKUP_KEY
 CONTACT_KEY="$(contract .member_api.keys.contact)"
 LOOKUP_KEY="$(contract .member_api.keys.lookup)"
 
+# The browsers come while the stack starts.
+(cd "$here" && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium webkit) >"$RUN/browsers.log" 2>&1 &
+browsers=$!
+
 compose() { docker compose --progress quiet --project-name e2e --file "$here/compose.yml" "$@"; }
 once() { compose run --rm "$@"; }
 # sql <login> <database> <psql flags...>: the statements on stdin, in the database container, which holds the passwords.
@@ -187,5 +191,9 @@ $CONSOLE_HOST /
 EOF
 
 echo "== the flow"
-(cd "$here" && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium && pnpm test)
+wait "$browsers" || { cat "$RUN/browsers.log"; exit 1; }
+# The browsers find the stack by the public names, as `edge` answers to them.
+EDGE_NAMES="$(compose config --format json | jq -er '.services.edge.networks.default.aliases | join(",")')"; export EDGE_NAMES
+sudo tee --append /etc/hosts >/dev/null <<<"127.0.0.1 ${EDGE_NAMES//,/ }"
+(cd "$here" && pnpm test)
 compose down --volumes --timeout 1

@@ -61,7 +61,7 @@ jobs:
   frontend:
     needs: [scope]
     if: ${{ needs.scope.outputs.affected == 'true' }}
-    name: lint / typecheck / unit / e2e / a11y / bundle
+    name: lint / typecheck / unit / screens / bundle
     runs-on: ubuntu-24.04
     timeout-minutes: 20
 
@@ -183,16 +183,18 @@ jobs:
           path: ~/.cache/perfectory/apt
           key: apt-packages-v1-${{ runner.os }}-${{ github.job }}
           restore-keys: apt-packages-v1-${{ runner.os }}-${{ github.job }}-
-      # Playwright names the system packages Chromium lacks (`install-deps --dry-run` simulates the
+      # Playwright names the system packages the browsers lack (`install-deps --dry-run` simulates the
       # install against the image's own package lists, offline, and exits 1 when some are missing);
       # scripts/ci/apt-install.sh installs them. `--with-deps` ran its own apt-get update, which the
       # 2026-11-11 mirror outage failed. Measured before: nine font packages, 21.1 MB, every run.
-      - name: Install Playwright browsers
+      - name: Install the browsers
         shell: bash
+        working-directory: e2e
         run: |
           set -euo pipefail
+          pnpm install --frozen-lockfile
           status=0
-          plan="$(pnpm --filter=@gongzzang/web exec playwright install-deps --dry-run chromium 2>&1)" || status=$?
+          plan="$(pnpm exec playwright install-deps --dry-run chromium webkit 2>&1)" || status=$?
           printf '%s\n' "$plan"
           if grep -q 'All system dependencies are installed' <<<"$plan"; then
             packages=""
@@ -206,7 +208,7 @@ jobs:
             # shellcheck disable=SC2086 # one package per word
             bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" $packages
           fi
-          pnpm --filter=@gongzzang/web exec playwright install chromium
+          pnpm exec playwright install chromium webkit
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
       # Saved from main's runs only, and only when apt-install.sh downloaded a set the
@@ -218,30 +220,27 @@ jobs:
           path: ~/.cache/perfectory/apt
           key: apt-packages-v1-${{ runner.os }}-${{ github.job }}-${{ env.PERFECTORY_APT_CACHE_SAVE }}
 
-      - name: Playwright e2e + a11y
-        run: pnpm --filter=@gongzzang/web run test:e2e
+      # The build just made, started as the image starts it (apps/web/Dockerfile), in Chrome and in an iPhone's Safari.
+      # What needs a service behind it runs on the release's images (e2e/run.sh).
+      - name: The screens on the production build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp -r apps/web/.next/static apps/web/.next/standalone/apps/web/.next/static
+          cp -r apps/web/public apps/web/.next/standalone/apps/web/public
+          # A production build takes no loopback database (lib/env.ts): the service, by a name of its own.
+          sudo tee --append /etc/hosts >/dev/null <<<"127.0.0.1 db.gongzzang.invalid"
+          pnpm --dir "$GITHUB_WORKSPACE/e2e" run test:screens
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
-          GONGZZANG_API_URL: http://localhost:8080
-          NEXT_PUBLIC_TILES_MANIFEST_URL: http://localhost:18082/v1/tiles/runtime-manifest
-          NAVER_MAPS_CLIENT_ID: ci-e2e-naver-client
-          ZITADEL_ISSUER: http://localhost:8443
-          ZITADEL_CLIENT_ID: ci-placeholder
-          ZITADEL_ORGANIZATION_ID: ci-placeholder
-          ZITADEL_AUDIENCE: ci-placeholder
-          DATABASE_URL: postgres://gongzzang:gongzzang-ci@localhost:5432/gongzzang
-          SESSION_SECRET: ci-test-secret-32-bytes-or-more-padding-padding
-          INTERNAL_AUTH_SECRET: ci-e2e-internal-auth-secret-32-valid
-          # Playwright runtime derives the local callback URL from its managed baseURL.
-          # Do not override ZITADEL_REDIRECT_URI here; that can desync CI from the
-          # isolated Playwright port and attach tests to the wrong local app.
+          DATABASE_URL: postgres://gongzzang:gongzzang-ci@db.gongzzang.invalid:5432/gongzzang?sslmode=disable
 
       - name: Upload Playwright report (on failure)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin)
         with:
-          name: playwright-report
-          path: products/gongzzang/apps/web/playwright-report/
+          name: screens
+          path: e2e/test-results
           retention-days: 7
       - name: Save pnpm store
         if: ${{ github.ref == 'refs/heads/main' }}

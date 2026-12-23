@@ -183,10 +183,6 @@ function isPublic(pathname: string): boolean {
   );
 }
 
-function isLocalHostname(hostname: string): boolean {
-  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
-}
-
 function rateLimitedProblem(req: NextRequest, type: string): NextResponse {
   return problem({
     type,
@@ -238,19 +234,18 @@ async function checkPublicMapRateLimit(req: NextRequest): Promise<NextResponse |
 // A listing photo is put straight to the photo store (a presigned PUT) and its owner sees it there (a signed GET).
 const PHOTO_STORE = "https://*.r2.cloudflarestorage.com";
 
-function buildCspHeader(hostname: string, nonce: string): string {
+function buildCspHeader(nonce: string): string {
   const isDev = process.env.NODE_ENV !== "production";
-  const allowLocalHttpMapRuntime = isDev || isLocalHostname(hostname);
 
   // The map, panel and photo hosts the browser reads directly; the layout's preconnect hints read
   // the same list (lib/browser-data-origins.ts).
   const dataOrigins = readDataOrigins().join(" ");
   // Dev: Naver Maps gl 이 일부 tile/cursor 를 HTTP 로 요청 (legacy) → http:/https: 둘 다 허용.
   // Production: SP6-iam-infra 가 strict allowlist 정리.
-  const imgSrc = allowLocalHttpMapRuntime
+  const imgSrc = isDev
     ? "'self' data: blob: http: https:"
     : `'self' data: blob: https://*.map.naver.com https://map.naver.com https://*.map.naver.net https://map.naver.net https://*.pstatic.net ${PHOTO_STORE} ${dataOrigins}`;
-  const connectSrc = allowLocalHttpMapRuntime
+  const connectSrc = isDev
     ? `'self' ${env.ZITADEL_ISSUER} http: https: ${dataOrigins}`
     : `'self' ${env.ZITADEL_ISSUER} https://*.map.naver.com https://*.map.naver.net https://*.naver.com https://*.navercorp.com https://*.pstatic.net ${PHOTO_STORE} ${dataOrigins}`;
 
@@ -260,7 +255,7 @@ function buildCspHeader(hostname: string, nonce: string): string {
     `default-src 'self'`,
     // Naver Maps SDK 는 지도 화면이 부르고 서브모듈은 SDK 가 스스로 더 부른다. strict-dynamic 대신 명시적 allowlist + nonce + unsafe-eval (gl WebGL 필수) 조합.
     // Naver gl SDK 는 nrbe.map.naver.net (style json) + auth 등 일부 리소스를 HTTP 로 호출하므로 dev 에서는 http: 도 허용.
-    allowLocalHttpMapRuntime
+    isDev
       ? `script-src 'self' 'nonce-${nonce}' 'unsafe-eval' http: https:`
       : `script-src 'self' 'nonce-${nonce}' 'unsafe-eval' https://oapi.map.naver.com https://*.map.naver.net https://*.pstatic.net`,
     `worker-src 'self' blob:`,
@@ -310,7 +305,7 @@ export async function proxy(req: NextRequest) {
 
   // 2. CSP nonce 주입
   const nonce = randomBytes(16).toString("base64");
-  const cspHeader = buildCspHeader(url.hostname, nonce);
+  const cspHeader = buildCspHeader(nonce);
   const reqHeaders = new Headers(req.headers);
   // Next 는 요청의 Content-Security-Policy 에서 'nonce-…' 를 읽어 자기 스크립트에 붙인다
   // (Next 16 「Content Security Policy」 가이드). 응답에만 두면 `next start` 에서는 못 본다.
