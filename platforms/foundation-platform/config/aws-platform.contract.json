@@ -478,13 +478,13 @@
     "code_locations": {
       "foundation-aws": {
         "port": 4000,
-        "cpu": 512,
+        "cpu": 256,
         "memory": 1024,
         "capacity_provider": "FARGATE_SPOT",
         "python_file": "/opt/foundation-platform/current/orchestration/foundation_dagster/definitions.py"
       }
     },
-    "code_locations_reason": "One ECS service per code location (coordinator 2026-11-26, the layout of Dagster's ECS deployment guide): a gRPC code server from the location's image, reached by the webserver and the daemon as <location>.<namespace> (Cloud Map private DNS) on its port, listed in orchestration/deploy/workspace.yaml. 0.25 vCPU and 0.5 GB on Fargate ARM, Fargate's smallest, by the sizing rule: the one location's server peaked at 242 MiB (CloudWatch, 2026-11-26..27; 204 MiB steady) and 0.05 vCPU on average, so 1.5 x its peak is 363 MiB. A reload holds a second code process until the first stops (dagster code-server). The location grows as lanes move in (on ai-server the code process of 71 jobs is 209 MiB, the proxy about 100): measure it again then and raise its size here. About 6.8 + 1.5 USD a month, 3.65 for its public IPv4, 0.10 for its Cloud Map instance and 0.5 for the namespace's hosted zone (Seoul prices). The webserver and the daemon run the Dagster image (Dockerfile.aws-dagster), which holds no location's code.",
+    "code_locations_reason": "One ECS service per code location (coordinator 2026-11-26, the layout of Dagster's ECS deployment guide): a gRPC code server from the location's image, reached by the webserver and the daemon as <location>.<namespace> (Cloud Map private DNS) on its port, listed in orchestration/deploy/workspace.yaml. 0.25 vCPU and 0.5 GB on Fargate ARM, Fargate's smallest, by the sizing rule: the one location's server peaked at 242 MiB (CloudWatch, 2026-11-26..27; 204 MiB steady) and 0.05 vCPU on average, so 1.5 x its peak is 363 MiB. A reload holds a second code process until the first stops (dagster code-server). The location grows as lanes move in (on ai-server the code process of 71 jobs is 209 MiB, the proxy about 100): measure it again then and raise its size here. About 6.8 + 1.5 USD a month, 3.65 for its public IPv4, 0.10 for its Cloud Map instance and 0.5 for the namespace's hosted zone (Seoul prices). The webserver and the daemon run the Dagster image (Dockerfile.aws-dagster), which holds no location's code. Back to 0.25 vCPU on 2026-12-23 (1 GB kept; memory peaked at 52 %): of the 31 % of 0.5 vCPU it averaged over 24 h, the first minutes of every hour were the behind judge's failed ticks (alerts.py behind_loads) and much of the rest its health check, both made light in the same release. It starts in 27 to 50 s of 0.5 vCPU, so its health check waits twice that. When the data lanes start again (dagster.automation.paused), read its CPU and the sensors' failed ticks (alarms.sensor_ticks_failing): 0.25 vCPU starved it on 2026-12-10 with every lane's sensor on.",
     "run_task_definition_prefix": "platform-run",
     "automation": {
       "minimum_interval_seconds": 300,
