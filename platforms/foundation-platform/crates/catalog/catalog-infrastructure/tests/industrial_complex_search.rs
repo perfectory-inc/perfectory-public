@@ -16,7 +16,7 @@ use catalog_application::complex_search::{
 use catalog_application::ports::CatalogRepository;
 use catalog_domain::IndustrialComplexDevelopmentStage;
 use catalog_infrastructure::PgCatalogRepository;
-use foundation_disposable_database::shared_login;
+use foundation_disposable_database::{run_in_production_database, shared_login};
 use foundation_shared_kernel::ids::ComplexId;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -179,27 +179,35 @@ async fn assert_name_order_is_total_across_pages(
     assert_eq!(seen.len(), 3, "every fixture appears on exactly one page");
 }
 
-/// One search at the default order.
-/// The planner reads this small table whole, so the scan is turned off to see that the index can
-/// answer the search's own condition, both columns at once.
+/// On a table of a size worth an index, the search's own condition is answered by the trigram index, both columns at
+/// once. A copy of its own, because only the table's owner may vacuum: until then the rows just written wait in a list
+/// the planner counts against the index.
 #[tokio::test]
 #[ignore = "live:postgres: requires local docker stack"]
 async fn part_of_a_name_or_code_is_answered_by_the_trigram_index() {
-    let mut transaction = pool().await.begin().await.expect("begin");
-    sqlx::query("SET LOCAL enable_seqscan = off")
-        .execute(&mut *transaction)
-        .await
-        .expect("turn the scan off");
-    let plan: Vec<String> = sqlx::query_scalar(
-        r"EXPLAIN SELECT id FROM catalog.industrial_complex
-          WHERE archived_at IS NULL
-            AND (name ILIKE '%synthetic%' ESCAPE '\'
-                 OR official_complex_code ILIKE '%synthetic%' ESCAPE '\')",
-    )
-    .fetch_all(&mut *transaction)
+    let plan = run_in_production_database("complex_trigram", |admin| async move {
+        for statement in [
+            "INSERT INTO catalog.industrial_complex
+                 (id, official_complex_code, name, kind, area_m2, sido_code, status, version)
+             SELECT catalog.industrial_complex_id_for('P' || row), 'P' || row, md5(row::text), 'general', 1000,
+                    '41', 'planned', 1
+             FROM generate_series(1, 20000) AS row",
+            "VACUUM ANALYZE catalog.industrial_complex",
+        ] {
+            sqlx::query(statement).execute(&admin).await?;
+        }
+        let plan: Vec<String> = sqlx::query_scalar(
+            r"EXPLAIN SELECT id FROM catalog.industrial_complex
+              WHERE archived_at IS NULL
+                AND (name ILIKE '%synthetic%' ESCAPE '\'
+                     OR official_complex_code ILIKE '%synthetic%' ESCAPE '\')",
+        )
+        .fetch_all(&admin)
+        .await?;
+        Ok(plan.join("\n"))
+    })
     .await
     .expect("explain the search");
-    let plan = plan.join("\n");
     assert_eq!(
         plan.matches("Bitmap Index Scan on industrial_complex_active_text_idx")
             .count(),
@@ -208,6 +216,7 @@ async fn part_of_a_name_or_code_is_answered_by_the_trigram_index() {
     );
 }
 
+/// One search at the default order.
 fn search(text: Option<&str>, size: u32) -> ComplexSearchQuery {
     ComplexSearchQuery {
         text: text.map(|value| ComplexSearchText::try_new(value).expect("a word")),
