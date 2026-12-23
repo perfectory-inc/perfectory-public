@@ -18,7 +18,8 @@ REHEARSAL_FACTS = ("table", "served_edition", "code_version", "moved_inputs", "m
                    "seconds", "phase_millis", "memory_peak_bytes", "duckdb_memory_limit_bytes", "pins", "compared")
 # one-off: until the lane is built from its dataset folder. Its rehearsal builds one 시도 twice from the same inputs, by
 # the lane's stage and by the folder, and compares the two (the publisher's dataset_rehearsal).
-DATASET_BUILDS = {"gold_parcel_register_masters_versions_build": "build-parcel-register-masters-dataset-versions"}
+DATASET_BUILDS = {"gold_parcel_panel_versions_build": "build-parcel-land-dataset-versions",
+                  "gold_parcel_register_masters_versions_build": "build-parcel-register-masters-dataset-versions"}
 
 
 def rehearsal_job(job_id, lane, platform, job_list, launcher):
