@@ -3533,7 +3533,7 @@ export interface operations {
                     "application/json": components["schemas"]["SignInFinished"];
                 };
             };
-            /** @description code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). */
+            /** @description code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). code left: 탈퇴한 회원이다(로그인이 맞을 때만 말한다). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3634,7 +3634,7 @@ export interface operations {
                     "application/json": components["schemas"]["SignInFinished"];
                 };
             };
-            /** @description code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). */
+            /** @description code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). code left: 탈퇴한 회원이다(로그인이 맞을 때만 말한다). */
             403: {
                 headers: {
                     [name: string]: unknown;

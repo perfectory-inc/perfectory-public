@@ -14,6 +14,7 @@ use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::link::Logins;
 use foundation_member_api::roster::PgRealEstateBrokerRoster;
+use foundation_member_api::sign_in::Members;
 use foundation_member_api::staff::StaffBrokeragePlacement;
 use foundation_member_api::{
     canary, erasure,
@@ -1130,6 +1131,26 @@ async fn a_rejoin_check_ends_after_its_period() -> TestResult {
             .fetch_all(&pool)
             .await?;
         assert_eq!(kept, [recent]);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_sign_in_is_a_leavers_once_its_member_left() -> TestResult {
+    run_in_disposable_database("member_left_sign_in", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query(
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
+        )
+        .execute(&pool)
+        .await?;
+        let leaving = member(&pool, "sub-leaving", false).await?;
+        assert!(!Members::left(&pool, "sub-leaving").await?);
+        erasure::left(&pool, leaving).await?;
+        assert!(Members::left(&pool, "sub-leaving").await?);
+        assert!(!Members::left(&pool, "sub-unknown").await?);
         Ok(())
     })
     .await

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
 use foundation_member_api::sign_in::{
-    AuthRequest, Checked, Directory, Idp, Intent, Session, SignIn, Turned,
+    AuthRequest, Checked, Directory, Idp, Intent, Members, Session, SignIn, Turned,
 };
 use serde_json::{json, Value};
 
@@ -111,6 +111,16 @@ impl Directory for Fake {
     }
 }
 
+/// The sign-ins whose member left.
+struct Leavers;
+
+#[async_trait]
+impl Members for Leavers {
+    async fn left(&self, user: &str) -> anyhow::Result<bool> {
+        Ok(user == "user-left")
+    }
+}
+
 fn request(client: &str, organization: &str) -> AuthRequest {
     AuthRequest {
         client_id: client.to_owned(),
@@ -131,6 +141,7 @@ fn fake() -> Fake {
         users: vec![
             ("trial", "user-trial", MEMBERS, "right-password"),
             ("locked", "user-locked", MEMBERS, "right-password"),
+            ("left", "user-left", MEMBERS, "right-password"),
             ("owner", "user-staff", STAFF, "staff-password"),
         ],
         locked: vec!["user-locked"],
@@ -139,6 +150,13 @@ fn fake() -> Fake {
                 "linked",
                 Intent {
                     user_id: Some("user-trial".to_owned()),
+                    new_user: None,
+                },
+            ),
+            (
+                "left-linked",
+                Intent {
+                    user_id: Some("user-left".to_owned()),
                     new_user: None,
                 },
             ),
@@ -173,6 +191,7 @@ fn fake() -> Fake {
 fn sign_in(directory: Arc<Fake>) -> SignIn {
     SignIn::new(
         directory,
+        Arc::new(Leavers),
         MEMBERS.to_owned(),
         vec![APP.to_owned()],
         vec!["https://app.example.invalid".to_owned()],
@@ -285,6 +304,27 @@ async fn a_provider_signs_in_its_member_or_makes_one_and_never_a_staff_user() ->
             .finish_idp("staff-org", "linked", "intent-token")
             .await?,
         Err(Turned::Refused)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_member_who_left_is_told_so_once_the_sign_in_is_proved_theirs() -> anyhow::Result<()> {
+    let sign_in = sign_in(Arc::new(fake()));
+    assert_eq!(
+        sign_in.password("ours", "left", "right-password").await?,
+        Err(Turned::Left)
+    );
+    assert_eq!(
+        sign_in
+            .finish_idp("ours", "left-linked", "intent-token")
+            .await?,
+        Err(Turned::Left)
+    );
+    // Whoever knows only the name learns nothing.
+    assert_eq!(
+        sign_in.password("ours", "left", "wrong").await?,
+        Err(Turned::Wrong)
     );
     Ok(())
 }

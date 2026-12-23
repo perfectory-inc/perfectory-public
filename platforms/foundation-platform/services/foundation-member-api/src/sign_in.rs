@@ -102,6 +102,26 @@ pub trait Directory: Send + Sync {
     async fn create_user(&self, organization: &str, request: Value) -> anyhow::Result<String>;
 }
 
+/// What the member store says of a person Zitadel has checked.
+#[async_trait]
+pub trait Members: Send + Sync {
+    /// Whether the member of the sign-in `user` left: their user stays until the erasure run deletes it.
+    async fn left(&self, user: &str) -> anyhow::Result<bool>;
+}
+
+#[async_trait]
+impl Members for sqlx::PgPool {
+    async fn left(&self, user: &str) -> anyhow::Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM member.member m JOIN member.member_current c USING (member_id) \
+             WHERE m.zitadel_sub = $1 AND c.left_at IS NOT NULL)",
+        )
+        .bind(user)
+        .fetch_one(self)
+        .await?)
+    }
+}
+
 /// Why no one is signed in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Turned {
@@ -113,6 +133,8 @@ pub enum Turned {
     Wrong,
     /// The user is locked.
     Locked,
+    /// The member left. Said only to one who proved the sign-in theirs, so no one learns it of another.
+    Left,
     /// The provider gave no e-mail, which a new member needs.
     NeedsEmail,
 }
@@ -120,6 +142,7 @@ pub enum Turned {
 /// The members' sign-in.
 pub struct SignIn {
     directory: Arc<dyn Directory>,
+    members: Arc<dyn Members>,
     organization: String,
     clients: Vec<String>,
     origins: Vec<String>,
@@ -135,17 +158,19 @@ fn an_id(value: &str) -> bool {
 }
 
 impl SignIn {
-    /// Sign-ins to `organization` through `directory`, for the member apps `clients`, sending a person back only to
-    /// `origins` (the browser origins).
+    /// Sign-ins to `organization` through `directory`, but for whom `members` says left, for the member apps
+    /// `clients`, sending a person back only to `origins` (the browser origins).
     #[must_use]
     pub const fn new(
         directory: Arc<dyn Directory>,
+        members: Arc<dyn Members>,
         organization: String,
         clients: Vec<String>,
         origins: Vec<String>,
     ) -> Self {
         Self {
             directory,
+            members,
             organization,
             clients,
             origins,
@@ -172,13 +197,15 @@ impl SignIn {
             == Some(self.organization.as_str()))
     }
 
-    /// Finishes `request` with what a check answered.
+    /// Finishes `request` with what a check of `user` answered.
     async fn finish(
         &self,
         request: &str,
+        user: &str,
         checked: Checked,
     ) -> anyhow::Result<Result<String, Turned>> {
         Ok(match checked {
+            Checked::Session(_) if self.members.left(user).await? => Err(Turned::Left),
             Checked::Session(session) => Ok(self.directory.callback(request, &session).await?),
             Checked::Wrong => Err(Turned::Wrong),
             Checked::Locked => Err(Turned::Locked),
@@ -224,7 +251,7 @@ impl SignIn {
             return Ok(Err(Turned::Refused));
         }
         let checked = self.directory.password_session(&user, password).await?;
-        self.finish(request, checked).await
+        self.finish(request, &user, checked).await
     }
 
     /// Starts an external login with `idp`, back to `success` or `failure`: the provider's URL, or `Err(turned)`.
@@ -308,7 +335,7 @@ impl SignIn {
             (None, None) => bail!("Zitadel's intent names no user and makes none"),
         };
         let checked = self.directory.intent_session(&user, intent, token).await?;
-        self.finish(request, checked).await
+        self.finish(request, &user, checked).await
     }
 }
 
@@ -697,7 +724,7 @@ pub(crate) async fn options(
     responses(
         (status = 200, description = "로그인 끝: 브라우저를 callback_url(앱의 callback, code 포함)로 보낸다.", body = SignInFinished),
         (status = 422, description = "code wrong: 아이디나 비밀번호가 틀렸다(어느 쪽인지 말하지 않는다)."),
-        (status = 403, description = "code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다)."),
+        (status = 403, description = "code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). code left: 탈퇴한 회원이다(로그인이 맞을 때만 말한다)."),
         (status = 404, description = "code gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다."),
         (status = 423, description = "code locked: 비밀번호를 여러 번 틀려 잠겼다."),
     )
@@ -749,7 +776,7 @@ pub(crate) async fn start(
     request_body = SignInFinish,
     responses(
         (status = 200, description = "로그인 끝: 브라우저를 callback_url(앱의 callback, code 포함)로 보낸다.", body = SignInFinished),
-        (status = 403, description = "code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다)."),
+        (status = 403, description = "code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). code left: 탈퇴한 회원이다(로그인이 맞을 때만 말한다)."),
         (status = 404, description = "code gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다."),
         (status = 422, description = "code wrong: 외부 로그인을 확인하지 못했다. code needs_email: 제공자가 이메일을 주지 않아 새 회원을 만들 수 없다."),
     )
