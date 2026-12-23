@@ -1,13 +1,16 @@
 //! What review decides: a listing closes whatever its newest version waits for, a reviewer publishes nothing its lister
 //! may not post now, and a listing says its owner is verified only when staff opened its title deed.
 
-use axum::http::{Method, StatusCode};
+use axum::{
+    http::{Method, StatusCode},
+    Router,
+};
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use serde_json::json;
 use uuid::Uuid;
 use wiremock::{
-    matchers::{method, path},
-    Mock, ResponseTemplate,
+    matchers::{method, path, path_regex},
+    Mock, MockServer, ResponseTemplate,
 };
 
 use super::{acts, app, ask, fields, issuer, members, represents, title_deeds, token, LISTING};
@@ -261,6 +264,45 @@ async fn a_review_publishes_nothing_of_a_restricted_owner_or_a_business_that_sto
     .await
 }
 
+/// Publishing and rejecting the listing `one` are both refused while a paper of it is not painted.
+async fn nothing_is_decided_unpainted(
+    app: &Router,
+    members: &MockServer,
+    one: &str,
+    reviewer_t: Option<&str>,
+) -> TestResult {
+    Mock::given(method("GET"))
+        .and(path_regex("/ownership/opened$"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "title_deed": true, "unpainted": true })),
+        )
+        .with_priority(1)
+        .up_to_n_times(2)
+        .mount(members)
+        .await;
+    for (action, body) in [
+        ("publish", None),
+        ("reject", Some(json!({ "reason": "합성" }))),
+    ] {
+        let (status, _, said) = ask(
+            app,
+            Method::POST,
+            &format!("{one}:{action}"),
+            reviewer_t,
+            Some("\"2\""),
+            body.as_ref(),
+        )
+        .await?;
+        assert_eq!(
+            (status, said["reason"].as_str()),
+            (StatusCode::CONFLICT, Some("paper_unpainted")),
+            "{action}"
+        );
+    }
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_listing_says_its_owner_is_verified_only_when_staff_opened_its_title_deed_in_the_review(
@@ -279,7 +321,7 @@ async fn a_listing_says_its_owner_is_verified_only_when_staff_opened_its_title_d
         let (owner_t, reviewer_t) = (Some(owner_token.as_str()), Some(reviewer_token.as_str()));
         for opened in [true, false] {
             if !opened {
-                title_deeds(&members, false, 1).await;
+                title_deeds(&members, (false, false), 2).await;
             }
             let (_, _, draft) = ask(
                 &app,
@@ -303,6 +345,7 @@ async fn a_listing_says_its_owner_is_verified_only_when_staff_opened_its_title_d
                 None,
             )
             .await?;
+            nothing_is_decided_unpainted(&app, &members, &one, reviewer_t).await?;
             let (status, _, shown) = ask(
                 &app,
                 Method::POST,

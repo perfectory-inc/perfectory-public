@@ -634,6 +634,21 @@ async fn a_company_agent_claims_with_their_own_documents_and_staff_hand_them_the
             .as_str()
             .ok_or("no id")?
             .parse::<Uuid>()?;
+        // Not while one of its papers is not painted.
+        for paper in [attorney, seal] {
+            assert_eq!(queries.business_requests(&pool).await?[0]["papers_unpainted"], true);
+            assert!(matches!(
+                queries
+                    .staff_decide_business_claim(&pool, "staff-1", claim_id, &decision)
+                    .await?,
+                BusinessDecided::Unpainted
+            ));
+            sqlx::query("INSERT INTO member.paper_masking (masking_id, document_id, pages) VALUES ($1, $1, 1)")
+                .bind(paper)
+                .execute(&pool)
+                .await?;
+        }
+        assert_eq!(queries.business_requests(&pool).await?[0]["papers_unpainted"], false);
         let BusinessDecided::Approved(membership) = queries
             .staff_decide_business_claim(&pool, "staff-1", claim_id, &decision)
             .await?
