@@ -22,6 +22,10 @@
     "forbidden": "이 내용을 볼 권한이 없어요",
     "again": "다시 시도"
   },
+  "sidePanel": {
+    "back": "이전",
+    "close": "닫기"
+  },
   "notFoundPage": {
     "title": "페이지를 찾을 수 없어요",
     "description": "주소가 맞는지 다시 한번 확인해 주세요.",
@@ -33,7 +37,6 @@
     "retry": "다시 시도"
   },
   "panel": {
-    "back": "이전",
     "breadcrumb": "경로",
     "unknown": "열 수 없는 화면이에요",
     "labels": {

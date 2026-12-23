@@ -12,7 +12,6 @@ const fetchBuildings = vi.hoisted(() => vi.fn());
 const fetchUnitPrices = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api/buildings", () => ({ fetchBuildings }));
 vi.mock("@/lib/api/unit-price-edge", () => ({ fetchUnitPrices }));
-vi.mock("@/lib/panel/use-panel-stack", () => ({ usePanelStack: () => ({ pop: () => {} }) }));
 
 const unit = (id: string, buildingId: string | null) => ({
   id,

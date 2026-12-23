@@ -1,5 +1,5 @@
 "use client";
-import { Badge, QueryState, ReadsFailed, Skeleton } from "@gongzzang/ui";
+import { Badge, QueryState, ReadsFailed, Skeleton, WIDE_SCREEN } from "@gongzzang/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { BookmarkButton } from "@/components/bookmarks/bookmark-button";
@@ -11,11 +11,11 @@ import { formatAreaM2, formatAreaPyeong, formatPriceKrw } from "@/lib/listings/f
 import { optionRows } from "@/lib/listings/options";
 import { descriptionText, fetchShownPhotos, type Listing } from "@/lib/listings/platform";
 import { type StoredFile, storedPhoto } from "@/lib/media/photo-src";
-import { PANEL_WIDE_SCREEN, type PanelStackEntry } from "@/lib/panel/types";
+import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 
-/** The cover fills the panel: the whole width of a phone, 600px on a desktop panel. */
-const COVER_SIZES = `${PANEL_WIDE_SCREEN} 600px, 100vw`;
+/** The cover fills the panel: the whole width of a phone, one 420px column beside a page. */
+const COVER_SIZES = `${WIDE_SCREEN} 420px, 100vw`;
 
 type Row = readonly [string, string];
 
