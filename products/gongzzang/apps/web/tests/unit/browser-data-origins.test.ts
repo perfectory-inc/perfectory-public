@@ -10,6 +10,8 @@ vi.stubEnv("NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL", "https://foundation.examp
 
 const { proxy } = await import("@/proxy");
 const { preconnectDataOrigins } = await import("@/lib/browser-data-origins");
+const { parcelMediaStore } = await import("@/lib/api/public-auction");
+const { photoSrc } = await import("@/lib/media/photo-src");
 
 describe("preconnect hints", () => {
   afterAll(() => {
@@ -28,6 +30,24 @@ describe("preconnect hints", () => {
     const origins = preconnectDataOrigins();
     expect(origins).toContain("https://foundation.example.test");
     for (const origin of origins) expect(connectSrc).toContain(origin);
+  });
+
+  // On a production host, where the policy is the narrow one a visitor gets.
+  it("let the page show a photo from where the web reads it", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const res = await proxy(new NextRequest("https://gongzzang.example.test/login"));
+    const imgSrc =
+      (res.headers.get("content-security-policy") ?? "")
+        .split(";")
+        .map((part) => part.trim())
+        .find((part) => part.startsWith("img-src"))
+        ?.split(" ") ?? [];
+    const store = parcelMediaStore();
+    for (const folder of ["display", "listing-photo"] as const) {
+      const photo = { sha256: "a".repeat(64), media_format: "jpg", folder };
+      expect(imgSrc).toContain(new URL(photoSrc(store, photo)).origin);
+    }
+    expect(imgSrc).not.toContain("https:");
   });
 
   it("stay within web.dev's few critical origins", () => {

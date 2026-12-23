@@ -220,6 +220,8 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "DAWNEER_FOUNDATION_API_BASE_URL", value = "http://127.0.0.1:${local.staff_service.api_port}" },
         # Listing review goes to the listing API through the API edge, which passes the staff token on.
         { name = "DAWNEER_LISTING_API_BASE_URL", value = "https://${local.contract.api_edge.hostname}" },
+        # The business certificates a reviewer sees: signed addresses of the member service's bucket (member-keys.tf).
+        { name = "DAWNEER_DOCUMENT_PHOTO_ORIGIN", value = local.member_documents_origin },
         { name = "DAWNEER_DATABASE_URL", value = "postgres://${local.staff.session_username}@${local.staff_database}?sslmode=require&application_name=dawneer" },
         { name = "RUST_LOG", value = local.contract.logs.level },
       ]

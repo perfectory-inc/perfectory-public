@@ -307,6 +307,7 @@ async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> 
         client_secret: CLIENT_SECRET.to_owned(),
         foundation_base: Url::parse(&foundation_base)?,
         listing_base: Url::parse(&listing_base)?,
+        document_origin: Url::parse("https://documents.example.test")?,
         web_dir,
         database_url: None,
     };
@@ -692,7 +693,8 @@ async fn every_response_carries_the_security_headers() -> TestResult {
     assert!(headers
         .get(header::CONTENT_SECURITY_POLICY)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.contains("frame-ancestors 'none'")));
+        .is_some_and(|v| v.contains("frame-ancestors 'none'")
+            && v.contains("img-src 'self' https://documents.example.test;")));
     assert_eq!(
         headers
             .get(header::X_CONTENT_TYPE_OPTIONS)

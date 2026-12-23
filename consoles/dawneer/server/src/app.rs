@@ -73,6 +73,15 @@ impl AppState {
     }
 }
 
+/// The screens' content policy: this server alone, and the pictures of members' documents from where they are kept.
+fn content_policy(document_origin: &url::Url) -> HeaderValue {
+    let policy = format!(
+        "default-src 'self'; img-src 'self' {}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        document_origin.origin().ascii_serialization()
+    );
+    HeaderValue::try_from(policy).unwrap_or_else(|_| HeaderValue::from_static("default-src 'none'"))
+}
+
 /// The server's router.
 pub fn router(state: Arc<AppState>) -> Router {
     let web = ServeDir::new(&state.config.web_dir)
@@ -89,9 +98,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .fallback_service(web)
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static(
-                "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-            ),
+            content_policy(&state.config.document_origin),
         ))
         .layer(SetResponseHeaderLayer::overriding(
             header::X_CONTENT_TYPE_OPTIONS,

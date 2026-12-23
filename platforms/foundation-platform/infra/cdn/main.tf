@@ -107,13 +107,11 @@ locals {
     }
   }
   # Every front's path behaviours, in order: the photo paths of a photo host first (CloudFront takes the first
-  # behaviour that matches, and /media/* would match a listing photo), then each door's paths.
+  # behaviour that matches, and /media/* would match a listing photo's sizes), then each door's paths.
   behaviours = {
     for name, front in local.fronts : name => concat(
       flatten([for door_name, door in local.doors : [
-        for path, origin in local.marked_photo_paths : {
-          path = path, origin = origin == "cloudflare-photos" ? "${door_name}-photos" : door_name, cache = "none"
-        }
+        { path = local.marked_photo_path, origin = door_name, cache = "none" }
       ] if door.front == name && contains(local.photo_hosts, door.origin_hostname)]),
       flatten([for door_name, door in local.doors : [
         { path = local.photo_path_pattern, origin = "${door_name}-photos", cache = "origin" }
@@ -342,7 +340,7 @@ resource "aws_cloudfront_distribution" "front" {
     response_headers_policy_id = aws_cloudfront_response_headers_policy.timing.id
   }
 
-  # cache none: a customer's listing photo, original and display sizes, is never kept here: Cloudflare keeps it
+  # cache none: a customer's listing photo is never kept here: Cloudflare keeps it
   # and its purge removes it when no published listing names it any longer (aws-platform listing_api.photo_purge).
   # cache origin: the origin's Cache-Control decides (the files). pass-through: every method, header and query
   # reaches the Worker and nothing is kept (the edit store).
