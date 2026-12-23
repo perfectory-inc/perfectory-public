@@ -10,15 +10,13 @@
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
-use foundation_disposable_database::{as_role, run_in_disposable_database, TestResult};
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::business::{BusinessStatus, Registered};
 use foundation_member_api::standing::{ask_now, check, lister_standing, StandingReport};
 use foundation_member_api::{schema, Queries};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
-const GRANTS: &str = include_str!("../../../infra/aws/foundation-runtime-grants-aws.sql");
 const SIGUNGU: &str = "99999";
 
 /// The tax office: 9999900001 open, 9999900002 suspended, 9999900003 closed, every other number unknown.
@@ -228,51 +226,50 @@ async fn count(pool: &PgPool, query: &str) -> sqlx::Result<i64> {
 // One run's story over one roster, in order.
 #[allow(clippy::too_many_lines)]
 async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_out() -> TestResult {
-    run_in_disposable_database("member_standing", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let runner = as_role(&pool, "foundation_member", GRANTS).await?;
-        let first = load(&pool).await?;
+    run_in_production_database("member_standing", |admin| async move {
+        let runner = login(&admin, "foundation_member").await?;
+        let first = load(&admin).await?;
         for (office, status) in [
             ("99999-2026-00001", "영업중"),
             ("99999-2026-00002", "업무정지"),
             ("99999-2026-00003", "영업중"),
             ("99999-2026-00005", "휴업"),
         ] {
-            roster_office(&pool, first, office, status).await?;
+            roster_office(&admin, first, office, status).await?;
         }
-        let kept = roster_person(&pool, first, "99999-2026-00001", "합성 가").await?;
-        let gone = roster_person(&pool, first, "99999-2026-00001", "합성 나").await?;
-        let stopped = roster_person(&pool, first, "99999-2026-00002", "합성 다").await?;
-        let closed = roster_person(&pool, first, "99999-2026-00003", "합성 라").await?;
-        let resting = roster_person(&pool, first, "99999-2026-00005", "합성 마").await?;
+        let kept = roster_person(&admin, first, "99999-2026-00001", "합성 가").await?;
+        let gone = roster_person(&admin, first, "99999-2026-00001", "합성 나").await?;
+        let stopped = roster_person(&admin, first, "99999-2026-00002", "합성 다").await?;
+        let closed = roster_person(&admin, first, "99999-2026-00003", "합성 라").await?;
+        let resting = roster_person(&admin, first, "99999-2026-00005", "합성 마").await?;
         let m: Vec<Uuid> = {
             let mut m = Vec::new();
             for _ in 0..12 {
-                m.push(member(&pool).await?);
+                m.push(member(&admin).await?);
             }
             m
         };
-        let open_office = office_member(&pool, "99999-2026-00001", m[0], Some(kept), "broker").await?;
-        office_member(&pool, "99999-2026-00001", m[1], Some(gone), "representative").await?;
+        let open_office = office_member(&admin, "99999-2026-00001", m[0], Some(kept), "broker").await?;
+        office_member(&admin, "99999-2026-00001", m[1], Some(gone), "representative").await?;
         // A broker the roster no longer lists stays: only the representative takes them out.
-        let left = roster_person(&pool, first, "99999-2026-00001", "합성 바").await?;
-        let stays = member(&pool).await?;
-        office_member(&pool, "99999-2026-00001", stays, Some(left), "broker").await?;
-        office_member(&pool, "99999-2026-00001", m[2], None, "broker").await?;
-        office_member(&pool, "99999-2026-00002", m[3], Some(stopped), "broker").await?;
-        office_member(&pool, "99999-2026-00003", m[4], Some(closed), "broker").await?;
-        office_member(&pool, "99999-2026-00004", m[5], None, "broker").await?;
-        let resting_office = office_member(&pool, "99999-2026-00005", m[6], Some(resting), "broker").await?;
+        let left = roster_person(&admin, first, "99999-2026-00001", "합성 바").await?;
+        let stays = member(&admin).await?;
+        office_member(&admin, "99999-2026-00001", stays, Some(left), "broker").await?;
+        office_member(&admin, "99999-2026-00001", m[2], None, "broker").await?;
+        office_member(&admin, "99999-2026-00002", m[3], Some(stopped), "broker").await?;
+        office_member(&admin, "99999-2026-00003", m[4], Some(closed), "broker").await?;
+        office_member(&admin, "99999-2026-00004", m[5], None, "broker").await?;
+        let resting_office = office_member(&admin, "99999-2026-00005", m[6], Some(resting), "broker").await?;
         // The next load: office 3 closed, 합성 나 and 합성 바 left office 1, 합성 가's row reloaded.
-        let second = load(&pool).await?;
-        retire(&pool, "real_estate_broker_office", "99999-2026-00003", second).await?;
-        retire(&pool, "real_estate_broker_member", "99999-2026-00001", second).await?;
-        roster_person(&pool, second, "99999-2026-00001", "합성 가").await?;
-        let open = business_member(&pool, "9999900001", m[7], "nts").await?;
-        let suspended = business_member(&pool, "9999900002", m[8], "nts").await?;
-        business_member(&pool, "9999900003", m[9], "nts").await?;
-        business_member(&pool, "9999900003", m[10], "gongzzang-import").await?;
-        business_member(&pool, "9999900004", m[11], "nts").await?;
+        let second = load(&admin).await?;
+        retire(&admin, "real_estate_broker_office", "99999-2026-00003", second).await?;
+        retire(&admin, "real_estate_broker_member", "99999-2026-00001", second).await?;
+        roster_person(&admin, second, "99999-2026-00001", "합성 가").await?;
+        let open = business_member(&admin, "9999900001", m[7], "nts").await?;
+        let suspended = business_member(&admin, "9999900002", m[8], "nts").await?;
+        business_member(&admin, "9999900003", m[9], "nts").await?;
+        business_member(&admin, "9999900003", m[10], "gongzzang-import").await?;
+        business_member(&admin, "9999900004", m[11], "nts").await?;
         // An open roster office at a place and 동·층·호: the business joined there under a broker office's trade name
         // ends, the one under another trade name stays.
         sqlx::query(
@@ -283,12 +280,12 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         )
         .bind(SIGUNGU)
         .bind(second)
-        .execute(&pool)
+        .execute(&admin)
         .await?;
-        let broker = member(&pool).await?;
-        business_member(&pool, "9999900001", broker, "nts").await?;
-        joined_claim(&pool, broker, "9999900001", "합성 공인중개사 사무소").await?;
-        joined_claim(&pool, m[7], "9999900001", "합성 상회").await?;
+        let broker = member(&admin).await?;
+        business_member(&admin, "9999900001", broker, "nts").await?;
+        joined_claim(&admin, broker, "9999900001", "합성 공인중개사 사무소").await?;
+        joined_claim(&admin, m[7], "9999900001", "합성 상회").await?;
         let queries = Queries::from_contract(&schema()?)?;
 
         let report = check(&runner, &TestTaxOffice, &queries).await?;
@@ -313,24 +310,24 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
             "SELECT member_id FROM member.brokerage_membership_current WHERE active \
              UNION ALL SELECT member_id FROM member.business_membership_current WHERE active ORDER BY 1",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         // The representative the roster dropped (m[1]) stays too: the roster is only counted for them.
         let mut expected = vec![m[0], m[1], m[2], m[5], m[6], m[7], m[8], m[11], stays];
         expected.sort();
         assert_eq!(held, expected);
         assert_eq!(
-            count(&pool, "SELECT count(*) FROM member.audit_event WHERE source = 'member' \
+            count(&admin, "SELECT count(*) FROM member.audit_event WHERE source = 'member' \
                           AND action IN ('brokerage.standing_end', 'business.standing_end')").await?,
             5
         );
 
         // A suspended office or business keeps its members, and the membership answer says it is suspended.
         let suspended_of = |answer: Option<serde_json::Value>| answer.and_then(|a| a["suspended"].as_bool());
-        assert_eq!(suspended_of(queries.membership(&pool, resting_office, m[6]).await?), Some(true));
-        assert_eq!(suspended_of(queries.membership(&pool, open_office, m[0]).await?), Some(false));
-        assert_eq!(suspended_of(queries.business_membership(&pool, suspended, m[8]).await?), Some(true));
-        assert_eq!(suspended_of(queries.business_membership(&pool, open, m[7]).await?), Some(false));
+        assert_eq!(suspended_of(queries.membership(&admin, resting_office, m[6]).await?), Some(true));
+        assert_eq!(suspended_of(queries.membership(&admin, open_office, m[0]).await?), Some(false));
+        assert_eq!(suspended_of(queries.business_membership(&admin, suspended, m[8]).await?), Some(true));
+        assert_eq!(suspended_of(queries.business_membership(&admin, open, m[7]).await?), Some(false));
 
         // A second run ends nothing and keeps no standing again.
         let again = check(&runner, &TestTaxOffice, &queries).await?;
@@ -346,14 +343,14 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         );
 
         // A roster load gone wrong (no office at all) ends nothing.
-        let empty = load(&pool).await?;
+        let empty = load(&admin).await?;
         sqlx::query("UPDATE member.real_estate_broker_office SET retired_by_load_id = $1 WHERE retired_by_load_id IS NULL")
             .bind(empty)
-            .execute(&pool)
+            .execute(&admin)
             .await?;
         assert!(check(&runner, &TestTaxOffice, &queries).await.is_err());
         assert_eq!(
-            count(&pool, "SELECT count(*) FROM member.brokerage_membership_current WHERE active").await?,
+            count(&admin, "SELECT count(*) FROM member.brokerage_membership_current WHERE active").await?,
             6
         );
         Ok(())
@@ -365,12 +362,11 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_listing_asks_the_tax_office_now_and_goes_on_the_last_standing_when_it_is_silent(
 ) -> TestResult {
-    run_in_disposable_database("member_standing_now", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let runner = as_role(&pool, "foundation_member", GRANTS).await?;
-        let owner = member(&pool).await?;
-        let open = business_member(&pool, "9999900001", owner, "nts").await?;
-        let closed = business_member(&pool, "9999900003", owner, "nts").await?;
+    run_in_production_database("member_standing_now", |admin| async move {
+        let runner = login(&admin, "foundation_member").await?;
+        let owner = member(&admin).await?;
+        let open = business_member(&admin, "9999900001", owner, "nts").await?;
+        let closed = business_member(&admin, "9999900003", owner, "nts").await?;
         let standings = "SELECT count(*) FROM member.business_standing";
 
         // Nothing asked yet and a silent tax office: unknown, nothing kept, the member waits no longer.
@@ -388,7 +384,7 @@ async fn a_listing_asks_the_tax_office_now_and_goes_on_the_last_standing_when_it
             ask_now(&runner, Some(&TestTaxOffice), open).await?,
             Some("open")
         );
-        assert_eq!(count(&pool, standings).await?, 1);
+        assert_eq!(count(&admin, standings).await?, 1);
         // Silent again: the standing last kept.
         assert_eq!(
             ask_now(&runner, Some(&SilentTaxOffice), open).await?,
@@ -401,7 +397,7 @@ async fn a_listing_asks_the_tax_office_now_and_goes_on_the_last_standing_when_it
         );
         assert_eq!(
             count(
-                &pool,
+                &admin,
                 "SELECT count(*) FROM member.business_membership_current WHERE active"
             )
             .await?,
@@ -409,7 +405,7 @@ async fn a_listing_asks_the_tax_office_now_and_goes_on_the_last_standing_when_it
         );
         assert_eq!(
             count(
-                &pool,
+                &admin,
                 "SELECT count(*) FROM member.audit_event WHERE action = 'business.standing_end'"
             )
             .await?,
@@ -433,21 +429,20 @@ async fn a_listing_asks_the_tax_office_now_and_goes_on_the_last_standing_when_it
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_members_bear_it_out(
 ) -> TestResult {
-    run_in_disposable_database("member_lister_standing", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let runner = as_role(&pool, "foundation_member", GRANTS).await?;
-        let first = load(&pool).await?;
+    run_in_production_database("member_lister_standing", |admin| async move {
+        let runner = login(&admin, "foundation_member").await?;
+        let first = load(&admin).await?;
         for (office, status) in [
             ("99999-2026-00001", "영업중"),
             ("99999-2026-00002", "휴업연장"),
             ("99999-2026-00003", "폐업"),
             ("99999-2026-00005", "영업중"),
         ] {
-            roster_office(&pool, first, office, status).await?;
+            roster_office(&admin, first, office, status).await?;
         }
         let mut offices = Vec::new();
         for office in ["99999-2026-00001", "99999-2026-00002", "99999-2026-00003", "99999-2026-00004", "99999-2026-00005"] {
-            offices.push(office_member(&pool, office, member(&pool).await?, None, "broker").await?);
+            offices.push(office_member(&admin, office, member(&admin).await?, None, "broker").await?);
         }
         // Office 5's only member left.
         sqlx::query(
@@ -457,13 +452,13 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
              FROM member.brokerage_membership_current WHERE brokerage_id = $1",
         )
         .bind(offices[4])
-        .execute(&pool)
+        .execute(&admin)
         .await?;
-        let open = business_member(&pool, "9999900001", member(&pool).await?, "nts").await?;
-        let suspended = business_member(&pool, "9999900002", member(&pool).await?, "nts").await?;
+        let open = business_member(&admin, "9999900001", member(&admin).await?, "nts").await?;
+        let suspended = business_member(&admin, "9999900002", member(&admin).await?, "nts").await?;
         sqlx::query("INSERT INTO member.business_standing (business_id, standing) VALUES ($1, 'suspended')")
             .bind(suspended)
-            .execute(&pool)
+            .execute(&admin)
             .await?;
         let unknown = Uuid::now_v7();
 
@@ -479,18 +474,18 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
         assert_eq!(of("businesses", unknown), stopped);
         // A membership answer names the office's 대표, whose an 중개보조원's listings are; null with none.
         let queries = Queries::from_contract(&schema()?)?;
-        let head = member(&pool).await?;
-        office_member(&pool, "99999-2026-00001", head, None, "representative").await?;
+        let head = member(&admin).await?;
+        office_member(&admin, "99999-2026-00001", head, None, "representative").await?;
         let first: Uuid = sqlx::query_scalar(
             "SELECT member_id FROM member.brokerage_membership_current WHERE brokerage_id = $1 AND role = 'broker'",
         )
         .bind(offices[0])
-        .fetch_one(&pool)
+        .fetch_one(&admin)
         .await?;
         assert_eq!(queries.membership(&runner, offices[0], first).await?.map(|a| a["representative_member_id"].clone()), Some(serde_json::json!(head)));
         let second: Uuid = sqlx::query_scalar("SELECT member_id FROM member.brokerage_membership_current WHERE brokerage_id = $1")
             .bind(offices[1])
-            .fetch_one(&pool)
+            .fetch_one(&admin)
             .await?;
         assert_eq!(
             queries.membership(&runner, offices[1], second).await?.map(|a| a["representative_member_id"].clone()),

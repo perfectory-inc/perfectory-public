@@ -14,7 +14,9 @@ use async_trait::async_trait;
 use catalog_application::verify_real_estate_broker::{BrokerRegister, BrokerRegisterError};
 use catalog_domain::real_estate_broker::{BrokerMatch, BrokerVerifyQuery};
 use chrono::{TimeZone, Utc};
-use foundation_disposable_database::{as_role, run_in_disposable_database, TestResult};
+use foundation_disposable_database::{
+    login, run_in_disposable_database, run_in_production_database, TestResult,
+};
 use foundation_member_api::{
     business::{BusinessStatus, Registered},
     canary,
@@ -27,9 +29,6 @@ use foundation_member_api::{
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
-
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
-const GRANTS: &str = include_str!("../../../infra/aws/foundation-runtime-grants-aws.sql");
 
 /// Seals by flipping bytes behind the column, contact and member; a CI's HMAC is its bytes folded into 32.
 struct TestVault;
@@ -236,12 +235,11 @@ async fn count(pool: &PgPool, query: &str) -> sqlx::Result<i64> {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
-    run_in_disposable_database("member_import", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let importer = as_role(&pool, "foundation_member_import", GRANTS).await?;
+    run_in_production_database("member_import", |admin| async move {
+        let importer = login(&admin, "foundation_member_import").await?;
         let (vault, directory, ledger) = (TestVault, TestDirectory::default(), TestLedger::default());
         // The canary is in the store, as the service makes it at its start: the import neither counts nor touches it.
-        canary::make(&pool, &vault).await?;
+        canary::make(&login(&admin, "foundation_member").await?, &vault).await?;
         let mut members = vec![
             person(1, true, Some("member@example.com"), 1, 9),
             // No e-mail in the copy: made without one, not counted as dropped.
@@ -261,14 +259,14 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
             directory.0.lock().await.iter().map(String::as_str).collect::<Vec<_>>(),
             ["1", "2", "3", "5"]
         );
-        assert_eq!(count(&pool, "SELECT count(*) FROM member.identity_verification").await?, 4);
-        assert_eq!(count(&pool, "SELECT count(*) FROM member.consent").await?, 0, "no consent moves");
+        assert_eq!(count(&admin, "SELECT count(*) FROM member.identity_verification").await?, 4);
+        assert_eq!(count(&admin, "SELECT count(*) FROM member.consent").await?, 0, "no consent moves");
         let sub: String = sqlx::query_scalar(
             "SELECT m.zitadel_sub FROM member.member m JOIN member.gongzzang_import g USING (member_id) \
              WHERE g.gongzzang_user_id = $1",
         )
         .bind(Uuid::from_u128(1))
-        .fetch_one(&pool)
+        .fetch_one(&admin)
         .await?;
         assert_eq!(sub, "1");
 
@@ -279,7 +277,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         members[0].email = Some("moved@example.com".to_owned());
         let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
         assert_eq!(report, counted(0, 1, 3, 0, 4));
-        assert_eq!(count(&pool, "SELECT count(*) FROM member.contact_version").await?, 6, "a new version for one, beside the canary's");
+        assert_eq!(count(&admin, "SELECT count(*) FROM member.contact_version").await?, 6, "a new version for one, beside the canary's");
 
         // Member 1 leaves; their CI is still held, so member 6 is not made in their place.
         members[0].active = false;
@@ -288,14 +286,14 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
         assert_eq!(report, counted(0, 0, 3, 0, 3), "a leaving is recorded once");
         let member_id: Uuid = sqlx::query_scalar("SELECT member_id FROM member.member_current WHERE left_at IS NOT NULL")
-            .fetch_one(&pool)
+            .fetch_one(&admin)
             .await?;
         assert_eq!(*ledger.0.lock().await, [member_id], "the ledger first, once");
         let events: Vec<String> = sqlx::query_scalar(
             "SELECT operation FROM member.audit_event WHERE source = 'member_import' AND object_id = $1 ORDER BY event_id",
         )
         .bind(member_id.to_string())
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(events, ["create", "modify", "modify"]);
 
@@ -306,7 +304,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         let mut skipped_left = counted(0, 0, 3, 0, 3);
         skipped_left.skipped.insert("left".to_owned(), 1);
         assert_eq!(report, skipped_left);
-        assert_eq!(count(&pool, "SELECT count(*) FROM member.contact_version").await?, 6, "none for who left");
+        assert_eq!(count(&admin, "SELECT count(*) FROM member.contact_version").await?, 6, "none for who left");
         let refused = sqlx::query("INSERT INTO member.contact_version (contact_id, version, member_id) VALUES ($1, 1, $2)")
             .bind(Uuid::now_v7())
             .bind(member_id)
@@ -321,9 +319,8 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_old_office_follows_its_member_without_verifying_again() -> TestResult {
-    run_in_disposable_database("member_import_offices", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let importer = as_role(&pool, "foundation_member_import", GRANTS).await?;
+    run_in_production_database("member_import_offices", |admin| async move {
+        let importer = login(&admin, "foundation_member_import").await?;
         let (vault, directory, ledger) = (TestVault, TestDirectory::default(), TestLedger::default());
         let members = [
             person(1, true, Some("one@example.com"), 1, 9),
@@ -389,15 +386,15 @@ async fn an_old_office_follows_its_member_without_verifying_again() -> TestResul
         let joined: Vec<(String, String, bool, Option<i64>)> = sqlx::query_as(
             "SELECT role, verified_by, pending, verified_roster_member_id FROM member.brokerage_membership_current",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(joined, [("representative".to_owned(), "gongzzang-import".to_owned(), false, Some(1))]);
         assert_eq!(
-            count(&pool, "SELECT count(*) FROM member.business_membership_current WHERE active AND verified_by = 'gongzzang-import'").await?,
+            count(&admin, "SELECT count(*) FROM member.business_membership_current WHERE active AND verified_by = 'gongzzang-import'").await?,
             1
         );
         assert_eq!(
-            count(&pool, "SELECT count(*) FROM member.audit_event WHERE source = 'member_import' AND (after ? 'brokerage_id' OR after ? 'business_id')").await?,
+            count(&admin, "SELECT count(*) FROM member.audit_event WHERE source = 'member_import' AND (after ? 'brokerage_id' OR after ? 'business_id')").await?,
             2
         );
 
@@ -416,9 +413,8 @@ async fn an_old_office_follows_its_member_without_verifying_again() -> TestResul
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_old_members_documents_are_kept_beside_their_key_once() -> TestResult {
-    run_in_disposable_database("member_import_documents", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let importer = as_role(&pool, "foundation_member_import", GRANTS).await?;
+    run_in_production_database("member_import_documents", |admin| async move {
+        let importer = login(&admin, "foundation_member_import").await?;
         let members = [person(1, true, Some("one@example.com"), 1, 9)];
         import::import(&importer, &TestVault, &TestDirectory::default(), &TestLedger::default(), &members).await?;
         let folders = DocumentFolders {
@@ -465,11 +461,11 @@ async fn an_old_members_documents_are_kept_beside_their_key_once() -> TestResult
         let certificates: Vec<(String, Option<String>, String, String)> = sqlx::query_as(
             "SELECT source, unread_reason, media_type, object_key FROM member.business_certificate",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         let documents_kept: Vec<(String, String, String)> =
             sqlx::query_as("SELECT document_type, media_type, object_key FROM member.broker_document")
-                .fetch_all(&pool)
+                .fetch_all(&admin)
                 .await?;
         assert_eq!(certificates.len(), 1);
         assert_eq!(
@@ -482,7 +478,7 @@ async fn an_old_members_documents_are_kept_beside_their_key_once() -> TestResult
         assert_eq!(kept, [certificates[0].3.clone(), documents_kept[0].2.clone()], "each row names its file");
         assert!(kept[0].starts_with("certificates/") && kept[1].starts_with("broker-licenses/"));
         assert_eq!(
-            count(&pool, "SELECT count(*) FROM member.audit_event WHERE source = 'member_import' AND after ? 'document_id'").await?,
+            count(&admin, "SELECT count(*) FROM member.audit_event WHERE source = 'member_import' AND after ? 'document_id'").await?,
             2
         );
 
@@ -499,22 +495,21 @@ async fn an_old_members_documents_are_kept_beside_their_key_once() -> TestResult
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_old_user_is_bound_only_to_a_member_the_import_makes() -> TestResult {
-    run_in_disposable_database("member_import_bind", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let importer = as_role(&pool, "foundation_member_import", GRANTS).await?;
+    run_in_production_database("member_import_bind", |admin| async move {
+        let importer = login(&admin, "foundation_member_import").await?;
         // A member who signed up on the new service: a member and their first version.
         let signed_up = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, 'sub-signed-up')",
         )
         .bind(signed_up)
-        .execute(&pool)
+        .execute(&admin)
         .await?;
         sqlx::query(
             "INSERT INTO member.member_version (member_id, version, kind) VALUES ($1, 1, 'person')",
         )
         .bind(signed_up)
-        .execute(&pool)
+        .execute(&admin)
         .await?;
         let bound = sqlx::query(
             "INSERT INTO member.gongzzang_import (gongzzang_user_id, member_id) VALUES ($1, $2)",
