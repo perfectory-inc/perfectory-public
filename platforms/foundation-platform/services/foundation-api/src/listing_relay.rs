@@ -17,18 +17,20 @@ use tokio::sync::watch;
 
 /// An event without all four fields (one written before events carried an owner) is delivered as nothing.
 const DELIVER: &str = "INSERT INTO member.listing_event \
-         (event_id, listing_id, version, status, owner_member_id, occurred_at) \
-     SELECT $1, $2->>'listing_id', ($2->>'version')::integer, $2->>'status', ($2->>'owner_member_id')::uuid, $3 \
+         (event_id, listing_id, version, status, owner_member_id, visibility, occurred_at) \
+     SELECT $1, $2->>'listing_id', ($2->>'version')::integer, $2->>'status', ($2->>'owner_member_id')::uuid, \
+         $2->'listing'->>'visibility', $3 \
      WHERE $2->>'listing_id' IS NOT NULL AND $2->>'version' IS NOT NULL AND $2->>'status' IS NOT NULL \
          AND $2->>'owner_member_id' IS NOT NULL \
      ON CONFLICT (event_id) DO NOTHING";
 
 /// A decision event without its report, listing, decision and reporter is delivered as nothing.
 const DELIVER_DECISION: &str = "INSERT INTO member.listing_report_event \
-         (event_id, report_id, listing_id, decision, reporter_member_id, owner_member_id, brokerage_id, listing_closed, \
-          occurred_at) \
+         (event_id, report_id, listing_id, decision, reporter_member_id, owner_member_id, brokerage_id, business_id, \
+          listing_closed, reason, restrict_until, occurred_at) \
      SELECT $1, ($2->>'report_id')::uuid, $2->>'listing_id', $2->>'decision', ($2->>'reporter_member_id')::uuid, \
-         ($2->>'owner_member_id')::uuid, ($2->>'brokerage_id')::uuid, ($2->>'listing_closed')::boolean, $3 \
+         ($2->>'owner_member_id')::uuid, ($2->>'brokerage_id')::uuid, ($2->>'business_id')::uuid, \
+         ($2->>'listing_closed')::boolean, $2->>'reason', ($2->>'restrict_until')::timestamptz, $3 \
      WHERE $2->>'report_id' IS NOT NULL AND $2->>'listing_id' IS NOT NULL AND $2->>'decision' IS NOT NULL \
          AND $2->>'reporter_member_id' IS NOT NULL \
      ON CONFLICT (event_id) DO NOTHING";
@@ -107,7 +109,8 @@ mod tests {
             let appended = foundation_outbox::LISTING_VERSION_APPENDED;
             let version = event(
                 appended,
-                json!({"listing_id": "l-1", "version": 2, "status": "in_review", "owner_member_id": owner}),
+                json!({"listing_id": "l-1", "version": 2, "status": "in_review", "owner_member_id": owner,
+                       "listing": {"visibility": "verified_business"}}),
             );
             inbox.publish(&version).await?;
             inbox.publish(&version).await?;
@@ -115,11 +118,12 @@ mod tests {
                 .publish(&event(appended, json!({"listing_id": "l-old", "version": 1, "status": "published"})))
                 .await?;
             inbox.publish(&event("listing.other.v1", json!({"listing_id": "l-1"}))).await?;
-            let (report, reporter, office) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+            let (report, reporter, office, business) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
             let decided = event(
                 foundation_outbox::LISTING_REPORT_DECIDED,
                 json!({"report_id": report, "listing_id": "l-1", "decision": "warn", "reporter_member_id": reporter,
-                       "owner_member_id": owner, "brokerage_id": office, "restrict_until": null, "listing_closed": true}),
+                       "owner_member_id": owner, "brokerage_id": office, "business_id": business, "reason": "wrong_price",
+                       "restrict_until": "2099-01-01T00:00:00Z", "listing_closed": true}),
             );
             inbox.publish(&decided).await?;
             inbox.publish(&decided).await?;
@@ -130,12 +134,16 @@ mod tests {
             .fetch_all(&pool)
             .await?;
             assert_eq!(decisions, vec![(decided.event_id, report, "warn".to_owned(), reporter, Some(owner))]);
-            let offices: Vec<Option<Uuid>> =
-                sqlx::query_scalar("SELECT brokerage_id FROM member.listing_report_event").fetch_all(&pool).await?;
-            assert_eq!(offices, vec![Some(office)]);
-            let closed: Vec<Option<bool>> =
-                sqlx::query_scalar("SELECT listing_closed FROM member.listing_report_event").fetch_all(&pool).await?;
-            assert_eq!(closed, vec![Some(true)]);
+            let told_from: serde_json::Value = sqlx::query_scalar(
+                "SELECT jsonb_build_array(brokerage_id, business_id, listing_closed, reason, \
+                     restrict_until = '2099-01-01T00:00:00Z') FROM member.listing_report_event",
+            )
+            .fetch_one(&pool)
+            .await?;
+            assert_eq!(told_from, json!([office, business, true, "wrong_price", true]));
+            let visibility: Option<String> =
+                sqlx::query_scalar("SELECT visibility FROM member.listing_event").fetch_one(&pool).await?;
+            assert_eq!(visibility.as_deref(), Some("verified_business"));
             let held: Vec<(Uuid, String, i32, String, Uuid)> = sqlx::query_as(
                 "SELECT event_id, listing_id, version, status, owner_member_id FROM member.listing_event",
             )

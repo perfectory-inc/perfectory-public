@@ -1,8 +1,8 @@
 /**
  * SP6-v: 알림 API client (zod schemas + fetch + mutations).
  *
- * 알림은 플랫폼 회원 서비스에 있고 공짱 API 가 이 모양으로 옮겨 줘요 — payload 에는 종류와 id 만 있어요
- * (이름·제목·사유 없음, 카드는 기본 문구를 써요).
+ * 알림은 플랫폼 회원 서비스에 있고 공짱 API 가 이 모양으로 옮겨 줘요 — payload 에는 종류와 id, 무엇이 정해졌는지
+ * (`detail`)만 있어요 (이름·제목 없음).
  */
 
 import { z } from "zod";
@@ -30,6 +30,23 @@ export const NotificationSchema = z.object({
 });
 
 export type Notification = z.infer<typeof NotificationSchema>;
+
+/** What was decided, each kind its own part (the member contract's `Notification.detail`); a value not known is none. */
+export const NotificationDetailSchema = z
+  .object({
+    visibility: z.enum(["private", "verified_business", "public"]).optional().catch(undefined),
+    still_shown: z.boolean().optional().catch(undefined),
+    outcome: z
+      .enum(["taken_down", "already_down", "no_problem", "acted"])
+      .optional()
+      .catch(undefined),
+    reason: z.string().optional().catch(undefined),
+    until: z.string().datetime({ offset: true }).optional().catch(undefined),
+    verified_by: z.enum(["nts", "staff"]).optional().catch(undefined),
+  })
+  .catch({});
+
+export type NotificationDetail = z.infer<typeof NotificationDetailSchema>;
 
 export const ListResponseSchema = z.object({
   notifications: z.array(NotificationSchema),

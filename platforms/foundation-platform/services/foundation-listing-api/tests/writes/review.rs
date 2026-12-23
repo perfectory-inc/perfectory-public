@@ -79,6 +79,12 @@ async fn a_listing_closes_whatever_its_newest_version_waits_for() -> TestResult<
         .fetch_all(&pool)
         .await?;
         assert_eq!(closed, [true, true, true]);
+        let told_from: Vec<(String, String)> = sqlx::query_as(
+            "SELECT DISTINCT payload->>'reason', payload->>'business_id' FROM listing.outbox_event WHERE type = 'listing_report.decided.v1'",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(told_from, [("fake_listing".to_owned(), firm.to_string())]);
 
         // Its owner gives up a draft, a listing waiting for its first review and a rejected one; none was ever shown.
         for waiting in ["draft", "in_review", "rejected"] {

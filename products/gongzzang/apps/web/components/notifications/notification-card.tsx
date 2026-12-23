@@ -3,8 +3,8 @@
 /**
  * SP6-v: 알림 단건 카드.
  *
- * kind 별 한국어 메시지 + click 시 navigation. payload 구조는 backend
- * NotificationKind 별로 다름 — defensive parsing.
+ * 글은 무엇이 정해졌는지(`payload.detail`, 회원 계약 Notification.detail)에서 나와요. 그 칸이 없던 때의 알림과
+ * 모르는 값은 짧은 글(`plain`)로 보여요. 공개된 매물만 상세로 가고, 나머지는 소유자의 고치는 화면으로 가요.
  */
 
 import { Card, CardContent } from "@gongzzang/ui";
@@ -22,7 +22,12 @@ import type { Route } from "next";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 
-import type { Notification } from "@/lib/notifications/api";
+import { REPORT_REASONS } from "@/lib/listings/report";
+import {
+  type Notification,
+  type NotificationDetail,
+  NotificationDetailSchema,
+} from "@/lib/notifications/api";
 import { ROUTES } from "@/lib/routes";
 
 interface NotificationCardProps {
@@ -31,7 +36,12 @@ interface NotificationCardProps {
 
 export function NotificationCard({ notification }: NotificationCardProps): React.ReactElement {
   const t = useTranslations("notifications");
-  const { title, description, href, Icon } = renderByKind(notification, t);
+  const tVisibility = useTranslations("listings.values.Visibility");
+  const detail = NotificationDetailSchema.parse(notification.payload.detail);
+  const { words, Icon } = CARDS[notification.kind] ?? { words: null, Icon: ListChecks };
+  const title = t(words ? `${words}.title` : "default");
+  const description = describeDecision(notification.kind, detail, t, tVisibility);
+  const href = linkOf(notification, detail);
   const isRead = notification.read_at != null;
 
   const inner = (
@@ -60,78 +70,72 @@ export function NotificationCard({ notification }: NotificationCardProps): React
   );
 }
 
-interface RenderResult {
-  title: string;
-  description?: string;
-  href?: string;
-  Icon: LucideIcon;
-}
-
 type TFn = (key: string, values?: Record<string, string | number>) => string;
 
-function renderByKind(n: Notification, t: TFn): RenderResult {
-  const payload = n.payload as Record<string, unknown>;
-  const listingId = typeof payload.listing_id === "string" ? payload.listing_id : null;
-  const listingTitle =
-    typeof payload.title === "string" ? payload.title : t("fallbackListingTitle");
+const UNTIL_DAY = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+});
 
+const CARDS: Record<string, { words: string; Icon: LucideIcon }> = {
+  listing_approved: { words: "approved", Icon: ListChecks },
+  listing_rejected: { words: "rejected", Icon: XCircle },
+  // A report's decision: the reporter hears it, the owner hears what it did; neither hears who.
+  listing_report_decided: { words: "reportDecided", Icon: Flag },
+  listing_taken_down: { words: "takenDown", Icon: EyeOff },
+  listing_warned: { words: "warned", Icon: TriangleAlert },
+  posting_restricted: { words: "restricted", Icon: Ban },
+  business_taken_over: { words: "businessTakenOver", Icon: Building2 },
+};
+
+function describeDecision(
+  kind: string,
+  detail: NotificationDetail,
+  t: TFn,
+  tVisibility: TFn,
+): string | undefined {
+  const reason = REPORT_REASONS.find(({ code }) => code === detail.reason);
+  switch (kind) {
+    case "listing_approved":
+      return detail.visibility
+        ? t("approved.description", { visibility: tVisibility(detail.visibility) })
+        : t("approved.plain");
+    case "listing_rejected":
+      return t(detail.still_shown ? "rejected.stillShown" : "rejected.description");
+    case "listing_report_decided":
+      return t(detail.outcome ? `reportDecided.outcome.${detail.outcome}` : "reportDecided.plain");
+    case "listing_taken_down":
+      return reason ? t("takenDown.description", { reason: reason.label }) : t("takenDown.plain");
+    case "listing_warned":
+      return t(reason ? `warned.reason.${reason.code}` : "warned.plain");
+    case "posting_restricted":
+      return detail.until
+        ? t("restricted.description", { until: UNTIL_DAY.format(new Date(detail.until)) })
+        : t("restricted.plain");
+    case "business_taken_over":
+      return t(`businessTakenOver.${detail.verified_by ?? "plain"}`);
+    default:
+      return undefined;
+  }
+}
+
+function linkOf(n: Notification, detail: NotificationDetail): string | undefined {
+  const id = n.payload.listing_id;
+  if (typeof id !== "string") return undefined;
   switch (n.kind) {
     case "listing_approved":
-      return {
-        title: t("approved.title", { title: listingTitle }),
-        description: t("approved.description"),
-        href: listingId ? ROUTES.listings.detail(listingId) : undefined,
-        Icon: ListChecks,
-      };
+      return detail.visibility === "public" ? ROUTES.listings.detail(id) : ROUTES.listings.edit(id);
     case "listing_rejected":
-      return {
-        title: t("rejected.title", { title: listingTitle }),
-        description:
-          typeof payload.reason === "string"
-            ? t("rejected.reasonPrefix", { reason: payload.reason })
-            : t("rejected.descriptionFallback"),
-        href: listingId ? ROUTES.listings.detail(listingId) : undefined,
-        Icon: XCircle,
-      };
-    // A report's decision: the reporter hears it, the owner hears what it did; neither hears who.
-    case "listing_report_decided":
-      return {
-        title: t("reportDecided.title"),
-        description: t("reportDecided.description"),
-        href: listingId ? ROUTES.listings.detail(listingId) : undefined,
-        Icon: Flag,
-      };
     case "listing_taken_down":
-      return {
-        title: t("takenDown.title", { title: listingTitle }),
-        description: t("takenDown.description"),
-        href: listingId ? ROUTES.listings.detail(listingId) : undefined,
-        Icon: EyeOff,
-      };
     case "listing_warned":
-      return {
-        title: t("warned.title", { title: listingTitle }),
-        description: t("warned.description"),
-        href: listingId ? ROUTES.listings.detail(listingId) : undefined,
-        Icon: TriangleAlert,
-      };
-    case "posting_restricted":
-      return {
-        title: t("restricted.title"),
-        description: t("restricted.description"),
-        Icon: Ban,
-      };
-    // Someone the tax office confirmed as the business's 대표 took it over: this member left it.
-    case "business_taken_over":
-      return {
-        title: t("businessTakenOver.title"),
-        description: t("businessTakenOver.description"),
-        Icon: Building2,
-      };
+      return ROUTES.listings.edit(id);
+    case "listing_report_decided":
+      return detail.outcome === "no_problem" || detail.outcome === "acted"
+        ? ROUTES.listings.detail(id)
+        : undefined;
     default:
-      return {
-        title: t("default"),
-        Icon: ListChecks,
-      };
+      return undefined;
   }
 }
