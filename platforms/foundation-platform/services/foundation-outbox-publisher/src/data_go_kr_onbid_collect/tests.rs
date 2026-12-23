@@ -297,6 +297,73 @@ async fn a_round_that_leaves_the_list_gets_its_result_asked_once() -> anyhow::Re
     Ok(())
 }
 
+/// A provider whose item list of one combination is `pages`, each its answer: (items, the count told),
+/// or `None` for 03. Everything else answers 03.
+async fn paged_provider(pages: &[Option<(&[i64], u64)>]) -> anyhow::Result<MockServer> {
+    let server = MockServer::start().await;
+    let contract = source_contract()?;
+    for (number, page) in (1..).zip(pages) {
+        let body = page.map_or_else(no_data, |(conditions, total)| {
+            let mut body = rows(&conditions.iter().map(|n| item("A", *n)).collect::<Vec<_>>());
+            body["body"]["totalCount"] = json!(total);
+            body
+        });
+        Mock::given(method("GET"))
+            .and(path(contract.item_list.path.clone()))
+            .and(query_param("prptDivCd", "0007"))
+            .and(query_param("pvctTrgtYn", "N"))
+            .and(query_param("pageNo", number.to_string()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .with_priority(1)
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(no_data()))
+        .with_priority(10)
+        .mount(&server)
+        .await;
+    Ok(server)
+}
+
+#[tokio::test]
+async fn a_pass_short_of_the_provider_s_count_fails_and_closes_nothing() -> anyhow::Result<()> {
+    let contract = source_contract()?;
+    let now = at("2099-01-01T00:00:00Z");
+    let open = BTreeSet::from([key("A", 1), key("A", 2), key("A", 3)]);
+    let first: (&[i64], u64) = (&[1, 2], 3);
+    let cases: [(&str, &[Option<(&[i64], u64)>], bool); 7] = [
+        ("whole", &[Some(first), Some((&[3], 3))], true),
+        (
+            "a new item came in front",
+            &[Some(first), Some((&[2, 3], 4))],
+            true,
+        ),
+        ("nothing at all", &[None], true),
+        ("an empty page", &[Some(first), Some((&[], 3))], false),
+        ("no data after the first page", &[Some(first), None], false),
+        ("an empty first page of three", &[Some((&[], 3))], false),
+        // 1 ended after the first page, so 3 moved up onto it: two items are on the pages, and two counted.
+        ("an item went", &[Some(first), Some((&[], 2))], false),
+    ];
+    for (name, pages, whole) in cases {
+        let server = paged_provider(pages).await?;
+        let mut state = State {
+            open_items: Some(open.clone()),
+            ..State::default()
+        };
+        let mut fetcher = Fetcher::new(&contract, &server.uri(), KEY)?;
+        let pass = collect(&contract, &mut fetcher, &mut state, now).await;
+        assert_eq!(pass.is_ok(), whole, "{name}: {pass:?}");
+        if !whole {
+            assert_eq!(state.open_items.as_ref(), Some(&open), "{name}");
+            assert!(state.pending_results.is_empty(), "{name}");
+            assert!(state.last_complete_item_pass_utc.is_none(), "{name}");
+        }
+    }
+    Ok(())
+}
+
 /// A provider listing `listed` and answering every 물건상세 with a synthetic photo URL.
 async fn detail_provider(listed: &[Value]) -> anyhow::Result<MockServer> {
     let contract = source_contract()?;
