@@ -788,6 +788,21 @@ resource "zitadel_machine_user" "load_test" {
   with_secret       = true
 }
 
+data "zitadel_orgs" "all" {}
+
+data "zitadel_human_users" "load_test" {
+  org_id = zitadel_org.load_test.id
+}
+
+# Two numbers for the run's log, both 0 while nobody outside made anything: an organization this stack does not make, and
+# a person in the load test's, which has machine users alone.
+output "strangers" {
+  value = {
+    organizations    = length(setsubtract(data.zitadel_orgs.all.ids, [local.org_id, zitadel_org.members.id, zitadel_org.load_test.id]))
+    load_test_people = length(data.zitadel_human_users.load_test.user_ids)
+  }
+}
+
 # Written to the load clients' secret alone (infra/aws identity-config.tf), which only the load task's role reads.
 output "load_clients" {
   sensitive = true
