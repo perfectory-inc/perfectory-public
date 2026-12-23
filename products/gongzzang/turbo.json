@@ -50,11 +50,6 @@
       "inputs": ["$TURBO_DEFAULT$"],
       "outputs": []
     },
-    "test:e2e": {
-      "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$"],
-      "outputs": ["playwright-report/**", "test-results/**"]
-    },
     "lint": {
       "inputs": ["$TURBO_DEFAULT$"]
     },

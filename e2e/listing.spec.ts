@@ -1,24 +1,15 @@
 import { closeSync, ftruncateSync, openSync } from "node:fs";
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import { type Browser, type BrowserContextOptions, devices, expect, type Page } from "@playwright/test";
+import { setting, signIn, test, watchPolicy } from "./people.ts";
 
-function setting(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`run.sh sets ${name}`);
-  return value;
-}
-const web = `https://${setting("WEB_HOST")}`;
 const consoleUrl = `https://${setting("CONSOLE_HOST")}`;
-const password = setting("PASSWORD");
 /** Told apart from every other listing by its words alone. */
 const words = `흐름 시험 매물 ${Date.now()}`;
 
-/** A person's own browser; what a page's security policy refuses is a failure, as members would see it. */
-async function person(browser: Browser, refused: string[]): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  page.on("console", (message) => {
-    // The map's own hosts are not stood in for; the policy lets them, the network does not.
-    if (message.type() === "error" && /Content Security Policy/i.test(message.text())) refused.push(message.text());
-  });
+/** A person's own browser. */
+async function person(browser: Browser, refused: string[], options: BrowserContextOptions = {}): Promise<Page> {
+  const page = await (await browser.newContext(options)).newPage();
+  watchPolicy(page, refused);
   return page;
 }
 
@@ -47,16 +38,12 @@ async function shows(page: Page, listing: ReturnType<Page["locator"]>): Promise<
   await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 }
 
-test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async ({ browser }) => {
+test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async ({ browser, playwright }) => {
   const refused: string[] = [];
   const member = await person(browser, refused);
 
   await test.step("회원이 로그인한다", async () => {
-    await member.goto(`${web}/login?returnTo=/listings/new`);
-    await member.getByRole("button", { name: "로그인" }).click();
-    await member.locator("#login-name").fill(setting("MEMBER_LOGIN"));
-    await member.locator("#login-password").fill(password);
-    await member.locator("form", { has: member.locator("#login-password") }).getByRole("button").click();
+    await signIn(member, "/listings/new");
     await expect(member.getByRole("heading", { name: "매물 등록" })).toBeVisible();
   });
 
@@ -102,7 +89,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
   const visitor = await person(browser, refused);
   const card = visitor.getByTestId("listing-card").filter({ hasText: words });
   await test.step("승인 전에는 아무에게도 안 보인다", async () => {
-    await visitor.goto(`${web}/listings`);
+    await visitor.goto("/listings");
     await visitor.waitForLoadState("networkidle");
     await expect(card).toHaveCount(0);
   });
@@ -113,7 +100,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await staff.getByRole("link", { name: "로그인" }).or(staff.getByRole("button", { name: "로그인" })).click();
     await staff.locator('input[name="loginName"]').fill(setting("STAFF_LOGIN"));
     await staff.locator('button[type="submit"]').click();
-    await staff.locator('input[type="password"]').fill(password);
+    await staff.locator('input[type="password"]').fill(setting("PASSWORD"));
     await staff.locator('button[type="submit"]').click();
     await staff.waitForURL((url) => url.origin === consoleUrl);
     await staff.goto(`${consoleUrl}/#/listings`);
@@ -125,10 +112,22 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
 
   await test.step("누구에게나 사진과 함께 보인다", async () => {
     await expect(async () => {
-      await visitor.goto(`${web}/listings`);
+      await visitor.goto("/listings");
       await expect(card).toHaveCount(1, { timeout: 5_000 });
     }).toPass({ timeout: 60_000 });
     await shows(visitor, card);
+  });
+
+  await test.step("아이폰 사파리에서 매물을 눌러 자세히 본다", async () => {
+    const safari = await playwright.webkit.launch();
+    const phone = await person(safari, refused, devices["iPhone 15"]);
+    await phone.goto("/listings");
+    await phone.getByRole("button", { name: "목록", exact: true }).click();
+    await phone.getByTestId("listing-card").filter({ hasText: words }).click();
+    const detail = phone.getByRole("dialog");
+    await expect(detail.getByText(words)).toBeVisible();
+    await shows(phone, detail);
+    await safari.close();
   });
 
   expect(refused, "what a page's security policy refused").toEqual([]);

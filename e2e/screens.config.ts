@@ -1,0 +1,23 @@
+import { devices, type PlaywrightTestConfig } from "@playwright/test";
+import stack from "./playwright.config.ts";
+
+/** The web's production build, as `next build` left it (gongzzang-frontend.yml), and nothing behind it. */
+const web = "http://127.0.0.1:3000";
+
+const config: PlaywrightTestConfig = {
+  ...stack,
+  testMatch: "screens.spec.ts",
+  timeout: 60_000,
+  use: { ...stack.use, baseURL: web, proxy: { server: "http://127.0.0.1:9", bypass: "127.0.0.1" } },
+  projects: [
+    { name: "chrome", use: devices["Desktop Chrome"] },
+    { name: "iphone", use: devices["iPhone 15"] },
+  ],
+  webServer: {
+    command: "node ../products/gongzzang/apps/web/.next/standalone/apps/web/server.js",
+    url: `${web}/login`,
+    env: { HOSTNAME: "127.0.0.1", PORT: "3000" },
+    stdout: "pipe",
+  },
+};
+export default config;

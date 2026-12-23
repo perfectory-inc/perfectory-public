@@ -1,22 +1,17 @@
 import { defineConfig, devices } from "@playwright/test";
-import { DEFAULT_PROBE_PLAYWRIGHT_PORT, resolvePlaywrightRuntime } from "./playwright-runtime";
 
-const runtime = resolvePlaywrightRuntime({
-  env: process.env,
-  defaultPort: DEFAULT_PROBE_PLAYWRIGHT_PORT,
-});
+const baseURL = "http://127.0.0.1:3101";
 
 export default defineConfig({
   testDir: "./tests/probes",
   testMatch: "**/*.probe.ts",
-  outputDir: runtime.outputDir,
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,
   workers: 1,
-  reporter: [["list"], ["html", { open: "never", outputFolder: runtime.reportDir }]],
+  reporter: [["list"], ["html", { open: "never" }]],
   use: {
-    baseURL: runtime.baseURL,
+    baseURL,
     trace: "retain-on-failure",
   },
   projects: [
@@ -26,16 +21,16 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: runtime.command,
-    url: runtime.webServerUrl,
-    reuseExistingServer: runtime.reuseExistingServer,
+    command: "pnpm dev -H 127.0.0.1 -p 3101",
+    url: baseURL,
+    reuseExistingServer: false,
     timeout: 120000,
     env: {
       ZITADEL_ISSUER: process.env.ZITADEL_ISSUER ?? "http://localhost:8443",
       ZITADEL_CLIENT_ID: process.env.ZITADEL_CLIENT_ID ?? "ci-placeholder",
       ZITADEL_ORGANIZATION_ID: process.env.ZITADEL_ORGANIZATION_ID ?? "ci-placeholder",
       ZITADEL_AUDIENCE: process.env.ZITADEL_AUDIENCE ?? "ci-placeholder",
-      ZITADEL_REDIRECT_URI: process.env.ZITADEL_REDIRECT_URI ?? runtime.zitadelRedirectUri,
+      ZITADEL_REDIRECT_URI: process.env.ZITADEL_REDIRECT_URI ?? `${baseURL}/api/auth/callback`,
       DATABASE_URL:
         process.env.DATABASE_URL ??
         "postgres://gongzzang:changeme_local_only@localhost:15432/gongzzang",

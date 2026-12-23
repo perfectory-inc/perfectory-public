@@ -1,22 +1,25 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const ours = ["WEB_HOST", "API_HOST", "ISSUER_HOST", "CONSOLE_HOST"].map((name) => `MAP ${process.env[name]} 127.0.0.1`);
-const stores = ["MAP *.r2.cloudflarestorage.com 127.0.0.1", "MAP *.amazonaws.com 127.0.0.1"];
-
 export default defineConfig({
-  testMatch: "*.spec.ts",
+  testMatch: ["listing.spec.ts", "member.spec.ts"],
   forbidOnly: true,
+  fullyParallel: true,
+  workers: 3,
   timeout: 180_000,
   expect: { timeout: 20_000 },
   reporter: [["list"]],
   use: {
-    ...devices["Desktop Chrome"],
+    baseURL: `https://${process.env.WEB_HOST}`,
     locale: "ko-KR",
     ignoreHTTPSErrors: true,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     actionTimeout: 20_000,
-    // Every name is this machine's edge or nothing: a screen that asks a host nobody stands in for fails.
-    launchOptions: { args: [`--host-resolver-rules=${[...ours, ...stores, "MAP * ~NOTFOUND"].join(",")}`] },
+    // Every name is this machine's edge (run.sh) or nothing: a screen that asks a host nobody stands in for fails.
+    proxy: { server: "http://127.0.0.1:9", bypass: process.env.EDGE_NAMES },
   },
+  projects: [
+    { name: "chrome", use: devices["Desktop Chrome"] },
+    { name: "iphone", use: devices["iPhone 15"], testMatch: "member.spec.ts" },
+  ],
 });

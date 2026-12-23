@@ -68,6 +68,7 @@
     },
     "gongzzang-frontend.yml": {
       "paths": [
+        "e2e/**",
         "products/gongzzang/apps/web/**",
         "products/gongzzang/packages/ui/**",
         "products/gongzzang/migrations/**",
