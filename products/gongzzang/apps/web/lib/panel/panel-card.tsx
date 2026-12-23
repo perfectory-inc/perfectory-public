@@ -4,26 +4,10 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { useFocusTrap } from "./focus-trap";
 
-/**
- * Spec rule § 9 #14 (focus trap), #15 (ESC), #16 (reduced motion), #17 (4-state).
- * 4-state: loading / error / ok / empty / auth-required.
- *   (auth-required 가 별도 prop — registry 의 authGate 미통과 시 렌더)
- *
- * Spec rule § 9 #6 (error boundary per card) is implemented in
- * panel-entry-view.tsx — `PanelErrorBoundary` wraps the registry view component
- * within this PanelCard's children slot, flipping `state="error"` on catch.
- */
-
-export type PanelCardState = "loading" | "error" | "empty" | "ok" | "auth-required";
-
+/** One panel's dialog: Spec rule § 9 #14 (focus trap), #15 (ESC), #16 (reduced motion). */
 interface PanelCardBaseProps {
-  state: PanelCardState;
   onClose: () => void;
   closeOnEscape?: boolean;
-  loading: ReactNode;
-  error: ReactNode;
-  empty: ReactNode;
-  authRequired: ReactNode;
   children: ReactNode;
 }
 
@@ -42,13 +26,8 @@ type PanelCardAccessibleName =
 export type PanelCardProps = PanelCardBaseProps & PanelCardAccessibleName;
 
 export function PanelCard({
-  state,
   onClose,
   closeOnEscape = true,
-  loading,
-  error,
-  empty,
-  authRequired,
   children,
   titleId,
   ariaLabel,
@@ -71,17 +50,6 @@ export function PanelCard({
     return () => document.removeEventListener("keydown", onKey, { capture: true });
   }, [closeOnEscape]);
 
-  const body =
-    state === "loading"
-      ? loading
-      : state === "error"
-        ? error
-        : state === "empty"
-          ? empty
-          : state === "auth-required"
-            ? authRequired
-            : children;
-
   return (
     <div
       ref={ref}
@@ -93,7 +61,7 @@ export function PanelCard({
       // motion-safe / motion-reduce: spec § 9 #16
       className="motion-safe:animate-in motion-safe:slide-in-from-right motion-reduce:animate-none flex h-full min-h-0 w-full flex-col overflow-y-auto bg-canvas"
     >
-      {body}
+      {children}
     </div>
   );
 }

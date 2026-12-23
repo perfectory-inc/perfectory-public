@@ -59,9 +59,6 @@ describe("Panel extensibility", () => {
           links: [],
         },
       },
-      loadingComponent: MockComponent,
-      errorComponent: MockComponent,
-      emptyComponent: MockComponent,
       authGate: { required: false },
       i18nNamespace: "panels.mock",
     });

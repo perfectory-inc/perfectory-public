@@ -1,10 +1,9 @@
 "use client";
-import { Badge } from "@gongzzang/ui";
+import { Badge, QueryState, ReadsFailed, Skeleton } from "@gongzzang/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { BookmarkButton } from "@/components/bookmarks/bookmark-button";
 import { ReportListingButton } from "@/components/listings/report-listing";
-import { ReadsFailed } from "@/components/load-failed";
 import { PhotoGrid, PhotoTile } from "@/components/media/photo-grid";
 import { fetchParcel, jibunOf } from "@/lib/api/parcels";
 import { parcelMediaStore } from "@/lib/api/public-auction";
@@ -140,20 +139,27 @@ function SignedListingPhotos({ id, alt }: { id: string; alt: string }) {
     queryFn: ({ signal }) => fetchShownPhotos(id, signal),
     staleTime: 5 * 60_000,
   });
-  const signed = photos.data?.photos ?? [];
-  if (signed.length === 0) return <ReadsFailed what={t("photosFailed")} reads={[photos]} />;
   return (
-    <div className="grid grid-cols-2 gap-2">
-      {signed.map((photo) => (
-        // biome-ignore lint/performance/noImgElement: a signed address, which the Next optimizer cannot fetch.
-        <img
-          key={photo.key}
-          src={photo.url}
-          alt={alt}
-          className="aspect-[4/3] w-full rounded-md object-cover"
-        />
-      ))}
-    </div>
+    <QueryState
+      read={photos}
+      failed={t("photosFailed")}
+      empty={null}
+      loading={<Skeleton className="aspect-[4/3] w-full" />}
+    >
+      {({ photos: signed }) => (
+        <div className="grid grid-cols-2 gap-2">
+          {signed.map((photo) => (
+            // biome-ignore lint/performance/noImgElement: a signed address, which the Next optimizer cannot fetch.
+            <img
+              key={photo.key}
+              src={photo.url}
+              alt={alt}
+              className="aspect-[4/3] w-full rounded-md object-cover"
+            />
+          ))}
+        </div>
+      )}
+    </QueryState>
   );
 }
 

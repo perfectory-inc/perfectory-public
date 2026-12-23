@@ -1,5 +1,6 @@
 "use client";
 
+import { QueryState } from "@gongzzang/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { answerConsents, fetchConsents, givenKinds } from "@/lib/members/membership";
@@ -20,57 +21,53 @@ export function ConsentsManager(): React.ReactElement {
     onSettled: () => queryClient.invalidateQueries({ queryKey: CONSENTS_KEY }),
   });
 
-  if (consents.isLoadingError) {
-    return (
-      <p role="alert" className="text-sm text-error">
-        {t("error")}
-      </p>
-    );
-  }
-  if (!consents.data) {
-    return <p className="text-sm text-muted">{t("loading")}</p>;
-  }
-  const given = givenKinds(consents.data.consents);
-  const required = new Set(consents.data.required_kinds);
   return (
     <div className="flex flex-col gap-3">
-      <ul className="flex flex-col gap-3">
-        {consents.data.terms.map((version) => (
-          <li
-            key={version.terms_id}
-            className="rounded-md border border-hairline px-4 py-3 text-sm"
-          >
-            {required.has(version.kind) ? (
-              <p className="flex items-center justify-between gap-2 text-ink">
-                <span className="font-medium">
-                  {tTerms("required")} {version.title}
-                </span>
-                <span className="text-muted">{t("leaveOnly")}</span>
-              </p>
-            ) : (
-              <label className="flex items-center gap-2 text-ink">
-                <input
-                  type="checkbox"
-                  checked={given.has(version.kind)}
-                  disabled={answer.isPending}
-                  onChange={(event) =>
-                    answer.mutate({ terms_id: version.terms_id, given: event.target.checked })
-                  }
-                />
-                <span className="font-medium">
-                  {tTerms("optional")} {version.title}
-                </span>
-              </label>
-            )}
-            <details className="mt-2">
-              <summary className="cursor-pointer text-muted">{tTerms("body")}</summary>
-              <div className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap text-ink">
-                {version.body}
-              </div>
-            </details>
-          </li>
-        ))}
-      </ul>
+      <QueryState read={consents} failed={t("error")} empty={null}>
+        {(answered) => {
+          const given = givenKinds(answered.consents);
+          const required = new Set(answered.required_kinds);
+          return (
+            <ul className="flex flex-col gap-3">
+              {answered.terms.map((version) => (
+                <li
+                  key={version.terms_id}
+                  className="rounded-md border border-hairline px-4 py-3 text-sm"
+                >
+                  {required.has(version.kind) ? (
+                    <p className="flex items-center justify-between gap-2 text-ink">
+                      <span className="font-medium">
+                        {tTerms("required")} {version.title}
+                      </span>
+                      <span className="text-muted">{t("leaveOnly")}</span>
+                    </p>
+                  ) : (
+                    <label className="flex items-center gap-2 text-ink">
+                      <input
+                        type="checkbox"
+                        checked={given.has(version.kind)}
+                        disabled={answer.isPending}
+                        onChange={(event) =>
+                          answer.mutate({ terms_id: version.terms_id, given: event.target.checked })
+                        }
+                      />
+                      <span className="font-medium">
+                        {tTerms("optional")} {version.title}
+                      </span>
+                    </label>
+                  )}
+                  <details className="mt-2">
+                    <summary className="cursor-pointer text-muted">{tTerms("body")}</summary>
+                    <div className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap text-ink">
+                      {version.body}
+                    </div>
+                  </details>
+                </li>
+              ))}
+            </ul>
+          );
+        }}
+      </QueryState>
       {answer.isError && (
         <p role="alert" className="text-sm text-error">
           {t("saveError")}

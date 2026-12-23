@@ -5,7 +5,6 @@
 import { LISTING_ID_PATTERN } from "@/lib/identity/patterns";
 import { fetchListing, type Listing } from "@/lib/listings/platform";
 import { defineKind, defineView } from "@/lib/panel/registry";
-import { ListingEmptyCard, ListingErrorCard, ListingLoadingSkeleton } from "./skeletons";
 import { ListingSummaryCard } from "./summary";
 
 defineKind({
@@ -19,9 +18,6 @@ defineKind({
       links: [],
     }),
   },
-  loadingComponent: ListingLoadingSkeleton,
-  errorComponent: ListingErrorCard,
-  emptyComponent: ListingEmptyCard,
   authGate: { required: true },
   i18nNamespace: "panels.listing",
 });

@@ -8,7 +8,7 @@
  * judge, and its refusal (`{ detail }`) shows as a toast.
  */
 
-import { Button, Input, Label } from "@gongzzang/ui";
+import { Button, Input, Label, ReadsFailed } from "@gongzzang/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isHTTPError } from "ky";
@@ -19,7 +19,6 @@ import { useEffect, useState } from "react";
 import { type UseFormRegister, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { type ListingPhoto, PhotoManager } from "@/components/listings/photo-manager";
-import { ReadsFailed } from "@/components/load-failed";
 import {
   createListing,
   editListing,
@@ -88,12 +87,11 @@ export async function showCreateListingHttpError(
       toast.error(refused(reason, { until: until ? UNTIL_DAY.format(new Date(until)) : "" }));
       return;
     }
-    const title = stringProperty(body, "title") ?? fallbackTitle;
-    const detail = stringProperty(body, "detail");
-    toast.error(detail ? `${title}: ${detail}` : title);
   } catch {
-    toast.error(fallbackTitle);
+    // Not an answer of ours: the fallback says it.
   }
+  // Any other reason is written for us, in English.
+  toast.error(fallbackTitle);
 }
 
 interface SelectFieldProps {

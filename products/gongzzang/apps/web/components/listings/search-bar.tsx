@@ -1,5 +1,5 @@
 "use client";
-import { Input } from "@gongzzang/ui";
+import { Input, QueryState } from "@gongzzang/ui";
 import { useQuery } from "@tanstack/react-query";
 import { debounce } from "es-toolkit";
 import { useTranslations } from "next-intl";
@@ -60,14 +60,6 @@ function DataApiSearch() {
     else if ("focus" in next) focusMap(next.focus);
   };
 
-  const data = results.data;
-  const groups = data?.groups.filter((g) => g.hits.length > 0) ?? [];
-  const empty = data !== undefined && groups.length === 0 && data.lots.length === 0;
-  // The answer apart from the near candidates the API offers under the regions typed.
-  const lotGroups = (["exact", "similar"] as const).map((matched) => ({
-    matched,
-    lots: data?.lots.filter((lot) => lot.matched === matched) ?? [],
-  }));
   const showList = open && query !== "";
 
   return (
@@ -95,49 +87,70 @@ function DataApiSearch() {
           id={listId}
           className="absolute inset-x-0 top-full z-40 mt-1 max-h-96 overflow-y-auto rounded-md border border-hairline bg-canvas py-1 shadow-lg"
         >
-          {results.isError ? <p className="px-3 py-2 text-sm">{t("failed")}</p> : null}
-          {results.isPending ? <p className="px-3 py-2 text-sm">{t("loading")}</p> : null}
-          {empty ? <p className="px-3 py-2 text-sm">{t("empty")}</p> : null}
           {notice ? <p className="px-3 py-2 text-sm">{notice}</p> : null}
-          {lotGroups.map(({ matched, lots }) =>
-            lots.length > 0 ? (
-              <ResultGroup
-                key={matched}
-                title={t(matched === "exact" ? "group.lot" : "group.lotSimilar")}
-              >
-                {lots.map((lot) => (
-                  <ResultButton
-                    key={lot.pnu}
-                    label={lot.label}
-                    onClick={() => void choose(lotTarget(lot))}
-                  />
-                ))}
-              </ResultGroup>
-            ) : null,
-          )}
-          {groups.map((group) => (
-            <ResultGroup
-              key={group.kind}
-              title={
-                (GROUP_KINDS as readonly string[]).includes(group.kind)
-                  ? t(`group.${group.kind as (typeof GROUP_KINDS)[number]}`)
-                  : group.kind
-              }
-            >
-              {group.hits.map((hit) => (
-                <ResultButton
-                  key={hit.name_id}
-                  label={hit.display_name}
-                  onClick={() => void choose(nameTarget(hit))}
-                />
-              ))}
-            </ResultGroup>
-          ))}
+          <QueryState
+            read={results}
+            failed={t("failed")}
+            empty={t("empty")}
+            isEmpty={({ lots, groups }) =>
+              lots.length === 0 && groups.every((g) => g.hits.length === 0)
+            }
+            loading={t("loading")}
+            className="px-3 py-2"
+          >
+            {(found) => (
+              <>
+                {lotGroups(found).map(({ matched, lots }) =>
+                  lots.length > 0 ? (
+                    <ResultGroup
+                      key={matched}
+                      title={t(matched === "exact" ? "group.lot" : "group.lotSimilar")}
+                    >
+                      {lots.map((lot) => (
+                        <ResultButton
+                          key={lot.pnu}
+                          label={lot.label}
+                          onClick={() => void choose(lotTarget(lot))}
+                        />
+                      ))}
+                    </ResultGroup>
+                  ) : null,
+                )}
+                {found.groups
+                  .filter((group) => group.hits.length > 0)
+                  .map((group) => (
+                    <ResultGroup
+                      key={group.kind}
+                      title={
+                        (GROUP_KINDS as readonly string[]).includes(group.kind)
+                          ? t(`group.${group.kind as (typeof GROUP_KINDS)[number]}`)
+                          : group.kind
+                      }
+                    >
+                      {group.hits.map((hit) => (
+                        <ResultButton
+                          key={hit.name_id}
+                          label={hit.display_name}
+                          onClick={() => void choose(nameTarget(hit))}
+                        />
+                      ))}
+                    </ResultGroup>
+                  ))}
+              </>
+            )}
+          </QueryState>
         </div>
       ) : null}
     </div>
   );
 }
+
+/** The answer apart from the near candidates the API offers under the regions typed. */
+const lotGroups = ({ lots }: Awaited<ReturnType<typeof fetchSearch>>) =>
+  (["exact", "similar"] as const).map((matched) => ({
+    matched,
+    lots: lots.filter((lot) => lot.matched === matched),
+  }));
 
 function ResultGroup({ title, children }: { title: string; children: React.ReactNode }) {
   return (

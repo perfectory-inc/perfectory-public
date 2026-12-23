@@ -12,7 +12,6 @@ import { ParcelBuildingsCard } from "./buildings";
 import { ParcelFloorsCard } from "./floors";
 import { ParcelListingsCard } from "./listings";
 import { fetchParcelListings } from "./queries";
-import { ParcelEmptyCard, ParcelErrorCard, ParcelLoadingSkeleton } from "./skeletons";
 import { ParcelSummaryCard } from "./summary";
 
 defineKind({
@@ -46,9 +45,6 @@ defineKind({
       links: [],
     }),
   },
-  loadingComponent: ParcelLoadingSkeleton,
-  errorComponent: ParcelErrorCard,
-  emptyComponent: ParcelEmptyCard,
   // parcel data flows through V-World which is auth-gated upstream + the
   // /listings map (only entry point) is auth-gated, so true is the safe pick.
   // Spec § 6 example shows false; we diverge consciously here.

@@ -4,6 +4,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import messages from "@/lib/i18n/ko.json";
 import { PanelEntryView } from "./panel-entry-view";
 import { _resetRegistryForTests, defineKind, defineView } from "./registry";
 import type { PanelStackEntry } from "./types";
@@ -26,27 +27,6 @@ afterEach(() => {
 
 const ThrowingComponent = () => {
   throw new Error("registry component blew up");
-};
-const ErrorCard = ({ error }: { error: unknown }) => (
-  <div data-testid="panel-error-card">
-    ERROR: {error instanceof Error ? error.message : String(error)}
-  </div>
-);
-const Loading = () => <div>L</div>;
-const Empty = () => <div>E</div>;
-const messages = {
-  panel: {
-    labels: {
-      parcel: {
-        summary: "Parcel summary",
-        buildings: "Parcel buildings",
-        listings: "Parcel listings",
-      },
-      listing: {
-        summary: "Listing summary",
-      },
-    },
-  },
 };
 
 function makeRegistry({
@@ -94,9 +74,6 @@ function makeRegistry({
         links: [],
       },
     },
-    loadingComponent: Loading,
-    errorComponent: ErrorCard,
-    emptyComponent: Empty,
     authGate: { required: false },
     i18nNamespace: "panels.parcel",
   });
@@ -124,9 +101,7 @@ describe("PanelEntryView error handling", () => {
       <PanelEntryView entry={{ kind: "parcel", id: "9999900501107370000", view: "summary" }} />,
     );
     await waitFor(() => {
-      expect(screen.getByTestId("panel-error-card")).toHaveTextContent(
-        "ERROR: registry component blew up",
-      );
+      expect(screen.getByRole("alert")).toHaveTextContent(messages.panels.parcel.errors.loadFailed);
     });
   });
 
@@ -143,8 +118,10 @@ describe("PanelEntryView error handling", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId("panel-error-card")).toHaveTextContent("ERROR: panel fetch failed");
+      expect(screen.getByRole("alert")).toHaveTextContent(messages.panels.parcel.errors.loadFailed);
     });
+    // The error's own words are ours, not the reader's.
+    expect(screen.queryByText(/panel fetch failed/)).not.toBeInTheDocument();
     expect(screen.queryByText("registry view rendered")).not.toBeInTheDocument();
   });
 });

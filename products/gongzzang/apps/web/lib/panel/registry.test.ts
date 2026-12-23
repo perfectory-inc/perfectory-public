@@ -28,9 +28,6 @@ describe("registry", () => {
       kind: "parcel",
       idPattern: /^\d{19}$/,
       views: parcelViews,
-      loadingComponent: DummyComponent,
-      errorComponent: DummyComponent,
-      emptyComponent: DummyComponent,
       authGate: { required: false },
       i18nNamespace: "panels.parcel",
     });
@@ -43,9 +40,6 @@ describe("registry", () => {
       kind: "parcel" as const,
       idPattern: /^\d{19}$/,
       views: parcelViews,
-      loadingComponent: DummyComponent,
-      errorComponent: DummyComponent,
-      emptyComponent: DummyComponent,
       authGate: { required: false } as const,
       i18nNamespace: "panels.parcel",
     };
@@ -62,9 +56,6 @@ describe("registry", () => {
       kind: "parcel",
       idPattern: /^\d{19}$/,
       views: parcelViews,
-      loadingComponent: DummyComponent,
-      errorComponent: DummyComponent,
-      emptyComponent: DummyComponent,
       authGate: { required: false },
       i18nNamespace: "panels.parcel",
     });

@@ -1,5 +1,5 @@
 "use client";
-import { Separator, Skeleton } from "@gongzzang/ui";
+import { QueryState, Separator, Skeleton } from "@gongzzang/ui";
 import { useTranslations } from "next-intl";
 import { Fragment, useRef } from "react";
 import { ComplexFilterBar } from "@/components/complexes/complex-filter-bar";
@@ -47,56 +47,34 @@ export function ComplexList() {
       />
       <Separator />
       <div className="flex-1 overflow-y-auto">
-        <ComplexListBody page={page} isPending={query.isPending} onGoToPage={goToPage} />
+        <QueryState
+          read={query}
+          failed={t("errors.fetchFailed")}
+          empty={t("empty")}
+          isEmpty={({ complexes }) => complexes.length === 0}
+          loading={
+            <div className="flex flex-col gap-3">
+              {SKELETON_KEYS.map((key) => (
+                <Skeleton key={key} className="h-14 w-full" />
+              ))}
+            </div>
+          }
+          className="p-5"
+        >
+          {(shown) => <ComplexPage page={shown} onGoToPage={goToPage} />}
+        </QueryState>
       </div>
     </div>
   );
 }
 
-/**
- * The three states the list can be in, and they are three different screens.
- *
- * "Nothing has arrived yet" is decided by `isPending`, never by an empty array: a skeleton drawn
- * over an empty result set says "keep waiting" about an answer that already arrived, and an
- * empty-state drawn while loading says "there are none" about a question nobody has answered.
- */
-function ComplexListBody({
+function ComplexPage({
   page,
-  isPending,
   onGoToPage,
 }: {
-  page: ComplexesResponse | undefined;
-  isPending: boolean;
+  page: ComplexesResponse;
   onGoToPage: (page: number) => void;
 }) {
-  const t = useTranslations("complexes");
-
-  if (isPending) {
-    return (
-      <div className="flex flex-col gap-3 p-5" data-testid="complex-list-loading">
-        {SKELETON_KEYS.map((key) => (
-          <Skeleton key={key} className="h-14 w-full" />
-        ))}
-      </div>
-    );
-  }
-
-  if (!page) {
-    return (
-      <p className="p-8 text-center text-body-sm text-error" data-testid="complex-list-error">
-        {t("errors.fetchFailed")}
-      </p>
-    );
-  }
-
-  if (page.complexes.length === 0) {
-    return (
-      <p className="p-8 text-center text-body-sm text-muted" data-testid="complex-list-empty">
-        {t("empty")}
-      </p>
-    );
-  }
-
   const pageCount = Math.max(1, Math.ceil(page.total / COMPLEX_PAGE_SIZE));
 
   return (

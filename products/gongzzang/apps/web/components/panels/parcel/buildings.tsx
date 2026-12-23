@@ -1,5 +1,6 @@
 // apps/web/components/panels/parcel/buildings.tsx
 "use client";
+import { LoadFailed, type Read } from "@gongzzang/ui";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -30,7 +31,7 @@ export function ParcelBuildingsCard({
     return {
       prices: query?.data,
       loading: query?.isFetching === true && query.data === undefined,
-      failed: query?.isError ?? false,
+      failed: query?.isLoadingError ? query : undefined,
     };
   };
 
@@ -85,7 +86,7 @@ export function ParcelBuildingsCard({
   );
 }
 
-type PriceState = { prices: UnitPrices | undefined; loading: boolean; failed: boolean };
+type PriceState = { prices: UnitPrices | undefined; loading: boolean; failed: Read | undefined };
 
 function UnitList({ units, price }: { units: BuildingUnit[]; price: PriceState }) {
   const t = useTranslations("panels.parcel.buildings");
@@ -95,15 +96,11 @@ function UnitList({ units, price }: { units: BuildingUnit[]; price: PriceState }
   // building document's own prices are drawn, so no merge order leaves a gap.
   const historyOf = (unit: BuildingUnit) =>
     price.prices?.get(unit.id) ?? unit.official_price_history ?? [];
-  const lost = price.failed && !units.some((unit) => historyOf(unit).length > 0);
+  const lost = units.some((unit) => historyOf(unit).length > 0) ? undefined : price.failed;
   return (
     <div className="mt-2 border-t border-hairline pt-2">
       {units.length === 0 && <div className="text-muted">{t("units.none")}</div>}
-      {lost && (
-        <div role="status" className="text-caption text-muted">
-          {t("units.priceError")}
-        </div>
-      )}
+      {lost && <LoadFailed what={t("units.priceError")} error={lost.error} retry={lost.refetch} />}
       <ul className="flex flex-col gap-1">
         {units.slice(0, visibleCount).map((unit) => {
           const history = historyOf(unit);

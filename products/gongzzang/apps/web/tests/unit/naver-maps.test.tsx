@@ -42,7 +42,7 @@ describe("the map program", () => {
     await fail();
     expect(screen.getByRole("alert").textContent).toContain("지도를 불러오지 못했어요");
 
-    fireEvent.click(screen.getByRole("button", { name: koMessages.errors.again }));
+    fireEvent.click(screen.getByRole("button", { name: koMessages.queryState.again }));
     expect(asked).toHaveLength(2);
     expect(screen.queryByRole("alert")).toBeNull();
     await fail();
