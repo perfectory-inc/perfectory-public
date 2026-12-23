@@ -1,6 +1,6 @@
 //! `PostgreSQL` tests for the v2 single-source publication transaction.
 //!
-//! Each test runs against its own migrated, disposable database rather than the shared harness one.
+//! Each test runs against its own copy of the production database rather than the shared harness one.
 //! That is not a preference: `catalog.promote_vector_tile_runtime_manifest` refuses a manifest whose
 //! unit count differs from `count(*)` over `catalog.vector_tile_publication_unit`, so a unit another
 //! test left behind would make every activation here fail for a reason that has nothing to do with
@@ -36,7 +36,7 @@ use foundation_shared_kernel::ids::{
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
 
 #[path = "support/spatial_tile_publication_evidence.rs"]
 mod spatial_tile_publication_evidence;
@@ -57,7 +57,8 @@ mod unit_birth;
 #[path = "spatial_tile_publication/vocabulary.rs"]
 mod vocabulary;
 
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations");
+/// The role the tile bakes publish as.
+const PUBLISHER: &str = "foundation_publisher";
 
 /// The event type tag the additive v2 publication writes to the outbox.
 const RUNTIME_MANIFEST_PUBLISHED_V2: &str = "catalog.vector_tile_runtime_manifest.published.v2";
@@ -71,12 +72,12 @@ const RUNTIME_MANIFEST_PUBLISHED_V2: &str = "catalog.vector_tile_runtime_manifes
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_first_activation_publishes_a_complete_dynamic_manifest() -> TestResult {
-    run_in_disposable_database("tile_first_activation", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_first_activation", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
         let unit_id = seed_publication_unit(&pool, "parcels").await?;
         let revision =
-            seed_data_revision(&pool, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
 
         let manifest = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
             .execute(activation_command(
@@ -214,12 +215,12 @@ async fn a_first_activation_publishes_a_complete_dynamic_manifest() -> TestResul
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_validated_build_is_the_only_source_of_static_release_object_facts() -> TestResult {
-    run_in_disposable_database("tile_static_build_promotion", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_static_build_promotion", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
         seed_publication_unit(&pool, "complex").await?;
         let revision =
-            seed_data_revision(&pool, "complex", COMPLEX_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "complex", COMPLEX_SNAPSHOT, source_record_id).await?;
         let dynamic = use_case(&pool, RuntimeManifestPublicationCapability::disabled())
             .execute(activation_command(
                 "complex",
@@ -372,11 +373,11 @@ async fn a_validated_build_is_the_only_source_of_static_release_object_facts() -
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_stale_observation_loses_the_compare_and_swap_and_moves_nothing() -> TestResult {
-    run_in_disposable_database("tile_stale_observation", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_stale_observation", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
         let unit_id = seed_publication_unit(&pool, "parcels").await?;
-        let revision = seed_data_revision(&pool, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
+        let revision = seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
         let published = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
             .execute(activation_command(
                 "parcels",
@@ -387,7 +388,7 @@ async fn a_stale_observation_loses_the_compare_and_swap_and_moves_nothing() -> T
             )?)
             .await?;
         let active_release_id = published_unit(&published, "parcels")?.active_release_id;
-        let next_revision = seed_data_revision(&pool, "parcels", NEXT_SNAPSHOT, source_record_id).await?;
+        let next_revision = seed_data_revision(&admin, "parcels", NEXT_SNAPSHOT, source_record_id).await?;
 
         // A repeated first-publication claim against a unit that has published.
         let repeated_first_claim = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
@@ -460,12 +461,12 @@ async fn a_stale_observation_loses_the_compare_and_swap_and_moves_nothing() -> T
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn activating_one_unit_carries_every_other_unit_into_the_new_manifest() -> TestResult {
-    run_in_disposable_database("tile_carry_forward", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_carry_forward", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
         seed_publication_unit(&pool, "parcels").await?;
         let parcels_revision =
-            seed_data_revision(&pool, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
         let first = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
             .execute(activation_command(
                 "parcels",
@@ -482,7 +483,7 @@ async fn activating_one_unit_carries_every_other_unit_into_the_new_manifest() ->
         // published has no release to select for it.
         seed_publication_unit(&pool, "complex").await?;
         let complex_revision =
-            seed_data_revision(&pool, "complex", COMPLEX_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "complex", COMPLEX_SNAPSHOT, source_record_id).await?;
         let second = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
             .execute(activation_command(
                 "complex",
@@ -516,7 +517,7 @@ async fn activating_one_unit_carries_every_other_unit_into_the_new_manifest() ->
         // Switching the first unit again now has to carry the second one, in the other direction.
         // Its expectation is still generation 1 — publishing `complex` did not invalidate it.
         let third_revision =
-            seed_data_revision(&pool, "parcels", NEXT_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "parcels", NEXT_SNAPSHOT, source_record_id).await?;
         let third = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
             .execute(activation_command(
                 "parcels",
@@ -566,11 +567,11 @@ async fn activating_one_unit_carries_every_other_unit_into_the_new_manifest() ->
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn two_edits_to_one_unit_from_one_observed_state_leave_exactly_one_winner() -> TestResult {
-    run_in_disposable_database("tile_same_unit_race", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_same_unit_race", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
         seed_publication_unit(&pool, "parcels").await?;
-        let first_revision = seed_data_revision(&pool, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
+        let first_revision = seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
         let published = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
             .execute(activation_command(
                 "parcels",
@@ -585,8 +586,8 @@ async fn two_edits_to_one_unit_from_one_observed_state_leave_exactly_one_winner(
 
         // Two different revisions, one observed state. Distinct revisions keep the release
         // uniqueness key out of it, so the compare-and-swap is the only thing that can decide.
-        let left_revision = seed_data_revision(&pool, "parcels", NEXT_SNAPSHOT, source_record_id).await?;
-        let right_revision = seed_data_revision(&pool, "parcels", FOURTH_SNAPSHOT, source_record_id).await?;
+        let left_revision = seed_data_revision(&admin, "parcels", NEXT_SNAPSHOT, source_record_id).await?;
+        let right_revision = seed_data_revision(&admin, "parcels", FOURTH_SNAPSHOT, source_record_id).await?;
         let capability = RuntimeManifestPublicationCapability::enabled();
         let left_writer = use_case(&pool, capability);
         let right_writer = use_case(&pool, capability);
@@ -659,15 +660,15 @@ async fn two_edits_to_one_unit_from_one_observed_state_leave_exactly_one_winner(
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn two_edits_to_different_units_both_commit_and_advance_the_global_generation_in_order(
 ) -> TestResult {
-    run_in_disposable_database("tile_two_unit_interleave", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_two_unit_interleave", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
 
         // Both units published, one at a time, because a first activation is also the first manifest
         // that can name its unit.
         seed_publication_unit(&pool, "parcels").await?;
         let parcels_first =
-            seed_data_revision(&pool, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
         let bootstrap = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
             .execute(activation_command(
                 "parcels",
@@ -680,7 +681,7 @@ async fn two_edits_to_different_units_both_commit_and_advance_the_global_generat
         let parcels_release = published_unit(&bootstrap, "parcels")?.active_release_id;
         seed_publication_unit(&pool, "complex").await?;
         let complex_first =
-            seed_data_revision(&pool, "complex", COMPLEX_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "complex", COMPLEX_SNAPSHOT, source_record_id).await?;
         let paired = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
             .execute(activation_command(
                 "complex",
@@ -695,9 +696,9 @@ async fn two_edits_to_different_units_both_commit_and_advance_the_global_generat
 
         // Both expectations are read here, before either edit runs. That is the interleaving.
         let parcels_next =
-            seed_data_revision(&pool, "parcels", NEXT_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "parcels", NEXT_SNAPSHOT, source_record_id).await?;
         let complex_next =
-            seed_data_revision(&pool, "complex", FOURTH_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "complex", FOURTH_SNAPSHOT, source_record_id).await?;
         let switch_parcels = activation_command(
             "parcels",
             parcels_next,
@@ -800,13 +801,13 @@ async fn two_edits_to_different_units_both_commit_and_advance_the_global_generat
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_unpublished_neighbour_refuses_the_activation_by_name() -> TestResult {
-    run_in_disposable_database("tile_incomplete_manifest", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_incomplete_manifest", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
         seed_publication_unit(&pool, "parcels").await?;
         seed_publication_unit(&pool, "complex").await?;
         let revision =
-            seed_data_revision(&pool, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
 
         let error = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
             .attempt(activation_command(
@@ -839,8 +840,8 @@ async fn an_unpublished_neighbour_refuses_the_activation_by_name() -> TestResult
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_unknown_publication_unit_is_refused() -> TestResult {
-    run_in_disposable_database("tile_unknown_unit", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_unknown_unit", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
         // The revision belongs to a unit that *does* exist, because a revision of a unit nobody
         // configured is no longer representable — `catalog.publication_revision` carries a foreign
@@ -848,7 +849,7 @@ async fn an_unknown_publication_unit_is_refused() -> TestResult {
         // case refuses on the unit before it ever reads a revision.
         seed_publication_unit(&pool, "complex").await?;
         let revision =
-            seed_data_revision(&pool, "complex", PARCELS_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "complex", PARCELS_SNAPSHOT, source_record_id).await?;
 
         let error = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
             .attempt(activation_command(
@@ -889,12 +890,12 @@ async fn an_unknown_publication_unit_is_refused() -> TestResult {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn re_publishing_one_revision_after_observing_it_leaves_no_partial_state() -> TestResult {
-    run_in_disposable_database("tile_republish_revision", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_republish_revision", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
         seed_publication_unit(&pool, "parcels").await?;
         let revision =
-            seed_data_revision(&pool, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
         let published = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
             .execute(activation_command(
                 "parcels",
@@ -961,12 +962,12 @@ async fn re_publishing_one_revision_after_observing_it_leaves_no_partial_state()
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn publication_capability_off_records_the_activation_without_the_public_event() -> TestResult
 {
-    run_in_disposable_database("tile_capability_off", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_capability_off", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
         let unit_id = seed_publication_unit(&pool, "parcels").await?;
         let revision =
-            seed_data_revision(&pool, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
 
         let manifest = use_case(&pool, RuntimeManifestPublicationCapability::disabled())
             .execute(activation_command(
@@ -1016,12 +1017,12 @@ async fn publication_capability_off_records_the_activation_without_the_public_ev
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn the_default_unit_of_work_does_not_publish_the_v2_event() -> TestResult {
-    run_in_disposable_database("tile_default_capability", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_default_capability", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
         seed_publication_unit(&pool, "parcels").await?;
         let revision =
-            seed_data_revision(&pool, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
 
         let uow = PgCatalogUnitOfWork::new(pool.clone());
         uow.mark_tile_layer_dynamic(activation_command(

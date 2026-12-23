@@ -12,12 +12,12 @@ use super::*;
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_identical_retry_is_answered_from_the_ledger_and_writes_nothing() -> TestResult {
-    run_in_disposable_database("tile_true_replay", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_true_replay", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
         seed_publication_unit(&pool, "parcels").await?;
         let revision =
-            seed_data_revision(&pool, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
         let command = || {
             activation_command_with_key(
                 "retry-me",
@@ -82,14 +82,14 @@ async fn an_identical_retry_is_answered_from_the_ledger_and_writes_nothing() -> 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_idempotency_key_reused_for_a_different_request_is_refused() -> TestResult {
-    run_in_disposable_database("tile_key_reuse", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_key_reuse", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
         seed_publication_unit(&pool, "parcels").await?;
         let revision =
-            seed_data_revision(&pool, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
         let next_revision =
-            seed_data_revision(&pool, "parcels", NEXT_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "parcels", NEXT_SNAPSHOT, source_record_id).await?;
 
         let published = use_case(&pool, RuntimeManifestPublicationCapability::enabled())
             .execute(activation_command_with_key(
@@ -147,11 +147,11 @@ async fn an_idempotency_key_reused_for_a_different_request_is_refused() -> TestR
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_key_recorded_under_another_fingerprint_version_is_named_as_such() -> TestResult {
-    run_in_disposable_database("tile_fingerprint_version", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_fingerprint_version", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
         seed_publication_unit(&pool, "parcels").await?;
-        let revision = seed_data_revision(&pool, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
+        let revision = seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
 
         // A key left by a deployment that computed fingerprints differently. The digest is
         // irrelevant — it is never reached.
@@ -203,11 +203,11 @@ async fn a_key_recorded_under_another_fingerprint_version_is_named_as_such() -> 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_key_held_by_an_uncommitted_transaction_answers_contended() -> TestResult {
-    run_in_disposable_database("tile_key_contended", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_key_contended", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
         seed_publication_unit(&pool, "parcels").await?;
-        let revision = seed_data_revision(&pool, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
+        let revision = seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
 
         // Hold the key from a transaction that never commits. `outcome_manifest_id` may name a
         // manifest that does not exist because the foreign key is deferred to commit time, and this

@@ -37,9 +37,9 @@ async fn served_source(pool: &PgPool) -> TestResult<catalog_domain::StaticPmtile
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_patch_publication_moves_the_static_url_to_its_archive_and_the_rows_stay_facts(
 ) -> TestResult {
-    run_in_disposable_database("tile_patch_publication", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let (_, original) = readdress::seed_static_release(&pool).await?;
+    run_in_production_database("tile_patch_publication", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
+        let (_, original) = readdress::seed_static_release(&admin, &pool).await?;
         let release = published_unit(&original, "complex")?.active_release_id;
         let base = served_source(&pool).await?;
         assert_eq!(base.patch_generation, None);
@@ -111,7 +111,7 @@ async fn a_patch_publication_moves_the_static_url_to_its_archive_and_the_rows_st
             "TRUNCATE catalog.vector_tile_patch CASCADE",
         ] {
             assert!(
-                sqlx::query(statement).execute(&pool).await.is_err(),
+                sqlx::query(statement).execute(&admin).await.is_err(),
                 "{statement}"
             );
         }

@@ -14,7 +14,7 @@
 pub mod issuer;
 mod production;
 
-pub use production::{login, run_in_production_database};
+pub use production::{login, run_in_production_database, shared_login};
 
 use std::{error::Error, future::Future, str::FromStr};
 
