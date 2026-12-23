@@ -18,8 +18,6 @@ export default async function ListingsPage() {
       </header>
       <Separator />
       <ListingsBrowse naverMapsClientId={env.NAVER_MAPS_CLIENT_ID} />
-      {/* SP10: PanelRenderer 는 fixed overlay — single mount. xl 에서 우측 840px,
-          그 외 viewport 는 fixed inset-0 fullscreen. */}
       <PanelRenderer />
     </main>
   );
