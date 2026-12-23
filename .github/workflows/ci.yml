@@ -167,10 +167,9 @@ jobs:
           python3 -m pip install --user --break-system-packages --quiet --only-binary=:all: --require-hashes
           -r platforms/foundation-platform/services/foundation-provider-acquisition-worker/requirements-test.txt
       - name: Verify (Python and Node suites)
-        run: cargo xtask verify foundation --part suites --affected
-      # No Node suite selected: nothing was installed, and an empty store must not take the lockfile's key.
+        run: cargo xtask verify foundation --part suites
       - name: Save pnpm store
-        if: ${{ github.ref == 'refs/heads/main' && hashFiles('platforms/foundation-platform/services/node_modules/.modules.yaml') != '' }}
+        if: ${{ github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.pnpm-store.outputs.dir }}

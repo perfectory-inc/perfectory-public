@@ -10,7 +10,6 @@ filter, a job that runs without being named, and an input glob that names nothin
 from __future__ import annotations
 
 import argparse
-import ast
 import functools
 import json
 import os
@@ -156,10 +155,10 @@ def owned(contract: dict, path: str) -> bool:
 
 def select_jobs(
     contract: dict, workflow: str, event: str, changed: set[str] | None, *,
-    reaches: Callable[[str, str], bool] = lambda _kind, _workspace: True, root: Path = ROOT,
+    reaches: Callable[[str], bool] = lambda _workspace: True, root: Path = ROOT,
 ) -> dict[str, str]:
-    """Each job of `workflow` the change gives work -> why. `reaches(kind, workspace)` answers whether the change
-    selects a crate or a suite there."""
+    """Each job of `workflow` the change gives work -> why. `reaches(workspace)` answers whether the change
+    selects a crate there."""
     if workflow not in scoped_workflows(contract):
         raise ValueError(f"{workflow} names no job in {CONTRACT}")
     mine = {job: entry for job, entry in contract["jobs"].items() if entry["workflow"] == workflow}
@@ -183,7 +182,7 @@ def select_jobs(
         touched = next((path for path in sorted(changed) if matches(path, inputs[job])), None)
         if touched is None and unclaimed is None:
             continue
-        if all(reaches(kind, workspace) for kind, workspace in entry.get("reaches", {}).items()):
+        if "reaches" not in entry or reaches(entry["reaches"]):
             found[job] = f"input changed: {touched}" if touched else f"no job claims {unclaimed}"
     return found
 
@@ -353,8 +352,6 @@ def check(root: Path = ROOT, tracked: Iterable[str] | None = None) -> list[str]:
         elif not entry["paths"] or "owns" in entry:
             errors.append(f"jobs.{job}: `paths` must be non-empty, and only an `always` job has `owns`")
         stale(f"jobs.{job}", [glob for glob in entry["paths"] if glob not in in_sets])
-        if set(entry.get("reaches", {})) - {"crates", "suites"}:
-            errors.append(f"jobs.{job}: `reaches` names `crates` or `suites` of a workspace")
     claimed_globs = {glob for entry in jobs.values() for glob in entry["paths"]} | {
         glob for entry in jobs.values() for glob in entry.get("owns", [])}
     for area in json.loads((root / AREAS).read_text(encoding="utf-8"))["areas"]:
@@ -399,11 +396,12 @@ def check(root: Path = ROOT, tracked: Iterable[str] | None = None) -> list[str]:
 
 # --- what an area's sources read must be an input ------------------------------------------------
 
-SOURCE_SUFFIXES = (".rs", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".py", ".sh")
+SOURCE_SUFFIXES = (".rs", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".py", ".sh", ".tf")
 # A quoted relative path: what include_str!/read_to_string/readFileSync/open receive.
 QUOTED_PATH = re.compile(r"""["'`]((?:\.\.?/)*[\w@.-]+(?:/[\w@.-]+)+/?)["'`]""")
 # A quoted bare file name, joined onto a directory the same source names (`resolve(docs, "a.json")`).
 QUOTED_NAME = re.compile(r"""["'`]([\w@.-]+\.[A-Za-z0-9]+)["'`]""")
+VARIABLE_ROOT = re.compile(r"\$\{[^{}]*\}/")
 COMMENT = re.compile(r"^\s*(//|/\*|\*|#)")
 # Areas are the scanned trees. tools/xtask names every area because it dispatches
 # them; a change to it already reruns every workflow that runs it.
@@ -434,7 +432,8 @@ def source_reads(
     narrowed by the bare file names and relative paths the same source joins onto it.
     Comment lines are ignored.
     """
-    code = "\n".join(line for line in text.splitlines() if not COMMENT.match(line))
+    # `"${path.module}/../x.json"` names `../x.json`, from the source's directory or one it names.
+    code = VARIABLE_ROOT.sub("", "\n".join(line for line in text.splitlines() if not COMMENT.match(line)))
     area = PurePosixPath(*PurePosixPath(source).parts[:2])
     bases = (PurePosixPath(), area, PurePosixPath(source).parent)
     if package_dir is not None:
@@ -455,157 +454,9 @@ def source_reads(
     for directory in dirs:
         joined = {_resolve(PurePosixPath(directory), name) for name in names} & tracked
         reads |= joined if joined else {directory}
-    if source.endswith(".py"):
-        reads |= computed_reads(source, text, tracked, tracked_dirs)
     return reads
 
 
-# --- paths a Python source computes from its own file ------------------------------------------
-#
-# A test that builds a path from `Path(__file__)` (`.parents[N]`, `.parent`, `/ "segment"`) and reads it,
-# globs it or walks it names no quoted path the patterns above resolve. Twice it kept a change from the
-# test that reads it: #2361 changed contracts/hub-*-source-objects.json, which
-# test_apartment_price_contract.py globs from `SPARK.parent / "contracts"`; #2395 changed
-# probes/measure.py, which test_snapshot_readers_are_pinned.py reads through `os.walk(PLATFORM)`. Both
-# passed the queue and broke main (W136, 2026-12-15). So the module's own path expressions are evaluated:
-# a file it builds is read, a directory it globs reads what the pattern matches, one it walks reads all of
-# it, and a scan of a path derived from `__file__` that cannot be evaluated reads the whole area.
-PATH_TYPES = {"Path", "PurePath", "PurePosixPath"}
-PASS_THROUGH = {"resolve", "absolute", "expanduser"}
-WALKS = {"iterdir"}
-WALK_FUNCTIONS = {("os", "walk"), ("os", "scandir"), ("os", "listdir")}
-
-
-def _derived_path(node, env: dict, here: PurePosixPath):
-    """The repository-relative path `node` evaluates to, or None."""
-    if isinstance(node, ast.Name):
-        return here if node.id == "__file__" else env.get(node.id)
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return None
-    if isinstance(node, ast.Attribute) and node.attr == "parent":
-        base = _derived_path(node.value, env, here)
-        return base.parent if base is not None and base.parts else None
-    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == "parents":
-        base = _derived_path(node.value.value, env, here)
-        index = node.slice
-        if base is not None and isinstance(index, ast.Constant) and isinstance(index.value, int):
-            return base.parents[index.value] if index.value < len(base.parents) - 1 else None
-        return None
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-        base = _derived_path(node.left, env, here)
-        right = node.right
-        if base is not None and isinstance(right, ast.Constant) and isinstance(right.value, str):
-            joined = _resolve(base, right.value)
-            return PurePosixPath(joined) if joined else None
-        return None
-    if isinstance(node, ast.Call):
-        func = node.func
-        named = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
-        if named in PATH_TYPES | {"str", "fspath"} and len(node.args) == 1:
-            return _derived_path(node.args[0], env, here)
-        if isinstance(func, ast.Attribute) and func.attr in PASS_THROUGH and not node.args:
-            return _derived_path(func.value, env, here)
-        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Attribute) and func.value.attr == "path":
-            if func.attr in ("abspath", "realpath") and len(node.args) == 1:
-                return _derived_path(node.args[0], env, here)
-            if func.attr == "dirname" and len(node.args) == 1:
-                base = _derived_path(node.args[0], env, here)
-                return base.parent if base is not None and base.parts else None
-            if func.attr == "join" and node.args:
-                base = _derived_path(node.args[0], env, here)
-                for part in node.args[1:]:
-                    if base is None or not (isinstance(part, ast.Constant) and isinstance(part.value, str)):
-                        return None
-                    joined = _resolve(base, part.value)
-                    base = PurePosixPath(joined) if joined else None
-                return base
-    return None
-
-
-def _names_file(node, tainted: set[str]) -> bool:
-    return any(isinstance(n, ast.Name) and (n.id == "__file__" or n.id in tainted) for n in ast.walk(node))
-
-
-def computed_reads(source: str, text: str, tracked: set[str], tracked_dirs: set[str]) -> set[str]:
-    """What a Python source reads through paths it computes from its own file (above): tracked files, and
-    directories it walks."""
-    try:
-        tree = ast.parse(text)
-    except (SyntaxError, ValueError):
-        return set()
-    here = PurePosixPath(source)
-    assigned = [(node.targets[0].id, node.value) for node in ast.walk(tree)
-                if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)]
-    assigned += [(node.target.id, node.value) for node in ast.walk(tree)
-                 if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None]
-    # A parameter's default is what a helper reads when its caller passes nothing (W136, 2026-12-16): the AWS tests read
-    # the stack through aws_stack.stack(directory=STACK), which globs its *.tf; #2491 changed infra/aws/nat.tf and
-    # test_aws_egress, which reads nat.tf that way, was not selected, so main went red.
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            positional = node.args.posonlyargs + node.args.args
-            defaulted = list(zip(positional[len(positional) - len(node.args.defaults):], node.args.defaults, strict=True))
-            defaulted += [(arg, default) for arg, default in zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True) if default is not None]
-            assigned += [(arg.arg, default) for arg, default in defaulted]
-    env: dict[str, PurePosixPath] = {}
-    tainted: set[str] = set()
-    for _ in range(3):  # a name may be assigned from one assigned later in the file
-        for name, value in assigned:
-            path = _derived_path(value, env, here)
-            if path is not None:
-                env[name] = path
-            if _names_file(value, tainted):
-                tainted.add(name)
-    area = "/".join(here.parts[:2]) if source.startswith(AREA_PREFIXES) else None
-    reads: set[str] = set()
-
-    def scanned(receiver, pattern: str | None, deep: bool) -> None:
-        directory = _derived_path(receiver, env, here)
-        if directory is None:
-            # A part it cannot evaluate (an f-string, a variable): what it scans is under the deepest base it can.
-            base = receiver
-            while directory is None and isinstance(base, ast.BinOp) and isinstance(base.op, ast.Div):
-                base = base.left
-                directory = _derived_path(base, env, here)
-            pattern, deep = None, True
-        if directory is None or str(directory) not in tracked_dirs:
-            if _names_file(receiver, tainted) and area:
-                reads.add(area)
-            return
-        prefix = f"{directory}/"
-        if pattern is None:
-            reads.add(str(directory))
-            return
-        match = glob_regex(("**/" if deep else "") + pattern)
-        reads.update(path for path in tracked if path.startswith(prefix) and match.match(path[len(prefix):]))
-
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            func = node.func
-            first = node.args[0] if node.args else None
-            literal = first.value if isinstance(first, ast.Constant) and isinstance(first.value, str) else None
-            if isinstance(func, ast.Attribute) and func.attr in ("glob", "rglob"):
-                if literal is not None:
-                    scanned(func.value, literal, func.attr == "rglob")
-                elif _names_file(func.value, tainted):
-                    scanned(func.value, None, True)
-                continue
-            if isinstance(func, ast.Attribute) and func.attr in WALKS and not node.args:
-                scanned(func.value, None, True)
-                continue
-            if (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
-                    and (func.value.id, func.attr) in WALK_FUNCTIONS and first is not None):
-                scanned(first, None, True)
-                continue
-        if isinstance(node, (ast.BinOp, ast.Call, ast.Attribute, ast.Subscript)):
-            path = _derived_path(node, env, here)
-            if path is not None and str(path) in tracked:
-                reads.add(str(path))
-    return reads
-
-
-# The directory a test or script runs from is its package's: `cargo test` starts each test there, and
-# an npm script starts in the directory of its package.json.
 PACKAGE_MANIFESTS = ("Cargo.toml", "package.json", "pyproject.toml")
 
 
@@ -824,224 +675,6 @@ def decide_crates(
     )
 
 
-def suite_reads(root: Path, workspace: str, tracked: list[str]) -> set[str]:
-    """Repository paths the workspace's non-Rust sources (the Python and Node suites and what they
-    run) name in quotes, read the same way."""
-    tracked_set = set(tracked)
-    tracked_dirs = {p for t in tracked for p in map(str, PurePosixPath(t).parents) if p != "."}
-    reads: set[str] = set()
-    for source in tracked:
-        if not source.startswith(workspace + "/") or source.endswith(".rs") or not source.endswith(SOURCE_SUFFIXES):
-            continue
-        try:
-            text = (root / source).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            continue
-        reads |= source_reads(source, text, tracked_set, tracked_dirs)
-    return reads
-
-
-def decide_suites(
-    contract: dict,
-    workspace: str,
-    event: str,
-    changed: set[str] | None,
-    members: dict[str, tuple[str, set[str]]],
-    reads: set[str],
-) -> tuple[bool, str]:
-    """(whether the workspace's Python and Node suites run, why).
-
-    They are skipped only on a pull request whose every changed path sits inside a Rust crate, or
-    outside the workspace, and is named by none of the workspace's non-Rust sources. Anything else
-    in the workspace, a run-all input, or an unknown comparison runs them.
-    """
-    selected, _, _, reason = decide_crates(contract, workspace, event, changed, members, {})
-    if selected is None or changed is None:
-        return True, reason
-    for path in sorted(changed):
-        ancestors = {path} | {str(p) for p in PurePosixPath(path).parents}
-        if reads & ancestors:
-            return True, f"a suite reads {path}"
-        if path.startswith(workspace + "/") and owning_member(members, path) is None:
-            return True, f"changed outside every crate: {path}"
-    return False, f"none of {len(changed)} changed paths reaches a suite: only Rust crates or other areas changed"
-
-
-# A Python module a source imports: `import a.b`, `from a.b import c, d`.
-PY_IMPORT = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import\s+([\w, ()]+)|import\s+([\w., ]+))", re.M)
-TEST_FILE = re.compile(r"(^|/)test_[^/]*\.py$")
-# A Python source that imports modules by name at run time (`importlib.import_module(name)` over a
-# quoted list) imports every tracked module one of its quoted bare words names. 2026-11-11: #1330
-# changed jobs/courtauction_go_kr.py; test_deferred_pyspark_names_resolve.py lists that module as
-# "courtauction_go_kr" and loads it with importlib, so the selection never reached the test, the
-# queue passed without it, and main failed on it for every later run that ran everything.
-PY_DYNAMIC_IMPORT = re.compile(r"\bimport_module\(|\b__import__\(")
-QUOTED_MODULE = re.compile(r"""["']([A-Za-z_][\w]*)["']""")
-# Sources whose quoted names are dependencies; only Python also has imports.
-GRAPH_SUFFIXES = (".py", ".sh", ".ts", ".tsx", ".js", ".mjs", ".cjs")
-
-
-def dependency_graph(
-    root: Path, tracked: list[str], scope: tuple[str, ...] = ("",)
-) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
-    """(imports, quotes): file -> the tracked Python modules it imports (matched by module or package
-    name), and file -> every tracked file it names in quotes (a path, or a bare file name). Only
-    sources under `scope` are read; names resolve against the whole tree."""
-    tracked_set = set(tracked)
-    tracked_dirs = {p for t in tracked for p in map(str, PurePosixPath(t).parents) if p != "."}
-    by_name: dict[str, set[str]] = {}
-    by_basename: dict[str, set[str]] = {}
-    for path in tracked:
-        pure = PurePosixPath(path)
-        by_basename.setdefault(pure.name, set()).add(path)
-        if pure.suffix == ".py":
-            by_name.setdefault(pure.parent.name if pure.name == "__init__.py" else pure.stem, set()).add(path)
-    imports: dict[str, set[str]] = {}
-    quotes: dict[str, set[str]] = {}
-    for source in tracked:
-        if not source.endswith(GRAPH_SUFFIXES) or not source.startswith(scope):
-            continue
-        try:
-            text = (root / source).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            continue
-        code = "\n".join(line for line in text.splitlines() if not COMMENT.match(line))
-        imported: set[str] = set()
-        if source.endswith(".py"):
-            for module, names, plain in PY_IMPORT.findall(code):
-                for word in filter(None, re.split(r"[\s,().]+", f"{module} {names} {plain}".strip())):
-                    imported |= by_name.get(word, set())
-            if PY_DYNAMIC_IMPORT.search(code):
-                for word in QUOTED_MODULE.findall(code):
-                    imported |= by_name.get(word, set())
-        quoted: set[str] = set()
-        for path in source_reads(source, text, tracked_set, tracked_dirs, package_dir(source, tracked_set)):
-            quoted |= {t for t in tracked_set if t == path or t.startswith(path + "/")}
-        for name in QUOTED_NAME.findall(code):
-            quoted |= by_basename.get(name, set())
-        imports[source] = imported - {source}
-        quotes[source] = quoted - {source}
-    for root_dir, members in pnpm_workspaces(tracked).items():
-        # A member's manifest reads the root's (one lockfile, one catalog) and every member it links to.
-        texts = {m: (root / m / "package.json").read_text(encoding="utf-8") for m in members}
-        linked = {json.loads(text).get("name"): m for m, text in texts.items()}
-        for member, text in texts.items():
-            links = [m for name, m in linked.items() if name and m != member and f'"{name}": "workspace:' in text]
-            quotes[f"{member}/package.json"] = {f"{root_dir}/{name}" for name in PNPM_ROOT_FILES} & tracked_set | {
-                t for t in tracked if t.startswith(tuple(f"{m}/" for m in links))
-            }
-    return imports, quotes
-
-
-PNPM_ROOT_FILES = ("package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml")
-
-
-def pnpm_workspaces(tracked: list[str]) -> dict[str, set[str]]:
-    """pnpm workspace root -> the package directories under it. A package that is its own root has none."""
-    packages = {str(PurePosixPath(p).parent) for p in tracked if p.endswith("/package.json") and "node_modules" not in p}
-    roots = {str(PurePosixPath(p).parent) for p in tracked if p.endswith("/pnpm-workspace.yaml")}
-    found = {root: {p for p in packages if p.startswith(root + "/")} for root in roots}
-    return {root: members for root, members in found.items() if members}
-
-
-def select_suite_modules(
-    workspace: str, changed: set[str], tracked: list[str], graph: tuple[dict[str, set[str]], dict[str, set[str]]]
-) -> tuple[set[str] | None, set[str], str]:
-    """(the test files to run, or None for every suite; the Node package directories to run; why).
-
-    A test file runs when it changed, or depends on a changed file at any depth: it imports a module
-    that does, or names in quotes a file (a script it starts, a contract it reads) that does. Code
-    never depends on a test, so the walk stops at tests: a module that merely mentions a test's file
-    name pulls in nothing else. A Node package runs when a file inside it is reached. A changed file
-    of the workspace that nothing imports or names, and that is neither documentation, Rust nor a
-    Python or shell source, cannot be placed: every suite runs.
-    """
-    dependents: dict[str, set[str]] = {}
-    for edges in graph:
-        for source, deps in edges.items():
-            for dep in deps:
-                dependents.setdefault(dep, set()).add(source)
-    reached, stack = set(changed), [path for path in changed if not TEST_FILE.search(path)]
-    while stack:
-        for source in dependents.get(stack.pop(), ()):
-            if source not in reached:
-                reached.add(source)
-                if not TEST_FILE.search(source):
-                    stack.append(source)
-    tests = {path for path in reached if path.startswith(workspace + "/") and TEST_FILE.search(path)}
-    packages = {
-        str(PurePosixPath(path).parent)
-        for path in tracked
-        if path.startswith(workspace + "/") and path.endswith("/package.json") and "node_modules" not in path
-    } - set(pnpm_workspaces(tracked))  # a workspace root is no package: its members run
-    nodes = {package for package in packages if any(path.startswith(package + "/") for path in reached)}
-    for path in sorted(changed):
-        if not path.startswith(workspace + "/") or path.endswith((".md", ".rs")) or path.endswith("/Cargo.toml"):
-            continue
-        if path.endswith(GRAPH_SUFFIXES) or dependents.get(path):
-            continue
-        if any(path.startswith(package + "/") for package in packages):
-            continue
-        return None, set(), f"no test, package or source names {path}"
-    return tests, nodes, f"{len(tests)} test module(s) and {len(nodes)} Node package(s) reach the change"
-
-
-def suite_answer(
-    contract: dict,
-    workspace: str,
-    event: str,
-    changed: set[str] | None,
-    members: dict[str, tuple[str, set[str]]],
-    reads: set[str],
-    tracked: list[str],
-    graph,
-) -> tuple[str, set[str], set[str], str]:
-    """("all" or "some", test files, Node package directories, why). "some" with nothing selected
-    runs nothing. Every event but a pull request, an unknown comparison, and a run-all input (the
-    toolchain, a workflow, xtask, this selector) answer "all"."""
-    if decide_crates(contract, workspace, event, changed, members, {})[0] is None:
-        return "all", set(), set(), decide_crates(contract, workspace, event, changed, members, {})[3]
-    run, reason = decide_suites(contract, workspace, event, changed, members, reads)
-    if not run:
-        return "some", set(), set(), reason
-    selected, nodes, why = select_suite_modules(workspace, changed or set(), tracked, graph())
-    if selected is None:
-        return "all", set(), set(), why
-    return "some", selected, nodes, why
-
-
-def suites_selection(workspace: str) -> tuple[str, set[str], set[str], str]:
-    """`suite_answer` for this run's change."""
-    event, base, head = scope_env()
-    changed = git_changed_paths(ROOT, base, head)
-    members = workspace_members(ROOT, workspace)
-    reads: set[str] = set()
-    tracked: list[str] = []
-    if event in CRATE_SELECT_EVENTS and changed is not None:
-        tracked = sorted(set(checkout_files(ROOT)) | changed)
-        reads = suite_reads(ROOT, workspace, tracked)
-    return suite_answer(
-        load_contract(), workspace, event, changed, members, reads, tracked,
-        # The workspace, and the repository scripts and tools its tests start, are the only
-        # sources on a path to its tests; reading every other area's sources only costs time.
-        lambda: dependency_graph(ROOT, tracked, (workspace + "/", "scripts/", "tools/")),
-    )
-
-
-def suites_main(args: argparse.Namespace) -> int:
-    """Print the suite selection for `cargo xtask verify --part suites --affected`, tab-separated:
-    `all <why>` or `some <why>`, then `test <path>` and `node <directory>` lines (none: nothing runs)."""
-    kind, selected, nodes, why = suites_selection(args.workspace.strip("/"))
-    print(f"{kind}\t{why}")
-    if kind == "all":
-        return 0
-    for path in sorted(selected):
-        print(f"test\t{path}")
-    for path in sorted(nodes):
-        print(f"node\t{path}")
-    return 0
-
-
 def crates_selection(
     workspace: str, members: dict[str, tuple[str, set[str]]],
 ) -> tuple[set[str] | None, set[str], set[str], str]:
@@ -1084,12 +717,9 @@ def crates_main(args: argparse.Namespace) -> int:
 
 
 @functools.cache
-def reaches(kind: str, workspace: str) -> bool:
-    """Whether this run's change selects a crate, or a Python or Node suite, of the workspace."""
-    if kind == "crates":
-        return crates_selection(workspace, workspace_members(ROOT, workspace))[0] != set()
-    answer, tests, nodes, _ = suites_selection(workspace)
-    return answer == "all" or bool(tests or nodes)
+def reaches(workspace: str) -> bool:
+    """Whether this run's change selects a crate of the workspace."""
+    return crates_selection(workspace, workspace_members(ROOT, workspace))[0] != set()
 
 
 def select_main(workflow: str) -> int:
@@ -1122,8 +752,6 @@ def main(argv: list[str] | None = None) -> int:
     crates = sub.add_parser("crates", help="the workspace crates a pull request affects, for xtask --affected")
     crates.add_argument("--workspace", required=True, help="the Cargo workspace directory, from the repository root")
     crates.add_argument("--includes", help="exit 0 when this member is verified, 3 when it is not")
-    suites = sub.add_parser("suites", help="whether a pull request runs a workspace's Python and Node suites")
-    suites.add_argument("--workspace", required=True, help="the Cargo workspace directory, from the repository root")
     select = sub.add_parser("select", help="write jobs=<JSON list>, one workflow's jobs with work, to $GITHUB_OUTPUT")
     select.add_argument("--workflow", required=True)
     sub.add_parser("check", help="the contract and the workflows agree")
@@ -1131,8 +759,6 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "crates":
         return crates_main(args)
-    if args.command == "suites":
-        return suites_main(args)
     if args.command == "check":
         errors = check()
         for error in errors:

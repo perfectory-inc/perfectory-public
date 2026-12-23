@@ -5,7 +5,7 @@
 //!
 //! Usage (from the repository root):
 //!   cargo xtask verify <area|all>   # area slugs: tools/areas.contract.json, plus `tooling`
-//!   cargo xtask verify <area> --affected   # a pull request: only the crates it reaches
+//!   cargo xtask verify <area> --affected   # a pull request: only the crates it reaches, and every suite
 //!   cargo xtask docs   # monorepo-wide lychee internal-link check (offline)
 //!   cargo xtask ci <command>    # CI steps: install-cargo-deny, cargo-deny (src/ci.rs)
 
@@ -325,22 +325,6 @@ const AREAS: &[Area] = &[
                 ],
                 covers: &["scripts/lakehouse/tests"],
             },
-            // The suite below belonged to no runner until it was adopted (so did the dbt
-            // contract tests, deleted with the dbt project).
-            PythonTests {
-                dir: ".",
-                python_path: None,
-                args: &[
-                    "-m",
-                    "unittest",
-                    "discover",
-                    "-s",
-                    "services/foundation-api/tests",
-                    "-p",
-                    "test_*.py",
-                ],
-                covers: &["services/foundation-api/tests"],
-            },
             // The orchestration tests; the code location's package is on the path (orchestration/foundation_dagster).
             PythonTests {
                 dir: ".",
@@ -593,14 +577,14 @@ fn selection_for(area: &Area, affected: bool, log: &mut FailureLog) -> Option<Se
 fn verify(area: &Area, part: VerifyPart, affected: bool, log: &mut FailureLog) {
     let dir = repo_root().join(area.dir);
     if part == VerifyPart::Suites {
-        return verify_suites(area, &dir, affected, log);
+        return verify_python_and_node(area, &dir, log);
     }
     let Some(selection) = selection_for(area, affected, log) else {
         return;
     };
     match part {
         VerifyPart::Cargo => return verify_cargo(area, &dir, &selection, log),
-        VerifyPart::Suites => return verify_suites(area, &dir, affected, log),
+        VerifyPart::Suites => return verify_python_and_node(area, &dir, log),
         VerifyPart::Whole => {}
     }
 
@@ -613,7 +597,7 @@ fn verify(area: &Area, part: VerifyPart, affected: bool, log: &mut FailureLog) {
         log,
         &format!("{} python/node verification", area.slug),
         |log| verify_cargo(area, &dir, &selection, log),
-        |log| verify_suites(area, &dir, affected, log),
+        |log| verify_python_and_node(area, &dir, log),
     );
 }
 

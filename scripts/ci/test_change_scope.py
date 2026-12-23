@@ -185,12 +185,12 @@ class DecideTest(unittest.TestCase):
 
     def test_a_job_that_reaches_a_workspace_runs_only_when_something_of_it_is_selected(self) -> None:
         fixture = Fixture(self)
-        fixture.contract["jobs"]["build"]["reaches"] = {"crates": "platforms/example"}
+        fixture.contract["jobs"]["build"]["reaches"] = "platforms/example"
         root = fixture.write()
         contract = cs.load_contract(root)
         for answer in (True, False):
             found = cs.select_jobs(contract, "example-ci.yml", "pull_request", {"platforms/example/src/lib.rs"},
-                                   reaches=lambda _kind, _workspace, answer=answer: answer, root=root)
+                                   reaches=lambda _workspace, answer=answer: answer, root=root)
             self.assertEqual("build" in found, answer)
 
     def test_named_file_relative_to_the_default_working_directory(self) -> None:
@@ -569,6 +569,17 @@ class ReadScanTest(unittest.TestCase):
         self.assertTrue(any("reads `platforms/other/contract.json`" in e for e in errors), errors)
         self.assertFalse(any("unread.json" in e or "reads `platforms/other`" in e for e in errors), errors)
 
+    def test_a_terraform_file_read_from_its_module_or_a_directory_it_names_is_refused(self) -> None:
+        errors = self.scan(
+            "platforms/example/infra/main.tf",
+            'locals {\n  other = "${path.module}/../../other"\n'
+            '  one = file("${path.module}/../../other/one.json")\n  two = file("${local.other}/config/two.sql")\n}\n',
+            {"platforms/other/one.json": "{}", "platforms/other/config/two.sql": "", "platforms/other/unread.json": "{}"},
+        )
+        for path in ("one.json", "config/two.sql"):
+            self.assertTrue(any(f"reads `platforms/other/{path}`" in e for e in errors), errors)
+        self.assertFalse(any("unread.json" in e for e in errors), errors)
+
     def test_a_path_from_the_package_directory_joined_at_run_time_is_refused(self) -> None:
         # 2026-11-11: gongzzang's media_mirrors_foundation.rs, the read #1302 broke without running it.
         errors = self.scan(
@@ -757,223 +768,6 @@ class CratesTest(unittest.TestCase):
         self.assertTrue(any("crates.run_all: `gone/**` names no tracked file" in e for e in fixture.errors()))
 
 
-class SuitesTest(unittest.TestCase):
-    """Whether a pull request runs a workspace's Python and Node suites."""
-
-    WS = CratesTest.WS
-    MEMBERS = CratesTest.MEMBERS
-    CONTRACT = CratesTest.CONTRACT
-
-    def decide(self, changed, event="pull_request", reads=frozenset()):
-        return cs.decide_suites(self.CONTRACT, self.WS, event, changed, self.MEMBERS, set(reads))[0]
-
-    def test_a_rust_only_change_skips_the_suites(self) -> None:
-        self.assertFalse(self.decide({"platforms/ws/services/api/src/lib.rs", "platforms/ws/crates/kernel/Cargo.toml"}))
-        self.assertFalse(self.decide({"platforms/other/src/lib.rs", "docs/guide.md"}))
-
-    def test_a_change_outside_every_crate_runs_them(self) -> None:
-        self.assertTrue(self.decide({"platforms/ws/services/api/src/lib.rs", "platforms/ws/scripts/job.py"}))
-
-    def test_a_crate_file_a_suite_reads_runs_them(self) -> None:
-        reads = {"platforms/ws/crates/kernel/fixtures"}
-        self.assertTrue(self.decide({"platforms/ws/crates/kernel/fixtures/rows.json"}, reads=reads))
-        self.assertTrue(self.decide({"docs/contract.json"}, reads={"docs/contract.json"}))
-
-    def test_run_all_and_other_events_run_them(self) -> None:
-        self.assertTrue(self.decide({"platforms/ws/Cargo.lock"}))
-        self.assertTrue(self.decide({"platforms/ws/services/api/src/lib.rs"}, event="push"))
-        self.assertTrue(self.decide(None))
-
-    def test_suite_reads_scan_non_rust_sources_only(self) -> None:
-        root = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, root)
-        files = {
-            "platforms/ws/scripts/test_job.py": 'open("platforms/ws/crates/kernel/fixtures/rows.json")\n',
-            "platforms/ws/crates/kernel/src/lib.rs": 'include_str!("../../../config/routes.json");\n',
-            "platforms/ws/crates/kernel/fixtures/rows.json": "[]",
-            "platforms/ws/config/routes.json": "{}",
-        }
-        for path, text in files.items():
-            (root / path).parent.mkdir(parents=True, exist_ok=True)
-            (root / path).write_text(text, encoding="utf-8")
-        self.assertEqual(cs.suite_reads(root, self.WS, list(files)), {"platforms/ws/crates/kernel/fixtures/rows.json"})
-
-
-class ComputedPathsTest(unittest.TestCase):
-    """A test reads what it builds from its own file's path (W136, 2026-12-15: #2361 and #2395 broke main
-    because the tests that glob or walk those files were not selected)."""
-
-    WS = "platforms/ws"
-    FILES = {
-        "platforms/ws/contracts/hub-a-source-objects.json": "{}\n",
-        "platforms/ws/contracts/hub-b-source-objects.json": "{}\n",
-        "platforms/ws/spark/tests/test_globs_contracts.py": (
-            "from pathlib import Path\nSPARK = Path(__file__).resolve().parents[1]\n"
-            'LAYOUTS = (SPARK.parent / "contracts").glob("hub-*-source-objects.json")\n'
-        ),
-        "platforms/ws/spark/tests/test_reads_one.py": (
-            "import pathlib\nSPARK = pathlib.Path(__file__).resolve().parents[1]\n"
-            'TEXT = (SPARK.parent / "contracts/hub-b-source-objects.json").read_text()\n'
-        ),
-        "platforms/ws/spark/tests/test_walks_the_area.py": (
-            "import os\nfrom pathlib import Path\nPLATFORM = Path(__file__).resolve().parents[2]\n"
-            "FOUND = [f for _, _, f in os.walk(PLATFORM)]\n"
-        ),
-        "platforms/ws/probes/measure.py": "X = 1\n",
-        "platforms/ws/units/a.d/x.conf": "[Service]\n",
-        "platforms/ws/tests/test_fstring_join.py": (
-            "import pathlib\nUNITS = pathlib.Path(__file__).resolve().parents[1] / \"units\"\n"
-            'DROPS = (UNITS / f"{NAME}.d").glob("*.conf")\n'
-        ),
-        "platforms/ws/tests/test_temporary.py": "import tempfile, pathlib\nWORK = pathlib.Path(tempfile.mkdtemp())\nFILES = WORK.glob('*')\n",
-        "platforms/ws/stack/nat.tf": "module \"nat\" {}\n",
-        "platforms/ws/tests/stack_helper.py": (
-            "import pathlib\nSTACK = pathlib.Path(__file__).resolve().parents[1] / \"stack\"\n\n\n"
-            "def stack(directory: pathlib.Path = STACK, *, pattern=None):\n    return sorted(directory.glob(\"*.tf\"))\n"
-        ),
-        "platforms/ws/tests/test_reads_the_stack.py": "import stack_helper\nNAT = stack_helper.stack()[\"module\"]\n",
-    }
-
-    def select(self, changed: set[str]):
-        root = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, root)
-        for path, text in self.FILES.items():
-            (root / path).parent.mkdir(parents=True, exist_ok=True)
-            (root / path).write_text(text, encoding="utf-8")
-        tracked = sorted(self.FILES)
-        return cs.select_suite_modules(self.WS, changed, tracked, cs.dependency_graph(root, tracked))[0]
-
-    def test_a_contract_selects_the_test_that_globs_its_directory_from_its_own_path(self) -> None:
-        # #2361: test_apartment_price_contract.py globs (SPARK.parent / "contracts").
-        tests = self.select({"platforms/ws/contracts/hub-a-source-objects.json"})
-        self.assertIn("platforms/ws/spark/tests/test_globs_contracts.py", tests)
-        self.assertNotIn("platforms/ws/spark/tests/test_reads_one.py", tests, "it reads hub-b alone")
-        self.assertIn("platforms/ws/spark/tests/test_reads_one.py", self.select({"platforms/ws/contracts/hub-b-source-objects.json"}))
-
-    def test_any_file_selects_the_test_that_walks_the_area(self) -> None:
-        # #2395: test_snapshot_readers_are_pinned.py walks the platform (os.walk(PLATFORM)).
-        tests = self.select({"platforms/ws/probes/measure.py"})
-        self.assertEqual(tests, {"platforms/ws/spark/tests/test_walks_the_area.py"})
-
-    def test_a_join_it_cannot_evaluate_reads_the_deepest_directory_it_can(self) -> None:
-        tests = self.select({"platforms/ws/units/a.d/x.conf"})
-        self.assertIn("platforms/ws/tests/test_fstring_join.py", tests)
-        self.assertNotIn("platforms/ws/spark/tests/test_globs_contracts.py", tests)
-
-    def test_a_helper_reads_its_parameter_s_default_and_its_importer_is_selected(self) -> None:
-        # #2491: aws_stack.stack(directory=STACK) globs infra/aws/*.tf; test_aws_egress reads nat.tf through it.
-        tests = self.select({"platforms/ws/stack/nat.tf"})
-        self.assertIn("platforms/ws/tests/test_reads_the_stack.py", tests)
-        self.assertNotIn("platforms/ws/tests/test_fstring_join.py", tests)
-
-    def test_a_scan_of_a_path_not_built_from_its_own_file_reads_nothing(self) -> None:
-        tests = self.select({"platforms/ws/units/a.d/x.conf"})
-        self.assertNotIn("platforms/ws/tests/test_temporary.py", tests)
-
-
-class SuiteModulesTest(unittest.TestCase):
-    """Which Python test modules and Node packages a pull request runs."""
-
-    WS = "platforms/ws"
-    FILES = {
-        "platforms/ws/jobs/kernel.py": "VALUE = 1\n",
-        "platforms/ws/jobs/gold.py": "import kernel\n",
-        "platforms/ws/jobs/other.py": "X = 2\n",
-        "platforms/ws/scripts/bake.sh": 'python3 "platforms/ws/jobs/gold.py"\n',
-        "platforms/ws/config/routes.json": "{}\n",
-        "platforms/ws/tests/test_gold.py": "from jobs import gold\n",
-        "platforms/ws/tests/test_bake.py": 'subprocess.run(["bash", "platforms/ws/scripts/bake.sh"])\n',
-        "platforms/ws/tests/test_routes.py": 'open("platforms/ws/config/routes.json")\n',
-        "platforms/ws/tests/test_other.py": "import other\n",
-        "platforms/ws/jobs/mentions.py": 'NOTE = "test_other.py"\n',
-        "platforms/ws/tests/test_mentions.py": "import mentions\n",
-        "platforms/ws/services/gw/package.json": "{}\n",
-        "platforms/ws/services/gw/src/index.ts": 'readFileSync("platforms/ws/config/routes.json")\n',
-        "platforms/ws/edge/pnpm-workspace.yaml": "packages: []\n",
-        "platforms/ws/edge/pnpm-lock.yaml": "\n",
-        "platforms/ws/edge/package.json": "{}\n",
-        "platforms/ws/edge/shared/package.json": '{"name": "@x/shared"}\n',
-        "platforms/ws/edge/shared/cors.ts": "export {}\n",
-        "platforms/ws/edge/one/package.json": '{"name": "one", "dependencies": {"@x/shared": "workspace:*"}}\n',
-        "platforms/ws/edge/two/package.json": '{"name": "two"}\n',
-        "platforms/ws/edge/api/orphan.csv": "a,b\n",
-        "platforms/ws/data/orphan.csv": "a,b\n",
-        "platforms/ws/jobs/listed.py": "Y = 3\n",
-        "platforms/ws/tests/test_listed_by_name.py": 'MODULES = ("listed",)\nimportlib.import_module(MODULES[0])\n',
-        "platforms/ws/tests/test_quotes_a_word.py": 'LABEL = "listed"\n',
-    }
-
-    def select(self, changed: set[str]):
-        root = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, root)
-        for path, text in self.FILES.items():
-            (root / path).parent.mkdir(parents=True, exist_ok=True)
-            (root / path).write_text(text, encoding="utf-8")
-        tracked = sorted(self.FILES)
-        return cs.select_suite_modules(self.WS, changed, tracked, cs.dependency_graph(root, tracked))
-
-    def test_a_module_selects_the_tests_that_import_it_at_any_depth(self) -> None:
-        tests, nodes, _ = self.select({"platforms/ws/jobs/kernel.py"})
-        self.assertIn("platforms/ws/tests/test_gold.py", tests, "test_gold imports gold, which imports kernel")
-        self.assertIn("platforms/ws/tests/test_bake.py", tests, "test_bake starts bake.sh, which runs gold")
-        self.assertNotIn("platforms/ws/tests/test_other.py", tests)
-        self.assertEqual(nodes, set())
-
-    def test_a_module_loaded_by_its_quoted_name_selects_the_test_that_loads_it(self) -> None:
-        # 2026-11-11: #1330 and test_deferred_pyspark_names_resolve.py.
-        tests, _, _ = self.select({"platforms/ws/jobs/listed.py"})
-        self.assertIn("platforms/ws/tests/test_listed_by_name.py", tests)
-        self.assertNotIn("platforms/ws/tests/test_quotes_a_word.py", tests, "a quoted word alone imports nothing")
-
-    def test_a_file_selects_the_tests_and_packages_that_name_it(self) -> None:
-        tests, nodes, _ = self.select({"platforms/ws/config/routes.json"})
-        self.assertEqual(tests, {"platforms/ws/tests/test_routes.py"})
-        self.assertEqual(nodes, {"platforms/ws/services/gw"})
-
-    def test_a_pnpm_workspace_runs_the_members_its_shared_files_reach(self) -> None:
-        edge = "platforms/ws/edge"
-        _, nodes, _ = self.select({f"{edge}/shared/cors.ts"})
-        self.assertEqual(nodes, {f"{edge}/shared", f"{edge}/one"}, "one links to shared, two does not")
-        _, nodes, _ = self.select({f"{edge}/pnpm-lock.yaml"})
-        self.assertEqual(nodes, {f"{edge}/shared", f"{edge}/one", f"{edge}/two"})
-        tests, _, reason = self.select({f"{edge}/api/orphan.csv"})
-        self.assertIsNone(tests, f"the root owns no other file under it: {reason}")
-
-    def test_a_changed_test_runs_itself_and_pulls_in_nothing(self) -> None:
-        tests, _, _ = self.select({"platforms/ws/tests/test_other.py"})
-        self.assertEqual(tests, {"platforms/ws/tests/test_other.py"}, "mentions.py names it; code never depends on a test")
-
-    def test_a_file_nothing_names_runs_every_suite(self) -> None:
-        tests, _, reason = self.select({"platforms/ws/data/orphan.csv"})
-        self.assertIsNone(tests, reason)
-
-    def test_a_run_all_input_or_another_event_runs_every_suite(self) -> None:
-        """#710 changed a workflow and this selector; the suites must all run, not 7 modules."""
-        contract = CratesTest.CONTRACT
-        members = CratesTest.MEMBERS
-        unreachable = lambda: self.fail("a run-all answer must not need the graph")  # noqa: E731
-        for event, changed in (
-            ("pull_request", {"tools/xtask/src/main.rs", "platforms/ws/scripts/job.py"}),
-            ("pull_request", {cs.SELECTOR}),
-            ("push", {"platforms/ws/scripts/job.py"}),
-            ("pull_request", None),
-        ):
-            with self.subTest(event=event, changed=changed):
-                kind, tests, nodes, reason = cs.suite_answer(
-                    contract, "platforms/ws", event, changed, members, set(), [], unreachable
-                )
-                self.assertEqual(kind, "all", reason)
-
-    def test_a_pull_request_skips_a_workspace_the_change_does_not_reach(self) -> None:
-        kind, tests, nodes, reason = cs.suite_answer(CratesTest.CONTRACT, "platforms/ws", "pull_request", {"docs/readme.md"},
-                                                     CratesTest.MEMBERS, set(), [], lambda: self.fail("no graph"))
-        self.assertEqual((kind, tests, nodes), ("some", set(), set()), reason)
-
-    def test_documentation_and_rust_reach_no_suite(self) -> None:
-        tests, nodes, _ = self.select({"platforms/ws/README.md", "platforms/ws/crates/a/src/lib.rs"})
-        self.assertEqual((tests, nodes), (set(), set()))
-
-
 class RepositoryTest(unittest.TestCase):
     def test_the_repository_contract_holds(self) -> None:
         self.assertEqual(cs.check(), [])
@@ -982,7 +776,7 @@ class RepositoryTest(unittest.TestCase):
         # aws-apply applies only a commit with a release: such a change alone waited for the next one (2026-12-18).
         contract = cs.load_contract()
         path = "platforms/identity-platform/config/staff-login-policy.v1.json"
-        contract["jobs"][cs.RELEASED_JOB]["paths"].remove(path)
+        contract["jobs"][cs.RELEASED_JOB]["paths"].remove("platforms/identity-platform/config/**")
         with mock.patch.object(cs, "load_contract", return_value=contract):
             errors = cs.check()
         self.assertEqual([e for e in errors if path in e],

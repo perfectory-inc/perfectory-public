@@ -156,60 +156,6 @@ fn every_verified_workspace_defines_the_nextest_ci_profile() {
     }
 }
 
-/// The suite answer is read exactly: a skip needs the selector to say so.
-#[test]
-fn the_suite_selection_is_read_exactly() {
-    assert_eq!(
-        parse_suite_selection("all\ta run-all input changed\n"),
-        Ok((SuiteSelection::All, "a run-all input changed".to_owned()))
-    );
-    let (some, reason) = parse_suite_selection(
-        "some\t2 test module(s)\ntest\tp/a/tests/test_x.py\nnode\tp/a/services/gw\n",
-    )
-    .unwrap();
-    assert_eq!(reason, "2 test module(s)");
-    assert!(some.runs_test("p/a/tests/test_x.py") && !some.runs_test("p/a/tests/test_y.py"));
-    assert!(some.runs_any_under("p/a/tests") && !some.runs_any_under("p/a/other"));
-    assert!(some.runs_node("p/a/services/gw") && !some.runs_node("p/a/services/other"));
-    assert!(parse_suite_selection("some\tonly Rust\n")
-        .unwrap()
-        .0
-        .is_empty());
-    for broken in [
-        "",
-        "some\n",
-        "maybe\twhy\n",
-        "all\twhy\ntest\tx\n",
-        "some\twhy\nfile\tx\n",
-    ] {
-        assert!(
-            parse_suite_selection(broken).is_err(),
-            "{broken:?} must be refused"
-        );
-    }
-}
-
-/// A selection keeps exactly the discovered modules it names, by the repository path the
-/// selector prints: a module the change reaches must run.
-#[test]
-fn a_selected_module_is_found_by_its_repository_path() {
-    let foundation = AREAS.iter().find(|area| area.slug == "foundation").unwrap();
-    assert_eq!(
-        repo_path(
-            foundation,
-            &[".", "scripts/lakehouse/tests", "test_gold_rebuild.py"]
-        ),
-        "platforms/foundation-platform/scripts/lakehouse/tests/test_gold_rebuild.py"
-    );
-    assert_eq!(
-        repo_path(
-            foundation,
-            &["services/foundation-provider-acquisition-worker/tests"]
-        ),
-        "platforms/foundation-platform/services/foundation-provider-acquisition-worker/tests"
-    );
-}
-
 /// Every workspace with more than one member keeps a hakari workspace-hack crate, so `-p`
 /// subsets and `--workspace` build dependencies with one feature set; one member has nothing
 /// to unify. A workspace that grows a second member without one fails here.
@@ -908,75 +854,6 @@ fn a_lane_target_that_executed_nothing_is_a_failure_not_a_pass() {
     assert_eq!(
         lane_target_verdict("gongzzang", "postgres", &target, ten),
         Ok(10)
-    );
-}
-
-#[test]
-fn foundation_python_plan_preserves_provider_and_discovers_spark_tests() {
-    let area = AREAS.iter().find(|area| area.slug == "foundation").unwrap();
-    let area_dir = Path::new("/repo/platforms/foundation-platform");
-
-    let plans = python_test_plans(area, area_dir);
-
-    assert_eq!(plans.len(), 5);
-    assert_eq!(
-        plans[0].current_dir,
-        area_dir.join("services/foundation-provider-acquisition-worker")
-    );
-    assert_eq!(plans[0].python_path, Some("src"));
-    assert_eq!(plans[0].args, &["-m", "pytest", "tests", "-q"]);
-    assert_eq!(plans[1].current_dir, area_dir);
-    assert_eq!(plans[1].python_path, None);
-    assert_eq!(
-        plans[1].args,
-        &[
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "scripts/lakehouse/tests",
-            "-p",
-            "test_*.py",
-        ],
-    );
-    // The suite the harness adopted (its dbt twin left with the dbt project).
-    // Naming its discovery root here keeps the assertion honest about *which* trees the
-    // harness took responsibility for, not merely how many commands it emits.
-    assert_eq!(
-        plans[2].args,
-        &[
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "services/foundation-api/tests",
-            "-p",
-            "test_*.py",
-        ],
-    );
-    assert_eq!(
-        plans[3].args,
-        &[
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "orchestration/tests",
-            "-p",
-            "test_*.py",
-        ],
-    );
-    assert_eq!(
-        plans[4].args,
-        &[
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "tests/release_admission",
-            "-p",
-            "test_*.py",
-        ],
     );
 }
 

@@ -2,12 +2,9 @@
 
 use super::*;
 
-pub(crate) fn verify_python_and_node(
-    area: &Area,
-    dir: &Path,
-    selection: &SuiteSelection,
-    log: &mut FailureLog,
-) {
+/// Every suite, whatever changed: a suite reads files its source does not name, so no rule can say
+/// which change leaves one out.
+pub(crate) fn verify_python_and_node(area: &Area, dir: &Path, log: &mut FailureLog) {
     let dir = dir.to_path_buf();
     // A covers root that points at nothing is a claim no one can honour. The
     // shell guard proves every discovered file is claimed; it cannot prove a
@@ -30,26 +27,7 @@ pub(crate) fn verify_python_and_node(
     }
 
     for (suite, plan) in area.python_tests.iter().zip(python_test_plans(area, &dir)) {
-        // A selection keeps the discovered modules it names; a suite that cannot be split runs
-        // whole when a selected test sits under one of its roots.
-        let modules = python_discover_modules(&plan).map(|modules| {
-            modules
-                .into_iter()
-                .filter(|args| {
-                    selection.runs_test(&repo_path(area, &[suite.dir, &args[4], &args[6]]))
-                })
-                .collect::<Vec<_>>()
-        });
-        let selected = match &modules {
-            Some(modules) => !modules.is_empty(),
-            None => suite
-                .covers
-                .iter()
-                .any(|root| selection.runs_any_under(&repo_path(area, &[root]))),
-        };
-        if !selected {
-            continue;
-        }
+        let modules = python_discover_modules(&plan);
         // A suite that could not run cannot also be judged on its count; recording both would
         // report one failure twice and inflate the total the summary prints.
         let Some(output) = python_suite_output(&plan, modules, log) else {
@@ -65,9 +43,6 @@ pub(crate) fn verify_python_and_node(
     }
 
     for (suite, plan) in area.node_tests.iter().zip(node_test_plans(area, &dir)) {
-        if !selection.runs_node(&repo_path(area, &[suite.dir])) {
-            continue;
-        }
         // A pnpm workspace member is installed from the lockfile of the workspace root above it.
         let locked = plan
             .current_dir
