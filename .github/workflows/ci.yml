@@ -1,0 +1,796 @@
+# Every check of a change, in one run. `plan` names the jobs the change gives work (tools/ci/change-scope.json holds
+# each job's inputs and which jobs wait for main), every other job runs only when it is named, and `required` is the
+# one result a merge waits for. The release build, the applies and the daily reports are their own workflows.
+name: ci
+
+on:
+  # A worker branch is compared with where it left main, a push to main with the commit it moved main from.
+  push:
+    branches: ["w/**", main]
+  pull_request:
+    branches: [main]
+  # The launch gate's merge queue (tools/github/main-launch-gate.json); nothing starts one while it is off.
+  merge_group:
+  # Every night main runs every job on every crate: what still sees an input the contract does not name.
+  schedule:
+    - cron: "7 17 * * *"
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: Jobs to run, space separated; empty runs every job.
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/w/') }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # What scripts/ci/change_scope.py compares, in `plan` and wherever a command narrows itself (`--affected`).
+  CHANGE_SCOPE_EVENT: ${{ github.event_name }}
+  CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+  CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.select.outputs.jobs }}
+    steps:
+      - &checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - &generate
+        name: Generate the declared artifacts
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+        working-directory: .
+      - name: Select
+        id: select
+        env:
+          # `cargo metadata` answers which crates a change reaches; no toolchain is installed here.
+          RUSTUP_TOOLCHAIN: stable
+          CHANGE_SCOPE_JOBS: ${{ inputs.jobs }}
+        run: python3 scripts/ci/change_scope.py select --workflow ci.yml
+
+  foundation-rust:
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'foundation-rust') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The compiler cache's one writer besides the release build: the pair that writes the store is this environment's,
+    # and GitHub lets only main enter it. Everywhere else the repository's pair reads the store and never writes it,
+    # so a branch's compile never puts an object in what main's release build signs. A fork gets no pair and builds
+    # without the cache. The endpoint is a secret because it names the bucket's account.
+    environment: ${{ github.ref == 'refs/heads/main' && 'ci-cache-write' || '' }}
+    env:
+      SCCACHE_R2_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+      CI_SCCACHE_ACCESS_KEY_ID: ${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}
+      CI_SCCACHE_SECRET_ACCESS_KEY: ${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}
+      CI_SCCACHE_WRITES: ${{ github.ref == 'refs/heads/main' }}
+    steps:
+      - *checkout
+      - *generate
+      - &pinned
+        name: Restore pinned release binaries
+        uses: ./.github/actions/pinned-cache
+        with:
+          mode: restore
+      - name: Set up Rust
+        uses: ./.github/actions/rust-setup
+        with:
+          workspaces: |
+            platforms/foundation-platform
+            tools/xtask
+          shared-key: rust-quality-dependencies
+          save: main
+      - name: Set up sccache
+        run: bash scripts/ci/sccache-setup.sh
+      # A backtrace still names file and line, and every test binary links far less.
+      - name: Workspace crates keep line tables only
+        run: echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only" >>"$GITHUB_ENV"
+      # A Rust test runs a Node program.
+      - &node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "24.24.0"
+      - name: Verify generated Catalog OpenAPI artifact
+        shell: bash
+        working-directory: platforms/foundation-platform
+        run: |
+          selected=0
+          python3 ../../scripts/ci/change_scope.py crates --workspace platforms/foundation-platform \
+            --includes foundation-api || selected=$?
+          if [ "$selected" -eq 3 ]; then
+            exit 0
+          fi
+          [ "$selected" -eq 0 ] || exit "$selected"
+          cargo run --locked --quiet -p foundation-api --bin export-catalog-openapi -- /tmp/catalog.v1.json
+          cmp generated/openapi/catalog.v1.json /tmp/catalog.v1.json
+      - name: Verify (fmt, clippy, test)
+        run: cargo xtask verify foundation --part cargo --affected
+      # sccache's shutdown waits for the writes still in flight and prints the hits (v0.18.0 src/server.rs).
+      - name: Write the last objects and show the hits
+        if: ${{ !cancelled() }}
+        run: if [ "${RUSTC_WRAPPER:-}" = sccache ]; then sccache --stop-server; fi
+      - name: Upload cargo build timings
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cargo-timings
+          path: platforms/foundation-platform/target/cargo-timings/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  foundation-suites:
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'foundation-suites') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PNPM_AREA: foundation
+      PNPM_LOCK: platforms/foundation-platform/services/pnpm-lock.yaml
+    steps:
+      - *checkout
+      - *generate
+      - *pinned
+      - name: Set up Rust
+        uses: ./.github/actions/rust-setup
+        with:
+          workspaces: |
+            tools/xtask
+          shared-key: xtask
+          save: main
+      - &pnpm
+        uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+        with:
+          version: 12.21.0
+      - *node
+      - &pnpm-store
+        name: Locate pnpm store
+        id: pnpm-store
+        run: echo "dir=$(pnpm store path --silent)" >>"$GITHUB_OUTPUT"
+      - &pnpm-restore
+        name: Restore pnpm store
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.dir }}
+          key: node-cache-${{ env.PNPM_AREA }}-${{ runner.os }}-pnpm-${{ hashFiles(env.PNPM_LOCK) }}
+          restore-keys: node-cache-${{ env.PNPM_AREA }}-${{ runner.os }}-pnpm-
+      - name: Install pytest
+        run: >-
+          python3 -m pip install --user --break-system-packages --quiet --only-binary=:all: --require-hashes
+          -r platforms/foundation-platform/services/foundation-provider-acquisition-worker/requirements-test.txt
+      - name: Verify (Python and Node suites)
+        run: cargo xtask verify foundation --part suites
+      - name: Save pnpm store
+        if: ${{ github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.dir }}
+          key: node-cache-${{ env.PNPM_AREA }}-${{ runner.os }}-pnpm-${{ hashFiles(env.PNPM_LOCK) }}
+
+  foundation-supply-chain:
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'foundation-supply-chain') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *generate
+      - *pinned
+      - name: Set up Rust
+        uses: ./.github/actions/rust-setup
+        with:
+          workspaces: |
+            platforms/foundation-platform
+            tools/xtask
+          shared-key: rust-quality-dependencies
+          save: never
+      - &cargo-deny
+        name: Install cargo-deny
+        run: cargo xtask ci install-cargo-deny
+        working-directory: .
+      - name: cargo-deny
+        run: cargo xtask ci cargo-deny platforms/foundation-platform --locked --hide-inclusion-graph
+      - name: SBOM
+        run: |
+          python3 scripts/ci/aqua.py install syft
+          mkdir -p target/supply-chain-tools
+          python3 scripts/ci/aqua.py exec -- syft dir:platforms/foundation-platform --exclude='./target/**' \
+            --source-name=foundation-platform --source-version="$GITHUB_SHA" \
+            --output=cyclonedx-json=target/supply-chain-tools/cyclonedx-bom.json
+      - name: Upload the SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: supply-chain-reports
+          path: target/supply-chain-tools/cyclonedx-bom.json
+          if-no-files-found: error
+
+  foundation-db:
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'foundation-db') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5-alpine@sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f
+        ports: ["5432:5432"]
+        env:
+          POSTGRES_USER: foundation_platform
+          POSTGRES_PASSWORD: foundation_platform_dev_2026
+          POSTGRES_DB: foundation_platform
+        options: >-
+          --health-cmd "pg_isready -U foundation_platform -d foundation_platform"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://foundation_platform:foundation_platform_dev_2026@localhost:5432/foundation_platform
+    steps:
+      - *checkout
+      - *generate
+      - name: Set up Rust
+        uses: ./.github/actions/rust-setup
+        with:
+          workspaces: |
+            platforms/foundation-platform
+            tools/xtask
+          shared-key: rust-quality-dependencies
+          save: never
+      - name: Run migrations through the production runner
+        working-directory: platforms/foundation-platform
+        run: FOUNDATION_MIGRATOR_DATABASE_URL="$DATABASE_URL" cargo run --locked --quiet -p foundation-api --bin foundation-migrate
+      - name: Run the tests that need a database
+        env:
+          FOUNDATION_PLATFORM_RUNTIME_ENV: ci
+          FOUNDATION_PLATFORM_EXECUTION_CONTEXT: ci
+        run: cargo xtask integration foundation --affected
+
+  # The arm64 AWS images, by hand on a branch that changes one (tools/ci/change-scope.json `by_hand`): built from main's
+  # BuildKit cache, read-only, with the checks of main's release build, and one member's way through them (e2e/run.sh);
+  # nothing is pushed, joined or signed. Main bakes them once, in the release build.
+  aws-images-check:
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'aws-images-check') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    env:
+      SCCACHE_R2_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+      CI_SCCACHE_ACCESS_KEY_ID: ${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}
+      CI_SCCACHE_SECRET_ACCESS_KEY: ${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}
+    steps:
+      - *checkout
+      - *generate
+      - name: Room for the build
+        run: bash scripts/ci/release-build-runner-room.sh
+      - *pinned
+      # Only what the change reaches is built; the rest is main's newest release's (aws-images-build.py --base).
+      - name: Build and check the AWS images, push nothing
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }} # gh: the build cache is imported only at a digest main signed
+        run: python3 scripts/deploy/aws-images-build.py --check-only --base "$BASE" --out "$RUNNER_TEMP/aws" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release"
+      - uses: ./.github/actions/release-flow
+        with:
+          images: ${{ runner.temp }}/aws/images.json
+
+  # orchestration/tests/test_dagster_*.py skip where there is no Dagster. Here they run with the AWS code location's
+  # lock, and a test that still skips for want of it fails the job.
+  foundation-dagster:
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'foundation-dagster') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *generate
+      - name: Run the AWS Dagster tests with its lock
+        run: bash scripts/verify/foundation-dagster-aws.sh
+
+  gongzzang:
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'gongzzang') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: products/gongzzang
+    env:
+      RUST_BACKTRACE: 1
+      SQLX_OFFLINE: "true"
+      PNPM_AREA: gongzzang
+      PNPM_LOCK: products/gongzzang/pnpm-lock.yaml
+    steps:
+      - *checkout
+      - *generate
+      - *pinned
+      - name: Set up Rust
+        uses: ./.github/actions/rust-setup
+        with:
+          workspaces: |
+            products/gongzzang
+            tools/xtask
+          shared-key: gongzzang-dependencies
+          save: main
+      - name: Verify (fmt, clippy, test)
+        run: cargo xtask verify gongzzang --affected
+        working-directory: .
+      - name: Release build
+        run: cargo build --release
+      # Bans, licenses and sources, never advisories: what a change brings is `repo`'s, what main has the daily check's.
+      - *cargo-deny
+      - name: cargo-deny
+        run: cargo xtask ci cargo-deny products/gongzzang --locked
+        working-directory: .
+      # The generator formats its output with Biome, so the install comes first.
+      - *pnpm
+      - *node
+      - *pnpm-store
+      - *pnpm-restore
+      - run: pnpm install --frozen-lockfile
+      - name: Regenerate traffic/auth policy artifacts
+        run: cargo run -p gongzzang-api --bin generate-traffic-auth-policy
+      - name: Fail if generated policy artifacts drifted
+        run: |
+          git diff --exit-code -- \
+            services/gongzzang-api/src/traffic_auth_policy.rs \
+            apps/web/lib/api/api-proxy-client.generated.ts \
+            apps/web/lib/policies/traffic-auth-policy.generated.ts \
+            infra/security/traffic-auth-edge-policy.generated.json \
+            infra/security/aws-wafv2-edge-policy.generated.json
+
+  gongzzang-web:
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'gongzzang-web') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: products/gongzzang
+    services:
+      # The gongzzang database the web keeps its sessions in (lib/session/db.ts), migrated below.
+      postgres:
+        image: postgis/postgis:17-3.5-alpine@sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f
+        env:
+          POSTGRES_USER: gongzzang
+          POSTGRES_PASSWORD: gongzzang-ci
+          POSTGRES_DB: gongzzang
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U gongzzang"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    # Placeholders `next build` accepts (lib/env.ts wants https URLs and explicit secrets).
+    env:
+      DATABASE_URL: postgres://gongzzang:gongzzang-ci@localhost:5432/gongzzang
+      DB_POOL_MAX: "2"
+      GONGZZANG_API_URL: https://api.gongzzang.invalid
+      NAVER_MAPS_CLIENT_ID: ci-build-naver-client-id
+      ZITADEL_ISSUER: https://auth.gongzzang.invalid
+      ZITADEL_CLIENT_ID: ci-production-client
+      ZITADEL_ORGANIZATION_ID: ci-production-organization
+      ZITADEL_AUDIENCE: ci-production-audience
+      ZITADEL_REDIRECT_URI: https://gongzzang.invalid/api/auth/callback
+      SESSION_SECRET: ci-production-session-secret-32-valid-x
+      INTERNAL_AUTH_SECRET: ci-internal-auth-secret-32-valid-pad
+      NEXT_TELEMETRY_DISABLED: "1"
+      PNPM_AREA: gongzzang
+      PNPM_LOCK: products/gongzzang/pnpm-lock.yaml
+    steps:
+      - *checkout
+      - *generate
+      - *pnpm
+      - *node
+      - *pnpm-store
+      - *pnpm-restore
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      # knip: no file, export or package nothing uses (knip.jsonc).
+      - name: Biome check and unused code
+        run: pnpm lint
+      # The pre-commit hook lints staged files only; this lints them all.
+      - name: Markdown lint
+        run: pnpm markdownlint-cli2 "**/*.md" "#**/node_modules"
+      - name: Typecheck
+        run: pnpm turbo typecheck
+      # Before either lane runs, so a file no project collects is reported as
+      # itself rather than as two green lanes. Needs the
+      # install above; `vitest list --static-parse` collects without importing, so
+      # this does not touch the database service.
+      - name: Vitest lane completeness
+        run: bash scripts/ci/vitest-lane-completeness.sh
+      - name: Unit tests
+        run: pnpm turbo test
+      # gongzzang-api's migrations, in order, as its migrator applies them: the session tables are among them.
+      - name: Migrate the test database
+        shell: bash
+        run: |
+          set -euo pipefail
+          for migration in migrations/2*.sql; do
+            psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$migration"
+          done
+      - name: Database-backed integration tests
+        run: pnpm --filter=@gongzzang/web run test:integration
+      - name: Build
+        run: pnpm turbo build
+        env:
+          # next build runs in production mode; lib/env.ts requires a non-loopback
+          # postgres URL with an sslmode there. The job-level loopback DATABASE_URL is for
+          # the tests (the database service); override it for the production build only.
+          DATABASE_URL: postgres://gongzzang@db.gongzzang.invalid:5432/gongzzang?sslmode=require
+      - name: Bundle size
+        run: pnpm --filter=@gongzzang/web run test:bundle
+      # The browsers run in Playwright's own image, which holds what they load (WebKit wants 181 Debian packages); the
+      # tests and the web stay on the runner. The image is of the tests' version, by the digest of the version contract.
+      - name: Start the browsers
+        shell: bash
+        working-directory: e2e
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          image="mcr.microsoft.com/playwright:v$(jq -er '.devDependencies["@playwright/test"]' package.json)-noble"
+          digest="$(jq -er --arg image "$image" '.container_images[$image]' ../tools/technology-versions.contract.json)"
+          bash ../scripts/ci/docker-pull.sh "$image@$digest"
+          docker run --pull=never --detach --init --ipc=host --network=host --volume "$PWD:/e2e:ro" --workdir /e2e \
+            "$image@$digest" node_modules/.bin/playwright run-server --host 127.0.0.1 --port 3001
+          curl --silent --show-error --output /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:3001/
+      # The build just made, started as the image starts it (apps/web/Dockerfile), in Chrome and in an iPhone's Safari.
+      # What needs a service behind it runs on the release's images (e2e/run.sh).
+      - name: The screens on the production build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp -r apps/web/.next/static apps/web/.next/standalone/apps/web/.next/static
+          cp -r apps/web/public apps/web/.next/standalone/apps/web/public
+          # A production build takes no loopback database (lib/env.ts): the service, by a name of its own.
+          sudo tee --append /etc/hosts >/dev/null <<<"127.0.0.1 db.gongzzang.invalid"
+          pnpm --dir "$GITHUB_WORKSPACE/e2e" run test:screens
+        env:
+          PW_TEST_CONNECT_WS_ENDPOINT: ws://127.0.0.1:3001/
+          DATABASE_URL: postgres://gongzzang:gongzzang-ci@db.gongzzang.invalid:5432/gongzzang?sslmode=disable
+      - name: Upload Playwright report (on failure)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens
+          path: e2e/test-results
+          retention-days: 7
+      - &pnpm-save
+        name: Save pnpm store
+        if: ${{ github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.dir }}
+          key: node-cache-${{ env.PNPM_AREA }}-${{ runner.os }}-pnpm-${{ hashFiles(env.PNPM_LOCK) }}
+
+  gongzzang-db:
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'gongzzang-db') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: products/gongzzang
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5-alpine@sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f
+        env:
+          POSTGRES_USER: gongzzang
+          POSTGRES_PASSWORD: ci_only_changeme
+          POSTGRES_DB: gongzzang
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U gongzzang"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      RUST_BACKTRACE: 1
+      DATABASE_URL: postgres://gongzzang:ci_only_changeme@localhost:5432/gongzzang
+    steps:
+      - *checkout
+      - *generate
+      - name: Set up Rust
+        uses: ./.github/actions/rust-setup
+        with:
+          workspaces: |
+            products/gongzzang
+            tools/xtask
+          shared-key: gongzzang-dependencies
+          save: never
+      - name: Restore sqlx-cli
+        id: sqlx-cli
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/sqlx
+            ~/.cargo/bin/cargo-sqlx
+          key: sqlx-cli-0.8.6-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install sqlx-cli
+        env:
+          SQLX_CLI_CACHED: ${{ steps.sqlx-cli.outputs.cache-hit }}
+        run: |
+          if [ "${SQLX_CLI_CACHED}" != true ]; then
+            cargo install sqlx-cli --version 0.8.6 --locked --no-default-features --features postgres,rustls
+          fi
+      - name: Save sqlx-cli
+        if: ${{ github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/sqlx
+            ~/.cargo/bin/cargo-sqlx
+          key: sqlx-cli-0.8.6-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Apply migrations
+        run: sqlx migrate run --source migrations
+      - name: Check committed SQLx metadata is current
+        run: cargo sqlx prepare --workspace --check
+      # Each drops and creates its own database.
+      - name: Schema invariants of the full migration chain
+        env:
+          DATABASE_URL: postgres://gongzzang:ci_only_changeme@localhost:5432/gongzzang_migration_smoke
+        run: |
+          bash tests/migrations/test_v001_full.sh
+          bash tests/migrations/test_v002_audit_immutable.sh
+      - name: Run the tests that need a database
+        run: cargo xtask integration gongzzang postgres
+        working-directory: .
+
+  identity:
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'identity') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: platforms/identity-platform
+    services:
+      identity_postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_DB: identity
+          POSTGRES_USER: identity_admin
+          POSTGRES_PASSWORD: identity_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U identity_admin -d identity"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      IDENTITY_ROLE_GRANT_TEST_DATABASE_URL: postgres://identity_admin:identity_ci@localhost:5432/identity
+      IDENTITY_PROVISIONER_TEST_DATABASE_URL: postgres://identity_admin:identity_ci@localhost:5432/identity
+      IDENTITY_MIGRATOR_DATABASE_URL: postgres://identity_admin:identity_ci@localhost:5432/identity
+    steps:
+      - *checkout
+      - *generate
+      - *pinned
+      - name: Set up Rust
+        uses: ./.github/actions/rust-setup
+        with:
+          workspaces: |
+            platforms/identity-platform
+            tools/xtask
+          shared-key: identity-dependencies
+          save: main
+      - name: Verify (fmt, clippy, test)
+        run: cargo xtask verify identity --affected
+        working-directory: .
+      - name: Verify the OpenAPI contract
+        run: |
+          cargo run --locked --quiet -p identity-api --bin export-openapi -- /tmp/identity.v1.json
+          diff -u generated/openapi/identity.v1.json /tmp/identity.v1.json
+      - *cargo-deny
+      - name: cargo-deny
+        run: cargo xtask ci cargo-deny platforms/identity-platform --locked
+        working-directory: .
+      - name: Migrate the identity contract database
+        run: cargo run --locked -p identity-database-migrator
+      - name: Run identity live database contracts
+        run: cargo xtask integration identity postgres --affected
+        working-directory: .
+
+  dawneer:
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'dawneer') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PNPM_AREA: dawneer
+      PNPM_LOCK: consoles/dawneer/web/pnpm-lock.yaml
+    steps:
+      - *checkout
+      - *generate
+      - *pinned
+      - name: Set up Rust
+        uses: ./.github/actions/rust-setup
+        with:
+          workspaces: |
+            consoles/dawneer
+            tools/xtask
+          shared-key: dawneer-dependencies
+          save: main
+      - *pnpm
+      - *node
+      - *pnpm-store
+      - *pnpm-restore
+      - name: Verify (fmt, clippy, test)
+        run: cargo xtask verify dawneer --affected
+      - *cargo-deny
+      - name: cargo-deny
+        run: cargo xtask ci cargo-deny consoles/dawneer --locked
+      - *pnpm-save
+
+  # A worker branch's push plans every stack with the plan role, which trusts only such a push (contract
+  # ci.plan.branch_ref); any other event validates them without a role. A push to main has aws-apply.yml's own plan.
+  infra-plan:
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'infra-plan') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write # the plan role's token
+    env:
+      # aws-stack.py keeps each stack's inputs record (contract ci.stack_inputs) only in main's workflows.
+      INPUTS_RECORD: "1"
+    steps:
+      - *checkout
+      - *generate
+      - name: Install OpenTofu
+        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Name the AWS roles from the platform contract
+        id: aws
+        run: python3 scripts/ci/aws-role.py plan
+      - name: Assume the plan role
+        if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/')) || github.event_name == 'merge_group' }}
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ steps.aws.outputs.plan }}
+          aws-region: ${{ steps.aws.outputs.region }}
+          role-session-name: aws-plan-${{ github.run_id }}
+          role-duration-seconds: 3600
+      - name: Plan every stack on a worker branch, or validate on any other event
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py presubmit --ref origin/main
+
+  # What reads every area, so every change runs it. Each check runs whether or not the one before it passed.
+  repo:
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'repo') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5-alpine@sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["127.0.0.1:5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s
+          --health-retries 30
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+    steps:
+      # With every file of every commit: the secret scan reads them all.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - *generate
+      - *pinned
+      # Main fills and saves the cache every job that downloads a pinned release binary restores.
+      # shortcut: [scale-ledger S81] a bumped tool's old version stays in aqua's root (`aqua install` does not
+      # refresh the last-use time `aqua vacuum` reads); the cache budget's max_mb flags the growth, then bump v1.
+      - name: Fill pinned release binaries
+        if: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          python3 scripts/ci/fetch_pinned.py prefetch --prune
+          python3 scripts/ci/aqua.py install
+      - name: Save pinned release binaries
+        uses: ./.github/actions/pinned-cache
+        with:
+          mode: save
+      - name: Set up Rust
+        uses: ./.github/actions/rust-setup
+        with:
+          workspaces: |
+            tools/xtask
+          shared-key: xtask
+          save: never
+      # Every repository-wide tool and its rules (lefthook.yml `checks`), the same list a laptop runs.
+      - name: Repository checks
+        run: python3 scripts/ci/aqua.py exec -- lefthook run checks
+      - name: Secrets in every commit
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/gitleaks-scan.sh
+      # squawk publishes no Windows binary, so it runs here alone: a migration this branch adds breaks nothing the
+      # running release reads (.squawk.toml). A merged migration is never edited, so it is not judged again.
+      - name: Migrations only add
+        if: ${{ !cancelled() }}
+        run: |
+          git diff --name-only --diff-filter=d origin/main... -- 'platforms/foundation-platform/migrations/*.sql' \
+            | xargs -r python3 scripts/ci/aqua.py exec -- squawk --config .squawk.toml
+      # PostgreSQL takes every area's migrations in order: on 2026-12-21 an index over a STABLE function passed its
+      # branch, and every deploy stopped at the migrate step. A Worker's own (services/) are SQLite's, for D1.
+      - name: Apply each area's migrations to an empty database
+        if: ${{ !cancelled() }}
+        run: |
+          for folder in $(git ls-files '*/migrations/*.sql' ':!*/services/*' | xargs -n1 dirname | sort -u); do
+            database="$(basename "$(dirname "$folder")" | tr - _)"
+            createdb "$database"
+            for file in "$folder"/*.sql; do
+              psql -d "$database" -qX -v ON_ERROR_STOP=1 --single-transaction -f "$file"
+            done
+          done
+      - name: Judge the declared tables' changes against what the reconciler makes
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci/lakekeeper-migration-check.py
+      - name: Internal links and generated files
+        if: ${{ !cancelled() }}
+        run: |
+          bash scripts/ci/lychee-docs.sh
+          python3 scripts/ci/verify_change.py generated
+      - name: Script tests
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+          python3 -m unittest scripts/catalog/test_sync_technology_versions.py scripts/catalog/test_render_data_contracts.py
+          python3 scripts/catalog/test_pipeline_graph.py
+          python3 scripts/catalog/test_pipeline_graph_connectivity.py
+          bash scripts/catalog/declared-definitions-self-test.sh
+          bash scripts/deploy/foundation-release-build-self-test.sh
+          bash scripts/ci/release-push-self-test.sh
+          PYTHONPATH=platforms/intelligence-platform/jobs/document_text \
+            python3 -m unittest discover -s platforms/intelligence-platform/jobs/document_text/tests -p 'test_*.py'
+          python3 -m unittest discover -s platforms/intelligence-platform/jobs/model_runtime/tests -p 'test_*.py'
+      - name: xtask's own checks
+        if: ${{ !cancelled() }}
+        run: cargo xtask verify tooling
+      - name: REUSE license compliance
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/reuse-lint.sh
+      # A change fails only on the advisories its own lockfile changes bring; dependency-advisories.yml scans
+      # everything daily. The script first refuses a planted advisory.
+      - name: OSV vulnerabilities the change brings
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/osv-scan.sh
+      - name: Upload supply-chain artifacts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repository-supply-chain
+          path: target/supply-chain/
+          if-no-files-found: warn
+
+  # The one result a merge waits for. A job `plan` named must have succeeded, so a cancelled job, a failed plan, or a
+  # named job that was skipped is red; only a job `plan` did not name may be skipped.
+  required:
+    needs: [plan, foundation-rust, foundation-suites, foundation-supply-chain, foundation-db, aws-images-check, foundation-dagster, gongzzang, gongzzang-web, gongzzang-db, identity, dawneer, infra-plan, repo]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job the plan named succeeded
+        shell: bash
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          not_passed="$(jq -r '(.plan.outputs.jobs // "[]" | fromjson) as $named
+            | (($named - keys)[] | "\(.) is not here"),
+              (to_entries[]
+                | select(.value.result != "success" and (.value.result != "skipped" or (.key | IN("plan", $named[]))))
+                | "\(.key) ended \(.value.result)")
+            | "::error::\(.)"' <<<"$NEEDS")"
+          echo "$not_passed"
+          test -z "$not_passed"

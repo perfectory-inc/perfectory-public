@@ -55,8 +55,8 @@ class FailedJobsTest(unittest.TestCase):
 
 class RenderTest(unittest.TestCase):
     def test_the_summary_names_each_job_and_its_runs(self) -> None:
-        body = mh.render({("Foundation Platform CI", "Rust quality"): [seen(4, "fail", "main"), seen(5, "fail", "main")]})
-        self.assertIn("| Foundation Platform CI | Rust quality | [main](https://example.invalid/4), [main](https://example.invalid/5) |", body)
+        body = mh.render({("ci", "Rust quality"): [seen(4, "fail", "main"), seen(5, "fail", "main")]})
+        self.assertIn("| ci | Rust quality | [main](https://example.invalid/4), [main](https://example.invalid/5) |", body)
         self.assertIn("main 에 push 해요.", body)
 
     def test_the_verdict_is_a_count_and_one_json_annotation_per_job(self) -> None:
@@ -116,8 +116,8 @@ class ObserveTest(unittest.TestCase):
 
     def test_a_job_s_later_success_in_a_failed_run_on_main_clears_it(self) -> None:
         def run(id_: int, hour: int, branch: str = "main") -> dict:
-            return {"id": id_, "name": "Foundation Platform CI", "event": "push", "head_branch": branch, "workflow_id": 9,
-                    "path": ".github/workflows/foundation-ci.yml", "html_url": f"https://x/{id_}", "head_sha": f"{id_}" * 40,
+            return {"id": id_, "name": "ci", "event": "push", "head_branch": branch, "workflow_id": 9,
+                    "path": ".github/workflows/ci.yml", "html_url": f"https://x/{id_}", "head_sha": f"{id_}" * 40,
                     "updated_at": f"2026-12-21T{hour:02d}:00:00Z"}
         jobs = {1: [{"name": "smoke", "conclusion": "failure", "steps": [{"conclusion": "failure"}]}],
                 2: [{"name": "smoke", "conclusion": "success"}, {"name": "rust", "conclusion": "failure", "steps": [{"conclusion": "failure"}]}]}
@@ -134,11 +134,11 @@ class ObserveTest(unittest.TestCase):
 
         saved, mh.api = mh.api, api
         try:
-            found = mh.observe("o/r", self.NOW, False, frozenset({"foundation-ci.yml"}))
+            found = mh.observe("o/r", self.NOW, False, frozenset({"ci.yml"}))
         finally:
             mh.api = saved
-        self.assertEqual(mh.red(found[("Foundation Platform CI", "smoke")]), [])
-        self.assertEqual(len(mh.red(found[("Foundation Platform CI", "rust")])), 1)
+        self.assertEqual(mh.red(found[("ci", "smoke")]), [])
+        self.assertEqual(len(mh.red(found[("ci", "rust")])), 1)
 
 
 class BlameTest(unittest.TestCase):
@@ -157,10 +157,10 @@ class BlameTest(unittest.TestCase):
             sha = path.rsplit("/", 1)[1][0]
             return {"files": [{"filename": f} for f in next(c[2] for c in commits if c[0] == sha)]}
 
-        streak = [dict(seen(3, "fail", "main"), sha="r" * 40, workflow_id=9, file="foundation-ci.yml")]
+        streak = [dict(seen(3, "fail", "main"), sha="r" * 40, workflow_id=9, file="ci.yml")]
         saved = (mh.api, mh.selector_answer)
         mh.api = api
-        mh.selector_answer = lambda _file, changed, root=None: next(in_scope[f] for f in changed)
+        mh.selector_answer = lambda _file, _job, changed, root=None: next(in_scope[f] for f in changed)
         try:
             return mh.blame("o/r", "Python suites", streak, lambda: {"feat: b": "w/t4-ssot5"}, ends=lambda: ends)
         finally:
@@ -186,6 +186,21 @@ class BlameTest(unittest.TestCase):
         self.assertIsNone(mh.blame("o/r", "j", [seen(3, "stuck", "main")], dict))
 
 
+class SelectorAnswerTest(unittest.TestCase):
+    """A red job is blamed on what that job reads, not on what its workflow reads."""
+
+    def test_a_job_answers_for_itself(self) -> None:
+        changed = {"consoles/dawneer/web/src/main.tsx"}
+        self.assertIs(mh.selector_answer("ci.yml", "dawneer", changed), True)
+        self.assertIs(mh.selector_answer("ci.yml", "identity", changed), False)
+        self.assertIs(mh.selector_answer("ci.yml", "repo", changed), True)  # every change runs it
+        self.assertIs(mh.selector_answer("foundation-release-build.yml", "Build the AWS images", changed), False)
+
+    def test_a_job_that_only_reads_the_others_says_nothing(self) -> None:
+        for job in ("plan", "required", "gone"):
+            self.assertIsNone(mh.selector_answer("ci.yml", job, {"docs/x.md"}))
+
+
 class PushesOfTest(unittest.TestCase):
     """A commit's push is the next push end at or after it; pushes not known end to end are none."""
 
@@ -207,7 +222,7 @@ def suspect(sha: str, in_scope: bool | None, subject: str = "feat: b", branch: s
 class RevertTargetTest(unittest.TestCase):
     """Owner 2026-12-18: main reverts a culprit only when it is certain; anything else is told only."""
 
-    A = ("Foundation Platform CI", "Python suites")
+    A = ("ci", "Python suites")
     B = ("Identity CI", "Rust quality")
 
     def target(self, blamed: dict, stalled: dict | None = None) -> dict | None:
@@ -246,11 +261,11 @@ class RevertTargetTest(unittest.TestCase):
         self.assertIsNone(self.target({self.B: [suspect("b", True)]}, stalled))
         self.assertEqual(self.target({self.A: [suspect("a", True)], self.B: [suspect("b", True)]}, stalled)[0]["full_sha"], "a" * 40)
 
-    def test_the_outputs_carry_the_full_sha_its_branch_and_the_red_workflow_files(self) -> None:
-        found = {self.A: [dict(seen(1, "fail", "main"), file="foundation-ci.yml")], self.B: [seen(2, "stuck", "main")]}
+    def test_the_outputs_carry_the_full_sha_its_branch_and_the_red_jobs(self) -> None:
+        found = {self.A: [dict(seen(1, "fail", "main"), file="ci.yml")], self.B: [seen(2, "stuck", "main")]}
         got = mh.revert_outputs([suspect("b", True)], found)
         self.assertEqual(got, {"revert": "b" * 40, "revert_subject": "feat: b", "revert_branch": "w/t4-ssot5",
-                               "red_workflows": '["foundation-ci.yml"]'})
+                               "red_jobs": '{"ci.yml": ["Python suites"]}'})
         got = mh.revert_outputs([suspect("a", False, branch=None), suspect("b", True, subject="feat: c")], found)
         self.assertEqual((got["revert"], got["revert_subject"], got["revert_branch"]),
                          (f"{'a' * 40} {'b' * 40}", "feat: c 외 1개", "w/t4-ssot5"))
@@ -304,7 +319,7 @@ class MainTest(unittest.TestCase):
 
     def test_red_fails_the_run_and_names_the_jobs(self) -> None:
         # 2026-11-14..18: issues disabled, the nightly red five nights, every run green.
-        observed = {("Foundation Platform CI", "Postgres integration tests"): [seen(1, "fail", "main")]}
+        observed = {("ci", "Postgres integration tests"): [seen(1, "fail", "main")]}
         code, out = self.run_main(observed)
         self.assertEqual(code, 1)
         self.assertIn("::error title=main-red-count::1", out)
@@ -312,11 +327,11 @@ class MainTest(unittest.TestCase):
 
     def test_red_writes_the_revert_outputs_for_the_revert_job(self) -> None:
         output = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory())) / "output"
-        observed = {("Foundation Platform CI", "Python suites"): [dict(seen(1, "fail", "main"), file="foundation-ci.yml")]}
+        observed = {("ci", "Python suites"): [dict(seen(1, "fail", "main"), file="ci.yml")]}
         with unittest.mock.patch.dict(mh.os.environ, {"GITHUB_OUTPUT": str(output)}):
             self.run_main(observed)
         self.assertEqual(output.read_text(encoding="utf-8"),
-                         'revert=\nrevert_subject=\nrevert_branch=\nred_workflows=["foundation-ci.yml"]\n')
+                         'revert=\nrevert_subject=\nrevert_branch=\nred_jobs={"ci.yml": ["Python suites"]}\n')
 
     def test_a_culprit_already_reverted_on_main_or_unreadable_history_is_not_reverted_again(self) -> None:
         sha = "c" * 40
@@ -334,15 +349,6 @@ class MainTest(unittest.TestCase):
             self.assertFalse(mh.launch_gate_on("o/r"))
         with unittest.mock.patch.object(mh, "api", side_effect=mh.GitHubUnreadable("502")):
             self.assertTrue(mh.launch_gate_on("o/r"))
-
-    def test_the_compiler_cache_fill_failing_on_main_is_a_warning_not_red(self) -> None:
-        """The fill gates nothing; its failure is seen, and main stays green."""
-        fill = dict(seen(1, "fail", "main"), file="ci-compiler-cache-fill.yml")
-        code, out = self.run_main({("ci-compiler-cache-fill", "Fill the Rust job's objects"): [fill]})
-        self.assertEqual(code, 0)
-        self.assertIn("::warning title=main-warn::", out)
-        self.assertIn("Fill the Rust job's objects", out)
-        self.assertNotIn("main-red", out)
 
     def test_green_passes(self) -> None:
         code, out = self.run_main({})

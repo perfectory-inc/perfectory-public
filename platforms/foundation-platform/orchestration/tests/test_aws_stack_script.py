@@ -821,7 +821,7 @@ class TheReleaseAnApplyRunApplies(unittest.TestCase):
         self.assertEqual(concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}")
         # A replaced build's commit is skipped, so the scope counts changes since the newest whole release, never
         # since the push before (which would drop a skipped commit's change behind a commit outside the scope).
-        steps = {step.get("id"): step for step in workflow["jobs"]["scope"]["steps"] if step.get("id")}
+        steps = {step.get("id"): step for step in workflow["jobs"]["plan"]["steps"] if step.get("id")}
         self.assertEqual(steps["select"]["env"]["CHANGE_SCOPE_BASE"], "${{ steps.released.outputs.base }}")
         self.assertIn('aws-stack.py newest --ref "$HEAD_COMMIT^"', steps["released"]["run"])
         self.assertIn('|| base=""', steps["released"]["run"])
