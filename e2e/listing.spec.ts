@@ -107,8 +107,8 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await expect(card).toHaveCount(0);
   });
 
+  const staff = await person(browser, refused);
   await test.step("직원이 콘솔에서 승인한다", async () => {
-    const staff = await person(browser, refused);
     await staff.goto(consoleUrl);
     await staff.getByRole("link", { name: "로그인" }).or(staff.getByRole("button", { name: "로그인" })).click();
     await staff.locator('input[name="loginName"]').fill(setting("STAFF_LOGIN"));
@@ -121,6 +121,15 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await expect(staff.getByText(words)).toBeVisible();
     await staff.getByRole("button", { name: "게시", exact: true }).click();
     await expect(staff.getByText("(으)로 기록했습니다")).toBeVisible();
+  });
+
+  await test.step("직원이 자료 하나를 열어 칸 목록을 본다", async () => {
+    await staff.goto(`${consoleUrl}/#/flow/catalog`);
+    await staff.getByPlaceholder("표 이름이나 설명").fill("silver.parcel_boundary");
+    await staff.getByRole("button", { name: "찾기", exact: true }).click();
+    await staff.getByRole("listitem").getByRole("button", { name: "silver.parcel_boundary" }).click();
+    await expect(staff.getByRole("columnheader", { name: "칸" })).toBeVisible();
+    await expect(staff.getByRole("cell", { name: "pnu", exact: true })).toBeVisible();
   });
 
   await test.step("누구에게나 사진과 함께 보인다", async () => {
