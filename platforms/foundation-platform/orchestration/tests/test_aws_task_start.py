@@ -8,6 +8,8 @@ pre-deploy.sh, which runs here against a fake `aws` (and a `sleep` that only rec
 
 from __future__ import annotations
 
+import datetime
+import json
 import os
 import pathlib
 import re
@@ -22,17 +24,24 @@ START = aws_stack.contract()["ecs"]["task_start"]
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = aws_stack.BASE / "pre-deploy.sh"
 TASK = "arn:aws:ecs:ap-northeast-2:000000000000:task/synthetic/{}"
-# A fake `aws`: records each subcommand; run-task answers the next line of STARTS, the start's poll the next of STATES;
+# A fake `aws`: records each subcommand; list-tasks answers the tasks of LEFT (its JSON is describe-tasks' answer to a
+# call without a query), and stop-task records the task too; run-task answers the next line of STARTS, the start's poll the next of STATES;
 # the task then has stopped with every container exited 0, or with FAILED's containers not.
 FAKE_AWS = """#!/usr/bin/env bash
-echo "$2" >> "$CALLS"
-query=""; previous=""
-for word in "$@"; do [ "$previous" = --query ] && query="$word"; previous="$word"; done
+query=""; previous=""; stopped=""
+for word in "$@"; do
+  [ "$previous" = --query ] && query="$word"
+  [ "$2" = stop-task ] && [ "$previous" = --task ] && [ "${word#*left}" != "$word" ] && stopped=" ${word##*/}"
+  previous="$word"
+done
+echo "$2$stopped" >> "$CALLS"
 next() { head -n 1 "$1"; tail -n +2 "$1" > "$1.next"; mv "$1.next" "$1"; }
 case "$2" in
+  list-tasks) [ -s "$LEFT" ] && echo "arn:left"; true ;;
   run-task) next "$STARTS" ;;
   describe-tasks)
     case "$query" in
+      '') cat "$LEFT" ;;
       *lastStatus,*) next "$STATES" ;;
       'tasks[0].lastStatus') echo STOPPED ;;
       *exitCode*) [ -z "${FAILED:-}" ] || printf '%s\n' "$FAILED" ;;
@@ -58,7 +67,8 @@ class OneRule(unittest.TestCase):
 
 
 class PreDeploy(unittest.TestCase):
-    def run_script(self, starts: list[str], states: list[str], failed: str = "") -> tuple[int, list[str], str]:
+    def run_script(self, starts: list[str], states: list[str], failed: str = "",
+                   left: list[dict] | None = None) -> tuple[int, list[str], str]:
         bash = shutil.which("bash")
         if bash is None or shutil.which("python3") is None:
             self.skipTest("no bash and python3 here")
@@ -69,13 +79,28 @@ class PreDeploy(unittest.TestCase):
                 (work / name).chmod(0o755)
             for name, lines in (("starts", starts), ("states", states)):
                 (work / name).write_text("".join(f"{line}\n" for line in lines), encoding="utf-8", newline="\n")
+            (work / "left").write_text(json.dumps({"tasks": left}) if left else "", encoding="utf-8")
             env = {**os.environ, "PATH": f"{work}{os.pathsep}{os.environ['PATH']}", "CALLS": str(work / "calls"),
-                   "STARTS": str(work / "starts"), "STATES": str(work / "states"), "REGION": "ap-northeast-2",
+                   "LEFT": str(work / "left"), "STARTS": str(work / "starts"), "STATES": str(work / "states"), "REGION": "ap-northeast-2",
                    "CLUSTER": "synthetic", "SUBNETS": "subnet-a", "SECURITY_GROUP": "sg-a",
                    "TASK_DEFINITION": "synthetic-migrate:1", "WAIT_MINUTES": "60", "FAILED": failed}
             done = subprocess.run([bash, str(SCRIPT)], env=env, capture_output=True, text=True, check=False)
-            calls = (work / "calls").read_text(encoding="utf-8").splitlines()
+            first, *calls = (work / "calls").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(first, "list-tasks")
             return done.returncode, calls, done.stderr
+
+    def test_only_an_earlier_rollout_s_dead_task_is_stopped_before_the_step_starts(self) -> None:
+        def task(name: str, minutes: int, status: str, code: int | None) -> dict:
+            made = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=minutes)
+            exited = {} if code is None else {"exitCode": code}
+            return {"taskArn": TASK.format(name), "createdAt": made.isoformat(), "lastStatus": status,
+                    "containers": [{"name": "migrate", **exited}, {"name": "finalize"}]}
+        code, calls, stderr = self.run_script(
+            [f"{TASK.format('t1')}\t"], ["RUNNING\tNone"],
+            left=[task("left-dead", 5000, "PENDING", 1), task("left-this-rollout", 5, "PENDING", 1),
+                  task("left-running", 5000, "RUNNING", 1), task("left-starting", 5000, "PENDING", None)])
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(calls[:3], ["describe-tasks", "stop-task left-dead", "run-task"])
 
     def test_a_start_fargate_refuses_is_asked_again_after_the_first_wait(self) -> None:
         code, calls, _ = self.run_script(

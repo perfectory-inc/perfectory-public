@@ -43,6 +43,27 @@ again() {
   pause=$((pause * rate > most ? most : pause * rate))
 }
 
+# A step that failed before it stopped its own dead task (a container exited non-zero, so the next one waits for good)
+# leaves that task PENDING without end (2026-12-20: four). Older than a step's whole wait, no step waits for it any longer:
+# stop it. A task that runs, or whose containers have not failed, is never one of these.
+left="$(aws ecs list-tasks --region "$REGION" --cluster "$CLUSTER" --started-by perfectory-platform-rollout \
+  --query 'taskArns[]' --output text)"
+if [ -n "$left" ] && [ "$left" != None ]; then
+  # shellcheck disable=SC2086 # one word per task
+  aws ecs describe-tasks --region "$REGION" --cluster "$CLUSTER" --tasks $left --output json >"$answer"
+  dead="$(python3 -c 'import datetime, json, sys
+old = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=int(sys.argv[2]))
+for task in json.load(open(sys.argv[1], encoding="utf-8"))["tasks"]:
+    waits = task["lastStatus"] in ("PROVISIONING", "PENDING", "ACTIVATING")
+    if waits and datetime.datetime.fromisoformat(task["createdAt"]) < old and any(c.get("exitCode") for c in task["containers"]):
+        print(task["taskArn"])' "$answer" "$WAIT_MINUTES")"
+  for task in $dead; do
+    aws ecs stop-task --region "$REGION" --cluster "$CLUSTER" --task "$task" \
+      --reason "a container exited non-zero before the task ran, in an earlier rollout" >/dev/null
+    printf 'pre-deploy: stopped task %s, which an earlier rollout left waiting for a container that failed\n' "${task##*/}"
+  done
+fi
+
 while :; do
   # shellcheck disable=SC2016 # the backticks are a JMESPath literal for the AWS CLI, not a command substitution
   if ! started="$(aws ecs run-task --region "$REGION" --cluster "$CLUSTER" --task-definition "$TASK_DEFINITION" \
