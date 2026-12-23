@@ -866,7 +866,8 @@ async fn a_listing_closed_past_its_period_leaves_with_its_events() -> TestResult
             .bind(&public)
             .execute(&pool)
             .await?;
-        assert_eq!(foundation_listing_api::rehome::left_keys(&pool).await?, [public], "the old public address is purged");
+        let left = foundation_listing_api::rehome::left_keys(&pool, "media/listing-photo/sha256/").await?;
+        assert_eq!(left, [public, photo('c')], "the old public address is purged, and the one it moved to");
         assert_eq!(photos_past_retention(&pool, &keep()).await?, vec![photo('a')], "the shared photo stays");
         let erased = erase_owners(&pool, &contract, &lifecycle, &[], &keep()).await?;
         assert_eq!(erased, Erased { listings_expired: 1, ..Erased::default() });

@@ -210,23 +210,28 @@ pub async fn run(
             .with_context(|| format!("listing {}", next["listing_id"]))?;
     }
     summary["written"] = json!(plan.next.len());
-    let left = left_keys(pool).await?;
+    let left = left_keys(pool, &photos.photo_head()).await?;
     photos.purge(&left).await?;
     summary["purged"] = json!(left.len());
     Ok(summary)
 }
 
-/// Every public key a version of a listing named: the edge caches each a year, so the addresses the photos left are
-/// purged like a hidden photo's (a key purged again is harmless).
+/// Every public key a version of a listing named, and the key it moved to under `private`.
+///
+/// The edge caches each a year, so the addresses the photos left are purged like a hidden photo's (a key purged again is
+/// harmless). The keys they moved to are still shown; a purge has their sizes made again, which tells whether the edge
+/// drops a size it is told to.
 ///
 /// # Errors
 /// The store refuses the read.
-pub async fn left_keys(pool: &PgPool) -> anyhow::Result<Vec<String>> {
+pub async fn left_keys(pool: &PgPool, private: &str) -> anyhow::Result<Vec<String>> {
     Ok(sqlx::query_scalar(
-        "SELECT DISTINCT photo FROM listing.listing_version, \
-         jsonb_array_elements_text(coalesce(attributes->'photos', '[]')) AS photo WHERE starts_with(photo, $1)",
+        "SELECT DISTINCT key FROM listing.listing_version, \
+         jsonb_array_elements_text(coalesce(attributes->'photos', '[]')) AS photo, \
+         unnest(ARRAY[photo, $2 || substr(photo, length($1) + 1)]) AS key WHERE starts_with(photo, $1) ORDER BY key",
     )
     .bind(PUBLIC)
+    .bind(private)
     .fetch_all(pool)
     .await?)
 }
