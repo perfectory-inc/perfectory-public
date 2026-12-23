@@ -25,6 +25,8 @@ pub enum ClosedReason {
     Reported,
     /// Its owner left.
     MemberLeft,
+    /// Its office or business closed for good.
+    OrganizationClosed,
     /// It was given up before it was ever out.
     Discarded,
 }
@@ -86,6 +88,8 @@ pub enum Step {
     TakeDown,
     /// Its owner's leaving ends it.
     Erase,
+    /// Its office's or business's closing for good ends it.
+    WindUp,
 }
 
 /// Where `step` takes a listing sold by `way`, or `None` when there is no such step from here.
@@ -96,7 +100,7 @@ pub const fn next(
     way: Way,
     step: Step,
 ) -> Option<(Publication, Revision)> {
-    use ClosedReason::{Discarded, MemberLeft, Reported, Sold};
+    use ClosedReason::{Discarded, MemberLeft, OrganizationClosed, Reported, Sold};
     use Publication::{Closed, Published, Unpublished};
     use Revision::{Draft, InReview, Rejected};
 
@@ -119,7 +123,9 @@ pub const fn next(
 
         (Step::Discard, Unpublished, Draft | Rejected) => (Closed(Discarded), Revision::None),
         (Step::Discard, _, Draft | Rejected)
-        | (Step::Erase, Closed(_), Draft | InReview | Rejected) => (publication, Revision::None),
+        | (Step::Erase | Step::WindUp, Closed(_), Draft | InReview | Rejected) => {
+            (publication, Revision::None)
+        }
 
         // Whatever is being changed ends with it: approved afterwards, it would bring the listing back.
         (Step::Close(Ending::Sold), Published, _) => (Closed(Sold), Revision::None),
@@ -129,6 +135,7 @@ pub const fn next(
         // One its lister closed before the decision too, or they would publish it again.
         (Step::TakeDown, Published | Closed(_), _) => (Closed(Reported), Revision::None),
         (Step::Erase, Unpublished | Published, _) => (Closed(MemberLeft), Revision::None),
+        (Step::WindUp, Unpublished | Published, _) => (Closed(OrganizationClosed), Revision::None),
 
         _ => return None,
     })
@@ -181,7 +188,7 @@ mod tests {
 
     use super::{ClosedReason, Ending, Publication, Revision, State, Step, Way};
 
-    const STEPS: [(&str, Step); 12] = [
+    const STEPS: [(&str, Step); 13] = [
         (
             "edit",
             Step::Edit {
@@ -204,6 +211,7 @@ mod tests {
         ("close", Step::Close(Ending::Withdrawn)),
         ("take down", Step::TakeDown),
         ("erase", Step::Erase),
+        ("wind up", Step::WindUp),
     ];
 
     /// Every step of every state, the rest being none. `direct` and `brokered` are the steps of one way alone.
@@ -213,15 +221,18 @@ mod tests {
         unpublished draft    | brokered publish -> published none
         unpublished draft    | discard          -> discarded none
         unpublished draft    | erase            -> member_left none
+        unpublished draft    | wind up          -> organization_closed none
 
         unpublished in_review | approve  -> published none
         unpublished in_review | reject   -> unpublished rejected
         unpublished in_review | withdraw -> unpublished draft
         unpublished in_review | erase    -> member_left none
+        unpublished in_review | wind up  -> organization_closed none
 
         unpublished rejected | edit, edit where -> unpublished draft
         unpublished rejected | discard          -> discarded none
         unpublished rejected | erase            -> member_left none
+        unpublished rejected | wind up          -> organization_closed none
 
         published none | edit                -> published none
         published none | brokered edit where -> published none
@@ -230,6 +241,7 @@ mod tests {
         published none | close               -> withdrawn none
         published none | take down           -> reported none
         published none | erase               -> member_left none
+        published none | wind up             -> organization_closed none
 
         published draft | edit, edit where -> published draft
         published draft | direct submit    -> published in_review
@@ -239,6 +251,7 @@ mod tests {
         published draft | close            -> withdrawn none
         published draft | take down        -> reported none
         published draft | erase            -> member_left none
+        published draft | wind up          -> organization_closed none
 
         published in_review | approve   -> published none
         published in_review | reject    -> published rejected
@@ -247,6 +260,7 @@ mod tests {
         published in_review | close     -> withdrawn none
         published in_review | take down -> reported none
         published in_review | erase     -> member_left none
+        published in_review | wind up   -> organization_closed none
 
         published rejected | edit, edit where -> published draft
         published rejected | discard          -> published none
@@ -254,6 +268,7 @@ mod tests {
         published rejected | close            -> withdrawn none
         published rejected | take down        -> reported none
         published rejected | erase            -> member_left none
+        published rejected | wind up          -> organization_closed none
 
         withdrawn none | edit, edit where -> withdrawn draft
         withdrawn none | take down        -> reported none
@@ -261,17 +276,17 @@ mod tests {
         withdrawn draft | edit, edit where -> withdrawn draft
         withdrawn draft | direct submit    -> withdrawn in_review
         withdrawn draft | brokered publish -> published none
-        withdrawn draft | discard, erase   -> withdrawn none
+        withdrawn draft | discard, erase, wind up -> withdrawn none
         withdrawn draft | take down        -> reported none
 
         withdrawn in_review | approve   -> published none
         withdrawn in_review | reject    -> withdrawn rejected
         withdrawn in_review | withdraw  -> withdrawn draft
-        withdrawn in_review | erase     -> withdrawn none
+        withdrawn in_review | erase, wind up -> withdrawn none
         withdrawn in_review | take down -> reported none
 
         withdrawn rejected | edit, edit where -> withdrawn draft
-        withdrawn rejected | discard, erase   -> withdrawn none
+        withdrawn rejected | discard, erase, wind up -> withdrawn none
         withdrawn rejected | take down        -> reported none
     ";
 
@@ -287,6 +302,7 @@ mod tests {
                 "withdrawn" => Publication::Closed(ClosedReason::Withdrawn),
                 "reported" => Publication::Closed(ClosedReason::Reported),
                 "member_left" => Publication::Closed(ClosedReason::MemberLeft),
+                "organization_closed" => Publication::Closed(ClosedReason::OrganizationClosed),
                 "discarded" => Publication::Closed(ClosedReason::Discarded),
                 other => panic!("{other} is no publication"),
             },
@@ -382,6 +398,7 @@ mod tests {
         for reason in [
             ClosedReason::Sold,
             ClosedReason::MemberLeft,
+            ClosedReason::OrganizationClosed,
             ClosedReason::Discarded,
         ] {
             let closed = Publication::Closed(reason);
@@ -423,6 +440,7 @@ mod tests {
                     Step::Close(Ending::Withdrawn),
                     Step::TakeDown,
                     Step::Erase,
+                    Step::WindUp,
                 ] {
                     let to = super::next(publication, revision, way, step);
                     assert!(
@@ -457,8 +475,7 @@ mod tests {
         for way in WAYS {
             for (publication, revision) in reached(way) {
                 let lives = STEPS.iter().any(|(_, step)| {
-                    *step != Step::Erase
-                        && *step != Step::TakeDown
+                    !matches!(step, Step::Erase | Step::WindUp | Step::TakeDown)
                         && super::next(publication, revision, way, *step).is_some()
                 });
                 assert_eq!(
