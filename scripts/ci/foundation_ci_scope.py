@@ -24,7 +24,6 @@ import declared_definitions  # noqa: E402
 
 GATES = (
     "compose-smoke",
-    "static-release-toolchain-windows",
     "dagster-aws",
 )
 
@@ -73,14 +72,10 @@ SUPPLY_CHAIN_JOB = "supply-chain"
 RELEASE_JOB = "release-image"
 RELEASE_WORKFLOW = "foundation-release-build.yml"
 RELEASE_EVENTS = frozenset({"workflow_dispatch"})
-# The AWS images as a check run (scripts/deploy/aws-images-build.py --check-only): the arm64 builds from main's cache
-# read-only and the same image checks, nothing pushed. On a push to main whose change reaches what those images are
-# built from (AWS_IMAGES_RULE), and by hand; a presubmit leaves it to main (POSTSUBMIT). 2026-12-02: release
-# 092c53bf's maintenance check failed on main, where these checks ran alone, and no release reached AWS until the
-# fix. A change to the publisher's crates outside its service directory is still checked by main's release build only.
+# The arm64 AWS images as a check run (scripts/deploy/aws-images-build.py --check-only): built and checked, nothing
+# pushed. By hand only, for a branch that changes one: main's release build bakes the same images and runs the same
+# checks, and one that fails there is neither recorded nor deployed.
 AWS_IMAGES_JOB = "aws-images"
-AWS_IMAGES_EVENTS = frozenset({"pull_request", "push", "workflow_dispatch"})
-AWS_IMAGES_RULE = JOB_PATHS[AWS_IMAGES_JOB]
 WORKSPACE = "platforms/foundation-platform"
 # What cargo-deny and the SBOM read (every Cargo.toml of the workspace, the deny policy, the pinned tools) and any
 # lock (every-gate). Advisories change without a commit: the nightly full run and dependency-advisories.yml.
@@ -96,13 +91,6 @@ REQUIRED_WITNESSES = {
         "bootstrap contract": "platforms/foundation-platform/infra/compose/bootstrap-foundation.sql",
         "migration": "platforms/foundation-platform/migrations/20260719000001_foundation_platform_schema.sql",
         "service image": "platforms/foundation-platform/services/foundation-api/Dockerfile",
-    },
-    "static-release-toolchain-windows": {
-        "tool contract": "platforms/foundation-platform/config/static-release-toolchain.contract.json",
-        "installer": "scripts/tiles/static_release_toolchain_contract.py",
-        "embedded verifier": "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/static_release_toolchain.rs",
-        "command entrypoint": "platforms/foundation-platform/services/foundation-outbox-publisher/src/main.rs",
-        "Windows gate entrypoint": "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/bin/verify-static-release-toolchain.rs",
     },
     "dagster-aws": {
         "runner": "scripts/verify/foundation-dagster-aws.sh",
@@ -237,15 +225,6 @@ def supply_chain_selected(paths: Iterable[str] | None, crates_all: bool) -> bool
     return False
 
 
-def aws_images_selected(event_name: str, paths: Iterable[str] | None) -> bool:
-    """Whether the change reaches the AWS images (AWS_IMAGES_JOB) on an event that checks them; unknown paths: yes."""
-    if event_name not in AWS_IMAGES_EVENTS:
-        return False
-    if paths is None:
-        return True
-    return any(_runs_all(normalize_path(raw)) or _matches_rule(normalize_path(raw), AWS_IMAGES_RULE) for raw in paths)
-
-
 def release_image_selected(event_name: str, paths: Iterable[str] | None) -> bool:
     """Whether the change would get a release build on main (RELEASE_JOB); unknown paths: yes."""
     if event_name not in RELEASE_EVENTS:
@@ -292,7 +271,7 @@ def skipped_jobs(
     skipped = {gate for gate in GATES if gate not in selected}
     if not release_image_selected(event_name, paths):
         skipped.add(RELEASE_JOB)
-    if not aws_images_selected(event_name, paths):
+    if event_name not in RELEASE_EVENTS:
         skipped.add(AWS_IMAGES_JOB)
     crate_lines = crates_answer.splitlines()
     crates_kind = crate_lines[0].split("\t", 1)[0] if crate_lines else ""

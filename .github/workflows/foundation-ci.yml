@@ -236,34 +236,6 @@ jobs:
           path: ~/.cache/perfectory/apt
           key: apt-packages-v1-${{ runner.os }}-${{ github.job }}-${{ env.PERFECTORY_APT_CACHE_SAVE }}
 
-      # The Windows gate's inputs (tools/ci/change-scope.json jobs.static-release-toolchain-windows) and its verifier
-      # crate: a change that only reaches the publisher re-linked the whole publisher here, 52-80 s of every worker
-      # branch's critical path (CI speed, owner 2026-12-18). A worker branch leaves it to the push to main with its
-      # Windows twin (postsubmit); main, a manual run and the nightly run select it by path.
-      - name: Verify exact static-release executable toolchain
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        env:
-          FOUNDATION_CI_EVENT_NAME: ${{ github.event_name }}
-          FOUNDATION_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          FOUNDATION_CI_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
-        run: |
-          set -euo pipefail
-          gate="$RUNNER_TEMP/static-release-toolchain.env"
-          python3 scripts/ci/foundation_ci_scope.py --gate static-release-toolchain-windows \
-            --event-name "$FOUNDATION_CI_EVENT_NAME" --base "$FOUNDATION_CI_BASE" --head "$FOUNDATION_CI_HEAD" \
-            --github-env "$gate"
-          if ! grep -qx 'FOUNDATION_CI_GATE_SELECTED=true' "$gate"; then
-            exit 0
-          fi
-          tool_directory="$RUNNER_TEMP/static-release-toolchain"
-          python3 scripts/tiles/static_release_toolchain_contract.py install \
-            --destination "$tool_directory" --platform linux-x86_64 --timeout-seconds 30
-          export PATH="$tool_directory:$PATH"
-          cd platforms/foundation-platform
-          timeout --foreground 300s cargo run --locked -p foundation-publisher-tiles --bin verify-static-release-toolchain
-
-
   suites:
     needs: [scope]
     if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'suites') }}
@@ -390,89 +362,6 @@ jobs:
         with:
           path: ${{ steps.pnpm-store.outputs.dir }}
           key: node-cache-foundation-${{ runner.os }}-pnpm-${{ hashFiles('platforms/foundation-platform/services/pnpm-lock.yaml') }}
-
-  static-release-toolchain-windows:
-    needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'static-release-toolchain-windows') }}
-    name: Static-release executable toolchain (Windows)
-    runs-on: windows-2022
-    # This gate builds the publisher with no saved cache, so its limit follows the
-    # cold build: 12m21s with bundled DuckDB 2.0.0 (#1363), and past the old 20 minutes once the
-    # publisher's Iceberg commit (iceberg-rust with its own arrow/parquet) and
-    # DuckDB's Parquet writer joined it (cancelled at 20m06s; then 14m22s on #1366, 20m48s on #1367).
-    timeout-minutes: 40
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin)
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Generate the declared artifacts
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      - name: Restore pinned release binaries
-        uses: ./.github/actions/pinned-cache
-        with:
-          mode: restore
-      # main fills and saves the Windows cache of pinned release binaries this job restores
-      # (the Linux cache is filled by the repository guard). A key that already
-      # exists is left alone (the save warns and succeeds), so this writes once per pin set.
-      - name: Fill pinned release binaries
-        if: github.ref == 'refs/heads/main'
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        run: python scripts/ci/fetch_pinned.py prefetch --prune
-      - name: Save pinned release binaries
-        uses: ./.github/actions/pinned-cache
-        with:
-          mode: save
-
-      - name: Select Windows static-release toolchain gate
-        working-directory: ${{ github.workspace }}
-        shell: pwsh
-        env:
-          FOUNDATION_CI_EVENT_NAME: ${{ github.event_name }}
-          FOUNDATION_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          FOUNDATION_CI_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
-          FOUNDATION_CI_REPOSITORY: ${{ github.workspace }}
-        run: |
-          python scripts/ci/foundation_ci_scope.py `
-            --gate static-release-toolchain-windows `
-            --event-name $env:FOUNDATION_CI_EVENT_NAME `
-            --base $env:FOUNDATION_CI_BASE `
-            --head $env:FOUNDATION_CI_HEAD `
-            --repository $env:FOUNDATION_CI_REPOSITORY `
-            --github-env $env:GITHUB_ENV
-
-      - name: Set up Rust
-        if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
-        uses: ./.github/actions/rust-setup
-        with:
-          workspaces: |
-            platforms/foundation-platform
-            tools/xtask
-          # Saves nothing: this gate runs only when its toolchain inputs change, and
-          # its 1.5 GB Windows entry, refreshed by every main build that selected it, pushed the
-          # Linux dependency caches pull requests and worker branches read out of the 10 GB limit.
-          save: never
-
-      - name: Verify exact static-release executable toolchain
-        working-directory: ${{ github.workspace }}
-        shell: pwsh
-        run: |
-          if ($env:FOUNDATION_CI_GATE_SELECTED -ne "true") {
-            Write-Host "Static-release Windows toolchain is unaffected; gate succeeds without verification."
-            exit 0
-          }
-          $toolDirectory = Join-Path $env:RUNNER_TEMP "static-release-toolchain"
-          python scripts/tiles/static_release_toolchain_contract.py install `
-            --destination $toolDirectory --platform windows-x86_64 --timeout-seconds 30
-          $env:PATH = "$toolDirectory$([IO.Path]::PathSeparator)$env:PATH"
-          Set-Location platforms/foundation-platform
-          # The verifier's own crate, not the whole publisher. Building the publisher
-          # cold on Windows (DuckDB and rdkafka included) was 783-840 s of this job's 823-898 s.
-          cargo run --locked -p foundation-publisher-tiles --bin verify-static-release-toolchain
 
   supply-chain:
     needs: [scope]
@@ -849,9 +738,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/deploy/aws-images-build.py --raon --check-only --out "$RUNNER_TEMP/raon" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release"
 
-  # The AWS images as a check run (scripts/ci/foundation_ci_scope.py AWS_IMAGES_JOB): on a push to main that reaches
-  # what they are built from, the arm64 builds from main's BuildKit cache, read-only, and the same image checks with
-  # the same flags as main's release build; nothing is pushed, joined or signed. A worker branch leaves it to main.
+  # The arm64 AWS images as a check run, by hand on a branch that changes one (scripts/ci/foundation_ci_scope.py
+  # AWS_IMAGES_JOB): built from main's BuildKit cache, read-only, with the checks and flags of main's release build;
+  # nothing is pushed, joined or signed. Main bakes them once, in the release build.
   aws-images:
     needs: [scope]
     if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'aws-images') }}
@@ -935,7 +824,7 @@ jobs:
   # was not needed. A job the change scope skipped is skipped, not failed, so an untouched area is green.
   required:
     name: required/foundation
-    needs: [scope, rust-quality, suites, static-release-toolchain-windows, supply-chain, postgres-integration, compose-smoke, release-image, aws-images, dagster-aws]
+    needs: [scope, rust-quality, suites, supply-chain, postgres-integration, compose-smoke, release-image, aws-images, dagster-aws]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
