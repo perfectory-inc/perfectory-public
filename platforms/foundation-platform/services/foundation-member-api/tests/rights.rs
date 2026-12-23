@@ -53,7 +53,7 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_none() ->
         ))
         .fetch_all(&admin)
         .await?;
-        assert_eq!(doors, ["business_claim_head", "canary_contact", "canary_id"]);
+        assert_eq!(doors, ["business_claim_head", "canary_contact"]);
 
         // Rows are added; only the erasure run deletes, and only the roster is loaded again.
         let rewritten: Vec<String> = sqlx::query_scalar(&format!(
