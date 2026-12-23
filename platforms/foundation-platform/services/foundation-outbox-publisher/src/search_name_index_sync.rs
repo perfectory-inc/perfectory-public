@@ -152,12 +152,15 @@ pub struct CopyAbout {
     heads: CopyHeads,
 }
 
-/// What the names' snapshot says about itself: the table's commit it holds and how many names.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+/// What the names' snapshot says about itself: the table's commit it holds, how many names, and the words said for
+/// the regions as its engine holds them (none in a record written before the lane said them).
+#[derive(Clone, Debug, Deserialize, Serialize)]
 struct NamesAbout {
     version_seq: i64,
     snapshot_id: i64,
     names: usize,
+    #[serde(default)]
+    said: SaidNames,
 }
 
 /// Where the lane leaves the `kind` of file of its scope.
@@ -1110,6 +1113,12 @@ pub async fn run() -> anyhow::Result<()> {
             version_seq: filled.version_seq,
             snapshot_id: head,
             names: filled.names,
+            said: client
+                .index(&contract.index)
+                .get_synonyms()
+                .await?
+                .into_iter()
+                .collect(),
         };
         Some(snapshots.publish(&engine.snapshot()?, about, last).await?)
     } else {
@@ -1318,6 +1327,17 @@ mod tests {
     fn a_part_is_any_first_digits_a_code_has() {
         assert_eq!(in_part("code", "99"), "starts_with(code, '99')");
         assert_eq!(in_part("code", "a'b"), "starts_with(code, 'a''b')");
+    }
+
+    #[test]
+    fn a_snapshots_record_from_before_the_said_words_still_reads() -> anyhow::Result<()> {
+        let before = r#"{"version_seq": 1, "snapshot_id": 2, "names": 3}"#;
+        let mut about: NamesAbout = serde_json::from_str(before)?;
+        assert!(about.said.is_empty());
+        about.said = SaidNames::from([("가남".to_owned(), vec!["가라남도".to_owned()])]);
+        let read: NamesAbout = serde_json::from_str(&serde_json::to_string(&about)?)?;
+        assert_eq!(read.said, about.said);
+        Ok(())
     }
 
     #[test]
