@@ -38,8 +38,6 @@ pub(crate) struct Comparison {
     table: &'static str,
     stage: &'static dyn KindVersionsStage,
     folder: fn() -> anyhow::Result<DatasetStage>,
-    /// The content columns the folder shapes so far; none when it shapes them all, and then the digest too.
-    shaped: Option<&'static [&'static str]>,
     /// What a document holds, as SQL: a side whose documents hold nothing has nothing to compare.
     held: &'static str,
 }
@@ -49,7 +47,6 @@ pub(crate) const REGISTER_MASTERS_FOLDER: Comparison = Comparison {
     table: "gold.parcel_register_master",
     stage: &REGISTER_MASTERS,
     folder: dataset_stage::register_masters,
-    shaped: None,
     held: "register_master_total",
 };
 
@@ -58,7 +55,6 @@ pub(crate) const PARCEL_LAND_FOLDER: Comparison = Comparison {
     table: "gold.parcel_profile",
     stage: &PANEL,
     folder: dataset_stage::parcel_land,
-    shaped: Some(&["zonings_json"]),
     held: "json_array_length(zonings_json)",
 };
 
@@ -128,17 +124,12 @@ pub(crate) async fn run(comparison: &Comparison) -> anyhow::Result<()> {
             built_file(work, rows)?
         ))?;
     }
-    let columns = comparison.shaped.map_or_else(
-        || {
-            let mut columns = content_columns(contract(table)?);
-            columns.push("row_digest");
-            anyhow::Ok(columns)
-        },
-        |shaped| Ok(shaped.to_vec()),
-    )?;
+    let mut columns = content_columns(contract(table)?);
+    let content = differ(connection, &columns.join(", "))?;
+    columns.push("row_digest");
     let mut compared = json!({
-        "sido": SIDO, "sides": sides, "columns": columns,
-        "rows": differ(connection, &format!("pnu, {}", columns.join(", ")))?,
+        "sido": SIDO, "sides": sides, "content": content,
+        "digest": differ(connection, "pnu, row_digest")?,
         "first_differences": first_differences(connection, &columns)?,
     });
     println!("dataset-rehearsal {table} {compared}");
