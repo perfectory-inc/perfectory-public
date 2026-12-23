@@ -40,7 +40,7 @@ fn two_rows_of_a_key_tied_on_the_order_are_refused() {
     assert_eq!(
         GOLD_COMPLEX_DOCUMENT_FACTS.current_rows(&tied),
         Err(CurrentRowsError::Tied {
-            table: "gold.complex_document_facts",
+            table: "gold.industrial_complex_document_fact",
             key: vec!["99999".to_owned()],
         })
     );
@@ -81,7 +81,7 @@ fn a_number_order_compares_as_numbers_and_mixed_values_have_no_order() {
     assert_eq!(
         contract.current_rows(&mixed),
         Err(CurrentRowsError::Unordered {
-            table: "gold.complex_document_facts",
+            table: "gold.industrial_complex_document_fact",
             column: "version_seq",
         })
     );

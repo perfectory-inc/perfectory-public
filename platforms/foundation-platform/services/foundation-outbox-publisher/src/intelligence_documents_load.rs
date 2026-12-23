@@ -43,7 +43,7 @@ const ALL_ENV: &str = "FOUNDATION_PLATFORM_INTELLIGENCE_DOCUMENTS_ALL";
 /// The foundation platform directory of the release, for the pointer to the media store's prefix.
 const PLATFORM_ENV: &str = "FOUNDATION_PLATFORM_INTELLIGENCE_DOCUMENTS_PLATFORM_DIR";
 
-/// The file the fold rule writes: `gold.complex_document_facts` rows, one JSON object per line.
+/// The file the fold rule writes: `gold.industrial_complex_document_fact` rows, one JSON object per line.
 const FOLD_APPEND_FILE: &str = "fold-append.jsonl";
 /// The admitted gate as the fold writes it, written by `intelligence_documents.py gate`.
 const GATE_FILE: &str = "gate.json";

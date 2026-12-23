@@ -1,6 +1,6 @@
 //! The facts a complex's notice attachments state, as foundation admits them for its panel.
 //!
-//! `gold.complex_document_facts` holds one row per complex per fold run;
+//! `gold.industrial_complex_document_fact` holds one row per complex per fold run;
 //! the newest run is the complex's current row, chosen by the contract's own rule
 //! (`LakehouseTableContract::current_rows`), never here. A row whose
 //! document admits no kind is the record that the complex's facts left the panel, so it yields no
@@ -179,7 +179,7 @@ fn register_date(row: &JsonMap<String, JsonValue>) -> Option<String> {
 fn text<'a>(row: &'a JsonMap<String, JsonValue>, name: &str) -> anyhow::Result<&'a str> {
     row.get(name)
         .and_then(JsonValue::as_str)
-        .with_context(|| format!("gold.complex_document_facts row is missing {name}"))
+        .with_context(|| format!("gold.industrial_complex_document_fact row is missing {name}"))
 }
 
 #[cfg(test)]
@@ -208,7 +208,7 @@ mod tests {
             row("999990", "20991231T000000Z", &new),
             row("999990", "20990101T000000Z", &old),
         ];
-        let facts = newest_per_complex(&rows, "gold.complex_document_facts", "7")?;
+        let facts = newest_per_complex(&rows, "gold.industrial_complex_document_fact", "7")?;
         let held = &facts["999990"];
         assert_eq!(held.run_id, "20991231T000000Z");
         assert_eq!(held.kinds["land_use_area"]["facts"], json!([2]));

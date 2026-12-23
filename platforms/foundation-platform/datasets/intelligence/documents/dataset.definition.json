@@ -52,7 +52,7 @@
       ]
     },
     {
-      "id": "gold-complex-document-facts",
+      "id": "gold-industrial-complex-document-fact",
       "type": "gold_table",
       "title": "산업단지 고시에서 읽은 사실(패널용)",
       "description": "단지마다 가장 새 고시부터 열어 처음으로 스스로 맞는 용지별 면적표(행의 합이 합계와 같다) 하나와 그 고시·쪽을 적는다. 표를 못 찾은 단지는 고시만 적고 \"못 읽음\"이다. 새 고시가 오거나 공식 면적이나 읽는 규칙이 바뀐 단지만 다시 읽어 한 줄 쌓고, 단지마다 가장 새 줄이 현재다. 공식 장부와의 관계는 내보낼 때마다 다시 정한다.",
@@ -62,7 +62,8 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
         "platforms/intelligence-platform/config/document-extraction.contract.json"
-      ]
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
@@ -112,7 +113,7 @@
     },
     {
       "from": "silver-industrial-complex-notice-attachment",
-      "to": "gold-complex-document-facts",
+      "to": "gold-industrial-complex-document-fact",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -123,7 +124,7 @@
     },
     {
       "from": "silver-industrial-complex-notice-detail",
-      "to": "gold-complex-document-facts",
+      "to": "gold-industrial-complex-document-fact",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -134,7 +135,7 @@
     },
     {
       "from": "gold-industrial-complex-profile",
-      "to": "gold-complex-document-facts",
+      "to": "gold-industrial-complex-document-fact",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -149,11 +150,11 @@
       "id": "complex_document_facts",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The 용지별 면적 of each industrial complex as its notices print it (publisher run-complex-document-facts): the complexes whose newest notice, official area or reading rules are not those of their row in gold.complex_document_facts are read newest notice first, a batch at a time, and each gets one appended row, its table or the notice that could not be read. The first run reads every complex (about 27 core-hours, measured 2026-12-23); a stopped run goes on where it was.",
+      "description": "The 용지별 면적 of each industrial complex as its notices print it (publisher run-complex-document-facts): the complexes whose newest notice, official area or reading rules are not those of their row in gold.industrial_complex_document_fact are read newest notice first, a batch at a time, and each gets one appended row, its table or the notice that could not be read. The first run reads every complex (about 27 core-hours, measured 2026-12-23); a stopped run goes on where it was.",
       "pipeline_graph_edges": [
-        "silver-industrial-complex-notice-attachment-to-gold-complex-document-facts",
-        "silver-industrial-complex-notice-detail-to-gold-complex-document-facts",
-        "gold-industrial-complex-profile-to-gold-complex-document-facts"
+        "silver-industrial-complex-notice-attachment-to-gold-industrial-complex-document-fact",
+        "silver-industrial-complex-notice-detail-to-gold-industrial-complex-document-fact",
+        "gold-industrial-complex-profile-to-gold-industrial-complex-document-fact"
       ],
       "expected_outcome": {
         "changes_within_hours": null,

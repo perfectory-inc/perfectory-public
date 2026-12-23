@@ -6,7 +6,7 @@
 //! (`platforms/intelligence-platform/config/document-extraction.contract.json` `outputs`) plus the
 //! run that appended them; a test in `scripts/lakehouse/tests` holds the two equal. Only the
 //! intelligence jobs write these tables; foundation reads them, and its read for the complex panel
-//! is `gold.complex_document_facts`.
+//! is `gold.industrial_complex_document_fact`.
 
 use crate::lakehouse::{
     LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
@@ -182,7 +182,7 @@ pub const INTELLIGENCE_DOCUMENT_FACT_OUTCOME: LakehouseTableContract = Lakehouse
 /// with the page it was read on. Written only by the fact job's fold step, which appends a row for
 /// each complex whose attachments got facts in the run; the newest row per complex is served.
 pub const GOLD_COMPLEX_DOCUMENT_FACTS: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("gold.complex_document_facts"),
+    table_name: crate::TableName::new("gold.industrial_complex_document_fact"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
