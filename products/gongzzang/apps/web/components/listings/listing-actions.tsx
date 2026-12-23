@@ -48,6 +48,7 @@ function closeOf(listing: Listing): "close" | "withdraw" | "discard" | null {
 
 export function ListingActions({ listing }: { listing: Listing }): React.ReactElement | null {
   const t = useTranslations("listingForm.actions");
+  const refused = useTranslations("listingForm.refused");
   const queryClient = useQueryClient();
   const next = nextOf(listing);
   const close = closeOf(listing);
@@ -58,7 +59,7 @@ export function ListingActions({ listing }: { listing: Listing }): React.ReactEl
     },
     async onError(error) {
       if (isHTTPError(error) && error.response.status === 412) toast.error(t("moved"));
-      else await showCreateListingHttpError(error, t("error"));
+      else await showCreateListingHttpError(error, t("error"), refused);
     },
     onSettled() {
       void queryClient.invalidateQueries({ queryKey: MY_LISTINGS_KEY });

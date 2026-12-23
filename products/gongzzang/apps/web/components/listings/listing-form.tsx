@@ -52,15 +52,29 @@ function nullableNumber(value: unknown): number | null {
   return value === "" || value === null || Number.isNaN(value) ? null : Number(value);
 }
 
-function stringProperty(body: unknown, key: "title" | "detail"): string | null {
+function stringProperty(
+  body: unknown,
+  key: "title" | "detail" | "reason" | "until",
+): string | null {
   if (typeof body !== "object" || body === null || !(key in body)) return null;
   const value = (body as Record<string, unknown>)[key];
   return typeof value === "string" ? value : null;
 }
 
+/** The platform's reasons a listing may not be put up, each said in our words (`listingForm.refused`). */
+const REFUSED = [
+  "taken_down",
+  "posting_restricted",
+  "office_suspended",
+  "business_suspended",
+  "business_closed",
+] as const;
+const UNTIL_DAY = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: "Asia/Seoul" });
+
 export async function showCreateListingHttpError(
   error: unknown,
   fallbackTitle: string,
+  refused: ReturnType<typeof useTranslations<"listingForm.refused">>,
 ): Promise<void> {
   if (!isHTTPError(error)) {
     toast.error(fallbackTitle);
@@ -68,6 +82,13 @@ export async function showCreateListingHttpError(
   }
   try {
     const body: unknown = await error.response.json();
+    const said = stringProperty(body, "reason");
+    const reason = REFUSED.find((known) => known === said);
+    if (reason) {
+      const until = stringProperty(body, "until");
+      toast.error(refused(reason, { until: until ? UNTIL_DAY.format(new Date(until)) : "" }));
+      return;
+    }
     const title = stringProperty(body, "title") ?? fallbackTitle;
     const detail = stringProperty(body, "detail");
     toast.error(detail ? `${title}: ${detail}` : title);
@@ -233,6 +254,7 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
     ? DEAL_AMOUNTS[dealType]
     : [];
 
+  const refused = useTranslations("listingForm.refused");
   const mutation = useMutation({
     mutationFn: (values: CreateListingFormValues) => {
       const keys = photos.map((photo) => photo.key);
@@ -247,7 +269,7 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
       router.push(ROUTES.listings.edit(data.listing_id) as Route);
     },
     onError(error) {
-      void showCreateListingHttpError(error, t("submitErrorFallback"));
+      void showCreateListingHttpError(error, t("submitErrorFallback"), refused);
     },
   });
 

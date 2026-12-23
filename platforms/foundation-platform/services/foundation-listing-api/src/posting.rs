@@ -35,6 +35,26 @@ pub async fn posting_refused(
     }
 }
 
+/// The refusal of bringing back a listing a report's decision took down: it only closes from then on.
+pub async fn taken_down_refused(
+    state: &AppState,
+    writes: &Writes,
+    listing_id: Uuid,
+) -> Option<Refusal> {
+    match crate::report::taken_down(&state.pool, &writes.lifecycle.report, listing_id).await {
+        Ok(taken_down) => taken_down.then(|| {
+            refused_for(
+                "taken_down",
+                &json!({ "detail": "a report's decision took the listing down" }),
+            )
+        }),
+        Err(error) => {
+            tracing::error!(%listing_id, error = format!("{error:#}"), "a report decision read failed");
+            Some(StatusCode::SERVICE_UNAVAILABLE.into_response())
+        }
+    }
+}
+
 /// The refusal of a business's listing when the tax office, asked now, holds the business suspended or closed: a new
 /// listing or one submitted for review waits until it opens (the daily standing run's rule, asked again as it lists).
 async fn tax_office_refuses(writes: &Writes, business: Option<Uuid>) -> Option<Refusal> {

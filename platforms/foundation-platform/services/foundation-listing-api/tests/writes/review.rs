@@ -72,6 +72,10 @@ async fn a_listing_closes_whatever_its_newest_version_waits_for() -> TestResult<
                 Some(&json!({ "decision": "take_down", "note": "없는 매물" }))).await?;
             assert_eq!((decided, taken["listing"]["status"].as_str()), (StatusCode::OK, Some("closed")), "{waiting}");
             assert_eq!(ask(&app, Method::GET, &one, None, None, None).await?.0, StatusCode::NOT_FOUND, "{waiting}: gone");
+            let version = taken["listing"]["version"].as_i64().ok_or("no version")?;
+            let (status, _, said) =
+                ask(&app, Method::PUT, &one, owner_t, Some(&format!("\"{version}\"")), Some(&moved)).await?;
+            assert_eq!((status, said["reason"].as_str()), (StatusCode::FORBIDDEN, Some("taken_down")), "{waiting}: stays down");
         }
         let closed: Vec<bool> = sqlx::query_scalar(
             "SELECT (payload->>'listing_closed')::boolean FROM listing.outbox_event WHERE type = 'listing_report.decided.v1'",
@@ -103,6 +107,11 @@ async fn a_listing_closes_whatever_its_newest_version_waits_for() -> TestResult<
             let (status, _, given_up) = act(&one, "close", owner_t, version).await?;
             assert_eq!((status, given_up["status"].as_str()), (StatusCode::OK, Some("closed")), "{waiting}");
             assert_eq!(ask(&app, Method::GET, &one, None, None, None).await?.0, StatusCode::NOT_FOUND);
+            // What its owner closed, its owner lists again; a decision on a report of it ends that.
+            let (status, _, again) =
+                ask(&app, Method::PUT, &one, owner_t, Some(&format!("\"{}\"", version + 1)), Some(&fields())).await?;
+            assert_eq!((status, again["status"].as_str()), (StatusCode::OK, Some("draft")), "{waiting}: listed again");
+            assert_eq!(act(&one, "close", owner_t, version + 2).await?.0, StatusCode::OK);
         }
         let (_, _, public) = ask(&app, Method::GET, "/v1/listings", None, None, None).await?;
         assert_eq!(public["listings"].as_array().map(Vec::len), Some(0));

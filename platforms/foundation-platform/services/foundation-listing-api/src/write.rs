@@ -29,7 +29,7 @@ use uuid::Uuid;
 
 use crate::{
     append_in, held, in_review, members_listings,
-    posting::{posting_refused, refused_for},
+    posting::{posting_refused, refused_for, taken_down_refused},
     published, rejection, AppState, Audience, Contract, Held, Mine, Writer,
 };
 
@@ -1291,6 +1291,11 @@ async fn transition(
             StatusCode::FORBIDDEN,
             &format!("the caller may not {action} this listing"),
         );
+    }
+    if transition.to != "closed" {
+        if let Some(refusal) = taken_down_refused(state, writes, listing_id).await {
+            return refusal;
+        }
     }
     // A draft a member takes out (to review, or an office's straight to the public), an edit that keeps a published
     // listing out, or a reviewer's publish is refused for a restricted member, office or business, a suspended (휴업)
