@@ -5,17 +5,14 @@
 //! service redeems it with the agency, server to server, for the person's CI and name, for that caller alone. Neither is kept: the CI becomes its HMAC (`Vault::identity`) and the name is only
 //! compared. The agency is NICE (`crate::nice`).
 
+use anyhow::anyhow;
 use async_trait::async_trait;
-use axum::{
-    extract::State,
-    http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-    Json,
-};
+use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
+use service_shell::{Caller, Json, Member, Problem, SignedIn};
 
-use crate::AppState;
+use crate::{contract, refusal::Reason, Answer, AppState};
 
 /// The person a verification names. No `Debug`: both values are personal and stay in memory.
 pub struct VerifiedPerson {
@@ -80,36 +77,68 @@ pub struct IdentityVerificationStart {
     pub return_url: String,
 }
 
-/// `POST /v1/members/me/identity-verifications`: the agency's window for the signed-in caller (`201 {auth_url, handle}`),
-/// `422` for a return URL outside our apps, `503` with no agency configured or reachable.
-pub async fn start(
+/// 본인인증 시작: 본인인증 기관(NICE)의 창 주소와 이 로그인에 봉인된 handle 을 준다. 창이 돌려준 `web_transaction_id` 를 붙인 `<handle>.<web_transaction_id>` 가 가입·사업자·사무소 청구의 `identity_token` 이다(10분 안, 한 번).
+#[utoipa::path(
+    post,
+    path = "/v1/members/me/identity-verifications",
+    operation_id = "startIdentityVerification",
+    request_body = contract::IdentityVerificationStart,
+    responses(
+        (status = 201, description = "본인인증 창과 handle.", body = contract::IdentityVerification),
+        (status = 422, description = "code return_url_refused: 돌아갈 주소가 우리 앱(browser_origins)의 것이 아니다."),
+    )
+)]
+pub(crate) async fn start(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<SignedIn>,
     Json(body): Json<IdentityVerificationStart>,
-) -> Response {
-    let subject = match crate::subject(&state, &headers).await {
-        Ok(subject) => subject,
-        Err(refused) => return refused.into_response(),
-    };
-    let Some(identity) = state.identity.as_deref() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    match identity.start(&subject, &body.return_url).await {
-        Ok(started) => (
-            StatusCode::CREATED,
-            Json(json!({ "auth_url": started.auth_url, "handle": started.handle })),
-        )
-            .into_response(),
-        Err(IdentityError::Refused) => (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({ "result": "return_url_refused" })),
-        )
-            .into_response(),
-        Err(IdentityError::Unavailable(why)) => {
-            tracing::warn!(why, "the identity verification agency could not be asked");
-            StatusCode::SERVICE_UNAVAILABLE.into_response()
-        }
-    }
+) -> Answer<(StatusCode, Json<Value>)> {
+    let started = agency(&state)?
+        .start(&caller.subject, &body.return_url)
+        .await
+        .map_err(|error| match error {
+            IdentityError::Refused => Reason::ReturnUrlRefused.into(),
+            unavailable @ IdentityError::Unavailable(_) => Problem::unavailable(unavailable),
+        })?;
+    let answer = json!({ "auth_url": started.auth_url, "handle": started.handle });
+    Ok((StatusCode::CREATED, Json(answer)))
+}
+
+/// The verification agency, once it is set up.
+fn agency(state: &AppState) -> Result<&dyn IdentityVerifier, Problem> {
+    state
+        .identity
+        .as_deref()
+        .ok_or_else(|| Problem::unavailable(anyhow!("no identity verification agency is set up")))
+}
+
+/// What the store keeps of a person: the HMAC of their CI and the keyed hash of their name.
+pub(crate) struct Proven {
+    pub(crate) ci_hmac: Vec<u8>,
+    pub(crate) name_hash: Vec<u8>,
+}
+
+/// Redeems `token`, the verification `subject` started; the person themselves is not kept.
+///
+/// # Errors
+/// The agency refused the token, or it or the vault could not be asked.
+pub(crate) async fn prove(state: &AppState, subject: &str, token: &str) -> Result<Proven, Problem> {
+    let person = agency(state)?
+        .verify(subject, token)
+        .await
+        .map_err(|error| match error {
+            IdentityError::Refused => Reason::IdentityRefused.into(),
+            unavailable @ IdentityError::Unavailable(_) => Problem::unavailable(unavailable),
+        })?;
+    let vault = state.vault.as_ref();
+    let ci_hmac = vault
+        .identity(&person.ci)
+        .await
+        .map_err(Problem::unavailable)?;
+    let name_hash = crate::title_deed::name_hash(vault, &person.name)
+        .await
+        .map_err(Problem::unavailable)?;
+    Ok(Proven { ci_hmac, name_hash })
 }
 
 /// A verification a member who has none records (contract `IdentityRecord`): a member imported from the old
@@ -214,127 +243,39 @@ pub async fn record(
     }
 }
 
-/// `POST /v1/members/me/identity`: the signed-in member records their verification (`204`).
-///
-/// `409` `{"result":"linked"}` when another member holds it (this sign-in's logins are theirs now, sign in again) or
-/// `{"result":"leaving"}`, `422` `{"result":"identity_refused"}` or `{"result":"identity_mismatch"}`, `404` for no
-/// member, `503` with no agency.
-pub async fn record_verification(
+/// 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증한다. 한 사람은 한 회원: 다른 회원이 그 본인인증을 가졌으면 이 로그인 수단을 그 회원에 붙이고 이 회원은 탈퇴한다(중복).
+#[utoipa::path(
+    post,
+    path = "/v1/members/me/identity",
+    operation_id = "recordIdentityVerification",
+    request_body = contract::IdentityRecord,
+    responses(
+        (status = 204, description = "이 회원이 그 본인인증을 가졌다(이미 같은 것을 가졌어도)."),
+        (status = 409, description = "code linked: 다른 회원이 이 본인인증을 가져 이 로그인 수단을 그 회원에 붙였고 이 회원은 탈퇴했다(다시 로그인하면 그 회원). code leaving: 그 회원이 탈퇴해 지우기를 기다리는 중(정해 둔 기간이 지나 지운 뒤에 된다)."),
+        (status = 422, description = "code identity_refused: 본인인증 기관이 토큰을 받지 않았다. identity_mismatch: 이 회원은 다른 사람의 본인인증을 가졌다."),
+    )
+)]
+pub(crate) async fn record_verification(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Member>,
     Json(body): Json<IdentityRecord>,
-) -> Response {
-    let subject = match crate::subject(&state, &headers).await {
-        Ok(subject) => subject,
-        Err(refused) => return refused.into_response(),
-    };
-    let member_id = match state.queries.member_id(&state.pool, &subject).await {
-        Ok(Some(member_id)) => member_id,
-        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            tracing::error!(
-                error = format!("{error:#}"),
-                "the member store failed a member id"
-            );
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        }
-    };
-    let (Some(verifier), Some(logins)) = (state.identity.as_deref(), state.logins.as_deref())
-    else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    let refused = |result: &str| {
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({ "result": result })),
-        )
-            .into_response()
-    };
-    let person = match verifier.verify(&subject, &body.identity_token).await {
-        Ok(person) => person,
-        Err(IdentityError::Refused) => return refused("identity_refused"),
-        Err(IdentityError::Unavailable(why)) => {
-            tracing::warn!(why, "the identity verification agency could not be asked");
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        }
-    };
-    let ci_hmac = match state.vault.identity(&person.ci).await {
-        Ok(ci_hmac) => ci_hmac,
-        Err(error) => {
-            tracing::error!(
-                error = format!("{error:#}"),
-                "the vault could not keep a CI"
-            );
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        }
-    };
-    let Ok(name_hash) = crate::title_deed::name_hash(state.vault.as_ref(), &person.name).await
-    else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    drop(person);
-    let held =
-        |result: &str| (StatusCode::CONFLICT, Json(json!({ "result": result }))).into_response();
-    match record(
+) -> Answer<StatusCode> {
+    let logins = state.directory()?;
+    let proven = prove(&state, &caller.subject, &body.identity_token).await?;
+    let recorded = record(
         &state.pool,
         logins,
         state.ledger.as_ref(),
-        member_id,
-        &subject,
-        (&ci_hmac, &name_hash),
+        caller.member_id,
+        &caller.subject,
+        (&proven.ci_hmac, &proven.name_hash),
     )
     .await
-    {
-        Ok(Recorded::Verified) => StatusCode::NO_CONTENT.into_response(),
-        Ok(Recorded::Mismatch) => refused("identity_mismatch"),
-        Ok(Recorded::Linked) => held("linked"),
-        Ok(Recorded::Leaving) => held("leaving"),
-        Err(error) => {
-            tracing::error!(
-                error = format!("{error:#}"),
-                "a member's verification could not be recorded"
-            );
-            StatusCode::SERVICE_UNAVAILABLE.into_response()
-        }
+    .map_err(Problem::unavailable)?;
+    match recorded {
+        Recorded::Verified => Ok(StatusCode::NO_CONTENT),
+        Recorded::Mismatch => Err(Reason::IdentityMismatch.into()),
+        Recorded::Linked => Err(Reason::Linked.into()),
+        Recorded::Leaving => Err(Reason::Leaving.into()),
     }
-}
-
-/// The `OpenAPI` path of starting a verification.
-#[must_use]
-pub fn openapi_paths() -> serde_json::Map<String, serde_json::Value> {
-    let serde_json::Value::Object(paths) = json!({
-        "/v1/members/me/identity-verifications": {
-            "post": {
-                "operationId": "startIdentityVerification",
-                "summary": "본인인증 시작: 본인인증 기관(NICE)의 창 주소와 이 로그인에 봉인된 handle 을 준다. 창이 돌려준 web_transaction_id 를 붙인 \"<handle>.<web_transaction_id>\" 가 가입·사업자·사무소 청구의 identity_token 이다(10분 안, 한 번).",
-                "security": [{ "memberToken": [] }],
-                "requestBody": crate::body("IdentityVerificationStart"),
-                "responses": {
-                    "201": crate::answer("본인인증 창과 handle.", "IdentityVerification"),
-                    "401": crate::inbox::unsigned(),
-                    "422": { "description": "result return_url_refused: 돌아갈 주소가 우리 앱(browser_origins)의 것이 아니다." },
-                    "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나, 본인인증 기관이 아직 설정되지 않았거나(계약 전 값 없음) 닿지 못했다." }
-                }
-            }
-        },
-        "/v1/members/me/identity": {
-            "post": {
-                "operationId": "recordIdentityVerification",
-                "summary": "본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증한다. 한 사람은 한 회원: 다른 회원이 그 본인인증을 가졌으면 이 로그인 수단을 그 회원에 붙이고 이 회원은 탈퇴한다(중복).",
-                "security": [{ "memberToken": [] }],
-                "requestBody": crate::body("IdentityRecord"),
-                "responses": {
-                    "204": { "description": "이 회원이 그 본인인증을 가졌다(이미 같은 것을 가졌어도)." },
-                    "401": crate::inbox::unsigned(),
-                    "404": { "description": "이 로그인의 회원이 없다(탈퇴·정지도 같다)." },
-                    "409": { "description": "result linked: 다른 회원이 이 본인인증을 가져 이 로그인 수단을 그 회원에 붙였고 이 회원은 탈퇴했다(다시 로그인하면 그 회원). result leaving: 그 회원이 탈퇴해 지우기를 기다리는 중(정해 둔 기간이 지나 지운 뒤에 된다)." },
-                    "422": { "description": "result identity_refused: 본인인증 기관이 토큰을 받지 않았다. identity_mismatch: 이 회원은 다른 사람의 본인인증을 가졌다." },
-                    "503": { "description": "로그인 토큰의 서명 키, 본인인증 기관(계약 전 값 없음)이나 로그인 디렉터리, 삭제 원장에 닿지 못했다." }
-                }
-            }
-        }
-    }) else {
-        unreachable!("a JSON object literal")
-    };
-    paths
 }

@@ -76,6 +76,12 @@ describe("DawneerClient", () => {
     await expect(refused).rejects.toMatchObject({ status: 409, message: "the evidence changed since it was read" });
   });
 
+  it("shows what a problem says, and each thing that did not fit", async () => {
+    const problem = { code: "terms_invalid", detail: "약관의 모양이 아닙니다.", violations: [{ field: "title", detail: "제목이 없습니다." }] };
+    const refused = new DawneerClient(SESSION, recording(422, problem).fetchImpl).claim(ITEM);
+    await expect(refused).rejects.toMatchObject({ status: 422, message: "약관의 모양이 아닙니다. 제목이 없습니다." });
+  });
+
   it("carries why a listing may not be published, and until when", async () => {
     const until = "2026-12-30T00:00:00Z";
     const { fetchImpl } = recording(403, { detail: "x", reason: "posting_restricted", until });

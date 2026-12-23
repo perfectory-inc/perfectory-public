@@ -6,28 +6,17 @@
 //! (`x-member.consents`), when it is taken. No answer here holds a person's values; a change of consent is audited as
 //! `member.consent`, each step of a draft as `terms.*`.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
-use anyhow::Context as _;
-
-use axum::{
-    extract::{Path, State},
-    http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-    Json,
-};
-use foundation_identity_token::IdentityTokenVerifier;
+use anyhow::{anyhow, Context as _};
+use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use service_shell::{Caller, Json, Member, Path, Problem, Staff, Violation};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::{
-    answer, audit, body, enumerated,
-    inbox::{list, me, no_member, unavailable, unsigned},
-    staff::staff_holding,
-    uuid_parameter, AppState, Queries,
-};
+use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
 
 /// A terms version, in the shape of the member contract's `ConsentTerms`.
 #[derive(Deserialize)]
@@ -168,60 +157,24 @@ pub fn invalid(version: &Value) -> Option<String> {
     }
 }
 
-/// Staff who write and approve terms versions.
-///
-/// A token of the staff project (contract `identity.audiences`) holding one of `config/member.contract.json`
-/// `x-member.terms_staff` roles. A member's token names another project.
-pub struct Staff {
-    /// Verifies a staff token: the staff project alone.
-    pub verifier: IdentityTokenVerifier,
-    /// The roles that may write and approve terms (`x-member.terms_staff`).
-    pub roles: BTreeSet<String>,
-    /// The roles that may put a member in an office or take them out (`x-member.office_staff`).
-    pub office_roles: BTreeSet<String>,
-    /// The roles that may read customers' mail (`x-member.inquiry_staff`).
-    pub inquiry_roles: BTreeSet<String>,
-    /// The roles that may suspend a member (`x-member.suspension_staff`).
-    pub suspension_roles: BTreeSet<String>,
-}
-
-impl Staff {
-    /// The staff `verifier` lets in, each route's by the roles `contract` names.
-    ///
-    /// # Errors
-    /// The contract names no role for a route.
-    pub fn from_contract(
-        contract: &Value,
-        verifier: IdentityTokenVerifier,
-    ) -> anyhow::Result<Self> {
-        let roles = |name: &str| -> anyhow::Result<BTreeSet<String>> {
-            let roles = enumerated(contract, &format!("/x-member/{name}"))?;
-            anyhow::ensure!(!roles.is_empty(), "x-member.{name} names no role");
-            Ok(roles.into_iter().collect())
-        };
-        Ok(Self {
-            verifier,
-            roles: roles("terms_staff")?,
-            office_roles: roles("office_staff")?,
-            inquiry_roles: roles("inquiry_staff")?,
-            suspension_roles: roles("suspension_staff")?,
-        })
-    }
-}
-
-/// The staff member of the request, or the answer that refuses it: `503` when the service takes no staff tokens.
-async fn staff(state: &AppState, headers: &HeaderMap) -> Result<String, StatusCode> {
-    staff_holding(state, headers, |staff| &staff.roles).await
-}
-
 /// A decision on a draft's revision (`TermsDecision` of the contract).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TermsDecision {
     /// The revision decided on: the draft's latest.
     pub revision: i32,
-    /// `approved` publishes it, `withdrawn` ends the draft.
-    pub decision: String,
+    /// What is decided.
+    pub decision: Decision,
+}
+
+/// A decision on a draft.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Decision {
+    /// The version is published.
+    Approved,
+    /// The draft ends.
+    Withdrawn,
 }
 
 /// What writing a draft's revision came to.
@@ -491,7 +444,7 @@ impl Queries {
         decision: &TermsDecision,
         decider: &str,
     ) -> sqlx::Result<Decided> {
-        let approve = decision.decision == "approved";
+        let approve = decision.decision == Decision::Approved;
         let mut tx = pool.begin().await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))")
             .bind(draft_id)
@@ -501,10 +454,10 @@ impl Queries {
             return Ok(Decided::NotFound);
         };
         if !now["decision"].is_null() {
-            return Ok(Decided::Conflict("the draft is decided"));
+            return Ok(Decided::Conflict("결정된 초안입니다."));
         }
         if now["revision"].as_i64() != Some(i64::from(decision.revision)) {
-            return Ok(Decided::Conflict("the revision is not the draft's latest"));
+            return Ok(Decided::Conflict("마지막 개정이 아닙니다."));
         }
         let version = &now["version"];
         if approve {
@@ -519,15 +472,15 @@ impl Queries {
             .fetch_one(&mut *tx)
             .await?;
             if past {
-                return Ok(Decided::NotReady("the version takes effect before today"));
+                return Ok(Decided::NotReady("시행일이 오늘보다 앞입니다."));
             }
             if unconfirmed {
                 return Ok(Decided::NotReady(
-                    "the version still has a value to confirm",
+                    "확인 필요·법률 검토 전 표시가 남았습니다.",
                 ));
             }
             if taken {
-                return Ok(Decided::Conflict("the terms id is published already"));
+                return Ok(Decided::Conflict("이미 게시된 약관 id 입니다."));
             }
         }
         sqlx::query(
@@ -589,28 +542,19 @@ pub async fn record(
     .await
 }
 
-/// A sign-up's consents, checked before the identity verification (its token is good for one redemption): `503`
-/// `consent_unpublished` while a required kind of `membership` has no current version, `422` `consent_not_current`
-/// for an id that is not one of its current versions, `403` with the action's versions (`ConsentAction`) when a
-/// required one is missing; `None` when they hold.
-pub async fn sign_up_consents(state: &AppState, consents: &[String]) -> Option<Response> {
-    let action = match state
+/// Checks a sign-up's consents, before the identity verification: its token is good for one redemption.
+///
+/// # Errors
+/// A required kind of `membership` has no version in force yet, `consents` names an id that is not one in force, or a
+/// required one is missing.
+pub async fn sign_up_consents(state: &AppState, consents: &[String]) -> Result<(), Problem> {
+    let action = state
         .queries
         .action_terms(&state.pool, MEMBERSHIP, None)
-        .await
-    {
-        Ok(Some(action)) => action,
-        Ok(None) => return Some(StatusCode::INTERNAL_SERVER_ERROR.into_response()),
-        Err(error) => return Some(failed(&error, "sign-up consent terms")),
-    };
+        .await?
+        .ok_or_else(|| anyhow!("the contract names no {MEMBERSHIP}"))?;
     if action["published"] != true {
-        return Some(
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({ "result": "consent_unpublished" })),
-            )
-                .into_response(),
-        );
+        return Err(Reason::ConsentUnpublished.into());
     }
     let ids = |key: &str| -> Vec<String> {
         action[key]
@@ -625,326 +569,233 @@ pub async fn sign_up_consents(state: &AppState, consents: &[String]) -> Option<R
         .iter()
         .any(|id| !required.contains(id) && !offered.contains(id))
     {
-        return Some(
-            (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(json!({ "result": "consent_not_current" })),
-            )
-                .into_response(),
-        );
+        return Err(Reason::ConsentNotCurrent.into());
     }
     if required.iter().any(|id| !consents.contains(id)) {
-        return Some((StatusCode::FORBIDDEN, Json(action)).into_response());
+        return Err(Reason::ConsentRequired.into());
     }
-    None
+    Ok(())
 }
 
-fn failed(error: &sqlx::Error, what: &str) -> Response {
-    tracing::error!(what, error = %error, "the member store failed");
-    StatusCode::INTERNAL_SERVER_ERROR.into_response()
+/// 지금의 약관·동의서 판, 종류마다 하나. 전문, 받는 자·목적·항목·보유 기간과 거부할 권리·불이익.
+#[utoipa::path(
+    get,
+    path = "/v1/consents/terms",
+    operation_id = "consentTerms",
+    responses(
+        (status = 200, description = "지금의 판들.", body = [contract::ConsentTerms]),
+    )
+)]
+pub async fn current_terms(State(state): State<AppState>) -> Answer {
+    Ok(Json(state.queries.current_terms(&state.pool).await?))
 }
 
-/// `GET /v1/consents/terms`: the current version of each kind, for anyone to read before consenting.
-pub async fn current_terms(State(state): State<AppState>) -> Response {
-    match state.queries.current_terms(&state.pool).await {
-        Ok(terms) => Json(terms).into_response(),
-        Err(error) => failed(&error, "consent terms"),
-    }
+/// 낸 판 전부, 시행일이 늦은 것부터: 지난 판, 지금의 판, 시행일 전에 공지한 판.
+#[utoipa::path(
+    get,
+    path = "/v1/consents/terms/versions",
+    operation_id = "consentTermsVersions",
+    responses(
+        (status = 200, description = "낸 판들.", body = [contract::ConsentTerms]),
+    )
+)]
+pub async fn terms_versions(State(state): State<AppState>) -> Answer {
+    Ok(Json(state.queries.terms_versions(&state.pool).await?))
 }
 
-/// `GET /v1/consents/terms/versions`: every published version, for anyone (a change is announced before its day).
-pub async fn terms_versions(State(state): State<AppState>) -> Response {
-    match state.queries.terms_versions(&state.pool).await {
-        Ok(terms) => Json(terms).into_response(),
-        Err(error) => failed(&error, "consent terms versions"),
-    }
+/// 한 행동(x-member.consents: membership 가입, `deal_request` 매수·매도 의뢰)의 지금 판: 필수 판과 같이 묻는 선택 판. 가입 화면이 읽는다.
+#[utoipa::path(
+    get,
+    path = "/v1/consents/actions/{action}",
+    operation_id = "actionConsentTerms",
+    params(("action" = String, Path, pattern = "^[a-z_]{1,40}$")),
+    responses(
+        (status = 200, description = "행동의 판.", body = contract::ConsentAction),
+        (status = 404, description = "그런 행동이 없다."),
+    )
+)]
+pub async fn action_terms(State(state): State<AppState>, Path(action): Path<String>) -> Answer {
+    let terms = state
+        .queries
+        .action_terms(&state.pool, &action, None)
+        .await?;
+    Ok(Json(terms.ok_or(Reason::NoSuchAction)?))
 }
 
-/// `GET /v1/consents/actions/{action}`: the action's current versions, for anyone (the sign-up form reads these).
-pub async fn action_terms(State(state): State<AppState>, Path(action): Path<String>) -> Response {
-    match state.queries.action_terms(&state.pool, &action, None).await {
-        Ok(Some(terms)) => Json(terms).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => failed(&error, "action consent terms"),
-    }
-}
-
-/// `GET /v1/members/me/consents/actions/{action}`: the action's current versions the member has not consented to.
-/// An action's own API asks this first and refuses with it (`403`) while `required` holds any.
+/// 한 행동의 지금 판 가운데 회원이 아직 동의하지 않은 것. 행동의 API 는 처리 첫 줄에 이것을 묻고, required 가 남았으면 403(code `consent_required`)으로 거절한다. 화면은 그 판을 보여 주고 동의를 받은 뒤 같은 요청을 다시 보낸다. 가입의 필수 판이 남았으면 로그인 때 묻는다.
+#[utoipa::path(
+    get,
+    path = "/v1/members/me/consents/actions/{action}",
+    operation_id = "myActionConsentTerms",
+    params(("action" = String, Path, pattern = "^[a-z_]{1,40}$")),
+    responses(
+        (status = 200, description = "남은 판.", body = contract::ConsentAction),
+        (status = 404, description = "그런 행동이 없다."),
+    )
+)]
 pub async fn my_action_terms(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Member>,
     Path(action): Path<String>,
-) -> Response {
-    let member_id = match me(&state, &headers).await {
-        Ok(member_id) => member_id,
-        Err(refused) => return refused.into_response(),
-    };
-    match state
+) -> Answer {
+    let terms = state
         .queries
-        .action_terms(&state.pool, &action, Some(member_id))
-        .await
-    {
-        Ok(Some(terms)) => Json(terms).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => failed(&error, "my action consent terms"),
-    }
+        .action_terms(&state.pool, &action, Some(caller.member_id))
+        .await?;
+    Ok(Json(terms.ok_or(Reason::NoSuchAction)?))
 }
 
-/// `GET /v1/members/me/consents`: the member's consents as they now stand.
-pub async fn consents(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let member_id = match me(&state, &headers).await {
-        Ok(member_id) => member_id,
-        Err(refused) => return refused.into_response(),
-    };
-    match state.queries.consents(&state.pool, member_id).await {
-        Ok(consents) => Json(consents).into_response(),
-        Err(error) => failed(&error, "consents"),
-    }
+/// 회원이 답한 판마다 지금의 동의 또는 철회.
+#[utoipa::path(
+    get,
+    path = "/v1/members/me/consents",
+    operation_id = "consents",
+    responses(
+        (status = 200, description = "지금의 동의.", body = [contract::Consent]),
+    )
+)]
+pub async fn consents(State(state): State<AppState>, caller: Caller<Member>) -> Answer {
+    let consents = state
+        .queries
+        .consents(&state.pool, caller.member_id)
+        .await?;
+    Ok(Json(consents))
 }
 
-/// `POST /v1/members/me/consents`: a consent to the current version, or a withdrawal.
+/// 동의 또는 철회. 동의는 지금의 판에만 주고, 철회는 낸 판 어디에나 한다(이용약관·개인정보 수집·이용은 탈퇴로만 끝난다). 중대한 변경의 판은 옛 판의 동의를 잇지 않는다.
+#[utoipa::path(
+    post,
+    path = "/v1/members/me/consents",
+    operation_id = "consent",
+    request_body = contract::NewConsent,
+    responses(
+        (status = 201, description = "기록한 지금의 동의.", body = contract::Consent),
+        (status = 409, description = "이용약관·개인정보 수집·이용에서 철회했다: 탈퇴로만 끝난다."),
+        (status = 422, description = "그런 판이 없거나, 지금의 판이 아닌 판에 동의했다."),
+    )
+)]
 pub async fn consent(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Member>,
     Json(new): Json<NewConsent>,
-) -> Response {
-    let member_id = match me(&state, &headers).await {
-        Ok(member_id) => member_id,
-        Err(refused) => return refused.into_response(),
-    };
-    match state.queries.consent(&state.pool, member_id, &new).await {
-        Ok(Consented::Recorded(consent)) => (StatusCode::CREATED, Json(consent)).into_response(),
-        Ok(Consented::NotCurrent) => StatusCode::UNPROCESSABLE_ENTITY.into_response(),
-        Ok(Consented::Required) => StatusCode::CONFLICT.into_response(),
-        Err(error) => failed(&error, "consent"),
+) -> Answer<(StatusCode, Json<Value>)> {
+    match state
+        .queries
+        .consent(&state.pool, caller.member_id, &new)
+        .await?
+    {
+        Consented::Recorded(consent) => Ok((StatusCode::CREATED, Json(consent))),
+        Consented::NotCurrent => Err(Reason::ConsentNotCurrent.into()),
+        Consented::Required => Err(Reason::ConsentEndsByLeaving.into()),
     }
 }
 
-/// `GET /v1/consents/terms/drafts`: every draft as it now stands, for staff.
-pub async fn drafts(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(refusal) = staff(&state, &headers).await {
-        return refusal.into_response();
-    }
-    match state.queries.terms_drafts(&state.pool).await {
-        Ok(drafts) => Json(drafts).into_response(),
-        Err(error) => failed(&error, "terms drafts"),
-    }
+/// 직원: 약관 초안마다 마지막 개정과 결정(열림·승인·철회). 승인된 판은 시행일부터 회원에게 보인다.
+#[utoipa::path(
+    get,
+    path = "/v1/consents/terms/drafts",
+    operation_id = "termsDrafts",
+    responses(
+        (status = 200, description = "초안들, 마지막에 쓴 것부터.", body = [contract::TermsDraft]),
+    )
+)]
+pub async fn drafts(State(state): State<AppState>) -> Answer {
+    Ok(Json(state.queries.terms_drafts(&state.pool).await?))
 }
 
-/// `POST /v1/consents/terms/drafts`: a staff member writes a new draft.
+/// 직원: 새 약관 초안(개정 1). 판은 승인되기 전까지 회원에게 보이지 않는다.
+#[utoipa::path(
+    post,
+    path = "/v1/consents/terms/drafts",
+    operation_id = "newTermsDraft",
+    request_body = contract::ConsentTerms,
+    responses(
+        (status = 201, description = "쓴 초안.", body = contract::TermsDraft),
+        (status = 422, description = "판의 모양이 아니다: 종류, id, 날짜, 제목·본문, 제3자 제공 판의 받는 자와 중대한 변경."),
+    )
+)]
 pub async fn new_draft(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Staff>,
     Json(version): Json<Value>,
-) -> Response {
-    write(&state, &headers, None, &version).await
+) -> Answer<(StatusCode, Json<Value>)> {
+    write(&state, &caller.staff_id, None, &version).await
 }
 
-/// `POST /v1/consents/terms/drafts/{draft_id}/revisions`: a staff member writes the next revision of an open draft.
+/// 직원: 열린 초안의 다음 개정. 앞 개정은 그대로 남는다.
+#[utoipa::path(
+    post,
+    path = "/v1/consents/terms/drafts/{draft_id}/revisions",
+    operation_id = "reviseTermsDraft",
+    request_body = contract::ConsentTerms,
+    responses(
+        (status = 201, description = "쓴 초안.", body = contract::TermsDraft),
+        (status = 404, description = "그런 초안이 없다."),
+        (status = 409, description = "결정된 초안이다: 바꾸려면 새 초안."),
+        (status = 422, description = "판의 모양이 아니다."),
+    )
+)]
 pub async fn revise(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Staff>,
     Path(draft_id): Path<Uuid>,
     Json(version): Json<Value>,
-) -> Response {
-    write(&state, &headers, Some(draft_id), &version).await
+) -> Answer<(StatusCode, Json<Value>)> {
+    write(&state, &caller.staff_id, Some(draft_id), &version).await
 }
 
 async fn write(
     state: &AppState,
-    headers: &HeaderMap,
+    writer: &str,
     draft_id: Option<Uuid>,
     version: &Value,
-) -> Response {
-    let writer = match staff(state, headers).await {
-        Ok(writer) => writer,
-        Err(refusal) => return refusal.into_response(),
-    };
+) -> Answer<(StatusCode, Json<Value>)> {
     if let Some(why) = invalid(version) {
-        return (StatusCode::UNPROCESSABLE_ENTITY, why).into_response();
+        return Err(Problem::from(Reason::TermsInvalid).at(vec![Violation {
+            field: "version".to_owned(),
+            detail: why,
+        }]));
     }
     match state
         .queries
-        .write_terms_draft(&state.pool, draft_id, version, &writer)
-        .await
+        .write_terms_draft(&state.pool, draft_id, version, writer)
+        .await?
     {
-        Ok(Drafted::Written(draft)) => (StatusCode::CREATED, Json(draft)).into_response(),
-        Ok(Drafted::NotFound) => StatusCode::NOT_FOUND.into_response(),
-        Ok(Drafted::Decided) => (StatusCode::CONFLICT, "the draft is decided").into_response(),
-        Err(error) => failed(&error, "terms draft"),
+        Drafted::Written(draft) => Ok((StatusCode::CREATED, Json(draft))),
+        Drafted::NotFound => Err(Reason::NoSuchDraft.into()),
+        Drafted::Decided => Err(Reason::TermsConflict("결정된 초안입니다.").into()),
     }
 }
 
-/// `POST /v1/consents/terms/drafts/{draft_id}/decision`: staff approve the latest revision, which is published, or
-/// withdraw the draft.
+/// 직원: 마지막 개정을 승인(게시, 시행일부터 지금의 판)하거나 초안을 철회. 그 개정을 쓴 직원도 승인한다(직원이 한 명).
+#[utoipa::path(
+    post,
+    path = "/v1/consents/terms/drafts/{draft_id}/decision",
+    operation_id = "decideTermsDraft",
+    request_body = contract::TermsDecision,
+    responses(
+        (status = 201, description = "결정한 초안.", body = contract::TermsDraft),
+        (status = 404, description = "그런 초안이 없다."),
+        (status = 409, description = "결정된 초안이거나, 마지막 개정이 아니거나, 그 판 id 가 이미 게시됐다."),
+        (status = 422, description = "시행일이 오늘보다 앞이거나 【확인 필요】·법률 검토 전 표시가 남았다."),
+    )
+)]
 pub async fn decide(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Staff>,
     Path(draft_id): Path<Uuid>,
     Json(decision): Json<TermsDecision>,
-) -> Response {
-    let decider = match staff(&state, &headers).await {
-        Ok(decider) => decider,
-        Err(refusal) => return refusal.into_response(),
-    };
-    if !matches!(decision.decision.as_str(), "approved" | "withdrawn") {
-        return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "a decision is approved or withdrawn",
-        )
-            .into_response();
-    }
+) -> Answer<(StatusCode, Json<Value>)> {
     match state
         .queries
-        .decide_terms(&state.pool, draft_id, &decision, &decider)
-        .await
+        .decide_terms(&state.pool, draft_id, &decision, &caller.staff_id)
+        .await?
     {
-        Ok(Decided::Recorded(draft)) => (StatusCode::CREATED, Json(draft)).into_response(),
-        Ok(Decided::NotFound) => StatusCode::NOT_FOUND.into_response(),
-        Ok(Decided::Conflict(why)) => (StatusCode::CONFLICT, why).into_response(),
-        Ok(Decided::NotReady(why)) => (StatusCode::UNPROCESSABLE_ENTITY, why).into_response(),
-        Err(error) => failed(&error, "terms decision"),
+        Decided::Recorded(draft) => Ok((StatusCode::CREATED, Json(draft))),
+        Decided::NotFound => Err(Reason::NoSuchDraft.into()),
+        Decided::Conflict(why) => Err(Reason::TermsConflict(why).into()),
+        Decided::NotReady(why) => Err(Reason::TermsNotReady(why).into()),
     }
-}
-
-/// The consent routes of the `OpenAPI` document.
-// One JSON literal, the routes' paths: splitting it would only scatter them.
-#[allow(clippy::too_many_lines)]
-pub fn openapi_paths() -> serde_json::Map<String, Value> {
-    let (unsigned, no_member, unavailable) = (unsigned(), no_member(), unavailable());
-    let action_parameter = || json!({ "name": "action", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[a-z_]{1,40}$" } });
-    let Value::Object(paths) = json!({
-        "/v1/consents/terms": {
-            "get": {
-                "operationId": "consentTerms",
-                "summary": "지금의 약관·동의서 판, 종류마다 하나. 전문, 받는 자·목적·항목·보유 기간과 거부할 권리·불이익.",
-                "security": [{}],
-                "responses": { "200": list("지금의 판들.", "ConsentTerms") }
-            }
-        },
-        "/v1/consents/terms/versions": {
-            "get": {
-                "operationId": "consentTermsVersions",
-                "summary": "낸 판 전부, 시행일이 늦은 것부터: 지난 판, 지금의 판, 시행일 전에 공지한 판.",
-                "security": [{}],
-                "responses": { "200": list("낸 판들.", "ConsentTerms") }
-            }
-        },
-        "/v1/consents/terms/drafts": {
-            "get": {
-                "operationId": "termsDrafts",
-                "summary": "직원: 약관 초안마다 마지막 개정과 결정(열림·승인·철회). 승인된 판은 시행일부터 회원에게 보인다.",
-                "security": [{ "staffToken": [] }],
-                "responses": {
-                    "200": list("초안들, 마지막에 쓴 것부터.", "TermsDraft"),
-                    "401": { "description": "직원 토큰이 없거나 검증되지 않았다." },
-                    "403": { "description": "약관을 쓰고 승인하는 역할(x-member.terms_staff)이 없다." },
-                    "503": { "description": "직원 토큰을 받도록 설정되지 않았거나 서명 키를 읽지 못했다." }
-                }
-            },
-            "post": {
-                "operationId": "newTermsDraft",
-                "summary": "직원: 새 약관 초안(개정 1). 판은 승인되기 전까지 회원에게 보이지 않는다.",
-                "security": [{ "staffToken": [] }],
-                "requestBody": body("ConsentTerms"),
-                "responses": {
-                    "201": answer("쓴 초안.", "TermsDraft"),
-                    "401": { "description": "직원 토큰이 없거나 검증되지 않았다." },
-                    "403": { "description": "약관을 쓰고 승인하는 역할(x-member.terms_staff)이 없다." },
-                    "422": { "description": "판의 모양이 아니다: 종류, id, 날짜, 제목·본문, 제3자 제공 판의 받는 자와 중대한 변경." },
-                    "503": { "description": "직원 토큰을 받도록 설정되지 않았거나 서명 키를 읽지 못했다." }
-                }
-            }
-        },
-        "/v1/consents/terms/drafts/{draft_id}/revisions": {
-            "post": {
-                "operationId": "reviseTermsDraft",
-                "summary": "직원: 열린 초안의 다음 개정. 앞 개정은 그대로 남는다.",
-                "security": [{ "staffToken": [] }],
-                "parameters": [uuid_parameter("draft_id")],
-                "requestBody": body("ConsentTerms"),
-                "responses": {
-                    "201": answer("쓴 초안.", "TermsDraft"),
-                    "401": { "description": "직원 토큰이 없거나 검증되지 않았다." },
-                    "403": { "description": "약관을 쓰고 승인하는 역할(x-member.terms_staff)이 없다." },
-                    "404": { "description": "그런 초안이 없다." },
-                    "409": { "description": "결정된 초안이다: 바꾸려면 새 초안." },
-                    "422": { "description": "판의 모양이 아니다." },
-                    "503": { "description": "직원 토큰을 받도록 설정되지 않았거나 서명 키를 읽지 못했다." }
-                }
-            }
-        },
-        "/v1/consents/terms/drafts/{draft_id}/decision": {
-            "post": {
-                "operationId": "decideTermsDraft",
-                "summary": "직원: 마지막 개정을 승인(게시, 시행일부터 지금의 판)하거나 초안을 철회. 그 개정을 쓴 직원도 승인한다(직원이 한 명).",
-                "security": [{ "staffToken": [] }],
-                "parameters": [uuid_parameter("draft_id")],
-                "requestBody": body("TermsDecision"),
-                "responses": {
-                    "201": answer("결정한 초안.", "TermsDraft"),
-                    "401": { "description": "직원 토큰이 없거나 검증되지 않았다." },
-                    "403": { "description": "약관을 쓰고 승인하는 역할(x-member.terms_staff)이 없다." },
-                    "404": { "description": "그런 초안이 없다." },
-                    "409": { "description": "결정된 초안이거나, 마지막 개정이 아니거나, 그 판 id 가 이미 게시됐다." },
-                    "422": { "description": "시행일이 오늘보다 앞이거나 【확인 필요】·법률 검토 전 표시가 남았다." },
-                    "503": { "description": "직원 토큰을 받도록 설정되지 않았거나 서명 키를 읽지 못했다." }
-                }
-            }
-        },
-        "/v1/consents/actions/{action}": {
-            "get": {
-                "operationId": "actionConsentTerms",
-                "summary": "한 행동(x-member.consents: membership 가입, deal_request 매수·매도 의뢰)의 지금 판: 필수 판과 같이 묻는 선택 판. 가입 화면이 읽는다.",
-                "security": [{}],
-                "parameters": [action_parameter()],
-                "responses": {
-                    "200": answer("행동의 판.", "ConsentAction"),
-                    "404": { "description": "그런 행동이 없다." }
-                }
-            }
-        },
-        "/v1/members/me/consents/actions/{action}": {
-            "get": {
-                "operationId": "myActionConsentTerms",
-                "summary": "한 행동의 지금 판 가운데 회원이 아직 동의하지 않은 것. 행동의 API 는 처리 첫 줄에 이것을 묻고, required 가 남았으면 이 답 그대로 403 으로 거절한다. 화면은 그 판을 보여 주고 동의를 받은 뒤 같은 요청을 다시 보낸다. 가입의 필수 판이 남았으면 로그인 때 묻는다.",
-                "security": [{ "memberToken": [] }],
-                "parameters": [action_parameter()],
-                "responses": {
-                    "200": answer("남은 판.", "ConsentAction"),
-                    "401": unsigned, "404": { "description": "그런 행동이 없거나, 이 로그인의 회원이 없다(탈퇴·정지도 같다)." }, "503": unavailable
-                }
-            }
-        },
-        "/v1/members/me/consents": {
-            "get": {
-                "operationId": "consents",
-                "summary": "회원이 답한 판마다 지금의 동의 또는 철회.",
-                "security": [{ "memberToken": [] }],
-                "responses": {
-                    "200": list("지금의 동의.", "Consent"),
-                    "401": unsigned, "404": no_member, "503": unavailable
-                }
-            },
-            "post": {
-                "operationId": "consent",
-                "summary": "동의 또는 철회. 동의는 지금의 판에만 주고, 철회는 낸 판 어디에나 한다(이용약관·개인정보 수집·이용은 탈퇴로만 끝난다). 중대한 변경의 판은 옛 판의 동의를 잇지 않는다.",
-                "security": [{ "memberToken": [] }],
-                "requestBody": body("NewConsent"),
-                "responses": {
-                    "201": answer("기록한 지금의 동의.", "Consent"),
-                    "401": unsigned, "404": no_member,
-                    "409": { "description": "이용약관·개인정보 수집·이용에서 철회했다: 탈퇴로만 끝난다." },
-                    "422": { "description": "그런 판이 없거나, 지금의 판이 아닌 판에 동의했다." },
-                    "503": unavailable
-                }
-            }
-        }
-    }) else {
-        unreachable!("a JSON object literal")
-    };
-    paths
 }
 
 #[cfg(test)]

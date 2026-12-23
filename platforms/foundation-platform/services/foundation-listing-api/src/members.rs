@@ -20,14 +20,16 @@ pub enum MemberError {
 pub struct Members {
     client: reqwest::Client,
     origin: reqwest::Url,
+    /// Our bearer on the routes only this service asks.
+    secret: String,
 }
 
 impl Members {
-    /// The member service at `origin`.
+    /// The member service at `origin`, which knows this service by `secret`.
     ///
     /// # Errors
     /// `origin` is not a URL, or the client cannot be built.
-    pub fn new(origin: &str) -> anyhow::Result<Self> {
+    pub fn new(origin: &str, secret: String) -> anyhow::Result<Self> {
         Ok(Self {
             client: reqwest::Client::builder()
                 .connect_timeout(std::time::Duration::from_secs(2))
@@ -35,26 +37,24 @@ impl Members {
                 .build()?,
             origin: reqwest::Url::parse(origin)
                 .with_context(|| format!("{origin} is not the member service's URL"))?,
+            secret,
         })
     }
 
-    async fn get(
-        &self,
-        path: &str,
-        bearer: Option<&str>,
-    ) -> Result<reqwest::Response, MemberError> {
+    async fn get(&self, path: &str, bearer: &str) -> Result<reqwest::Response, MemberError> {
         let url = self
             .origin
             .join(path)
             .map_err(|_| MemberError::Unavailable)?;
-        let mut request = self.client.get(url);
-        if let Some(bearer) = bearer {
-            request = request.bearer_auth(bearer);
-        }
-        request.send().await.map_err(|error| {
-            tracing::error!(%error, "the member service did not answer");
-            MemberError::Unavailable
-        })
+        self.client
+            .get(url)
+            .bearer_auth(bearer)
+            .send()
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "the member service did not answer");
+                MemberError::Unavailable
+            })
     }
 
     /// The member the sign-in token `bearer` names (`GET /v1/members/me/id`); `None` when its person is no member.
@@ -66,7 +66,7 @@ impl Members {
         struct MemberRef {
             member_id: Uuid,
         }
-        let response = self.get("/v1/members/me/id", Some(bearer)).await?;
+        let response = self.get("/v1/members/me/id", bearer).await?;
         match response.status() {
             reqwest::StatusCode::OK => response
                 .json::<MemberRef>()
@@ -104,7 +104,7 @@ impl Members {
 
     /// The `id` of each membership `path` answers for `bearer`'s member.
     async fn mine(&self, bearer: &str, path: &str, id: &str) -> Result<Vec<Uuid>, MemberError> {
-        let response = self.get(path, Some(bearer)).await?;
+        let response = self.get(path, bearer).await?;
         match response.status() {
             reqwest::StatusCode::OK => response
                 .json::<Vec<serde_json::Map<String, Value>>>()
@@ -156,7 +156,7 @@ impl Members {
     /// word, as before this ask.
     pub async fn standing(&self, business: Uuid) -> Option<String> {
         let response = self
-            .get(&format!("/v1/businesses/{business}/standing"), None)
+            .get(&format!("/v1/businesses/{business}/standing"), &self.secret)
             .await
             .ok()?;
         if response.status() != reqwest::StatusCode::OK {
@@ -185,7 +185,7 @@ impl Members {
         let response = self
             .get(
                 &format!("/v1/listings/{listing}/ownership/opened?since={since}"),
-                None,
+                &self.secret,
             )
             .await?;
         if response.status() != reqwest::StatusCode::OK {
@@ -221,7 +221,7 @@ impl Members {
     }
 
     async fn membership(&self, path: &str) -> Result<Option<Value>, MemberError> {
-        let response = self.get(path, None).await?;
+        let response = self.get(path, &self.secret).await?;
         match response.status() {
             reqwest::StatusCode::OK => Ok(Some(
                 response

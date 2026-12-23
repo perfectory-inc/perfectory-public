@@ -4,8 +4,9 @@ use reqwest::{Method, StatusCode};
 
 use super::{Call, CallBody, MemberApiClient, MemberApiError};
 
-/// A step of a member's sign-in on our own pages (`v1/sign-in/...`), passed on as the member API answered it: the
-/// status and its JSON body (`{"callback_url"}`, `{"idps"}`, `{"auth_url"}` or `{"result"}`).
+/// A step of a member's sign-in on our own pages (`v1/sign-in/...`), passed on as the member API answered it.
+///
+/// The status and its JSON body (`{"callback_url"}`, `{"idps"}`, `{"auth_url"}` or a problem's `{"code"}`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignInAnswer {
     /// The member API's status.
@@ -29,7 +30,7 @@ impl MemberApiClient {
         body: &serde_json::Value,
     ) -> Result<SignInAnswer, MemberApiError> {
         let path = format!("v1/sign-in/{step}");
-        let response = match self
+        let response = self
             .send(Call {
                 operation: "sign_in",
                 method: Method::POST,
@@ -39,18 +40,7 @@ impl MemberApiClient {
                 body: Some(CallBody::Json(body)),
                 retry: false,
             })
-            .await
-        {
-            Ok(response) => response,
-            // A wrong name or password is the member API's 401, which `send` reads as a refused token.
-            Err(MemberApiError::Unauthorized) => {
-                return Ok(SignInAnswer {
-                    status: StatusCode::UNAUTHORIZED,
-                    body: serde_json::json!({ "result": "wrong" }),
-                })
-            }
-            Err(error) => return Err(error),
-        };
+            .await?;
         let status = response.status();
         if status.is_server_error() {
             return Err(MemberApiError::Status(status));

@@ -2,19 +2,16 @@
 //! tells a member. Both name their target by kind and id alone and a person by `member_id`, so no answer here
 //! holds a person's values and none is audited.
 
-use axum::{
-    extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-    Json,
-};
+use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use service_shell::{Caller, Json, Member, Path, Query};
 use sqlx::PgPool;
 use std::time::Duration;
+use utoipa::IntoParams;
 use uuid::Uuid;
 
-use crate::{answer, subject, uuid_parameter, AppState, Queries};
+use crate::{contract, refusal::Reason, Answer, AppState, Queries};
 
 /// An interest of `member.interest_current i`, in the contract's shape.
 const INTEREST: &str =
@@ -319,359 +316,218 @@ fn target_id(raw: &str) -> Option<&str> {
     (!id.is_empty() && id.chars().count() <= 64).then_some(id)
 }
 
-/// The member the request's sign-in token names, or the answer that refuses it: `404` when there is none.
-pub async fn me(state: &AppState, headers: &HeaderMap) -> Result<Uuid, StatusCode> {
-    let subject = subject(state, headers).await?;
-    match state.queries.member_id(&state.pool, &subject).await {
-        Ok(Some(member_id)) => Ok(member_id),
-        Ok(None) => Err(StatusCode::NOT_FOUND),
-        Err(error) => {
-            tracing::error!(error = format!("{error:#}"), "the member store failed");
-            Err(StatusCode::INTERNAL_SERVER_ERROR)
-        }
-    }
-}
-
-fn failed(error: &sqlx::Error, what: &str) -> Response {
-    tracing::error!(what, error = %error, "the member store failed");
-    StatusCode::INTERNAL_SERVER_ERROR.into_response()
-}
-
-fn stored<T: IntoResponse>(result: sqlx::Result<T>, what: &str) -> Response {
-    result.map_or_else(|error| failed(&error, what), IntoResponse::into_response)
+/// What an interest's address names, or its refusal.
+fn target<'a>(queries: &Queries, kind: &str, id: &'a str) -> Result<&'a str, Reason> {
+    target_id(id)
+        .filter(|_| queries.is_target_kind(kind))
+        .ok_or(Reason::NoSuchTarget)
 }
 
 /// `GET /v1/members/me/interests` query.
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct InterestsQuery {
+    #[param(value_type = contract::TargetKind, inline, required = false)]
     target_kind: Option<String>,
 }
 
-/// `GET /v1/members/me/interests`: the member's interests that hold.
+/// 회원의 관심(찜) 목록, 최근 것부터. 대상은 종류와 id 만.
+#[utoipa::path(
+    get,
+    path = "/v1/members/me/interests",
+    operation_id = "interests",
+    params(InterestsQuery),
+    responses(
+        (status = 200, description = "지금 두고 있는 관심.", body = [contract::Interest]),
+        (status = 422, description = "그런 대상 종류가 없다."),
+    )
+)]
 pub async fn interests(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Member>,
     Query(query): Query<InterestsQuery>,
-) -> Response {
-    let member_id = match me(&state, &headers).await {
-        Ok(member_id) => member_id,
-        Err(refused) => return refused.into_response(),
-    };
-    if query
-        .target_kind
-        .as_deref()
-        .is_some_and(|kind| !state.queries.is_target_kind(kind))
-    {
-        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+) -> Answer {
+    let kind = query.target_kind.as_deref();
+    if kind.is_some_and(|kind| !state.queries.is_target_kind(kind)) {
+        return Err(Reason::NoSuchKind.into());
     }
-    stored(
+    Ok(Json(
         state
             .queries
-            .interests(&state.pool, member_id, query.target_kind.as_deref())
-            .await
-            .map(Json),
-        "interests",
-    )
+            .interests(&state.pool, caller.member_id, kind)
+            .await?,
+    ))
 }
 
-/// `PUT /v1/members/me/interests/{target_kind}/{target_id}`: `201` with the interest when new, `200` when it held.
+/// 관심 두기. 이미 두고 있으면 그대로 답한다.
+#[utoipa::path(
+    put,
+    path = "/v1/members/me/interests/{target_kind}/{target_id}",
+    operation_id = "takeInterest",
+    params(("target_kind" = inline(contract::TargetKind), Path), ("target_id" = String, Path, min_length = 1, max_length = 64)),
+    responses(
+        (status = 200, description = "이미 두고 있던 관심.", body = contract::Interest),
+        (status = 201, description = "새로 둔 관심.", body = contract::Interest),
+        (status = 404, description = "그런 대상 종류·id 가 없다."),
+    )
+)]
 pub async fn take_interest(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    Path((target_kind, raw_id)): Path<(String, String)>,
-) -> Response {
-    let member_id = match me(&state, &headers).await {
-        Ok(member_id) => member_id,
-        Err(refused) => return refused.into_response(),
+    caller: Caller<Member>,
+    Path((target_kind, target_id)): Path<(String, String)>,
+) -> Answer<(StatusCode, Json<Value>)> {
+    let id = target(&state.queries, &target_kind, &target_id)?;
+    let (new, interest) = state
+        .queries
+        .take_interest(&state.pool, caller.member_id, &target_kind, id)
+        .await?;
+    let status = if new {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
     };
-    let Some(id) = target_id(&raw_id).filter(|_| state.queries.is_target_kind(&target_kind)) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    stored(
-        state
-            .queries
-            .take_interest(&state.pool, member_id, &target_kind, id)
-            .await
-            .map(|(new, interest)| {
-                let status = if new {
-                    StatusCode::CREATED
-                } else {
-                    StatusCode::OK
-                };
-                (status, Json(interest))
-            }),
-        "interest",
-    )
+    Ok((status, Json(interest)))
 }
 
-/// `DELETE /v1/members/me/interests/{target_kind}/{target_id}`: `204`, held or not.
+/// 관심 거두기. 두지 않았어도 같은 답.
+#[utoipa::path(
+    delete,
+    path = "/v1/members/me/interests/{target_kind}/{target_id}",
+    operation_id = "dropInterest",
+    params(("target_kind" = inline(contract::TargetKind), Path), ("target_id" = String, Path, min_length = 1, max_length = 64)),
+    responses(
+        (status = 204, description = "관심을 두고 있지 않다."),
+        (status = 404, description = "그런 대상 종류·id 가 없다."),
+    )
+)]
 pub async fn drop_interest(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    Path((target_kind, raw_id)): Path<(String, String)>,
-) -> Response {
-    let member_id = match me(&state, &headers).await {
-        Ok(member_id) => member_id,
-        Err(refused) => return refused.into_response(),
-    };
-    let Some(id) = target_id(&raw_id).filter(|_| state.queries.is_target_kind(&target_kind)) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    stored(
-        state
-            .queries
-            .drop_interest(&state.pool, member_id, &target_kind, id)
-            .await
-            .map(|()| StatusCode::NO_CONTENT),
-        "interest",
-    )
+    caller: Caller<Member>,
+    Path((target_kind, target_id)): Path<(String, String)>,
+) -> Answer<StatusCode> {
+    let id = target(&state.queries, &target_kind, &target_id)?;
+    state
+        .queries
+        .drop_interest(&state.pool, caller.member_id, &target_kind, id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `GET /v1/members/me/notifications` query.
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct NotificationsQuery {
     #[serde(default)]
+    #[param(default = false, required = false)]
     unread_only: bool,
+    #[param(value_type = i64, minimum = 1, maximum = 200, default = 50, required = false)]
     limit: Option<i64>,
 }
 
-/// `GET /v1/members/me/notifications`: the member's notifications of the last year, 50 by default, 200 at most.
+/// 회원의 최근 1년 알림, 최근 것부터.
+#[utoipa::path(
+    get,
+    path = "/v1/members/me/notifications",
+    operation_id = "notifications",
+    params(NotificationsQuery),
+    responses(
+        (status = 200, description = "알림.", body = [contract::Notification]),
+    )
+)]
 pub async fn notifications(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Member>,
     Query(query): Query<NotificationsQuery>,
-) -> Response {
-    let member_id = match me(&state, &headers).await {
-        Ok(member_id) => member_id,
-        Err(refused) => return refused.into_response(),
-    };
+) -> Answer {
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
-    stored(
+    Ok(Json(
         state
             .queries
-            .notifications(&state.pool, member_id, query.unread_only, limit)
-            .await
-            .map(Json),
-        "notifications",
-    )
+            .notifications(&state.pool, caller.member_id, query.unread_only, limit)
+            .await?,
+    ))
 }
 
-/// `GET /v1/members/me/notifications/unread`: the badge.
-pub async fn unread(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let member_id = match me(&state, &headers).await {
-        Ok(member_id) => member_id,
-        Err(refused) => return refused.into_response(),
-    };
-    stored(
-        state
-            .queries
-            .unread(&state.pool, member_id)
-            .await
-            .map(|count| Json(json!({ "count": count }))),
-        "unread notifications",
+/// 안 읽은 알림 수 (배지).
+#[utoipa::path(
+    get,
+    path = "/v1/members/me/notifications/unread",
+    operation_id = "unreadNotifications",
+    responses(
+        (status = 200, description = "안 읽은 알림 수.", body = contract::UnreadNotifications),
     )
+)]
+pub async fn unread(State(state): State<AppState>, caller: Caller<Member>) -> Answer {
+    let count = state.queries.unread(&state.pool, caller.member_id).await?;
+    Ok(Json(json!({ "count": count })))
 }
 
-/// `POST /v1/members/me/notifications/{notification_id}/read`: `204`, or `404` when it is not the member's.
+/// 알림 하나를 읽음으로. 이미 읽었어도 같은 답.
+#[utoipa::path(
+    post,
+    path = "/v1/members/me/notifications/{notification_id}/read",
+    operation_id = "readNotification",
+    responses(
+        (status = 204, description = "읽음이다."),
+        (status = 404, description = "그 회원의 알림이 아니다."),
+    )
+)]
 pub async fn read(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Member>,
     Path(notification_id): Path<Uuid>,
-) -> Response {
-    let member_id = match me(&state, &headers).await {
-        Ok(member_id) => member_id,
-        Err(refused) => return refused.into_response(),
-    };
-    stored(
-        state
-            .queries
-            .read(&state.pool, member_id, notification_id)
-            .await
-            .map(|mine| {
-                if mine {
-                    StatusCode::NO_CONTENT
-                } else {
-                    StatusCode::NOT_FOUND
-                }
-            }),
-        "notification",
-    )
+) -> Answer<StatusCode> {
+    let mine = state
+        .queries
+        .read(&state.pool, caller.member_id, notification_id)
+        .await?;
+    if mine {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(Reason::NoSuchNotification.into())
+    }
 }
 
 /// `POST /v1/members/me/notifications/read` query.
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct ReadAllQuery {
+    #[param(value_type = contract::NotificationKind, inline, required = false)]
     kind: Option<String>,
 }
 
-/// `POST /v1/members/me/notifications/read`: marks every unread notification read, of `kind` alone when given.
+/// 안 읽은 알림을 모두 읽음으로. kind 를 주면 그 종류만.
+#[utoipa::path(
+    post,
+    path = "/v1/members/me/notifications/read",
+    operation_id = "readAllNotifications",
+    params(ReadAllQuery),
+    responses(
+        (status = 200, description = "이번에 읽음이 된 수.", body = contract::NotificationsMarked),
+        (status = 422, description = "그런 알림 종류가 없다."),
+    )
+)]
 pub async fn read_all(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Member>,
     Query(query): Query<ReadAllQuery>,
-) -> Response {
-    let member_id = match me(&state, &headers).await {
-        Ok(member_id) => member_id,
-        Err(refused) => return refused.into_response(),
-    };
-    if query.kind.as_deref().is_some_and(|kind| {
-        !state
+) -> Answer {
+    let kind = query.kind.as_deref();
+    let known = |kind| {
+        state
             .queries
             .notification_kinds
             .iter()
             .any(|known| known == kind)
-    }) {
-        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
-    }
-    stored(
-        state
-            .queries
-            .read_all(&state.pool, member_id, query.kind.as_deref())
-            .await
-            .map(|marked| Json(json!({ "marked": marked }))),
-        "notifications",
-    )
-}
-
-/// The `OpenAPI` paths of interests and notifications.
-pub fn openapi_paths() -> serde_json::Map<String, Value> {
-    let mut paths = object(interest_paths());
-    paths.extend(object(notification_paths()));
-    paths
-}
-
-fn object(value: Value) -> serde_json::Map<String, Value> {
-    let Value::Object(map) = value else {
-        unreachable!("a JSON object literal")
     };
-    map
-}
-
-/// A JSON answer of an array of the component `schema`.
-pub fn list(description: &str, schema: &str) -> Value {
-    json!({
-        "description": description,
-        "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": format!("#/components/schemas/{schema}") } } } }
-    })
-}
-
-pub fn unsigned() -> Value {
-    json!({ "description": "로그인 토큰이 없거나 검증되지 않았다." })
-}
-
-pub fn no_member() -> Value {
-    json!({ "description": "이 로그인의 회원이 없다(탈퇴·정지도 같다)." })
-}
-
-pub fn unavailable() -> Value {
-    json!({ "description": "로그인 토큰의 서명 키를 읽지 못했다." })
-}
-
-fn interest_paths() -> Value {
-    let target = |name: &str, schema: &Value| json!({ "name": name, "in": "path", "required": true, "schema": schema });
-    let kind = json!({ "$ref": "#/components/schemas/Interest/properties/target_kind" });
-    let id = json!({ "type": "string", "minLength": 1, "maxLength": 64 });
-    let (unsigned, no_member, unavailable) = (unsigned(), no_member(), unavailable());
-    json!({
-            "/v1/members/me/interests": {
-                "get": {
-                    "operationId": "interests",
-                    "summary": "회원의 관심(찜) 목록, 최근 것부터. 대상은 종류와 id 만.",
-                    "security": [{ "memberToken": [] }],
-                    "parameters": [{ "name": "target_kind", "in": "query", "required": false, "schema": kind }],
-                    "responses": {
-                        "200": list("지금 두고 있는 관심.", "Interest"),
-                        "401": unsigned, "404": no_member,
-                        "422": { "description": "그런 대상 종류가 없다." },
-                        "503": unavailable
-                    }
-                }
-            },
-            "/v1/members/me/interests/{target_kind}/{target_id}": {
-                "put": {
-                    "operationId": "takeInterest",
-                    "summary": "관심 두기. 이미 두고 있으면 그대로 답한다.",
-                    "security": [{ "memberToken": [] }],
-                    "parameters": [target("target_kind", &kind), target("target_id", &id)],
-                    "responses": {
-                        "200": answer("이미 두고 있던 관심.", "Interest"),
-                        "201": answer("새로 둔 관심.", "Interest"),
-                        "401": unsigned, "404": { "description": "이 로그인의 회원이 없거나 탈퇴했거나, 그런 대상 종류·id 가 없다." },
-                        "503": unavailable
-                    }
-                },
-                "delete": {
-                    "operationId": "dropInterest",
-                    "summary": "관심 거두기. 두지 않았어도 같은 답.",
-                    "security": [{ "memberToken": [] }],
-                    "parameters": [target("target_kind", &kind), target("target_id", &id)],
-                    "responses": {
-                        "204": { "description": "관심을 두고 있지 않다." },
-                        "401": unsigned, "404": { "description": "이 로그인의 회원이 없거나 탈퇴했거나, 그런 대상 종류·id 가 없다." },
-                        "503": unavailable
-                    }
-                }
-            }
-    })
-}
-
-fn notification_paths() -> Value {
-    let (unsigned, no_member, unavailable) = (unsigned(), no_member(), unavailable());
-    json!({
-            "/v1/members/me/notifications": {
-                "get": {
-                    "operationId": "notifications",
-                    "summary": "회원의 최근 1년 알림, 최근 것부터.",
-                    "security": [{ "memberToken": [] }],
-                    "parameters": [
-                        { "name": "unread_only", "in": "query", "required": false, "schema": { "type": "boolean", "default": false } },
-                        { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } }
-                    ],
-                    "responses": {
-                        "200": list("알림.", "Notification"),
-                        "401": unsigned, "404": no_member, "503": unavailable
-                    }
-                }
-            },
-            "/v1/members/me/notifications/unread": {
-                "get": {
-                    "operationId": "unreadNotifications",
-                    "summary": "안 읽은 알림 수 (배지).",
-                    "security": [{ "memberToken": [] }],
-                    "responses": {
-                        "200": answer("안 읽은 알림 수.", "UnreadNotifications"),
-                        "401": unsigned, "404": no_member, "503": unavailable
-                    }
-                }
-            },
-            "/v1/members/me/notifications/read": {
-                "post": {
-                    "operationId": "readAllNotifications",
-                    "summary": "안 읽은 알림을 모두 읽음으로. kind 를 주면 그 종류만.",
-                    "security": [{ "memberToken": [] }],
-                    "parameters": [{ "name": "kind", "in": "query", "required": false, "schema": { "$ref": "#/components/schemas/Notification/properties/kind" } }],
-                    "responses": {
-                        "200": answer("이번에 읽음이 된 수.", "NotificationsMarked"),
-                        "401": unsigned, "404": no_member,
-                        "422": { "description": "그런 알림 종류가 없다." },
-                        "503": unavailable
-                    }
-                }
-            },
-            "/v1/members/me/notifications/{notification_id}/read": {
-                "post": {
-                    "operationId": "readNotification",
-                    "summary": "알림 하나를 읽음으로. 이미 읽었어도 같은 답.",
-                    "security": [{ "memberToken": [] }],
-                    "parameters": [uuid_parameter("notification_id")],
-                    "responses": {
-                        "204": { "description": "읽음이다." },
-                        "401": unsigned, "404": { "description": "이 로그인의 회원이 없거나, 그 회원의 알림이 아니다." },
-                        "503": unavailable
-                    }
-                }
-            }
-    })
+    if kind.is_some_and(|kind| !known(kind)) {
+        return Err(Reason::NoSuchKind.into());
+    }
+    let marked = state
+        .queries
+        .read_all(&state.pool, caller.member_id, kind)
+        .await?;
+    Ok(Json(json!({ "marked": marked })))
 }
 
 #[cfg(test)]

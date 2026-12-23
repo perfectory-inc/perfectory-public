@@ -45,6 +45,10 @@ fn token(issuer: &str, subject: &str, roles: &[&str]) -> TestResult<String> {
     issuer::token(issuer, AUDIENCE, subject, roles)
 }
 
+/// The secret the member service knows this one by, and what it is sent as.
+const SECRET: &str = "synthetic-secret-of-the-listing-service";
+const OURS: &str = "Bearer synthetic-secret-of-the-listing-service";
+
 /// The member service: each token's member, the office's members, and every title deed opened by staff; every other ask
 /// is 404.
 async fn members(tokens: &[(&str, Uuid)], office: Uuid, brokers: &[Uuid]) -> MockServer {
@@ -64,6 +68,7 @@ async fn members(tokens: &[(&str, Uuid)], office: Uuid, brokers: &[Uuid]) -> Moc
     for broker in brokers {
         Mock::given(method("GET"))
             .and(path(format!("/v1/brokerages/{office}/members/{broker}")))
+            .and(with_header("authorization", OURS))
             .respond_with(
                 ResponseTemplate::new(200).set_body_json(json!({ "brokerage_id": office })),
             )
@@ -77,6 +82,7 @@ async fn members(tokens: &[(&str, Uuid)], office: Uuid, brokers: &[Uuid]) -> Moc
 async fn title_deeds(server: &MockServer, opened: bool, priority: u8) {
     Mock::given(method("GET"))
         .and(path_regex("^/v1/listings/[0-9a-f-]{36}/ownership/opened$"))
+        .and(with_header("authorization", OURS))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "title_deed": opened })))
         .with_priority(priority)
         .mount(server)
@@ -87,6 +93,7 @@ async fn title_deeds(server: &MockServer, opened: bool, priority: u8) {
 async fn represents(server: &MockServer, business: Uuid, member: Uuid) {
     Mock::given(method("GET"))
         .and(path(format!("/v1/businesses/{business}/members/{member}")))
+        .and(with_header("authorization", OURS))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "business_id": business })))
         .mount(server)
         .await;
@@ -131,7 +138,7 @@ fn app(pool: PgPool, issuer: &MockServer, members: &MockServer) -> TestResult<Ro
                 std::time::Duration::from_secs(5),
             )
             .map_err(|error| error.to_string())?,
-            members: Members::new(&members.uri())?,
+            members: Members::new(&members.uri(), SECRET.to_owned())?,
             // The data API's place lookup is mocked on the member service's server: an unmounted PNU is 404.
             lookup: Some(Lookup::new(&members.uri())?),
         })),

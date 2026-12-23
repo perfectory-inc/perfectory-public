@@ -6,22 +6,17 @@
 //! read joins the roster's current row of the office's key, whose tables the contract
 //! names (`x-member.roster`).
 
-use std::{future::IntoFuture as _, net::SocketAddr, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
-use anyhow::{bail, Context};
-use axum::{
-    extract::{DefaultBodyLimit, Path, State},
-    http::{header::AUTHORIZATION, HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-    routing::{get, post, put},
-    Json, Router,
-};
+use anyhow::{anyhow, bail, Context};
+use axum::{extract::State, http::StatusCode};
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
-use foundation_identity_token::{IdentityTokenVerificationError, IdentityTokenVerifier};
+use foundation_identity_token::IdentityTokenVerifier;
 use foundation_shared_kernel::settings::non_blank;
 use roster::PgRealEstateBrokerRoster;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use service_shell::{Caller, Identities, Json, Problem, SignedIn};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -32,6 +27,7 @@ pub mod canary;
 pub mod certificate;
 mod claim_decision;
 mod consent;
+mod contract;
 pub mod erasure;
 pub mod identity;
 pub mod import;
@@ -39,13 +35,12 @@ pub mod import_documents;
 pub mod import_listings;
 mod inbox;
 pub mod inquiry;
-pub mod internal;
 pub mod link;
 pub mod nice;
 mod office;
-mod openapi;
-pub use openapi::openapi_document;
+mod refusal;
 pub mod roster;
+mod routes;
 pub mod sign_in;
 pub mod staff;
 pub mod standing;
@@ -55,12 +50,18 @@ pub mod title_deed;
 pub mod vault;
 pub mod zitadel;
 
-pub use consent::{invalid, Consented, Decided, Drafted, NewConsent, Staff, TermsDecision};
+pub use consent::{invalid, Consented, Decided, Decision, Drafted, NewConsent, TermsDecision};
 pub use inbox::{tell_decided_reports, tell_reviewed_listings, UNREAD_COUNT_CAP};
 pub use office::{
     BrokerageClaim, BrokerageJoin, BrokerageRoleChange, Changed, Claim, Invited, Refusal,
 };
+pub use routes::{openapi_document, router, ActingMembers, GONGZZANG, LISTING};
 use vault::{phone_digits, Vault};
+
+use refusal::Reason;
+
+/// What a handler answers: JSON, or the refusal.
+type Answer<T = Json<Value>> = Result<T, Problem>;
 
 /// The one definition of the domain's resources.
 pub const CONTRACT: &str = include_str!("../../../config/member.contract.json");
@@ -780,8 +781,6 @@ pub struct AppState {
     pub pool: PgPool,
     /// The statements.
     pub queries: Arc<Queries>,
-    /// Verifies a member's sign-in token.
-    pub verifier: Arc<IdentityTokenVerifier>,
     /// Finds a person on the broker roster.
     pub broker: VerifyRealEstateBroker,
     /// Starts identity verifications and redeems their tokens (NICE); none until the agency's client is in its secret,
@@ -794,9 +793,6 @@ pub struct AppState {
     pub vault: Arc<dyn Vault>,
     /// Records a member's leaving before the store forgets them.
     pub ledger: Arc<dyn erasure::ErasureLedger>,
-    /// The staff routes' access (terms drafts and approvals, office placements); none without the staff audience, and
-    /// those routes answer `503`.
-    pub staff: Option<Arc<Staff>>,
     /// The tax office's record of businesses; none without the data.go.kr key, and a business claim is then unavailable.
     pub registry: Option<Arc<dyn business::BusinessRegistry>>,
     /// The tax office's 상태조회, asked when a business lists (the same registry); `None` without its key.
@@ -814,364 +810,108 @@ pub struct AppState {
     pub mailbox: Option<Arc<dyn inquiry::Mailbox>>,
 }
 
-/// The public routes, on the listener the tunnel reaches.
-pub fn router(state: AppState) -> Router {
-    routes().with_state(state)
-}
-
-// One route table: splitting it would only scatter the routes.
-#[allow(clippy::too_many_lines)]
-fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/healthz", get(|| async { "ok" }))
-        .route(
-            "/v1/members/me",
-            get(me).post(sign_up).delete(erasure::leave),
-        )
-        .route(
-            "/v1/members/me/identity",
-            post(identity::record_verification),
-        )
-        .route("/v1/members/me/id", get(me_id))
-        .route(
-            "/v1/members/me/brokerages",
-            get(office::memberships).post(office::claim),
-        )
-        .route(
-            "/v1/members/me/brokerages/{brokerage_id}/invite",
-            get(office::current_invite).post(office::remake_invite),
-        )
-        .route(
-            "/v1/members/me/brokerages/{brokerage_id}/members",
-            get(office::office_members),
-        )
-        .route(
-            "/v1/members/me/brokerages/{brokerage_id}/members/{member_id}",
-            post(office::set_member_role),
-        )
-        .route(
-            "/v1/members/me/brokerages/{brokerage_id}/members/{member_id}/remove",
-            post(office::remove_member),
-        )
-        .route("/v1/brokerage-invites/{code}", get(office::invited))
-        .route("/v1/brokerage-invites/{code}/join", post(office::join))
-        .route(
-            "/v1/members/me/identity-verifications",
-            post(identity::start),
-        )
-        .route(
-            "/v1/members/me/businesses",
-            get(business::memberships).post(business::claim),
-        )
-        .route("/v1/members/me/business-claims", get(business::claims))
-        .route(
-            "/v1/members/me/business-certificates",
-            post(certificate::upload).layer(DefaultBodyLimit::max(certificate::MAX_BYTES)),
-        )
-        .route(
-            "/v1/members/me/business-documents",
-            post(business_document::upload).layer(DefaultBodyLimit::max(certificate::MAX_BYTES)),
-        )
-        .route("/v1/members/me/interests", get(inbox::interests))
-        .route("/v1/consents/terms", get(consent::current_terms))
-        .route("/v1/consents/terms/versions", get(consent::terms_versions))
-        .route(
-            "/v1/consents/terms/drafts",
-            get(consent::drafts).post(consent::new_draft),
-        )
-        .route(
-            "/v1/consents/terms/drafts/{draft_id}/revisions",
-            post(consent::revise),
-        )
-        .route(
-            "/v1/consents/terms/drafts/{draft_id}/decision",
-            post(consent::decide),
-        )
-        .route("/v1/consents/actions/{action}", get(consent::action_terms))
-        .route(
-            "/v1/members/me/consents/actions/{action}",
-            get(consent::my_action_terms),
-        )
-        .route(
-            "/v1/members/me/consents",
-            get(consent::consents).post(consent::consent),
-        )
-        .route(
-            "/v1/members/me/interests/{target_kind}/{target_id}",
-            put(inbox::take_interest).delete(inbox::drop_interest),
-        )
-        .route("/v1/members/me/notifications", get(inbox::notifications))
-        .route("/v1/members/me/notifications/unread", get(inbox::unread))
-        .route("/v1/members/me/notifications/read", post(inbox::read_all))
-        .route(
-            "/v1/members/me/notifications/{notification_id}/read",
-            post(inbox::read),
-        )
-        .route("/v1/staff/sessions", post(staff::session))
-        .route("/v1/staff/members/lookup", post(staff::lookup))
-        .route(
-            "/v1/staff/members/{member_id}/business-certificates",
-            get(certificate::staff_list),
-        )
-        .route(
-            "/v1/staff/members/{member_id}/business-documents",
-            get(business_document::staff_list),
-        )
-        .route(
-            "/v1/staff/listings/{listing_id}/ownership",
-            get(title_deed::staff_ownership),
-        )
-        .route(
-            "/v1/staff/members/{member_id}/brokerages",
-            get(staff::brokerages).post(staff::place),
-        )
-        .route(
-            "/v1/staff/members/{member_id}/brokerages/{brokerage_id}/remove",
-            post(staff::remove),
-        )
-        .route(
-            "/v1/staff/members/{member_id}/businesses",
-            get(business::staff_memberships).post(business::staff_place),
-        )
-        .route(
-            "/v1/staff/members/{member_id}/businesses/{business_id}/remove",
-            post(business::staff_remove),
-        )
-        .route(
-            "/v1/staff/business-requests",
-            get(business_review::staff_requests),
-        )
-        .route(
-            "/v1/staff/business-requests/{claim_id}/decision",
-            post(business_review::staff_decide),
-        )
-        .route(
-            "/v1/staff/members/{member_id}/suspension",
-            post(suspension::suspend),
-        )
-        .route("/v1/staff/inquiries", get(inquiry::staff_list))
-        .route("/v1/staff/inquiries/{inquiry_id}", get(inquiry::staff_read))
-        .route("/v1/brokerages/{brokerage_id}", get(brokerage))
-        .route("/v1/sign-in/options", post(sign_in::options))
-        .route("/v1/sign-in/password", post(sign_in::password))
-        .route("/v1/sign-in/idp", post(sign_in::start))
-        .route("/v1/sign-in/idp/finish", post(sign_in::finish))
-        .layer(axum::middleware::from_fn(staff::from_address))
-}
-
-/// The token of `Authorization: Bearer <token>`, or `None`.
-#[must_use]
-pub fn bearer(headers: &HeaderMap) -> Option<&str> {
-    let value = headers.get(AUTHORIZATION)?.to_str().ok()?;
-    let (scheme, token) = value.split_once(' ')?;
-    let token = token.trim();
-    (scheme.eq_ignore_ascii_case("bearer") && !token.is_empty()).then_some(token)
-}
-
-/// A read's answer: the object, `404` for none, `500` when the store failed.
-fn found(read: anyhow::Result<Option<Value>>, what: &str) -> Response {
-    match read {
-        Ok(Some(value)) => Json(value).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            tracing::error!(what, error = format!("{error:#}"), "a member read failed");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
+impl AppState {
+    /// The sign-in directory, once it is set up.
+    ///
+    /// # Errors
+    /// It is not.
+    fn directory(&self) -> Result<&dyn link::Logins, Problem> {
+        self.logins
+            .as_deref()
+            .ok_or_else(|| Problem::unavailable(anyhow!("no sign-in directory is set up")))
     }
 }
 
-/// The subject of the request's sign-in token, or the answer that refuses it.
-async fn subject(state: &AppState, headers: &HeaderMap) -> Result<String, StatusCode> {
-    let token = bearer(headers).ok_or(StatusCode::UNAUTHORIZED)?;
-    state.verifier.verify_subject(token).await.map_err(refused)
-}
-
-/// The answer to a token that did not verify.
-fn refused(error: IdentityTokenVerificationError) -> StatusCode {
-    match error {
-        IdentityTokenVerificationError::Unauthorized => StatusCode::UNAUTHORIZED,
-        IdentityTokenVerificationError::Infrastructure => {
-            tracing::error!("the identity provider's keys could not be read");
-            StatusCode::SERVICE_UNAVAILABLE
-        }
-    }
-}
-
-/// An answer that holds the member, as `status`; `none` when there is none.
-fn personal(
-    answer: Result<Option<Value>, PersonalReadError>,
-    status: StatusCode,
-    none: StatusCode,
-) -> Response {
-    match answer {
-        Ok(Some(member)) => (status, Json(member)).into_response(),
-        Ok(None) => none.into_response(),
-        Err(PersonalReadError::Store(error)) => {
-            tracing::error!(error = %error, "the member store failed");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-        Err(PersonalReadError::Audit(error)) => {
-            tracing::error!(error = %error, "a member answer's audit event could not be written");
-            StatusCode::SERVICE_UNAVAILABLE.into_response()
-        }
-        Err(PersonalReadError::Vault(error)) => {
-            tracing::error!(
-                error = format!("{error:#}"),
-                "the vault could not seal or open a contact"
-            );
-            StatusCode::SERVICE_UNAVAILABLE.into_response()
-        }
-        Err(PersonalReadError::Directory(error)) => {
-            tracing::error!(
-                error = format!("{error:#}"),
-                "the sign-in directory could not move a sign-in's logins"
-            );
-            StatusCode::SERVICE_UNAVAILABLE.into_response()
-        }
-    }
-}
-
-/// `GET /v1/members/me`: the member the sign-in token names.
-async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    match subject(&state, &headers).await {
-        Ok(subject) => personal(
-            state
-                .queries
-                .member(&state.pool, state.vault.as_ref(), &subject)
-                .await,
-            StatusCode::OK,
-            StatusCode::NOT_FOUND,
-        ),
-        Err(refused) => refused.into_response(),
-    }
-}
-
-/// `GET /v1/members/me/id`: the sign-in token's member id and whether they hold an identity verification (no personal
-/// value, no audit).
-async fn me_id(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let subject = match subject(&state, &headers).await {
-        Ok(subject) => subject,
-        Err(refused) => return refused.into_response(),
-    };
-    found(
-        synthetic::member_ref(&state, &subject).await.map(|found| {
-            found.map(|(member_id, verified)| {
-                json!({ "member_id": member_id, "identity_verified": verified })
-            })
-        }),
-        "member id",
+/// 로그인한 회원 자신.
+#[utoipa::path(
+    get,
+    path = "/v1/members/me",
+    operation_id = "me",
+    responses(
+        (status = 200, description = "로그인 토큰이 가리키는 회원.", body = contract::Member),
     )
+)]
+async fn me(State(state): State<AppState>, caller: Caller<SignedIn>) -> Answer {
+    let vault = state.vault.as_ref();
+    let member = state
+        .queries
+        .member(&state.pool, vault, &caller.subject)
+        .await?;
+    Ok(Json(member.ok_or(Reason::NotAMember)?))
 }
 
-/// `POST /v1/members/me`: signs the sign-in token's person up by their identity verification; `409` when they already
-/// are a member. One person is one member: `409` `{"result":"linked"}` when a member holds the verification (the
-/// sign-in's logins are theirs now, and it signs in again), `{"result":"leaving"}` while the one who held it is being
-/// erased, `422` `{"result":"identity_refused"}` for a token the agency refused, `503` with no agency configured. The
-/// consents are checked first (`consent::sign_up_consents`) and recorded with the new member.
+/// 로그인한 회원의 id 와 본인인증을 가졌는지. 개인 값이 없어 감사하지 않는다. 다른 서비스의 쓰기가 작성자를 적는 데, 웹이 본인인증 없는 회원(옛 공짱에서 CI 없이 가져온 회원)에게 본인인증을 받는 데 쓴다.
+#[utoipa::path(
+    get,
+    path = "/v1/members/me/id",
+    operation_id = "myMemberId",
+    responses(
+        (status = 200, description = "회원 id.", body = contract::MemberRef),
+    )
+)]
+async fn me_id(State(state): State<AppState>, caller: Caller<SignedIn>) -> Answer {
+    let (member_id, verified) = synthetic::member_ref(&state, &caller.subject)
+        .await?
+        .ok_or(Reason::NotAMember)?;
+    let answer = json!({ "member_id": member_id, "identity_verified": verified });
+    Ok(Json(answer))
+}
+
+/// 가입: 로그인 토큰의 사람을 본인인증(필수)으로 회원으로 만든다. 한 사람은 한 회원.
+#[utoipa::path(
+    post,
+    path = "/v1/members/me",
+    operation_id = "signUp",
+    request_body = contract::NewMember,
+    responses(
+        (status = 201, description = "새 회원.", body = contract::Member),
+        (status = 403, description = "code consent_required: 가입의 필수 판(x-member.consents.membership) 가운데 동의하지 않은 판이 있다(GET /v1/consents/actions/membership 의 required). 본인인증을 쓰기 전에 거절한다."),
+        (status = 409, description = "code already_member: 이 로그인의 회원이 이미 있다. 한 사람은 한 회원: code linked 는 그 본인인증의 회원이 이미 있어 이 로그인 수단을 그 회원에 붙였다(다시 로그인하면 그 회원), code leaving 은 그 로그인이나 본인인증의 회원이 탈퇴해 지우기를 기다리는 중(정해 둔 기간이 지나 지운 뒤에 가입)."),
+        (status = 422, description = "code identity_refused: 본인인증 기관이 토큰을 받지 않았다(위조·재사용·만료). code consent_not_current: consents 에 가입이 묻는 지금의 판이 아닌 id 가 있다."),
+        (status = 503, description = "감사를 쓰지 못했거나(그러면 아무것도 남기지 않는다) 본인인증 기관이나 로그인 디렉터리(Zitadel)에 닿지 못했거나 아직 설정되지 않았다(계약 전 값 없음: 가입도 받지 않는다). code consent_unpublished: 가입의 필수 종류에 지금의 판이 없다(약관이 게시되기 전엔 가입을 받지 않는다)."),
+    )
+)]
 async fn sign_up(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<SignedIn>,
     Json(new): Json<NewMember>,
-) -> Response {
-    let subject = match subject(&state, &headers).await {
-        Ok(subject) => subject,
-        Err(refused) => return refused.into_response(),
-    };
-    let (Some(verifier), Some(logins)) = (state.identity.as_deref(), state.logins.as_deref())
-    else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    if let Some(refused) = consent::sign_up_consents(&state, &new.consents).await {
-        return refused;
-    }
-    let person = match verifier.verify(&subject, &new.identity_token).await {
-        Ok(person) => person,
-        Err(identity::IdentityError::Refused) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(json!({ "result": "identity_refused" })),
-            )
-                .into_response()
-        }
-        Err(identity::IdentityError::Unavailable(why)) => {
-            tracing::warn!(why, "the identity verification agency could not be asked");
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        }
-    };
-    let ci_hmac = match state.vault.identity(&person.ci).await {
-        Ok(ci_hmac) => ci_hmac,
-        Err(error) => {
-            tracing::error!(
-                error = format!("{error:#}"),
-                "the vault could not keep a CI"
-            );
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        }
-    };
-    let Ok(name_hash) = title_deed::name_hash(state.vault.as_ref(), &person.name).await else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    drop(person);
+) -> Answer<(StatusCode, Json<Value>)> {
+    let logins = state.directory()?;
+    consent::sign_up_consents(&state, &new.consents).await?;
+    let proven = identity::prove(&state, &caller.subject, &new.identity_token).await?;
     let outcome = state
         .queries
         .sign_up_verified(
             &state.pool,
             state.vault.as_ref(),
             logins,
-            &subject,
+            &caller.subject,
             &new,
-            (&ci_hmac, &name_hash),
+            (&proven.ci_hmac, &proven.name_hash),
         )
-        .await;
-    let held =
-        |result: &str| (StatusCode::CONFLICT, Json(json!({ "result": result }))).into_response();
+        .await?;
     match outcome {
-        Ok(SignUp::Joined(member)) => (StatusCode::CREATED, Json(member)).into_response(),
-        Ok(SignUp::AlreadyMember) => StatusCode::CONFLICT.into_response(),
-        Ok(SignUp::Linked) => held("linked"),
-        Ok(SignUp::Leaving) => held("leaving"),
-        Err(error) => personal(Err(error), StatusCode::CREATED, StatusCode::CONFLICT),
+        SignUp::Joined(member) => Ok((StatusCode::CREATED, Json(member))),
+        SignUp::AlreadyMember => Err(Reason::AlreadyMember.into()),
+        SignUp::Linked => Err(Reason::Linked.into()),
+        SignUp::Leaving => Err(Reason::Leaving.into()),
     }
 }
 
-/// `GET /v1/brokerages/{brokerage_id}`: an office and its members (public).
-async fn brokerage(State(state): State<AppState>, Path(brokerage_id): Path<Uuid>) -> Response {
-    found(
-        state.queries.brokerage(&state.pool, brokerage_id).await,
-        "brokerage",
-    )
-}
-
-/// A path parameter that is a UUID.
-fn uuid_parameter(name: &str) -> Value {
-    json!({ "name": name, "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } })
-}
-
-/// A JSON answer of the component `schema`.
-fn answer(description: &str, schema: &str) -> Value {
-    json!({
-        "description": description,
-        "content": { "application/json": { "schema": { "$ref": format!("#/components/schemas/{schema}") } } }
-    })
-}
-
-/// A required JSON request body of the component `schema`.
-fn body(schema: &str) -> Value {
-    json!({
-        "required": true,
-        "content": { "application/json": { "schema": { "$ref": format!("#/components/schemas/{schema}") } } }
-    })
+/// Where the service listens: the server's own setting, and all its health check reads.
+#[derive(Debug, clap::Args)]
+pub struct Listen {
+    /// The address and port.
+    #[arg(long = "listen", env = "FOUNDATION_PLATFORM_MEMBER_API_LISTEN", value_parser = non_blank, default_value = "127.0.0.1:8080")]
+    pub listen: String,
 }
 
 /// The service's settings.
 #[derive(Debug, clap::Args)]
 pub struct MemberApiSettings {
-    /// Where the service listens.
-    #[arg(long = "listen", env = "FOUNDATION_PLATFORM_MEMBER_API_LISTEN", value_parser = non_blank, default_value = "127.0.0.1:8080")]
-    pub listen: String,
-    /// Where it listens for our own services (contract `member_api.internal`): the public routes and [`internal`]'s.
-    #[arg(long = "internal-listen", env = "FOUNDATION_PLATFORM_MEMBER_API_INTERNAL_LISTEN", value_parser = non_blank, default_value = "127.0.0.1:8081")]
-    pub internal_listen: String,
+    /// Where it listens.
+    #[command(flatten)]
+    pub at: Listen,
     /// The `foundation` database, whose `member` schema is the store.
     #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::MEMBER_API_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
@@ -1206,10 +946,10 @@ pub struct MemberApiSettings {
     /// The organization members sign in to.
     #[arg(long = "zitadel-organization", env = foundation_shared_kernel::settings::names::MEMBER_API_ZITADEL_ORGANIZATION, value_parser = non_blank, requires = "zitadel_url")]
     pub zitadel_organization: Option<String>,
-    /// The staff project's audience (contract identity.audiences: the identity results' `project_id`), for staff to write
-    /// and approve terms versions in the console; with none those routes answer `503`.
+    /// The staff project's audience (contract identity.audiences: the identity results' `project_id`), of the console's
+    /// staff.
     #[arg(long = "staff-audience", env = "FOUNDATION_PLATFORM_MEMBER_API_STAFF_AUDIENCE", value_parser = non_blank)]
-    pub staff_audience: Option<String>,
+    pub staff_audience: String,
     /// NICE's client, the secret's JSON (contract `member_api.identity_agency_secret`): `{}` until the contract's values
     /// are put, and identity verification then answers `503`.
     #[arg(
@@ -1231,10 +971,12 @@ pub struct MemberApiSettings {
     /// The member apps' client ids, comma-separated: the only auth requests a sign-in finishes.
     #[arg(long = "sign-in-clients", env = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CLIENTS", value_parser = non_blank, requires = "sign_in_token")]
     pub sign_in_clients: Option<String>,
-    /// The secret the product's API sends as its bearer on the sign-in routes, which answer no one else (the edge is
-    /// public).
-    #[arg(long = "sign-in-caller", env = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER", hide_env_values = true, value_parser = non_blank, requires = "sign_in_token")]
-    pub sign_in_caller: Option<String>,
+    /// The secret the product's API sends as its bearer on the sign-in routes.
+    #[arg(long = "sign-in-caller", env = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER", hide_env_values = true, value_parser = non_blank)]
+    pub sign_in_caller: String,
+    /// The secret the listing service sends as its bearer on the routes it asks.
+    #[arg(long = "listing-caller", env = "FOUNDATION_PLATFORM_MEMBER_API_LISTING_CALLER", hide_env_values = true, value_parser = non_blank)]
+    pub listing_caller: String,
     /// Where SES keeps customers' mail (`s3://<bucket>/<prefix>/`).
     #[arg(long = "inquiries", env = "FOUNDATION_PLATFORM_MEMBER_API_INQUIRIES", value_parser = non_blank)]
     pub inquiries: Option<String>,
@@ -1320,36 +1062,46 @@ fn members_sign_in(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<si
         .ok()
         .and_then(|issuer| issuer.host_str().map(str::to_owned))
         .context("the issuer names no host")?;
-    let caller = settings
-        .sign_in_caller
-        .clone()
-        .context("the sign-in needs the product API's caller secret")?;
     let api = zitadel::Api::new(url.clone(), issuer_host, token.clone())?;
     Ok(Some(Arc::new(sign_in::SignIn::new(
         Arc::new(sign_in::ZitadelDirectory::new(api)),
         organization,
         clients,
         listed(settings.identity_return_origins.as_deref()),
-        caller,
     ))))
 }
 
-/// The staff the console lets in, when the settings name the staff audience: the contract's `x-member` roles.
+/// Who the callers are known by: the two projects' tokens, the store's members and our services' secrets.
 ///
 /// # Errors
-/// The contract names no roles, or the verifier cannot be built.
-fn staff(settings: &MemberApiSettings, contract: &Value) -> anyhow::Result<Option<Arc<Staff>>> {
-    let Some(audience) = &settings.staff_audience else {
-        return Ok(None);
+/// A verifier cannot be built.
+fn identities(
+    settings: &MemberApiSettings,
+    pool: &PgPool,
+    queries: &Arc<Queries>,
+) -> anyhow::Result<Identities> {
+    let verifier = |audience: &str| {
+        IdentityTokenVerifier::new(
+            &settings.oidc_issuer,
+            audience,
+            Duration::from_secs(2),
+            Duration::from_secs(5),
+        )
+        .map_err(|error| anyhow!("the token verifier: {error}"))
     };
-    let verifier = IdentityTokenVerifier::new(
-        &settings.oidc_issuer,
-        audience.as_str(),
-        Duration::from_secs(2),
-        Duration::from_secs(5),
-    )
-    .map_err(|error| anyhow::anyhow!("the staff token verifier: {error}"))?;
-    Ok(Some(Arc::new(Staff::from_contract(contract, verifier)?)))
+    Ok(Identities {
+        member_tokens: Some(Arc::new(verifier(&settings.oidc_audience)?)),
+        staff_tokens: Some(Arc::new(verifier(&settings.staff_audience)?)),
+        members: Some(Arc::new(ActingMembers {
+            pool: pool.clone(),
+            queries: queries.clone(),
+        })),
+        services: [
+            (GONGZZANG, settings.sign_in_caller.clone()),
+            (LISTING, settings.listing_caller.clone()),
+        ]
+        .into(),
+    })
 }
 
 /// Serves until the process is stopped.
@@ -1364,25 +1116,8 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         .connect(&settings.database_url)
         .await
         .context("the member store does not connect")?;
-    let verifier = IdentityTokenVerifier::new(
-        &settings.oidc_issuer,
-        settings.oidc_audience.as_str(),
-        Duration::from_secs(2),
-        Duration::from_secs(5),
-    )
-    .map_err(|error| anyhow::anyhow!("the token verifier: {error}"))?;
-    let address = |listen: &str| -> anyhow::Result<SocketAddr> {
-        listen
-            .parse()
-            .with_context(|| format!("{listen} is not an address to listen on"))
-    };
-    let (address, internal_address) = (
-        address(&settings.listen)?,
-        address(&settings.internal_listen)?,
-    );
-    let contract = schema()?;
-    let queries = Arc::new(Queries::from_contract(&contract)?);
-    let staff = staff(settings, &contract)?;
+    let queries = Arc::new(Queries::from_contract(&schema()?)?);
+    let identities = identities(settings, &pool, &queries)?;
     let vault: Arc<dyn Vault> = Arc::new(
         vault::KmsVault::new(
             settings.contact_key.clone(),
@@ -1410,13 +1145,9 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     let agency = identity(settings)?;
     tokio::spawn(inbox::tell_listing_news(pool.clone()));
     tokio::spawn(business::decide_claims(pool.clone(), queries.clone()));
-    let listener = tokio::net::TcpListener::bind(address).await?;
-    let internal_listener = tokio::net::TcpListener::bind(internal_address).await?;
-    tracing::info!(%address, %internal_address, "the member API listens");
     let state = AppState {
         pool,
         queries,
-        verifier: Arc::new(verifier),
         broker,
         identity: agency,
         registry,
@@ -1424,39 +1155,11 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         logins,
         vault,
         ledger: Arc::new(erasure::S3Ledger::new(&settings.erasure_ledger).await?),
-        staff,
         reader: Arc::new(certificate::Textract::new().await),
         files: Arc::new(vault::S3MemberKeys::new(&settings.contact_keys).await?),
         synthetic: Arc::new(synthetic::kinds(settings.synthetic.as_deref())?),
         sign_in: members_sign_in(settings)?,
         mailbox: inquiry::mailbox(settings.inquiries.as_deref()).await?,
     };
-    let public = axum::serve(listener, router(state.clone()))
-        .with_graceful_shutdown(foundation_shared_kernel::stop::stopped());
-    let inside = axum::serve(internal_listener, internal::router(state))
-        .with_graceful_shutdown(foundation_shared_kernel::stop::stopped());
-    tokio::try_join!(public.into_future(), inside.into_future())?;
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use axum::http::{header::AUTHORIZATION, HeaderMap, HeaderValue};
-
-    use super::bearer;
-
-    fn with(value: &'static str) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        headers.insert(AUTHORIZATION, HeaderValue::from_static(value));
-        headers
-    }
-
-    #[test]
-    fn a_bearer_token_is_the_word_after_its_scheme() {
-        assert_eq!(bearer(&with("Bearer abc.def")), Some("abc.def"));
-        assert_eq!(bearer(&with("bearer  abc")), Some("abc"));
-        assert_eq!(bearer(&with("Basic abc")), None);
-        assert_eq!(bearer(&with("Bearer ")), None);
-        assert_eq!(bearer(&HeaderMap::new()), None);
-    }
+    service_shell::serve(&settings.at.listen, router(&state, identities)?).await
 }
