@@ -192,3 +192,23 @@ REVOKE EXECUTE ON FUNCTION
 REVOKE USAGE ON SCHEMA audit FROM foundation_listing, foundation_listing_eraser, foundation_member,
     foundation_member_erase, foundation_member_import;
 GRANT EXECUTE ON FUNCTION audit.chain_service_events(integer) TO foundation_audit_importer;
+
+-- Once, for the events 20261227101000 delivered: what the listing service sent against what the member service holds,
+-- in the migrate task's log. The next listing change takes these lines out.
+WITH sent AS (
+    SELECT event_id, payload->>'listing_id' AS listing_id, (payload->>'version')::integer AS version, payload->>'status' AS status
+    FROM listing.outbox_event
+    WHERE type = 'listing.version.appended.v1' AND payload->>'owner_member_id' IS NOT NULL
+), newest_sent AS (
+    SELECT DISTINCT ON (listing_id) listing_id, status FROM sent ORDER BY listing_id, version DESC
+), newest_held AS (
+    SELECT DISTINCT ON (listing_id) listing_id, status FROM member.listing_event ORDER BY listing_id, version DESC
+)
+SELECT format('listing events: sent %s, held %s, sent and not held %s, listings %s, newest status differs %s, waiting %s, quarantined %s',
+    (SELECT count(*) FROM sent), (SELECT count(*) FROM member.listing_event),
+    (SELECT count(*) FROM sent WHERE NOT EXISTS (SELECT FROM member.listing_event held WHERE held.event_id = sent.event_id)),
+    (SELECT count(*) FROM newest_sent),
+    (SELECT count(*) FROM newest_sent LEFT JOIN newest_held USING (listing_id)
+      WHERE newest_held.status IS DISTINCT FROM newest_sent.status),
+    (SELECT count(*) FROM listing.outbox_event WHERE published_at IS NULL),
+    (SELECT count(*) FROM catalog.outbox_quarantine WHERE source_outbox_table = 'listing.outbox_event' AND resolved_at IS NULL));
