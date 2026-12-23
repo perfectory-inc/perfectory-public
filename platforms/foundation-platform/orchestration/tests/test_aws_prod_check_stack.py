@@ -140,9 +140,9 @@ class TheReadsAreOneSet(unittest.TestCase):
         self.assertEqual(holders, ["check_reader"])
         made = aws_stack.stack(STACK)["resource"]
         own = sorted(name for name, policy in made.get("aws_iam_role_policy", {}).items() if policy["role"] in ("${aws_iam_role.check.id}", "${aws_iam_role.check.name}"))
-        self.assertEqual(own, ["check_alarm_drill", "check_catalog", "check_r2_list"],
-                         "the check task's role holds the reader policy and, of its own, its catalog client, the vendor's checks alias "
-                         "and the drill's one alarm alone")
+        self.assertEqual(own, ["check_alarm_drill", "check_catalog", "check_database_load", "check_r2_list"],
+                         "the check task's role holds the reader policy and, of its own, its catalog client, the databases' load, "
+                         "the vendor's checks alias and the drill's one alarm alone")
         # The drill sets one alarm, named whole in the code and in the policy, and nothing in the shared reader policy writes.
         [allowed] = statements("data.aws_iam_policy_document.check_alarm_drill", STACK).values()
         self.assertEqual((allowed["actions"], allowed["resources"]),

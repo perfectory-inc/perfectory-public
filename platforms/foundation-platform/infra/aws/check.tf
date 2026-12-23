@@ -152,6 +152,27 @@ resource "aws_iam_role_policy" "check_r2_list" {
   policy = data.aws_iam_policy_document.check_r2_list.json
 }
 
+# database-load (database_load.py): the databases' list, and Performance Insights' heaviest logins and statements of each.
+# A database's metrics are named by its resource id, which another stack's database has too.
+data "aws_iam_policy_document" "check_database_load" {
+  statement {
+    sid       = "ListTheDatabases"
+    actions   = ["rds:DescribeDBInstances"]
+    resources = ["arn:aws:rds:${local.contract.region}:${local.contract.account.id}:db:*"]
+  }
+  statement {
+    sid       = "ReadWhatLoadsThem"
+    actions   = ["pi:DescribeDimensionKeys"]
+    resources = ["arn:aws:pi:${local.contract.region}:${local.contract.account.id}:metrics/rds/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "check_database_load" {
+  name   = "database-load"
+  role   = aws_iam_role.check.id
+  policy = data.aws_iam_policy_document.check_database_load.json
+}
+
 # alarm-drill (alarm_checks.py): the one write of the check's role on AWS, the state of the one alarm that watches no
 # service. CloudWatch sets it back at its next evaluation. Not in the reader policy, which later readers attach.
 data "aws_iam_policy_document" "check_alarm_drill" {
