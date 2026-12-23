@@ -316,10 +316,12 @@ class IdentityOnAws(unittest.TestCase):
         # W130c: the staff task's, too, once it joins the console tunnel at the cutover (test_aws_staff_plane).
         # The data API task's and the listing API task's, each of which runs its own tunnel (data-api.tf;
         # listing-api.tf). Gongzzang's task, likewise (gongzzang.tf, owner decision 8).
-        self.assertEqual(tunnel, ["aws_vpc_security_group_egress_rule.data_api_tunnel", "aws_vpc_security_group_egress_rule.gongzzang_tunnel",
+        self.assertEqual(sorted(tunnel), ["aws_vpc_security_group_egress_rule.data_api_tunnel", "aws_vpc_security_group_egress_rule.gongzzang_tunnel",
                                   "aws_vpc_security_group_egress_rule.identity_tunnel",
                                   "aws_vpc_security_group_egress_rule.listing_api_tunnel", "aws_vpc_security_group_egress_rule.member_api_tunnel",
-                                  "aws_vpc_security_group_egress_rule.staff_tunnel"])
+                                  "aws_vpc_security_group_egress_rule.staff_tunnel",
+                                  # The same groups over IPv6 (test_aws_egress.py).
+                                  "aws_vpc_security_group_egress_rule.tunnel_ipv6"])
 
     def test_the_service_never_carries_the_first_password_or_the_admin_token(self) -> None:
         self.assertNotIn("aws_ecs_task_definition.identity", reaching("aws_secretsmanager_secret.identity_owner"))

@@ -232,12 +232,14 @@ resource "aws_s3_bucket_policy" "state" {
   depends_on = [aws_s3_bucket_public_access_block.state]
 }
 
-# The network: no NAT gateway, no load balancer. Tasks take a public IPv4 address
-# in a public subnet and accept nothing inbound; the database sits in subnets with no route out.
+# The network: no NAT gateway, no load balancer. The tasks and the databases sit in the private subnets, which nothing
+# outside reaches and which go out over IPv4 through the NAT instance (nat.tf) and over IPv6 directly (ipv6.tf).
 resource "aws_vpc" "platform" {
   cidr_block           = var.vpc_cidr
   enable_dns_support   = true
   enable_dns_hostnames = true
+  # A block of Amazon's, a /56: one /64 for each private subnet.
+  assign_generated_ipv6_cidr_block = true
   tags = {
     Name = local.project
   }
@@ -283,6 +285,10 @@ resource "aws_subnet" "private" {
   vpc_id            = aws_vpc.platform.id
   availability_zone = each.key
   cidr_block        = cidrsubnet(var.vpc_cidr, local.contract.network.subnet_newbits, each.value)
+  # Every interface made here gets an IPv6 address, once its way out stands: the route and the groups' rules (ipv6.tf).
+  ipv6_cidr_block                 = cidrsubnet(aws_vpc.platform.ipv6_cidr_block, 8, each.value)
+  assign_ipv6_address_on_creation = true
+  depends_on                      = [aws_route.private_ipv6, aws_vpc_security_group_egress_rule.https_ipv6, aws_vpc_security_group_egress_rule.tunnel_ipv6]
   lifecycle {
     prevent_destroy = true
   }
