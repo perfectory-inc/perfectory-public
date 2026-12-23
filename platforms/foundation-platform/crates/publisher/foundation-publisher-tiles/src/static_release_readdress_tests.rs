@@ -78,7 +78,7 @@ async fn control_timeout_stops_stalled_control_operations() {
 }
 
 #[tokio::test]
-#[ignore = "requires an explicitly supplied disposable local PostgreSQL server"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn build_lease_serializes_retries_and_detects_a_lost_session(
 ) -> foundation_disposable_database::TestResult {
     foundation_disposable_database::run_in_disposable_database(

@@ -23,9 +23,9 @@ async fn healthcheck_rejects_an_unreachable_database() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-#[ignore = "requires a migrated Identity PostgreSQL database"]
+#[ignore = "live:postgres: requires a migrated Identity database"]
 async fn healthcheck_accepts_a_reachable_migrated_database() -> anyhow::Result<()> {
-    let database_url = std::env::var("IDENTITY_LIVE_TEST_DATABASE_URL")?;
+    let database_url = std::env::var("IDENTITY_PROVISIONER_TEST_DATABASE_URL")?;
     let config = readiness_config(&database_url)?;
 
     check_worker_readiness(&config).await

@@ -259,7 +259,7 @@ fn manufacturer_response_omits_sensitive_business_number() {
 }
 
 #[tokio::test]
-#[ignore = "requires local docker stack"]
+#[ignore = "live:postgres: requires the migrated database of DATABASE_URL"]
 async fn list_complex_blueprints_returns_catalog_dto() {
     let pool = pool().await;
     let file_asset_id = Uuid::now_v7();
