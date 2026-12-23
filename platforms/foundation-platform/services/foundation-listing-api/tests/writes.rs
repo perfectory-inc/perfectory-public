@@ -53,7 +53,7 @@ const OURS: &str = "Bearer synthetic-secret-of-the-listing-service";
 /// is 404.
 async fn members(tokens: &[(&str, Uuid)], office: Uuid, brokers: &[Uuid]) -> MockServer {
     let server = MockServer::start().await;
-    title_deeds(&server, true, 5).await;
+    title_deeds(&server, (true, false), 5).await;
     for (token, member) in tokens {
         Mock::given(method("GET"))
             .and(path("/v1/members/me/id"))
@@ -78,12 +78,15 @@ async fn members(tokens: &[(&str, Uuid)], office: Uuid, brokers: &[Uuid]) -> Moc
     server
 }
 
-/// The member service's answer whether staff opened a listing's title deed, at wiremock's `priority` (1 before 5).
-async fn title_deeds(server: &MockServer, opened: bool, priority: u8) {
+/// The member service's answer whether staff opened a listing's title deed and whether a paper is not painted, at wiremock's `priority` (1 before 5).
+async fn title_deeds(server: &MockServer, (opened, unpainted): (bool, bool), priority: u8) {
     Mock::given(method("GET"))
         .and(path_regex("^/v1/listings/[0-9a-f-]{36}/ownership/opened$"))
         .and(with_header("authorization", OURS))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "title_deed": opened })))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "title_deed": opened, "unpainted": unpainted })),
+        )
         .with_priority(priority)
         .mount(server)
         .await;

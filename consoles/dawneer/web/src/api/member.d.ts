@@ -813,6 +813,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/papers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 직원이 가려야 하는 서류들: 기계가 못 읽었거나 주민등록번호를 다 가렸는지 확신하지 못한 것, 오래된 것부터 20장. 각 쪽을 5분 동안 여는 서명 링크가 있고, 그 쪽은 아직 가려지지 않았다. 볼 때마다 감사한다. */
+        get: operations["staffWaitingPapers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/papers/{paper_id}/mask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 직원이 서류에 상자를 그려 까맣게 칠한다. 칠한 쪽만 보관되고 칠하기 전 쪽은 바로 지워진다. 보이는 주민등록번호가 없으면 상자 없이 보낸다. 이미 가린 서류에도 더 칠할 수 있다. 감사 기록 하나를 쓴다. */
+        post: operations["staffMaskPaper"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/sessions": {
         parameters: {
             query?: never;
@@ -1096,6 +1130,8 @@ export interface components {
              * @enum {unknown}
              */
             outcome: "represented" | "address_unchecked" | "named_in_building" | "delegated";
+            /** @description 참이면 이 신청의 서류나 그 회원의 등록증에 주민등록번호를 아직 다 가리지 않은 것이 있어 결정할 수 없다. 먼저 가린다. */
+            papers_unpainted: boolean;
             /** @description 지금 그 사업자의 대표인 회원 id. */
             representatives: string[];
             /** @description named_in_building 의 근거: 같은 건물(장소)과 대표 이름이 맞은 명부 사무소. 그 밖에는 null. */
@@ -1435,6 +1471,19 @@ export interface components {
              */
             since: string;
         };
+        /** @description 서류의 쪽 위 상자 하나, 쪽 너비·높이에 대한 비율. */
+        PaperBox: {
+            /** @description 높이. */
+            height: number;
+            /** @description 왼쪽 끝. */
+            left: number;
+            /** @description 쪽, 1부터. */
+            page: number;
+            /** @description 위 끝. */
+            top: number;
+            /** @description 너비. */
+            width: number;
+        };
         /** @description An answer that is not the one asked for. */
         Problem: {
             /** @description What went wrong, one word a program tells it by. It does not change; `detail` may. */
@@ -1751,6 +1800,11 @@ export interface components {
              */
             url_expires_at: string;
         };
+        /** @description 직원이 서류에 그린, 까맣게 칠할 상자들. 보이는 주민등록번호가 없으면 비어 있다. */
+        StaffPaperMask: {
+            /** @description 칠할 상자들. */
+            boxes: components["schemas"]["PaperBox"][];
+        };
         /** @description 직원 콘솔이 알리는 직원의 로그인이나 로그아웃. 누구인지는 토큰이 말한다. */
         StaffSession: {
             /**
@@ -1785,6 +1839,43 @@ export interface components {
              * @enum {unknown}
              */
             unread_reason?: "refused";
+        };
+        /** @description 직원이 주민등록번호를 가려야 하는 서류 하나: 쪽을 잠깐 여는 서명 링크(아직 가리지 않은 쪽). 볼 때마다 감사한다. */
+        StaffWaitingPaper: {
+            /** @description business_certificate 사업자등록증, title_deed 등기부, power_of_attorney 위임장, seal_certificate 인감증명서, 그 밖에는 옛 공짱이 붙인 종류 그대로. */
+            kind: string;
+            /**
+             * @description 언제나 waiting.
+             * @enum {unknown}
+             */
+            masking: "running" | "waiting" | "done";
+            /**
+             * Format: uuid
+             * @description 서류를 낸 회원 id.
+             */
+            member_id: string;
+            /** @description 쪽마다 그림을 여는 서명 링크(5분), 첫 쪽부터. */
+            pages: string[];
+            /**
+             * Format: uuid
+             * @description 서류 id(document_id 또는 certificate_id).
+             */
+            paper_id: string;
+            /**
+             * Format: date-time
+             * @description 올린(가져온) 때.
+             */
+            recorded_at: string;
+            /**
+             * Format: date-time
+             * @description 링크가 닫히는 때.
+             */
+            url_expires_at: string;
+            /**
+             * @description 까닭: unread 기계가 읽지 못했다, still_shown 칠한 뒤에도 번호가 읽혔다, unsure 번호가 있어야 할 서류에서 찾지 못했다.
+             * @enum {unknown}
+             */
+            waits_for: "unread" | "still_shown" | "unsure";
         };
         /** @description 초안의 마지막 개정에 대한 결정: 승인(게시, 그 개정을 쓴 직원도 한다)이나 철회. */
         TermsDecision: {
@@ -3733,6 +3824,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description 주민등록번호를 아직 다 가리지 않은 서류가 있다(paper_unpainted). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description 근거가 비었거나 너무 길다. */
             422: {
                 headers: {
@@ -4273,6 +4371,89 @@ export interface operations {
                 content?: never;
             };
             /** @description 까닭이 비었거나 2000자를 넘는다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffWaitingPapers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 가려야 하는 서류들. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffWaitingPaper"][];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffMaskPaper: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffPaperMask"];
+            };
+        };
+        responses: {
+            /** @description 칠했다. 칠하기 전 쪽은 남지 않는다. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 서류가 없거나, 아직 기계가 읽는 중이거나, 회원이 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 다른 직원이 지금 가리는 중이다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 상자가 그 서류의 쪽 안에 있지 않거나 너무 많다. */
             422: {
                 headers: {
                     [name: string]: unknown;

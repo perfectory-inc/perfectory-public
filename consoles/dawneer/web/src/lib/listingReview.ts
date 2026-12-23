@@ -58,6 +58,9 @@ export function refusalMessage(status: number, fallback: string, reason?: string
   if (lister) {
     return until ? `${lister} 제한은 ${new Date(until).toLocaleString("ko-KR")}에 끝납니다.` : lister;
   }
+  if (reason === "paper_unpainted") {
+    return "주민등록번호를 아직 다 가리지 않은 서류가 있습니다. 올린 서류를 열어 먼저 가려 주세요.";
+  }
   switch (status) {
     case 403:
       return "검토자 역할(Operator·Admin)이 없습니다.";

@@ -7,7 +7,7 @@ import type {
 } from "../api/client";
 import { ApiError } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
-import { PaperPages } from "./PaperPages";
+import { PaperPages, paperLabel, placed } from "./PaperPages";
 
 /** Why a claim waits for staff. */
 const OUTCOME_LABEL: Record<BusinessRequest["outcome"], string> = {
@@ -15,12 +15,6 @@ const OUTCOME_LABEL: Record<BusinessRequest["outcome"], string> = {
 	address_unchecked: "주소 확인 못 함",
 	named_in_building: "같은 건물 중개사무소 대표",
 	delegated: "회사 담당자(위임장·인감증명서)",
-};
-
-/** What an agent's documents are called. */
-const DOCUMENT_LABEL: Record<string, string> = {
-	power_of_attorney: "위임장",
-	seal_certificate: "인감증명서",
 };
 
 /** 123-45-67890. */
@@ -43,12 +37,25 @@ const FIELD_LABEL: Record<Evidence["field"], string> = {
 
 /** A certificate's pages with where each field was read: numbered boxes over the page (ratios of it, as Textract gives
  * them), and each box's field, what it read and how sure (%). */
-function Readings({ certificate }: { certificate: StaffBusinessCertificate }) {
-	const percent = (ratio: number) => `${ratio * 100}%`;
+function Readings({
+	client,
+	certificate,
+	onPainted,
+	describe,
+}: {
+	client: DawneerClient;
+	certificate: StaffBusinessCertificate;
+	onPainted: () => void;
+	describe: (error: unknown) => string;
+}) {
 	return (
 		<figure className="mt-2 flex flex-col gap-1">
 			<PaperPages
-				name="사업자등록증"
+				client={client}
+				paperId={certificate.certificate_id}
+				onPainted={onPainted}
+				describe={describe}
+				name={paperLabel("business_certificate")}
 				paper={certificate}
 				over={(page) =>
 					certificate.evidence.map(
@@ -58,12 +65,7 @@ function Readings({ certificate }: { certificate: StaffBusinessCertificate }) {
 									key={`${e.field}-${at}`}
 									aria-hidden="true"
 									className="absolute border-2 border-red-600 text-xs text-red-700"
-									style={{
-										left: percent(e.left),
-										top: percent(e.top),
-										width: percent(e.width),
-										height: percent(e.height),
-									}}
+									style={placed(e)}
 								>
 									<span className="absolute -top-4 left-0 bg-white px-0.5">
 										{at + 1}
@@ -88,7 +90,7 @@ function Readings({ certificate }: { certificate: StaffBusinessCertificate }) {
 
 /** The claimant's registration certificates, asked for only when staff open them (each look is audited); a link
  * opens a photo for five minutes. */
-function Certificates({
+export function Certificates({
 	client,
 	memberId,
 	describe,
@@ -120,7 +122,12 @@ function Certificates({
 					{c.business_no
 						? ` (${businessNo(c.business_no)})`
 						: " (번호 못 읽음)"}
-					<Readings certificate={c} />
+					<Readings
+						client={client}
+						certificate={c}
+						onPainted={() => certificates.mutate()}
+						describe={describe}
+					/>
 				</div>
 			))}
 		</div>
@@ -129,7 +136,7 @@ function Certificates({
 
 /** The claimant's documents, asked for only when staff open them (each look is audited): the ones the claim names
  * first, then the rest (the old Gongzzang's); a link opens a photo for five minutes. */
-function Documents({
+export function Documents({
 	client,
 	memberId,
 	named,
@@ -164,12 +171,15 @@ function Documents({
 		<div>
 			{shown.map((d) => (
 				<div key={d.document_id}>
-					{DOCUMENT_LABEL[d.document_type] ?? d.document_type}{" "}
-					{d.recorded_at.slice(0, 10)}
+					{paperLabel(d.document_type)} {d.recorded_at.slice(0, 10)}
 					{named.includes(d.document_id) && " (이 신청)"}
 					<PaperPages
-						name={DOCUMENT_LABEL[d.document_type] ?? d.document_type}
+						client={client}
+						paperId={d.document_id}
+						name={paperLabel(d.document_type)}
 						paper={d}
+						onPainted={() => documents.mutate()}
+						describe={describe}
 					/>
 				</div>
 			))}
@@ -331,13 +341,18 @@ export function BusinessRequests({
 									))}
 								</div>
 								<span className="flex gap-1">
+									{r.papers_unpainted && (
+										<span className="text-amber-700">
+											서류의 주민등록번호를 먼저 가려 주세요
+										</span>
+									)}
 									<ConfirmAction
 										label="받기"
 										title={`${r.trade_name} 신청 받기`}
 										now={claimNow(r)}
 										effects={approvalEffects(r)}
 										memo={MEMO}
-										disabled={decide.isPending}
+										disabled={decide.isPending || r.papers_unpainted}
 										onConfirm={(evidence) => {
 											onNotice(null);
 											decide.mutate({ request: r, approve: true, evidence });
@@ -354,7 +369,7 @@ export function BusinessRequests({
 											"신청한 회원에게 알림은 가지 않습니다.",
 										]}
 										memo={MEMO}
-										disabled={decide.isPending}
+										disabled={decide.isPending || r.papers_unpainted}
 										onConfirm={(evidence) => {
 											onNotice(null);
 											decide.mutate({ request: r, approve: false, evidence });

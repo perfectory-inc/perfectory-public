@@ -38,6 +38,7 @@ pub mod inquiry;
 pub mod link;
 pub mod nice;
 mod office;
+mod paper_review;
 pub mod papers;
 mod refusal;
 pub mod roster;
