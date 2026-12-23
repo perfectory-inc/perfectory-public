@@ -5,7 +5,6 @@
 //! so their erasure deletes it. A business registration becomes a business certificate of source `gongzzang-import`,
 //! not yet read; any other document a broker document.
 
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use anyhow::Context as _;
@@ -15,7 +14,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::import::{audit, left_members, skip, Report};
+use crate::import::{audit, left_members, made_members, skip, Report};
 use crate::vault::MemberKeys;
 
 /// One file an old user held: whose, what the old service called it (`license` for their own license), and its key.
@@ -199,13 +198,7 @@ pub async fn import_documents(
     documents: &[OldDocument],
     report: &mut Report,
 ) -> anyhow::Result<()> {
-    let made: BTreeMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
-        "SELECT gongzzang_user_id, member_id FROM member.gongzzang_import",
-    )
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .collect();
+    let made = made_members(pool).await?;
     let left = left_members(pool).await?;
     for document in documents {
         let Some(member_id) = made
