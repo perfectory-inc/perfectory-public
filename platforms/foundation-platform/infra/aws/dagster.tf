@@ -760,14 +760,16 @@ resource "aws_cloudwatch_metric_alarm" "sensor_ticks_failing" {
 # alarms.logged_errors): each is one alarm, named after the service. A new service's group belongs here.
 locals {
   logged_errors = {
-    staff       = { group = aws_cloudwatch_log_group.staff.name, line = "ERROR" }
-    listing-api = { group = aws_cloudwatch_log_group.listing_api.name, line = "ERROR" }
-    member-api  = { group = aws_cloudwatch_log_group.member_api.name, line = "ERROR" }
-    data-api    = { group = aws_cloudwatch_log_group.data_api.name, line = "ERROR" }
-    identity    = { group = aws_cloudwatch_log_group.identity.name, line = "ERROR" }
-    gongzzang   = { group = aws_cloudwatch_log_group.gongzzang.name, line = "ERROR" }
+    staff       = { group = aws_cloudwatch_log_group.staff.name, pattern = "\"ERROR\"" }
+    listing-api = { group = aws_cloudwatch_log_group.listing_api.name, pattern = "\"ERROR\"" }
+    member-api  = { group = aws_cloudwatch_log_group.member_api.name, pattern = "\"ERROR\"" }
+    data-api    = { group = aws_cloudwatch_log_group.data_api.name, pattern = "\"ERROR\"" }
+    identity    = { group = aws_cloudwatch_log_group.identity.name, pattern = "\"ERROR\"" }
+    # Its web server names no level: Next 16.4.6 writes a fault as "⨯ Error: ..." and one of proxy.ts, which every
+    # request passes, as "Error: ..." (run and read 2026-12-23). An expression, so it finds a TypeError's too.
+    gongzzang = { group = aws_cloudwatch_log_group.gongzzang.name, pattern = "%ERROR|Error:%" }
     # foundation-outbox worker.rs: an event set aside after its last retry.
-    outbox = { group = aws_cloudwatch_log_group.dagster.name, line = "outbox event reached max retries" }
+    outbox = { group = aws_cloudwatch_log_group.dagster.name, pattern = "\"outbox event reached max retries\"" }
   }
 }
 
@@ -775,7 +777,7 @@ resource "aws_cloudwatch_log_metric_filter" "logged_errors" {
   for_each       = local.logged_errors
   name           = "${local.project}-${each.key}-logged-errors"
   log_group_name = each.value.group
-  pattern        = "\"${each.value.line}\""
+  pattern        = each.value.pattern
   metric_transformation {
     namespace = "${local.project}/logged-errors"
     name      = each.key
@@ -786,7 +788,7 @@ resource "aws_cloudwatch_log_metric_filter" "logged_errors" {
 resource "aws_cloudwatch_metric_alarm" "logged_errors" {
   for_each            = local.logged_errors
   alarm_name          = "${local.project}-${each.key}-logged-an-error"
-  alarm_description   = "A line with \"${each.value.line}\" in ${each.value.group}: read it there (prod-check logs-query). OK means no new line, not that what failed was done."
+  alarm_description   = "A line with ${trim(each.value.pattern, "%\"")} in ${each.value.group}: read it there (prod-check logs-query). OK means no new line, not that what failed was done."
   namespace           = "${local.project}/logged-errors"
   metric_name         = aws_cloudwatch_log_metric_filter.logged_errors[each.key].metric_transformation[0].name
   statistic           = "Sum"

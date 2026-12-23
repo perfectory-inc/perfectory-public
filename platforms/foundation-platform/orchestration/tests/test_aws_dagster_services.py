@@ -111,14 +111,15 @@ class AServicesErrorLineIsTold(unittest.TestCase):
         # Dagster's lanes tell their own errors, so its group is counted for the outbox's line alone.
         self.assertEqual(set(counted) - {"outbox"}, services - {"dagster"}, "a service whose errors nobody is told")
         for name in services - {"dagster"}:
-            self.assertEqual(counted[name], {"group": "${aws_cloudwatch_log_group.%s.name}" % name.replace("-", "_"), "line": "ERROR"})
+            self.assertEqual(counted[name], {"group": "${aws_cloudwatch_log_group.%s.name}" % name.replace("-", "_"),
+                                             "pattern": "%ERROR|Error:%" if name == "gongzzang" else '"ERROR"'})
         # The very line the worker writes, in the group its run on Dagster writes to.
         worker = (aws_stack.PLATFORM / "crates" / "foundation-outbox" / "src" / "worker.rs").read_text(encoding="utf-8")
         self.assertEqual(counted["outbox"]["group"], "${aws_cloudwatch_log_group.dagster.name}")
-        self.assertIn(f'"{counted["outbox"]["line"]}"', worker)
+        self.assertIn(counted["outbox"]["pattern"], worker)
         filtered = body("aws_cloudwatch_log_metric_filter.logged_errors")
         self.assertEqual((filtered["for_each"], filtered["log_group_name"], filtered["pattern"]),
-                         ("${local.logged_errors}", "${each.value.group}", '"${each.value.line}"'))
+                         ("${local.logged_errors}", "${each.value.group}", "${each.value.pattern}"))
         alarm = body("aws_cloudwatch_metric_alarm.logged_errors")
         self.assertEqual((alarm["for_each"], alarm["statistic"], alarm["evaluation_periods"], alarm["threshold"],
                           alarm["comparison_operator"], alarm["treat_missing_data"]),
