@@ -373,18 +373,12 @@ fn a_cut_full_bake_of_an_older_snapshot_is_finished_first() {
 #[test]
 fn the_target_resumes_the_same_snapshot_and_otherwise_goes_above_every_listed_one() {
     let served = lane();
-    assert_eq!(target(None, "900", Mode::Full, &served), (6, true));
-    assert_eq!(target(None, "900", Mode::Patch, &served), (4, true));
+    assert_eq!(target(None, "900", Mode::Full, &served), 6);
+    assert_eq!(target(None, "900", Mode::Patch, &served), 4);
     let earlier = progress("900", "full", 5, 7);
-    assert_eq!(
-        target(Some(&earlier), "900", Mode::Full, &served),
-        (7, false)
-    );
+    assert_eq!(target(Some(&earlier), "900", Mode::Full, &served), 7);
     // Another snapshot never writes into what an earlier run half wrote.
-    assert_eq!(
-        target(Some(&earlier), "950", Mode::Full, &served),
-        (8, true)
-    );
+    assert_eq!(target(Some(&earlier), "950", Mode::Full, &served), 8);
 }
 
 #[test]

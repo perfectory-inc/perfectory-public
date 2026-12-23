@@ -1,8 +1,8 @@
 # Repository contracts for the GitHub Actions workflows under .github/workflows, evaluated by
-# `conftest test --combine` (scripts/guard/check-workflow-policy.sh) over the documents Conftest's
+# `conftest test --combine` (lefthook.yml `checks`) over the documents Conftest's
 # YAML parser reads. Every rule reads parsed values, so quoting, flow maps, anchors
 # and key spacing cannot hide a key from it. General Actions security (pinned SHAs and digests,
-# persisted credentials, dangerous triggers) is zizmor's (scripts/guard/zizmor-workflows.sh).
+# persisted credentials, dangerous triggers) is zizmor's (.github/zizmor.yml).
 #
 # What each family prevents:
 # - permissions: a public workflow's token writing to the repository. Every map is exactly
@@ -21,9 +21,12 @@
 #   another way.
 # - the pinned release binaries cache: a workflow naming the cache's path itself instead of
 #   ./.github/actions/pinned-cache, whose one key the fetcher's refusal relies on.
-#   No ruleset requires a check before launch, so no context is matched against one.
+# - the launch gate (tools/github/main-launch-gate.json, off until launch day): a required context no workflow reports
+#   leaves every pull request waiting, and a `required/*` job it does not name lets a red check merge.
+# - time and turns: a job without a limit holds a runner for six hours, and a run without a group is never superseded.
 #
-# `data.context`: `area_dirs` (tools/areas.contract.json) and `selected_actions` (the audited third-party Actions).
+# `data`: `areas` (tools/areas.contract.json), `patterns_allowed` (tools/github/selected-actions.json, the audited
+# third-party Actions) and `rules` (tools/github/main-launch-gate.json).
 package workflow
 
 import rego.v1
@@ -45,57 +48,6 @@ compiler_cache_workflows := {"foundation-ci.yml", "foundation-release-build.yml"
 edge_secrets := {"PERFECTORY_CI_EDGE_APPLY_TOKEN", "PERFECTORY_CI_EDGE_SLACK_WEBHOOK", "PERFECTORY_CI_WORKERS_DEPLOY_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN"}
 
 edge_environment := "cloudflare-prod"
-
-foundation_gate_if := "${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}"
-
-main_only_if := "${{ github.ref == 'refs/heads/main' }}"
-
-# Only main writes the shared caches (a w/ branch's pre-check reads them; 2e03fc2b3, the CI middle option).
-cache_writer_if := "github.ref == 'refs/heads/main'"
-
-# Conditional steps are reviewed diagnostic, cleanup or cache steps; a gate step cannot be changed
-# to `if: false` and still report green. Each pair is a step name and its exact condition.
-conditional_steps := {
-	["Upload supply-chain artifacts", "always()"],
-	["Clean Compose resources", "always()"],
-	["Clean Kafka compose resources", "always()"],
-	["Dump API log on failure", "failure()"],
-	["Prepare npm advisory fix", "failure()"],
-	["Upload Playwright report (on failure)", "failure()"],
-	["Check every generated file", "${{ !cancelled() }}"],
-	["Check documents", "${{ !cancelled() }}"],
-	["Check ADR names, headings and numbers", "${{ !cancelled() }}"],
-	["Publish document reports to the job summary", "${{ !cancelled() }}"],
-	["Set up Rust", foundation_gate_if],
-	["Set up pnpm", foundation_gate_if],
-	["Set up Node", foundation_gate_if],
-	["Locate pnpm store", foundation_gate_if],
-	["Restore pnpm store", foundation_gate_if],
-	["Save pnpm store", main_only_if],
-	["Save sqlx-cli", main_only_if],
-	["Fill pinned release binaries", cache_writer_if],
-	["Restore apt package cache", foundation_gate_if],
-	["Save apt package cache", apt_cache_save_if],
-	# The plan role only on a worker branch's push; the alarm when an AWS
-	# job failed.
-	["Assume the plan role", "${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/')) || github.event_name == 'merge_group' }}"],
-	["Tell the alarm channel the apply failed", "${{ failure() }}"],
-	# The Lakekeeper canary reads its secret and runs only when prod's plan changes its inputs
-	# (terraform_data.canary_inputs, the 2026-12-03 addendum); the apply role again, for the alarm, when it failed (the
-	# canary role only reads its secret).
-	["Assume the canary role", "${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}"],
-	["Run the canary", "${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}"],
-	["Assume the apply role again (the canary role only reads its secret)", "${{ failure() }}"],
-	# W128b: Lakekeeper prod applies only when the canary job's plan of it changes anything (the 2026-12-04 addendum).
-	["Plan and apply when prod's plan changes", "${{ needs.lakekeeper-canary.outputs.prod_changes == 'true' }}"],
-	# NV-8: the build-cache manifests a main release build pushed are attested; a build that pushed none has nothing to sign.
-	["Attest the build cache it pushed (NV-8)", "${{ steps.buildcache.outputs.pushed == 'true' }}"],
-	# aws-raon signs the RAON image and the amd64 publisher only when it built them (86f3f4d69).
-	["Attest the RAON task image and the amd64 publisher it built", "${{ steps.raon.outputs.built == 'true' }}"],
-}
-
-# scripts/ci/apt-install.sh asks for a save only when it downloaded a set the restored cache lacked.
-apt_cache_save_if := sprintf("${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && %s }}", [cache_writer_if])
 
 # --- the parsed workflows -----------------------------------------------------------------------
 
@@ -240,7 +192,7 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 	file_name(path) == "foundation-release-build.yml"
 	release_trigger(document)
 } else := {"actions"} if {
-	file_name(path) in {"ci-cache-budget.yml", "rerun-runner-failures.yml"}
+	file_name(path) == "rerun-runner-failures.yml"
 	schedule_only(document)
 } else := {"actions"} if {
 	# W136 2026-12-11: the re-run also runs after each release build of main, so a build Sigstore's log failed is
@@ -428,8 +380,7 @@ deny contains msg if {
 # --- continue-on-error, fake-pass fallbacks, defaults ---------------------------------------------
 
 # A command that swallows its own failure (`cmd || echo "not installed"`, `cmd || true`) turns a red
-# step green; the two Gongzzang hooks that carried it passed every push without running. The same
-# fallbacks are refused in lefthook.yml (tools/conftest/lefthook).
+# step green.
 fake_pass_fallbacks := ["|| true", "|| echo", "CI enforces"]
 
 deny contains msg if {
@@ -483,10 +434,8 @@ generated_before(steps, index) if {
 	contains(object.get(step, "run", ""), "scripts/ci/generate-declared.sh")
 }
 
-# Debian packages come through scripts/ci/apt-install.sh, which skips what the runner has, installs
-# from the package cache, probes mirrors and retries. On 2026-11-11 the runners could not resolve any
-# ubuntu.com mirror and every bare `apt-get` in CI ran past 20 minutes and failed (#1267, #1313,
-# #1323, #1329).
+# No job installs Debian packages: the runner image has them, and other tools come from aqua.yaml. On 2026-11-11 the
+# runners could not resolve any ubuntu.com mirror and every `apt-get` in CI ran past 20 minutes and failed.
 deny contains msg if {
 	some [path, document] in workflows
 	walk(document, [location, value])
@@ -496,11 +445,10 @@ deny contains msg if {
 	some line in split(value, "\n")
 	not startswith(trim_space(line), "#")
 	regex.match(`(^|[^A-Za-z0-9_./-])apt(-get|-fast)?[ \t]`, line)
-	msg := sprintf("%s: install Debian packages with bash \"$GITHUB_WORKSPACE/scripts/ci/apt-install.sh\", not apt (%v)", [path, location])
+	msg := sprintf("%s: no apt in CI; the runner image or aqua.yaml brings the tool (%v)", [path, location])
 }
 
-# Playwright's `--with-deps` and `install-deps` run their own `apt-get update`; its `--dry-run` only
-# names the packages, for apt-install.sh to install.
+# Playwright's `--with-deps` and `install-deps` run `apt-get`.
 deny contains msg if {
 	some [path, document] in workflows
 	walk(document, [location, value])
@@ -510,15 +458,12 @@ deny contains msg if {
 	some line in split(value, "\n")
 	not startswith(trim_space(line), "#")
 	playwright_runs_apt(line)
-	msg := sprintf("%s: Playwright installs no system packages itself; pass `install-deps --dry-run`'s list to scripts/ci/apt-install.sh (%v)", [path, location])
+	msg := sprintf("%s: Playwright installs no system packages (%v)", [path, location])
 }
 
 playwright_runs_apt(line) if contains(line, "--with-deps")
 
-playwright_runs_apt(line) if {
-	contains(line, "install-deps")
-	not contains(line, "--dry-run")
-}
+playwright_runs_apt(line) if contains(line, "install-deps")
 
 deny contains msg if {
 	some [path, document] in workflows
@@ -545,7 +490,7 @@ defaults_of(document) := {entry |
 admitted_defaults(defaults) if {
 	object.keys(defaults) == {"run"}
 	object.keys(defaults.run) == {"working-directory"}
-	defaults.run["working-directory"] in {dir | some dir in data.context.area_dirs}
+	defaults.run["working-directory"] in {area.dir | some area in data.areas}
 }
 
 # --- secrets, variables and the OIDC channel --------------------------------------------------------
@@ -633,16 +578,7 @@ deny contains msg if {
 	msg := sprintf("%s: a required workflow must run on pull_request", [path])
 }
 
-# --- steps and runners ----------------------------------------------------------------------------
-
-deny contains msg if {
-	some [path, document] in workflows
-	some id, job in jobs(document)
-	some step in steps(job)
-	condition := step["if"]
-	not [object.get(step, "name", ""), condition] in conditional_steps
-	msg := sprintf("%s: job %s: conditional step is not allowlisted: %v / %v", [path, id, object.get(step, "name", ""), condition])
-}
+# --- runners ----------------------------------------------------------------------------
 
 deny contains msg if {
 	some [path, document] in workflows
@@ -742,7 +678,7 @@ deny contains msg if {
 	msg := sprintf("%s is pinned to more than one ref across workflows: %v", [name, refs])
 }
 
-selected_actions := {action | some action in data.context.selected_actions}
+selected_actions := {action | some action in data.patterns_allowed}
 
 deny contains msg if {
 	unlisted := third_party_actions - selected_actions
@@ -835,4 +771,44 @@ deny contains msg if {
 	object.get(step, "uses", "") == pinned_cache
 	not object.get(object.get(step, "with", {}), "mode", "") in {"restore", "save"}
 	msg := sprintf("%s: job %s: %s restores or saves (mode: restore | save)", [path, id, pinned_cache])
+}
+
+# --- the launch gate, time limits and concurrency ---------------------------------------------------
+
+gate_contexts := {check.context |
+	some rule in data.rules
+	rule.type == "required_status_checks"
+	some check in rule.parameters.required_status_checks
+}
+
+reported_contexts := {job.name |
+	some [_, document] in workflows
+	"pull_request" in trigger_names(document)
+	some job in jobs(document)
+	startswith(object.get(job, "name", ""), "required/")
+}
+
+deny contains msg if {
+	gate_contexts != reported_contexts
+	msg := sprintf("the launch gate and the workflows disagree: only the gate asks for %v, only the workflows report %v", [gate_contexts - reported_contexts, reported_contexts - gate_contexts])
+}
+
+deny contains msg if {
+	some [path, document] in workflows
+	some id, job in jobs(document)
+	not is_number(object.get(job, "timeout-minutes", null))
+	msg := sprintf("%s: job %s has no timeout-minutes", [path, id])
+}
+
+deny contains msg if {
+	some [path, document] in workflows
+	object.get(document, ["concurrency", "group"], "") == ""
+	msg := sprintf("%s has no concurrency group", [path])
+}
+
+# A push to main is never cancelled by the next one, or main goes unverified.
+deny contains msg if {
+	some [path, document] in workflows
+	object.get(document, ["concurrency", "cancel-in-progress"], false) == true
+	msg := sprintf("%s cancels a run on main; cancel only a pull request's or a worker branch's", [path])
 }

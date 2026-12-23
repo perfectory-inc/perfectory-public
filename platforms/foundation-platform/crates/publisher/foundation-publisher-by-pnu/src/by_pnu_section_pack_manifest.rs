@@ -48,9 +48,6 @@ pub struct SectionPacksState {
     pub sections: Vec<SectionState>,
     /// Newest first.
     pub patches: Vec<PackPatch>,
-    /// The cut-over gate evidence the first publish of packs was shown.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cutover: Option<CutoverRecord>,
 }
 
 /// One section's base.
@@ -102,16 +99,6 @@ pub struct PackPatch {
     /// Absent: unknown (a patch published before this record), never "the base's".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub document_schema_revision: Option<u32>,
-}
-
-/// The evidence files the first pack publish was gated on, by checksum.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct CutoverRecord {
-    pub equality_evidence_sha256: String,
-    pub latency_evidence_sha256: String,
-    /// The contract waiver that accepted a latency verdict the gate refused.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub latency_waiver: Option<String>,
 }
 
 impl PackPatch {
@@ -410,7 +397,6 @@ pub mod tests {
                 })
                 .collect(),
             patches: Vec::new(),
-            cutover: None,
         })
     }
 
@@ -435,9 +421,15 @@ pub mod tests {
         let mut legacy = written.clone();
         if let Some(fields) = legacy.as_object_mut() {
             fields.remove("document_schema_revision");
+            // The served manifests of before 2027 keep the first publish's gate evidence.
+            fields.insert(
+                "cutover".to_owned(),
+                serde_json::json!({ "equality_evidence_sha256": "00", "latency_evidence_sha256": "00" }),
+            );
         }
         let read: SectionPacksState = serde_json::from_value(legacy)?;
         assert_eq!(read.document_schema_revision, None);
+        assert_eq!(read.sections, block.sections);
         Ok(())
     }
 

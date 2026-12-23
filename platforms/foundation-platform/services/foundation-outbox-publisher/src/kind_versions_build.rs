@@ -134,11 +134,6 @@ pub(crate) enum Partitioning {
     /// table's current-row key.
     Whole {
         stage: &'static (dyn WholeTableStage + Sync),
-        /// The content column that states a row's 시도, by which the takeover verdict picks the 시도
-        /// it compares row by row: the key names none. `None` for a table
-        /// whose rows name no 시도 and that replaces no table a takeover compares (the served complex
-        /// boundaries: the table it replaces stayed in Basin).
-        sido_column: Option<&'static str>,
     },
 }
 

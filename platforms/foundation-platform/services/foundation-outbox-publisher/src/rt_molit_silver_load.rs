@@ -1,7 +1,7 @@
-//! `load-rt-molit-real-transaction-silver`: the 국토교통부 실거래가 Silver load.
+//! `run-rt-molit-real-transaction-silver`: the 국토교통부 실거래가 Silver load.
 //!
-//! The lane's Dagster multi-asset runs it over the plan directories of `silver.real_transaction`. `DuckDB` inside
-//! the publisher reads every planned RTMS API object once (`foundation_publisher_silver::rt_molit_silver_stage`),
+//! `silver_load_lane::run_passes` runs [`load`] over one plan of the data.go.kr RTMS API objects (`api_pages`);
+//! the rt.molit bulk exports stay in Bronze and are no input. `DuckDB` inside the publisher reads every planned RTMS API object once (`foundation_publisher_silver::rt_molit_silver_stage`),
 //! reads the served parcels their lots can ask about once, and then, oldest landing first, adds each object to the
 //! pass of each table it writes (`silver_load_lane::TablePass`): the lines not loaded to
 //! `silver.real_transaction_rejected` (whose commit lands first), then the month's new and changed names and the
@@ -10,9 +10,7 @@
 //! over one more manifest, 3.5 s an object at a fresh head and 24 s after 340 commits). A pass takes one export per
 //! (dataset, month); a later export of the month is the next pass's. A quarantined export is recorded with no row.
 //! An object not started before the contract's run time budget is left unrecorded, so the next run's plan owes it
-//! again. It was `rt_molit_real_transaction.py load` (Spark). `run-rt-molit-real-transaction-silver` is the AWS
-//! lane's one command (`silver_load_lane::run_passes`, B3): the same `load` over one plan of the
-//! data.go.kr RTMS API objects (`api_pages`); the rt.molit bulk exports stay in Bronze and are no input.
+//! again.
 //!
 //! Before the summary, one Dagster Pipes `report_asset_check` line per table and result check
 //! (orchestration/deploy/load_checks.py): every object's rows were committed whole, repeat no key
@@ -22,7 +20,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::{Path, PathBuf},
+    path::Path,
     sync::Mutex,
     time::Instant,
 };
@@ -51,7 +49,6 @@ use crate::onbid_silver_load::{contract, locked, pinned, seconds};
 use crate::silver_load_lane::{LanePlan, Pass, PlanSource, TablePass};
 use foundation_shared_kernel::settings;
 
-const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_RT_MOLIT_PLAN_ROOT";
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_RT_MOLIT_REAL_TRANSACTION_SILVER_OUTPUT_DIR";
 
 struct Run {
@@ -164,14 +161,7 @@ impl Run {
     }
 }
 
-/// Loads the plans under `PLAN_ROOT` (the host's run) and prints the summary line.
-pub(crate) async fn run() -> anyhow::Result<()> {
-    load(&PathBuf::from(settings::required(PLAN_ROOT_ENV)?))
-        .await
-        .map(|_| ())
-}
-
-/// The lane's command (`silver_load_lane::run_passes`): the host script's plan, load, late check, outcome line.
+/// The lane's command (`silver_load_lane::run_passes`): plan, load, late check, outcome line.
 ///
 /// # Errors
 /// As `run_passes`.
@@ -332,7 +322,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<Pass> {
         .filter_map(|line| line["rejected"].as_u64())
         .sum();
     let summary = json!({
-        "job": "load-rt-molit-real-transaction-silver",
+        "job": "run-rt-molit-real-transaction-silver",
         "engine": "duckdb",
         "status": if below_bound.is_empty() { "loaded" } else { "loaded_link_rate_below_bound" },
         "objects": loaded,
@@ -373,21 +363,4 @@ async fn load(plan_root: &Path) -> anyhow::Result<Pass> {
         seen,
         ..Pass::default()
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::{parse_command, Command};
-
-    #[test]
-    fn the_command_is_explicit() -> anyhow::Result<()> {
-        assert_eq!(
-            parse_command([
-                "foundation-outbox-publisher",
-                "load-rt-molit-real-transaction-silver"
-            ])?,
-            Command::LoadRtMolitRealTransactionSilver
-        );
-        Ok(())
-    }
 }

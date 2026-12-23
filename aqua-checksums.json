@@ -1,6 +1,16 @@
 {
   "checksums": [
     {
+      "id": "github_release/github.com/Boshen/cargo-shear/v1.14.1/cargo-shear-x86_64-pc-windows-msvc.zip",
+      "checksum": "439A3C203C177B06C538E13CFB7260972738B9E9E8DC6433D4ACE416CF40EB36",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/Boshen/cargo-shear/v1.14.1/cargo-shear-x86_64-unknown-linux-gnu.tar.gz",
+      "checksum": "282DF08BA38E7FB2156D4E40BFD70BB9269C9C0563431D7865594FFCD422BB91",
+      "algorithm": "sha256"
+    },
+    {
       "id": "github_release/github.com/EmbarkStudios/cargo-deny/0.21.0/cargo-deny-0.21.0-x86_64-pc-windows-msvc.tar.gz",
       "checksum": "8C445EF95217269D3CEE234B18E2F543F8F1653F4A9801D9439DF24BFCEF4824",
       "algorithm": "sha256"
@@ -41,6 +51,16 @@
       "algorithm": "sha256"
     },
     {
+      "id": "github_release/github.com/evilmartians/lefthook/v2.1.12/lefthook_2.1.12_Linux_x86_64.gz",
+      "checksum": "DAD908593C859D139B886C14913A44401D95288AA7642D9BDF6F3BD36BD788FF",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/evilmartians/lefthook/v2.1.12/lefthook_2.1.12_Windows_x86_64.gz",
+      "checksum": "C642D9AD8818FAFF1379E1B72321B4BADDD0D6F20FFD7303F59386BB6ABFD6E9",
+      "algorithm": "sha256"
+    },
+    {
       "id": "github_release/github.com/gitleaks/gitleaks/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz",
       "checksum": "551F6FC83EA457D62A0D98237CBAD105AF8D557003051F41F3E7CA7B3F2470EB",
       "algorithm": "sha256"
@@ -48,16 +68,6 @@
     {
       "id": "github_release/github.com/gitleaks/gitleaks/v8.30.1/gitleaks_8.30.1_windows_x64.zip",
       "checksum": "D29144DEFF3A68AA93CED33DDDF84B7FDC26070ADD4AA0F4513094C8332AFC4E",
-      "algorithm": "sha256"
-    },
-    {
-      "id": "github_release/github.com/google/osv-scanner/v2.7.1/osv-scanner_linux_amd64",
-      "checksum": "FB7DAB19A8BD9BBE5C3189F09D4B7EE1820C9553A23BAC202648A56EFD2F6EE8",
-      "algorithm": "sha256"
-    },
-    {
-      "id": "github_release/github.com/google/osv-scanner/v2.7.1/osv-scanner_windows_amd64.exe",
-      "checksum": "7121DCF420AEFBBF89A7F0050C4D3094E079FF93AFD334DFC96F16B02EC85800",
       "algorithm": "sha256"
     },
     {
@@ -78,6 +88,16 @@
     {
       "id": "github_release/github.com/koalaman/shellcheck/v0.11.0/shellcheck-v0.11.0.zip",
       "checksum": "8A4E35AB0B331C85D73567B12F2A444DF187F483E5079CEFFA6BDA1FAA2E740E",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/kucherenko/jscpd/v5.4.4/jscpd-linux-x64-gnu.tar.gz",
+      "checksum": "14C45E3A679B358548D7C27B2C495BB24CD11BD2619B65CBE4DACFFCA9655941",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/kucherenko/jscpd/v5.4.4/jscpd-windows-x64-msvc.tar.gz",
+      "checksum": "214CE95661E56B7F96547E9F8D1F9E1788CF183760572394B025965BB17A947B",
       "algorithm": "sha256"
     },
     {
@@ -118,16 +138,6 @@
     {
       "id": "github_release/github.com/opengrep/opengrep/v1.33.1/opengrep_windows_x86.exe",
       "checksum": "132E606E071BDD3928286FDDC893198A6106A90820D46E21197E0ACE1A23E0C1",
-      "algorithm": "sha256"
-    },
-    {
-      "id": "github_release/github.com/reviewdog/reviewdog/v0.21.3/reviewdog_0.21.3_Linux_x86_64.tar.gz",
-      "checksum": "7029C2FAF54E1237454CAE8F1ADF876C965B3D13D054F1A392206459091AF4A1",
-      "algorithm": "sha256"
-    },
-    {
-      "id": "github_release/github.com/reviewdog/reviewdog/v0.21.3/reviewdog_0.21.3_Windows_x86_64.tar.gz",
-      "checksum": "055EF6DB0CBE744A118FC67E6F5927CBE1F2E7B4D60AB2A68934D8492FF1569A",
       "algorithm": "sha256"
     },
     {

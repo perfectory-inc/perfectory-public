@@ -14,8 +14,6 @@ pub mod iceberg_scan;
 #[cfg(test)]
 mod merge_on_read_tests;
 #[cfg(test)]
-mod production_shape_tests;
-#[cfg(test)]
 mod pruning_tests;
 mod ranged_parquet;
 #[cfg(test)]
@@ -373,19 +371,6 @@ pub async fn scan_snapshot_inventory(
         data_file_count: u64::try_from(data_files.len()).context("data file count overflow")?,
         total_bytes,
     })
-}
-
-/// The live data files of `snapshot` as its manifests record them, without opening one: the production
-/// shape ledger's view of a table (which columns each file was written with, its key bounds), read where
-/// it read Trino's `$files`.
-///
-/// # Errors
-/// Returns an error when the manifest list or a manifest cannot be read.
-pub async fn scan_snapshot_data_files(
-    lakehouse: &impl LakehouseByteReader,
-    snapshot: &IcebergSnapshotManifestList,
-) -> anyhow::Result<Vec<iceberg_scan::ScannedDataFile>> {
-    Ok(snapshot_files(lakehouse, snapshot).await?.0)
 }
 
 /// The shards of a by-PNU bake of `snapshot`, planned from its manifests alone (no data file is

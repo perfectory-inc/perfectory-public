@@ -1,6 +1,6 @@
--- The next step of `silver.parcel_registry` for one region, as joins (root ADR-0113
--- §2·§3·§7(b)). It was `parcel_registry_frames.py` over Spark frames: `parcel_identity.fold`,
--- `advance` and `upgrade`, and `lineage_review_queue.steward_resolved`'s two set rules.
+-- The next step of `silver.parcel_registry` for one region, as joins. It was
+-- `parcel_registry_frames.py` over Spark frames: `parcel_identity.fold`, `advance` and `upgrade`, and
+-- `lineage_review_queue.steward_resolved`'s two set rules.
 --
 -- Inputs (temp tables the stage makes):
 --   registry_region(parcel_id, pnu, status, valid_from, valid_to, redirect_to, to_snapshot_id): the
@@ -110,7 +110,7 @@ WHERE successor_pnu NOT IN (SELECT successor_pnu FROM lineage_stewarded WHERE su
 -- best-graded link (ties by relation, then predecessor) carries when it is an identity relation
 -- with a predecessor at evidence_strong or stronger; a predecessor two successors claim carries
 -- neither. `lineage_conflicts`: the successors two identity predecessors claim. The identity
--- relations are the four official ones of root ADR-0645, each one parcel under another number: a
+-- relations are the four official ones, each one parcel under another number: a
 -- 법정동 code change, a 등록전환, a 지번변경 and a 지번 renumbering (`parcel-identity.v2`).
 CREATE OR REPLACE TEMP TABLE lineage_ranked AS
 SELECT successor_pnu, relation, coalesce(predecessor_pnu, '') AS predecessor_pnu, evidence_kind,
@@ -229,8 +229,8 @@ CREATE OR REPLACE TEMP TABLE registry_counts AS
 SELECT (SELECT count(*) FROM registry_pairs) AS redirected;
 
 -- step: earlier
--- Every id the earlier chain holds current ends at exactly one current id of this chain (root
--- ADR-0113 and ADR-0645 §6, 2026-12-09 addenda): none is rewritten or reused. An id this chain holds
+-- Every id the earlier chain holds current ends at exactly one current id of this chain:
+-- none is rewritten or reused. An id this chain holds
 -- current is kept: an id is the uuid5 of its PNU and its first day in both (the 39,861,511 ids of
 -- 202606 are the same). Any other is redirected to this chain's id of the same PNU: an id only the
 -- earlier chain registered, and one it carried on a link the official lineage does not make, which

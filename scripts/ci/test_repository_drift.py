@@ -22,6 +22,7 @@ from repository_drift import (  # noqa: E402
     RULESETS,
     Unreadable,
     could_not_start,
+    red_updates,
     renovate_silent,
     ruleset_drift,
     settings_drift,
@@ -117,10 +118,10 @@ class PulseTest(unittest.TestCase):
     def test_a_recently_opened_pull_request_is_a_pulse(self) -> None:
         self.assertIsNone(renovate_silent([{"state": "MERGED", "createdAt": "2026-11-17T13:00:00Z"}], NOW))
 
-    def test_never_and_two_days_old_are_silence(self) -> None:
+    def test_never_and_two_weeks_old_are_silence(self) -> None:
         # 2026-10-22..11-18: no Renovate pull request at all.
         self.assertIn("last opened: never", renovate_silent([], NOW) or "")
-        self.assertIsNotNone(renovate_silent([{"state": "CLOSED", "createdAt": "2026-11-16T11:59:59Z"}], NOW))
+        self.assertIsNotNone(renovate_silent([{"state": "CLOSED", "createdAt": "2026-11-04T11:59:59Z"}], NOW))
 
 
 class CouldNotStartTest(unittest.TestCase):
@@ -141,6 +142,24 @@ class CouldNotStartTest(unittest.TestCase):
 
     def test_no_run_is_no_finding(self) -> None:
         self.assertEqual(could_not_start([]), [])
+
+
+class RedUpdatesTest(unittest.TestCase):
+    def pull(self, **changes) -> dict:
+        return {"number": 7, "title": "lock file maintenance", "isDraft": False, "createdAt": "2026-11-11T12:00:00Z",
+                "statusCheckRollup": [{"name": "ok", "conclusion": "SUCCESS"}, {"name": "rust", "conclusion": "FAILURE"},
+                                      {"context": "renovate/artifacts", "state": "ERROR"}]} | changes
+
+    def test_a_ready_update_red_for_a_week_is_a_finding_naming_its_checks(self) -> None:
+        (finding,) = red_updates([self.pull()], NOW)
+        self.assertIn("#7", finding)
+        self.assertIn("renovate/artifacts, rust", finding)
+
+    def test_a_draft_a_younger_one_and_a_green_one_are_not(self) -> None:
+        self.assertEqual(red_updates([
+            self.pull(isDraft=True), self.pull(createdAt="2026-11-12T12:00:00Z"),
+            self.pull(statusCheckRollup=[{"name": "ok", "conclusion": "SUCCESS"}]), self.pull(statusCheckRollup=None),
+        ], NOW), [])
 
 
 class ReportTest(unittest.TestCase):
@@ -197,7 +216,7 @@ class CheckTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             summary = Path(scratch) / "summary.md"
             with mock.patch.object(drift, "gh", fake), mock.patch.dict(os.environ, {"GH_REPO": "o/r"}):
-                self.assertEqual(drift.check(summary, "", NOW), 0)
+                self.assertEqual(drift.check(summary, NOW), 0)
             self.assertEqual(summary.with_suffix(".result").read_text(encoding="utf-8").strip(), "failure")
             text = summary.read_text(encoding="utf-8")
             self.assertIn("`enforcement`", text)
@@ -216,7 +235,7 @@ class CheckTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             summary = Path(scratch) / "summary.md"
             with mock.patch.object(drift, "gh", fake), mock.patch.dict(os.environ, {"GH_REPO": "o/r"}):
-                drift.check(summary, "", NOW)
+                drift.check(summary, NOW)
             self.assertEqual(summary.with_suffix(".result").read_text(encoding="utf-8").strip(), "failure")
             self.assertIn("`aws-plan` could not start", summary.read_text(encoding="utf-8"))
         self.assertEqual(asked, ["repos/o/r/actions/runs?status=startup_failure&created=>=2026-11-16T12:00:00Z&per_page=100"])
@@ -228,10 +247,10 @@ class CheckTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             summary = Path(scratch) / "summary.md"
             with mock.patch.object(drift, "gh", fake), mock.patch.dict(os.environ, {"GH_REPO": "o/r"}):
-                drift.check(summary, "", NOW)
+                drift.check(summary, NOW)
             self.assertEqual(summary.with_suffix(".result").read_text(encoding="utf-8").strip(), "unreadable")
 
-    def test_a_cargo_advisory_with_a_silent_renovate_is_a_finding(self) -> None:
+    def test_a_silent_renovate_is_a_finding(self) -> None:
         def fake(*args: str) -> str:
             if args[0] == "pr":
                 return "[]"
@@ -240,7 +259,7 @@ class CheckTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             summary = Path(scratch) / "summary.md"
             with mock.patch.object(drift, "gh", fake), mock.patch.dict(os.environ, {"GH_REPO": "o/r"}):
-                drift.check(summary, "failure", NOW)
+                drift.check(summary, NOW)
             self.assertEqual(summary.with_suffix(".result").read_text(encoding="utf-8").strip(), "failure")
             self.assertIn("last opened: never", summary.read_text(encoding="utf-8"))
 

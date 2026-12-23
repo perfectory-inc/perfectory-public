@@ -1,9 +1,8 @@
 //! A pack-only lane end to end on a local store: the contract's `unit-price` lane
-//! bakes its Gold panel by rule, passes gate (가), and its first publish writes the lane's first
-//! manifest, holding the latency evidence to the contract's baseline lane. PNUs and snapshot ids sit
-//! in the repository-reserved synthetic namespaces (`scripts/guard/public-fixture-safety.py`).
+//! bakes its Gold panel by rule and its first publish writes the lane's first manifest. PNUs and snapshot ids sit
+//! in the repository-reserved synthetic namespaces (`tools/semgrep/rules/public-repository-safety.yml`).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::Context as _;
 use serde_json::{json, Map as JsonMap, Value as JsonValue};
@@ -11,12 +10,10 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::bake::{self, BakeConfig};
-use super::equality::{self, EqualityConfig};
-use super::gate::{self, LatencyEvidence};
 use super::publish::{self, PublishConfig};
 use super::sections::{PackProvenance, Renderer};
 use super::PackCommand;
-use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
+use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_serving_manifest::ServedManifest;
 use crate::by_pnu_serving_store::ByPnuServingStore;
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
@@ -77,137 +74,6 @@ impl Drop for Work {
     }
 }
 
-/// Passing latency evidence of the equality evidence's sample, measured against `baseline`.
-pub(super) fn latency(
-    lane: ByPnuLane,
-    equality: &Path,
-    baseline: Option<&str>,
-    out: &Path,
-) -> anyhow::Result<PathBuf> {
-    let (drawn, _) = gate::read::<gate::EqualityEvidence>(equality)?;
-    let policy = section_pack_policy()?;
-    let size = u64::try_from(policy.cutover_gate.latency_sample_size)?;
-    let timings = json!({"p50": 40.0, "p95": 90.0, "p99": 110.0, "mean": 45.0, "max": 120.0});
-    let cpu = json!({"script": "preview", "from_utc": "", "to_utc": "", "requests": size,
-        "cpu_p50_ms": 1.0, "cpu_p99_ms": 1.0, "statuses": {"success": size}});
-    let head = json!({
-        "schema_version": policy.cutover_gate.evidence_schema_version,
-        "kind": gate::LATENCY_KIND,
-        "lane": lane.unit(),
-        "pack_generation": 1,
-        "live_base_url": "https://buildings-preview.example.test",
-        "preview_base_url": "https://unit-prices-preview.example.test",
-        "environment": gate::PRODUCTION_ENVIRONMENT,
-        "sample_size": size,
-        "sample_sha256": drawn.sample_sha256,
-        "answered": size, "mismatched": 0, "failed": 0,
-        "live_ms": timings, "pack_ms": timings,
-        "increase_p50_ms": 0.0, "increase_p95_ms": 0.0, "bound_p50_ms": 50.0, "bound_p95_ms": 50.0,
-        "examples": [], "passed": true, "measured_at_utc": "2026-01-01T00:00:00Z",
-    });
-    let rest = json!({
-        "concurrency": 8, "cold_answered": size, "warm_answered": 0,
-        "worker_cpu": cpu, "availability": 1.0,
-        "server_timing": {"answers": size, "total_ms": timings, "r2_ms": timings, "sources": {}, "outcomes": {}},
-        "load": {"requests_per_second": 25, "duration_seconds": 600, "max_in_flight": 64,
-            "sent": size, "answered": size, "shed": 0, "achieved_requests_per_second": 25.0,
-            "availability": 1.0, "failures": {}, "latency_ms": timings,
-            "server_timing": {"answers": 0, "total_ms": timings, "r2_ms": timings, "sources": {}, "outcomes": {}},
-            "worker_cpu": cpu, "versions": {}},
-        "no_gzip": {"sent": 200, "answered": 200, "identity": 200, "mismatched": 0, "not_compared": 0,
-            "failures": {}, "outcomes": {}, "latency_ms": timings},
-        "cold_read_paths": {gate::COLD_PATH_R2: size},
-        "cold_live_read_paths": {gate::COLD_PATH_R2: size},
-        "baseline_lane": baseline,
-    });
-    let mut value = head;
-    for (key, field) in rest.as_object().context("an object")? {
-        value[key] = field.clone();
-    }
-    let evidence: LatencyEvidence = serde_json::from_value(value)?;
-    equality::write_evidence(out, &evidence)?;
-    Ok(out.to_path_buf())
-}
-
-/// A fully passing latency evidence for the pack lane, with the sample size and the lane's whole
-/// document count chosen: everything else holds, so the verdict turns on the sample floor alone.
-fn verdict_for(sample_size: u64, lane_documents: u64) -> anyhow::Result<bool> {
-    let lane = lane()?;
-    let policy = section_pack_policy()?;
-    let timings = json!({"p50": 40.0, "p95": 90.0, "p99": 110.0, "mean": 45.0, "max": 120.0});
-    let cpu = json!({"script": "preview", "from_utc": "", "to_utc": "", "requests": sample_size,
-        "cpu_p50_ms": 1.0, "cpu_p99_ms": 1.0, "statuses": {"success": sample_size}});
-    // Two objects merged: one `json!` of every field overruns the macro's recursion limit.
-    let head = json!({
-        "schema_version": policy.cutover_gate.evidence_schema_version,
-        "kind": gate::LATENCY_KIND,
-        "lane": lane.unit(),
-        "pack_generation": 1,
-        "live_base_url": "https://baseline-preview.example.test",
-        "preview_base_url": "https://pack-preview.example.test",
-        "environment": gate::PRODUCTION_ENVIRONMENT,
-        "sample_size": sample_size,
-        "sample_sha256": "0".repeat(64),
-        "answered": sample_size, "mismatched": 0, "failed": 0,
-        "live_ms": timings, "pack_ms": timings,
-        "increase_p50_ms": 0.0, "increase_p95_ms": 0.0, "bound_p50_ms": 50.0, "bound_p95_ms": 50.0,
-        "examples": [], "passed": false, "measured_at_utc": "2026-01-01T00:00:00Z",
-    });
-    let rest = json!({
-        "concurrency": 8, "cold_answered": sample_size, "warm_answered": 0,
-        "worker_cpu": cpu, "availability": 1.0,
-        "server_timing": {"answers": sample_size, "total_ms": timings, "r2_ms": timings, "sources": {}, "outcomes": {}},
-        "increase_cold_ms": {"p50": 0.0, "p95": 0.0, "p99": 0.0},
-        "load": {"requests_per_second": 25, "duration_seconds": 600, "max_in_flight": 64,
-            "sent": sample_size, "answered": sample_size, "shed": 0,
-            "achieved_requests_per_second": 25.0, "availability": 1.0, "failures": {},
-            "latency_ms": timings,
-            "server_timing": {"answers": 0, "total_ms": timings, "r2_ms": timings, "sources": {}, "outcomes": {}},
-            "worker_cpu": cpu, "versions": {}},
-        "no_gzip": {"sent": 200, "answered": 200, "identity": 200, "mismatched": 0, "not_compared": 0,
-            "failures": {}, "outcomes": {}, "latency_ms": timings},
-        "cold_read_paths": {gate::COLD_PATH_R2: sample_size},
-        "cold_live_read_paths": {gate::COLD_PATH_R2: sample_size},
-        "baseline_lane": "building",
-        "lane_documents": lane_documents,
-    });
-    let mut value = head;
-    for (key, field) in rest.as_object().context("an object")? {
-        value[key] = field.clone();
-    }
-    let evidence: LatencyEvidence = serde_json::from_value(value)?;
-    evidence.verdict()
-}
-
-#[test]
-fn a_lane_smaller_than_the_target_is_floored_on_the_lane() -> anyhow::Result<()> {
-    let target = u64::try_from(section_pack_policy()?.cutover_gate.latency_sample_size)?;
-    let small = 4_821; // the public-auction lane, sampled whole, 2026-10-23
-    assert!(
-        small < target,
-        "the case is only interesting below the target"
-    );
-    // Sampled whole (sample_size == lane_documents < target): the lane is its own floor, so it opens.
-    assert!(
-        verdict_for(small, small)?,
-        "a whole small lane must open the gate"
-    );
-    // The same small sample without a known population keeps the full target: it cannot be trusted
-    // to be the whole lane, so the floor still bites.
-    assert!(
-        !verdict_for(small, 0)?,
-        "an unknown population must keep the full target"
-    );
-    // A small sample of a large lane is still short of the target and must not open.
-    assert!(
-        !verdict_for(small, target * 10)?,
-        "a short sample of a large lane must not open"
-    );
-    // The target drawn in full opens the gate as before.
-    assert!(verdict_for(target, 0)?, "the full target opens the gate");
-    Ok(())
-}
-
 #[test]
 fn a_contract_lane_has_every_command_and_its_names_by_rule() -> anyhow::Result<()> {
     let lane = lane()?;
@@ -223,13 +89,10 @@ fn a_contract_lane_has_every_command_and_its_names_by_rule() -> anyhow::Result<(
     for name in [
         "plan-unit-price-by-pnu-pack-shards",
         "export-unit-price-by-pnu-section-packs",
-        "verify-unit-price-by-pnu-section-pack-equality",
-        "probe-unit-price-by-pnu-section-pack-latency",
         "publish-unit-price-by-pnu-section-packs",
         "rollback-unit-price-by-pnu-section-packs",
         "inspect-unit-price-by-pnu-section-packs",
-        "check-unit-price-gateway-version-health",
-        "monitor-unit-price-by-pnu-serving",
+        "verify-unit-price-served-against-gold",
         "show-unit-price-by-pnu-serving-state",
     ] {
         assert_eq!(
@@ -305,17 +168,6 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
     let summaries = dirs.work.join("summaries");
     std::fs::create_dir_all(&summaries)?;
     std::fs::write(summaries.join("0.json"), serde_json::to_vec(&summary)?)?;
-    let equality_config = EqualityConfig {
-        lane,
-        summary_dir: summaries.clone(),
-        generation: 1,
-        expected_documents: 3,
-        evidence_path: dirs.work.join("equality.json"),
-    };
-    let evidence = equality::verify(&equality_config)?;
-    assert!(evidence.passed);
-    equality::write_evidence(&equality_config.evidence_path, &evidence)?;
-
     let gateway = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path(lane.policy()?.request_path.capabilities.clone()))
@@ -327,79 +179,18 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
         .await;
     let release = dirs.work.join("release");
     super::tests::write_installed_release(&release, lane, false)?;
-    let publish_config = |latency: PathBuf| PublishConfig {
+    let publish_config = PublishConfig {
         lane,
         output: output.clone(),
         summary_dir: Some(summaries.clone()),
         expected_gold_snapshot: SNAPSHOT.to_owned(),
         gold_record_count: Some(3),
         installed_release: release.clone(),
-        equality_evidence: Some(equality_config.evidence_path.clone()),
-        latency_evidence: Some(latency),
         change_set: None,
         numbers: None,
     };
     assert!(!store.exists(by_pnu::manifest_key(lane)?).await?);
-
-    // Evidence measured against the lane's own (absent) object path is not this lane's gate.
-    let own = latency(
-        lane,
-        &equality_config.evidence_path,
-        None,
-        &dirs.work.join("own.json"),
-    )?;
-    assert!(
-        publish::publish(&publish_config(own), &store, &gateway.uri())
-            .await
-            .is_err()
-    );
-    assert!(!store.exists(by_pnu::manifest_key(lane)?).await?);
-
-    let against = latency(
-        lane,
-        &equality_config.evidence_path,
-        Some("building"),
-        &dirs.work.join("baseline.json"),
-    )?;
-    // Its own p95 is also held to the contract's absolute bound: a slow baseline read cannot hide
-    // a slow lane inside the increase bound. The bound is the Worker's own time:
-    // a client tail of the network's alone passes.
-    let (mut slow, _) = gate::read::<LatencyEvidence>(&against)?;
-    assert!(slow.verdict()?);
-    let bound = lane
-        .pack_lane()
-        .context("a pack-only lane")?
-        .latency_p95_max_ms;
-    slow.live_ms.p95 = bound + 100.0;
-    slow.pack_ms.p95 = bound + 100.0;
-    assert!(slow.verdict()?, "a client tail failed the Worker's bound");
-    // Its CPU p99 is the load phase's: the paired window also holds the baseline's reads.
-    let cpu_bound = section_pack_policy()?.cutover_gate.worker_cpu_p99_max_ms;
-    let mut costly = slow.clone();
-    if let Some(cpu) = costly.worker_cpu.as_mut() {
-        cpu.cpu_p99_ms = cpu_bound + 1.0;
-    }
-    assert!(
-        costly.verdict()?,
-        "the baseline's CPU in the paired window failed the lane"
-    );
-    if let Some(cpu) = costly
-        .load
-        .as_mut()
-        .and_then(|load| load.worker_cpu.as_mut())
-    {
-        cpu.cpu_p99_ms = cpu_bound + 1.0;
-    }
-    assert!(!costly.verdict()?, "a pack path over the CPU bound passed");
-    slow.server_timing.total_ms.p95 = bound + 100.0;
-    assert!(!slow.verdict()?);
-    slow.lane = ByPnuLane::Building.unit().to_owned();
-    assert!(
-        slow.verdict()?,
-        "a lane with an object path is held to the increase alone"
-    );
-
-    let state = publish::publish(&publish_config(against), &store, &gateway.uri()).await?;
+    let state = publish::publish(&publish_config, &store, &gateway.uri()).await?;
     assert_eq!(state.document_count, 3);
     let live = ServedManifest::parse(lane, &store.read_manifest().await?.0)?;
     assert_eq!(live.unit, "unit-price-by-pnu");
@@ -407,8 +198,7 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
     assert_eq!(live.gold_table, "gold.unit_official_price");
     assert!(live.section_packs.is_some());
 
-    // Once cut over, the hourly monitor holds the live answers to the packs alone: the lane never
-    // had an object to read.
+    // The live answers are held to the packs alone: the lane never had an object to read.
     let live_host = MockServer::start().await;
     let prefix = lane.policy()?.request_path.prefix.clone();
     for key in &keys {
@@ -425,41 +215,12 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
             .mount(&live_host)
             .await;
     }
-    let report = super::monitor::check_at(
-        &store,
-        &live_host.uri(),
-        &keys,
-        3000.0,
-        &super::monitor::Target::Served,
-    )
-    .await?;
-    assert!(report.passed, "{report:?}");
-    // The monitor's PNUs are the first of the sample the lane still serves: a key
-    // its packs hold no document for is passed over, not held to a 404 or counted short.
-    let absent = (0..10)
-        .map(|digit| format!("{}{digit}", &keys[0][..keys[0].len() - 1]))
-        .find(|key| !keys.contains(key))
-        .context("a key the packs do not hold")?;
-    let sample = [vec![absent], keys.to_vec()].concat();
-    let chosen =
-        super::monitor::served_sample(&store, sample, 2, &super::monitor::Target::Served).await?;
-    assert_eq!(chosen, keys[..2].to_vec());
-    // And a live answer that is not the packs' document is a breach.
-    let drifted = MockServer::start().await;
-    Mock::given(method("GET"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"units": []})))
-        .mount(&drifted)
-        .await;
-    let report = super::monitor::check_at(
-        &store,
-        &drifted.uri(),
-        &keys,
-        3000.0,
-        &super::monitor::Target::Served,
-    )
-    .await?;
-    assert!(!report.passed);
-    assert_eq!(report.drifted_from_served.len(), 3);
+    let held = super::live::hold(&store, &live_host.uri(), &keys).await?;
+    assert_eq!(held.answered, 3, "{held:?}");
+    assert!(
+        held.drifted.is_empty() && held.failures.is_empty(),
+        "{held:?}"
+    );
     Ok(())
 }
 

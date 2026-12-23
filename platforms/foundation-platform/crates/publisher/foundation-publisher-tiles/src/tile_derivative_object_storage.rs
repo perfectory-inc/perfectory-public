@@ -149,17 +149,6 @@ impl TileDerivativeR2Config {
     }
 }
 
-/// Validates the dedicated R2 boundary without performing any network operation or write.
-pub fn validate_environment() -> anyhow::Result<()> {
-    let config = TileDerivativeR2Config::from_env()?;
-    let key_shape = config.release_key("parcels", "00000000-0000-7000-8000-000000000001")?;
-    println!(
-        "tile derivative R2 configuration OK bucket={} prefix={} key_shape={}",
-        config.writer.bucket_name, config.object_prefix, key_shape
-    );
-    Ok(())
-}
-
 fn required(lookup: &mut impl FnMut(&str) -> Option<String>, name: &str) -> anyhow::Result<String> {
     lookup(name)
         .map(|value| value.trim().to_owned())

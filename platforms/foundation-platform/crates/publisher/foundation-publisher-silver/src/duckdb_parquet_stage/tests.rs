@@ -772,8 +772,7 @@ async fn an_onbid_object_is_the_first_append_into_each_empty_table() -> anyhow::
 }
 
 /// The 국토교통부 실거래가 Silver load's first export into each of its two empty tables, as
-/// `load-rt-molit-real-transaction-silver` appends it: the lines not loaded commit first, then the
-/// rows. It was the Spark job's until that was deleted (host retirement B2).
+/// `run-rt-molit-real-transaction-silver` appends it: the lines not loaded commit first, then the rows.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_transaction_export_is_the_first_append_into_each_empty_table() -> anyhow::Result<()>
 {
@@ -992,7 +991,7 @@ async fn a_load_makes_the_table_no_load_has_made_yet() -> anyhow::Result<()> {
 }
 
 /// The parcel registry's first step into its empty table, as
-/// `build-parcel-registry` appends it: a commit that records the run's id.
+/// the `run-parcel-registry` lane appends it: a commit that records the run's id.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_parcel_registry_step_is_the_first_append_into_the_empty_table() -> anyhow::Result<()> {
     let table = contract("silver.parcel_registry")?;

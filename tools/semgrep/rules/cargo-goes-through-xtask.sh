@@ -9,6 +9,4 @@ output="$(cargo test --no-run 2>&1)"
 # ok: scripts-run-cargo-test-through-xtask
 cargo xtask test --lane foundation-kafka-live
 # ok: scripts-run-cargo-test-through-xtask
-bash scripts/verify/cargo-verify.sh platforms/identity-platform
-# ok: scripts-run-cargo-test-through-xtask
 echo "run cargo test through xtask"

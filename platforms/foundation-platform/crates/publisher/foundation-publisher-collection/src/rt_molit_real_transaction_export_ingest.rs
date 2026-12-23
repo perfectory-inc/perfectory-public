@@ -38,11 +38,6 @@ pub async fn run() -> anyhow::Result<()> {
     run_config(config).await
 }
 
-pub async fn run_input(input: RtMolitExportIngestInput) -> anyhow::Result<()> {
-    let config = RtMolitExportIngestConfig::from_input(input)?;
-    run_config(config).await
-}
-
 async fn run_config(config: RtMolitExportIngestConfig) -> anyhow::Result<()> {
     let client = RtMolitExportClient::new(config.base_uri.clone(), config.user_agent.clone())?;
     let fetched = client

@@ -95,7 +95,7 @@ import { fetchBuildings } from "@/lib/api/buildings";
 import { type ParcelDocument, parseParcelDocument } from "@/lib/api/parcels";
 import koMessages from "@/lib/i18n/ko.json";
 
-// Repository-reserved synthetic PNU (99999 range, public-fixture-safety guard).
+// Repository-reserved synthetic PNU (99999 range, public-repository-safety).
 const PNU = "9999900000100120003";
 const entry = { kind: "parcel", id: PNU, view: "summary" } as const;
 

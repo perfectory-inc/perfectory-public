@@ -1,11 +1,13 @@
-# squawk (aqua.yaml, run by scripts/ci/lint_changed.py over the foundation migrations a change adds):
+# squawk (aqua.yaml, run by monorepo-guard.yml over the newer foundation migrations):
 # the rules that keep a migration from breaking the release before it (expand/contract).
 # The rollout migrates while the previous release still runs, and a rollback moves the code back over the
 # new schema, so a migration only adds; a drop, a rename, a type change or a new NOT NULL ships in its own
 # later migration once no running code reads it, with `-- squawk-ignore <rule>` and that reason above it.
 #
 # Excluded: the rules about locks and style, which say nothing about the previous release (each migration
-# runs under sqlx in one transaction, before the service moves).
+# runs under sqlx in one transaction, before the service moves). One stays on: rows production already holds can
+# break a new constraint and stop the deploy, so it is added NOT VALID, and VALIDATE CONSTRAINT comes in a migration
+# of the next deploy; in the same deploy, even as a second file, it stops just the same.
 pg_version = "17.0"
 assume_in_transaction = true
 excluded_rules = [
@@ -14,7 +16,6 @@ excluded_rules = [
     "adding-serial-primary-key-field",
     "ban-char-field",
     "ban-concurrent-index-creation-in-transaction",
-    "constraint-missing-not-valid",
     "disallowed-unique-constraint",
     "prefer-bigint-over-int",
     "prefer-bigint-over-smallint",

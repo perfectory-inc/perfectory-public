@@ -73,11 +73,6 @@ export function requiredAllChosen(action: ConsentAction, chosen: ReadonlySet<str
   return action.required.every((version) => chosen.has(version.terms_id));
 }
 
-/** `GET /me/membership`. */
-export async function fetchMembership(): Promise<Membership> {
-  return parseMembership(await apiProxyClient.membership.getJson<unknown>());
-}
-
 /**
  * 가입 결과. 본인인증의 사람이 이미 회원이면 이 로그인 수단을 그 회원에 붙여 `linked`(다시 로그인), 그 회원이
  * 탈퇴해 지우는 중이면 `leaving`.

@@ -1,4 +1,4 @@
-# ruff's settings for every Python file in the tree (scripts/ci/lint_changed.py). The default rules
+# ruff's settings for every Python file in the tree (lefthook.yml `checks`). The default rules
 # (pyflakes and the pycodestyle errors that are bugs, not style), flake8-bugbear, and PLW1510:
 # `subprocess.run` without `check`, the Python spelling of a masked exit code. Formatting is not
 # judged here. Semgrep rule fixtures (tools/semgrep/rules/*.py) are code a rule must match or refuse

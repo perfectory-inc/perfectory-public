@@ -14,21 +14,16 @@
 
 # Every lane's Rust version, baked from the platform tree this image does not carry: the entry modules a
 # lane's command resolves to, the files they include and the CODE_VERSION its shared modules declare
-# (aws/code_versions.py). It copies only what the versions read (test_code_versions holds every lane's parts under
-# these sources), so a change elsewhere does not rebuild this image; an included file it lacks fails the build.
+# (foundation_dagster/code_versions.py). It copies whole folders (test_code_versions holds every lane's parts under
+# them): a file at a time, each new one a version read failed main's image (12-20, 12-21).
 FROM python:3.14.11-slim-trixie@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS code-versions
 COPY Cargo.toml /platform/Cargo.toml
 COPY crates /platform/crates
 COPY services /platform/services
-COPY contracts/lakehouse /platform/contracts/lakehouse
+COPY contracts /platform/contracts
 COPY datasets /platform/datasets
-COPY contracts/schema-registry /platform/contracts/schema-registry
-COPY config/aws-platform.contract.json /platform/config/aws-platform.contract.json
-COPY config/search-index.contract.json /platform/config/search-index.contract.json
-COPY config/gongzzang-listing-import.contract.json /platform/config/gongzzang-listing-import.contract.json
-COPY config/naming.contract.json /platform/config/naming.contract.json
-COPY config/land-categories.contract.json /platform/config/land-categories.contract.json
-COPY orchestration/foundation_dagster/__init__.py orchestration/foundation_dagster/job_code_version.py orchestration/foundation_dagster/code_versions.py orchestration/foundation_dagster/schedule.py /platform/orchestration/foundation_dagster/
+COPY config /platform/config
+COPY orchestration/foundation_dagster /platform/orchestration/foundation_dagster
 RUN PYTHONPATH=/platform/orchestration python3 -m foundation_dagster.code_versions --write /code-versions.json
 
 # The one font a member's PDF that carries no Korean font is drawn with (foundation-member-api papers/open.rs).
@@ -88,9 +83,6 @@ COPY contracts /opt/foundation-platform/current/contracts
 COPY generated /opt/foundation-platform/current/generated
 COPY datasets /opt/foundation-platform/current/datasets
 COPY docs/catalog /opt/foundation-platform/current/docs/catalog
-# A load lane holds its tables to their data contracts with the quality job's own evaluation and its retry
-# (aws/collect_lane.py contract_checks, W109f).
-COPY scripts/ops/data-quality-check.py scripts/ops/internal_http.py /opt/foundation-platform/current/scripts/ops/
 # Every lane's Rust version, baked above (code_versions.BAKED): a release that changes a lane's entry or a declaration
 # it reaches re-runs that lane alone.
 COPY --from=code-versions /code-versions.json /opt/foundation-platform/current/orchestration/foundation_dagster/code-versions.json

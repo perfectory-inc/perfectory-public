@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::json;
 
-// The reserved synthetic coordinate namespace of scripts/guard/public-fixture-safety.py; the range
+// The reserved synthetic coordinate namespace of tools/semgrep/rules/public-repository-safety.yml; the range
 // is half-open, so every corner stays strictly inside it.
 fn square() -> Value {
     json!({"type": "Polygon", "coordinates": [[

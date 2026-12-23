@@ -28,7 +28,7 @@ RUN NEXT_TELEMETRY_DISABLED=1 \
     INTERNAL_AUTH_SECRET=image-build-internal-auth-secret-32-ok \
     pnpm --filter @gongzzang/web build
 
-FROM node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f AS runtime
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=builder /app/apps/web/.next/standalone /app

@@ -344,7 +344,7 @@ def delete_subjects(zitadel_url, issuer_host, token, subjects, urlopen=urllib.re
     workload principal), a user holding any project grant (staff: Admin, Operator) or any Zitadel membership (a
     manager of the instance, an organization or a project) fails the task before anything is deleted from it, so a run started with
     someone else's subject deletes nobody it should not. Zitadel finds its instance by the issuer's host, as
-    owner_password.py calls it."""
+    Login V2 calls it in the service's task."""
     headers = {"Authorization": f"Bearer {token}", "Host": issuer_host, "X-Forwarded-Proto": "https",
                "Content-Type": "application/json"}
 

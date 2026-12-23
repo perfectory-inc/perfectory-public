@@ -7,7 +7,6 @@
 
 use anyhow::{bail, Context};
 use foundation_shared_kernel::settings::{self, non_blank};
-use lakehouse_domain::LakehouseOwnerService;
 
 /// Environment variable carrying the canonical runtime environment name. The R2 client reads the
 /// same variable to choose its key namespace, so the name is defined there once.
@@ -136,14 +135,6 @@ impl RuntimeEnvironment {
         settings::load::<RuntimeContext>()?.environment()
     }
 
-    /// Reads and validates both the backend target and the process context.
-    ///
-    /// A developer process targeting production is refused, so a copied production bucket or key
-    /// cannot make a workstation write production data.
-    pub fn from_env_with_execution_context() -> anyhow::Result<Self> {
-        settings::load::<RuntimeContext>()?.checked()
-    }
-
     /// Returns the stable wire value.
     #[must_use]
     pub const fn wire_name(self) -> &'static str {
@@ -157,8 +148,7 @@ impl RuntimeEnvironment {
 
     /// Returns the environment-specific Foundation R2 bucket.
     ///
-    /// Production deliberately delegates to the lakehouse domain SSOT instead of duplicating its
-    /// governed bucket name here. Staging uses the same bucket: the R2 client puts every staging
+    /// Staging uses the same bucket: the R2 client puts every staging
     /// key under `staging/` and refuses any other, so no second bucket, key pair or
     /// account exists for it.
     #[must_use]
@@ -166,9 +156,7 @@ impl RuntimeEnvironment {
         match self {
             Self::Local => "foundation-platform-lakehouse-dev",
             Self::Ci => "foundation-platform-lakehouse-ci",
-            Self::Staging | Self::Production => {
-                LakehouseOwnerService::FoundationPlatform.production_r2_bucket_name()
-            }
+            Self::Staging | Self::Production => "foundation-platform-lakehouse-prod",
         }
     }
 

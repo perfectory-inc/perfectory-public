@@ -1,25 +1,15 @@
-//! `load-legal-dong-code-snapshot`: one code.go.kr 법정동 전체 표 into
-//! `silver.legal_dong_code`.
+//! `run-legal-dong-code-snapshot-silver`: code.go.kr 법정동 전체 표 into `silver.legal_dong_code`.
 //!
-//! the AWS lane's `run-lineage-stewardship` runs it for each handoff the collector left: the table file, the day
-//! it was taken and its Bronze key. The publisher reads the table and checks its shape and size
-//! (`foundation_publisher_silver::legal_dong_code_snapshot_stage`), `DuckDB` inside the publisher
-//! stages the rows, and the publisher appends them in the table's one commit of the pass
-//! (`silver_load_lane::TablePass`), which records the file, so the same file is
-//! never loaded twice. It was the Spark job
-//! `legal_dong_code_snapshot_to_reference.py`. A table out of its shape or its bounds loads
-//! nothing and the command fails. The last stdout line is
-//! `legal-dong-code-snapshot-summary-json {json}`, the one the Spark job printed.
-//!
-//! `run-legal-dong-code-snapshot-silver` is the same load as an AWS lane's one command:
 //! `silver_load_lane::run_passes` plans from the ledger over `codegokr__legal_dong_code`, one table a
 //! pass (the contract's `silver_load`), and each planned object is the table file, its ledger row's
-//! `collected_at` in UTC the day the collector names it by, and its key the source record.
+//! `collected_at` in UTC the day the collector names it by, and its key the source record. The publisher
+//! reads the table and checks its shape and size
+//! (`foundation_publisher_silver::legal_dong_code_snapshot_stage`), `DuckDB` inside the publisher
+//! stages the rows, and the table's one commit of the pass (`silver_load_lane::TablePass`) records the
+//! file, so the same file is never loaded twice. A table out of its shape or its bounds loads nothing and
+//! the command fails.
 
-use std::{
-    path::{Path, PathBuf},
-    sync::Mutex,
-};
+use std::{path::Path, sync::Mutex};
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -40,29 +30,8 @@ use crate::{
 };
 use foundation_shared_kernel::settings;
 
-const INPUT_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_SNAPSHOT_INPUT";
-const SNAPSHOT_DATE_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_SNAPSHOT_DATE";
-const SOURCE_RECORD_ID_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_SNAPSHOT_SOURCE_RECORD_ID";
-const SUMMARY_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_SNAPSHOT_SUMMARY_OUTPUT";
-const LATEST_MARKER_OUTPUT_ENV: &str =
-    "FOUNDATION_PLATFORM_LEGAL_DONG_SNAPSHOT_LATEST_MARKER_OUTPUT";
 /// The lane's work directory on AWS (collect_lane.py gives `<env_prefix>_OUTPUT_DIR`).
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_CODE_SNAPSHOT_SILVER_OUTPUT_DIR";
-
-/// `text` and a newline into `path`.
-fn write_json(path: &Path, text: &str) -> anyhow::Result<()> {
-    std::fs::write(path, format!("{text}\n"))
-        .with_context(|| format!("cannot write {}", path.display()))
-}
-
-/// Loads the table the handoff names and prints the summary line.
-pub(crate) async fn run() -> anyhow::Result<()> {
-    let input = PathBuf::from(settings::required(INPUT_ENV)?);
-    let day = settings::required(SNAPSHOT_DATE_ENV)?;
-    let source_record_id = settings::required(SOURCE_RECORD_ID_ENV)?;
-    load_table(&input, &day, &source_record_id).await?;
-    Ok(())
-}
 
 /// The lane's command: plan, load, late check, outcome line, one table a pass.
 ///
@@ -137,7 +106,7 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
         code_go_kr_table_prefixes()
             .iter()
             .any(|prefix| source_record_id.starts_with(prefix.as_str())),
-        "{SOURCE_RECORD_ID_ENV} must be the collector's Bronze key under {CODE_GO_KR_TABLE_PREFIX}"
+        "the table's key {source_record_id} is not under {CODE_GO_KR_TABLE_PREFIX}"
     );
     let source = FullTableContract::compiled()?;
     // The table is read and checked before anything is opened: a changed shape reaches no catalog.
@@ -196,14 +165,6 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
     )?;
     let appended = pass.commit(&committer, &stage).await?.appended;
     drop(stage);
-    if let Some(path) = settings::one(LATEST_MARKER_OUTPUT_ENV)? {
-        // Which snapshot is now the latest: the hub exports refuse a crosswalk projection built
-        // from an older one.
-        let marker = json!({
-            "row_count": row_count, "snapshot_date": day, "source_record_id": source_record_id,
-        });
-        write_json(Path::new(&path), &marker.to_string())?;
-    }
     let summary = json!({
         "job": "legal_dong_code_snapshot_to_reference",
         "engine": "duckdb",
@@ -220,9 +181,6 @@ async fn load_table(input: &Path, day: &str, source_record_id: &str) -> anyhow::
         // The unit's limit is set from this: the most its cgroup held this run.
         "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
     });
-    if let Some(path) = settings::one(SUMMARY_OUTPUT_ENV)? {
-        write_json(Path::new(&path), &serde_json::to_string_pretty(&summary)?)?;
-    }
     println!("legal-dong-code-snapshot-summary-json {summary}");
     Ok(appended)
 }

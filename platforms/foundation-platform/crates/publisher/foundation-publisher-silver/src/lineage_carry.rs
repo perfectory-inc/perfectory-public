@@ -20,7 +20,7 @@ pub const GRADES: [&str; 7] = [
     "needs_review",
     "pending",
 ];
-/// Grades a walk never crosses.
+/// Grades a walk never crosses, and that put a parcel in front of a person.
 pub const NOT_IN_EFFECT: [&str; 2] = ["needs_review", "pending"];
 /// The longest chain a walk follows.
 pub const MAX_HOPS: usize = 8;

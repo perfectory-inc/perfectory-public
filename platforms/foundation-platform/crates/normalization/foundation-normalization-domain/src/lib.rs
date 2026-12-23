@@ -33,8 +33,8 @@ pub use building_register_floor::{
 };
 pub use building_register_unit::{
     building_register_unit_designation, building_register_unit_parent_binding,
-    canonical_dong_join_key, normalize_building_register_unit,
-    validate_building_register_unit_proposal, validate_building_register_unit_target_identity,
+    normalize_building_register_unit, validate_building_register_unit_proposal,
+    validate_building_register_unit_target_identity,
     validate_building_register_unit_target_identity_matches, BuildingRegisterUnitReason,
     BuildingRegisterUnitStatus, NormalizedBuildingRegisterUnit, RawBuildingRegisterUnit,
     BUILDING_REGISTER_UNIT_SCHEMA_VERSION,

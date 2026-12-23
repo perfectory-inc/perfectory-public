@@ -16,7 +16,6 @@ last_reviewed: 2026-07-30
 ## 기준 문서
 
 - [공공 소스 엔드포인트 카탈로그](../../contracts/public-source-endpoint-catalog.v1.json) — 무엇을 수집할 수 있는지
-- [Bronze 수집 레인 레지스트리](../../contracts/public-data-bronze-lane-registry.v1.json) — 어떤 방식으로 실행하는지
 
 ## 현재 카탈로그 규모
 
@@ -24,29 +23,21 @@ last_reviewed: 2026-07-30
 - 고유 dataset slug: **157개**
 - 고유 Bronze source slug: **182개**
 - 국가 수집 허용 endpoint: **158개**
-- 기본 실행 레인에 포함되는 endpoint: **84개**
 
 ## 제공기관별 정리
 
-| 제공기관 | endpoint 수 | 국가 수집 허용 | 기본 실행 | 주요 상태 |
-|---|---:|---:|---:|---|
-| code.go.kr | 1 | 1 | 0 | 전용 커맨드 1 |
-| courtauction.go.kr | 13 | 13 | 0 | 전용 커맨드 13 |
-| data.go.kr | 51 | 40 | 0 | API 예정 23, 전용 커맨드 18, 중복 API 비활성 10 |
-| factoryon.go.kr | 1 | 1 | 0 | 전용 커맨드 1 |
-| hub.go.kr | 59 | 57 | 57 | 기본 실행 57, 제공기관 목록 없음 2 |
-| industryland.or.kr | 6 | 5 | 0 | 전용 커맨드 6 |
-| juso.go.kr | 12 | 0 | 0 | 수동 승인 12 |
-| kicox.or.kr | 1 | 1 | 0 | 전용 커맨드 1 |
-| rt.molit.go.kr | 12 | 12 | 0 | 전용 커맨드 12 |
-| vworld.kr | 28 | 28 | 27 | API 예정 1, 기본 실행 27 |
-
-## 수집 레인
-
-| 레인 | 상태 | 기본 포함 | 제공기관 | endpoint 그룹 |
-|---|---|---:|---|---|
-| `building-hub-bulk` | enabled | true | hub.go.kr | building_hub_bulk |
-| `vworld-dataset-file` | enabled | true | vworld.kr | vworld_dataset |
+| 제공기관 | endpoint 수 | 국가 수집 허용 | 주요 상태 |
+|---|---:|---:|---|
+| code.go.kr | 1 | 1 | 전용 커맨드 1 |
+| courtauction.go.kr | 13 | 13 | 전용 커맨드 13 |
+| data.go.kr | 51 | 40 | API 예정 23, 전용 커맨드 18, 중복 API 비활성 10 |
+| factoryon.go.kr | 1 | 1 | 전용 커맨드 1 |
+| hub.go.kr | 59 | 57 | 제공기관 목록 없음 2, 파일 실행 57 |
+| industryland.or.kr | 6 | 5 | 전용 커맨드 6 |
+| juso.go.kr | 12 | 0 | 수동 승인 12 |
+| kicox.or.kr | 1 | 1 | 전용 커맨드 1 |
+| rt.molit.go.kr | 12 | 12 | 전용 커맨드 12 |
+| vworld.kr | 28 | 28 | API 예정 1, 파일 실행 27 |
 
 ## 취급 데이터 묶음
 
@@ -160,65 +151,65 @@ last_reviewed: 2026-07-30
 | data.go.kr | 부동산 실거래 | 단독다가구 매매 실거래가 | 공개 API | true | API 예정 |
 | data.go.kr | 부동산 실거래 | 아파트 분양권전매 실거래가 | 공개 API | true | API 예정 |
 | factoryon.go.kr | 산업용지 분양공고 | 공장설립온라인 분양 및 처분신청 공고·첨부 | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 건물 전기 사용량 파일 | bulk_file | true | 기본 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 건물 전기 사용량 파일 | bulk_file | true | 파일 실행 |
 | hub.go.kr | 건축물·허가·에너지·점검 | 지번별에너지(전기,연도별) | 제공기관 목록 없음 | false | 제공기관 목록 없음 |
 | hub.go.kr | 건축물·허가·에너지·점검 | 지번별에너지(가스,연도별) | 제공기관 목록 없음 | false | 제공기관 목록 없음 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 건물 가스 사용량 파일 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 점검기관 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 정기점검이력 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 부설주차장 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 기본개요 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 동별개요 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 철거멸실관리대장 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 지역지구구역 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 전유공용면적 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 층별개요 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 주택유형 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 대수선 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 주차장 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 도로대장 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 오수정화시설 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 대지위치 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 공작물관리대장 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 가설건축물 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 호별전유공용면적 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 호별개요 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 기본 정보 파일 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 공동주택 가격 파일 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 공동주택가격 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 기본개요 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 지역지구구역 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 전유공용면적 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 전유부 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 층별개요 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 표제부 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 총괄표제부 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 오수정화시설 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 부속지번 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 지역지구구역 파일 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 전유공용면적 파일 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 전유부 파일 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 층별개요 파일 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 표제부 파일 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 총괄표제부 파일 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 오수정화시설 파일 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 부속지번 파일 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 행위개요 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 행위호전유공용면적 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 부대시설 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 부설주차장 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 기본개요 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 동별개요 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 지역지구구역 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 전유공용면적 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 층별개요 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 관리공동부대복리시설 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 관리공동형별개요 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 주차장 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 오수정화시설 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 대지위치 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 호별개요 | bulk_file | true | 기본 실행 |
-| hub.go.kr | 건축물·허가·에너지·점검 | 복리분양시설 | bulk_file | true | 기본 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 건물 가스 사용량 파일 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 점검기관 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 정기점검이력 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 부설주차장 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 기본개요 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 동별개요 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 철거멸실관리대장 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 지역지구구역 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 전유공용면적 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 층별개요 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 주택유형 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 대수선 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 주차장 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 도로대장 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 오수정화시설 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 대지위치 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 공작물관리대장 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 가설건축물 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 호별전유공용면적 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 호별개요 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 기본 정보 파일 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 공동주택 가격 파일 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 공동주택가격 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 기본개요 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 지역지구구역 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 전유공용면적 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 전유부 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 층별개요 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 표제부 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 총괄표제부 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 오수정화시설 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 부속지번 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 지역지구구역 파일 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 전유공용면적 파일 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 전유부 파일 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 층별개요 파일 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 표제부 파일 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 총괄표제부 파일 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 오수정화시설 파일 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 건축물대장 부속지번 파일 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 행위개요 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 행위호전유공용면적 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 부대시설 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 부설주차장 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 기본개요 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 동별개요 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 지역지구구역 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 전유공용면적 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 층별개요 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 관리공동부대복리시설 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 관리공동형별개요 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 주차장 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 오수정화시설 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 대지위치 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 호별개요 | bulk_file | true | 파일 실행 |
+| hub.go.kr | 건축물·허가·에너지·점검 | 복리분양시설 | bulk_file | true | 파일 실행 |
 | industryland.or.kr | 산업단지 고시 | ILIS 산업단지 고시 상세·첨부 | 공개 JSON API (전용 커맨드) | true | 전용 커맨드 |
 | industryland.or.kr | 산업단지 주소 출처 | ILIS 산업단지 상세 | 공개 JSON API (전용 커맨드) | false | 전용 커맨드 |
 | industryland.or.kr | 산업단지 주소 출처 | ILIS 산업단지 목록 | 공개 JSON API (전용 커맨드) | true | 전용 커맨드 |
@@ -250,33 +241,33 @@ last_reviewed: 2026-07-30
 | rt.molit.go.kr | 부동산 실거래(벌크) | 상업업무용 실거래가 | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |
 | rt.molit.go.kr | 부동산 실거래(벌크) | 토지 실거래가 | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |
 | rt.molit.go.kr | 부동산 실거래(벌크) | 공장창고 실거래가 | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 통계 읍면동 경계 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 통계 시도 경계 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 통계 시군구 경계 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 읍면동 경계 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 시도 경계 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 시군구 경계 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 토지특성 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 임야 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 개별공시지가 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 토지소유 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 토지권리등록 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 토지이동정리전/후 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 토지이동연혁 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 토지이용계획 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 토지이용구역 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 토지이용구역 코드 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 필지 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 일별 연속지적도형정보 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 필지고유번호변동연혁 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 공인중개사 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 산업단지 경계 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 산업단지 시설용지 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 산업단지 용도지역 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 산업단지 위치 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 산업단지 필지 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 산업단지 유치업종 | 제공기관 파일 | true | 기본 실행 |
-| vworld.kr | 공간·토지·산업단지 | VWorld 산업단지 개요 | 제공기관 파일 | true | 기본 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 통계 읍면동 경계 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 통계 시도 경계 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 통계 시군구 경계 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 읍면동 경계 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 시도 경계 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 시군구 경계 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 토지특성 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 임야 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 개별공시지가 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 토지소유 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 토지권리등록 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 토지이동정리전/후 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 토지이동연혁 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 토지이용계획 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 토지이용구역 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 토지이용구역 코드 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 필지 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 일별 연속지적도형정보 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 필지고유번호변동연혁 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 공인중개사 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 산업단지 경계 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 산업단지 시설용지 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 산업단지 용도지역 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 산업단지 위치 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 산업단지 필지 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 산업단지 유치업종 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 산업단지 개요 | 제공기관 파일 | true | 파일 실행 |
 | vworld.kr | 수치표고(NED) | VWorld 토지대장 | 공개 API | true | API 예정 |
 
 ## 문서 유지 규칙

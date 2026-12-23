@@ -4,8 +4,7 @@ packages:
   - "tools/*"
 
 # Settings that lived in .npmrc and package.json#pnpm; pnpm 11 and later read them only here
-# (pnpm's v10 -> v11 migration). `overrides` below is rendered from
-# tools/npm/security-overrides.contract.json; do not edit it by hand.
+# (pnpm's v10 -> v11 migration).
 autoInstallPeers: true
 engineStrict: true
 shamefullyHoist: true
@@ -17,10 +16,15 @@ allowBuilds:
   "@parcel/watcher": true
   "@swc/core": true
   esbuild: true
-  lefthook: true
   protobufjs: true
   sharp: true
 
+# A version whose publisher proves less than an earlier one did is refused: what a stolen token publishes.
+trustPolicy: no-downgrade
+
+# Floors for packages others pull in: `pnpm audit --fix` writes them, then `pnpm install` moves the lockfile (a frozen
+# install refuses a lockfile that disagrees). esbuild reaches down to 0.0.0 because wrangler pins an exact older one;
+# glob 14 and minimatch 11 move together. `vite` is the technology contract's pin (sync-technology-versions.py).
 overrides:
   "brace-expansion@>=5.0.0 <6.0.0": "^5.0.12"
   "esbuild@>=0.0.0 <0.29.0": "^0.28.1"

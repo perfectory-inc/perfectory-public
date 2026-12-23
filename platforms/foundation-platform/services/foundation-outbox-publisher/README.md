@@ -13,4 +13,3 @@ Foundation 운영 CLI입니다. 국가 공공데이터 수집, Bronze ledger res
 - 수집 카탈로그: [`docs/catalog/public-data-collection-catalog.md`](../../docs/catalog/public-data-collection-catalog.md)
 - 실행: `cargo run -p foundation-outbox-publisher -- --help`
 - 검증: `cargo test -p foundation-outbox-publisher`
-- 레이크하우스 표 재고: `cargo run -p foundation-outbox-publisher -- inventory-lakehouse`
