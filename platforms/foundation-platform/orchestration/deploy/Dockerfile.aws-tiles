@@ -21,6 +21,7 @@ RUN pip install --no-cache-dir --disable-pip-version-check --require-hashes --on
 FROM ghcr.io/osgeo/gdal:ubuntu-small-3.10.2@sha256:a2af3ef63be13b35790ce7a508ff395c409ef7a0b8ddc5ab9685dd4518af9779
 
 COPY --from=lane /opt/lane /opt/lane
+COPY --from=foundation-outbox-publisher:local /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=foundation-tippecanoe:local /usr/local/bin/tippecanoe /usr/local/bin/tippecanoe
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-publisher /opt/foundation-platform/release/foundation-outbox-publisher
 COPY --from=foundation-engine-extensions:local / /opt/foundation-platform/release/duckdb-extensions/

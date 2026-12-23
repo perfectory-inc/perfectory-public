@@ -48,7 +48,7 @@ rand = "0.8"
 rsa = "0.9"
 # OpenID Connect relying party: discovery, PKCE, nonce and ID token verification.
 openidconnect = { version = "4.1", default-features = false, features = ["reqwest", "rustls-tls"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
