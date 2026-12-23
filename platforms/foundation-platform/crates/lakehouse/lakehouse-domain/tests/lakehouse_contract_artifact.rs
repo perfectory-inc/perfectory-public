@@ -274,9 +274,6 @@ fn row_versions_json(table: &str, row_versions: &LakehouseRowVersions) -> Value 
         LakehouseRowVersions::Events { canonical_reader } => {
             serde_json::json!({"kind": "events", "canonical_reader": canonical_reader})
         }
-        LakehouseRowVersions::Unwritten { reason } => {
-            serde_json::json!({"kind": "unwritten", "reason": reason})
-        }
     }
 }
 

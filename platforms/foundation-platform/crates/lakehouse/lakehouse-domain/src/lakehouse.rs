@@ -105,12 +105,6 @@ pub enum LakehouseRowVersions {
         /// (`module.function` under the Spark jobs).
         canonical_reader: Option<&'static str>,
     },
-    /// No writer exists yet, and every write is refused. The declared absence of a writer, not an
-    /// accumulation shape: the table's first writer replaces it with one of the four.
-    Unwritten {
-        /// The planned work that will write it.
-        reason: &'static str,
-    },
 }
 
 /// The key of a [`LakehouseRowVersions::Replaced`] table.
@@ -483,7 +477,6 @@ const INDUSTRIAL_COMPLEX_LAKEHOUSE_CONTRACTS: &[LakehouseTableContract] = &[
     SILVER_MAP_EDIT_LEDGER,
     GOLD_MAP_EDIT_STALE,
     GOLD_COMPLEX_CATALOG,
-    GOLD_COMPLEX_SPATIAL_LOCATOR,
     GOLD_PARCEL_PANEL,
     GOLD_BUILDING_PANEL,
     crate::GOLD_UNIT_PRICE_PANEL,
