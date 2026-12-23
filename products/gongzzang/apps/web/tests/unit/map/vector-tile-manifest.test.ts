@@ -12,27 +12,22 @@ import {
 import platformHosts from "@/lib/platform-hosts.json";
 
 describe("foundation-platform vector tile runtime manifest consumer", () => {
-  it("returns CSP origins for the Catalog and an environment's tile host", () => {
-    const origins = resolveVectorTileAllowedOrigins({
-      NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: "https://foundation-platform.example.com/api",
-      NEXT_PUBLIC_TILES_MANIFEST_URL:
-        "https://static.example.com/gold/vector-tiles/runtime-manifest.json",
-    });
+  it("reads the manifest an environment names, and allows its host in the CSP", () => {
+    const env = {
+      NEXT_PUBLIC_TILES_MANIFEST_URL: "https://static.example.com/v1/tiles/runtime-manifest",
+    };
 
-    expect(origins).toEqual([
-      "https://foundation-platform.example.com",
-      "https://static.example.com",
-    ]);
+    expect(resolveVectorTileRuntimeManifestUrl(env)).toBe(env.NEXT_PUBLIC_TILES_MANIFEST_URL);
+    expect(resolveVectorTileAllowedOrigins(env)).toEqual(["https://static.example.com"]);
   });
 
   it("builds the default runtime env from the validated public env (lib/env.ts)", () => {
     expect(resolveVectorTileRuntimeEnv()).toEqual({
-      NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL,
       NEXT_PUBLIC_TILES_MANIFEST_URL: env.NEXT_PUBLIC_TILES_MANIFEST_URL,
     });
   });
 
-  it("reads the tile gateway's runtime manifest when no platform base is set", () => {
+  it("reads the tile gateway's runtime manifest when the environment names no other", () => {
     expect(resolveVectorTileRuntimeManifestUrl({})).toBe(
       platformHosts.vector_tile_runtime_manifest,
     );
@@ -238,11 +233,7 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
     );
   });
 
-  it("reads the v2 endpoint and preserves ETag on 304", async () => {
-    const env = { NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: "https://foundation.example" };
-    expect(resolveVectorTileRuntimeManifestUrl(env)).toBe(
-      "https://foundation.example/catalog/v1/vector-tiles/runtime-manifest",
-    );
+  it("keeps the previous manifest on a 304 to its ETag", async () => {
     const previous = parseVectorTileRuntimeManifest({
       schema_version: 2,
       current_version: "0196e7e0-3c20-7000-8000-000000000052",
@@ -285,7 +276,7 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
         expect(headers?.["if-none-match"]).toBe('"manifest-1"');
         return new Response(null, { status: 304 });
       },
-      env,
+      {},
       { etag: '"manifest-1"', previous },
     );
     expect(result.notModified).toBe(true);

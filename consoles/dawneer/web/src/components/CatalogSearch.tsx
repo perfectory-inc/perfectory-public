@@ -109,15 +109,13 @@ export function EntityView({
               <tr>
                 <th className="px-3 py-2 font-normal">칸</th>
                 <th className="px-3 py-2 font-normal">타입</th>
-                <th className="px-3 py-2 font-normal">설명</th>
               </tr>
             </thead>
             <tbody>
               {fields.map((field) => (
                 <tr key={field.path} className="border-t border-slate-100">
                   <td className="px-3 py-2 font-mono text-xs">{field.path}</td>
-                  <td className="px-3 py-2 font-mono text-xs text-slate-500">{field.native_type ?? "—"}</td>
-                  <td className="px-3 py-2">{field.description ?? "—"}</td>
+                  <td className="px-3 py-2 font-mono text-xs text-slate-500">{field.native_type}</td>
                 </tr>
               ))}
             </tbody>

@@ -11,60 +11,9 @@
       "body_limit_bytes": "FOUNDATION_PLATFORM_HTTP_BODY_LIMIT_BYTES"
     }
   },
-  "public_routes": [
-    {
-      "id": "foundation_platform.public.runtime_manifest_v2",
-      "method": "GET",
-      "path": "/catalog/v1/vector-tiles/runtime-manifest",
-      "handler": "catalog::get_vector_tile_runtime_manifest",
-      "exposure": "public_contract",
-      "runtime_launch_allowed": false,
-      "edge_policy_required": true,
-      "edge_policy_config": "infra/cloudflare/foundation-runtime-manifest-edge-policy.v1.json",
-      "rate_limit_policy_id": "foundation_platform.edge.runtime_manifest_v2_per_ip",
-      "cors_policy_required": true,
-      "etag_conditional_required": true,
-      "service_identity": "none",
-      "activation_gate": "FOUNDATION_TILE_RUNTIME_MANIFEST_V2_ENABLED"
-    }
-  ],
+  "public_routes": [],
   "diagnostic_reference_routes": [],
   "service_identity_policies": [
-    {
-      "id": "foundation_platform.consumer.gongzzang_catalog_reads",
-      "consumer": "gongzzang",
-      "provider": "foundation-platform",
-      "allowed_surfaces": [
-        "/catalog/v1/vector-tiles/runtime-manifest"
-      ],
-      "allowed_service_surfaces": [],
-      "enforcement": {
-        "middleware": "service_identity::enforce_catalog_read_service_identity",
-        "default_decision": "deny",
-        "workload_identity_token_file_env": "FOUNDATION_PLATFORM_GONGZZANG_WORKLOAD_IDENTITY_TOKEN_FILE",
-        "required_env": "FOUNDATION_PLATFORM_GONGZZANG_SERVICE_TOKEN",
-        "required_headers": [
-          {
-            "name": "x-gongzzang-service-auth-policy-id",
-            "value": "gongzzang_api_to_foundation_api"
-          },
-          {
-            "name": "x-gongzzang-service-auth-source",
-            "value": "gongzzang-api"
-          },
-          {
-            "name": "x-gongzzang-service-auth-target",
-            "value": "foundation-api"
-          },
-          {
-            "name": "x-gongzzang-allowed-call-id",
-            "value": "gongzzang_api_to_foundation_platform_catalog_read"
-          }
-        ]
-      },
-      "required_boundary": "no direct foundation-platform database access from gongzzang",
-      "future_transport_auth": "mTLS or signed service token at edge/app frontdoor"
-    },
     {
       "id": "foundation_platform.consumer.intelligence_normalization_proposal_writes",
       "consumer": "intelligence-platform",
@@ -107,46 +56,6 @@
         ]
       },
       "required_boundary": "no direct foundation-platform database access from intelligence-platform",
-      "future_transport_auth": "mTLS or signed service token at edge/app frontdoor"
-    },
-    {
-      "id": "foundation_platform.consumer.dawneer_catalog_reads",
-      "consumer": "dawneer",
-      "provider": "foundation-platform",
-      "allowed_surfaces": [
-        "/catalog/v1/vector-tiles/runtime-manifest",
-        "/catalog/v1/complexes/:id/blueprints"
-      ],
-      "allowed_service_surfaces": [],
-      "enforcement": {
-        "middleware": "service_identity::enforce_catalog_read_service_identity",
-        "default_decision": "deny",
-        "workload_identity_token_file_env": "FOUNDATION_PLATFORM_DAWNEER_WORKLOAD_IDENTITY_TOKEN_FILE",
-        "required_env": "FOUNDATION_PLATFORM_DAWNEER_SERVICE_TOKEN",
-        "required_headers": [
-          {
-            "name": "x-foundation-platform-service-auth-policy-id",
-            "value": "dawneer_api_to_foundation_api"
-          },
-          {
-            "name": "x-foundation-platform-service-auth-source",
-            "value": "dawneer-api"
-          },
-          {
-            "name": "x-foundation-platform-service-auth-target",
-            "value": "foundation-api"
-          },
-          {
-            "name": "x-foundation-platform-allowed-call-id",
-            "value": "dawneer_api_to_foundation_platform_catalog_read"
-          },
-          {
-            "name": "x-foundation-platform-service-auth-scope",
-            "value": "catalog:read"
-          }
-        ]
-      },
-      "required_boundary": "no direct foundation-platform database access from dawneer",
       "future_transport_auth": "mTLS or signed service token at edge/app frontdoor"
     }
   ]

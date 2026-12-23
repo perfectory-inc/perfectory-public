@@ -45,7 +45,6 @@ use super::{HealthResponse, ReadinessResponse};
         super::catalog::list_complex_digital_twin_assets,
         super::catalog::list_industry_groups,
         super::catalog::list_parcel_industry_assignments,
-        super::catalog::get_vector_tile_runtime_manifest,
         super::catalog::map_edits::append_map_edit,
         super::catalog::record_lakehouse_batch_run
     ),

@@ -4,9 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use catalog_application::{
-    ports::{MapEditStore, RuntimeManifestPublicationCapability},
-    AppendMapEdit, ArchiveIndustrialComplex, RecordOperatorAction, RegisterIndustrialComplex,
-    RuntimeManifestReleases, UpdateIndustrialComplex,
+    ports::MapEditStore, AppendMapEdit, ArchiveIndustrialComplex, RecordOperatorAction,
+    RegisterIndustrialComplex, RuntimeManifestReleases, UpdateIndustrialComplex,
 };
 use catalog_infrastructure::{
     PgAuditEventStore, PgCatalogRepository, PgCatalogUnitOfWork, PgOperatorActionLedger,
@@ -102,9 +101,6 @@ pub async fn probe_schema(pool: &sqlx::PgPool) -> SchemaReadiness {
 }
 
 const IDENTITY_CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
-/// Deployment switch for v2 runtime manifest publication. Named here because this file is the
-/// only place permitted to read the process environment.
-const RUNTIME_MANIFEST_PUBLICATION_ENV: &str = "FOUNDATION_TILE_RUNTIME_MANIFEST_V2_ENABLED";
 
 const DEFAULT_IDENTITY_AUTHORIZATION_TIMEOUT_MS: u64 = 2_000;
 // The defaults keep the rule validate_identity_authorization_budget checks for configured values.
@@ -162,8 +158,6 @@ pub struct AppConfig {
     pub zitadel_issuer_url: String,
     pub zitadel_audience: String,
     pub identity_authorization_timeout_ms: u64,
-    /// Whether this deployment may publish the v2 runtime manifest.
-    pub runtime_manifest_publication: RuntimeManifestPublicationCapability,
     /// The edit store for admin polygon edits; `None` answers every edit with 503.
     pub map_edit_store: Option<MapEditStoreConfig>,
 }
@@ -218,13 +212,6 @@ impl AppConfig {
                 foundation_shared_kernel::settings::names::IDENTITY_AUTHORIZATION_TIMEOUT_MS,
                 DEFAULT_IDENTITY_AUTHORIZATION_TIMEOUT_MS,
             )?,
-            // Read once here, at the only boundary that is allowed to see the process
-            // environment. The handler used to consult `std::env::var` per request, which put a
-            // deployment decision inside a hot path and made it untestable without mutating
-            // global state.
-            runtime_manifest_publication: RuntimeManifestPublicationCapability::from_env_value(
-                lookup(RUNTIME_MANIFEST_PUBLICATION_ENV).as_deref(),
-            ),
             map_edit_store: MapEditStoreConfig::from_vars(&lookup)?,
         })
     }
@@ -335,7 +322,6 @@ pub struct AppState {
     /// The audit chain of every change to the platform.
     pub audit_events: Arc<dyn catalog_application::ports::AuditEventStore>,
     pub identity_authorization: Arc<dyn IdentityAuthorization>,
-    runtime_manifest_publication: RuntimeManifestPublicationCapability,
 }
 
 /// The audit record route tests write to: appends are kept, reads answer nothing.
@@ -575,23 +561,12 @@ impl AppState {
             Duration::from_millis(config.identity_authorization_timeout_ms),
         )?);
 
-        let state = Self::from_pool(pool, identity_authorization)
-            .with_runtime_manifest_publication(config.runtime_manifest_publication);
+        let state = Self::from_pool(pool, identity_authorization);
         let state = match config.map_edit_store {
             Some(store) => state.with_map_edit_store(Arc::new(HttpMapEditStore::new(store)?)),
             None => state,
         };
         Ok(state)
-    }
-
-    /// Records the deployment's publication capability.
-    #[must_use]
-    const fn with_runtime_manifest_publication(
-        mut self,
-        capability: RuntimeManifestPublicationCapability,
-    ) -> Self {
-        self.runtime_manifest_publication = capability;
-        self
     }
 
     /// Uses this steward store instead of the database one (route tests).
@@ -646,12 +621,6 @@ impl AppState {
         self
     }
 
-    /// Whether this deployment may publish the v2 runtime manifest.
-    #[must_use]
-    pub const fn runtime_manifest_publication(&self) -> RuntimeManifestPublicationCapability {
-        self.runtime_manifest_publication
-    }
-
     fn from_pool(
         pool: sqlx::PgPool,
         identity_authorization: Arc<dyn IdentityAuthorization>,
@@ -667,7 +636,7 @@ impl AppState {
     ) -> Self {
         // Catalog mutations and matching outbox writes share one transaction boundary.
         let catalog_repo = Arc::new(PgCatalogRepository::new(pool.clone()));
-        // Fail closed like publication below: without a configured store an edit is refused,
+        // Fail closed: without a configured store an edit is refused,
         // never silently dropped. An edit is pinned to the release the runtime manifest names
         // for its unit.
         let append_map_edit = AppendMapEdit::new(
@@ -713,9 +682,6 @@ impl AppState {
             record_operator_action,
             audit_events,
             identity_authorization,
-            // Fail closed. Only a deployment that says so turns publication on, so a test
-            // harness or a forgotten variable can never publish.
-            runtime_manifest_publication: RuntimeManifestPublicationCapability::disabled(),
         }
     }
 
@@ -1046,56 +1012,6 @@ mod tests {
             "https://identity.example.test"
         );
         assert_eq!(config.zitadel_audience, "foundation-api");
-        Ok(())
-    }
-
-    /// The switch was read with `std::env::var` inside the request handler, so it could not be
-    /// exercised without mutating the process environment. Through the injected lookup the
-    /// deployment decision is an ordinary value with ordinary tests.
-    #[test]
-    fn runtime_manifest_publication_defaults_to_disabled_when_unset() -> anyhow::Result<()> {
-        let vars = vars(&required_config_vars());
-
-        let config = AppConfig::from_vars(|key| vars.get(key).cloned())?;
-
-        assert!(!config.runtime_manifest_publication.is_enabled());
-        Ok(())
-    }
-
-    #[test]
-    fn runtime_manifest_publication_accepts_the_deployment_truthy_spellings() -> anyhow::Result<()>
-    {
-        for spelling in ["1", "true", "TRUE", "yes", "on", " true "] {
-            let mut pairs = required_config_vars();
-            pairs.push(("FOUNDATION_TILE_RUNTIME_MANIFEST_V2_ENABLED", spelling));
-            let vars = vars(&pairs);
-
-            let config = AppConfig::from_vars(|key| vars.get(key).cloned())?;
-
-            assert!(
-                config.runtime_manifest_publication.is_enabled(),
-                "{spelling:?} should enable publication"
-            );
-        }
-        Ok(())
-    }
-
-    /// Anything unrecognised is disabled. A publication capability that treated a typo as consent
-    /// would publish from an environment that never said yes.
-    #[test]
-    fn runtime_manifest_publication_treats_unrecognised_values_as_disabled() -> anyhow::Result<()> {
-        for spelling in ["", " ", "0", "false", "no", "off", "enabled", "ture"] {
-            let mut pairs = required_config_vars();
-            pairs.push(("FOUNDATION_TILE_RUNTIME_MANIFEST_V2_ENABLED", spelling));
-            let vars = vars(&pairs);
-
-            let config = AppConfig::from_vars(|key| vars.get(key).cloned())?;
-
-            assert!(
-                !config.runtime_manifest_publication.is_enabled(),
-                "{spelling:?} must not enable publication"
-            );
-        }
         Ok(())
     }
 

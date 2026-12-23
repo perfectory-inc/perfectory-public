@@ -32,8 +32,9 @@ export default defineConfig({
     env: {
       GONGZZANG_API_URL: process.env.GONGZZANG_API_URL ?? "http://localhost:8080",
       NAVER_MAPS_CLIENT_ID: process.env.NAVER_MAPS_CLIENT_ID ?? "ci-e2e-naver-client",
-      NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL:
-        process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL ?? "http://localhost:18082",
+      NEXT_PUBLIC_TILES_MANIFEST_URL:
+        process.env.NEXT_PUBLIC_TILES_MANIFEST_URL ??
+        "http://localhost:18082/v1/tiles/runtime-manifest",
       ZITADEL_ISSUER: process.env.ZITADEL_ISSUER ?? "http://localhost:8443",
       ZITADEL_CLIENT_ID: process.env.ZITADEL_CLIENT_ID ?? "ci-placeholder",
       ZITADEL_ORGANIZATION_ID: process.env.ZITADEL_ORGANIZATION_ID ?? "ci-placeholder",

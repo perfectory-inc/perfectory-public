@@ -23,12 +23,6 @@ use Segment::{LaneId, Literal, MailId, OneOf, Uuid, UuidAction};
 
 /// The relayed Foundation routes: the steward API and read-only status views.
 const ROUTES: &[(Method, &[Segment])] = &[
-    // What the map serves now.
-    (Method::GET, &[Literal("vector-tiles"), Literal("manifest")]),
-    (
-        Method::GET,
-        &[Literal("vector-tiles"), Literal("runtime-manifest")],
-    ),
     // What the pipeline last collected, loaded and delivered, as Foundation checks it live (the
     // graph's runtime overlay). Read-only.
     (Method::GET, &[Literal("pipeline-graph")]),
@@ -327,11 +321,6 @@ mod tests {
         );
         assert!(
             !allowed(&Method::POST, "pipeline-graph"),
-            "status views are read-only"
-        );
-        assert!(allowed(&Method::GET, "vector-tiles/runtime-manifest"));
-        assert!(
-            !allowed(&Method::POST, "vector-tiles/runtime-manifest"),
             "status views are read-only"
         );
         assert!(allowed(&Method::GET, "complexes"));

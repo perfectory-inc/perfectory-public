@@ -8,11 +8,6 @@
   "status": "active",
   "components": [
     {
-      "id": "platform_integration.route_exposure",
-      "path": "contracts/platform-integration/route-exposure-policy.v1.json",
-      "schema_version": "gongzzang.platform_integration.route_exposure_policy.v1"
-    },
-    {
       "id": "platform_integration.traffic_auth",
       "path": "contracts/traffic-auth-policy-registry.v1.json",
       "schema_version": "gongzzang.traffic_auth_policy_registry.v1"

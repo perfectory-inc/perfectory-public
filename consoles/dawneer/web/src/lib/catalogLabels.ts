@@ -25,12 +25,6 @@ export const LOT_SALES_LABEL: Record<string, string> = {
   completed: "분양완료",
 };
 
-export const TILE_UNIT_LABEL: Record<string, string> = {
-  admin: "행정경계",
-  complex: "산업단지",
-  parcel: "필지",
-};
-
 /**
  * The word to show for a coded value: the source's own word when the platform carries it
  * (`*_raw`), otherwise this screen's table, otherwise the code itself. The
@@ -45,18 +39,6 @@ export function sourceWord(raw: string | null | undefined, table: Record<string,
 export function label(table: Record<string, string>, code: string | null | undefined): string {
   if (code == null) return "—";
   return table[code] ?? code;
-}
-
-/** Bytes as the largest unit that keeps the number at or above one. */
-export function formatBytes(bytes: number): string {
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
 }
 
 /** Square meters, with the 평 figure people in this trade think in. */

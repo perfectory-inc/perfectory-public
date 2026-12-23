@@ -5,8 +5,7 @@ pub mod map_edits;
 use std::{collections::HashMap, sync::Arc};
 
 use axum::extract::{Extension, Path, Query, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use catalog_application::ports::CatalogRepository;
 use catalog_application::{
@@ -23,7 +22,6 @@ use foundation_contracts::catalog::{
     FileAssetResponse, IndustrialComplexGoldPointerResponse, IndustrialComplexResponse,
     IndustryGroupMemberResponse, IndustryGroupResponse, ParcelIndustryAssignmentResponse,
     RegisterComplexRequest, SpatialLayerResponse, UpdateComplexRequest,
-    VectorTileRuntimeManifestResponse,
 };
 use foundation_shared_kernel::ids::{ComplexId, ParcelId, StaffId};
 use lakehouse_application::RecordLakehouseBatchRunInput;
@@ -372,68 +370,6 @@ pub async fn list_parcel_industry_assignments(
             .map(parcel_industry_assignment_response)
             .collect(),
     ))
-}
-
-/// Returns the atomic v2 runtime manifest with a quoted `ETag` and conditional GET support.
-#[utoipa::path(
-    get,
-    path = "/catalog/v1/vector-tiles/runtime-manifest",
-    operation_id = "getVectorTileRuntimeManifest",
-    responses((status = 200, body = VectorTileRuntimeManifestResponse), (status = 304), (status = 404, description = "v2 runtime manifest is disabled or not published"))
-)]
-pub async fn get_vector_tile_runtime_manifest(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    if !state.runtime_manifest_publication().is_enabled() {
-        return Err(ApiError::NotFound(
-            "v2 vector tile runtime manifest is disabled".to_owned(),
-        ));
-    }
-    let manifest = state
-        .catalog_repo
-        .get_active_vector_tile_runtime_manifest()
-        .await?
-        .ok_or_else(|| ApiError::NotFound("active v2 vector tile runtime manifest".to_owned()))?;
-    let etag = format!("\"{}\"", manifest.current_version);
-    if headers
-        .get(header::IF_NONE_MATCH)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.split(',').any(|candidate| candidate.trim() == etag))
-    {
-        return Ok((
-            StatusCode::NOT_MODIFIED,
-            [
-                (header::ETAG, etag),
-                (
-                    header::CACHE_CONTROL,
-                    "no-cache, must-revalidate".to_owned(),
-                ),
-            ],
-        )
-            .into_response());
-    }
-    let body = serde_json::to_vec(&VectorTileRuntimeManifestResponse::from(manifest)).map_err(
-        |error| ApiError::Internal(format!("failed to serialize runtime manifest: {error}")),
-    )?;
-    let etag_header = HeaderValue::from_str(&etag)
-        .map_err(|error| ApiError::Internal(format!("invalid runtime manifest ETag: {error}")))?;
-    Ok((
-        StatusCode::OK,
-        [
-            (
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("application/json"),
-            ),
-            (
-                header::CACHE_CONTROL,
-                HeaderValue::from_static("no-cache, must-revalidate"),
-            ),
-            (header::ETAG, etag_header),
-        ],
-        body,
-    )
-        .into_response())
 }
 
 #[utoipa::path(
