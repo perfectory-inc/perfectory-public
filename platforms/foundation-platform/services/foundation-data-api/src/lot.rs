@@ -212,15 +212,18 @@ pub fn region_names(display_name: &str, aliases: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// `place` without its words of a dong or ri (`다상읍`, `라상리`): a road's whole name stops at its
-/// 시군구, and a road name is one within it.
+/// `place` without its words of a dong or ri (`다상읍`, `라상리`, `마상1가`), none when it ends with one: a road's
+/// whole name stops at its 시군구, and a road name is one within it.
 #[must_use]
-pub fn road_words(place: &str) -> String {
-    plain(place)
-        .split_whitespace()
-        .filter(|word| !word.ends_with(['읍', '면', '동', '리']))
-        .collect::<Vec<_>>()
-        .join(" ")
+pub fn road_words(place: &str) -> Option<String> {
+    let dong = |word: &str| word.ends_with(['읍', '면', '동', '리', '가']);
+    let place = plain(place);
+    let words: Vec<&str> = place.split_whitespace().collect();
+    if words.last().is_none_or(|last| dong(last)) {
+        return None;
+    }
+    let road: Vec<&str> = words.into_iter().filter(|word| !dong(word)).collect();
+    Some(road.join(" "))
 }
 
 /// Whether all of `typed` is forms of `forms`' words, each once, in their order.
@@ -288,11 +291,18 @@ mod tests {
         );
         let road = "가상도 나상시 가나대로";
         assert!(names(
-            &road_words("나상시 다상읍 가나대로"),
+            &road_words("나상시 다상읍 가나대로").unwrap_or_default(),
             road,
             &synonyms
         ));
-        assert!(!names(&road_words("나상시 가다대로"), road, &synonyms));
+        assert!(!names(
+            &road_words("나상시 가다대로").unwrap_or_default(),
+            road,
+            &synonyms
+        ));
+        // A lot number's words end with its dong: no road is asked for.
+        assert_eq!(road_words("가상도 나상시 다상동"), None);
+        assert_eq!(road_words("마상3가"), None);
     }
 
     /// 2026-12-23: a lot under a 시도 that had been renamed was found by its new whole name alone.
