@@ -49,6 +49,18 @@ pub const CORPORATE: [&str; 9] = [
     "회사", "(주)", "㈜", "법인", "조합", "재단", "사단", "공사", "공단",
 ];
 
+/// Whether `number` starts as a corporation's registration number: its registry's code (four digits, from 1101 to 2850)
+/// and its kind's (two, from 11 to 86), by the rule on registration numbers (별표 2, 3).
+#[must_use]
+pub fn starts_as_corporations(number: &str) -> bool {
+    let two = |at: usize| {
+        number
+            .get(at..at + 2)
+            .and_then(|two| two.parse::<u32>().ok())
+    };
+    matches!(two(0), Some(11..=28)) && matches!(two(4), Some(11..=15 | 21 | 22 | 31..=86))
+}
+
 /// Whether `number` is 13 digits, the last a corporation's registration number's check digit (weights 1, 2, 1, 2, …).
 #[must_use]
 pub fn is_corporate(number: &str) -> bool {
@@ -64,12 +76,15 @@ pub fn is_corporate(number: &str) -> bool {
     digits.len() == 13 && (10 - sum % 10) % 10 == *check
 }
 
-/// A corporation's 13-digit registration number (법인등록번호): a corporation's name, and the number's check digit.
+/// A corporation's 13-digit registration number (법인등록번호): a corporation's name, and a number that starts as one's.
 /// Anything else is none: a person's number is masked on a deed, and a whole one (a resident registration number) is
 /// never kept.
 fn whole(name: &str, front: &str, back: &str) -> Option<String> {
     let number = format!("{front}{back}");
-    (is_corporate(&number) && CORPORATE.iter().any(|word| name.contains(word))).then_some(number)
+    (!number.contains('*')
+        && starts_as_corporations(&number)
+        && CORPORATE.iter().any(|word| name.contains(word)))
+    .then_some(number)
 }
 
 fn compact(text: &str) -> String {
@@ -511,15 +526,23 @@ mod tests {
     }
 
     #[test]
-    fn a_persons_whole_number_or_a_wrong_check_digit_is_never_kept() {
+    fn a_corporations_number_is_kept_without_a_check_digit_and_a_persons_never() {
         let lines = [
             "합성 주인 (소유자) 700101-1234567",
-            "주식회사합성 (공유자) 110111-1234560",
+            "주식회사합성 대표 합성 주인 (공유자) 700101-1234567",
+            "주식회사합성 (공유자) 110111-1******",
+            // Since the rule of 2024-11-29 its last seven digits are a serial.
+            "주식회사합성 (공유자) 110111-0123456",
         ];
-        assert!(read(&lines)
+        let numbers: Vec<_> = read(&lines)
             .owners
-            .iter()
-            .all(|owner| owner.corp_no.is_none()));
+            .into_iter()
+            .map(|owner| owner.corp_no)
+            .collect();
+        assert_eq!(
+            numbers,
+            [None, None, None, Some("1101110123456".to_owned())]
+        );
     }
 
     #[test]

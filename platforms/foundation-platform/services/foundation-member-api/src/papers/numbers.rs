@@ -3,13 +3,14 @@
 //! The reader gives words with the corners of each; a number may run over several of them, on a page held at any angle.
 //! So the page's rows are made again along the direction its text runs, a number is looked for in each row, and what is
 //! covered is the part of each word its last six digits take. A corporation's number has the same shape: it is told
-//! apart by its check digit and the words beside it, and in doubt it is covered.
+//! apart by how it starts and the words beside it ([`whose`]). A covering cannot be undone and a number left is kept,
+//! so one that may be either's is neither covered nor kept: staff look.
 
 use image::{Rgb, RgbImage};
 use regex::Regex;
 
 use crate::certificate::{Line, Word};
-use crate::title_deed::{is_corporate, CORPORATE};
+use crate::title_deed::{is_corporate, starts_as_corporations, CORPORATE};
 
 /// How much of a number is kept: the birth date and the digit after it.
 const KEPT: usize = 7;
@@ -32,6 +33,8 @@ pub struct Found {
 pub struct Page {
     /// The numbers written whole.
     pub whole: Vec<Found>,
+    /// Numbers that may be a person's or a corporation's: left as they are until staff look.
+    pub doubtful: Vec<Found>,
     /// Numbers whose last digits were masked before the page came to us.
     pub masked: usize,
     /// It asks for a number (`주민등록번호`) and none was read beside or under it.
@@ -174,9 +177,17 @@ fn is_birth_date(front: &str) -> bool {
     matches!(part(2..4), Some(1..=12)) && matches!(part(4..6), Some(1..=31))
 }
 
-/// Whether `number`'s last digit is the check digit of a resident registration number. One given since October 2020 has
-/// none, so a number that fails may still be a person's.
+/// Whether `number` starts as a resident registration number: a birth date and a digit for a sex and century.
+fn starts_as_residents(number: &str) -> bool {
+    is_birth_date(number) && matches!(number.chars().nth(6), Some('1'..='8'))
+}
+
+/// Whether `number` starts as a resident registration number and ends in its check digit. One given since October 2020
+/// has none, so a number that fails may still be a person's.
 fn is_residents(number: &str) -> bool {
+    if !starts_as_residents(number) {
+        return false;
+    }
     let digits: Vec<u32> = number.chars().filter_map(|c| c.to_digit(10)).collect();
     let [body @ .., check] = digits.as_slice() else {
         return false;
@@ -189,10 +200,131 @@ fn is_residents(number: &str) -> bool {
     (11 - sum % 11) % 10 == *check
 }
 
-/// Whether `number`, on the row `here` under the row `above`, is a corporation's (법인등록번호) and is left as it is.
-fn is_a_corporations(number: &str, here: &str, above: &str) -> bool {
-    let named = |row: &str| CORPORATE.iter().any(|word| row.contains(word));
-    is_corporate(number) && (named(here) || (named(above) && !is_residents(number)))
+/// Whose a number is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Whose {
+    /// A person's: covered.
+    Person,
+    /// A corporation's (법인등록번호): kept.
+    Corporation,
+    /// Either's: staff look.
+    Doubt,
+}
+
+/// What the words beside a number say of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sign {
+    /// `주민등록번호`, `생년월일`.
+    Person,
+    /// `법인등록번호`.
+    Corporation,
+    /// No label, a corporation's name.
+    Company,
+}
+
+/// The patterns [`whose`] looks for in a row, its spaces taken out.
+struct Signs {
+    /// A number, masked or not.
+    number: Regex,
+    /// A label of one: a person's, both kinds' (`주민(법인)등록번호`, a deed's `(주민)등록번호`), or a corporation's.
+    label: Regex,
+}
+
+impl Signs {
+    fn new() -> Result<Self, regex::Error> {
+        Ok(Self {
+            number: Regex::new(r"\d{6}-?[\d*]{7}")?,
+            label: Regex::new(concat!(
+                r"(?P<both>(?:(?:주민|생년월일)\D{0,8}법인|법인\D{0,8}(?:주민|생년월일)|\(주민)\)?(?:등록)?(?:번호)?)",
+                r"|(?P<person>주민(?:등록)?(?:번호)?|생년월일|외국인등록(?:번호)?)",
+                r"|법인\)?(?:등록)?번호",
+            ))?,
+        })
+    }
+
+    /// The labels in `text` that name one kind, and where each ends.
+    fn labels<'a>(&'a self, text: &'a str) -> impl Iterator<Item = (Sign, usize)> + 'a {
+        self.label.captures_iter(text).filter_map(|found| {
+            let sign = if found.name("person").is_some() {
+                Sign::Person
+            } else if found.name("both").is_none() {
+                Sign::Corporation
+            } else {
+                return None;
+            };
+            Some((sign, found.get(0)?.end()))
+        })
+    }
+
+    /// The label of the number right after `text`: the last, no other word between the two, or a blank label would speak
+    /// for the next one's number.
+    fn label(&self, text: &str) -> Option<Sign> {
+        let (sign, end) = self.labels(text).last()?;
+        (!has_letters(&text[end..])).then_some(sign)
+    }
+
+    /// The label the row `above` gives a number with `before` on its left: of one kind, for a number that heads its row.
+    fn heading(&self, above: &str, before: &str) -> Option<Sign> {
+        let mut signs = self.labels(above).map(|(sign, _)| sign);
+        let first = signs.next()?;
+        (signs.all(|sign| sign == first) && !has_letters(before)).then_some(first)
+    }
+
+    /// A corporation's name in `text`, its labels apart.
+    fn company(&self, text: &str) -> Option<Sign> {
+        let text = self.label.replace_all(text, "");
+        CORPORATE
+            .iter()
+            .any(|word| text.contains(word))
+            .then_some(Sign::Company)
+    }
+}
+
+fn has_letters(text: &str) -> bool {
+    text.chars().any(char::is_alphabetic)
+}
+
+/// Whose `number` is, by how it starts and what its row says `before` and `after` it and the row `above`.
+///
+/// A corporation's starts with its registry's code, 11 to 28, and its kind's ([`starts_as_corporations`]): no one born
+/// from 1929 to 2010 has such a number, whatever stands beside it. Its last digit says little: since the rule of
+/// 2024-11-29 it is a serial's, no check digit.
+fn whose(number: &str, [before, after, above]: [&str; 3], signs: &Signs) -> Whose {
+    // Up to the next number on each side; a row above that has a number of its own speaks of that one.
+    let before = signs.number.split(before).last().unwrap_or_default();
+    let after = signs.number.split(after).next().unwrap_or_default();
+    let above = if signs.number.is_match(above) {
+        ""
+    } else {
+        above
+    };
+    let sign = signs
+        .label(before)
+        .or_else(|| signs.company(before))
+        .or_else(|| signs.company(after))
+        .or_else(|| signs.heading(above, before))
+        .or_else(|| signs.company(above));
+    match (starts_as_corporations(number), sign) {
+        (false, Some(Sign::Corporation)) => Whose::Doubt,
+        (false, _) => Whose::Person,
+        // A child's or a centenarian's may start so too: beside a mere name only a corporation's check digit tells.
+        (true, Some(Sign::Corporation)) if is_corporate(number) || !is_residents(number) => {
+            Whose::Corporation
+        }
+        (true, Some(Sign::Company)) if is_corporate(number) || !starts_as_residents(number) => {
+            Whose::Corporation
+        }
+        (true, _) => Whose::Doubt,
+    }
+}
+
+/// What `glyphs` say, no space between them.
+fn compact(glyphs: &[Glyph]) -> String {
+    glyphs
+        .iter()
+        .map(|glyph| glyph.as_meant)
+        .filter(|c| !c.is_whitespace())
+        .collect()
 }
 
 /// What the page `size` pixels wide and high says of resident registration numbers, by the `lines` read on it.
@@ -200,10 +332,11 @@ fn is_a_corporations(number: &str, here: &str, above: &str) -> bool {
 pub fn look(lines: &[Line], size: (f32, f32)) -> Page {
     // Literal patterns, which the tests below compile. The first of a pair takes a dash between the two parts, its
     // digits apart or not; the second none, its digits all together or the two parts apart.
-    let (Ok(dashed), Ok(plain), Ok(masked)) = (
+    let (Ok(dashed), Ok(plain), Ok(masked), Ok(signs)) = (
         Regex::new(r"(\d(?: ?\d){5}) ?-[ -]?(\d(?: ?\d){6})"),
         Regex::new(r"(\d{6}) ?([1-8]\d{6})|((?:\d ){6})((?:\d ){6}\d)"),
         Regex::new(r"\d(?: ?\d){5} ?-? ?[\d*] ?\*(?: ?\*){3}"),
+        Signs::new(),
     ) else {
         return Page {
             unsure: true,
@@ -217,6 +350,7 @@ pub fn look(lines: &[Line], size: (f32, f32)) -> Page {
             row.iter()
                 .flat_map(|word| word.text.chars())
                 .filter(|c| !c.is_whitespace())
+                .map(meant)
                 .collect()
         })
         .collect();
@@ -263,10 +397,13 @@ pub fn look(lines: &[Line], size: (f32, f32)) -> Page {
                 }
                 from = found.end();
                 read += 1;
-                if is_a_corporations(&number, &texts[at], above) {
-                    continue;
-                }
-                page.whole.push(Found {
+                let beside = [compact(&glyphs[..span.start]), compact(&glyphs[span.end..])];
+                let to = match whose(&number, [&beside[0], &beside[1], above], &signs) {
+                    Whose::Corporation => continue,
+                    Whose::Person => &mut page.whole,
+                    Whose::Doubt => &mut page.doubtful,
+                };
+                to.push(Found {
                     front: number[..KEPT].to_owned(),
                     at: middle(row, glyphs[places[2]]),
                     cover: cover(row, &glyphs, places[KEPT], places[DIGITS - 1]),
@@ -287,9 +424,10 @@ pub fn look(lines: &[Line], size: (f32, f32)) -> Page {
     page
 }
 
-/// `text` with the last six digits of each number `found` on its page masked: what a reading keeps says no number either.
+/// `text` with the last six digits of each number of its `page` masked, a doubtful one's too: what a reading keeps says
+/// no number either.
 #[must_use]
-pub fn masked(text: &str, found: &[Found]) -> String {
+pub fn masked(text: &str, page: &Page) -> String {
     let meant: Vec<char> = text.chars().map(meant).collect();
     let digits: Vec<usize> = (0..meant.len())
         .filter(|at| meant[*at].is_ascii_digit())
@@ -297,7 +435,8 @@ pub fn masked(text: &str, found: &[Found]) -> String {
     let mut kept: Vec<char> = text.chars().collect();
     for number in digits.windows(DIGITS) {
         let front: String = number[..KEPT].iter().map(|at| meant[*at]).collect();
-        if found.iter().any(|found| found.front == front) {
+        let mut found = page.whole.iter().chain(&page.doubtful);
+        if found.any(|found| found.front == front) {
             number[KEPT..].iter().for_each(|at| kept[*at] = '*');
         }
     }

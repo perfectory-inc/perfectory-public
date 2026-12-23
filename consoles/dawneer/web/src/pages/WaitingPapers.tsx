@@ -6,7 +6,7 @@ import { PaperPages, paperLabel } from "./PaperPages";
 const WAITS_LABEL: Record<StaffWaitingPaper["waits_for"], string> = {
 	unread: "기계가 읽지 못함",
 	still_shown: "가린 뒤에도 번호가 읽힘",
-	unsure: "번호가 있을 서류인데 못 찾음",
+	unsure: "번호를 못 찾았거나 개인·법인 구분이 안 됨",
 };
 
 /** The papers whose resident registration numbers the machine left to staff, oldest first. */
