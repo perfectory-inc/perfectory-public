@@ -27,9 +27,6 @@
 //! APIs): plans, ledgers, page and bulk ingest, rate control, provider acquisition and Bronze
 //! catalog recovery. It depends on `foundation-publisher-core` and on no other lane.
 
-// The shared modules keep their `crate::` paths in this lane.
-#[cfg(test)]
-use foundation_publisher_core::test_support;
 use foundation_publisher_core::{free_space, public_data_control_support, runtime_environment};
 
 pub mod bronze_file_landing;

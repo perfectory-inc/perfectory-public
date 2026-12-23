@@ -15,15 +15,13 @@ use serde_json::{json, Value as JsonValue};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use foundation_disposable_database::{run_in_disposable_database, TestResult};
-
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations");
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn caller_rollback_removes_apply_restore_and_exact_outbox_events() -> TestResult {
-    run_in_disposable_database("catalog_participant_rollback", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("catalog_participant_rollback", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let complex = create_complex(&pool).await?;
         let baseline = load_state(&pool, complex.id).await?;
         let participant = PgIndustrialComplexTransactionParticipant::new();
@@ -101,8 +99,8 @@ async fn caller_rollback_removes_apply_restore_and_exact_outbox_events() -> Test
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn existing_zero_area_survives_apply_and_restore() -> TestResult {
-    run_in_disposable_database("catalog_participant_zero_area", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("catalog_participant_zero_area", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let mut complex = create_complex(&pool).await?;
         sqlx::query("UPDATE catalog.industrial_complex SET area_m2 = 0 WHERE id = $1")
             .bind(complex.id.as_uuid())
@@ -150,8 +148,8 @@ async fn existing_zero_area_survives_apply_and_restore() -> TestResult {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn version_conflict_keeps_row_locked_until_caller_rolls_back() -> TestResult {
-    run_in_disposable_database("catalog_participant_lock", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("catalog_participant_lock", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let complex = create_complex(&pool).await?;
         let baseline = load_state(&pool, complex.id).await?;
         let participant = PgIndustrialComplexTransactionParticipant::new();
@@ -206,8 +204,8 @@ async fn version_conflict_keeps_row_locked_until_caller_rolls_back() -> TestResu
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn no_op_patch_is_rejected_without_version_or_outbox_change() -> TestResult {
-    run_in_disposable_database("catalog_participant_no_op", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("catalog_participant_no_op", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let complex = create_complex(&pool).await?;
         let baseline = load_state(&pool, complex.id).await?;
         let participant = PgIndustrialComplexTransactionParticipant::new();
@@ -243,8 +241,8 @@ async fn no_op_patch_is_rejected_without_version_or_outbox_change() -> TestResul
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn unchanged_patch_fields_are_omitted_from_the_canonical_event() -> TestResult {
-    run_in_disposable_database("catalog_participant_effective_patch", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("catalog_participant_effective_patch", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let complex = create_complex(&pool).await?;
         let participant = PgIndustrialComplexTransactionParticipant::new();
         let mut tx = pool.begin().await?;
@@ -277,8 +275,8 @@ async fn unchanged_patch_fields_are_omitted_from_the_canonical_event() -> TestRe
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn archived_target_returns_exact_catalog_error() -> TestResult {
-    run_in_disposable_database("catalog_participant_archived", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("catalog_participant_archived", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let complex = create_complex(&pool).await?;
         sqlx::query(
             "UPDATE catalog.industrial_complex
@@ -322,8 +320,8 @@ async fn archived_target_returns_exact_catalog_error() -> TestResult {
 /// is that same complex: the load refreshes the archived row in place and leaves it archived,
 /// instead of minting a second identity beside it or failing the whole batch.
 async fn a_reloaded_archived_code_refreshes_the_archived_row() -> TestResult {
-    run_in_disposable_database("catalog_archive_reentry", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("catalog_archive_reentry", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let complex = create_complex(&pool).await?;
         sqlx::query(
             "UPDATE catalog.industrial_complex
@@ -388,8 +386,8 @@ async fn a_reloaded_archived_code_refreshes_the_archived_row() -> TestResult {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn missing_target_returns_exact_catalog_error() -> TestResult {
-    run_in_disposable_database("catalog_participant_missing", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("catalog_participant_missing", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let missing_id = ComplexId::new(Uuid::now_v7());
         let participant = PgIndustrialComplexTransactionParticipant::new();
         let mut tx = pool.begin().await?;
@@ -421,8 +419,8 @@ async fn missing_target_returns_exact_catalog_error() -> TestResult {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_update_keeps_the_replaced_values_and_the_editor() -> TestResult {
-    run_in_disposable_database("catalog_complex_edit_ledger", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("catalog_complex_edit_ledger", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let complex = create_complex(&pool).await?;
         let editor = StaffId::new(Uuid::now_v7());
         let uow = PgCatalogUnitOfWork::new(pool.clone());
@@ -465,8 +463,8 @@ async fn an_update_keeps_the_replaced_values_and_the_editor() -> TestResult {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_rejected_update_writes_no_edit() -> TestResult {
-    run_in_disposable_database("catalog_complex_edit_stale", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("catalog_complex_edit_stale", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let complex = create_complex(&pool).await?;
         let uow = PgCatalogUnitOfWork::new(pool.clone());
 
@@ -507,8 +505,8 @@ async fn a_rejected_update_writes_no_edit() -> TestResult {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn the_edit_ledger_refuses_rewrite_and_unknown_kinds() -> TestResult {
-    run_in_disposable_database("catalog_complex_edit_immutable", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("catalog_complex_edit_immutable", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let complex = create_complex(&pool).await?;
         PgCatalogUnitOfWork::new(pool.clone())
             .update_complex(

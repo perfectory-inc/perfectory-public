@@ -52,9 +52,9 @@ fn birth_command(key: &str, release_id: Uuid) -> TestResult<RegisterLakehouseTil
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_unit_is_born_static_beside_the_units_it_carries_and_then_bakes_like_any_other(
 ) -> TestResult {
-    run_in_disposable_database("tile_unit_birth", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let (_dynamic, before) = seed_static_release(&pool).await?;
+    run_in_production_database("tile_unit_birth", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
+        let (_dynamic, before) = seed_static_release(&admin, &pool).await?;
         let complex_before = published_unit(&before, "complex")?.active_release_id;
         let uow = PgCatalogUnitOfWork::new(pool.clone())
             .with_runtime_manifest_publication(RuntimeManifestPublicationCapability::enabled());
@@ -143,9 +143,9 @@ async fn a_unit_is_born_static_beside_the_units_it_carries_and_then_bakes_like_a
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn born_from_admits_only_a_lakehouse_bake() -> TestResult {
-    run_in_disposable_database("tile_unit_birth_gate", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        seed_static_release(&pool).await?;
+    run_in_production_database("tile_unit_birth_gate", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
+        seed_static_release(&admin, &pool).await?;
         // Every other unit keeps its dynamic first publication: the column names one other path.
         let refused = sqlx::query(
             "UPDATE catalog.vector_tile_publication_unit SET born_from = 'postgis' WHERE unit_key = 'complex'",

@@ -1,5 +1,6 @@
 //! `PostgreSQL` round-trip tests for Lakehouse Registry metadata.
 
+use foundation_disposable_database::{shared_login, TestResult};
 use foundation_shared_kernel::ids::LakehouseStorageNamespaceId;
 use lakehouse_application::ports::{LakehouseRegistryRepository, LakehouseRegistryUnitOfWork};
 use lakehouse_application::RegisterLakehouseObjectArtifactCommand;
@@ -15,15 +16,8 @@ use uuid::Uuid;
 
 const TEST_ADVISORY_LOCK_KEY: i64 = 0x6c72_6567_6973_7479;
 
-/// Connection for this `#[ignore]`d live suite. A missing `DATABASE_URL` aborts
-/// the test instead of yielding `None`: these tests run only when a harness asked
-/// for them, so an absent database is a provisioning failure — not a reason to
-/// report success.
-async fn pool() -> Result<PgPool, sqlx::Error> {
-    let url =
-        std::env::var("DATABASE_URL").map_err(|error| sqlx::Error::Configuration(error.into()))?;
-
-    PgPool::connect(&url).await
+async fn pool() -> TestResult<PgPool> {
+    shared_login("foundation_api").await
 }
 
 async fn lock_registry_tests(pool: &PgPool) -> Result<Transaction<'_, Postgres>, sqlx::Error> {
@@ -37,7 +31,7 @@ async fn lock_registry_tests(pool: &PgPool) -> Result<Transaction<'_, Postgres>,
 
 #[tokio::test]
 #[ignore = "live:postgres: requires local docker stack"]
-async fn registers_namespace_asset_and_active_version() -> Result<(), Box<dyn std::error::Error>> {
+async fn registers_namespace_asset_and_active_version() -> TestResult {
     let pool = pool().await?;
     let _lock_tx = lock_registry_tests(&pool).await?;
     let repository = PgLakehouseRegistryRepository::new(pool.clone());
@@ -117,7 +111,7 @@ async fn registers_namespace_asset_and_active_version() -> Result<(), Box<dyn st
 
 #[tokio::test]
 #[ignore = "live:postgres: requires local docker stack"]
-async fn records_gongzzang_media_object_set_artifact() -> Result<(), Box<dyn std::error::Error>> {
+async fn records_gongzzang_media_object_set_artifact() -> TestResult {
     let pool = pool().await?;
     let _lock_tx = lock_registry_tests(&pool).await?;
     let repository = PgLakehouseRegistryRepository::new(pool.clone());
@@ -191,8 +185,7 @@ async fn records_gongzzang_media_object_set_artifact() -> Result<(), Box<dyn std
 
 #[tokio::test]
 #[ignore = "live:postgres: requires local docker stack"]
-async fn artifact_retry_is_idempotent_and_checksum_conflict_fails_loud(
-) -> Result<(), Box<dyn std::error::Error>> {
+async fn artifact_retry_is_idempotent_and_checksum_conflict_fails_loud() -> TestResult {
     let pool = pool().await?;
     let _lock_tx = lock_registry_tests(&pool).await?;
     let repository = PgLakehouseRegistryRepository::new(pool.clone());
