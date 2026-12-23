@@ -37,7 +37,7 @@ export default function GlobalError({
             textAlign: "center",
           }}
         >
-          <h2 style={{ fontSize: "24px", fontWeight: 700, margin: 0 }}>{title}</h2>
+          <h1 style={{ fontSize: "24px", fontWeight: 700, margin: 0 }}>{title}</h1>
           <p style={{ color: "#525252", lineHeight: 1.6, margin: 0 }}>
             {tStatic("errorPage.description")}
           </p>
