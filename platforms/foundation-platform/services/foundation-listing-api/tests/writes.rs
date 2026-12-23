@@ -33,7 +33,7 @@ use sqlx::PgPool;
 use tower::ServiceExt as _;
 use uuid::Uuid;
 use wiremock::{
-    matchers::{header as with_header, method, path, query_param},
+    matchers::{header as with_header, method, path, path_regex, query_param},
     Mock, MockServer, ResponseTemplate,
 };
 
@@ -53,9 +53,11 @@ fn token(issuer: &str, subject: &str, roles: &[&str]) -> TestResult<String> {
     issuer::token(issuer, AUDIENCE, subject, roles)
 }
 
-/// The member service: each token's member, and the office's members; every other ask is 404.
+/// The member service: each token's member, the office's members, and every title deed opened by staff; every other ask
+/// is 404.
 async fn members(tokens: &[(&str, Uuid)], office: Uuid, brokers: &[Uuid]) -> MockServer {
     let server = MockServer::start().await;
+    title_deeds(&server, true, 5).await;
     for (token, member) in tokens {
         Mock::given(method("GET"))
             .and(path("/v1/members/me/id"))
@@ -77,6 +79,16 @@ async fn members(tokens: &[(&str, Uuid)], office: Uuid, brokers: &[Uuid]) -> Moc
             .await;
     }
     server
+}
+
+/// The member service's answer whether staff opened a listing's title deed, at wiremock's `priority` (1 before 5).
+async fn title_deeds(server: &MockServer, opened: bool, priority: u8) {
+    Mock::given(method("GET"))
+        .and(path_regex("^/v1/listings/[0-9a-f-]{36}/ownership/opened$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "title_deed": opened })))
+        .with_priority(priority)
+        .mount(server)
+        .await;
 }
 
 /// The member service's answer that `member` represents `business` (`GET /v1/businesses/{b}/members/{m}`).
@@ -450,7 +462,7 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         assert_eq!((published, shown["status"].as_str()), (StatusCode::OK, Some("published")));
         let (public, _, read) = ask(&app, Method::GET, &mine, None, None, None).await?;
         assert_eq!((public, read["sale_price_krw"].as_i64()), (StatusCode::OK, Some(900_000_000)));
-        assert_eq!(read["real_ownership_verified"], json!(true), "a reviewer's approval checked the owner's papers");
+        assert_eq!(read["real_ownership_verified"], json!(true), "staff opened the title deed in the review");
 
         // The list reads the store: the published listing is listed at once, with no point while its place is unresolved.
         let (_, _, listed) = ask(&app, Method::GET, "/v1/listings?f=geojson", None, None, None).await?;
@@ -1410,3 +1422,6 @@ async fn a_place_not_had_in_time_waits_and_the_service_asks_again() -> TestResul
     })
     .await
 }
+
+#[path = "writes/review.rs"]
+mod review;

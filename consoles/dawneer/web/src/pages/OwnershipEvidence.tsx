@@ -1,6 +1,10 @@
 import { useMutation } from "@tanstack/react-query";
 
-import type { DawneerClient, StaffOwnershipDocument } from "../api/client";
+import {
+	ApiError,
+	type DawneerClient,
+	type StaffOwnershipDocument,
+} from "../api/client";
 
 type Deed = NonNullable<StaffOwnershipDocument["deed"]>;
 type Evidence = NonNullable<Deed["evidence"]>[number];
@@ -137,9 +141,18 @@ export function OwnershipEvidence({
 		mutationFn: () =>
 			client.staffListingOwnership(listingId, businessId ?? null),
 	});
+	// Opening papers takes a role of its own, not the reviewer's.
+	const refused = (error: unknown) =>
+		error instanceof ApiError && error.status === 403
+			? "소유 서류를 볼 역할(BrokerVerifier)이 없습니다."
+			: describe(error);
 	return (
 		<div className="space-y-3 rounded-lg bg-white p-4 text-sm shadow-sm">
 			<h2 className="font-semibold">소유 확인 (등기부)</h2>
+			<p className="text-slate-600">
+				이번 검토에서 등기부를 열어 본 뒤 게시해야 매물에 실소유 확인 표시가
+				붙습니다.
+			</p>
 			{!documents.data ? (
 				<button
 					type="button"
@@ -147,7 +160,7 @@ export function OwnershipEvidence({
 					onClick={() => documents.mutate()}
 					className="underline disabled:opacity-40"
 				>
-					{documents.isError ? describe(documents.error) : "올린 서류 보기"}
+					{documents.isError ? refused(documents.error) : "올린 서류 보기"}
 				</button>
 			) : documents.data.length === 0 ? (
 				<p className="text-amber-700">올린 등기부가 없습니다.</p>

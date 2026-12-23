@@ -26,9 +26,10 @@ const DELIVER: &str = "INSERT INTO member.listing_event \
 
 /// A decision event without its report, listing, decision and reporter is delivered as nothing.
 const DELIVER_DECISION: &str = "INSERT INTO member.listing_report_event \
-         (event_id, report_id, listing_id, decision, reporter_member_id, owner_member_id, brokerage_id, occurred_at) \
+         (event_id, report_id, listing_id, decision, reporter_member_id, owner_member_id, brokerage_id, listing_closed, \
+          occurred_at) \
      SELECT $1, ($2->>'report_id')::uuid, $2->>'listing_id', $2->>'decision', ($2->>'reporter_member_id')::uuid, \
-         ($2->>'owner_member_id')::uuid, ($2->>'brokerage_id')::uuid, $3 \
+         ($2->>'owner_member_id')::uuid, ($2->>'brokerage_id')::uuid, ($2->>'listing_closed')::boolean, $3 \
      WHERE $2->>'report_id' IS NOT NULL AND $2->>'listing_id' IS NOT NULL AND $2->>'decision' IS NOT NULL \
          AND $2->>'reporter_member_id' IS NOT NULL \
      ON CONFLICT DO NOTHING";
@@ -156,7 +157,7 @@ mod tests {
             let decided = event(
                 foundation_outbox::LISTING_REPORT_DECIDED,
                 json!({"report_id": report, "listing_id": "l-1", "decision": "warn", "reporter_member_id": reporter,
-                       "owner_member_id": owner, "brokerage_id": office, "restrict_until": null, "listing_closed": false}),
+                       "owner_member_id": owner, "brokerage_id": office, "restrict_until": null, "listing_closed": true}),
             );
             inbox.publish(&decided).await?;
             inbox.publish(&decided).await?;
@@ -170,6 +171,9 @@ mod tests {
             let offices: Vec<Option<Uuid>> =
                 sqlx::query_scalar("SELECT brokerage_id FROM member.listing_report_event").fetch_all(&pool).await?;
             assert_eq!(offices, vec![Some(office)]);
+            let closed: Vec<Option<bool>> =
+                sqlx::query_scalar("SELECT listing_closed FROM member.listing_report_event").fetch_all(&pool).await?;
+            assert_eq!(closed, vec![Some(true)]);
             let held: Vec<(Uuid, String, i32, String, Uuid)> = sqlx::query_as(
                 "SELECT event_id, listing_id, version, status, owner_member_id FROM member.listing_event",
             )
