@@ -1,14 +1,20 @@
 //! The energy rules on synthetic inputs (PNUs under `99999`): a month of one energy only, the
 //! `decimal(38,3)` text Spark writes, the twelve-month bound, unreadable rows, the digest, and the
-//! partial diff. The national judgement against the Spark job is its takeover verdict.
+//! partial diff.
 
 use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
-use super::*;
+use super::{json_paths, schema_paths};
+use crate::{dataset_stage::DatasetStage, kind_versions_stage::KindVersionsStage};
 
 const EDITION: &str = "synthetic__parcel-209906";
 const PNU: &str = "9999910100100010000";
+
+/// The stage of the folder these rules are the documents of.
+fn folder() -> anyhow::Result<&'static DatasetStage> {
+    crate::dataset_folders::stage("by-pnu/energy")
+}
 
 fn usage(key: &str, month: &str, amount: &str) -> String {
     let amount = if amount == "NULL" {
@@ -66,8 +72,8 @@ fn a_document_is_spark_s_bytes_with_the_decimal_scale_written() -> anyhow::Resul
         ],
         &[usage("b1", "202412", "3")],
     )?;
-    crate::kind_versions_stage::read_for_test(&ENERGY, &connection, EDITION, "")?;
-    ENERGY.build(
+    crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "")?;
+    folder()?.build(
         &connection,
         true,
         "999990000000000001",
@@ -98,8 +104,8 @@ fn a_document_keeps_the_newest_twelve_months() -> anyhow::Result<()> {
         .collect();
     // Months 13 and 14 are not months, but they sort as text like the provider's do.
     load(&connection, &months, &[])?;
-    crate::kind_versions_stage::read_for_test(&ENERGY, &connection, EDITION, "")?;
-    ENERGY.build(
+    crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "")?;
+    folder()?.build(
         &connection,
         true,
         "999990000000000001",
@@ -108,7 +114,7 @@ fn a_document_keeps_the_newest_twelve_months() -> anyhow::Result<()> {
     let (json, _) = document(&connection)?;
     let value: serde_json::Value = serde_json::from_str(&json)?;
     let kept = value["months"].as_array().cloned().unwrap_or_default();
-    assert_eq!(kept.len(), MONTH_BOUND as usize);
+    assert_eq!(kept.len(), 12);
     assert_eq!(kept[0]["use_ym"], "202414");
     assert_eq!(kept[11]["use_ym"], "202403");
     Ok(())
@@ -119,10 +125,10 @@ fn a_partial_run_names_the_pnus_whose_rows_changed() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     let rows = [usage("b1", "202501", "1")];
     load(&connection, &rows, &[])?;
-    crate::kind_versions_stage::read_for_test(&ENERGY, &connection, EDITION, "_old")?;
-    crate::kind_versions_stage::read_for_test(&ENERGY, &connection, EDITION, "")?;
+    crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "_old")?;
+    crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "")?;
     assert_eq!(
-        crate::kind_versions_stage::changed_for_test(&ENERGY, &connection)?,
+        crate::kind_versions_stage::changed_for_test(folder()?, &connection)?,
         0
     );
     // The same row twice is another month total: a change though the set of rows is the same.
@@ -131,56 +137,12 @@ fn a_partial_run_names_the_pnus_whose_rows_changed() -> anyhow::Result<()> {
         &[usage("b1", "202501", "1"), usage("b2", "202501", "1")],
         &[],
     )?;
-    crate::kind_versions_stage::read_for_test(&ENERGY, &connection, EDITION, "")?;
+    crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "")?;
     assert_eq!(
-        crate::kind_versions_stage::changed_for_test(&ENERGY, &connection)?,
+        crate::kind_versions_stage::changed_for_test(folder()?, &connection)?,
         1
     );
     Ok(())
-}
-
-/// Every field path of a JSON value under `at`, in the records' grammar (`a.b`, `a[].b`).
-pub fn json_paths(
-    value: &serde_json::Value,
-    at: &str,
-    paths: &mut std::collections::BTreeSet<String>,
-) {
-    match value {
-        serde_json::Value::Object(fields) => {
-            for (name, inner) in fields {
-                let path = format!("{at}.{name}");
-                paths.insert(path.clone());
-                json_paths(inner, &path, paths);
-            }
-        }
-        serde_json::Value::Array(items) => {
-            for item in items {
-                json_paths(item, &format!("{at}[]"), paths);
-            }
-        }
-        _ => {}
-    }
-}
-
-/// Every property path a JSON Schema declares under `at`, in the same grammar.
-pub fn schema_paths(
-    schema: &serde_json::Value,
-    at: &str,
-    paths: &mut std::collections::BTreeSet<String>,
-) {
-    if let Some(properties) = schema
-        .get("properties")
-        .and_then(serde_json::Value::as_object)
-    {
-        for (name, inner) in properties {
-            let path = format!("{at}.{name}");
-            paths.insert(path.clone());
-            schema_paths(inner, &path, paths);
-        }
-    }
-    if let Some(items) = schema.get("items") {
-        schema_paths(items, &format!("{at}[]"), paths);
-    }
 }
 
 /// The lane's `spark_held_test`: the document this stage writes carries exactly
@@ -188,7 +150,7 @@ pub fn schema_paths(
 #[test]
 fn a_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {
     let schema: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../contracts/schema-registry/parcel_energy_by_pnu/1/1.schema.json"
+        "../../../../../../contracts/schema-registry/parcel_energy_by_pnu/1/1.schema.json"
     ))?;
     let mut recorded = std::collections::BTreeSet::new();
     schema_paths(&schema["properties"]["energy"], "energy", &mut recorded);
@@ -199,8 +161,8 @@ fn a_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {
         &[usage("b1", "202501", "7"), usage("b2", "202501", "n/a")],
         &[usage("b1", "202501", "3")],
     )?;
-    crate::kind_versions_stage::read_for_test(&ENERGY, &connection, EDITION, "")?;
-    ENERGY.build(
+    crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "")?;
+    folder()?.build(
         &connection,
         true,
         "999990000000000001",
@@ -210,25 +172,5 @@ fn a_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {
     let mut written = std::collections::BTreeSet::new();
     json_paths(&serde_json::from_str(&json)?, "energy", &mut written);
     assert_eq!(written, recorded);
-    Ok(())
-}
-
-#[test]
-fn the_dataset_folder_builds_the_rows_of_the_stage() -> anyhow::Result<()> {
-    use crate::dataset_stage::{energy, tests::beside_stage};
-
-    let connection = Connection::open_in_memory()?;
-    let months: Vec<String> = (1..=12)
-        .flat_map(|month| {
-            [
-                usage("b1", &format!("2025{month:02}"), " 12.5 "),
-                usage("b2", &format!("2024{month:02}"), "n/a"),
-            ]
-        })
-        .chain([usage("b3", "202501", "0.0001"), usage("b4", "202501", "7")])
-        .collect();
-    load(&connection, &months, &months[..5])?;
-    let [(documents, placed), one_side] = beside_stage(&connection, &ENERGY, &energy()?, EDITION)?;
-    assert_eq!((documents, placed, one_side), (1, 0, (0, 0)));
     Ok(())
 }

@@ -60,7 +60,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/datasets/by-pnu/factories/dataset.definition.json",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/factory_kind_stage.rs",
+        "platforms/foundation-platform/datasets/by-pnu/factories/document.sql",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
@@ -86,7 +86,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/factory_kind_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/factories/document.sql"
       ],
       "description": "공장 파일의 가장 새 판(계약의 newest_edition_sql) 가운데 지금 서 있는 필지의 PNU 에 놓인 공장을 서빙 법정동 코드로 다시 매겨 PNU 마다 이름순으로 접는다(DuckDB). 두 판 사이에 행이 다른 PNU 만 다시 짓는다."
     },
@@ -106,7 +106,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/factory_kind_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/factories/document.sql"
       ],
       "description": "재편으로 바뀐 코드의 행을 서빙 코드로 읽는다. 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
     },
@@ -116,7 +116,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/factory_kind_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/factories/document.sql"
       ],
       "description": "행마다 그 필지의 place_id 를 싣는다: 열린 기간, 없으면 가장 늦게 닫힌 기간의 id(place_id_join, 한 규칙). 공장이 있는 PNU 의 id 만 읽고, 두 핀 사이에 id 가 바뀐 PNU 만 다시 짓는다."
     },
@@ -157,7 +157,7 @@
       "versions_table": true,
       "versions_twin": "gold.parcel_factory",
       "gold_table": "gold.parcel_factory",
-      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/factory_kind_stage/tests.rs"
+      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/dataset_stage/tests/factories.rs"
     }
   },
   "published_schemas": [
@@ -168,7 +168,7 @@
       "major": 1,
       "owner": {
         "lane": "parcel-factories",
-        "producer": "crates/publisher/foundation-publisher-silver/src/factory_kind_stage.rs"
+        "producer": "datasets/by-pnu/factories/document.sql"
       },
       "revision": {
         "major": 1,

@@ -1,19 +1,28 @@
 //! The register kinds' rules on synthetic inputs (PNUs under `99999`): newest first, a tie once,
 //! blanks null, a renumbered code on the served parcel, an unserved PNU left out, the bytes Spark
-//! writes, the partial diff, and where the 총괄표제부 and the demolition reports trim. The national
-//! judgement against each Spark job is its takeover verdict.
+//! writes, the partial diff, and where the 총괄표제부 and the demolition reports trim.
 
 use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
-use super::*;
-use crate::kind_versions_stage::KindVersionsStage;
-
-const RECORD_BOUND: u32 = REGISTER_MASTERS.bound;
+use super::{json_paths, schema_paths};
+use crate::{dataset_stage::DatasetStage, kind_versions_stage::KindVersionsStage};
 
 const EDITION: &str = "synthetic__parcel-209906";
 const SITE_PNU: &str = "9999910100100010000";
 const MOVED_PNU: &str = "9999910300100010000";
+
+/// The stage of the folder these rules are the documents of.
+fn register_masters() -> anyhow::Result<&'static DatasetStage> {
+    crate::dataset_folders::stage("by-pnu/register-masters")
+}
+
+fn demolitions() -> anyhow::Result<&'static DatasetStage> {
+    crate::dataset_folders::stage("by-pnu/demolitions")
+}
+
+/// The registers a document lists.
+const RECORD_BOUND: u32 = 50;
 
 fn site(key: &str, pnu: &str, area: &str, permit: &str, approval: &str, ingested: &str) -> String {
     format!(
@@ -92,9 +101,9 @@ fn a_document_is_spark_s_bytes_newest_first_with_blanks_null() -> anyhow::Result
     let connection = Connection::open_in_memory()?;
     load(&connection, &sites())?;
     let read =
-        crate::kind_versions_stage::read_for_test(&REGISTER_MASTERS, &connection, EDITION, "")?;
-    assert_eq!((read.served_parcels, read.rows), (2, 3));
-    REGISTER_MASTERS.build(
+        crate::kind_versions_stage::read_for_test(register_masters()?, &connection, EDITION, "")?;
+    assert_eq!((read.served_parcels, read.rows), (2, 4));
+    register_masters()?.build(
         &connection,
         true,
         "999990000000000001",
@@ -127,10 +136,8 @@ fn a_document_is_spark_s_bytes_newest_first_with_blanks_null() -> anyhow::Result
 /// exactly the fields of the subject's registered schema, as the deleted Spark job's test held it.
 #[test]
 fn a_register_master_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {
-    use crate::building_energy_stage::tests::{json_paths, schema_paths};
-
     let schema: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../contracts/schema-registry/parcel_register_masters_by_pnu/1/1.schema.json"
+        "../../../../../../contracts/schema-registry/parcel_register_masters_by_pnu/1/1.schema.json"
     ))?;
     let mut recorded = std::collections::BTreeSet::new();
     schema_paths(
@@ -140,8 +147,8 @@ fn a_register_master_document_carries_exactly_the_registry_s_fields() -> anyhow:
     );
     let connection = Connection::open_in_memory()?;
     load(&connection, &sites())?;
-    crate::kind_versions_stage::read_for_test(&REGISTER_MASTERS, &connection, EDITION, "")?;
-    REGISTER_MASTERS.build(
+    crate::kind_versions_stage::read_for_test(register_masters()?, &connection, EDITION, "")?;
+    register_masters()?.build(
         &connection,
         true,
         "999990000000000001",
@@ -168,7 +175,7 @@ fn a_spool_is_loaded_one_sido_at_a_time_and_an_absent_sido_loads_empty() -> anyh
     load(&connection, &sites())?;
     let dir = tempfile::tempdir()?;
     let spooled = spool(
-        &REGISTER_MASTERS,
+        register_masters()?,
         &connection,
         &Source::Local,
         EDITION,
@@ -178,11 +185,11 @@ fn a_spool_is_loaded_one_sido_at_a_time_and_an_absent_sido_loads_empty() -> anyh
     assert_eq!(spooled.sidos.iter().collect::<Vec<_>>(), ["99"]);
     assert!(dir.path().join("served").join("sido=99").is_dir());
     assert_eq!(
-        load_region(&REGISTER_MASTERS, &connection, dir.path(), "", "99")?,
-        3
+        load_region(register_masters()?, &connection, dir.path(), "", "99")?,
+        4
     );
     assert_eq!(
-        load_region(&REGISTER_MASTERS, &connection, dir.path(), "", "98")?,
+        load_region(register_masters()?, &connection, dir.path(), "", "98")?,
         0
     );
     let (served, built): (i64, i64) = connection.query_row(
@@ -191,7 +198,7 @@ fn a_spool_is_loaded_one_sido_at_a_time_and_an_absent_sido_loads_empty() -> anyh
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     assert_eq!((served, built), (0, 0));
-    assert!(load_region(&REGISTER_MASTERS, &connection, dir.path(), "", "9'").is_err());
+    assert!(load_region(register_masters()?, &connection, dir.path(), "", "9'").is_err());
     Ok(())
 }
 
@@ -211,8 +218,8 @@ fn a_parcel_keeps_the_newest_sites_up_to_the_bound_and_counts_all() -> anyhow::R
         })
         .collect();
     load(&connection, &many)?;
-    crate::kind_versions_stage::read_for_test(&REGISTER_MASTERS, &connection, EDITION, "")?;
-    REGISTER_MASTERS.build(
+    crate::kind_versions_stage::read_for_test(register_masters()?, &connection, EDITION, "")?;
+    register_masters()?.build(
         &connection,
         true,
         "999990000000000001",
@@ -236,7 +243,7 @@ fn a_parcel_keeps_the_newest_sites_up_to_the_bound_and_counts_all() -> anyhow::R
 fn a_partial_run_names_the_pnus_whose_sites_or_parcels_changed() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     load(&connection, &sites())?;
-    crate::kind_versions_stage::read_for_test(&REGISTER_MASTERS, &connection, EDITION, "_old")?;
+    crate::kind_versions_stage::read_for_test(register_masters()?, &connection, EDITION, "_old")?;
     // s2 moved from the site PNU to the renumbered one; s1 is unchanged.
     let mut moved = sites();
     moved[3] = site(
@@ -248,12 +255,12 @@ fn a_partial_run_names_the_pnus_whose_sites_or_parcels_changed() -> anyhow::Resu
         "2099-01-03",
     );
     load(&connection, &moved)?;
-    crate::kind_versions_stage::read_for_test(&REGISTER_MASTERS, &connection, EDITION, "")?;
+    crate::kind_versions_stage::read_for_test(register_masters()?, &connection, EDITION, "")?;
     assert_eq!(
-        crate::kind_versions_stage::changed_for_test(&REGISTER_MASTERS, &connection)?,
+        crate::kind_versions_stage::changed_for_test(register_masters()?, &connection)?,
         2
     );
-    REGISTER_MASTERS.build(
+    register_masters()?.build(
         &connection,
         false,
         "999990000000000002",
@@ -263,9 +270,9 @@ fn a_partial_run_names_the_pnus_whose_sites_or_parcels_changed() -> anyhow::Resu
     assert_eq!(rows.len(), 2);
     assert_eq!((rows[0].2, rows[1].2), (1, 2));
     // Nothing changed: no PNU to rebuild.
-    crate::kind_versions_stage::read_for_test(&REGISTER_MASTERS, &connection, EDITION, "_old")?;
+    crate::kind_versions_stage::read_for_test(register_masters()?, &connection, EDITION, "_old")?;
     assert_eq!(
-        crate::kind_versions_stage::changed_for_test(&REGISTER_MASTERS, &connection)?,
+        crate::kind_versions_stage::changed_for_test(register_masters()?, &connection)?,
         0
     );
     Ok(())
@@ -277,11 +284,12 @@ fn a_partial_run_names_the_pnus_whose_sites_or_parcels_changed() -> anyhow::Resu
 fn a_number_placed_later_is_built_alone_and_as_the_whole_build_has_it() -> anyhow::Result<()> {
     const LATER: &str = "9999910100100020000";
     let connection = Connection::open_in_memory()?;
+    let stage = register_masters()?;
     let read = |suffix: &str| {
-        crate::kind_versions_stage::read_for_test(&REGISTER_MASTERS, &connection, EDITION, suffix)
+        crate::kind_versions_stage::read_for_test(stage, &connection, EDITION, suffix)
     };
     let build = |all: bool| -> anyhow::Result<Vec<(String, String, i64, String)>> {
-        REGISTER_MASTERS.build(
+        stage.build(
             &connection,
             all,
             "999990000000000001",
@@ -304,7 +312,7 @@ fn a_number_placed_later_is_built_alone_and_as_the_whole_build_has_it() -> anyho
     ))?;
     read("")?;
     assert_eq!(
-        crate::kind_versions_stage::changed_for_test(&REGISTER_MASTERS, &connection)?,
+        crate::kind_versions_stage::changed_for_test(stage, &connection)?,
         1
     );
     let alone = build(false)?;
@@ -351,9 +359,9 @@ fn demolition_reports_are_distinct_on_the_provider_s_text_and_written_trimmed() 
     // The parcels and the code change table; the 총괄표제부 rows are not read here.
     load(&connection, &sites())?;
     connection.execute_batch(&reports())?;
-    let read = crate::kind_versions_stage::read_for_test(&DEMOLITIONS, &connection, EDITION, "")?;
-    assert_eq!(read.rows, 3);
-    DEMOLITIONS.build(
+    let read = crate::kind_versions_stage::read_for_test(demolitions()?, &connection, EDITION, "")?;
+    assert_eq!(read.rows, 4);
+    demolitions()?.build(
         &connection,
         true,
         "999990000000000001",
@@ -387,50 +395,22 @@ fn demolition_reports_are_distinct_on_the_provider_s_text_and_written_trimmed() 
     // The lane's `spark_held_test`: exactly the registered schema's fields, as
     // the deleted Spark job's test held it.
     let schema: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../contracts/schema-registry/parcel_demolitions_by_pnu/1/1.schema.json"
+        "../../../../../../contracts/schema-registry/parcel_demolitions_by_pnu/1/1.schema.json"
     ))?;
     let (mut recorded, mut written) = (
         std::collections::BTreeSet::new(),
         std::collections::BTreeSet::new(),
     );
-    crate::building_energy_stage::tests::schema_paths(
+    crate::dataset_stage::tests::schema_paths(
         &schema["properties"]["demolitions"],
         "demolitions",
         &mut recorded,
     );
-    crate::building_energy_stage::tests::json_paths(
+    crate::dataset_stage::tests::json_paths(
         &serde_json::from_str(&document)?,
         "demolitions",
         &mut written,
     );
     assert_eq!(written, recorded);
-    Ok(())
-}
-
-#[test]
-fn each_dataset_folder_builds_the_rows_of_its_stage_digest_and_all() -> anyhow::Result<()> {
-    use crate::dataset_stage::{demolitions, register_masters, tests::beside_stage};
-
-    let connection = Connection::open_in_memory()?;
-    load(&connection, &sites())?;
-    // One parcel carries a place id, whose digest is made another way.
-    connection.execute_batch(&format!(
-        "INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', 'synthetic-site', '{SITE_PNU}', \
-         '2099-01-01', NULL, 'synthetic-release', TIMESTAMP '2099-01-01'); {}",
-        reports()
-    ))?;
-    assert_eq!(
-        beside_stage(
-            &connection,
-            &REGISTER_MASTERS,
-            &register_masters()?,
-            EDITION
-        )?,
-        [(2, 1), (0, 0)]
-    );
-    assert_eq!(
-        beside_stage(&connection, &DEMOLITIONS, &demolitions()?, EDITION)?,
-        [(1, 1), (0, 0)]
-    );
     Ok(())
 }

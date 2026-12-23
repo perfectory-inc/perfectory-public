@@ -2,12 +2,10 @@
 //!
 //! 용도지역, 공시지가, 토지특성, 임야대장, 토지이동이력, 대지권.
 //! A section's rows ([`land_section_row_sets`]), its lookup (the zone codes' anchors), its
-//! refusals and its document statement live here once. The parcel profile (`parcel_panel_stage`)
-//! composes the six into one row per served PNU; each kind's own build ([`LandSection`], one
-//! `KindBuild` a kind) runs one of them and keeps a row only where the section is present, as the
-//! Spark kind build did (`by_pnu_kind_silver_to_gold.py`: a served PNU whose section is not null
-//! and not `[]`). Nothing is copied between the two (coordinator 2026-12-10: no second copy of a
-//! section's rows).
+//! refusals and its document statement live here once. Each kind's own build ([`LandSection`], one
+//! `KindBuild` a kind) runs one of them and keeps a row only where the section is present (a served PNU
+//! whose section is not null and not `[]`). The parcel document states the same sections in its own
+//! folder (`datasets/by-pnu/parcel-land`), and this module's tests hold the two to the same values.
 //!
 //! - `zonings_json`: 용도지역 verdicts of inclusion `1`·`2` (a `3` 접함 is dropped), each zone code
 //!   resolved to its anchor by walking `silver.land_use_zone_code`'s parents (at most 16, the anchors
@@ -654,7 +652,7 @@ impl KindVersionsStage for LandSection {
         };
         validate(connection, &[self], targets)?;
         // The fingerprint is of the content columns and the place id with the null `attached_via`
-        // left out, as the other kinds' (`land_ownership_stage`).
+        // left out, as the other kinds' (`dataset_stage`).
         let digest = std::iter::once("pnu")
             .chain(self.columns.iter().copied())
             .chain(std::iter::once("place_id"))
