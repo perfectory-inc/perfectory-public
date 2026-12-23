@@ -188,6 +188,7 @@ resource "aws_db_instance" "platform" {
   lifecycle {
     prevent_destroy = true
   }
+  tags = { (local.contract.ci.root.keep_tag) = "true" } # contract ci.root.keep_tag_reason
 }
 
 # A static parameter (max_connections) takes effect at the instance's next restart (2026-12-04
