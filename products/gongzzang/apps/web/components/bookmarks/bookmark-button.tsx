@@ -2,7 +2,7 @@
 
 import { Button } from "@gongzzang/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Heart } from "lucide-react";
+import { Heart, RotateCw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
@@ -36,6 +36,20 @@ function Toggle({ listingId }: { listingId: string }) {
       toast.error(t("error"));
     },
   });
+  // An empty heart would say the listing is not kept, which nobody knows.
+  if (bookmarks.isLoadingError)
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label={t("ariaLoadFailed")}
+        title={t("ariaLoadFailed")}
+        onClick={() => void bookmarks.refetch()}
+      >
+        <RotateCw className="h-5 w-5" aria-hidden="true" />
+      </Button>
+    );
   return (
     <Button
       type="button"

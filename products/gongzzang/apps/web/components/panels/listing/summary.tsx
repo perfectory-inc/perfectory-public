@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { BookmarkButton } from "@/components/bookmarks/bookmark-button";
 import { ReportListingButton } from "@/components/listings/report-listing";
+import { ReadsFailed } from "@/components/load-failed";
 import { PhotoGrid, PhotoTile } from "@/components/media/photo-grid";
 import { fetchParcel, jibunOf } from "@/lib/api/parcels";
 import { parcelMediaStore } from "@/lib/api/public-auction";
@@ -34,6 +35,7 @@ export function ListingSummaryCard({
   const t = useTranslations("listings.detail");
   const tListings = useTranslations("listings");
   const tParcel = useTranslations("panels.parcel.summary");
+  const tPanels = useTranslations("panels");
   const pnu = data?.primary_pnu ?? null;
   // The parcel panel's summary read, under its key: one fetch for both panels.
   const parcel = useQuery({
@@ -77,6 +79,7 @@ export function ListingSummaryCard({
         <SignedListingPhotos id={data.listing_id} alt={kind} />
       )}
       <ListingHeader data={data} kind={kind} price={price} address={address} />
+      <ReadsFailed what={tPanels("parcel.errors.loadFailed")} reads={[parcel]} />
       <Rows rows={terms} />
       {assets.map((asset, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: an asset has no id of its own; its order is its identity.
@@ -132,13 +135,14 @@ function ListingPhotos({ keys, alt }: { keys: readonly string[]; alt: string }) 
  * a short-lived GET of each for the member who sees this one.
  */
 function SignedListingPhotos({ id, alt }: { id: string; alt: string }) {
+  const t = useTranslations("listings.detail");
   const photos = useQuery({
     queryKey: ["panel", "listing", "photos", id],
     queryFn: ({ signal }) => fetchShownPhotos(id, signal),
     staleTime: 5 * 60_000,
   });
   const signed = photos.data?.photos ?? [];
-  if (signed.length === 0) return null;
+  if (signed.length === 0) return <ReadsFailed what={t("photosFailed")} reads={[photos]} />;
   return (
     <div className="grid grid-cols-2 gap-2">
       {signed.map((photo) => (
