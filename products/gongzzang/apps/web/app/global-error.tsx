@@ -6,10 +6,10 @@ import { tStatic } from "@/lib/i18n/static";
 
 export default function GlobalError({
   error,
-  unstable_retry,
+  retry,
 }: {
   error: Error & { digest?: string };
-  unstable_retry: () => void;
+  retry: () => void;
 }) {
   useEffect(() => {
     console.error(error);
@@ -42,7 +42,7 @@ export default function GlobalError({
             {tStatic("errorPage.description")}
           </p>
           <button
-            onClick={unstable_retry}
+            onClick={retry}
             style={{
               background: "#171717",
               border: 0,

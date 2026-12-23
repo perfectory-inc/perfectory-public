@@ -127,7 +127,7 @@ export function BusinessClaim(): React.ReactElement {
   if (standing.isLoading) {
     return <p className="text-sm text-[var(--color-muted)]">{t("loading")}</p>;
   }
-  if (standing.isError || !standing.data) {
+  if (!standing.data) {
     return <p className="text-sm text-[var(--color-error)]">{t("loadError")}</p>;
   }
   const { businesses, claims } = standing.data;

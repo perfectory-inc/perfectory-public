@@ -6,10 +6,10 @@ import { useEffect } from "react";
 
 export default function ErrorPage({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
   useEffect(() => {
     console.error(error);
@@ -20,7 +20,7 @@ export default function ErrorPage({
     <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-8">
       <h2 className="text-2xl font-bold">{t("title")}</h2>
       <p className="text-[var(--color-muted-fg)]">{t("description")}</p>
-      <Button onClick={reset}>{t("retry")}</Button>
+      <Button onClick={retry}>{t("retry")}</Button>
     </main>
   );
 }

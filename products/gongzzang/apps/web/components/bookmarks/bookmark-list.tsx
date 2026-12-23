@@ -37,7 +37,7 @@ export function BookmarkList(): React.ReactElement {
   if (bookmarks.isLoading) {
     return <p className="text-sm text-[var(--color-muted)]">{tList("loading")}</p>;
   }
-  if (bookmarks.isError || !bookmarks.data) {
+  if (!bookmarks.data) {
     return <p className="text-sm text-red-600">{tList("loadError")}</p>;
   }
   if (bookmarks.data.length === 0) {
