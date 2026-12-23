@@ -716,7 +716,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 nodes = [{"name": "__repository__", "location": {"name": f"location-{n}"},
                           "jobs": [{"name": name, "runTags": [{"key": "ecs/task_overrides", "value": f"role of {name}"}] if tagged else []}
                                    for name in ("lineage_stewardship_job", "legal_dong_code_current_job", "other_job",
-                                                "event_log_cleanup_job", *jobs)],
+                                                "event_log_cleanup_job", "privacy_erasure_job", *jobs)],
                           "assetNodes": [{"jobNames": ["legal_dong_code_current_job"], "opVersion": version},
                                          {"jobNames": ["other_job"], "opVersion": "other"}]}
                          for n in range(holders)]
@@ -1069,15 +1069,15 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
     def test_launch_run_runs_dagster_s_own_job_whole_under_its_cost(self):
         for job, entry in CHECKS["launch"]["jobs"].items():
             self.assertNotIn(job, CONTRACT["collect"]["lanes"], job)
-            self.assertIn(CONTRACT["dagster"][job]["size"], CONTRACT["collect"]["size_classes"], job)
-            self.assertEqual(set(entry), {"scope", "max_cost_usd", "approved"}, job)
+            self.assertGreater(prod_check.collect_lane.hourly_usd(CONTRACT, job), 0, job)
+            self.assertEqual(set(entry), {"scope", "block", "max_cost_usd", "approved"}, job)
             self.assertEqual(entry["scope"], "whole", job)
             self.assertLessEqual(entry["max_cost_usd"], 0.1, job)
-        code, _, sent = self.launch({"lane": "event_log_cleanup", "reason": "count"})
-        self.assertEqual(code, 0)
-        params = sent[-1]["variables"]["params"]
-        self.assertEqual(params["selector"]["jobName"], "event_log_cleanup_job")
-        self.assertIn("dagster/max_runtime", {tag["key"] for tag in params["executionMetadata"]["tags"]})
+            code, _, sent = self.launch({"lane": job, "reason": "count"})
+            self.assertEqual(code, 0, job)
+            params = sent[-1]["variables"]["params"]
+            self.assertEqual(params["selector"]["jobName"], f"{job}_job")
+            self.assertIn("dagster/max_runtime", {tag["key"] for tag in params["executionMetadata"]["tags"]})
         code, _, _ = self.launch({"lane": "event_log_cleanup", "reason": "count", "refetch": True})
         self.assertEqual(code, prod_check.REFUSED)
 
