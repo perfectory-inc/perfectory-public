@@ -50,7 +50,7 @@ use super::{
 const MAX_MEMBER_ROWS: i64 = 200_000;
 /// The command that measures what the ledger holds and nobody has read yet.
 pub(in crate::remote_lakehouse_job) const MEASURE_COMMAND: &str =
-    "scripts/ops/bronze-object-members.sh";
+    "foundation-outbox-publisher measure-bronze-object-members --bronze-member-sources";
 /// The region of a national lane's one object.
 const NATIONAL: &str = "national";
 
