@@ -238,7 +238,6 @@
         "tools/github/**",
         "tools/sigstore/**",
         "rust-toolchain.toml",
-        "scripts/tiles/**",
         ".github/workflows/foundation-ci.yml",
         "scripts/catalog/declared_definitions.py",
         "scripts/catalog/definition.v1.schema.json",

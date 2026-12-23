@@ -9,7 +9,7 @@ use anyhow::{bail, ensure, Context as _};
 use tokio::process::Command;
 
 use super::{Image, PREFIX};
-use crate::boundary_static_release_publish::ensure_tool_success;
+use crate::create_only_upload::ensure_tool_success;
 
 /// Where GDAL and tippecanoe run. `container` (unset too) is the host's:
 /// `docker run` of the contract's pinned images under their memory caps (`run_args`). `installed` is

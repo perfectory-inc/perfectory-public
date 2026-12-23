@@ -7,7 +7,7 @@
       "id": "serving-admin-boundary",
       "type": "serving_group",
       "title": "행정경계 서빙",
-      "description": "타일 제공을 위한 PostGIS 투영 및 적재 원장이다.",
+      "description": "옛 지도 서버가 읽던 PostGIS 사본이다. 채우는 명령도 읽는 곳도 없어 줄 수를 본 뒤 지운다. 지도는 R2 의 타일이 준다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],
@@ -16,22 +16,5 @@
       ]
     }
   ],
-  "dependencies": [
-    {
-      "from": "source-vworld-dataset",
-      "to": "serving-admin-boundary",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "run-administrative-boundary",
-        "write-official-administrative-boundary-source-snapshot",
-        "register-serving-source-lineage",
-        "publish-administrative-boundary-postgis"
-      ],
-      "source_slugs": [
-        "vworldkr__boundary_emd"
-      ],
-      "description": "Silver 표를 거치지 않는 행정경계 직접 서빙 레인이다."
-    }
-  ]
+  "dependencies": []
 }

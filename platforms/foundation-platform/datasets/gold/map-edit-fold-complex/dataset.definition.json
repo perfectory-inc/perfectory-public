@@ -46,15 +46,6 @@
   ],
   "dependencies": [
     {
-      "from": "serving-complex-boundary",
-      "to": "complex-tiles",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "publish-industrial-complex-boundary-static-release"
-      ]
-    },
-    {
       "from": "gold-industrial-complex-boundary-served",
       "to": "complex-tiles",
       "relation": "feeds",

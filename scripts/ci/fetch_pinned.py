@@ -3,7 +3,7 @@
 
 Every CLI tool CI and the guards run is pinned in aqua.yaml and installed by aqua (scripts/ci/aqua.py).
 This brings what is left: aqua itself, the binaries baked into images
-(sccache, cosign) and the files the static-release toolchain and DuckDB extension contracts pin.
+(sccache, cosign) and the files the DuckDB extension contract pins.
 
 Before this, six scripts each ran their own `curl` against GitHub release assets, most of them
 with no retry at all, and one 504 or 500 from the release CDN failed a whole pull request in the
@@ -239,7 +239,7 @@ def tool_pin(
 def contract_pins(
     registry: Mapping[str, Any], system: str, machine: str, root: pathlib.Path = ROOT
 ) -> list[tuple[str, str]]:
-    """Every (url, sha256) a static-release toolchain contract pins for a platform."""
+    """Every (url, sha256) the listed contracts pin for a platform."""
     key = f"{system}-{machine}"
     pins: list[tuple[str, str]] = []
     for relative in registry.get("contracts", []):
@@ -302,7 +302,7 @@ def used_by_ci(spec: Mapping[str, Any], system: str) -> bool:
 
     `ci` is false for a tool only the server fetches (cosign), or the list of
     runner systems whose jobs run it. Absent, every system the tool is pinned for. On 2026-11-21 the
-    Windows cache held every tool (350 MB) though its one job runs only the static-release toolchain.
+    Windows cache held every tool (350 MB) though its one job ran none of them.
     """
     ci = spec.get("ci", True)
     if ci is True or ci is False:
