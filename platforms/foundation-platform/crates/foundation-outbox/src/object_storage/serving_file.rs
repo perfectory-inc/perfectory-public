@@ -129,19 +129,24 @@ impl<T: DeserializeOwned + Serialize + Send + Sync> ServingFileStore<T> {
         self.record_at(&key).await
     }
 
-    /// The record of the names snapshot written last by any engine release under any scope: what a task of a new
-    /// engine release starts from until the lane has written that release's own. The engine moves an older release's
-    /// snapshot to its own as it imports it, and refuses a newer one's.
+    /// The names snapshot a task's engine starts from: the scope's own of its release; else, until the lane has
+    /// written that release's, the scope's newest of another; else the newest of any scope. The scope comes before the
+    /// release: one 시도 run by hand on the day of a new release must not stand for the nation. The engine moves an
+    /// older release's snapshot to its own as it imports it, and refuses a newer one's.
     ///
     /// # Errors
     /// The store refuses, or the record does not read.
-    pub async fn newest_names(&self) -> Result<Option<ServingFile<T>>, PublishError> {
+    pub async fn names_to_serve(&self) -> Result<Option<ServingFile<T>>, PublishError> {
+        if let Some(own) = self.record().await? {
+            return Ok(Some(own));
+        }
         let request = R2InventoryRequest::new(Some(&self.root), None)?;
         let objects = self.storage.inventory_audit(request).await?;
-        match newest_record_key(objects.objects(), |name| name.starts_with(NAMES)) {
-            Some(key) => self.record_at(&key).await,
-            None => Ok(None),
-        }
+        let Some(key) = names_record_key(objects.objects(), &self.prefix) else {
+            return Ok(None);
+        };
+        tracing::warn!(scope = %self.prefix, taken = %key, "no names snapshot of this scope and engine release yet: another is served until the lane writes it");
+        self.record_at(&key).await
     }
 
     async fn record_at(&self, key: &str) -> Result<Option<ServingFile<T>>, PublishError> {
@@ -276,6 +281,17 @@ fn succession<T>(held: Option<ServingFile<T>>, key: &str) -> (Option<String>, Op
     }
 }
 
+/// The record of the names snapshot written last under `prefix`, else under any scope.
+fn names_record_key(objects: &[R2InventoryObject], prefix: &str) -> Option<String> {
+    let own: Vec<_> = objects
+        .iter()
+        .filter(|object| object.key.starts_with(prefix))
+        .cloned()
+        .collect();
+    let names = |name: &str| name.starts_with(NAMES);
+    newest_record_key(&own, names).or_else(|| newest_record_key(objects, names))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,9 +342,14 @@ mod tests {
             None
         );
         assert_eq!(
-            newest_record_key(&held, |name| name.starts_with(NAMES)).as_deref(),
+            names_record_key(&held, "copies/all/").as_deref(),
             Some("copies/99/names-v9.9.9.json"),
             "any release's, never the snapshot itself"
+        );
+        assert_eq!(
+            names_record_key(&held, "copies/98/").as_deref(),
+            Some("copies/98/names-v9.9.8.json"),
+            "the scope's own release before, not another scope's newer one"
         );
     }
 

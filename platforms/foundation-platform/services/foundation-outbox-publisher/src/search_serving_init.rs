@@ -55,12 +55,9 @@ pub async fn run() -> anyhow::Result<()> {
 
     let kind = names_snapshot(&settings::required(ENGINE_IMAGE_ENV)?)?;
     let snapshots = serving_store::<NamesAbout>(&scope, kind).await?;
-    let names = match snapshots.record_to_serve().await? {
-        Some(own) => own,
-        None => snapshots.newest_names().await?.context(
-            "no scope has a snapshot of the names in the work store: the index lane writes it",
-        )?,
-    };
+    let names = snapshots.names_to_serve().await?.context(
+        "no scope has a snapshot of the names in the work store: the index lane writes it",
+    )?;
     snapshots
         .take(&names, Path::new(&settings::required(SNAPSHOT_ENV)?))
         .await?;

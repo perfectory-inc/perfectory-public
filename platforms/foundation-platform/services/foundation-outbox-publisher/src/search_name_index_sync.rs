@@ -274,18 +274,12 @@ fn current_rows(
     table: &str,
     filter: &str,
 ) -> anyhow::Result<Vec<NameDocument>> {
-    let template = table_contract(table)?
-        .current_rows_sql_template()
-        .with_context(|| format!("{table} keeps no versions per key"))?;
-    let query = template
-        .replace(
-            CURRENT_ROWS_COLUMNS,
-            "name_id, kind, name, display_name, aliases_json, chosung, sido, sigungu, \
-             legal_dong_code, place_id, complex_id, lon, lat",
-        )
-        .replace(CURRENT_ROWS_SOURCE, "search_versions")
-        .replace(CURRENT_ROWS_FILTER, filter);
-    let mut statement = connection.prepare(&query)?;
+    let mut statement = connection.prepare(&current_sql(
+        table,
+        "name_id, kind, name, display_name, aliases_json, chosung, sido, sigungu, \
+         legal_dong_code, place_id, complex_id, lon, lat",
+        filter,
+    )?)?;
     let rows = statement.query_map([], |row| {
         Ok((
             row.get::<_, String>(0)?,
@@ -339,6 +333,16 @@ fn current_rows(
         });
     }
     Ok(documents)
+}
+
+/// `columns` of the current rows `filter` keeps of `search_versions`, the versions of `table`.
+fn current_sql(table: &str, columns: &str, filter: &str) -> anyhow::Result<String> {
+    Ok(table_contract(table)?
+        .current_rows_sql_template()
+        .with_context(|| format!("{table} keeps no versions per key"))?
+        .replace(CURRENT_ROWS_COLUMNS, columns)
+        .replace(CURRENT_ROWS_SOURCE, "search_versions")
+        .replace(CURRENT_ROWS_FILTER, filter))
 }
 
 /// The keys `filter` keeps that have no current row: their newest version is a removal marker.
@@ -838,8 +842,15 @@ fn plan(
         |row| row.get(0),
     )?;
     let in_scope = scope_filter(scope);
-    let whole = current_rows(connection, &contract.table, &in_scope)?;
-    let expected = whole.len();
+    let expected: i64 = connection.query_row(
+        &format!(
+            "SELECT count(*) FROM ({})",
+            current_sql(&contract.table, "name_id", &in_scope)?
+        ),
+        [],
+        |row| row.get(0),
+    )?;
+    let expected = usize::try_from(expected)?;
     let held = held.filter(|held| held.scope == scope && held.version_seq <= head_seq);
     let plan = match held {
         Some(held) if held.version_seq == head_seq => Plan::Unchanged,
@@ -856,7 +867,9 @@ fn plan(
             let gone = removed_keys(connection, &touched, &kept)?;
             Plan::Delta { current, gone }
         }
-        None => Plan::Rebuild { current: whole },
+        None => Plan::Rebuild {
+            current: current_rows(connection, &contract.table, &in_scope)?,
+        },
     };
     let said = said_regions(connection, contract)?;
     let parcels = parcel_copy
