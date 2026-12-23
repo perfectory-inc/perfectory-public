@@ -321,7 +321,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 신고에 한 번 결정한다. take_down 은 게시 중인 매물을 같은 트랜잭션에서 닫고, restrict 는 소유자와 매물의 사무소가 days 일 동안 새 매물·제출을 못 한다. */
+        /** 신고에 한 번 결정한다. take_down 은 아직 안 닫힌 매물을 같은 트랜잭션에서 닫고, restrict 는 소유자와 매물의 사무소가 days 일 동안 새 매물·제출을 못 한다. */
         post: operations["decideReport"];
         delete?: never;
         options?: never;
@@ -529,7 +529,7 @@ export interface components {
              * @description 게시된 때.
              */
             published_at?: string | null;
-            /** @description 실소유 확인됨. */
+            /** @description 실소유 확인됨: 직원이 이 매물에 올린 등기부를 심사에서 열어 보고 게시했다. */
             real_ownership_verified?: boolean;
             /** @description 매매가 (원). */
             sale_price_krw?: number;
@@ -1192,7 +1192,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 부른 이가 이 전이를 할 수 없다. */
+            /** @description 부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·business_suspended·business_closed. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1495,7 +1495,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 부른 이가 이 전이를 할 수 없다. */
+            /** @description 부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·business_suspended·business_closed. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1583,7 +1583,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 부른 이가 이 전이를 할 수 없다. */
+            /** @description 부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·business_suspended·business_closed. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1671,7 +1671,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 부른 이가 이 전이를 할 수 없다. */
+            /** @description 부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·business_suspended·business_closed. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1759,7 +1759,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 부른 이가 이 전이를 할 수 없다. */
+            /** @description 부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·business_suspended·business_closed. */
             403: {
                 headers: {
                     [name: string]: unknown;

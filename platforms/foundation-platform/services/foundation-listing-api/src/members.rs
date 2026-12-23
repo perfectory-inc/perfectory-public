@@ -2,6 +2,7 @@
 //! business's standing with the tax office.
 
 use anyhow::Context;
+use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -165,6 +166,38 @@ impl Members {
         }
         let answer: Value = response.json().await.ok()?;
         answer["standing"].as_str().map(str::to_owned)
+    }
+
+    /// Whether staff opened a title deed uploaded for `listing` since `since`
+    /// (`GET /v1/listings/{l}/ownership/opened`).
+    ///
+    /// # Errors
+    /// The member service did not answer.
+    pub async fn title_deed_opened(
+        &self,
+        listing: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<bool, MemberError> {
+        #[derive(Deserialize)]
+        struct Opened {
+            title_deed: bool,
+        }
+        let since = since.to_rfc3339_opts(SecondsFormat::Micros, true);
+        let response = self
+            .get(
+                &format!("/v1/listings/{listing}/ownership/opened?since={since}"),
+                None,
+            )
+            .await?;
+        if response.status() != reqwest::StatusCode::OK {
+            tracing::error!(status = %response.status(), "the member service did not say whether a title deed was opened");
+            return Err(MemberError::Unavailable);
+        }
+        response
+            .json::<Opened>()
+            .await
+            .map(|opened| opened.title_deed)
+            .map_err(|_| MemberError::Unavailable)
     }
 
     /// `member`'s place in the office `brokerage` now (`GET /v1/brokerages/{b}/members/{m}`), as the member service

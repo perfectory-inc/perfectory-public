@@ -41,7 +41,7 @@ export function fetchMyListings(
 
 /**
  * The transitions a member makes (the platform's lifecycle): an office's draft published at once, a direct one sent to
- * review, a published or paused listing closed.
+ * review, one in any status but closed closed.
  */
 export type MemberAction = "publish" | "submit" | "close";
 

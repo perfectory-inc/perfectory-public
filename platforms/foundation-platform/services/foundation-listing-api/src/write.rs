@@ -28,8 +28,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
-    append_in, held, in_review, members_listings, published, rejection, AppState, Audience,
-    Contract, Held, Mine, Writer,
+    append_in, held, in_review, members_listings,
+    posting::{posting_refused, refused_for},
+    published, rejection, AppState, Audience, Contract, Held, Mine, Writer,
 };
 
 /// The fields the service sets on every version; a write's body cannot set them. The way of the deal follows who
@@ -280,18 +281,6 @@ pub(crate) fn unavailable(error: MemberError) -> Refusal {
             "the member service did not answer",
         ),
     }
-}
-
-/// The refusal of a business's listing when the tax office, asked now, holds the business suspended or closed: a new
-/// listing or one submitted for review waits until it opens (the daily standing run's rule, asked again as it lists).
-async fn tax_office_refuses(writes: &Writes, business: Option<Uuid>) -> Option<Refusal> {
-    let standing = writes.members.standing(business?).await?;
-    matches!(standing.as_str(), "suspended" | "closed").then(|| {
-        status(
-            StatusCode::FORBIDDEN,
-            &format!("the tax office holds the business {standing}"),
-        )
-    })
 }
 
 pub(crate) fn writes(state: &AppState) -> Result<&Writes, Refusal> {
@@ -1071,19 +1060,17 @@ pub async fn create(
         Ok(None) => return status(StatusCode::FORBIDDEN, refused),
         Err(error) => return unavailable(error),
     }
-    if let Some(refusal) = tax_office_refuses(writes, params.business_id).await {
-        return refusal;
-    }
     // Only after the tie is known: a stranger learns nothing of an office's or a business's restriction.
-    match crate::report::restricted(&state.pool, member, params.brokerage_id, params.business_id)
-        .await
+    if let Some(refusal) = posting_refused(
+        &state,
+        writes,
+        Some(member),
+        params.brokerage_id,
+        params.business_id,
+    )
+    .await
     {
-        Ok(None) => {}
-        Ok(Some(until)) => return crate::report::refused_until(until),
-        Err(error) => {
-            tracing::error!(error = format!("{error:#}"), "a restriction read failed");
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        }
+        return refusal;
     }
     let mut document = match fields(&body) {
         Ok(fields) => fields,
@@ -1305,33 +1292,32 @@ async fn transition(
             &format!("the caller may not {action} this listing"),
         );
     }
-    // A draft a member takes out (to review, or an office's straight to the public), or an edit that keeps a published
-    // listing out, is refused for a restricted owner, office or business, a suspended (휴업) office and a business the
-    // tax office does not hold open.
-    if matches!(from, "draft" | "published")
+    // A draft a member takes out (to review, or an office's straight to the public), an edit that keeps a published
+    // listing out, or a reviewer's publish is refused for a restricted member, office or business, a suspended (휴업)
+    // office and a business the tax office does not hold open. The member is who writes, but the listing's owner when
+    // a reviewer does.
+    if matches!(from, "draft" | "published" | "in_review")
         && matches!(transition.to.as_str(), "in_review" | "published")
     {
-        if let Some(refusal) = tax_office_refuses(writes, business).await {
-            return refusal;
+        let member = if from == "in_review" {
+            owner
+        } else {
+            caller.member
+        };
+        if let (Some(brokerage), Some(member)) = (brokerage, member) {
+            match writes.members.holds(brokerage, member).await {
+                Ok(Some(true)) => {
+                    return refused_for(
+                        "office_suspended",
+                        &json!({ "detail": "the office is suspended" }),
+                    )
+                }
+                Ok(_) => {}
+                Err(error) => return unavailable(error),
+            }
         }
-        if let Some(member) = caller.member {
-            if let Some(brokerage) = brokerage {
-                match writes.members.holds(brokerage, member).await {
-                    Ok(Some(true)) => {
-                        return status(StatusCode::FORBIDDEN, "the office is suspended")
-                    }
-                    Ok(_) => {}
-                    Err(error) => return unavailable(error),
-                }
-            }
-            match crate::report::restricted(&state.pool, member, brokerage, business).await {
-                Ok(None) => {}
-                Ok(Some(until)) => return crate::report::refused_until(until),
-                Err(error) => {
-                    tracing::error!(%listing_id, error = format!("{error:#}"), "a restriction read failed");
-                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
-                }
-            }
+        if let Some(refusal) = posting_refused(state, writes, member, brokerage, business).await {
+            return refusal;
         }
     }
     let (mut document, reason) = match change {
@@ -1361,10 +1347,21 @@ async fn transition(
         current["published_at"].clone()
     };
     document.insert("published_at".to_owned(), published_at);
-    // A reviewer publishing a direct listing out of review has checked the owner's papers (등기부, 12-21): the version
-    // says so. Every other write leaves it out, as a member's body cannot carry it.
+    // The owner's papers are checked when staff opened the 등기부 uploaded for the version they publish out of review:
+    // the version says so then alone, as a member's body cannot carry it.
     if from == "in_review" && transition.to == "published" {
-        document.insert("real_ownership_verified".to_owned(), json!(true));
+        let Ok(since) = serde_json::from_value(current["updated_at"].clone()) else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
+        match writes.members.title_deed_opened(listing_id, since).await {
+            Ok(true) => {
+                document.insert("real_ownership_verified".to_owned(), json!(true));
+            }
+            Ok(false) => {
+                document.remove("real_ownership_verified");
+            }
+            Err(error) => return unavailable(error),
+        }
     }
     written(
         state,

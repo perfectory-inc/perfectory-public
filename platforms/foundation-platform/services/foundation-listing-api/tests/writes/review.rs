@@ -1,0 +1,222 @@
+//! What review decides: a listing closes whatever its newest version waits for, a reviewer publishes nothing its lister
+//! may not post now, and a listing says its owner is verified only when staff opened its title deed.
+
+use axum::http::{Method, StatusCode};
+use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use serde_json::json;
+use uuid::Uuid;
+use wiremock::{
+    matchers::{method, path},
+    Mock, ResponseTemplate,
+};
+
+use super::{acts, app, ask, fields, issuer, members, represents, title_deeds, token, MIGRATOR};
+
+/// What the public shows is taken down whatever its newest version waits for, and what was never published is given up
+/// the same way: neither its owner's edit nor a review keeps a listing out of reach.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_closes_whatever_its_newest_version_waits_for() -> TestResult<()> {
+    run_in_disposable_database("listing_close", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user)")
+            .execute(&pool)
+            .await?;
+        let issuer = issuer().await;
+        let (owner, reporter, firm) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        acts(&pool, owner, None).await?;
+        let owner_token = token(&issuer.uri(), "owner-sub", &[])?;
+        let reporter_token = token(&issuer.uri(), "reporter-sub", &[])?;
+        let reviewer_token = token(&issuer.uri(), "reviewer-sub", &["Operator"])?;
+        let members =
+            members(&[(owner_token.as_str(), owner), (reporter_token.as_str(), reporter)], Uuid::now_v7(), &[]).await;
+        represents(&members, firm, owner).await;
+        let app = app(pool.clone(), &issuer, &members)?;
+        let (owner_t, reporter_t, reviewer_t) =
+            (Some(owner_token.as_str()), Some(reporter_token.as_str()), Some(reviewer_token.as_str()));
+        let act = |one: &str, action: &str, token, version: i64| {
+            let (app, uri) = (app.clone(), format!("{one}:{action}"));
+            async move { ask(&app, Method::POST, &uri, token, Some(&format!("\"{version}\"")), None).await }
+        };
+        let reject = json!({ "reason": "등기부가 다른 땅입니다" });
+        let mut moved = fields();
+        moved["primary_pnu"] = json!("9999910100100020000");
+        moved["assets"][0]["pnu"] = json!("9999910100100020000");
+
+        // Each waits with an older version still shown: in review again, rejected, and a draft after the rejection.
+        for waiting in ["in_review", "rejected", "draft"] {
+            let (_, _, draft) =
+                ask(&app, Method::POST, &format!("/v1/listings?business_id={firm}"), owner_t, None, Some(&fields())).await?;
+            let one = format!("/v1/listings/{}", draft["listing_id"].as_str().ok_or("no id")?);
+            assert_eq!(act(&one, "submit", owner_t, 1).await?.0, StatusCode::OK);
+            assert_eq!(act(&one, "publish", reviewer_t, 2).await?.0, StatusCode::OK);
+            let mut newest = json!({});
+            let steps = match waiting {
+                "in_review" => 1,
+                "rejected" => 2,
+                _ => 3,
+            };
+            for step in 0..steps {
+                newest = match step {
+                    1 => ask(&app, Method::POST, &format!("{one}:reject"), reviewer_t, Some("\"4\""), Some(&reject)).await?.2,
+                    _ => ask(&app, Method::PUT, &one, owner_t, Some(&format!("\"{}\"", 3 + step)), Some(&moved)).await?.2,
+                };
+            }
+            assert_eq!(newest["status"].as_str(), Some(waiting));
+            assert_eq!(ask(&app, Method::GET, &one, None, None, None).await?.0, StatusCode::OK, "{waiting}: still shown");
+
+            let (_, _, report) = ask(&app, Method::POST, &format!("{one}/reports"), reporter_t, None,
+                Some(&json!({ "reason": "fake_listing" }))).await?;
+            let decide = format!("/v1/review/reports/{}:decide", report["report_id"].as_str().ok_or("no report id")?);
+            let (decided, _, taken) = ask(&app, Method::POST, &decide, reviewer_t, None,
+                Some(&json!({ "decision": "take_down", "note": "없는 매물" }))).await?;
+            assert_eq!((decided, taken["listing"]["status"].as_str()), (StatusCode::OK, Some("closed")), "{waiting}");
+            assert_eq!(ask(&app, Method::GET, &one, None, None, None).await?.0, StatusCode::NOT_FOUND, "{waiting}: gone");
+        }
+        let closed: Vec<bool> = sqlx::query_scalar(
+            "SELECT (payload->>'listing_closed')::boolean FROM listing.outbox_event WHERE type = 'listing_report.decided.v1'",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(closed, [true, true, true]);
+
+        // Its owner gives up a draft, a listing waiting for its first review and a rejected one; none was ever shown.
+        for waiting in ["draft", "in_review", "rejected"] {
+            let (_, _, draft) =
+                ask(&app, Method::POST, &format!("/v1/listings?business_id={firm}"), owner_t, None, Some(&fields())).await?;
+            let one = format!("/v1/listings/{}", draft["listing_id"].as_str().ok_or("no id")?);
+            let version = match waiting {
+                "draft" => 1,
+                "in_review" => 2,
+                _ => 3,
+            };
+            if version > 1 {
+                assert_eq!(act(&one, "submit", owner_t, 1).await?.0, StatusCode::OK);
+            }
+            if version > 2 {
+                assert_eq!(
+                    ask(&app, Method::POST, &format!("{one}:reject"), reviewer_t, Some("\"2\""), Some(&reject)).await?.0,
+                    StatusCode::OK
+                );
+            }
+            assert_eq!(act(&one, "close", reporter_t, version).await?.0, StatusCode::NOT_FOUND, "a stranger's");
+            let (status, _, given_up) = act(&one, "close", owner_t, version).await?;
+            assert_eq!((status, given_up["status"].as_str()), (StatusCode::OK, Some("closed")), "{waiting}");
+            assert_eq!(ask(&app, Method::GET, &one, None, None, None).await?.0, StatusCode::NOT_FOUND);
+        }
+        let (_, _, public) = ask(&app, Method::GET, "/v1/listings", None, None, None).await?;
+        assert_eq!(public["listings"].as_array().map(Vec::len), Some(0));
+        let (_, _, queue) = ask(&app, Method::GET, "/v1/review/listings", reviewer_t, None, None).await?;
+        assert_eq!(queue["listings"].as_array().map(Vec::len), Some(0), "nothing given up waits for a reviewer");
+        Ok(())
+    })
+    .await
+}
+
+/// A reviewer's word does not go around a restriction or a stopped business: the listing's owner, office and business
+/// are asked again as it is published, not the reviewer.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_review_publishes_nothing_of_a_restricted_owner_or_a_business_that_stopped(
+) -> TestResult<()> {
+    run_in_disposable_database("listing_review_standing", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user)")
+            .execute(&pool)
+            .await?;
+        let issuer = issuer().await;
+        let (owner, reporter, firm, resting) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        acts(&pool, owner, None).await?;
+        let owner_token = token(&issuer.uri(), "owner-sub", &[])?;
+        let reporter_token = token(&issuer.uri(), "reporter-sub", &[])?;
+        let reviewer_token = token(&issuer.uri(), "reviewer-sub", &["Operator"])?;
+        let members =
+            members(&[(owner_token.as_str(), owner), (reporter_token.as_str(), reporter)], Uuid::now_v7(), &[]).await;
+        for business in [firm, resting] {
+            represents(&members, business, owner).await;
+        }
+        let app = app(pool.clone(), &issuer, &members)?;
+        let (owner_t, reporter_t, reviewer_t) =
+            (Some(owner_token.as_str()), Some(reporter_token.as_str()), Some(reviewer_token.as_str()));
+        let mut submitted = Vec::new();
+        for business in [firm, firm, resting] {
+            let (_, _, draft) =
+                ask(&app, Method::POST, &format!("/v1/listings?business_id={business}"), owner_t, None, Some(&fields())).await?;
+            let one = format!("/v1/listings/{}", draft["listing_id"].as_str().ok_or("no id")?);
+            assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), owner_t, Some("\"1\""), None).await?.0, StatusCode::OK);
+            submitted.push(one);
+        }
+        let publish = |one: &str| {
+            let (app, uri, token) = (app.clone(), format!("{one}:publish"), reviewer_token.clone());
+            async move { ask(&app, Method::POST, &uri, Some(token.as_str()), Some("\"2\""), None).await }
+        };
+        assert_eq!(publish(&submitted[0]).await?.0, StatusCode::OK);
+
+        // The business stopped after it submitted.
+        Mock::given(method("GET"))
+            .and(path(format!("/v1/businesses/{resting}/standing")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "standing": "suspended" })))
+            .mount(&members)
+            .await;
+        let (refused, _, why) = publish(&submitted[2]).await?;
+        assert_eq!((refused, why["reason"].as_str()), (StatusCode::FORBIDDEN, Some("business_suspended")));
+
+        // The owner was restricted after they submitted.
+        let (_, _, report) = ask(&app, Method::POST, &format!("{}/reports", submitted[0]), reporter_t, None,
+            Some(&json!({ "reason": "wrong_price" }))).await?;
+        let decide = format!("/v1/review/reports/{}:decide", report["report_id"].as_str().ok_or("no report id")?);
+        assert_eq!(
+            ask(&app, Method::POST, &decide, reviewer_t, None,
+                Some(&json!({ "decision": "restrict", "note": "반복 위반", "days": 7 }))).await?.0,
+            StatusCode::OK
+        );
+        let (refused, _, why) = publish(&submitted[1]).await?;
+        assert_eq!((refused, why["reason"].as_str()), (StatusCode::FORBIDDEN, Some("posting_restricted")));
+        assert!(why["until"].is_string());
+        let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM listing.listing_current WHERE status = 'in_review'")
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(waiting, 2, "both wait as they were");
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_says_its_owner_is_verified_only_when_staff_opened_its_title_deed_in_the_review(
+) -> TestResult {
+    run_in_disposable_database("listing_ownership", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user)")
+            .execute(&pool)
+            .await?;
+        let (owner, firm) = (Uuid::now_v7(), Uuid::now_v7());
+        let issuer = issuer().await;
+        let (owner_token, reviewer_token) = (token(&issuer.uri(), "owner-sub", &[])?, token(&issuer.uri(), "reviewer-sub", &["Operator"])?);
+        let members = members(&[(&owner_token, owner)], Uuid::now_v7(), &[]).await;
+        represents(&members, firm, owner).await;
+        let app = app(pool.clone(), &issuer, &members)?;
+        let (owner_t, reviewer_t) = (Some(owner_token.as_str()), Some(reviewer_token.as_str()));
+        for opened in [true, false] {
+            if !opened {
+                title_deeds(&members, false, 1).await;
+            }
+            let (_, _, draft) =
+                ask(&app, Method::POST, &format!("/v1/listings?business_id={firm}"), owner_t, None, Some(&fields())).await?;
+            let one = format!("/v1/listings/{}", draft["listing_id"].as_str().ok_or("no id")?);
+            let (_, _, waiting) = ask(&app, Method::POST, &format!("{one}:submit"), owner_t, Some("\"1\""), None).await?;
+            let (status, _, shown) = ask(&app, Method::POST, &format!("{one}:publish"), reviewer_t, Some("\"2\""), None).await?;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(shown.get("real_ownership_verified"), opened.then_some(&json!(true)));
+            // Asked of the version under review: a look before it was sent there is none of it.
+            let since: chrono::DateTime<chrono::Utc> = serde_json::from_value(waiting["updated_at"].clone())?;
+            let asked = members.received_requests().await.ok_or("no requests kept")?;
+            let asked = asked.iter().rfind(|ask| ask.url.path().ends_with("/ownership/opened")).ok_or("not asked")?;
+            let given = asked.url.query_pairs().find(|(name, _)| name == "since").ok_or("no since")?.1.into_owned();
+            assert_eq!(given.parse::<chrono::DateTime<chrono::Utc>>()?.timestamp_micros(), since.timestamp_micros());
+        }
+        Ok(())
+    })
+    .await
+}
