@@ -54,36 +54,8 @@ pub trait MemberKeys: Send + Sync {
     async fn get(&self, member_id: Uuid) -> anyhow::Result<Option<Vec<u8>>>;
     /// Keeps `wrapped` as `member_id`'s key unless they have one: false when one was there first.
     async fn create(&self, member_id: Uuid, wrapped: &[u8]) -> anyhow::Result<bool>;
-    /// Deletes `member_id`'s key and every object kept beside it, or with `only` that one object alone (a closed
-    /// listing's paper); a member or an object already gone is a success.
-    async fn shred(&self, member_id: Uuid, only: Option<&str>) -> anyhow::Result<()>;
-    /// Keeps `body` as `member_id`'s object `name` beside their key, outside every database backup (a certificate's
-    /// photo), until [`MemberKeys::shred`].
-    async fn keep(
-        &self,
-        member_id: Uuid,
-        name: &str,
-        body: Vec<u8>,
-        media_type: &str,
-    ) -> anyhow::Result<()>;
-    /// `member_id`'s object `name` (an imported certificate's photo, to read it).
-    async fn object(&self, _member_id: Uuid, _name: &str) -> anyhow::Result<Vec<u8>> {
-        anyhow::bail!("this store reads no object")
-    }
-    /// The bucket and key of `member_id`'s object `name`, for a reader that reads it where it is (a title deed).
-    ///
-    /// # Errors
-    /// The store keeps its objects nowhere a reader reaches.
-    fn location(&self, _member_id: Uuid, _name: &str) -> anyhow::Result<(String, String)> {
-        anyhow::bail!("this store has no location")
-    }
-    /// A link that opens `member_id`'s object `name` for `lasts` (a certificate's photo, for staff).
-    async fn view_url(
-        &self,
-        member_id: Uuid,
-        name: &str,
-        lasts: std::time::Duration,
-    ) -> anyhow::Result<String>;
+    /// Deletes `member_id`'s key; one already gone is a success.
+    async fn shred(&self, member_id: Uuid) -> anyhow::Result<()>;
 }
 
 /// Makes a member's data key and opens a wrapped one, each bound to the member.
@@ -272,109 +244,15 @@ impl MemberKeys for S3MemberKeys {
         }
     }
 
-    async fn shred(&self, member_id: Uuid, only: Option<&str>) -> anyhow::Result<()> {
-        if let Some(name) = only {
-            self.client
-                .delete_object()
-                .bucket(&self.bucket)
-                .key(format!("{}/{name}", self.object(member_id)))
-                .send()
-                .await
-                .context("deleting a member's object")?;
-            return Ok(());
-        }
-        // Every object listed under the member, so one kept without its row (a write that failed after it) goes too.
-        let mut listed = self
-            .client
-            .list_objects_v2()
-            .bucket(&self.bucket)
-            .prefix(format!("{}/", self.object(member_id)))
-            .into_paginator()
-            .send();
-        let mut objects = vec![self.object(member_id)];
-        while let Some(page) = listed.next().await {
-            let page = page.context("listing a member's objects")?;
-            objects.extend(
-                page.contents()
-                    .iter()
-                    .filter_map(|object| object.key().map(str::to_owned)),
-            );
-        }
-        for key in objects {
-            self.client
-                .delete_object()
-                .bucket(&self.bucket)
-                .key(key)
-                .send()
-                .await
-                .context("deleting a member's key or object")?;
-        }
-        Ok(())
-    }
-
-    async fn keep(
-        &self,
-        member_id: Uuid,
-        name: &str,
-        body: Vec<u8>,
-        media_type: &str,
-    ) -> anyhow::Result<()> {
-        let key = format!("{}/{name}", self.object(member_id));
+    async fn shred(&self, member_id: Uuid) -> anyhow::Result<()> {
         self.client
-            .put_object()
+            .delete_object()
             .bucket(&self.bucket)
-            .key(&key)
-            .content_type(media_type)
-            .body(body.into())
-            // The member task may only create (member-keys.tf): an object is never rewritten.
-            .if_none_match("*")
+            .key(self.object(member_id))
             .send()
             .await
-            .context("keeping a member's object")?;
+            .context("deleting a member's key")?;
         Ok(())
-    }
-
-    async fn object(&self, member_id: Uuid, name: &str) -> anyhow::Result<Vec<u8>> {
-        Ok(self
-            .client
-            .get_object()
-            .bucket(&self.bucket)
-            .key(format!("{}/{name}", self.object(member_id)))
-            .send()
-            .await
-            .context("reading a member's object")?
-            .body
-            .collect()
-            .await
-            .context("reading a member's object")?
-            .to_vec())
-    }
-
-    fn location(&self, member_id: Uuid, name: &str) -> anyhow::Result<(String, String)> {
-        Ok((
-            self.bucket.clone(),
-            format!("{}/{name}", self.object(member_id)),
-        ))
-    }
-
-    async fn view_url(
-        &self,
-        member_id: Uuid,
-        name: &str,
-        lasts: std::time::Duration,
-    ) -> anyhow::Result<String> {
-        let presigned = self
-            .client
-            .get_object()
-            .bucket(&self.bucket)
-            .key(format!("{}/{name}", self.object(member_id)))
-            .response_content_disposition("inline")
-            .presigned(aws_sdk_s3::presigning::PresigningConfig::expires_in(lasts)?)
-            .await
-            .map_err(|error| {
-                anyhow::anyhow!("{}", aws_sdk_s3::error::DisplayErrorContext(error))
-            })?;
-        Ok(presigned.uri().to_owned())
     }
 }
 
@@ -570,25 +448,12 @@ mod tests {
             }
         }
 
-        async fn shred(&self, member_id: Uuid, _: Option<&str>) -> anyhow::Result<()> {
+        async fn shred(&self, member_id: Uuid) -> anyhow::Result<()> {
             self.0
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .remove(&member_id);
             Ok(())
-        }
-
-        async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<()> {
-            anyhow::bail!("sealing keeps no object")
-        }
-
-        async fn view_url(
-            &self,
-            _: Uuid,
-            _: &str,
-            _: std::time::Duration,
-        ) -> anyhow::Result<String> {
-            anyhow::bail!("sealing opens no object")
         }
     }
 
@@ -645,7 +510,7 @@ mod tests {
         let (member, staying, contact) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let backup = seal_with(&Wrap, &keys, member, "phone", contact, "010-0000-0000").await?;
         let kept = seal_with(&Wrap, &keys, staying, "phone", contact, "010-0000-0000").await?;
-        keys.shred(member, None).await?;
+        keys.shred(member).await?;
         assert!(open_with(&Wrap, &keys, member, "phone", contact, &backup)
             .await
             .is_err());

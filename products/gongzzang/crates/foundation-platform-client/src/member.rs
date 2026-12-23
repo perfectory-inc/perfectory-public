@@ -164,7 +164,7 @@ pub enum CertificateUploaded {
     Read(BusinessCertificateReading),
     /// The sign-in has no member, or they left (404).
     NotAMember,
-    /// Nothing kept (422): `empty`, or `unreadable` (a document Textract cannot read).
+    /// Nothing kept (422): `empty`, `unreadable` (a file that does not open) or `too_many_pages`.
     Refused(String),
     /// The member's reads of the day are used up (429).
     TooMany,

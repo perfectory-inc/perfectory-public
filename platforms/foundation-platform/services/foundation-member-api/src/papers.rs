@@ -1,0 +1,558 @@
+//! A member's papers: registration certificates, powers of attorney, seal certificates and title deeds.
+//!
+//! A paper may show a resident registration number (주민등록번호), of which we keep the first seven digits and nothing
+//! more (owner 2026-12-23). A member uploads it as it is and is asked nothing: each page is drawn as a picture
+//! ([`open`]), read, the last six digits of every number painted over ([`numbers`]) and the picture read again until no
+//! number reads. Those pictures are the only copy: what was uploaded is deleted. A paper the reader did not take, or
+//! that still shows or seems to ask for a number, waits for staff, who paint it themselves.
+//!
+//! The pictures are in a bucket of their own, without versions and outside every database backup, so a page painted over
+//! or deleted is nowhere. The numbers' first digits are sealed with the member's own key.
+
+pub mod numbers;
+pub mod open;
+
+use std::{sync::Arc, time::Duration};
+
+use anyhow::Context as _;
+use async_trait::async_trait;
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use crate::certificate::{Line, TextReader};
+use crate::vault::Vault;
+use crate::AppState;
+use open::Opener;
+
+/// Where in the bucket a paper is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Area {
+    /// As it was uploaded, until it is painted: the bucket's lifecycle deletes what is left a day later.
+    Arriving,
+    /// Its pages, until staff paint them.
+    Waiting,
+    /// Its painted pages.
+    Kept,
+}
+
+impl Area {
+    /// Every area.
+    pub const ALL: [Self; 3] = [Self::Arriving, Self::Waiting, Self::Kept];
+
+    /// Its folder.
+    const fn folder(self) -> &'static str {
+        match self {
+            Self::Arriving => "arriving/",
+            Self::Waiting => "waiting/",
+            Self::Kept => "kept/",
+        }
+    }
+}
+
+/// Where papers are kept, each under its member.
+#[async_trait]
+pub trait PaperStore: Send + Sync {
+    /// Keeps `body` as `name` of `member_id` in `area`, over what was there.
+    async fn put(
+        &self,
+        area: Area,
+        member_id: Uuid,
+        name: &str,
+        body: Vec<u8>,
+    ) -> anyhow::Result<()>;
+    /// `name` of `member_id` in `area`, if it is there.
+    async fn get(&self, area: Area, member_id: Uuid, name: &str)
+        -> anyhow::Result<Option<Vec<u8>>>;
+    /// Deletes the paper `name` of `member_id` from `area`, every page of it, or with none all their papers; what is gone
+    /// already is a success.
+    async fn delete(&self, area: Area, member_id: Uuid, name: Option<&str>) -> anyhow::Result<()>;
+    /// A link that opens `name` of `member_id` in `area` for `lasts`.
+    async fn view_url(
+        &self,
+        area: Area,
+        member_id: Uuid,
+        name: &str,
+        lasts: Duration,
+    ) -> anyhow::Result<String>;
+}
+
+/// The papers in S3: `<prefix><area>/<member_id>/<name>`.
+pub struct S3Papers {
+    client: aws_sdk_s3::Client,
+    bucket: String,
+    prefix: String,
+}
+
+impl S3Papers {
+    /// The papers at `url` (`s3://<bucket>/<prefix>/`), with the task's credentials.
+    ///
+    /// # Errors
+    /// `url` is not an S3 prefix.
+    pub async fn new(url: &str) -> anyhow::Result<Self> {
+        let (client, bucket, prefix) = crate::erasure::s3_at(url, "the members' papers").await?;
+        Ok(Self {
+            client,
+            bucket,
+            prefix,
+        })
+    }
+
+    fn key(&self, area: Area, member_id: Uuid, name: &str) -> String {
+        format!("{}{}{member_id}/{name}", self.prefix, area.folder())
+    }
+}
+
+#[async_trait]
+impl PaperStore for S3Papers {
+    async fn put(
+        &self,
+        area: Area,
+        member_id: Uuid,
+        name: &str,
+        body: Vec<u8>,
+    ) -> anyhow::Result<()> {
+        self.client
+            .put_object()
+            .bucket(&self.bucket)
+            .key(self.key(area, member_id, name))
+            // A page is a JPEG; what arrived is opened by its own first bytes.
+            .content_type("image/jpeg")
+            .body(body.into())
+            .send()
+            .await
+            .context("keeping a paper")?;
+        Ok(())
+    }
+
+    async fn get(
+        &self,
+        area: Area,
+        member_id: Uuid,
+        name: &str,
+    ) -> anyhow::Result<Option<Vec<u8>>> {
+        let sent = self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(self.key(area, member_id, name))
+            .send()
+            .await;
+        match sent {
+            Ok(object) => Ok(Some(
+                object
+                    .body
+                    .collect()
+                    .await
+                    .context("reading a paper")?
+                    .to_vec(),
+            )),
+            Err(error)
+                if error.as_service_error().is_some_and(
+                    aws_sdk_s3::operation::get_object::GetObjectError::is_no_such_key,
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(anyhow::Error::new(error).context("reading a paper")),
+        }
+    }
+
+    async fn delete(&self, area: Area, member_id: Uuid, name: Option<&str>) -> anyhow::Result<()> {
+        // A paper's name ends in its id, so its prefix names it alone.
+        let mut listed = self
+            .client
+            .list_objects_v2()
+            .bucket(&self.bucket)
+            .prefix(self.key(area, member_id, name.unwrap_or_default()))
+            .into_paginator()
+            .send();
+        while let Some(page) = listed.next().await {
+            for object in page.context("listing papers")?.contents() {
+                let Some(key) = object.key() else { continue };
+                self.client
+                    .delete_object()
+                    .bucket(&self.bucket)
+                    .key(key)
+                    .send()
+                    .await
+                    .context("deleting a paper")?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn view_url(
+        &self,
+        area: Area,
+        member_id: Uuid,
+        name: &str,
+        lasts: Duration,
+    ) -> anyhow::Result<String> {
+        let presigned = self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(self.key(area, member_id, name))
+            .response_content_disposition("inline")
+            .presigned(aws_sdk_s3::presigning::PresigningConfig::expires_in(lasts)?)
+            .await
+            .map_err(|error| {
+                anyhow::anyhow!("{}", aws_sdk_s3::error::DisplayErrorContext(error))
+            })?;
+        Ok(presigned.uri().to_owned())
+    }
+}
+
+/// Why a paper waits for staff (`member.paper_masking.waits_for`).
+pub mod waits {
+    /// The reader did not take a page, found no text, or did not answer for [`super::READ_FOR`].
+    pub const UNREAD: &str = "unread";
+    /// A number still reads after every covering, or one was covered in the wrong place.
+    pub const SHOWN: &str = "still_shown";
+    /// The paper should show a number and none was read.
+    pub const UNSURE: &str = "unsure";
+}
+
+/// A paper painted.
+#[derive(Debug, Default)]
+pub struct Masked {
+    /// Its pages as they are kept.
+    pub pages: Vec<Vec<u8>>,
+    /// What was read before the painting, page by page, each painted number's last six digits masked.
+    pub lines: Vec<Line>,
+    /// The first seven digits of each number painted.
+    pub fronts: Vec<String>,
+    /// Why it waits for staff, if it does ([`waits`]).
+    pub waits_for: Option<&'static str>,
+}
+
+/// How often a page is painted and read again before it is left to staff.
+const ROUNDS: usize = 3;
+/// How long a paper is tried with the reader before it is left to staff.
+const READ_FOR: Duration = Duration::from_hours(1);
+/// How long a paper may take to open apart from a request.
+const OPENS_WITHIN: Duration = Duration::from_secs(300);
+/// How often papers that arrived are looked for.
+const MASK_EVERY: Duration = Duration::from_secs(5);
+/// How long a staff member's link to a page opens it.
+const VIEW_FOR: Duration = Duration::from_secs(300);
+
+/// What papers are opened, read and kept with.
+pub struct Papers {
+    /// Where they are kept.
+    pub store: Arc<dyn PaperStore>,
+    /// Draws their pages.
+    pub opener: Opener,
+    /// Reads a page (Textract).
+    pub reader: Arc<dyn TextReader>,
+}
+
+/// The name of page `page` (from 1) of the paper `name`.
+fn page_name(name: &str, page: usize) -> String {
+    format!("{name}/{page}.jpg")
+}
+
+impl Papers {
+    /// `pages` read and painted. `names_someone`: the paper always shows a number (a seal certificate).
+    ///
+    /// # Errors
+    /// The reader does not answer.
+    pub async fn mask(&self, pages: Vec<Vec<u8>>, names_someone: bool) -> anyhow::Result<Masked> {
+        let mut paper = Masked::default();
+        let (mut numbers, mut refused) = (0, false);
+        let (mut shown, mut unsure) = (false, false);
+        for (at, page) in (1_u32..).zip(pages) {
+            let Some(mut lines) = self.reader.lines(&page).await? else {
+                refused = true;
+                paper.pages.push(page);
+                continue;
+            };
+            let size = size(&page)?;
+            let read = numbers::look(&lines, size);
+            for line in &mut lines {
+                line.page = at;
+                line.text = numbers::masked(&line.text, &read.whole);
+            }
+            paper.lines.append(&mut lines);
+            numbers += read.masked + read.whole.len();
+            unsure |= read.unsure;
+            let (page, fronts, hidden) = self.cover(page, size, read.whole).await?;
+            paper.pages.push(page);
+            paper.fronts.extend(fronts);
+            shown |= !hidden;
+        }
+        paper.waits_for = if refused || paper.lines.is_empty() {
+            Some(waits::UNREAD)
+        } else if shown {
+            Some(waits::SHOWN)
+        } else if unsure || (names_someone && numbers == 0) {
+            Some(waits::UNSURE)
+        } else {
+            None
+        };
+        Ok(paper)
+    }
+
+    /// `page` with the numbers `found` on it painted, read again until none reads: the page, the first digits of each, and
+    /// whether every number is hidden where it was.
+    async fn cover(
+        &self,
+        mut page: Vec<u8>,
+        size: (f32, f32),
+        mut found: Vec<numbers::Found>,
+    ) -> anyhow::Result<(Vec<u8>, Vec<String>, bool)> {
+        if found.is_empty() {
+            return Ok((page, Vec::new(), true));
+        }
+        let mut painted: Vec<numbers::Found> = Vec::new();
+        let mut lines = Vec::new();
+        for _ in 0..ROUNDS {
+            let shapes: Vec<_> = found
+                .iter()
+                .flat_map(|number| number.cover.clone())
+                .collect();
+            painted.append(&mut found);
+            page = tokio::task::spawn_blocking(move || {
+                let mut pixels = open::pixels(&page)?;
+                numbers::paint(&mut pixels, &shapes);
+                open::jpeg(&pixels)
+            })
+            .await??;
+            lines = self
+                .reader
+                .lines(&page)
+                .await?
+                .context("a page read once is refused")?;
+            found = numbers::look(&lines, size).whole;
+            if found.is_empty() {
+                break;
+            }
+        }
+        let hidden = found.is_empty()
+            && painted
+                .iter()
+                .all(|number| numbers::still_dated(&lines, size, number));
+        let mut fronts: Vec<String> = painted.into_iter().map(|number| number.front).collect();
+        fronts.sort();
+        fronts.dedup();
+        Ok((page, fronts, hidden))
+    }
+
+    /// Keeps the pages of `member_id`'s paper `name`, where staff find them when it waits for them.
+    ///
+    /// # Errors
+    /// A page is not kept.
+    pub async fn keep(&self, member_id: Uuid, name: &str, paper: &Masked) -> anyhow::Result<()> {
+        let area = area(paper.waits_for.is_some());
+        for (at, page) in (1..).zip(&paper.pages) {
+            self.store
+                .put(area, member_id, &page_name(name, at), page.clone())
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// What staff see of `member_id`'s paper `name` whose masking is `masking`: `pages`, a link to each, until
+    /// `url_expires_at`, and `masking` (`running` while it has none, `waiting` for staff, `done`).
+    ///
+    /// # Errors
+    /// A link cannot be signed.
+    pub async fn shown(
+        &self,
+        member_id: Uuid,
+        name: &str,
+        masking: Option<(i16, bool)>,
+        card: &mut Value,
+    ) -> anyhow::Result<()> {
+        let mut pages = Vec::new();
+        if let Some((count, waiting)) = masking {
+            for at in 1..=usize::try_from(count)? {
+                let page = page_name(name, at);
+                pages.push(
+                    self.store
+                        .view_url(area(waiting), member_id, &page, VIEW_FOR)
+                        .await?,
+                );
+            }
+        }
+        card["pages"] = json!(pages);
+        card["url_expires_at"] = json!(chrono::Utc::now() + VIEW_FOR);
+        card["masking"] = json!(match masking {
+            None => "running",
+            Some((_, true)) => "waiting",
+            Some((_, false)) => "done",
+        });
+        Ok(())
+    }
+}
+
+/// Where a paper's pages are.
+const fn area(waiting: bool) -> Area {
+    if waiting {
+        Area::Waiting
+    } else {
+        Area::Kept
+    }
+}
+
+/// How wide and high a page is.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "a page is a few thousand pixels"
+)]
+fn size(page: &[u8]) -> anyhow::Result<(f32, f32)> {
+    let (width, height) =
+        foundation_media_originals::dimensions(page).context("a page has no size")?;
+    Ok((width as f32, height as f32))
+}
+
+/// Which paper a masking is of.
+#[derive(Debug, Clone, Copy)]
+pub enum PaperId {
+    /// `member.broker_document`.
+    Document(Uuid),
+    /// `member.business_certificate`.
+    Certificate(Uuid),
+}
+
+/// The newest masking of the paper `column` (`d.document_id`) names, as (pages, whether it waits for staff): joined
+/// into a read of papers.
+#[must_use]
+pub fn newest(of: &str, column: &str) -> String {
+    format!(
+        "LEFT JOIN LATERAL (SELECT k.pages, k.waits_for FROM member.paper_masking k WHERE k.{of} = {column} \
+         ORDER BY k.masked_at DESC, k.masking_id DESC LIMIT 1) k ON true"
+    )
+}
+
+/// Records what came of `member_id`'s paper `id`, its numbers' first digits (`paper.fronts`) sealed as `sealed`; nothing
+/// when it was recorded before.
+///
+/// # Errors
+/// The store refuses the write.
+pub async fn record(
+    tx: &mut sqlx::PgConnection,
+    id: PaperId,
+    paper: &Masked,
+    sealed: Option<Vec<u8>>,
+) -> anyhow::Result<bool> {
+    let (document, certificate) = match id {
+        PaperId::Document(id) => (Some(id), None),
+        PaperId::Certificate(id) => (None, Some(id)),
+    };
+    let done = sqlx::query(
+        "INSERT INTO member.paper_masking \
+         (masking_id, document_id, certificate_id, pages, numbers, waits_for) \
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
+    )
+    .bind(Uuid::now_v7())
+    .bind(document)
+    .bind(certificate)
+    .bind(i16::try_from(paper.pages.len())?)
+    .bind(sealed)
+    .bind(paper.waits_for)
+    .execute(tx)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// The first digits of `paper`'s numbers sealed to `member_id`'s paper `id`; none when it shows none.
+///
+/// # Errors
+/// The vault does not seal.
+pub async fn seal(
+    vault: &dyn Vault,
+    member_id: Uuid,
+    id: Uuid,
+    paper: &Masked,
+) -> anyhow::Result<Option<Vec<u8>>> {
+    if paper.fronts.is_empty() {
+        return Ok(None);
+    }
+    let fronts = paper.fronts.join(",");
+    Ok(Some(
+        vault.seal(member_id, "paper_numbers", id, &fronts).await?,
+    ))
+}
+
+/// Paints the papers that arrived every [`MASK_EVERY`] while the service runs; one that fails is tried again at the
+/// next pass.
+pub async fn mask_arrived(state: AppState) {
+    let mut every = tokio::time::interval(MASK_EVERY);
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        every.tick().await;
+        if let Err(error) = mask_waiting(&state).await {
+            tracing::warn!(error = format!("{error:#}"), "arrived papers were not read");
+        }
+    }
+}
+
+/// A document that arrived and is not painted: its id, member, kind, name and when it was uploaded.
+type Arrived = (Uuid, Uuid, String, String, chrono::DateTime<chrono::Utc>);
+
+/// Paints each uploaded document that has no masking yet, the oldest first.
+///
+/// # Errors
+/// The store does not say which they are.
+pub async fn mask_waiting(state: &AppState) -> anyhow::Result<()> {
+    let arrived: Vec<Arrived> = sqlx::query_as(
+        "SELECT d.document_id, d.member_id, d.document_type, d.object_key, d.recorded_at FROM member.broker_document d \
+         JOIN member.member_current v ON v.member_id = d.member_id AND v.left_at IS NULL \
+         WHERE NOT EXISTS (SELECT FROM member.paper_masking k WHERE k.document_id = d.document_id) \
+         ORDER BY d.recorded_at, d.document_id",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    for document in arrived {
+        let document_id = document.0;
+        if let Err(error) = mask_document(state, document).await {
+            tracing::warn!(%document_id, error = format!("{error:#}"), "a paper is not painted yet");
+        }
+    }
+    Ok(())
+}
+
+async fn mask_document(
+    state: &AppState,
+    (document_id, member_id, kind, name, recorded_at): Arrived,
+) -> anyhow::Result<()> {
+    let papers = &state.papers;
+    let given_up = chrono::Utc::now() - recorded_at > chrono::Duration::from_std(READ_FOR)?;
+    let most = state.queries.document_pages;
+    let opened = match papers.store.get(Area::Arriving, member_id, &name).await? {
+        Some(arrived) => papers.opener.open(&arrived, most, OPENS_WITHIN).await?,
+        None => None,
+    };
+    let paper = match opened.map(|opened| opened.pages) {
+        Some(pages) if given_up => Masked {
+            pages,
+            waits_for: Some(waits::UNREAD),
+            ..Masked::default()
+        },
+        Some(pages) => papers.mask(pages, kind == SEAL_CERTIFICATE).await?,
+        // It does not open: no page of it is kept, and staff see that there is none.
+        None => Masked::default(),
+    };
+    papers.keep(member_id, &name, &paper).await?;
+    let sealed = seal(&*state.vault, member_id, document_id, &paper).await?;
+    let deed = if kind == crate::title_deed::KIND {
+        Some(crate::title_deed::reading(&*state.vault, &paper).await?)
+    } else {
+        None
+    };
+    let mut tx = state.pool.begin().await?;
+    if record(&mut tx, PaperId::Document(document_id), &paper, sealed).await? {
+        if let Some(deed) = deed {
+            crate::title_deed::record(&mut tx, document_id, deed).await?;
+        }
+    }
+    tx.commit().await?;
+    papers
+        .store
+        .delete(Area::Arriving, member_id, Some(&name))
+        .await
+}
+
+/// The document that always shows whose it is.
+const SEAL_CERTIFICATE: &str = "seal_certificate";

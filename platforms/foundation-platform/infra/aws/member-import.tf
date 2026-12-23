@@ -63,13 +63,13 @@ resource "aws_iam_role" "member_import" {
 
 data "aws_iam_policy_document" "member_import" {
   # The old members' document photos, which the old account's bucket policy lets this role alone read until the final
-  # run (the import contract's documents); the task keeps each beside its member's key (member-keys.tf).
+  # run (the import contract's documents); the task keeps each with its numbers painted over (member-papers.tf).
   statement {
     sid       = "ReadTheOldDocuments"
     actions   = ["s3:GetObject"]
     resources = ["${replace(local.member_import_documents, "s3://", "arn:aws:s3:::")}*"]
   }
-  # Each certificate it keeps is read once, as an upload is (certificate::read_imported; owner 2026-12-21).
+  # Each document it keeps is read and painted as an upload is.
   statement {
     sid       = "ReadACertificate"
     actions   = ["textract:DetectDocumentText"]
@@ -131,6 +131,7 @@ resource "aws_ecs_task_definition" "member_import" {
         { name = "FOUNDATION_PLATFORM_MEMBER_IMPORT_DATABASE_URL", value = "postgres://${local.foundation.member_import_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-member-import" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS", value = local.contact_keys_url },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_PAPERS", value = local.papers_url },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value = aws_kms_alias.member_lookup.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER", value = "s3://${aws_s3_bucket.audit.id}/${local.erasure_ledger.requests_prefix}" },
         { name = "AWS_REGION", value = local.contract.region },

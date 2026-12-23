@@ -18,13 +18,15 @@
     },
     "certificates": {
       "per_day": 5,
+      "pages": 3,
       "confidence_floor": 90,
       "confidence_floor_reason": "A field read from a line Textract is less than this sure of (Block Confidence, 0-100) is marked on the claim's form for the member to check against their photo before claiming (BusinessCertificate unsure). One threshold, here: the form and staff's view read it from the reading, never their own. 90: clear print reads 95 and over; a blurred or angled photo's lines fall below.",
-      "reason": "A member's registration certificate photos (BusinessCertificate) are read by Amazon Textract as they are uploaded, a paid call each (0.0015 USD a page in Seoul) and a photo kept: per_day bounds what one member makes in a day (429 past it), enough for a retake or two of each of a few businesses."
+      "reason": "A member's registration certificate (BusinessCertificate) is read by Amazon Textract as it is uploaded, a paid call a page (0.0015 USD in Seoul), and one more for each time a page showing a resident registration number is painted over and read again: per_day bounds what one member makes in a day (429 past it), enough for a retake or two of each of a few businesses, and pages what one certificate holds (422 past it)."
     },
     "business_documents": {
       "per_day": 10,
-      "reason": "A company agent's power of attorney and seal certificate photos (BusinessDocument) are kept, unread, beside the member's key: per_day bounds what one member keeps in a day (429 past it), enough for both documents of a few businesses and a retake each."
+      "pages": 30,
+      "reason": "A company agent's power of attorney and seal certificate and a direct listing's title deed (BusinessDocument) are drawn as pictures of their pages, each read (as a certificate's) so the last six digits of a resident registration number are painted over, and kept so alone. per_day bounds what one member keeps in a day (429 past it), enough for both documents of a few businesses and a retake each, and pages what one holds (422 past it, the only refusal of a document that opens): a title deed is some ten pages, one with many rights more."
     },
     "broker_office": {
       "sector_words": ["부동산중개"],
@@ -139,16 +141,16 @@
       }
     },
     "StaffOwnershipDocument": {
-      "description": "직원이 보는 직거래 매물의 소유 확인 서류 하나(올린 등기부, 대리인이면 위임장·인감증명서): 사진을 잠깐 여는 서명 링크, 등기부면 읽은 것과 대조. 결정은 직원이 한다. 볼 때마다 감사한다.",
+      "description": "직원이 보는 직거래 매물의 소유 확인 서류 하나(올린 등기부, 대리인이면 위임장·인감증명서): 쪽을 잠깐 여는 서명 링크, 등기부면 읽은 것과 대조. 결정은 직원이 한다. 볼 때마다 감사한다.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["document_id", "kind", "media_type", "recorded_at", "url", "url_expires_at"],
+      "required": ["document_id", "kind", "recorded_at", "pages", "masking", "url_expires_at"],
       "properties": {
         "document_id": { "description": "서류 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "kind": { "description": "title_deed 등기부, power_of_attorney 위임장, seal_certificate 인감증명서.", "type": "string", "x-member": { "pii": "none" } },
-        "media_type": { "description": "사진의 종류.", "enum": ["image/jpeg", "image/png", "application/pdf"], "x-member": { "pii": "none" } },
         "recorded_at": { "description": "올린 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
-        "url": { "description": "사진을 여는 서명 링크(5분).", "type": "string", "format": "uri", "x-member": { "pii": "none" } },
+        "pages": { "description": "쪽마다 그림을 여는 서명 링크(5분), 첫 쪽부터. 주민등록번호의 뒤 6자리는 칠해져 있다. masking 이 running 이거나 열리지 않는 파일이면 비어 있다.", "type": "array", "items": { "type": "string", "format": "uri" }, "x-member": { "pii": "none" } },
+        "masking": { "description": "주민등록번호 가리기: running 하는 중(보통 1분 안), waiting 기계가 못 읽었거나 확신이 없어 직원이 가려야 함(pages 는 아직 가리지 않은 쪽), done 끝남.", "enum": ["running", "waiting", "done"], "x-member": { "pii": "none" } },
         "url_expires_at": { "description": "링크가 닫히는 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
         "deed": { "description": "등기부(kind title_deed)만: Textract 가 읽은 것과 대조.", "$ref": "#/$defs/StaffTitleDeed", "x-member": { "pii": "none" } }
       }
@@ -160,7 +162,7 @@
       "required": ["state"],
       "properties": {
         "state": { "description": "reading Textract 가 읽는 중, read 읽음, unread 읽지 못함(unread_reason).", "enum": ["reading", "read", "unread"], "x-member": { "pii": "none" } },
-        "unread_reason": { "description": "refused Textract 가 받지 않음(깨진 파일·지원하지 않는 형식), failed 읽다 실패, job_gone 읽은 결과가 7일 지나 사라짐.", "enum": ["refused", "failed", "job_gone"], "x-member": { "pii": "none" } },
+        "unread_reason": { "description": "refused 읽을 글자를 찾지 못했거나 열리지 않는 파일.", "enum": ["refused"], "x-member": { "pii": "none" } },
         "address": { "description": "등기부의 소재지([토지]·[건물]·[집합건물] 줄, 고유번호 뺌). 못 찾았으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
         "place_id": { "description": "소재지를 놓은 장소. 아직 놓지 않았거나 놓지 못했으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
         "place_unresolved_reason": { "description": "소재지를 장소로 놓지 못한 까닭. 놓았거나 아직이면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
@@ -197,16 +199,16 @@
       }
     },
     "StaffBusinessDocument": {
-      "description": "직원이 보는 회원의 서류 하나(올린 위임장·인감증명서, 옛 공짱에서 가져온 서류): 사진을 잠깐 여는 서명 링크. 볼 때마다 감사한다.",
+      "description": "직원이 보는 회원의 서류 하나(올린 위임장·인감증명서, 옛 공짱에서 가져온 서류): 쪽을 잠깐 여는 서명 링크. 볼 때마다 감사한다.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["document_id", "document_type", "media_type", "recorded_at", "url", "url_expires_at"],
+      "required": ["document_id", "document_type", "recorded_at", "pages", "masking", "url_expires_at"],
       "properties": {
         "document_id": { "description": "서류 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "document_type": { "description": "power_of_attorney 위임장, seal_certificate 인감증명서, 그 밖에는 옛 공짱이 붙인 종류 그대로.", "type": "string", "x-member": { "pii": "none" } },
-        "media_type": { "description": "사진의 종류.", "enum": ["image/jpeg", "image/png", "application/pdf"], "x-member": { "pii": "none" } },
         "recorded_at": { "description": "올린(가져온) 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
-        "url": { "description": "사진을 여는 서명 링크(5분).", "type": "string", "format": "uri", "x-member": { "pii": "none" } },
+        "pages": { "description": "쪽마다 그림을 여는 서명 링크(5분), 첫 쪽부터. 주민등록번호의 뒤 6자리는 칠해져 있다. masking 이 running 이거나 열리지 않는 파일이면 비어 있다.", "type": "array", "items": { "type": "string", "format": "uri" }, "x-member": { "pii": "none" } },
+        "masking": { "description": "주민등록번호 가리기: running 하는 중(보통 1분 안), waiting 기계가 못 읽었거나 확신이 없어 직원이 가려야 함(pages 는 아직 가리지 않은 쪽), done 끝남.", "enum": ["running", "waiting", "done"], "x-member": { "pii": "none" } },
         "url_expires_at": { "description": "링크가 닫히는 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
       }
     },
@@ -258,11 +260,12 @@
       "description": "등록증 사진에서 칸 하나를 읽은 자리: 읽은 값과, 그 값을 읽은 Textract LINE 의 상자(쪽 너비·높이에 대한 비율, 왼쪽 위가 0,0)와 신뢰도. 대표자·생년월일과 등록증의 다른 글은 남기지 않는다.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["field", "text", "confidence", "left", "top", "width", "height"],
+      "required": ["field", "text", "confidence", "page", "left", "top", "width", "height"],
       "properties": {
         "field": { "description": "칸: business_no 등록번호, trade_name 상호, start_date 개업연월일, address 소재지, sectors 업태 하나, items 종목 하나.", "enum": ["business_no", "trade_name", "start_date", "address", "sectors", "items"], "x-member": { "pii": "none" } },
         "text": { "description": "그 칸에 읽어 남긴 값(개업연월일은 YYYY-MM-DD).", "type": "string", "x-member": { "pii": "none" } },
         "confidence": { "description": "Textract 가 그 줄을 읽은 신뢰도, 0~100.", "type": "number", "minimum": 0, "maximum": 100, "x-member": { "pii": "none" } },
+        "page": { "description": "쪽, 1부터.", "type": "integer", "minimum": 1, "x-member": { "pii": "none" } },
         "left": { "description": "상자의 왼쪽, 쪽 너비에 대한 비율.", "type": "number", "x-member": { "pii": "none" } },
         "top": { "description": "상자의 위쪽, 쪽 높이에 대한 비율.", "type": "number", "x-member": { "pii": "none" } },
         "width": { "description": "상자의 너비, 쪽 너비에 대한 비율.", "type": "number", "x-member": { "pii": "none" } },
@@ -287,23 +290,23 @@
       }
     },
     "StaffBusinessCertificate": {
-      "description": "직원이 보는 회원의 사업자등록증 하나: 읽은 것과, 사진을 잠깐 여는 서명 링크. 볼 때마다 감사한다.",
+      "description": "직원이 보는 회원의 사업자등록증 하나: 읽은 것과, 쪽을 잠깐 여는 서명 링크. 볼 때마다 감사한다.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["certificate_id", "business_no", "unread_reason", "trade_name", "start_date", "address", "sectors", "items", "evidence", "media_type", "recorded_at", "url", "url_expires_at"],
+      "required": ["certificate_id", "business_no", "unread_reason", "trade_name", "start_date", "address", "sectors", "items", "evidence", "recorded_at", "pages", "masking", "url_expires_at"],
       "properties": {
         "certificate_id": { "description": "등록증 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "business_no": { "description": "읽은 등록번호 10자리. 못 읽었으면 null.", "type": ["string", "null"], "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
-        "unread_reason": { "description": "등록번호를 못 읽은 까닭: no_text 글자를 찾지 못함, no_number 등록번호가 없음, not_read 옛 공짱에서 가져와 아직 읽지 않음, unreadable 가져온 사진을 Textract 가 읽지 못함(여러 쪽·깨진 파일). 읽었으면 null.", "enum": ["no_text", "no_number", "not_read", "unreadable", null], "x-member": { "pii": "none" } },
+        "unread_reason": { "description": "등록번호를 못 읽은 까닭: no_text 글자를 찾지 못함, no_number 등록번호가 없음. 읽었으면 null.", "enum": ["no_text", "no_number", null], "x-member": { "pii": "none" } },
         "trade_name": { "description": "상호(법인은 법인명). 못 읽었으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
         "start_date": { "description": "개업연월일. 못 읽었으면 null.", "type": ["string", "null"], "format": "date", "x-member": { "pii": "none" } },
         "address": { "description": "사업장 소재지. 못 읽었으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
         "sectors": { "description": "업태, 적힌 그대로.", "type": "array", "items": { "type": "string" }, "x-member": { "pii": "none" } },
         "items": { "description": "종목, 적힌 그대로.", "type": "array", "items": { "type": "string" }, "x-member": { "pii": "none" } },
         "evidence": { "description": "칸마다 사진의 어디에서 어떤 글자로 읽었는지(읽은 때부터; 그 전에 읽은 등록증은 빈 목록).", "type": "array", "items": { "$ref": "#/$defs/CertificateEvidence" }, "x-member": { "pii": "none" } },
-        "media_type": { "description": "사진의 종류.", "enum": ["image/jpeg", "image/png", "application/pdf"], "x-member": { "pii": "none" } },
         "recorded_at": { "description": "올린 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
-        "url": { "description": "사진을 여는 서명 링크. url_expires_at 까지만 열린다.", "type": "string", "format": "uri", "x-member": { "pii": "none" } },
+        "pages": { "description": "쪽마다 그림을 여는 서명 링크(5분), 첫 쪽부터. 주민등록번호의 뒤 6자리는 칠해져 있다. masking 이 running 이거나 열리지 않는 파일이면 비어 있다.", "type": "array", "items": { "type": "string", "format": "uri" }, "x-member": { "pii": "none" } },
+        "masking": { "description": "주민등록번호 가리기: running 하는 중(보통 1분 안), waiting 기계가 못 읽었거나 확신이 없어 직원이 가려야 함(pages 는 아직 가리지 않은 쪽), done 끝남.", "enum": ["running", "waiting", "done"], "x-member": { "pii": "none" } },
         "url_expires_at": { "description": "링크가 닫히는 때(5분 뒤).", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
       }
     },

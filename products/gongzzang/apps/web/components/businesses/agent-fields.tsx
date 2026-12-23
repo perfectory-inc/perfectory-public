@@ -3,8 +3,9 @@
 import { Input, Label } from "@gongzzang/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import type { Dispatch, SetStateAction } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 
+import { claimRefusal } from "@/lib/members/brokerages";
 import {
   type BusinessAgent,
   type BusinessDocumentKind,
@@ -42,11 +43,14 @@ export function DocumentUpload({
   listingId?: string;
 }): React.ReactElement {
   const t = useTranslations("business.agent");
+  const [refusal, setRefusal] = useState<string | null>(null);
   const upload = useMutation({
     mutationFn: (file: File) => uploadBusinessDocument(kind, file, listingId),
+    onMutate: () => setRefusal(null),
     onSuccess: onUploaded,
+    onError: async (error) => setRefusal(await claimRefusal(error)),
   });
-  const note = upload.isError ? t("error") : uploaded ? t("uploaded") : null;
+  const note = upload.isError ? (refusal ?? t("error")) : uploaded ? t("uploaded") : null;
   return (
     <div className="flex flex-col gap-1">
       <label className="inline-block cursor-pointer text-sm underline">

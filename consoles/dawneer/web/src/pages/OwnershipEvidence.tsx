@@ -5,6 +5,7 @@ import {
 	type DawneerClient,
 	type StaffOwnershipDocument,
 } from "../api/client";
+import { PaperPages } from "./PaperPages";
 
 type Deed = NonNullable<StaffOwnershipDocument["deed"]>;
 type Evidence = NonNullable<Deed["evidence"]>[number];
@@ -16,9 +17,7 @@ const DOCUMENT_LABEL: Record<string, string> = {
 };
 
 const UNREAD_LABEL: Record<NonNullable<Deed["unread_reason"]>, string> = {
-	refused: "Textract 가 받지 않음(깨진 파일·지원하지 않는 형식)",
-	failed: "읽다 실패",
-	job_gone: "읽은 결과가 7일 지나 사라짐",
+	refused: "읽을 글자를 찾지 못했거나 열리지 않는 파일",
 };
 
 const FIELD_LABEL: Record<Evidence["field"], string> = {
@@ -168,14 +167,10 @@ export function OwnershipEvidence({
 				<ul className="space-y-3">
 					{documents.data.map((d) => (
 						<li key={d.document_id} className="space-y-1">
-							<a
-								href={d.url}
-								target="_blank"
-								rel="noreferrer"
-								className="underline"
-							>
+							<p>
 								{DOCUMENT_LABEL[d.kind] ?? d.kind} {d.recorded_at.slice(0, 10)}
-							</a>
+							</p>
+							<PaperPages name={DOCUMENT_LABEL[d.kind] ?? d.kind} paper={d} />
 							{d.deed && <DeedCard deed={d.deed} listingPlace={listingPlace} />}
 						</li>
 					))}

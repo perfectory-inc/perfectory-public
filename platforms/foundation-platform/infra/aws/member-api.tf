@@ -161,8 +161,8 @@ data "aws_iam_policy_document" "member_api_execution" {
     sid     = "InjectItsSecrets"
     actions = ["secretsmanager:GetSecretValue"]
     resources = [aws_secretsmanager_secret.foundation_member.arn, data.aws_secretsmanager_secret.member_api_tunnel.arn,
-    aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.identity_member_link.arn,
-    aws_secretsmanager_secret.source[local.member_api.business_registry_key].arn, aws_secretsmanager_secret.member_api_identity_agency.arn,
+      aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.identity_member_link.arn,
+      aws_secretsmanager_secret.source[local.member_api.business_registry_key].arn, aws_secretsmanager_secret.member_api_identity_agency.arn,
     aws_secretsmanager_secret.member_sign_in_caller.arn]
   }
   statement {
@@ -212,15 +212,12 @@ resource "aws_iam_role_policy" "member_api" {
   policy = data.aws_iam_policy_document.member_api.json
 }
 
-# A member's registration certificate is read once as it is uploaded (services/foundation-member-api certificate.rs), its
-# photo sent in the call; Textract names no resource to hold it to. A direct listing's title deed, several pages, is
-# read where it is kept beside the member's key (title_deed.rs): Textract reads it with the task's own s3:GetObject.
+# Each page of a member's paper is read as it is painted (services/foundation-member-api papers.rs), its picture sent in
+# the call; Textract names no resource to hold it to.
 data "aws_iam_policy_document" "member_api_certificates" {
   statement {
-    sid = "ReadACertificate"
-    actions = [
-      "textract:DetectDocumentText", "textract:StartDocumentTextDetection", "textract:GetDocumentTextDetection",
-    ]
+    sid       = "ReadAPaper"
+    actions   = ["textract:DetectDocumentText"]
     resources = ["*"]
   }
 }
@@ -447,6 +444,7 @@ resource "aws_ecs_task_definition" "member_api" {
         { name = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS", value = local.contact_keys_url },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_PAPERS", value = local.papers_url },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value = aws_kms_alias.member_lookup.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER", value = "s3://${aws_s3_bucket.audit.id}/${local.erasure_ledger.requests_prefix}" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_INQUIRIES", value = "s3://${aws_s3_bucket.inquiries.id}/${local.inquiry.prefix}" },

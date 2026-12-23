@@ -48,6 +48,35 @@ class TheKeys(unittest.TestCase):
         self.assertNotIn("member_keys", text(AWS / "backup.tf"))
 
 
+class ThePapers(unittest.TestCase):
+    """A page painted over or deleted is nowhere: no version of it, in the bucket's setting or in what the CI role may
+    set, and no upload left as it was past its day. What a PDF without its own Korean font is drawn with is in the image."""
+
+    def test_the_bucket_keeps_no_version_and_no_upload_past_its_day(self):
+        papers = text(AWS / "member-papers.tf")
+        self.assertNotIn("aws_s3_bucket_versioning", papers)
+        self.assertIn('prefix = "${local.papers.prefix}arriving/"', papers)
+        self.assertIn("days = local.papers.arriving_days", papers)
+        self.assertEqual(CONTRACT["member_api"]["papers"]["arriving_days"], 1)
+        allowed = re.findall(r"statement \{[^{}]*?resources = \[[^\]]*local\.member_papers_bucket[^\]]*\]",
+                             text(PLATFORM / "infra" / "aws-ci" / "apply.tf"))
+        self.assertEqual(len(allowed), 1)
+        self.assertNotIn("Versioning", allowed[0])
+
+    def test_the_folders_are_the_services(self):
+        service = text(PLATFORM / "services" / "foundation-member-api" / "src" / "papers.rs")
+        papers = text(AWS / "member-papers.tf")
+        for folder in ("arriving/", "waiting/", "kept/"):
+            self.assertIn(f'=> "{folder}"', service)
+            self.assertIn(f"${{local.papers.prefix}}{folder}", papers)
+
+    def test_the_image_has_the_font_a_paper_is_drawn_with(self):
+        opener = text(PLATFORM / "services" / "foundation-member-api" / "src" / "papers" / "open.rs")
+        font = re.search(r'KOREAN_FONT: &str = "([^"]+)";', opener).group(1)
+        self.assertIn(f"COPY --from=korean-font {font} {font}\n",
+                      text(PLATFORM / "orchestration" / "deploy" / "Dockerfile.aws"))
+
+
 class TheCanary(unittest.TestCase):
     def test_the_store_and_the_contract_name_one_canary(self):
         found = {match for path in MIGRATIONS

@@ -7,6 +7,7 @@ import type {
 } from "../api/client";
 import { ApiError } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
+import { PaperPages } from "./PaperPages";
 
 /** Why a claim waits for staff. */
 const OUTCOME_LABEL: Record<BusinessRequest["outcome"], string> = {
@@ -40,39 +41,38 @@ const FIELD_LABEL: Record<Evidence["field"], string> = {
 	items: "종목",
 };
 
-/** Where on the photo each field was read: numbered boxes over the picture (ratios of the page, as Textract gives them),
- * and each box's field, what it read and how sure (%). A PDF shows the list alone. */
+/** A certificate's pages with where each field was read: numbered boxes over the page (ratios of it, as Textract gives
+ * them), and each box's field, what it read and how sure (%). */
 function Readings({ certificate }: { certificate: StaffBusinessCertificate }) {
-	if (certificate.evidence.length === 0) return null;
 	const percent = (ratio: number) => `${ratio * 100}%`;
 	return (
 		<figure className="mt-2 flex flex-col gap-1">
-			{certificate.media_type !== "application/pdf" && (
-				<div className="relative max-w-xl">
-					<img
-						src={certificate.url}
-						alt="사업자등록증 사진"
-						className="block w-full"
-					/>
-					{certificate.evidence.map((e, at) => (
-						<span
-							key={`${e.field}-${at}`}
-							aria-hidden="true"
-							className="absolute border-2 border-red-600 text-xs text-red-700"
-							style={{
-								left: percent(e.left),
-								top: percent(e.top),
-								width: percent(e.width),
-								height: percent(e.height),
-							}}
-						>
-							<span className="absolute -top-4 left-0 bg-white px-0.5">
-								{at + 1}
-							</span>
-						</span>
-					))}
-				</div>
-			)}
+			<PaperPages
+				name="사업자등록증"
+				paper={certificate}
+				over={(page) =>
+					certificate.evidence.map(
+						(e, at) =>
+							e.page === page && (
+								<span
+									key={`${e.field}-${at}`}
+									aria-hidden="true"
+									className="absolute border-2 border-red-600 text-xs text-red-700"
+									style={{
+										left: percent(e.left),
+										top: percent(e.top),
+										width: percent(e.width),
+										height: percent(e.height),
+									}}
+								>
+									<span className="absolute -top-4 left-0 bg-white px-0.5">
+										{at + 1}
+									</span>
+								</span>
+							),
+					)
+				}
+			/>
 			<figcaption>
 				<ol className="list-decimal pl-5">
 					{certificate.evidence.map((e, at) => (
@@ -113,26 +113,17 @@ function Certificates({
 		);
 	if (certificates.data.length === 0) return <span>올린 등록증 없음</span>;
 	return (
-		<span>
+		<div>
 			{certificates.data.map((c) => (
-				<span key={c.certificate_id} className="block">
-					<a
-						href={c.url}
-						target="_blank"
-						rel="noreferrer"
-						className="mr-2 underline"
-					>
-						등록증 {c.recorded_at.slice(0, 10)}
-						{c.business_no
-							? ` (${businessNo(c.business_no)})`
-							: c.unread_reason === "not_read"
-								? " (옛 공짱에서 옮김, 안 읽음)"
-								: " (번호 못 읽음)"}
-					</a>
+				<div key={c.certificate_id}>
+					등록증 {c.recorded_at.slice(0, 10)}
+					{c.business_no
+						? ` (${businessNo(c.business_no)})`
+						: " (번호 못 읽음)"}
 					<Readings certificate={c} />
-				</span>
+				</div>
 			))}
-		</span>
+		</div>
 	);
 }
 
@@ -170,21 +161,19 @@ function Documents({
 	);
 	if (shown.length === 0) return <span>올린 서류 없음</span>;
 	return (
-		<span>
+		<div>
 			{shown.map((d) => (
-				<a
-					key={d.document_id}
-					href={d.url}
-					target="_blank"
-					rel="noreferrer"
-					className="mr-2 underline"
-				>
+				<div key={d.document_id}>
 					{DOCUMENT_LABEL[d.document_type] ?? d.document_type}{" "}
 					{d.recorded_at.slice(0, 10)}
 					{named.includes(d.document_id) && " (이 신청)"}
-				</a>
+					<PaperPages
+						name={DOCUMENT_LABEL[d.document_type] ?? d.document_type}
+						paper={d}
+					/>
+				</div>
 			))}
-		</span>
+		</div>
 	);
 }
 
@@ -295,7 +284,7 @@ export function BusinessRequests({
 								key={r.claim_id}
 								className="flex flex-wrap items-center justify-between gap-2"
 							>
-								<span>
+								<div>
 									<span className="font-mono">{businessNo(r.business_no)}</span>{" "}
 									{r.trade_name} · {OUTCOME_LABEL[r.outcome]}
 									{r.roster_office &&
@@ -340,7 +329,7 @@ export function BusinessRequests({
 											{id}
 										</button>
 									))}
-								</span>
+								</div>
 								<span className="flex gap-1">
 									<ConfirmAction
 										label="받기"

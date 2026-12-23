@@ -23,15 +23,19 @@ axum = { workspace = true }
 base64 = { workspace = true }
 chrono = { workspace = true }
 futures-util = { workspace = true }
+# A member's PDF drawn as pictures of its pages, in a process of its own (papers/open.rs): pure Rust, no unsafe code.
+hayro = "0.10.0"
+image = { workspace = true }
 mail-parser = { version = "1.0.6", features = ["full_encoding"] }
 regex = { workspace = true }
 reqwest = { workspace = true }
+rustix = { workspace = true, features = ["process"] }
 clap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 service-shell = { workspace = true }
 sqlx = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync"] }
+tokio = { workspace = true, features = ["io-util", "macros", "process", "rt-multi-thread", "signal", "sync"] }
 tracing = { workspace = true }
 utoipa = { workspace = true }
 uuid = { workspace = true }
@@ -39,6 +43,7 @@ uuid = { workspace = true }
 catalog-application = { workspace = true }
 catalog-domain = { workspace = true }
 foundation-identity-token = { workspace = true }
+foundation-media-originals = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 outbound-http-infrastructure = { workspace = true }
 foundation-workspace-hack.workspace = true

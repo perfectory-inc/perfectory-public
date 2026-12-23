@@ -25,6 +25,7 @@ ERASE_GRANTS = {
     "GRANT SELECT, INSERT ON TABLE member.member_version TO foundation_member_erase",
     "GRANT SELECT, INSERT, DELETE ON TABLE member.left_identity TO foundation_member_erase",
     "GRANT SELECT, DELETE ON TABLE member.consent TO foundation_member_erase",
+    "GRANT SELECT ON TABLE member.paper_masking TO foundation_member_erase",
     "GRANT EXECUTE ON FUNCTION member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
     "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_erase",
     "GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification, "
@@ -47,7 +48,8 @@ IMPORT_GRANTS = {
     "GRANT SELECT, INSERT ON TABLE member.brokerage, member.business, member.brokerage_membership_version, "
     "member.business_membership_version TO foundation_member_import",
     # Their old document photos (owner 2026-12-21).
-    "GRANT SELECT, INSERT ON TABLE member.business_certificate, member.broker_document TO foundation_member_import",
+    "GRANT SELECT, INSERT ON TABLE member.business_certificate, member.broker_document, member.paper_masking "
+    "TO foundation_member_import",
     # The old listings' owners: one function appends them, and no listing table is read or written.
     "GRANT SELECT ON TABLE member.business_standing_current, member.real_estate_broker_lookup_load "
     "TO foundation_member_import",

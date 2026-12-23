@@ -31,6 +31,11 @@ COPY config/land-categories.contract.json /platform/config/land-categories.contr
 COPY orchestration/foundation_dagster/__init__.py orchestration/foundation_dagster/job_code_version.py orchestration/foundation_dagster/code_versions.py orchestration/foundation_dagster/schedule.py /platform/orchestration/foundation_dagster/
 RUN PYTHONPATH=/platform/orchestration python3 -m foundation_dagster.code_versions --write /code-versions.json
 
+# The one font a member's PDF that carries no Korean font is drawn with (foundation-member-api papers/open.rs).
+FROM python:3.14.11-slim-trixie@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS korean-font
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-nanum=20200506-1
+
 FROM python:3.14.11-slim-trixie@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
 
 # The code location's package (orchestration/foundation_dagster), for the code server, its runs and the processes
@@ -57,6 +62,8 @@ COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-p
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-data-api /opt/foundation-platform/release/foundation-data-api
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-listing-api /opt/foundation-platform/release/foundation-listing-api
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-member-api /opt/foundation-platform/release/foundation-member-api
+COPY --from=korean-font /usr/share/fonts/truetype/nanum/NanumGothic.ttf /usr/share/fonts/truetype/nanum/NanumGothic.ttf
+COPY --from=korean-font /usr/share/doc/fonts-nanum/copyright /usr/share/doc/fonts-nanum/copyright
 COPY --from=foundation-engine-extensions:local / /opt/foundation-platform/release/duckdb-extensions/
 COPY --from=foundation-cosign:local --chmod=0755 /cosign /usr/local/bin/cosign
 # The load test's k6, the version contract's image: a static binary the load task runs

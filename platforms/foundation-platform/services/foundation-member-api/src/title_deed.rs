@@ -6,8 +6,6 @@
 //! past the birth date. An owner's name is never kept: only its keyed hash, which staff's card compares with the
 //! business's 대표 the tax office confirmed.
 
-use std::time::Duration;
-
 use axum::extract::State;
 use regex::Regex;
 use serde::Deserialize;
@@ -17,17 +15,13 @@ use sqlx::PgPool;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
-use crate::certificate::{Job, Line, TextReader};
-use crate::vault::{MemberKeys, Vault};
+use crate::certificate::Line;
+use crate::papers::{self, Masked, Papers};
+use crate::vault::Vault;
 use crate::{audit, contract, Answer, AppState};
 
 /// A title deed's document kind.
 pub const KIND: &str = "title_deed";
-/// How long a staff member's link to a document opens it.
-const VIEW_SECONDS: u64 = 300;
-/// The waits between asking how a deed's reading goes after its upload (a deed of a few pages reads in seconds); one
-/// still reading after them is asked again when staff open its card.
-const POLLS: [u64; 6] = [3, 5, 10, 20, 40, 60];
 
 /// What a deed says, each value with the line it was read from.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -51,28 +45,31 @@ pub struct Owner {
 }
 
 /// What a corporation's name holds; a person's never does.
-const CORPORATE: [&str; 9] = [
+pub const CORPORATE: [&str; 9] = [
     "회사", "(주)", "㈜", "법인", "조합", "재단", "사단", "공사", "공단",
 ];
 
-/// A corporation's 13-digit registration number (법인등록번호): a corporation's name, and the number's check digit
-/// (weights 1, 2, 1, 2, …). Anything else is none: a person's number is masked on a deed, and a whole one (a resident
-/// registration number) is never kept.
-fn whole(name: &str, front: &str, back: &str) -> Option<String> {
-    let number = format!("{front}{back}");
+/// Whether `number` is 13 digits, the last a corporation's registration number's check digit (weights 1, 2, 1, 2, …).
+#[must_use]
+pub fn is_corporate(number: &str) -> bool {
     let digits: Vec<u32> = number.chars().filter_map(|c| c.to_digit(10)).collect();
     let [body @ .., check] = digits.as_slice() else {
-        return None;
+        return false;
     };
     let sum: u32 = body
         .iter()
         .zip([1, 2].into_iter().cycle())
         .map(|(digit, weight)| digit * weight)
         .sum();
-    (digits.len() == 13
-        && (10 - sum % 10) % 10 == *check
-        && CORPORATE.iter().any(|word| name.contains(word)))
-    .then_some(number)
+    digits.len() == 13 && (10 - sum % 10) % 10 == *check
+}
+
+/// A corporation's 13-digit registration number (법인등록번호): a corporation's name, and the number's check digit.
+/// Anything else is none: a person's number is masked on a deed, and a whole one (a resident registration number) is
+/// never kept.
+fn whole(name: &str, front: &str, back: &str) -> Option<String> {
+    let number = format!("{front}{back}");
+    (is_corporate(&number) && CORPORATE.iter().any(|word| name.contains(word))).then_some(number)
 }
 
 fn compact(text: &str) -> String {
@@ -166,73 +163,60 @@ pub async fn name_hash(vault: &dyn Vault, name: &str) -> anyhow::Result<Vec<u8>>
     vault.identity(&format!("name:{}", compact(name))).await
 }
 
-/// Keeps what the job `job` read of the deed `document_id` once it is done: true when it is (or was before).
+/// A deed's reading as it is kept (`member.title_deed_reading`).
+pub struct KeptReading {
+    unread_reason: Option<&'static str>,
+    address: Option<String>,
+    owner_hashes: Vec<Vec<u8>>,
+    corp_nos: Vec<String>,
+    evidence: Value,
+}
+
+/// What the deed `paper` says, as it is kept: nothing of a paper the reader did not take.
 ///
 /// # Errors
-/// The reader or a write fails.
-pub async fn settle(
-    pool: &PgPool,
-    reader: &dyn TextReader,
-    vault: &dyn Vault,
+/// The vault cannot make a name's hash.
+pub async fn reading(vault: &dyn Vault, paper: &Masked) -> anyhow::Result<KeptReading> {
+    let reading = read(&paper.lines);
+    let mut owner_hashes = Vec::with_capacity(reading.owners.len());
+    for owner in &reading.owners {
+        owner_hashes.push(name_hash(vault, &owner.name).await?);
+    }
+    Ok(KeptReading {
+        unread_reason: paper.lines.is_empty().then_some("refused"),
+        evidence: evidence(&paper.lines, &reading),
+        corp_nos: reading
+            .owners
+            .into_iter()
+            .filter_map(|owner| owner.corp_no)
+            .collect(),
+        address: reading.address.map(|(address, _)| address),
+        owner_hashes,
+    })
+}
+
+/// Keeps what the deed `document_id` says.
+///
+/// # Errors
+/// The store refuses the write.
+pub async fn record(
+    tx: &mut sqlx::PgConnection,
     document_id: Uuid,
-    job: &str,
-) -> anyhow::Result<bool> {
-    let (unread, address, hashes, corp_nos, evidence) = match reader.job(job).await? {
-        Job::Running => return Ok(false),
-        Job::Refused(why) => (Some(why), None, Vec::new(), Vec::new(), json!([])),
-        Job::Read(lines) => {
-            let reading = read(&lines);
-            let mut hashes = Vec::with_capacity(reading.owners.len());
-            for owner in &reading.owners {
-                hashes.push(name_hash(vault, &owner.name).await?);
-            }
-            let corp_nos: Vec<String> = reading
-                .owners
-                .iter()
-                .filter_map(|owner| owner.corp_no.clone())
-                .collect();
-            let evidence = evidence(&lines, &reading);
-            let address = reading.address.map(|(address, _)| address);
-            (None, address, hashes, corp_nos, evidence)
-        }
-    };
+    reading: KeptReading,
+) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO member.title_deed_reading (document_id, unread_reason, address, owner_hashes, corp_nos, evidence) \
          VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (document_id) DO NOTHING",
     )
     .bind(document_id)
-    .bind(unread)
-    .bind(address)
-    .bind(hashes)
-    .bind(corp_nos)
-    .bind(evidence)
-    .execute(pool)
+    .bind(reading.unread_reason)
+    .bind(reading.address)
+    .bind(reading.owner_hashes)
+    .bind(reading.corp_nos)
+    .bind(reading.evidence)
+    .execute(tx)
     .await?;
-    Ok(true)
-}
-
-/// Asks how the deed `document_id`'s reading goes until it is done or [`POLLS`] run out, apart from the upload.
-pub fn follow(state: AppState, document_id: Uuid, job: String) {
-    tokio::spawn(async move {
-        for wait in POLLS {
-            tokio::time::sleep(Duration::from_secs(wait)).await;
-            let settled = settle(
-                &state.pool,
-                state.reader.as_ref(),
-                state.vault.as_ref(),
-                document_id,
-                &job,
-            );
-            match settled.await {
-                Ok(false) => {}
-                Ok(true) => return,
-                Err(error) => {
-                    tracing::warn!(%document_id, error = format!("{error:#}"), "a title deed's reading");
-                    return;
-                }
-            }
-        }
-    });
+    Ok(())
 }
 
 /// `?business_id=` of the staff card.
@@ -244,7 +228,7 @@ pub struct OwnershipQuery {
     business_id: Option<Uuid>,
 }
 
-/// 직원이 직거래 매물의 소유 확인 서류(올린 등기부, 대리인이면 위임장·인감증명서)를 본다: 각 사진을 5분 동안 여는 서명 링크, 등기부는 Textract 가 읽은 소재지(배치된 `place_id`)·소유자 대조(본인인증 실명·사업자 대표·법인등록번호)·근거 상자. 결정은 직원이 한다. 볼 때마다 감사한다.
+/// 직원이 직거래 매물의 소유 확인 서류(올린 등기부, 대리인이면 위임장·인감증명서)를 본다: 각 쪽을 5분 동안 여는 서명 링크(주민등록번호 뒤 6자리는 칠해져 있다), 등기부는 Textract 가 읽은 소재지(배치된 `place_id`)·소유자 대조(본인인증 실명·사업자 대표·법인등록번호)·근거 상자. 결정은 직원이 한다. 볼 때마다 감사한다.
 #[utoipa::path(
     get,
     path = "/v1/staff/listings/{listing_id}/ownership",
@@ -260,15 +244,10 @@ pub(crate) async fn staff_ownership(
     Path(listing_id): Path<Uuid>,
     Query(query): Query<OwnershipQuery>,
 ) -> Answer<Json<Vec<Value>>> {
-    let (vault, files, reader) = (
-        state.vault.as_ref(),
-        state.files.as_ref(),
-        state.reader.as_ref(),
-    );
     Ok(Json(
         ownership(
             &state.pool,
-            (vault, files, reader),
+            &state.papers,
             &caller.staff_id,
             listing_id,
             query.business_id,
@@ -277,33 +256,33 @@ pub(crate) async fn staff_ownership(
     ))
 }
 
-/// One uploaded document's row: its id, member, kind, object, the Textract job and the card's base.
-type DocumentRow = (Uuid, Uuid, String, String, Option<String>, Value);
+/// One uploaded document's row: its id, member, kind, object, its newest masking and the card's base.
+type DocumentRow = (Uuid, Uuid, String, String, Option<i16>, Option<bool>, Value);
 
-/// The documents uploaded for `listing_id` as `staff` see them, the newest first, each with a link that opens it for
-/// [`VIEW_SECONDS`]; each look audited.
+/// The documents uploaded for `listing_id` as `staff` see them, the newest first, each with links that open its pages for
+/// five minutes; each look audited.
 ///
 /// Those of a member who left are no one's to see while they wait for the erasure.
 /// A deed with what was read in it: its location placed, its owners compared with the lister's verified name and
 /// `business_id`'s 대표 and 법인등록번호 as the tax office confirmed them. Staff decide.
 ///
 /// # Errors
-/// A read, the reader or a link fails.
+/// A read or a link fails.
 pub async fn ownership(
     pool: &PgPool,
-    (vault, files, reader): (&dyn Vault, &dyn MemberKeys, &dyn TextReader),
+    papers: &Papers,
     staff: &str,
     listing_id: Uuid,
     business_id: Option<Uuid>,
 ) -> anyhow::Result<Vec<Value>> {
-    let documents: Vec<DocumentRow> = sqlx::query_as(
-        "SELECT d.document_id, d.member_id, d.document_type, d.object_key, l.textract_job, \
-         jsonb_build_object('document_id', d.document_id, 'kind', d.document_type, 'media_type', d.media_type, \
-                            'recorded_at', d.recorded_at) \
-         FROM member.listing_document l JOIN member.broker_document d USING (document_id) \
+    let documents: Vec<DocumentRow> = sqlx::query_as(&format!(
+        "SELECT d.document_id, d.member_id, d.document_type, d.object_key, k.pages, k.waits_for IS NOT NULL, \
+         jsonb_build_object('document_id', d.document_id, 'kind', d.document_type, 'recorded_at', d.recorded_at) \
+         FROM member.listing_document l JOIN member.broker_document d USING (document_id) {} \
          JOIN member.member_current v ON v.member_id = d.member_id AND v.left_at IS NULL \
          WHERE l.listing_id = $1 ORDER BY d.recorded_at DESC, d.document_id DESC LIMIT 20",
-    )
+        papers::newest("document_id", "d.document_id")
+    ))
     .bind(listing_id)
     .fetch_all(pool)
     .await?;
@@ -318,16 +297,12 @@ pub async fn ownership(
     .fetch_optional(pool)
     .await?;
     let (representative, corp_no) = business.unwrap_or_default();
-    let lasts = Duration::from_secs(VIEW_SECONDS);
-    let expires_at = chrono::Utc::now() + lasts;
     let mut shown = Vec::with_capacity(documents.len());
-    for (document_id, member_id, kind, object, job, mut card) in documents {
-        card["url"] = json!(files.view_url(member_id, &object, lasts).await?);
-        card["url_expires_at"] = json!(expires_at);
+    for (document_id, member_id, kind, object, pages, waiting, mut card) in documents {
+        papers
+            .shown(member_id, &object, pages.zip(waiting), &mut card)
+            .await?;
         if kind == KIND {
-            if let Some(job) = &job {
-                settle(pool, reader, vault, document_id, job).await?;
-            }
             // The name the agency returned, never one the member typed.
             let lister: Option<Option<Vec<u8>>> = sqlx::query_scalar(
                 "SELECT name_hash FROM member.identity_verification WHERE member_id = $1",

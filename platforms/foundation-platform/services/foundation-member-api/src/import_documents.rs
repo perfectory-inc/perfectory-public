@@ -1,21 +1,24 @@
-//! The old Gongzzang members' document photos, kept beside their keys.
+//! The old Gongzzang members' document photos.
 //!
 //! Owner 2026-12-21, `config/gongzzang-member-import.contract.json` documents: each file a member the import made held
-//! in the old service is read from the old service's bucket and kept beside the member's key ([`MemberKeys::keep`]),
-//! so their erasure deletes it. A business registration becomes a business certificate of source `gongzzang-import`,
-//! not yet read; any other document a broker document.
-
-use std::fmt::Write as _;
+//! in the old service is read from the old service's bucket, opened, read and painted as an upload is
+//! ([`crate::papers`]) and only then kept, so nothing of it is stored as it was. A business registration becomes a
+//! business certificate of source `gongzzang-import`; any other document a broker document.
 
 use anyhow::Context as _;
 use async_trait::async_trait;
-use aws_lc_rs::digest::{digest, SHA256};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::business::BusinessRegistry;
+use crate::certificate::{self, sha256, File, Reading};
 use crate::import::{audit, left_members, made_members, skip, Report};
-use crate::vault::MemberKeys;
+use crate::papers::{self, Masked, PaperId, Papers};
+use crate::vault::Vault;
+
+/// How long one may take to open.
+const OPENS_WITHIN: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// One file an old user held: whose, what the old service called it (`license` for their own license), and its key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,15 +187,29 @@ pub fn media_type(body: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// What the old documents are read, painted and kept with.
+pub struct Tools<'a> {
+    /// Opens, reads and keeps them.
+    pub papers: &'a Papers,
+    /// Seals their numbers' first digits.
+    pub vault: &'a dyn Vault,
+    /// The tax office, asked of each certificate's business.
+    pub registry: &'a dyn BusinessRegistry,
+    /// How many pages one may have (`x-member.business_documents.pages`).
+    pub pages: usize,
+}
+
 /// Keeps each of `documents` a member the import made (and who has not left) held, once.
 ///
-/// Anyone else's, a key with no file, a bare name in both folders, and a file of another type are counted skipped by why.
+/// Anyone else's, a key with no file, a bare name in both folders, a file of another type, and one that does not open or
+/// has too many pages are counted skipped by why. The reader down stops the reading (counted): the next run reads the
+/// rest.
 ///
 /// # Errors
-/// The old bucket, the member bucket or the store cannot be read or written.
+/// The old bucket, the papers' bucket or the store cannot be read or written.
 pub async fn import_documents(
     pool: &PgPool,
-    files: &dyn MemberKeys,
+    tools: &Tools<'_>,
     old: &dyn OldFiles,
     folders: &DocumentFolders,
     documents: &[OldDocument],
@@ -229,95 +246,131 @@ pub async fn import_documents(
             continue;
         };
         let business = key.starts_with(&folders.business_registration);
-        if keep(
-            pool,
-            files,
-            member_id,
-            &document.document_type,
-            business,
+        let file = File {
             media_type,
-            body,
+            sha256: &sha256(&body),
+            bytes: i32::try_from(body.len()).context("a document past i32")?,
+            source: "gongzzang-import",
+        };
+        if held(pool, member_id, business, file.sha256).await? {
+            continue;
+        }
+        let opened = tools.papers.opener.open(&body, tools.pages, OPENS_WITHIN);
+        let Some(opened) = opened.await? else {
+            skip(report, "document:unreadable");
+            continue;
+        };
+        if opened.count > tools.pages {
+            skip(report, "document:too_many_pages");
+            continue;
+        }
+        let paper = match tools.papers.mask(opened.pages, false).await {
+            Ok(paper) => paper,
+            Err(error) => {
+                tracing::warn!(
+                    error = format!("{error:#}"),
+                    "an imported document was not read"
+                );
+                skip(report, "document:reader_unavailable");
+                break;
+            }
+        };
+        let reading = business.then(|| certificate::read(&paper.lines));
+        let kind = &document.document_type;
+        keep(
+            pool,
+            tools,
+            member_id,
+            kind,
+            &file,
+            &paper,
+            reading.as_ref(),
         )
-        .await?
-        {
-            report.documents += 1;
+        .await?;
+        report.documents += 1;
+        report.numbers_painted += u64::from(!paper.fronts.is_empty());
+        report.waiting_for_staff += u64::from(paper.waits_for.is_some());
+        if let Some(reading) = reading {
+            certificate::bear_out(
+                pool,
+                tools.vault,
+                tools.registry,
+                member_id,
+                (&paper.lines, &reading),
+                &mut report.certificates,
+            )
+            .await?;
         }
     }
     Ok(())
 }
 
-/// Keeps `body` as `member_id`'s certificate (`business`) or broker document unless they hold that file already:
-/// whether it kept it.
+/// Whether `member_id` holds the file `sha256` already.
+async fn held(pool: &PgPool, member_id: Uuid, business: bool, sha256: &str) -> sqlx::Result<bool> {
+    let table = if business {
+        "business_certificate"
+    } else {
+        "broker_document"
+    };
+    sqlx::query_scalar(&format!(
+        "SELECT EXISTS (SELECT FROM member.{table} WHERE member_id = $1 AND sha256 = $2)"
+    ))
+    .bind(member_id)
+    .bind(sha256)
+    .fetch_one(pool)
+    .await
+}
+
+/// Keeps `paper`, painted from the old `file`, as `member_id`'s certificate (it has a `reading`) or broker document.
 async fn keep(
     pool: &PgPool,
-    files: &dyn MemberKeys,
+    tools: &Tools<'_>,
     member_id: Uuid,
     document_type: &str,
-    business: bool,
-    media_type: &str,
-    body: Vec<u8>,
-) -> anyhow::Result<bool> {
-    let sha256 = digest(&SHA256, &body)
-        .as_ref()
-        .iter()
-        .fold(String::new(), |mut hex, byte| {
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        });
-    let bytes = i32::try_from(body.len()).context("a document past i32")?;
+    file: &File<'_>,
+    paper: &Masked,
+    reading: Option<&Reading>,
+) -> anyhow::Result<()> {
     let id = Uuid::now_v7();
-    let mut tx = pool.begin().await?;
-    let (object, inserted) = if business {
-        let object = format!("certificates/{id}");
-        let inserted = sqlx::query(
-            "INSERT INTO member.business_certificate \
-             (certificate_id, member_id, object_key, sha256, media_type, bytes, unread_reason, source) \
-             SELECT $1, $2, $3, $4, $5, $6, 'not_read', 'gongzzang-import' WHERE NOT EXISTS \
-             (SELECT FROM member.business_certificate WHERE member_id = $2 AND sha256 = $4)",
-        )
-        .bind(id)
-        .bind(member_id)
-        .bind(&object)
-        .bind(&sha256)
-        .bind(media_type)
-        .bind(bytes)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        (object, inserted)
+    let folder = if reading.is_some() {
+        "certificates"
     } else {
-        let object = format!("broker-licenses/{id}");
-        let inserted = sqlx::query(
+        "broker-licenses"
+    };
+    let object = format!("{folder}/{id}");
+    // The pages first: pages not kept leave no row; pages whose row then fails go with their member's erasure.
+    tools.papers.keep(member_id, &object, paper).await?;
+    let sealed = papers::seal(tools.vault, member_id, id, paper).await?;
+    let mut tx = pool.begin().await?;
+    if let Some(reading) = reading {
+        let of = (member_id, id, object.as_str());
+        certificate::record(&mut tx, of, file, (paper, sealed), reading).await?;
+    } else {
+        sqlx::query(
             "INSERT INTO member.broker_document \
              (document_id, member_id, document_type, object_key, sha256, media_type, bytes) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (member_id, sha256) DO NOTHING",
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(id)
         .bind(member_id)
         .bind(document_type)
         .bind(&object)
-        .bind(&sha256)
-        .bind(media_type)
-        .bind(bytes)
+        .bind(file.sha256)
+        .bind(file.media_type)
+        .bind(file.bytes)
         .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        (object, inserted)
-    };
-    if inserted == 0 {
-        return Ok(false);
+        .await?;
+        papers::record(&mut tx, PaperId::Document(id), paper, sealed).await?;
     }
     audit(
         &mut tx,
         member_id,
         "create",
-        &json!({ "document_id": id, "certificate": business }),
+        &json!({ "document_id": id, "certificate": reading.is_some() }),
     )
     .await?;
-    // The row waits for the file: a file not kept leaves no row; one whose row then fails goes with its member's erasure.
-    files.keep(member_id, &object, body, media_type).await?;
     tx.commit().await?;
-    Ok(true)
+    Ok(())
 }
 
 #[cfg(test)]

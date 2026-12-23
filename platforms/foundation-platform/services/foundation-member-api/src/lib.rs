@@ -38,6 +38,7 @@ pub mod inquiry;
 pub mod link;
 pub mod nice;
 mod office;
+pub mod papers;
 mod refusal;
 pub mod roster;
 mod routes;
@@ -112,6 +113,8 @@ pub struct Queries {
     claim_failures_per_day: i64,
     /// The certificate photos a member may upload in a day (`x-member.certificates.per_day`).
     certificates_per_day: i64,
+    /// The pages a certificate may have (`x-member.certificates.pages`).
+    certificate_pages: usize,
     /// The confidence (0–100) below which a field read from a certificate is the member's to check
     /// (`x-member.certificates.confidence_floor`).
     certificate_confidence_floor: f32,
@@ -119,6 +122,8 @@ pub struct Queries {
     invite_days: i32,
     /// The documents a company agent may upload in a day (`x-member.business_documents.per_day`).
     business_documents_per_day: i64,
+    /// The pages a document may have (`x-member.business_documents.pages`).
+    pub document_pages: usize,
     /// The words of a broker office's trade name (`x-member.broker_office.trade_name_words`).
     broker_office_words: Vec<String>,
     /// The roster's name of an open office's standing (`x-member.broker_office.open_status_name`).
@@ -231,6 +236,7 @@ impl Queries {
             claim_failures_per_day: positive(schema, "/x-member/claims/failures_per_day")?,
             invite_days: i32::try_from(positive(schema, "/x-member/invites/days")?)?,
             certificates_per_day: positive(schema, "/x-member/certificates/per_day")?,
+            certificate_pages: positive(schema, "/x-member/certificates/pages")?.try_into()?,
             #[allow(clippy::cast_possible_truncation)] // a confidence, 0–100
             certificate_confidence_floor: schema
                 .pointer("/x-member/certificates/confidence_floor")
@@ -239,6 +245,7 @@ impl Queries {
                 .context("config/member.contract.json has no x-member.certificates.confidence_floor in 0–100")?
                 as f32,
             business_documents_per_day: positive(schema, "/x-member/business_documents/per_day")?,
+            document_pages: positive(schema, "/x-member/business_documents/pages")?.try_into()?,
             broker_office_words: enumerated(schema, "/x-member/broker_office/trade_name_words")?,
             broker_sector_words: enumerated(schema, "/x-member/broker_office/sector_words")?,
             broker_office_open: schema
@@ -841,10 +848,8 @@ pub struct AppState {
     pub registry: Option<Arc<dyn business::BusinessRegistry>>,
     /// The tax office's 상태조회, asked when a business lists (the same registry); `None` without its key.
     pub standing: Option<Arc<dyn business::BusinessStatus>>,
-    /// Reads a registration certificate's photo (Textract).
-    pub reader: Arc<dyn certificate::TextReader>,
-    /// Keeps a member's files beside their data key, gone when they are erased (a certificate's photo).
-    pub files: Arc<dyn vault::MemberKeys>,
+    /// Opens, reads, paints and keeps members' papers.
+    pub papers: Arc<papers::Papers>,
     /// The synthetic members' sign-ins, subject to kind (contract `identity.synthetic_members`).
     pub synthetic: Arc<std::collections::HashMap<String, String>>,
     /// The members' sign-in on the product's own screens; none without the login client's token, and those routes
@@ -971,6 +976,9 @@ pub struct MemberApiSettings {
     /// Each member's data key, wrapped, outside every database backup (`s3://<bucket>/<prefix>/`).
     #[arg(long = "contact-keys", env = foundation_shared_kernel::settings::names::MEMBER_API_CONTACT_KEYS, value_parser = non_blank)]
     pub contact_keys: String,
+    /// The members' papers (`s3://<bucket>/<prefix>/`).
+    #[arg(long = "papers", env = foundation_shared_kernel::settings::names::MEMBER_API_PAPERS, value_parser = non_blank)]
+    pub papers: String,
     /// The KMS HMAC key a phone is found by.
     #[arg(long = "lookup-key", env = foundation_shared_kernel::settings::names::MEMBER_API_LOOKUP_KEY, value_parser = non_blank)]
     pub lookup_key: String,
@@ -1204,11 +1212,15 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         logins,
         vault,
         ledger: Arc::new(erasure::S3Ledger::new(&settings.erasure_ledger).await?),
-        reader: Arc::new(certificate::Textract::new().await),
-        files: Arc::new(vault::S3MemberKeys::new(&settings.contact_keys).await?),
+        papers: Arc::new(papers::Papers {
+            store: Arc::new(papers::S3Papers::new(&settings.papers).await?),
+            opener: papers::open::Opener::own()?,
+            reader: Arc::new(certificate::Textract::new().await),
+        }),
         synthetic: Arc::new(synthetic::kinds(settings.synthetic.as_deref())?),
         sign_in,
         mailbox: inquiry::mailbox(settings.inquiries.as_deref()).await?,
     };
+    tokio::spawn(papers::mask_arrived(state.clone()));
     service_shell::serve(&settings.at.listen, router(&state, identities)?).await
 }
