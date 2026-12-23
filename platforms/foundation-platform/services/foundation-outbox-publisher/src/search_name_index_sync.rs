@@ -14,7 +14,7 @@
 //! whole: written once here, not by every start of the task (`search_serving_init`).
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -123,8 +123,6 @@ struct RegionCopy {
     current_status: String,
     table: String,
     moves_table: String,
-    /// The former names a region's row does not hold yet, by its name now.
-    former_names: BTreeMap<String, Vec<String>>,
 }
 
 /// The building numbers of the roads the index names: the road address table they are read from,
@@ -799,19 +797,7 @@ fn said_regions(connection: &Connection, contract: &IndexContract) -> anyhow::Re
     Ok(said_names(regions.iter().map(|region| {
         Region {
             name: &region.name,
-            former: region
-                .aliases
-                .iter()
-                .chain(
-                    contract
-                        .regions
-                        .former_names
-                        .get(&region.name)
-                        .into_iter()
-                        .flatten(),
-                )
-                .cloned()
-                .collect(),
+            former: region.aliases.clone(),
             // Nothing stands above a 시도 (세종 has a 시군구's code).
             sido: region.name == region.display_name,
         }
@@ -1394,14 +1380,6 @@ mod tests {
         assert_eq!(of("가상").as_deref(), Some("가상특별자치도"));
         assert_eq!(of("헌군").as_deref(), Some("새시"));
         assert_eq!(of("새"), None, "a 시군구 has no short name");
-        let mut contract = index_contract()?;
-        contract.regions.former_names =
-            BTreeMap::from([("가상특별자치도".to_owned(), vec!["나라남도".to_owned()])]);
-        let said = said_regions(&connection, &contract)?;
-        assert!(
-            said.contains_key("나남") && said.contains_key("가상도"),
-            "{said:?}"
-        );
         let in_scope = scope_filter(&["99".to_owned()]);
         let touched = format!(
             "{in_scope} AND name_id IN (SELECT name_id FROM search_versions WHERE version_seq > 1)"
