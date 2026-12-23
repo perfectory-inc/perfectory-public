@@ -25,21 +25,19 @@ use anyhow::{ensure, Context};
 use foundation_publisher_core::code_change;
 use foundation_publisher_silver::{
     administrative_boundary_served_stage,
-    building_energy_stage::ENERGY,
     building_permit_stage::BUILDING_PERMITS,
     building_profile_stage::BUILDING_PROFILE,
     building_sub_parcel_stage::SUB_PARCELS,
     complex_catalog_stage,
     court_kind_stage::COURT_AUCTION,
+    dataset_folders,
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
-    factory_kind_stage::FACTORIES,
     industrial_complex_boundary_served_stage,
     kind_versions_spool_store::{self, Exported, Manifest, SpoolStore},
     kind_versions_stage::{
         build_in_parts, ensure_no_commit_tables, load_ranged, load_region, spool, spool_base,
         targets_from_spools, KindVersionsStage, NationalCheck, ResultCheck, Spooled, PLACES_SOURCE,
     },
-    land_ownership_stage::OWNERSHIP,
     land_section_stage::{
         LAND_CHARACTERISTICS, LAND_FOREST_LEDGER, LAND_PRICE, LAND_RIGHTS, LAND_TRANSFER_HISTORY,
         LAND_ZONING,
@@ -48,10 +46,8 @@ use foundation_publisher_silver::{
     parcel_boundary_served_stage::SERVED_BOUNDARIES,
     parcel_marker_stage,
     parcel_nearby_stage::{NearbyPins, Source, NEARBY, PARCEL_SOURCE},
-    parcel_panel_stage::PANEL,
     place_filter_attribute_stage, process_memory,
     real_transaction_versions_stage::REAL_TRANSACTION,
-    record_kind_stage::{DEMOLITIONS, REGISTER_MASTERS},
     regulation_zone_stage::REGULATION_ZONES,
     search_name_stage,
     unit_price_stage::UNIT_PRICE,
@@ -120,6 +116,8 @@ pub(crate) struct KindBuild {
 
 /// How a lane's table is cut into the parts that carry state.
 pub(crate) enum Partitioning {
+    /// By 시도, each its own commit, as the dataset folder of this path under `datasets/` says.
+    Folder(&'static str),
     /// By 시도: a table keyed by PNU, built a 시군구 at a time.
     Sido {
         stage: &'static (dyn KindVersionsStage + Sync),
@@ -144,25 +142,39 @@ pub(crate) enum Partitioning {
 
 impl KindBuild {
     /// The stage of a lane partitioned by 시도; `None` for a whole-table lane.
-    pub(crate) fn sido_stage(&self) -> Option<&'static (dyn KindVersionsStage + Sync)> {
-        match self.partitioning {
+    ///
+    /// # Errors
+    /// The lane's dataset folder is refused.
+    pub(crate) fn sido_stage(
+        &self,
+    ) -> anyhow::Result<Option<&'static (dyn KindVersionsStage + Sync)>> {
+        Ok(match self.partitioning {
+            Partitioning::Folder(path) => Some(dataset_folders::stage(path)?),
             Partitioning::Sido { stage, .. } => Some(stage),
             Partitioning::Whole { .. } => None,
-        }
+        })
     }
 
     /// The lane's own result checks.
-    pub(crate) fn result_checks(&self) -> Vec<ResultCheck> {
-        match self.partitioning {
+    ///
+    /// # Errors
+    /// The lane's dataset folder is refused.
+    pub(crate) fn result_checks(&self) -> anyhow::Result<Vec<ResultCheck>> {
+        Ok(match self.partitioning {
+            Partitioning::Folder(path) => dataset_folders::stage(path)?.result_checks(),
             Partitioning::Sido { stage, .. } => stage.result_checks(),
             Partitioning::Whole { stage, .. } => stage.result_checks(),
-        }
+        })
     }
 
     /// The lane's checks of the whole build; a whole-table lane's result checks already judge it.
-    pub(crate) fn national_checks(&self) -> Vec<NationalCheck> {
-        self.sido_stage()
-            .map_or_else(Vec::new, KindVersionsStage::national_checks)
+    ///
+    /// # Errors
+    /// The lane's dataset folder is refused.
+    pub(crate) fn national_checks(&self) -> anyhow::Result<Vec<NationalCheck>> {
+        Ok(self
+            .sido_stage()?
+            .map_or_else(Vec::new, KindVersionsStage::national_checks))
     }
 }
 
@@ -183,6 +195,7 @@ pub(crate) async fn run_named(job: &str) -> anyhow::Result<()> {
 /// Builds and appends `kind`'s changed keys.
 pub(crate) async fn run(kind: &KindBuild) -> anyhow::Result<()> {
     let built = match kind.partitioning {
+        Partitioning::Folder(path) => run_by_sido(kind, dataset_folders::stage(path)?, true).await,
         Partitioning::Sido {
             stage,
             per_sido_commits,

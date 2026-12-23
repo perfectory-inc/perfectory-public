@@ -9,10 +9,7 @@ pub(crate) const REGISTER_MASTERS_BUILD: KindBuild = KindBuild {
     lane: Serves::ByPnuLane("parcel-register-masters"),
     replaced: "gold.parcel_register_masters",
     job: "build-parcel-register-masters-versions",
-    partitioning: Partitioning::Sido {
-        stage: &REGISTER_MASTERS,
-        per_sido_commits: true,
-    },
+    partitioning: Partitioning::Folder("by-pnu/register-masters"),
 };
 
 /// Lane 2: the 철거·멸실 reports.
@@ -21,10 +18,7 @@ pub(crate) const DEMOLITIONS_BUILD: KindBuild = KindBuild {
     lane: Serves::ByPnuLane("parcel-demolitions"),
     replaced: "gold.parcel_demolitions",
     job: "build-parcel-demolitions-versions",
-    partitioning: Partitioning::Sido {
-        stage: &DEMOLITIONS,
-        per_sido_commits: true,
-    },
+    partitioning: Partitioning::Folder("by-pnu/demolitions"),
 };
 
 /// Lane 3: the building energy.
@@ -33,10 +27,7 @@ pub(crate) const ENERGY_BUILD: KindBuild = KindBuild {
     lane: Serves::ByPnuLane("parcel-energy"),
     replaced: "gold.parcel_energy",
     job: "build-parcel-energy-versions",
-    partitioning: Partitioning::Sido {
-        stage: &ENERGY,
-        per_sido_commits: true,
-    },
+    partitioning: Partitioning::Folder("by-pnu/energy"),
 };
 
 /// Lane 4: the 부속지번, read from both of a link's parcels.
@@ -72,10 +63,7 @@ pub(crate) const PARCEL_PANEL_BUILD: KindBuild = KindBuild {
     lane: Serves::Table("gold.parcel_profile"),
     replaced: "gold.parcel_panel",
     job: "build-parcel-panel-versions",
-    partitioning: Partitioning::Sido {
-        stage: &PANEL,
-        per_sido_commits: true,
-    },
+    partitioning: Partitioning::Folder("by-pnu/parcel-land"),
 };
 
 /// The building panel's versions table, the building profile:
@@ -100,10 +88,7 @@ pub(crate) const OWNERSHIP_BUILD: KindBuild = KindBuild {
     lane: Serves::ByPnuLane("parcel-ownership"),
     replaced: "gold.parcel_ownership",
     job: "build-parcel-ownership-versions",
-    partitioning: Partitioning::Sido {
-        stage: &OWNERSHIP,
-        per_sido_commits: true,
-    },
+    partitioning: Partitioning::Folder("by-pnu/ownership"),
 };
 
 /// The 용도지역 kind, a land section of the parcel profile built by its one copy
@@ -203,10 +188,7 @@ pub(crate) const FACTORIES_BUILD: KindBuild = KindBuild {
     lane: Serves::ByPnuLane("parcel-factories"),
     replaced: "gold.parcel_factories",
     job: "build-parcel-factories-versions",
-    partitioning: Partitioning::Sido {
-        stage: &FACTORIES,
-        per_sido_commits: true,
-    },
+    partitioning: Partitioning::Folder("by-pnu/factories"),
 };
 
 /// Lane 8: the 공매 rounds, built as of an instant.

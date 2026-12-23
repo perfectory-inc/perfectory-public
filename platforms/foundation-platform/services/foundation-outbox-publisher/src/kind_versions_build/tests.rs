@@ -62,7 +62,7 @@ const LANES: [&KindBuild; 17] = [
 fn every_lane_s_stage_carries_the_place_id_its_table_has() -> anyhow::Result<()> {
     for kind in LANES {
         let stage = kind
-            .sido_stage()
+            .sido_stage()?
             .context("a lane of LANES is partitioned by 시도")?;
         let has = contract(kind.replaced)?
             .columns
@@ -102,13 +102,16 @@ fn an_explanation_is_judged_only_where_it_alone_can_explain() {
 #[test]
 fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<()> {
     for kind in LANES {
-        let Partitioning::Sido {
-            stage,
-            per_sido_commits,
-        } = kind.partitioning
-        else {
-            anyhow::bail!("{} is a lane of LANES, partitioned by 시도", kind.table);
-        };
+        let stage = kind
+            .sido_stage()?
+            .context("a lane of LANES is partitioned by 시도")?;
+        let per_sido_commits = !matches!(
+            kind.partitioning,
+            Partitioning::Sido {
+                per_sido_commits: false,
+                ..
+            }
+        );
         let national = stage.national_checks();
         if per_sido_commits {
             assert!(national.is_empty(), "{}", kind.table);
@@ -202,6 +205,7 @@ fn every_lakekeeper_input_a_build_reads_is_one_its_lane_may_select() -> anyhow::
             .map(|(id, _)| id.as_str())
             .with_context(|| format!("no AWS lane runs {}", kind.job))?;
         let inputs = match kind.partitioning {
+            Partitioning::Folder(path) => dataset_folders::stage(path)?.inputs(),
             Partitioning::Sido { stage, .. } => stage.inputs(),
             Partitioning::Whole { stage, .. } => stage.inputs(),
         };
@@ -283,7 +287,7 @@ fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> any
         // The coverage is judged on a table keyed by PNU first that serves sections (`*_json`),
         // but for one held to its placed input's PNUs (`input_pnus_check`).
         let versions = contract(kind.table)?;
-        let held_to_input = kind.result_checks().iter().any(|check| {
+        let held_to_input = kind.result_checks()?.iter().any(|check| {
             check.name == foundation_publisher_silver::kind_versions_stage::INPUT_PNUS_CHECK
         });
         let sections = content_columns(versions)
@@ -300,15 +304,13 @@ fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> any
         );
     }
     for kind in LANES {
-        if let Partitioning::Sido { stage, .. } = kind.partitioning {
-            for check in stage.national_checks() {
-                if let Some(gate) = check.bound {
-                    assert!(
-                        judges(gate, kind.table)?,
-                        "{gate} does not name {}",
-                        kind.table
-                    );
-                }
+        for check in kind.national_checks()? {
+            if let Some(gate) = check.bound {
+                assert!(
+                    judges(gate, kind.table)?,
+                    "{gate} does not name {}",
+                    kind.table
+                );
             }
         }
     }

@@ -90,7 +90,7 @@ fn sido_column(table: &str, keys: &[&str]) -> anyhow::Result<&'static str> {
         .find(|kind| kind.table == table)
         .and_then(|kind| match kind.partitioning {
             Partitioning::Whole { sido_column, .. } => sido_column,
-            Partitioning::Sido { .. } => None,
+            Partitioning::Folder(_) | Partitioning::Sido { .. } => None,
         })
         .with_context(|| {
             format!("no key of {keys:?} holds a 시도 code ({SIDO_COLUMNS:?}) and {table} declares no 시도 column")

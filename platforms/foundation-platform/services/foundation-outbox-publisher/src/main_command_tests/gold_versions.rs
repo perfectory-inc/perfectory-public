@@ -13,30 +13,6 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
         ("build-place-id-versions", Command::BuildPlaceIdVersions),
         ("build-place-link-versions", Command::BuildPlaceLinkVersions),
         (
-            "build-parcel-register-masters-dataset-versions",
-            Command::BuildRegisterMastersDatasetVersions,
-        ),
-        (
-            "build-parcel-demolitions-dataset-versions",
-            Command::BuildDemolitionsDatasetVersions,
-        ),
-        (
-            "build-parcel-energy-dataset-versions",
-            Command::BuildEnergyDatasetVersions,
-        ),
-        (
-            "build-parcel-factories-dataset-versions",
-            Command::BuildFactoriesDatasetVersions,
-        ),
-        (
-            "build-parcel-ownership-dataset-versions",
-            Command::BuildOwnershipDatasetVersions,
-        ),
-        (
-            "build-parcel-land-dataset-versions",
-            Command::BuildParcelLandDatasetVersions,
-        ),
-        (
             "build-unit-official-price-versions",
             Command::BuildUnitOfficialPriceVersions,
         ),

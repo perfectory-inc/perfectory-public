@@ -1,13 +1,20 @@
-//! The parcel panel's rules on synthetic inputs (PNUs under `99999`): each section as the Spark job
-//! folds it, the current rows chosen per 시도 (an older release and a removal marker), a renumbered
-//! code on the served parcel, an unserved PNU left out, the refusals, the partial diff, and a digest
-//! every content column moves. The national judgement against the Spark job is its takeover verdict.
+//! The parcel document's land part on synthetic inputs (PNUs under `99999`): each section's rules, the
+//! current rows chosen per 시도 (an older release and a removal marker), a renumbered code on the served
+//! parcel, an unserved PNU left out, the refusals and the partial diff.
 
+use std::collections::BTreeMap;
+
+use anyhow::Context;
 use duckdb::Connection;
 use serde_json::{json, Value};
 
-use super::*;
-use crate::kind_versions_stage::{ensure_no_commit_tables, read_for_test, KindVersionsStage};
+use super::super::current_names;
+use crate::{
+    dataset_stage::DatasetStage,
+    kind_versions_stage::{
+        changed_for_test, ensure_no_commit_tables, read_for_test, KindVersionsStage,
+    },
+};
 
 pub const EDITION: &str = "synthetic__parcel-209906";
 pub const P1: &str = "9999910100100010000";
@@ -18,7 +25,20 @@ const OLD_CODE_PNU: &str = "9999910200100010000";
 const P4: &str = "9999910100100040000";
 const UNSERVED: &str = "9999910100100030000";
 
-/// Every input of the panel, as local tables (`Source::Local`), with `extra` statements after.
+/// The stage of the folder these rules are the documents of.
+fn folder() -> anyhow::Result<&'static DatasetStage> {
+    crate::dataset_folders::stage("by-pnu/parcel-land")
+}
+
+/// The lane's bake reads the numbers at the snapshot the documents' commit pins.
+#[test]
+fn the_documents_commit_pins_the_numbers_they_are_found_by() -> anyhow::Result<()> {
+    let numbers = lakehouse_domain::GOLD_PLACE_NUMBER.table_name.as_str();
+    assert!(folder()?.inputs().contains(&numbers));
+    Ok(())
+}
+
+/// Every input of the document, as local tables (`Source::Local`), with `extra` statements after.
 pub fn load(connection: &Connection, extra: &str) -> anyhow::Result<()> {
     let places = crate::place_id_join::test_places(&[P1, P2, P3, P4], &[UNSERVED]);
     connection.execute_batch(&format!(
@@ -130,9 +150,9 @@ pub fn built(connection: &Connection) -> anyhow::Result<BTreeMap<String, Value>>
 }
 
 pub fn build_all(connection: &Connection) -> anyhow::Result<BTreeMap<String, Value>> {
-    let read = read_for_test(&PANEL, connection, EDITION, "")?;
+    let read = read_for_test(folder()?, connection, EDITION, "")?;
     assert_eq!(read.served_parcels, 4);
-    PANEL.build(
+    folder()?.build(
         connection,
         true,
         "999990000000000001",
@@ -235,41 +255,13 @@ fn every_section_is_folded_as_the_spark_job_folds_it() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[test]
-fn two_valid_rows_of_one_parcel_and_a_missing_parcel_sequence_are_refused() -> anyhow::Result<()> {
-    for (extra, refusal) in [
-        (
-            format!(
-                "INSERT INTO silver_land_characteristic VALUES ('{P1}', '대', 3.0, NULL, NULL, NULL, \
-                 NULL, 's1', TIMESTAMP '2099-01-01', NULL);"
-            ),
-            "duplicate PNU rows",
-        ),
-        (
-            format!(
-                "INSERT INTO silver_land_transfer_history VALUES ('{P1}', 9, ' ', '1', 'x', NULL, NULL, \
-                 '대', 1.0, NULL, 's1', TIMESTAMP '2099-01-01', NULL);"
-            ),
-            "without parcel_history_seq",
-        ),
-    ] {
-        let connection = Connection::open_in_memory()?;
-        load(&connection, &extra)?;
-        let Err(refused) = build_all(&connection) else {
-            anyhow::bail!("{refusal}: taken");
-        };
-        assert!(format!("{refused:#}").contains(refusal), "{refused:#}");
-    }
-    Ok(())
-}
-
 /// Between two reads, a changed row, a zone code whose anchor moved and a 법정동 whose name moved
 /// name their PNUs; the rest is not rebuilt.
 #[test]
 fn a_partial_run_names_the_parcels_whose_inputs_moved() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     load(&connection, "")?;
-    read_for_test(&PANEL, &connection, EDITION, "_old")?;
+    read_for_test(folder()?, &connection, EDITION, "_old")?;
     load(
         &connection,
         &format!(
@@ -280,17 +272,14 @@ fn a_partial_run_names_the_parcels_whose_inputs_moved() -> anyhow::Result<()> {
                WHERE region_cd = '9999910300' AND snapshot_date = DATE '2099-02-01';"
         ),
     )?;
-    read_for_test(&PANEL, &connection, EDITION, "")?;
-    assert_eq!(
-        crate::kind_versions_stage::changed_for_test(&PANEL, &connection)?,
-        3
-    );
+    read_for_test(folder()?, &connection, EDITION, "")?;
+    assert_eq!(changed_for_test(folder()?, &connection)?, 3);
     let named: Vec<String> = connection
         .prepare("SELECT pnu FROM targets ORDER BY pnu")?
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
     assert_eq!(named, [P1, P4, P3]);
-    PANEL.build(
+    folder()?.build(
         &connection,
         false,
         "999990000000000002",
@@ -304,49 +293,6 @@ fn a_partial_run_names_the_parcels_whose_inputs_moved() -> anyhow::Result<()> {
     assert_eq!(rows[P1]["price_json"]["base_year"], 2100);
     assert_eq!(rows[P4]["zonings_json"][0]["anchor_code"], "UQD001");
     assert_eq!(rows[P3]["legal_dong_json"]["name"], "합성시 다른동");
-    Ok(())
-}
-
-/// The digest is of every content column: changing any one of them changes it, and a stamp does not.
-#[test]
-fn every_content_column_moves_the_row_digest() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
-    let columns = content_columns();
-    let digest = |values: &[String]| -> anyhow::Result<String> {
-        let select = columns
-            .iter()
-            .zip(values)
-            .map(|(column, value)| format!("{value} AS {column}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        Ok(connection.query_row(
-            &format!("SELECT {} FROM (SELECT {select})", row_digest_sql()),
-            [],
-            |row| row.get(0),
-        )?)
-    };
-    let base: Vec<String> = columns
-        .iter()
-        .map(|column| match *column {
-            "area_m2" | "land_right_total" => "CAST(1 AS BIGINT)".to_owned(),
-            other => format!("'{other}'"),
-        })
-        .collect();
-    let first = digest(&base)?;
-    assert_eq!(first.len(), 64);
-    for (index, column) in columns.iter().enumerate() {
-        for changed in ["NULL".to_owned(), "CAST('other' AS VARCHAR)".to_owned()] {
-            let mut values = base.clone();
-            values[index] =
-                if matches!(*column, "area_m2" | "land_right_total") && changed != "NULL" {
-                    "CAST(2 AS BIGINT)".to_owned()
-                } else {
-                    changed.clone()
-                };
-            assert_ne!(digest(&values)?, first, "{column} = {changed}");
-        }
-    }
-    assert!(!columns.contains(&"source_snapshot_id") && !columns.contains(&"published_at_utc"));
     Ok(())
 }
 
@@ -386,21 +332,18 @@ INSERT INTO gold_place_id_bridge VALUES
 "
         ),
     )?;
-    let read = read_for_test(&PANEL, &connection, EDITION, "")?;
+    let read = read_for_test(folder()?, &connection, EDITION, "")?;
     assert_eq!(read.served_parcels, 7);
-    PANEL.build(
+    folder()?.build(
         &connection,
         true,
         "999990000000000001",
         "2099-03-01T00:00:00Z",
     )?;
-    let counts: Vec<(String, i64, i64, i64)> = connection
-        .prepare(CURRENT_NAME_SQL)?
-        .query_map([], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-        })?
-        .collect::<Result<_, _>>()?;
-    assert_eq!(counts, [("99".to_owned(), 7, 1, 2)]);
+    assert_eq!(
+        current_names(&connection, "legal_dongs")?,
+        [("99".to_owned(), 7, 1, 2)]
+    );
     ensure_no_commit_tables(&connection)?;
     let rows = built(&connection)?;
     assert_eq!(
@@ -410,5 +353,137 @@ INSERT INTO gold_place_id_bridge VALUES
     assert_eq!(rows[RETIRED]["legal_dong_json"], Value::Null);
     assert_eq!(rows[SPLIT]["legal_dong_json"], Value::Null);
     assert_eq!(rows[P3]["legal_dong_json"]["name"], "합성시 새동");
+    Ok(())
+}
+
+#[test]
+fn a_zone_is_listed_under_the_anchor_its_code_s_walk_reaches() -> anyhow::Result<()> {
+    let connection = Connection::open_in_memory()?;
+    // Beside the made-up inputs' own codes: a walk longer than the bound, one just inside it, a loop, a code listed twice
+    // with two parents, and a parent that is no code of the list but is an anchor.
+    let chain = |name: &str, steps: usize| -> String {
+        (0..steps)
+            .map(|step| {
+                let parent = if step + 1 == steps {
+                    "UQA100".to_owned()
+                } else {
+                    format!("{name}{}", step + 1)
+                };
+                format!("('{name}{step}', '{parent}', TIMESTAMP '2099-01-01', NULL), ")
+            })
+            .collect::<Vec<_>>()
+            .concat()
+    };
+    let codes = format!(
+        "{}{}('LOOP1', 'LOOP2', TIMESTAMP '2099-01-01', NULL), ('LOOP2', 'LOOP1', TIMESTAMP '2099-01-01', NULL), \
+         ('TWICE', 'UQA100', TIMESTAMP '2099-01-01', NULL), ('TWICE', 'UQB001', TIMESTAMP '2099-01-01', NULL), \
+         ('LISTED', ' UQA400 ', TIMESTAMP '2099-01-01', NULL)",
+        chain("IN", 15),
+        chain("OUT", 16)
+    );
+    let on_parcel = ["IN0", "OUT0", "LOOP1", "TWICE", "LISTED"]
+        .map(|code| {
+            format!("('9999910100100040000', '2', '{code}', ' {code} ', 's2', TIMESTAMP '2099-02-01', NULL)")
+        })
+        .join(", ");
+    load(
+        &connection,
+        &format!(
+            "INSERT INTO silver_land_use_zone_code VALUES {codes}; INSERT INTO silver_land_use_plan VALUES {on_parcel};"
+        ),
+    )?;
+    let held = build_all(&connection)?[P4]["zonings_json"].to_string();
+    for (code, anchored) in [
+        ("IN0", true),
+        ("OUT0", false),
+        ("LOOP1", false),
+        ("TWICE", true),
+        ("LISTED", true),
+    ] {
+        assert_eq!(
+            held.contains(&format!("\"{code}\"")),
+            anchored,
+            "{code}: {held}"
+        );
+    }
+    Ok(())
+}
+
+/// The parcels a partial run builds again between two reads, the made-up inputs with `before` and with `after`.
+fn moved_parcels(before: &str, after: &str) -> anyhow::Result<Vec<String>> {
+    let connection = Connection::open_in_memory()?;
+    load(&connection, before)?;
+    read_for_test(folder()?, &connection, EDITION, "_old")?;
+    load(&connection, after)?;
+    read_for_test(folder()?, &connection, EDITION, "")?;
+    changed_for_test(folder()?, &connection)?;
+    let named = connection
+        .prepare("SELECT pnu FROM targets ORDER BY pnu")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(named)
+}
+
+#[test]
+fn a_code_whose_anchor_moved_names_the_parcels_that_hold_it() -> anyhow::Result<()> {
+    // One code of the parcel's own, and one between it and its anchor that no parcel holds.
+    const BETWEEN: &str = "\
+        UPDATE silver_land_use_zone_code SET parent_ucode = 'UQC100' WHERE ucode = 'UQC110'; \
+        INSERT INTO silver_land_use_zone_code VALUES ('UQC100', 'UQC001', TIMESTAMP '2099-01-01', NULL);";
+    for moved in ["UQC110", "UQC100"] {
+        let after = format!(
+            "{BETWEEN} UPDATE silver_land_use_zone_code SET parent_ucode = 'UQD001' WHERE ucode = '{moved}';"
+        );
+        assert_eq!(moved_parcels(BETWEEN, &after)?, [P4], "{moved}");
+    }
+    Ok(())
+}
+
+/// The bridge says the place of the first parcel stands under a code of another 법정동 now.
+const RENUMBERED: &str = "\
+    INSERT INTO gold_place_id_bridge VALUES \
+      ('parcel', '99', 'moved', '9999910100100010000', '2098-01-01', '2099-01-01', NULL, 'r', NULL, NULL, 1, NULL), \
+      ('parcel', '99', 'moved', '9999910300100990000', '2099-01-01', NULL, NULL, 'r', NULL, NULL, 1, NULL);";
+const RENAMED: &str = "\
+    UPDATE silver_legal_dong_code SET full_name = '합성시 다른동' \
+      WHERE region_cd = '9999910300' AND snapshot_date = DATE '2099-02-01';";
+
+#[test]
+fn a_moved_name_or_official_number_names_its_parcels() -> anyhow::Result<()> {
+    for (before, after, expected) in [
+        ("", RENAMED.to_owned(), vec![P3]),
+        ("", RENUMBERED.to_owned(), vec![P1]),
+        // The name moved for the parcel that stands in the 동 and for the one numbered into it.
+        (RENUMBERED, format!("{RENUMBERED}{RENAMED}"), vec![P1, P3]),
+    ] {
+        assert_eq!(moved_parcels(before, &after)?, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn two_rows_of_a_parcel_and_a_transfer_without_its_sequence_are_refused() -> anyhow::Result<()> {
+    for (extra, refusal) in [
+        (
+            "INSERT INTO silver_land_characteristic FROM silver_land_characteristic WHERE area_m2 > 0;",
+            "토지특성",
+        ),
+        (
+            "INSERT INTO silver_land_forest_ledger FROM silver_land_forest_ledger WHERE co_owner_count > 0;",
+            "임야대장",
+        ),
+        (
+            "INSERT INTO silver_land_transfer_history VALUES ('9999910100100010000', 9, ' ', '1', 'x', NULL, NULL, \
+             '대', 1.0, NULL, 's1', TIMESTAMP '2099-01-01', NULL);",
+            "토지이동이력",
+        ),
+    ] {
+        let connection = Connection::open_in_memory()?;
+        load(&connection, extra)?;
+        let Err(why) = build_all(&connection) else {
+            anyhow::bail!("{refusal}: taken");
+        };
+        assert!(format!("{why:#}").contains(refusal), "{why:#}");
+    }
     Ok(())
 }

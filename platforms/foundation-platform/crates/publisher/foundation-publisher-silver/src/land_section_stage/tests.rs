@@ -1,5 +1,5 @@
 //! Each land section's own kind build on the parcel profile's synthetic inputs (PNUs under
-//! `99999`, `parcel_panel_stage::tests::load`): a row exactly where the profile's section is present,
+//! `99999`, `dataset_stage::tests::load`): a row exactly where the profile's section is present,
 //! holding the profile's document (one copy of each section's rules), the kind line's columns, and the
 //! section's refusals.
 
@@ -10,8 +10,8 @@ use duckdb::Connection;
 use serde_json::{Map, Value};
 
 use super::*;
+use crate::dataset_stage::tests::{build_all, built, load, EDITION, P1};
 use crate::kind_versions_stage::{ensure_no_commit_tables, read_for_test, KindVersionsStage};
-use crate::parcel_panel_stage::tests::{build_all, built, load, EDITION, P1};
 
 /// Each section's kind line (`config/r2-connections.contract.json` `by_pnu_lanes`).
 const LANES: [(&str, &LandSection); 6] = [

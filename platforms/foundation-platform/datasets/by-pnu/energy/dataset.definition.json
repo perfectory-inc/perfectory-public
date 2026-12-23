@@ -61,7 +61,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_energy_stage.rs",
+        "platforms/foundation-platform/datasets/by-pnu/energy/document.sql",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
@@ -87,7 +87,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_energy_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/energy/document.sql"
       ],
       "description": "전기 사용량 행을 서빙 법정동 코드로 다시 매겨 필지·월마다 더한다(DuckDB). 행이 바뀐 PNU 만 다시 짓는다."
     },
@@ -97,7 +97,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_energy_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/energy/document.sql"
       ],
       "description": "가스 사용량 행을 서빙 법정동 코드로 다시 매겨 필지·월마다 더한다(DuckDB). 행이 바뀐 PNU 만 다시 짓는다."
     },
@@ -117,7 +117,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_energy_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/energy/document.sql"
       ],
       "description": "재편으로 바뀐 코드의 행을 서빙 코드로 읽는다. 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
     },
@@ -168,7 +168,7 @@
       "versions_table": true,
       "versions_twin": "gold.parcel_energy_use",
       "gold_table": "gold.parcel_energy_use",
-      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/building_energy_stage/tests.rs"
+      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/dataset_stage/tests/energy.rs"
     }
   },
   "published_schemas": [
@@ -179,7 +179,7 @@
       "major": 1,
       "owner": {
         "lane": "parcel-energy",
-        "producer": "crates/publisher/foundation-publisher-silver/src/building_energy_stage.rs"
+        "producer": "datasets/by-pnu/energy/document.sql"
       },
       "revision": {
         "major": 1,

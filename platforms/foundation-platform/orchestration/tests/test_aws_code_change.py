@@ -66,7 +66,7 @@ def adopts(lanes):
             continue
         build = lane.get("environment", {}).get(code_versions.SELECTOR)
         modules = ({(code_versions.ENTRY_CRATE, code_versions.KIND_REGISTRY_PARENT)}
-                   if build in code_versions._kind_stages(PLATFORM) else
+                   if build in {**code_versions._kind_stages(PLATFORM), **code_versions._kind_folders(PLATFORM)} else
                    code_versions.arm_modules(PLATFORM, build) if build else code_versions.entry(PLATFORM, lane))
         files = set().union(*(code_versions._with_children(PLATFORM, crate, path) for crate, path in modules))
         found[name] = any(decides(each) for each in files)

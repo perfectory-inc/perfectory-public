@@ -1,19 +1,28 @@
 //! The registered-factory kind's rules on synthetic inputs (PNUs under `99999`, editions in 2099):
 //! the newest edition only, factories by name, a repeat once, blanks null, a renumbered code on the
 //! served parcel, an unserved or unplaced row left out, the place id, the bytes Spark writes, the
-//! bound, and the partial diff. The national judgement against the Spark job is its takeover
-//! verdict.
+//! bound, and the partial diff.
 
 use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
-use super::*;
-use crate::kind_versions_stage::{read_for_test, KindVersionsStage};
+use crate::{
+    dataset_stage::DatasetStage,
+    kind_versions_stage::{read_for_test, KindVersionsStage},
+};
 
 const EDITION: &str = "synthetic__parcel-209906";
 const SITE_PNU: &str = "9999910100100010000";
 const MOVED_PNU: &str = "9999910300100010000";
 const NEWEST: &str = "20991231";
+
+/// The stage of the folder these rules are the documents of.
+fn folder() -> anyhow::Result<&'static DatasetStage> {
+    crate::dataset_folders::stage("by-pnu/factories")
+}
+
+/// The factories a document lists.
+const RECORD_BOUND: u32 = 50;
 
 /// One factory row: edition, loaded at, then the PNU, 회사명, 단지명 and 생산품 as SQL literals.
 type Factory<'a> = [&'a str; 6];
@@ -126,7 +135,7 @@ fn built(connection: &Connection) -> anyhow::Result<Vec<Built>> {
 }
 
 fn build(connection: &Connection, all: bool) -> anyhow::Result<()> {
-    FACTORIES.build(
+    folder()?.build(
         connection,
         all,
         "999990000000000001",
@@ -138,8 +147,8 @@ fn build(connection: &Connection, all: bool) -> anyhow::Result<()> {
 fn a_document_is_spark_s_bytes_by_name_with_blanks_null_and_the_place_id() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     load(&connection, &factories())?;
-    let read = read_for_test(&FACTORIES, &connection, EDITION, "")?;
-    assert_eq!((read.served_parcels, read.rows), (2, 3));
+    let read = read_for_test(folder()?, &connection, EDITION, "")?;
+    assert_eq!(read.served_parcels, 2);
     build(&connection, true)?;
     crate::kind_versions_stage::ensure_no_commit_tables(&connection)?;
     let rows = built(&connection)?;
@@ -153,18 +162,18 @@ fn a_document_is_spark_s_bytes_by_name_with_blanks_null_and_the_place_id() -> an
     // The lane's `spark_held_test`: exactly the registered schema's fields, as
     // the deleted Spark job's test held it.
     let schema: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../contracts/schema-registry/parcel_factories_by_pnu/1/1.schema.json"
+        "../../../../../../contracts/schema-registry/parcel_factories_by_pnu/1/1.schema.json"
     ))?;
     let (mut recorded, mut written) = (
         std::collections::BTreeSet::new(),
         std::collections::BTreeSet::new(),
     );
-    crate::building_energy_stage::tests::schema_paths(
+    crate::dataset_stage::tests::schema_paths(
         &schema["properties"]["factories"],
         "factories",
         &mut recorded,
     );
-    crate::building_energy_stage::tests::json_paths(
+    crate::dataset_stage::tests::json_paths(
         &serde_json::from_str(document)?,
         "factories",
         &mut written,
@@ -193,22 +202,6 @@ fn a_document_is_spark_s_bytes_by_name_with_blanks_null_and_the_place_id() -> an
         serde_json::to_string(document)?
     );
     assert_eq!(digest, &format!("{:x}", Sha256::digest(content.as_bytes())));
-    // The kind's result check: what the build wrote keeps the bound, and a document that counts
-    // fewer than it lists breaches, by PNU.
-    let checks = FACTORIES.result_checks();
-    assert_eq!(checks.len(), 1);
-    let check = &checks[0];
-    assert!(check.blocking);
-    let breaches =
-        |connection: &Connection| connection.query_row(&check.sql, [], |row| row.get::<_, i64>(0));
-    assert_eq!(breaches(&connection)?, 0);
-    connection.execute_batch(&format!(
-        "UPDATE built SET factory_total = 1 WHERE pnu = '{SITE_PNU}';"
-    ))?;
-    assert_eq!(breaches(&connection)?, 1);
-    let samples = check.samples_sql.clone().unwrap_or_default();
-    let pnu: String = connection.query_row(&samples, [], |row| row.get(0))?;
-    assert_eq!(pnu, SITE_PNU);
     Ok(())
 }
 
@@ -225,7 +218,7 @@ fn the_open_period_wins_else_the_latest_closed_one() -> anyhow::Result<()> {
             ("P-THEN", MOVED_PNU, "2098-01-01", Some("2099-01-01")),
         ],
     )?;
-    read_for_test(&FACTORIES, &connection, EDITION, "")?;
+    read_for_test(folder()?, &connection, EDITION, "")?;
     build(&connection, true)?;
     let ids: Vec<Option<String>> = built(&connection)?.into_iter().map(|row| row.3).collect();
     assert_eq!(ids, [Some("P-2099".to_owned()), Some("P-NOW".to_owned())]);
@@ -254,7 +247,7 @@ fn a_parcel_keeps_the_first_factories_by_name_up_to_the_bound_and_counts_all() -
         })
         .collect();
     load(&connection, &many)?;
-    read_for_test(&FACTORIES, &connection, EDITION, "")?;
+    read_for_test(folder()?, &connection, EDITION, "")?;
     build(&connection, true)?;
     let rows = built(&connection)?;
     let document: serde_json::Value = serde_json::from_str(&rows[0].1)?;
@@ -286,11 +279,11 @@ fn a_partial_run_names_the_pnus_whose_factories_parcels_or_place_ids_changed() -
 {
     let connection = Connection::open_in_memory()?;
     load(&connection, &factories())?;
-    read_for_test(&FACTORIES, &connection, EDITION, "_old")?;
+    read_for_test(folder()?, &connection, EDITION, "_old")?;
     // Nothing changed: no PNU to rebuild.
-    read_for_test(&FACTORIES, &connection, EDITION, "")?;
+    read_for_test(folder()?, &connection, EDITION, "")?;
     assert_eq!(
-        crate::kind_versions_stage::changed_for_test(&FACTORIES, &connection)?,
+        crate::kind_versions_stage::changed_for_test(folder()?, &connection)?,
         0
     );
     // A new edition where 나공업 left the site; the place id of the renumbered parcel is released.
@@ -310,9 +303,9 @@ fn a_partial_run_names_the_pnus_whose_factories_parcels_or_place_ids_changed() -
             ("P-NEW", MOVED_PNU, "2099-06-01", None),
         ],
     )?;
-    read_for_test(&FACTORIES, &connection, EDITION, "")?;
+    read_for_test(folder()?, &connection, EDITION, "")?;
     assert_eq!(
-        crate::kind_versions_stage::changed_for_test(&FACTORIES, &connection)?,
+        crate::kind_versions_stage::changed_for_test(folder()?, &connection)?,
         2
     );
     build(&connection, false)?;
@@ -423,17 +416,5 @@ fn each_group_reads_its_own_newest_edition() -> anyhow::Result<()> {
             ("2".to_owned(), "2099-01-01".to_owned())
         ]
     );
-    Ok(())
-}
-
-#[test]
-fn the_dataset_folder_builds_the_rows_of_the_stage() -> anyhow::Result<()> {
-    use crate::dataset_stage::{factories as folder, tests::beside_stage};
-
-    let connection = Connection::open_in_memory()?;
-    load(&connection, &factories())?;
-    let [(documents, placed), one_side] =
-        beside_stage(&connection, &FACTORIES, &folder()?, EDITION)?;
-    assert_eq!((documents, placed, one_side), (2, 1, (0, 0)));
     Ok(())
 }

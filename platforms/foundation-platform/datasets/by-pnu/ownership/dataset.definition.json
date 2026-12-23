@@ -48,7 +48,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_ownership_stage.rs",
+        "platforms/foundation-platform/datasets/by-pnu/ownership/document.sql",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
@@ -74,7 +74,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_ownership_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/ownership/document.sql"
       ],
       "description": "필지의 현재 소유 행(가장 새 판의 행 전부)을 서빙 법정동 코드로 다시 매겨 공유인 목록과 호 소유자 소유구분별 수로 접는다(DuckDB). 행이 바뀐 PNU 만 다시 짓는다."
     },
@@ -94,7 +94,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_ownership_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/ownership/document.sql"
       ],
       "description": "재편으로 바뀐 코드의 행을 서빙 코드로 읽는다. 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
     },
@@ -146,7 +146,7 @@
       "versions_table": true,
       "versions_twin": "gold.parcel_ownership",
       "gold_table": "gold.parcel_ownership",
-      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/land_ownership_stage/tests.rs"
+      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/dataset_stage/tests/ownership.rs"
     }
   },
   "published_schemas": [
@@ -157,7 +157,7 @@
       "major": 1,
       "owner": {
         "lane": "parcel-ownership",
-        "producer": "crates/publisher/foundation-publisher-silver/src/land_ownership_stage.rs"
+        "producer": "datasets/by-pnu/ownership/document.sql"
       },
       "revision": {
         "major": 1,
