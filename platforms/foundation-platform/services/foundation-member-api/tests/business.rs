@@ -1199,6 +1199,11 @@ async fn staff_see_a_listings_title_deed_read_and_its_owners_compared_with_the_l
         assert!(title_deed_opened(&pool, listing, ago).await?);
         assert!(!title_deed_opened(&pool, listing, now + chrono::TimeDelta::minutes(5)).await?, "opened before the review");
         assert!(!title_deed_opened(&pool, Uuid::now_v7(), ago).await?, "another listing's");
+        // Their owner left: no one's to see while they wait for the erasure.
+        foundation_member_api::erasure::left(&pool, owner).await?;
+        assert!(ownership(&pool, (&DeedVault, &LinkedFiles, &DeedJobs), "staff-1", listing, Some(business))
+            .await?
+            .is_empty());
         sqlx::query("DELETE FROM member.listing_document").execute(&pool).await?;
         assert!(!title_deed_opened(&pool, listing, ago).await?);
         Ok(())

@@ -1320,12 +1320,16 @@ async fn a_person_who_left_signs_up_again_and_the_rejoin_check_finds_them() -> T
         };
         let again = Uuid::parse_str(again["member_id"].as_str().ok_or("no member id")?)?;
         assert_eq!(queries.rejoined(&pool, again).await?, Some(erased), "a leaving resets no benefit or sanction");
-        // Left today, not erased yet: the verification is still theirs, so the sign-up waits a day.
+        // Left, not erased yet: the verification and the sign-in are still theirs, so the sign-up waits for the erasure.
         let leaving = member(&pool, "synthetic-leaving", true).await?;
         verified(&pool, leaving, "ci-leaving").await?;
         let waiting = TestVault.identity("ci-leaving").await?;
         assert!(matches!(
             queries.sign_up_verified(&pool, &TestVault, &logins, "synthetic-soon", &new, (&waiting, b"name")).await?,
+            SignUp::Leaving
+        ));
+        assert!(matches!(
+            queries.sign_up_verified(&pool, &TestVault, &logins, "synthetic-leaving", &new, (&waiting, b"name")).await?,
             SignUp::Leaving
         ));
         assert!(logins.taken().is_empty());
