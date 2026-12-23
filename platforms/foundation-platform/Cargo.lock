@@ -3371,6 +3371,7 @@ dependencies = [
  "sqlx-core",
  "sqlx-postgres",
  "stable_deref_trait",
+ "subtle",
  "syn 2.0.119",
  "syn 3.0.5",
  "sync_wrapper",
@@ -6744,6 +6745,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "service-shell"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "foundation-identity-token",
+ "foundation-shared-kernel",
+ "foundation-workspace-hack",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "sqlx",
+ "subtle",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+ "utoipa",
+ "utoipa-axum",
+ "uuid",
+]
+
+[[package]]
 name = "servo_arc"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7643,6 +7669,7 @@ dependencies = [
  "futures-util",
  "http",
  "http-body",
+ "http-body-util",
  "pin-project-lite",
  "tokio",
  "tower",
@@ -7951,6 +7978,19 @@ dependencies = [
  "serde",
  "serde_json",
  "utoipa-gen",
+]
+
+[[package]]
+name = "utoipa-axum"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c25bae5bccc842449ec0c5ddc5cbb6a3a1eaeac4503895dc105a1138f8234a0"
+dependencies = [
+ "axum",
+ "paste",
+ "tower-layer",
+ "tower-service",
+ "utoipa",
 ]
 
 [[package]]
