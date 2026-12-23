@@ -8,8 +8,9 @@ import type {
 } from "../api/client";
 import { ApiError } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
-import { BusinessRequests } from "./BusinessRequests";
+import { BusinessRequests, Certificates, Documents } from "./BusinessRequests";
 import { MemberBusinesses } from "./MemberBusinesses";
+import { WaitingPapers } from "./WaitingPapers";
 
 const ROLE_LABEL: Record<StaffBrokerageMembership["role"], string> = {
 	representative: "대표 공인중개사",
@@ -112,6 +113,10 @@ export function OfficeMembersPage({ client }: { client: DawneerClient }) {
 		onSettled: refresh,
 	});
 	const busy = place.isPending || remove.isPending;
+	const open = (id: string) => {
+		setMembers([id]);
+		setMemberId(id);
+	};
 	const placeable =
 		/^[0-9]{5}$/.test(form.sigungu_code.trim()) &&
 		form.registration_no.trim() !== "" &&
@@ -130,13 +135,11 @@ export function OfficeMembersPage({ client }: { client: DawneerClient }) {
 				</p>
 			</div>
 
+			<WaitingPapers client={client} onOpenMember={open} describe={message} />
 			<BusinessRequests
 				client={client}
 				onNotice={setNotice}
-				onOpenMember={(id) => {
-					setMembers([id]);
-					setMemberId(id);
-				}}
+				onOpenMember={open}
 				describe={message}
 			/>
 
@@ -188,6 +191,19 @@ export function OfficeMembersPage({ client }: { client: DawneerClient }) {
 					<h2 className="font-semibold">
 						회원 <span className="font-mono text-sm">{memberId}</span>
 					</h2>
+					<div key={memberId} className="flex flex-wrap gap-3 text-sm">
+						<Certificates
+							client={client}
+							memberId={memberId}
+							describe={message}
+						/>
+						<Documents
+							client={client}
+							memberId={memberId}
+							named={[]}
+							describe={message}
+						/>
+					</div>
 					{brokerages.isPending && (
 						<p className="text-slate-500">불러오는 중…</p>
 					)}

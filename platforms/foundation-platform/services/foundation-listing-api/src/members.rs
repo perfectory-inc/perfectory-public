@@ -16,6 +16,15 @@ pub enum MemberError {
     Unavailable,
 }
 
+/// What staff may decide a listing on ([`Members::ownership_papers`]).
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct OwnershipPapers {
+    /// They opened its title deed.
+    pub title_deed: bool,
+    /// One of its papers is not painted yet.
+    pub unpainted: bool,
+}
+
 /// The member service, which alone reaches the schema member.
 pub struct Members {
     client: reqwest::Client,
@@ -167,20 +176,16 @@ impl Members {
         answer["standing"].as_str().map(str::to_owned)
     }
 
-    /// Whether staff opened a title deed uploaded for `listing` since `since`
-    /// (`GET /v1/listings/{l}/ownership/opened`).
+    /// What staff may decide `listing` on: whether they opened a title deed uploaded for it since `since`, and whether a
+    /// paper of it is not painted yet (`GET /v1/listings/{l}/ownership/opened`).
     ///
     /// # Errors
     /// The member service did not answer.
-    pub async fn title_deed_opened(
+    pub async fn ownership_papers(
         &self,
         listing: Uuid,
         since: DateTime<Utc>,
-    ) -> Result<bool, MemberError> {
-        #[derive(Deserialize)]
-        struct Opened {
-            title_deed: bool,
-        }
+    ) -> Result<OwnershipPapers, MemberError> {
         let since = since.to_rfc3339_opts(SecondsFormat::Micros, true);
         let response = self
             .get(
@@ -192,11 +197,7 @@ impl Members {
             tracing::error!(status = %response.status(), "the member service did not say whether a title deed was opened");
             return Err(MemberError::Unavailable);
         }
-        response
-            .json::<Opened>()
-            .await
-            .map(|opened| opened.title_deed)
-            .map_err(|_| MemberError::Unavailable)
+        response.json().await.map_err(|_| MemberError::Unavailable)
     }
 
     /// `member`'s place in the office `brokerage` now (`GET /v1/brokerages/{b}/members/{m}`), as the member service

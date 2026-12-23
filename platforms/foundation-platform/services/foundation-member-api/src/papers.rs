@@ -248,7 +248,7 @@ pub struct Papers {
 }
 
 /// The name of page `page` (from 1) of the paper `name`.
-fn page_name(name: &str, page: usize) -> String {
+pub(crate) fn page_name(name: &str, page: usize) -> String {
     format!("{name}/{page}.jpg")
 }
 
@@ -422,6 +422,15 @@ pub fn newest(of: &str, column: &str) -> String {
     format!(
         "LEFT JOIN LATERAL (SELECT k.pages, k.waits_for FROM member.paper_masking k WHERE k.{of} = {column} \
          ORDER BY k.masked_at DESC, k.masking_id DESC LIMIT 1) k ON true"
+    )
+}
+
+/// Whether the paper `column` names is not painted yet: the service has not come to it, or it waits for staff.
+#[must_use]
+pub fn unpainted(of: &str, column: &str) -> String {
+    format!(
+        "(SELECT k.waits_for IS NOT NULL FROM member.paper_masking k WHERE k.{of} = {column} \
+          ORDER BY k.masked_at DESC, k.masking_id DESC LIMIT 1) IS DISTINCT FROM false"
     )
 }
 

@@ -5,16 +5,10 @@ import {
 	type DawneerClient,
 	type StaffOwnershipDocument,
 } from "../api/client";
-import { PaperPages } from "./PaperPages";
+import { PaperPages, paperLabel } from "./PaperPages";
 
 type Deed = NonNullable<StaffOwnershipDocument["deed"]>;
 type Evidence = NonNullable<Deed["evidence"]>[number];
-
-const DOCUMENT_LABEL: Record<string, string> = {
-	title_deed: "등기부",
-	power_of_attorney: "위임장",
-	seal_certificate: "인감증명서",
-};
 
 const UNREAD_LABEL: Record<NonNullable<Deed["unread_reason"]>, string> = {
 	refused: "읽을 글자를 찾지 못했거나 열리지 않는 파일",
@@ -168,9 +162,16 @@ export function OwnershipEvidence({
 					{documents.data.map((d) => (
 						<li key={d.document_id} className="space-y-1">
 							<p>
-								{DOCUMENT_LABEL[d.kind] ?? d.kind} {d.recorded_at.slice(0, 10)}
+								{paperLabel(d.kind)} {d.recorded_at.slice(0, 10)}
 							</p>
-							<PaperPages name={DOCUMENT_LABEL[d.kind] ?? d.kind} paper={d} />
+							<PaperPages
+								client={client}
+								paperId={d.document_id}
+								name={paperLabel(d.kind)}
+								paper={d}
+								onPainted={() => documents.mutate()}
+								describe={refused}
+							/>
 							{d.deed && <DeedCard deed={d.deed} listingPlace={listingPlace} />}
 						</li>
 					))}

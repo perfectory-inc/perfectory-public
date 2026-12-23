@@ -84,6 +84,9 @@ export type StaffBusinessCertificate =
 	MemberComponents["schemas"]["StaffBusinessCertificate"];
 export type StaffBusinessDocument =
 	MemberComponents["schemas"]["StaffBusinessDocument"];
+export type PaperBox = MemberComponents["schemas"]["PaperBox"];
+export type StaffWaitingPaper =
+	MemberComponents["schemas"]["StaffWaitingPaper"];
 export type StaffOwnershipDocument =
 	MemberComponents["schemas"]["StaffOwnershipDocument"];
 export type StaffBusinessDecision =
@@ -182,7 +185,10 @@ async function refused(response: Response): Promise<ApiError> {
 			reason?: string;
 			until?: string;
 		};
-		const told = [body.detail, ...(body.violations ?? []).map((each) => each.detail)];
+		const told = [
+			body.detail,
+			...(body.violations ?? []).map((each) => each.detail),
+		];
 		return new ApiError(
 			response.status,
 			body.error ?? (body.detail ? told.join(" ") : text),
@@ -581,6 +587,20 @@ export class DawneerClient {
 		return this.call(
 			`staff/inquiries/${encodeURIComponent(inquiryId)}`,
 			{},
+			"member",
+		);
+	}
+
+	/** The papers staff are to paint, oldest first, each with a link to every page for a few minutes. */
+	staffWaitingPapers(): Promise<StaffWaitingPaper[]> {
+		return this.call("staff/papers", {}, "member");
+	}
+
+	/** Paints `boxes` over a paper, for good; none when the paper that waits shows nothing to paint. */
+	staffMaskPaper(paperId: string, boxes: PaperBox[]): Promise<void> {
+		return this.call(
+			`staff/papers/${encodeURIComponent(paperId)}/mask`,
+			{ method: "POST", body: JSON.stringify({ boxes }) },
 			"member",
 		);
 	}

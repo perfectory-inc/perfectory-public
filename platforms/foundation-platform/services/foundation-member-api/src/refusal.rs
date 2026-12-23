@@ -63,6 +63,14 @@ pub enum Reason {
     NoSuchMembership,
     /// No claim of that id waits for staff.
     NoSuchRequest,
+    /// No such paper, or none that can be painted now.
+    NoSuchPaper,
+    /// Another staff member is painting the paper.
+    PaperBusy,
+    /// The boxes are not on the paper's pages.
+    PaperBoxes,
+    /// A paper the decision is on is not painted yet.
+    PaperUnpainted,
     /// Nothing an interest can be in.
     NoSuchTarget,
     /// No such kind of target or notification.
@@ -184,6 +192,22 @@ impl Reason {
                 MISSING,
                 "no_such_request",
                 "직원 확인을 기다리는 신청이 아닙니다.",
+            ),
+            Self::NoSuchPaper => (MISSING, "no_such_paper", "가릴 수 있는 서류가 아닙니다."),
+            Self::PaperBusy => (
+                CONFLICT,
+                "paper_busy",
+                "다른 직원이 지금 이 서류를 가리고 있습니다.",
+            ),
+            Self::PaperBoxes => (
+                INVALID,
+                "paper_boxes",
+                "상자가 서류의 쪽 안에 있지 않습니다.",
+            ),
+            Self::PaperUnpainted => (
+                CONFLICT,
+                "paper_unpainted",
+                "주민등록번호를 아직 다 가리지 않은 서류가 있습니다. 먼저 가려 주세요.",
             ),
             Self::NoSuchTarget => (MISSING, "no_such_target", "그런 대상이 없습니다."),
             Self::NoSuchKind => (INVALID, "no_such_kind", "그런 종류가 없습니다."),

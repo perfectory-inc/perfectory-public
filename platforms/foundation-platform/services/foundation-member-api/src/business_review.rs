@@ -20,6 +20,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::business::{business, business_membership_object, place};
+use crate::papers::unpainted;
 use crate::staff::{evidence, looked};
 use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
 
@@ -43,6 +44,19 @@ pub enum BusinessDecided {
     Rejected,
     /// No claim of that id waits for staff.
     NoRequest,
+    /// A paper it is decided on is not painted yet.
+    Unpainted,
+}
+
+/// Whether a paper the claim `c` is decided on, one it names or its member's certificate, is not painted yet.
+fn papers_unpainted() -> String {
+    format!(
+        "(EXISTS (SELECT FROM member.broker_document d \
+                  WHERE d.document_id IN (c.power_of_attorney, c.seal_certificate) AND {}) \
+          OR EXISTS (SELECT FROM member.business_certificate b WHERE b.member_id = c.member_id AND {}))",
+        unpainted("document_id", "d.document_id"),
+        unpainted("certificate_id", "b.certificate_id"),
+    )
 }
 
 impl Queries {
@@ -55,7 +69,7 @@ impl Queries {
     /// # Errors
     /// The store cannot be read.
     pub async fn business_requests(&self, pool: &PgPool) -> anyhow::Result<Vec<Value>> {
-        Ok(sqlx::query_scalar(
+        Ok(sqlx::query_scalar(&format!(
             "SELECT jsonb_build_object('claim_id', c.claim_id, 'member_id', c.member_id, \
              'business_no', c.business_no, 'trade_name', c.trade_name, \
              'outcome', d.outcome, 'claimed_at', c.recorded_at, \
@@ -66,6 +80,7 @@ impl Queries {
                                FROM member.real_estate_broker_office o \
                                WHERE d.outcome = 'named_in_building' AND o.retired_by_load_id IS NULL \
                                  AND o.sigungu_code = d.office_sigungu_code AND o.registration_no = d.office_registration_no), \
+             'papers_unpainted', {}, \
              'representatives', \
              coalesce((SELECT jsonb_agg(s.member_id ORDER BY s.member_id) \
                         FROM member.business_membership_current s JOIN member.business b USING (business_id) \
@@ -75,7 +90,8 @@ impl Queries {
              WHERE d.outcome IN ('represented', 'address_unchecked', 'named_in_building', 'delegated') \
                AND NOT EXISTS (SELECT FROM member.business_claim_review r WHERE r.claim_id = c.claim_id) \
              ORDER BY c.recorded_at, c.claim_id LIMIT 200",
-        )
+            papers_unpainted()
+        ))
         .fetch_all(pool)
         .await?)
     }
@@ -103,19 +119,23 @@ impl Queries {
         .bind(claim_id)
         .execute(&mut *tx)
         .await?;
-        let waiting: Option<(Uuid, String)> = sqlx::query_as(
-            "SELECT c.member_id, c.business_no FROM member.business_claim c \
+        let waiting: Option<(Uuid, String, bool)> = sqlx::query_as(&format!(
+            "SELECT c.member_id, c.business_no, {} FROM member.business_claim c \
              JOIN member.business_claim_decision d USING (claim_id) \
              JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
              WHERE c.claim_id = $1 AND d.outcome IN ('represented', 'address_unchecked', 'named_in_building', 'delegated') \
                AND NOT EXISTS (SELECT FROM member.business_claim_review r WHERE r.claim_id = c.claim_id)",
-        )
+            papers_unpainted()
+        ))
         .bind(claim_id)
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((member_id, business_no)) = waiting else {
+        let Some((member_id, business_no, unpainted)) = waiting else {
             return Ok(BusinessDecided::NoRequest);
         };
+        if unpainted {
+            return Ok(BusinessDecided::Unpainted);
+        }
         sqlx::query(
             "INSERT INTO member.business_claim_review (claim_id, approved, staff_subject, staff_evidence) \
              VALUES ($1, $2, $3, $4)",
@@ -200,6 +220,7 @@ pub(crate) async fn staff_requests(
         (status = 200, description = "받았다: 그 회원의 그 사업자 소속.", body = contract::BusinessMembership),
         (status = 204, description = "거절했다."),
         (status = 404, description = "그 신청은 직원 확인을 기다리고 있지 않다."),
+        (status = 409, description = "주민등록번호를 아직 다 가리지 않은 서류가 있다(paper_unpainted)."),
         (status = 422, description = "근거가 비었거나 너무 길다."),
     )
 )]
@@ -220,5 +241,6 @@ pub(crate) async fn staff_decide(
         BusinessDecided::Approved(membership) => Ok(Json(membership).into_response()),
         BusinessDecided::Rejected => Ok(StatusCode::NO_CONTENT.into_response()),
         BusinessDecided::NoRequest => Err(Reason::NoSuchRequest.into()),
+        BusinessDecided::Unpainted => Err(Reason::PaperUnpainted.into()),
     }
 }

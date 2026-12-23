@@ -350,13 +350,13 @@ pub struct Since {
     since: chrono::DateTime<chrono::Utc>,
 }
 
-/// 직원이 그 매물에 올라온 등기부를 since 뒤에 열어 봤는지. 매물 서비스가 심사를 게시할 때 묻는다.
+/// 직원이 그 매물에 올라온 등기부를 since 뒤에 열어 봤는지, 아직 가리지 않은 서류가 있는지. 매물 서비스가 심사를 결정할 때 묻는다.
 #[utoipa::path(
     get,
     path = "/v1/listings/{listing_id}/ownership/opened",
     operation_id = "titleDeedOpened",
     params(Since),
-    responses((status = 200, description = "title_deed 가 참이면 열어 봤다.", body = Object))
+    responses((status = 200, description = "title_deed 가 참이면 열어 봤다. unpainted 가 참이면 주민등록번호를 아직 다 가리지 않은 서류가 있어 결정할 수 없다.", body = Object))
 )]
 pub(crate) async fn opened(
     State(state): State<AppState>,
@@ -364,7 +364,17 @@ pub(crate) async fn opened(
     Query(Since { since }): Query<Since>,
 ) -> Answer {
     let opened = title_deed_opened(&state.pool, listing_id, since).await?;
-    Ok(Json(json!({ "title_deed": opened })))
+    let unpainted: bool = sqlx::query_scalar(&format!(
+        "SELECT EXISTS (SELECT FROM member.listing_document l JOIN member.broker_document d USING (document_id) \
+         WHERE l.listing_id = $1 AND {})",
+        papers::unpainted("document_id", "d.document_id")
+    ))
+    .bind(listing_id)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(Json(
+        json!({ "title_deed": opened, "unpainted": unpainted }),
+    ))
 }
 
 /// Whether staff opened a title deed uploaded for `listing_id` since `since`.

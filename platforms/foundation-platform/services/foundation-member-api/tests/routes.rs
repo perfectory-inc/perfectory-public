@@ -34,7 +34,7 @@ use foundation_member_api::{
 };
 use serde_json::{json, Value};
 use service_shell::Identities;
-use shared::{MemoryPapers, NoReader};
+use shared::{MemoryPapers, NoReader, Sheet};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -531,6 +531,133 @@ async fn send(
     let status = answer.status();
     let body = to_bytes(answer.into_body(), 1 << 20).await?;
     Ok((status, serde_json::from_slice(&body).unwrap_or(Value::Null)))
+}
+
+/// `member_id`'s document of `kind` whose page `page` waits for staff: its id.
+async fn waiting_paper(
+    pool: &PgPool,
+    store: &MemoryPapers,
+    member_id: Uuid,
+    kind: &str,
+    page: Vec<u8>,
+) -> TestResult<Uuid> {
+    let document_id = Uuid::now_v7();
+    let object = format!("business-documents/{document_id}");
+    sqlx::query(
+        "INSERT INTO member.broker_document (document_id, member_id, document_type, object_key, sha256, media_type, bytes) \
+         VALUES ($1, $2, $3, $4, encode(sha256(convert_to($4, 'UTF8')), 'hex'), 'image/png', 1)",
+    )
+    .bind(document_id)
+    .bind(member_id)
+    .bind(kind)
+    .bind(&object)
+    .execute(pool)
+    .await?;
+    sqlx::query("INSERT INTO member.paper_masking (masking_id, document_id, pages, waits_for) VALUES ($1, $1, 1, 'unread')")
+        .bind(document_id)
+        .execute(pool)
+        .await?;
+    store
+        .put(Area::Waiting, member_id, &format!("{object}/1.jpg"), page)
+        .await?;
+    Ok(document_id)
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn staff_paint_the_paper_left_to_them_and_until_then_nothing_is_decided_on_it() -> TestResult
+{
+    run_in_disposable_database("member_paper_review", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)")
+            .execute(&pool)
+            .await?;
+        let issuer = issuer().await;
+        let (mut state, identities) = parts(pool.clone(), &issuer.uri(), &issuer.uri())?;
+        let store = Arc::new(MemoryPapers::default());
+        state.papers = Arc::new(shared::papers(store.clone(), Arc::new(NoReader)));
+        let app = router(&state, identities)?;
+        let staff = token(&issuer.uri(), STAFF, "staff-sub", &["BrokerVerifier"])?;
+        let member_id = member(&pool, "member-sub", false).await?;
+        let left = member(&pool, "left-sub", true).await?;
+        let page = Sheet::new(300, &["700101-1234567"]).photo()?;
+        let deed = waiting_paper(&pool, &store, member_id, "title_deed", page.clone()).await?;
+        let mut agents = Vec::new();
+        for kind in ["power_of_attorney", "seal_certificate"] {
+            agents.push(waiting_paper(&pool, &store, member_id, kind, page.clone()).await?);
+        }
+        let theirs = waiting_paper(&pool, &store, left, "title_deed", page).await?;
+        let listing = Uuid::now_v7();
+        sqlx::query("INSERT INTO member.listing_document (document_id, listing_id) VALUES ($1, $2)")
+            .bind(deed)
+            .bind(listing)
+            .execute(&pool)
+            .await?;
+        let claim = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO member.business_claim (claim_id, member_id, business_no, trade_name, start_date, address, power_of_attorney, seal_certificate) \
+             VALUES ($1, $2, '9999900001', '합성', '2020-01-01', '합성 주소', $3, $4)",
+        )
+        .bind(claim)
+        .bind(member_id)
+        .bind(agents[0])
+        .bind(agents[1])
+        .execute(&pool)
+        .await?;
+        sqlx::query("INSERT INTO member.business_claim_decision (claim_id, outcome) VALUES ($1, 'delegated')")
+            .bind(claim)
+            .execute(&pool)
+            .await?;
+
+        let (status, seen) = ask(&app, Method::GET, "/v1/staff/papers", &staff, None).await?;
+        let ids: Vec<&Value> = seen.as_array().ok_or("no papers")?.iter().map(|one| &one["paper_id"]).collect();
+        assert_eq!((status, ids), (StatusCode::OK, vec![&json!(deed), &json!(agents[0]), &json!(agents[1])]), "{seen}");
+        assert_eq!((&seen[0]["masking"], &seen[0]["waits_for"]), (&json!("waiting"), &json!("unread")));
+
+        let ours = format!("/v1/listings/{listing}/ownership/opened?since=2020-01-01T00:00:00Z");
+        let decision = format!("/v1/staff/business-requests/{claim}/decision");
+        let refuse = json!({ "approve": false, "evidence": "합성 메모" });
+        assert_eq!(ask(&app, Method::GET, &ours, LISTING_SECRET, None).await?.1["unpainted"], true);
+        let (status, told) = ask(&app, Method::POST, &decision, &staff, Some(refuse.clone())).await?;
+        assert_eq!((status, &told["code"]), (StatusCode::CONFLICT, &json!("paper_unpainted")));
+
+        let mask = |paper: Uuid| format!("/v1/staff/papers/{paper}/mask");
+        let whole = json!({ "page": 1, "left": 0.0, "top": 0.0, "width": 0.5, "height": 1.0 });
+        for (field, wrong) in [("page", json!(2)), ("page", json!(0)), ("left", json!(-0.1)), ("height", json!(0.0)), ("width", json!(1.5))] {
+            let mut one = whole.clone();
+            one[field] = wrong;
+            let (status, told) = ask(&app, Method::POST, &mask(deed), &staff, Some(json!({ "boxes": [one] }))).await?;
+            assert_eq!((status, &told["code"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("paper_boxes")), "{field}");
+        }
+        for nobodys in [theirs, Uuid::now_v7()] {
+            let (status, _) = ask(&app, Method::POST, &mask(nobodys), &staff, Some(json!({ "boxes": [] }))).await?;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+        }
+        let (status, told) = ask(&app, Method::POST, &mask(deed), &staff, Some(json!({ "boxes": [whole] }))).await?;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{told}");
+        // The painted page alone is kept, and a second painting is over the first.
+        let name = format!("business-documents/{deed}/1.jpg");
+        assert_eq!(store.get(Area::Waiting, member_id, &name).await?, None);
+        let right = json!({ "page": 1, "left": 0.5, "top": 0.0, "width": 0.5, "height": 1.0 });
+        for (boxes, black) in [(None, false), (Some(json!({ "boxes": [right] })), true)] {
+            if let Some(boxes) = boxes {
+                assert_eq!(ask(&app, Method::POST, &mask(deed), &staff, Some(boxes)).await?.0, StatusCode::NO_CONTENT);
+            }
+            let kept = open::pixels(&store.get(Area::Kept, member_id, &name).await?.ok_or("no page")?)?;
+            assert!(kept.get_pixel(kept.width() / 4, 5).0[0] < 32);
+            assert_eq!(kept.get_pixel(kept.width() * 3 / 4, 5).0[0] < 32, black);
+        }
+        assert_eq!(ask(&app, Method::GET, &ours, LISTING_SECRET, None).await?.1["unpainted"], false);
+        // Nothing to paint is said with no box.
+        for paper in agents {
+            assert_eq!(ask(&app, Method::POST, &mask(paper), &staff, Some(json!({ "boxes": [] }))).await?.0, StatusCode::NO_CONTENT);
+        }
+        assert_eq!(ask(&app, Method::GET, "/v1/staff/papers", &staff, None).await?.1, json!([]));
+        assert_eq!(store.names(Area::Waiting).len(), 1, "the paper of the one who left goes with them");
+        assert_eq!(ask(&app, Method::POST, &decision, &staff, Some(refuse.clone())).await?.0, StatusCode::NO_CONTENT);
+        Ok(())
+    })
+    .await
 }
 
 #[tokio::test]

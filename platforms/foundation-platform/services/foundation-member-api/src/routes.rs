@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use crate::{
     business, business_document, business_review, certificate, consent, contract, enumerated,
-    erasure, identity, inbox, inquiry, office, schema, sign_in, staff, standing, suspension,
-    title_deed, AppState, Queries,
+    erasure, identity, inbox, inquiry, office, paper_review, schema, sign_in, staff, standing,
+    suspension, title_deed, AppState, Queries,
 };
 
 /// The product's API, which signs members in on its own screens.
@@ -187,7 +187,19 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
             staff_doors.office.clone(),
             routes!(business_review::staff_requests),
         )
-        .route(staff_doors.office, routes!(business_review::staff_decide))
+        .route(
+            staff_doors.office.clone(),
+            routes!(business_review::staff_decide),
+        )
+        .route(
+            staff_doors.office.clone(),
+            routes!(paper_review::staff_waiting),
+        )
+        .route_within(
+            TAKES_A_PHOTO,
+            staff_doors.office,
+            routes!(paper_review::staff_mask),
+        )
         .route_within(
             ASKS_OTHERS,
             staff_doors.suspension,

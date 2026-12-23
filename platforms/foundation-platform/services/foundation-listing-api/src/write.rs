@@ -1257,6 +1257,22 @@ async fn transition(
             return refusal;
         }
     }
+    // A reviewer's decision is on the owner's papers: none while one of them still waits to be painted, and the version
+    // published says it is verified when staff opened the title deed uploaded for it.
+    let mut verified = false;
+    if from == "in_review" && matches!(action, "publish" | "reject") {
+        let Ok(since) = serde_json::from_value(current["updated_at"].clone()) else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
+        match writes.members.ownership_papers(listing_id, since).await {
+            Ok(papers) if papers.unpainted => {
+                let said = json!({ "detail": "a paper of the listing is not painted yet", "reason": "paper_unpainted" });
+                return (StatusCode::CONFLICT, Json(said)).into_response();
+            }
+            Ok(papers) => verified = papers.title_deed,
+            Err(error) => return unavailable(error),
+        }
+    }
     let (mut document, reason) = match change {
         Change::Fields(mut document) => {
             document.insert("transaction_method".to_owned(), json!(method_of(brokerage)));
@@ -1284,20 +1300,12 @@ async fn transition(
         current["published_at"].clone()
     };
     document.insert("published_at".to_owned(), published_at);
-    // The owner's papers are checked when staff opened the 등기부 uploaded for the version they publish out of review:
-    // the version says so then alone, as a member's body cannot carry it.
+    // Said of the version published out of review alone, as a member's body cannot carry it.
     if from == "in_review" && transition.to == "published" {
-        let Ok(since) = serde_json::from_value(current["updated_at"].clone()) else {
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-        };
-        match writes.members.title_deed_opened(listing_id, since).await {
-            Ok(true) => {
-                document.insert("real_ownership_verified".to_owned(), json!(true));
-            }
-            Ok(false) => {
-                document.remove("real_ownership_verified");
-            }
-            Err(error) => return unavailable(error),
+        if verified {
+            document.insert("real_ownership_verified".to_owned(), json!(true));
+        } else {
+            document.remove("real_ownership_verified");
         }
     }
     written(
