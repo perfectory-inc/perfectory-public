@@ -17,6 +17,7 @@ import {
   filterControls,
   positionsFromRange,
   rangeFromPositions,
+  sliderEnd,
   sliderValue,
 } from "@/lib/listings/filter-panel";
 import {
@@ -193,7 +194,7 @@ function renderControl(
         <div className="w-52 max-md:w-full max-md:px-2">
           <RangeSlider
             min={0}
-            max={slider.steps}
+            max={sliderEnd(slider)}
             step={1}
             value={positionsFromRange(slider, [low, high])}
             onValueChange={(positions) =>
@@ -204,7 +205,7 @@ function renderControl(
             formatValue={(position) =>
               position <= 0
                 ? format(0)
-                : `${format(sliderValue(slider, position, integer))}${position >= slider.steps ? "+" : ""}`
+                : `${format(sliderValue(slider, position, integer))}${position >= sliderEnd(slider) ? "+" : ""}`
             }
           />
         </div>,
