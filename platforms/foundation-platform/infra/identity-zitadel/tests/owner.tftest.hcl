@@ -37,6 +37,7 @@ variables {
   tokens                = { period = 12162, months = 2 }
   administrators        = { org = "Administrators", configuration = "configuration", login_pages = "login-pages" }
   recoveries            = []
+  sign_outs             = []
   smtp_user             = "synthetic"
   smtp_password         = "synthetic" # gitleaks:allow (a synthetic test value, not a credential)
   member_org_name       = "Members"
@@ -276,6 +277,50 @@ run "a_recovery_runs_within_its_day_alone" {
     condition     = [for key in keys(terraform_data.recovery) : split(" ", key)[1]] == ["unlock"]
     error_message = "an old line runs, or a new one does not"
   }
+}
+
+run "a_sign_out_runs_within_its_day_alone" {
+  command = plan
+  variables {
+    administrators = { org = "Administrators", configuration = "configuration", login_pages = "login-pages", setup_users = { admin = "terraform" } }
+    sign_outs = [
+      { who = "members", asked = "2026-01-01T00:00:00Z" },
+      { who = "staff", asked = timeadd(timestamp(), "-23h") },
+    ]
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_setup
+    values = { user_ids = ["999999999999999999"] }
+  }
+  assert {
+    condition     = [for key in keys(terraform_data.sign_out) : split(" ", key)[0]] == ["staff"]
+    error_message = "an old line runs, or a new one does not"
+  }
+}
+
+# While the run itself may sign in as a user of the staff organization, turning it off would lock the run out.
+run "staff_are_not_signed_out_before_the_run_left_their_organization" {
+  command = plan
+  variables {
+    sign_outs = [{ who = "staff", asked = timeadd(timestamp(), "-1h") }]
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_setup
+    values = { user_ids = ["999999999999999999"] }
+  }
+  expect_failures = [terraform_data.sign_out]
+}
+
+run "only_an_organization_we_know_is_signed_out" {
+  command = plan
+  variables {
+    sign_outs = [{ who = "everyone", asked = "2026-01-01T00:00:00Z" }]
+  }
+  override_data {
+    target = data.zitadel_human_users.owner_setup
+    values = { user_ids = ["999999999999999999"] }
+  }
+  expect_failures = [var.sign_outs]
 }
 
 run "a_name_is_no_recovery" {

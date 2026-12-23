@@ -64,6 +64,20 @@ Zitadel 과 로그인 화면은 늘 같은 판으로 함께 올립니다. 버전
 
 로그인 쿠키는 `perfectory-platform/identity-login-cookie` 로 서명합니다. 이 값을 바꾸면 모두 한 번 다시 로그인합니다.
 
+## 모두 로그아웃
+
+계약 `identity.sign_outs` 에 한 줄을 더해 배포하면, 신원 설정 작업이 그 조직의 모든 사람을 한 번 로그아웃시킵니다. 비밀번호와 계정은 그대로이고, 모두 다시 로그인하면 됩니다.
+
+```json
+{"who": "members", "asked": "2026-12-25T09:00:00Z"}
+```
+
+- `who` 는 `staff`(직원)나 `members`(회원)입니다. 둘 다면 두 줄을 씁니다. `staff` 는 계약의 `setup_users_gone` 이 켜진 뒤에만 됩니다.
+- `asked` 는 지금 시각(UTC)입니다. 하루가 지난 줄은 아무 일도 하지 않습니다.
+- 이미 받은 접근 토큰이 끝날 때까지(`infra/identity-zitadel` 의 `access_token_lifetime`) 몇 분은 더 들어와 있을 수 있습니다. 직원 콘솔 앞의 Cloudflare Access 는 따로이고, Cloudflare 에서 끊습니다.
+- 됐는지는 설정 작업의 로그가 말합니다: `sign-out: everyone of members is signed out`.
+- **백업에서 DB 를 되살린 뒤에는 두 줄을 꼭 넣습니다.** 끝났던 로그인도 같이 되살아나기 때문입니다.
+
 ## 직원이 못 들어올 때
 
 직원은 비밀번호만으로 로그인합니다. 2단계(인증 앱, 패스키)는 원하는 사람만 등록하고, 등록한 사람은 로그인마다 그 수단을 씁니다(`config/staff-login-policy.v1.json`). 그래서 인증 앱을 잃은 직원과 잠긴 직원에게는 돌아오는 길이 필요합니다. 비밀번호를 잊은 사람은 로그인 화면의 재설정 메일로 스스로 돌아옵니다.

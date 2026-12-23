@@ -44,6 +44,12 @@ class IdentityOnAws(unittest.TestCase):
         provisioner = json.dumps(body("terraform_data.recovery", aws_stack.STACK.parent / "identity-zitadel")["provisioner"])
         self.assertNotIn("var.admin_token", provisioner)  # a sensitive value there hides everything the run says
 
+    def test_a_line_of_the_contract_signs_an_organization_out_and_always_turns_it_on_again(self) -> None:
+        self.assertIn("local.contract.identity.sign_outs", text("local.identity_config_inputs"))
+        script = json.dumps(body("terraform_data.sign_out", aws_stack.STACK.parent / "identity-zitadel")["provisioner"])
+        self.assertNotIn("var.admin_token", script)  # a sensitive value there hides everything the run says
+        self.assertLess(script.index("trap 'switch ActivateOrganization"), script.index("switch DeactivateOrganization"))
+
     def test_a_person_reading_the_administrator_token_is_an_alarm(self) -> None:
         # Root, an IAM user or an Identity Center role; a task's or the deployment's role is none of them. Read-only calls
         # need the rule state that asks for every management event.
