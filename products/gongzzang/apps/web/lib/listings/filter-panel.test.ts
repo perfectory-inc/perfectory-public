@@ -6,6 +6,7 @@ import {
   positionsFromRange,
   rangeFromPositions,
   type SliderSpec,
+  sliderEnd,
   sliderPosition,
   sliderValue,
 } from "./filter-panel";
@@ -49,8 +50,17 @@ describe("slider scale", () => {
     const declared = LISTING_FILTERS.flatMap(({ slider }) => slider ?? []);
     expect(declared.length).toBeGreaterThan(0);
     for (const spec of [area, ...declared])
-      for (let p = 0; p <= spec.steps; p++)
+      for (let p = 0; p <= sliderEnd(spec); p++)
         expect(sliderPosition(spec, sliderValue(spec, p))).toBe(p);
+  });
+
+  it("a slider with stops stands at those amounts alone", () => {
+    const deal: SliderSpec = { stops: [0, 100_000_000, 1_000_000_000, 20_000_000_000] };
+    expect(sliderEnd(deal)).toBe(3);
+    expect(rangeFromPositions(deal, [1, 2])).toEqual([100_000_000, 1_000_000_000]);
+    expect(rangeFromPositions(deal, [0, 3])).toEqual([undefined, undefined]);
+    // A bound typed into the address stands at the nearest stop.
+    expect(positionsFromRange(deal, [900_000_000, undefined])).toEqual([2, 3]);
   });
 
   it("the ends mean unbounded", () => {

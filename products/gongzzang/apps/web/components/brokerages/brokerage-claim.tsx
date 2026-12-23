@@ -20,15 +20,47 @@ import {
 } from "@/lib/members/brokerages";
 import { identityRefusal, identityToken, verifyIdentity } from "@/lib/members/identity";
 
-/**
- * 내 중개사무소 소속과 대표 인증 폼. 대표로 인증되면 소속 목록이 다시 읽혀 바로 중개사로 보여요. 대표에게는
- * 사무소 초대 링크·코드와 소속 인원(직위 정하기·내보내기)이 보여요.
- */
+/** 내 중개사무소 소속. 대표에게는 사무소 초대 링크·코드와 소속 인원(직위 정하기·내보내기)이 보여요. */
+export function MyBrokerages(): React.ReactElement {
+  const t = useTranslations("brokerage");
+  const brokerages = useQuery({ queryKey: BROKERAGES_QUERY_KEY, queryFn: fetchMyBrokerages });
+
+  return (
+    <QueryState read={brokerages} failed={t("loadError")} empty={null}>
+      {(memberships) =>
+        memberships.length > 0 && (
+          <section aria-labelledby="brokerage-verified">
+            <h2 id="brokerage-verified" className="text-lg font-semibold text-ink">
+              {t("verified")}
+            </h2>
+            <ul className="mt-3 flex flex-col gap-2">
+              {memberships.map((membership) => (
+                <li
+                  key={membership.brokerage_id}
+                  className="rounded-md border border-hairline px-4 py-3 text-sm"
+                >
+                  {t(`role.${membership.role}`)}
+                  {membership.role === "representative" && (
+                    <>
+                      <OfficeInvite membership={membership} />
+                      <OfficeMembers membership={membership} />
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      }
+    </QueryState>
+  );
+}
+
+/** 대표 인증 폼. 인증되면 소속 목록이 다시 읽혀 바로 중개사로 보여요. */
 export function BrokerageClaim(): React.ReactElement {
   const t = useTranslations("brokerage");
   const tIdentity = useTranslations("identity");
   const queryClient = useQueryClient();
-  const brokerages = useQuery({ queryKey: BROKERAGES_QUERY_KEY, queryFn: fetchMyBrokerages });
   const [registrationNo, setRegistrationNo] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
 
@@ -50,61 +82,31 @@ export function BrokerageClaim(): React.ReactElement {
   }
 
   return (
-    <div className="flex flex-col gap-8">
-      <QueryState read={brokerages} failed={t("loadError")} empty={null}>
-        {(memberships) =>
-          memberships.length > 0 && (
-            <section aria-labelledby="brokerage-verified">
-              <h2 id="brokerage-verified" className="text-lg font-semibold text-ink">
-                {t("verified")}
-              </h2>
-              <ul className="mt-3 flex flex-col gap-2">
-                {memberships.map((membership) => (
-                  <li
-                    key={membership.brokerage_id}
-                    className="rounded-md border border-hairline px-4 py-3 text-sm"
-                  >
-                    {t(`role.${membership.role}`)}
-                    {membership.role === "representative" && (
-                      <>
-                        <OfficeInvite membership={membership} />
-                        <OfficeMembers membership={membership} />
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )
-        }
-      </QueryState>
-
-      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-        <p className="text-sm text-muted">{t("claim.identity")}</p>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="brokerage-registration">{t("claim.registration")}</Label>
-          <Input
-            id="brokerage-registration"
-            required
-            value={registrationNo}
-            onChange={(event) => setRegistrationNo(event.target.value)}
-          />
-        </div>
-        {refusal && (
-          <p role="alert" className="text-sm text-error">
-            {refusal}
-          </p>
-        )}
-        {claim.data && (
-          <p role="status" className="text-sm text-ink">
-            {t("claim.done")}
-          </p>
-        )}
-        <Button type="submit" disabled={claim.isPending || registrationNo.trim() === ""}>
-          {t("claim.submit")}
-        </Button>
-      </form>
-    </div>
+    <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+      <p className="text-sm text-muted">{t("claim.identity")}</p>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="brokerage-registration">{t("claim.registration")}</Label>
+        <Input
+          id="brokerage-registration"
+          required
+          value={registrationNo}
+          onChange={(event) => setRegistrationNo(event.target.value)}
+        />
+      </div>
+      {refusal && (
+        <p role="alert" className="text-sm text-error">
+          {refusal}
+        </p>
+      )}
+      {claim.data && (
+        <p role="status" className="text-sm text-ink">
+          {t("claim.done")}
+        </p>
+      )}
+      <Button type="submit" disabled={claim.isPending || registrationNo.trim() === ""}>
+        {t("claim.submit")}
+      </Button>
+    </form>
   );
 }
 
