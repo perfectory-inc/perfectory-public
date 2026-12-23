@@ -1,7 +1,13 @@
 {
   "listings": {
     "page": {
-      "title": "매물 검색"
+      "title": "매물 검색",
+      "views": {
+        "label": "보는 방법",
+        "map": "지도",
+        "list": "목록",
+        "filters": "필터"
+      }
     },
     "search": {
       "placeholder": "지역명·지번·도로명주소로 검색해 주세요",
@@ -150,7 +156,7 @@
     "loading": "매물을 불러오는 중이에요",
     "clearPnuFilter": "필지 필터 해제",
     "errors": {
-      "fetchFailed": "매물을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
+      "fetchFailed": "매물을 불러오지 못했어요"
     },
     "fields": {
       "directions": "향",
@@ -220,7 +226,8 @@
       "updatedAt": "수정",
       "verified": "실소유 확인",
       "openParcel": "필지 정보 보기",
-      "asset": "{kind} {n}"
+      "asset": "{kind} {n}",
+      "photosFailed": "사진을 불러오지 못했어요"
     },
     "report": {
       "open": "매물 신고",

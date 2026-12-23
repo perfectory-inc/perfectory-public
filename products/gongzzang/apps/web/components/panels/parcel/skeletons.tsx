@@ -2,6 +2,7 @@
 "use client";
 import { Skeleton } from "@gongzzang/ui";
 import { useTranslations } from "next-intl";
+import { LoadFailed } from "@/components/load-failed";
 
 export function ParcelLoadingSkeleton() {
   return (
@@ -14,15 +15,11 @@ export function ParcelLoadingSkeleton() {
   );
 }
 
-export function ParcelErrorCard({ error }: { error: unknown }) {
+export function ParcelErrorCard({ error, retry }: { error: unknown; retry: () => void }) {
   const t = useTranslations("panels.parcel");
-  const msg = error instanceof Error ? error.message : String(error);
   return (
     <div className="p-6">
-      <div className="text-[length:var(--text-body-md)] font-semibold text-[var(--color-error)]">
-        {t("errors.loadFailed")}
-      </div>
-      <div className="mt-2 text-[length:var(--text-caption)] text-[var(--color-muted)]">{msg}</div>
+      <LoadFailed what={t("errors.loadFailed")} error={error} retry={retry} />
     </div>
   );
 }

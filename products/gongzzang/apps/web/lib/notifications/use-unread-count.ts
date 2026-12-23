@@ -13,7 +13,7 @@ import { fetchUnreadCount } from "@/lib/notifications/api";
 
 const POLL_INTERVAL_MS = 60_000;
 
-export function useUnreadCount(): { count: number; isLoading: boolean } {
+export function useUnreadCount(): { count: number; failed: boolean } {
   const query = useQuery({
     queryKey: ["notifications", "unread-count"],
     queryFn: fetchUnreadCount,
@@ -24,6 +24,6 @@ export function useUnreadCount(): { count: number; isLoading: boolean } {
 
   return {
     count: query.data ?? 0,
-    isLoading: query.isLoading,
+    failed: query.isLoadingError,
   };
 }

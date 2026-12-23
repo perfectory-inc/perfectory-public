@@ -116,6 +116,10 @@ export function PanelEntryView({
       error={createElement(def.errorComponent, {
         entry: entry as never,
         error: renderError ?? query.error,
+        retry: () => {
+          setRenderError(null);
+          void query.refetch();
+        },
       })}
       empty={createElement(def.emptyComponent, { entry: entry as never })}
       authRequired={

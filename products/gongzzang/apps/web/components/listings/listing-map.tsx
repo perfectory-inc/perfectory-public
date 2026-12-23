@@ -1,6 +1,8 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
+import { LoadFailed } from "@/components/load-failed";
 import { toCql2 } from "@/lib/listings/filters";
 import { fetchListingFeatures } from "@/lib/listings/platform";
 import { foundationVectorFillLayerId } from "@/lib/map/foundation-vector-fill-layers";
@@ -12,6 +14,7 @@ import { useListingsStore } from "@/stores/listings";
 import { ZoningLayerToggle } from "./zoning-layer-toggle";
 
 export function ListingMap() {
+  const t = useTranslations("map");
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<naver.maps.Map | null>(null);
   const [mapboxInstance, setMapboxInstance] = useState<MapboxGLLike | null>(null);
@@ -31,11 +34,13 @@ export function ListingMap() {
 
   // The listings the filter bar keeps, in the box: the list's own question, as GeoJSON. Keyed on
   // values: the map comes to rest again and again on the same box, and each must not refetch.
-  const { data: points } = useQuery({
+  const listings = useQuery({
     queryKey: ["platform-listing-features", toCql2(filters) ?? "", box?.join(",") ?? ""],
     queryFn: ({ signal }) => fetchListingFeatures(filters, box ?? [0, 0, 0, 0], signal),
     enabled: box !== null,
   });
+  const points = listings.data;
+  const [mapError, setMapError] = useState<unknown>(null);
   useEffect(() => {
     if (!mapboxInstance || !points) return;
     const source = mapboxInstance.getSource?.(LISTING_POINT_SOURCE_ID) as
@@ -54,7 +59,8 @@ export function ListingMap() {
     let cancelled = false;
     const cleanups: Array<() => void> = [];
 
-    loadNaverMaps().then((naverNs) => {
+    const build = async () => {
+      const naverNs = await loadNaverMaps();
       if (cancelled || !containerRef.current) return;
       const map = new naverNs.maps.Map(containerRef.current, {
         center: new naverNs.maps.LatLng(37.5665, 126.978), // public-repository-safety: reviewed-runtime-coordinate
@@ -82,7 +88,7 @@ export function ListingMap() {
         (window as unknown as Record<string, unknown>).__listingMap = map;
       }
 
-      setupMapboxRuntime(
+      await setupMapboxRuntime(
         map,
         cleanups,
         () => cancelled,
@@ -91,14 +97,12 @@ export function ListingMap() {
         setMapboxInstance,
         (lakehouseComplexId) =>
           pushPanelRef.current({ kind: "complex", id: lakehouseComplexId, view: "summary" }),
-      ).catch((e: unknown) => {
-        if (!cancelled) {
-          console.warn(
-            "[ListingMap] mapbox-gl bridge unavailable; vector layers disabled",
-            e instanceof Error ? e.message : String(e),
-          );
-        }
-      });
+      );
+    };
+    build().catch((e: unknown) => {
+      if (cancelled) return;
+      console.warn("[ListingMap] the map could not be built", e);
+      setMapError(e);
     });
     return () => {
       cancelled = true;
@@ -115,6 +119,24 @@ export function ListingMap() {
       <div ref={containerRef} className="h-full w-full" />
       {mapboxInstance?.getLayer?.(foundationVectorFillLayerId("zoning")) ? (
         <ZoningLayerToggle mapbox={mapboxInstance} />
+      ) : null}
+      {mapError !== null || listings.isLoadingError ? (
+        <div className="absolute inset-x-4 bottom-4 z-10 mx-auto max-w-md">
+          {mapError !== null ? (
+            // The SDK is a script of the page itself, so only the page loads it again.
+            <LoadFailed
+              what={t("mapFailed")}
+              error={mapError}
+              retry={() => window.location.reload()}
+            />
+          ) : (
+            <LoadFailed
+              what={t("listingsFailed")}
+              error={listings.error}
+              retry={listings.refetch}
+            />
+          )}
+        </div>
       ) : null}
     </div>
   );

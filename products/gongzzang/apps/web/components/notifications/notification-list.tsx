@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
+import { LoadFailed } from "@/components/load-failed";
 import { NotificationCard } from "@/components/notifications/notification-card";
 import {
   fetchNotifications,
@@ -40,7 +41,7 @@ export function NotificationList(): React.ReactElement {
     }
   };
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, error, isLoading, isError, refetch } = useQuery({
     queryKey: ["notifications", "list"],
     queryFn: () => fetchNotifications({ limit: 100 }),
   });
@@ -61,7 +62,7 @@ export function NotificationList(): React.ReactElement {
   }
 
   if (isError || !data) {
-    return <p className="text-sm text-red-600">{t("loadError")}</p>;
+    return <LoadFailed what={t("loadError")} error={error} retry={refetch} />;
   }
 
   if (data.length === 0) {

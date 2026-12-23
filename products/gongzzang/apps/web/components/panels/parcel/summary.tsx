@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { groupBy } from "es-toolkit";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type Read, ReadsFailed } from "@/components/load-failed";
 import {
   type BuildingPermits,
   hasPermitContent,
@@ -113,7 +114,7 @@ export function ParcelSummaryCard({ entry, data }: { entry: Entry; data: ParcelD
         ]
       : []),
   ];
-  const parcelSections = useParcelSections(entry, data);
+  const { sections: parcelSections, reads } = useParcelSections(entry, data);
   // Each category's page once its read has data; 필지정보 otherwise.
   const pages: Record<typeof category, Section[] | null | undefined> = {
     parcel: parcelSections,
@@ -154,6 +155,15 @@ export function ParcelSummaryCard({ entry, data }: { entry: Entry; data: ParcelD
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="parcel-panel">
       <ParcelHeader pnu={entry.id} data={data} />
+      <PartsFailed
+        parts={[
+          [t("categories.listings"), listings],
+          [t("categories.publicAuction"), publicAuction],
+          [t("categories.courtAuction"), courtAuction],
+          [t("categories.realTransaction"), realTransaction],
+          ...reads,
+        ]}
+      />
       {sections.length > 1 && (
         <nav
           aria-label={t("anchorsLabel")}
@@ -319,8 +329,25 @@ function ParcelHeader({ pnu, data }: { pnu: string; data: ParcelDocument }) {
   );
 }
 
-/** 필지정보's sections, each only when the parcel has something to show in it. */
-function useParcelSections(entry: Entry, data: ParcelDocument): Section[] {
+/** The parts of the panel whose read failed, by name: left out, each would read as if the parcel had none. */
+function PartsFailed({ parts }: { parts: readonly (readonly [string, Read])[] }) {
+  const t = useTranslations("panels.parcel.summary");
+  const names = parts.filter(([, read]) => read.isLoadingError).map(([name]) => name);
+  return (
+    <div className="px-5 pb-3 empty:hidden">
+      <ReadsFailed
+        what={t("partsFailed", { parts: names.join(" · ") })}
+        reads={parts.map(([, read]) => read)}
+      />
+    </div>
+  );
+}
+
+/** 필지정보's sections, each only when the parcel has something to show in it, and the reads behind them by name. */
+function useParcelSections(
+  entry: Entry,
+  data: ParcelDocument,
+): { sections: Section[]; reads: (readonly [string, Read])[] } {
   const t = useTranslations("panels.parcel.summary");
   const buildings = useQuery(parcelBuildingsQuery(entry.id));
   const ownership = useQuery(parcelOwnershipQuery(entry.id));
@@ -359,7 +386,8 @@ function useParcelSections(entry: Entry, data: ParcelDocument): Section[] {
       content: <SubParcelsSection links={links} />,
     });
   }
-  const mapZones = useQuery(parcelRegulationZonesQuery(entry.id)).data ?? null;
+  const zones = useQuery(parcelRegulationZonesQuery(entry.id));
+  const mapZones = zones.data ?? null;
   if (energy.data && energy.data.months.length > 0) {
     sections.push({
       id: "energy",
@@ -382,7 +410,21 @@ function useParcelSections(entry: Entry, data: ParcelDocument): Section[] {
       content: <RulesSection data={data} mapZones={mapZones} />,
     });
   }
-  return sections;
+  return {
+    sections,
+    reads: [
+      [t("sections.buildings"), buildings],
+      [t("land.ownership"), ownership],
+      [t("sections.subParcels"), subParcels],
+      [t("sections.energy"), energy],
+      [t("sections.demolitions"), demolitions],
+      [t("sections.factories"), factories],
+      [t("sections.registerMasters"), registerMasters],
+      [t("sections.buildingPermits"), buildingPermits],
+      [t("sections.nearby"), nearby],
+      [t("sections.rules"), zones],
+    ],
+  };
 }
 
 function Group({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
