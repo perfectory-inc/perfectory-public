@@ -706,10 +706,11 @@ def run_seconds(platform, job_id, max_cost_usd):
 
 
 def hourly_usd(platform, job_id):
-    """The on-demand price of an hour of a lane's run. A job of Dagster's own (checks.launch.jobs) is its block of
-    `dagster`."""
+    """The on-demand price of an hour of a lane's run. A job no lane runs (checks.launch.jobs) is the contract's
+    block its entry names."""
     price = platform["checks"]["code_changed"]
-    lane = platform["collect"]["lanes"].get(job_id) or platform["dagster"][job_id]
+    block, _, name = platform["checks"]["launch"]["jobs"].get(job_id, {}).get("block", "").partition(".")
+    lane = platform["collect"]["lanes"].get(job_id) or platform[block][name]
     size = platform["collect"]["size_classes"][lane["size"]]
     hourly = size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]
     # A lane that restores a database for its run pays for that instance by the hour too (restored_database.py).

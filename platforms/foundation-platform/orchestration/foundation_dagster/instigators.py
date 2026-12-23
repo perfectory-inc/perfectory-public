@@ -9,6 +9,7 @@ selection). Its definition says which of two it is by the function it calls:
   lane's own sensor would run a load again on each input the plan rebuilt.
 - `job_status`, what keeps the platform itself (its audit chain, its event log, its members' erasure and standing): that
   pause has no end date, and none of these waits for a national run. One is held by its own `paused` alone.
+- `lane_status`, a lane of the contract: data, unless its entry says `management` (the backup of the customers' photos).
 
 An alarm, an observer or a sweep starts no run and stays RUNNING."""
 
@@ -24,6 +25,11 @@ def default_status(platform, status=DefaultSensorStatus):
 def job_status(job):
     """What keeps the platform itself: `job` is its own block of the contract."""
     return DefaultSensorStatus.STOPPED if job.get("paused") else DefaultSensorStatus.RUNNING
+
+
+def lane_status(platform, lane):
+    """A lane of the contract's collect.lanes."""
+    return job_status(lane) if lane.get("management") else default_status(platform)
 
 
 def rebuilds_status(platform):

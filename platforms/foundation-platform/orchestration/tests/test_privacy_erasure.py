@@ -306,7 +306,8 @@ class DefinedWithTheMemberService(unittest.TestCase):
         platform["member_api"]["service"]["desired_count"] = 1
         defs = privacy.definitions(platform)
         self.assertEqual([asset.key.path for asset in defs.assets], [["privacy", "erasure"]])
-        [sensor] = defs.sensors
+        [sensor], [job] = defs.sensors, defs.jobs
+        self.assertEqual((job.name, job.run_tags), ("privacy_erasure_job", sensor.run_tags))
         self.assertIn("privacy-erase", json.loads(sensor.run_tags["ecs/task_overrides"])["taskRoleArn"])
 
     def test_a_run_changes_nothing_while_the_contract_does_not_delete(self):

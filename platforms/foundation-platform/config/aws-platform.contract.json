@@ -1521,6 +1521,8 @@
           "failed": {"field": "failed", "description": "Every photo the copy lacked was read and written this run: a failed one is a photo still without its copy (the next run tries it again). The run's summary names the first keys (failed_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."},
           "foreign": {"field": "foreign", "description": "Every object under the photo form's sha256/ head is a photo key (64 lowercase hex and a known extension): anything else was put there by something other than the listing service's confirm. The run's summary names the first keys (foreign_sample)."}
         },
+        "management": true,
+        "management_reason": "Coordinator 2026-12-23: a backup, not a build. The photo is the one copy of a file a customer gave us, so it does not wait with the lanes for a national run (instigators.lane_status).",
         "reason": "Item 12: the second copy of the customers' listing photos (customer_photos). It lists the photo prefix with the read pair and the copy bucket with the task role, and copies each missing key, so a run that failed is caught up by the next. It starts after the listing versions moved (a photo is confirmed with its version): no run on a day no listing changed. An environment value starting with @ is a pointer collect_lane resolves (the bucket is said once, in customer_photos). small: one photo in memory at a time."
       },
       "media_reconcile": {
@@ -3584,10 +3586,12 @@
     },
     "launch": {
       "jobs": {
-        "event_log_cleanup": {"scope": "whole", "max_cost_usd": 0.1,
-          "approved": "coordinator 2026-12-22: one run that counts Dagster's event log and deletes nothing (dagster.event_log_cleanup.delete is false), then the coordinator turns the delete on"}
+        "event_log_cleanup": {"scope": "whole", "block": "dagster.event_log_cleanup", "max_cost_usd": 0.1,
+          "approved": "coordinator 2026-12-22: one run that counts Dagster's event log and deletes nothing (dagster.event_log_cleanup.delete is false), then the coordinator turns the delete on"},
+        "privacy_erasure": {"scope": "whole", "block": "privacy.erase", "max_cost_usd": 0.1,
+          "approved": "coordinator 2026-12-23: a restored database holds the members who left again, so a person starts the erasure before traffic comes back; it counts alone while privacy.erase.delete is false"}
       },
-      "jobs_reason": "Jobs of Dagster's own that no collect lane runs, launched as a whole lane is (launch-run's `lane` is its name, its block of `dagster` its size).",
+      "jobs_reason": "Jobs no collect lane runs, launched as a whole lane is (launch-run's `lane` is its name; `block` is the block of this contract that holds its size).",
       "whole_per_day": { "succeeded": 1, "failed": 3, "reason": "Coordinator 2026-12-18: a whole lane runs once a day from here under each code version of its job, counted by its runs that succeeded under the job's current one (prod_check CODE_VERSION_TAG; coordinator 2026-12-18 later: the day limits a version's repeat runs, never the build of a new version); a run that failed (a launch-run defect, a lane bug) does not spend it, and up to three failed runs a day may be retried, each bounded by its approved cost (dagster/max_runtime), so failures cost at most three times the approval." },
       "rollback": { "max_cost_usd": 0.05, "reason": "Every by-PNU bake lane's way back (job rollback, orchestration/foundation_dagster/by_pnu_rollback.py): no lane is listed, because an incident may need any of them. It moves the lane's manifest to a state its history holds and bakes nothing, so its time is that of reading manifests; the ceiling is on one run. A dry run and the rollback after it are the same day's, so whole_per_day does not count them." },
       "lanes": {

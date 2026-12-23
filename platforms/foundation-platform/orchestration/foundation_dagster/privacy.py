@@ -46,6 +46,7 @@ import urllib.request
 from foundation_dagster import collect_lane
 
 KIND = "privacy"
+JOB = "privacy_erasure_job"
 RETENTION = collect_lane.PLATFORM_ROOT / "config" / "privacy-retention.contract.json"
 MEMBER_API = "/opt/foundation-platform/release/foundation-member-api"
 LISTING_API = "/opt/foundation-platform/release/foundation-listing-api"
@@ -351,7 +352,7 @@ def run_tags(platform):
 def definitions(platform=None, terms=None):
     """The erasure asset and its automation sensor, or nothing while the member service does not run."""
     from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, Definitions,
-                         MaterializeResult, asset)
+                         MaterializeResult, asset, define_asset_job)
 
     from foundation_dagster import instigators
 
@@ -418,7 +419,9 @@ def definitions(platform=None, terms=None):
         default_status=instigators.job_status(platform["privacy"]["erase"]),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description="Starts privacy/erasure on its cron with its run's role and size.")
-    return Definitions(assets=[privacy_erasure], sensors=[sensor])
+    job = define_asset_job(JOB, selection=[key], run_tags=run_tags(platform), description=(
+        "The erasure run by hand: after a restore, before traffic comes back."))
+    return Definitions(assets=[privacy_erasure], sensors=[sensor], jobs=[job])
 
 
 if __name__ == "__main__":

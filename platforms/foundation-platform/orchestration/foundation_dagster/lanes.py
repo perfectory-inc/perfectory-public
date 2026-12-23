@@ -1069,7 +1069,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
     sensor = None if hand else AutomationConditionSensorDefinition(
-        f"{job_id}_automation", target=keys, run_tags=tags, default_status=instigators.default_status(platform),
+        f"{job_id}_automation", target=keys, run_tags=tags, default_status=instigators.lane_status(platform, lane),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Starts {job_id} by its condition with its run's tags.")
     job = define_asset_job(lane_job_name(job_id), selection=keys, run_tags=tags, partitions_def=parts, description=(

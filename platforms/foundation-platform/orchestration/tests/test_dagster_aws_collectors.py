@@ -51,8 +51,9 @@ def switched(collect_lane, lanes):
             or granted.get(job_id, {}).get("select")}
 
 
-# The sensors of the jobs that keep the platform itself, which the lanes' pause does not stop (instigators.job_status).
-JOB_SENSORS = {"audit_import_automation", "audit_digest_automation", "event_log_cleanup_automation",
+# The sensors of what keeps the platform itself, which the lanes' pause does not stop (instigators.job_status).
+JOB_SENSORS = {"audit_import_automation", "audit_digest_automation", "customer_photo_copy_automation",
+               "event_log_cleanup_automation",
                "member_standing_automation", "privacy_erasure_automation"}
 # A failing step here runs once: the lanes' retry waits minutes (collect.step_retry); a test of the retry asks for it.
 ONE_ATTEMPT = {"max_retries": 0, "delay_seconds": 0, "backoff": "EXPONENTIAL", "jitter": "PLUS_MINUS"}
