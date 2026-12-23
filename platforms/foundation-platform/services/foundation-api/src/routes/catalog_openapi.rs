@@ -33,7 +33,6 @@ use super::{HealthResponse, ReadinessResponse};
     paths(
         super::health,
         super::ready,
-        super::metrics,
         super::catalog::register_complex,
         super::catalog::get_complex,
         super::catalog::update_complex,

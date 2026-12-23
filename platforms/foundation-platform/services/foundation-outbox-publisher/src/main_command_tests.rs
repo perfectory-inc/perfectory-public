@@ -826,24 +826,6 @@ fn industrial_complex_static_release_mutation_guard_proof_command_is_explicit() 
 }
 
 #[test]
-fn collect_r2_billing_export_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "collect-r2-billing-export"])?,
-        Command::CollectR2BillingExport
-    );
-    Ok(())
-}
-
-#[test]
-fn r2_billing_usage_metrics_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "r2-billing-usage-metrics"])?,
-        Command::R2BillingUsageMetrics
-    );
-    Ok(())
-}
-
-#[test]
 fn publish_lakehouse_lineage_event_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([

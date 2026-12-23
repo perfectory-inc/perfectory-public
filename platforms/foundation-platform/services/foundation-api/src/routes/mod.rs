@@ -2,17 +2,16 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::DefaultBodyLimit;
 use axum::extract::{Path, State};
-use axum::http::{header, HeaderName, HeaderValue, Method, Request, StatusCode};
+use axum::http::{header, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, MethodRouter};
 use axum::{Json, Router};
-use metrics_exporter_prometheus::PrometheusBuilder;
 use serde::Serialize;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::request_id::{
@@ -23,17 +22,13 @@ use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::warn;
 
 use crate::identity_authorization::{IdentityAuthorizationError, RequiredPrincipalKind};
-use crate::state::{
-    ApiDatabasePoolMetric, AppState, IngestionRunMetric, LakehouseBatchRunMetric,
-    OutboxQueueMetric, SchemaReadiness,
-};
+use crate::state::{AppState, SchemaReadiness};
 use crate::traffic::{TrafficConfig, TrafficRuntime};
 
 const FOUNDATION_PLATFORM_RUNTIME_ENV: &str =
     foundation_shared_kernel::settings::names::RUNTIME_ENV;
 const DEFAULT_LOCAL_CORS_ALLOWED_ORIGINS: &str =
     "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3900,http://127.0.0.1:3900";
-const PROMETHEUS_TEXT_CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";
 
 mod api_error;
 pub mod catalog;
@@ -55,16 +50,12 @@ pub fn router(state: Arc<AppState>) -> Router {
 }
 
 pub fn router_with_traffic(state: Arc<AppState>, traffic: TrafficConfig) -> Router {
-    let metrics_state = state.clone();
-    let concurrency_state = TrafficMiddlewareState {
-        app_state: state.clone(),
-        traffic: TrafficRuntime::new(traffic),
-    };
+    let runtime = TrafficRuntime::new(traffic);
     application_routes(&state)
         .with_state(state)
         .layer(DefaultBodyLimit::max(traffic.body_limit_bytes))
         .layer(middleware::from_fn_with_state(
-            concurrency_state,
+            runtime,
             enforce_concurrency_limit,
         ))
         .layer(TimeoutLayer::with_status_code(
@@ -72,10 +63,6 @@ pub fn router_with_traffic(state: Arc<AppState>, traffic: TrafficConfig) -> Rout
             Duration::from_millis(traffic.request_timeout_ms),
         ))
         .layer(cors_layer_from_env())
-        .layer(middleware::from_fn_with_state(
-            metrics_state,
-            record_http_metrics,
-        ))
         // One log line per request with its id (tower-http 0.6 `trace` and `request-id`). The id is
         // the caller's `x-request-id` when it sent one, a v4 UUID otherwise, and goes back on the
         // response. Outermost first, as tower-http's request_id module orders them: set, trace,
@@ -120,7 +107,6 @@ fn system_routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/healthz", get(health))
         .route("/readyz", get(ready))
-        .route("/metrics", get(metrics))
         .route(
             "/catalog/v1/pipeline-graph",
             get(pipeline_graph::get_pipeline_graph),
@@ -246,12 +232,6 @@ fn map_catalog_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
                 Some("unit"),
             ),
         )
-}
-
-#[derive(Clone)]
-struct TrafficMiddlewareState {
-    app_state: Arc<AppState>,
-    traffic: TrafficRuntime,
 }
 
 #[derive(Clone, Copy)]
@@ -412,37 +392,16 @@ const fn identity_error_status(error: IdentityAuthorizationError) -> StatusCode 
 }
 
 async fn enforce_concurrency_limit(
-    State(state): State<TrafficMiddlewareState>,
+    State(traffic): State<TrafficRuntime>,
     request: Request<Body>,
     next: Next,
 ) -> Response {
-    let Some(_permit) = state.traffic.try_acquire_concurrency() else {
-        state
-            .app_state
-            .record_overload_rejection("concurrency_limit");
+    let Some(_permit) = traffic.try_acquire_concurrency() else {
         tracing::warn!(path = %request.uri().path(), "503: the concurrency limit is reached");
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
 
     next.run(request).await
-}
-
-async fn record_http_metrics(
-    State(state): State<Arc<AppState>>,
-    request: Request<Body>,
-    next: Next,
-) -> Response {
-    let method = request.method().as_str().to_owned();
-    let route = canonical_route_label(request.uri().path());
-    let started_at = Instant::now();
-    let response = next.run(request).await;
-    state.record_http_request(
-        &method,
-        &route,
-        response.status().as_u16(),
-        started_at.elapsed().as_secs_f64(),
-    );
-    response
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -530,235 +489,6 @@ const fn readiness_status(ready: bool) -> StatusCode {
     }
 }
 
-#[utoipa::path(
-    get,
-    path = "/metrics",
-    operation_id = "metrics",
-    responses((status = 200, description = "Prometheus metrics", content_type = "text/plain", body = String))
-)]
-async fn metrics(State(state): State<Arc<AppState>>) -> ([(HeaderName, &'static str); 1], String) {
-    let database_ready = state.database_ready().await;
-    let schema_ready = if database_ready {
-        state.schema_ready().await.is_ready()
-    } else {
-        false
-    };
-    let database_pool = state.database_pool_metric();
-    let lakehouse_batch_runs = if database_ready {
-        state.latest_lakehouse_batch_run_metrics().await
-    } else {
-        Vec::new()
-    };
-    let ingestion_runs = if database_ready {
-        state.latest_ingestion_run_metrics().await
-    } else {
-        Vec::new()
-    };
-    let outbox_queues = if database_ready {
-        state.outbox_queue_metrics().await
-    } else {
-        Vec::new()
-    };
-    let mut body = metrics_body(
-        database_ready,
-        schema_ready,
-        &database_pool,
-        MetricsBodyInput {
-            lakehouse_batch_runs: &lakehouse_batch_runs,
-            ingestion_runs: &ingestion_runs,
-            outbox_queues: &outbox_queues,
-        },
-    );
-    // The API's own HTTP metrics, from its recorder (state.rs ApiHttpMetrics).
-    body.push_str(&state.http_metrics_text());
-    ([(header::CONTENT_TYPE, PROMETHEUS_TEXT_CONTENT_TYPE)], body)
-}
-
-#[derive(Clone, Copy)]
-struct MetricsBodyInput<'a> {
-    lakehouse_batch_runs: &'a [LakehouseBatchRunMetric],
-    ingestion_runs: &'a [IngestionRunMetric],
-    outbox_queues: &'a [OutboxQueueMetric],
-}
-
-/// The gauges `/metrics` reads at scrape time, the database's and the process's (`prometheus_text`).
-#[allow(
-    clippy::cast_precision_loss,
-    reason = "a gauge is an f64; these counts, bytes and unix seconds stay exact below 2^53"
-)]
-fn metrics_body(
-    database_ready: bool,
-    schema_ready: bool,
-    database_pool: &ApiDatabasePoolMetric,
-    metrics: MetricsBodyInput<'_>,
-) -> String {
-    prometheus_text(|| {
-        for &(name, help) in SCRAPE_GAUGES {
-            metrics::describe_gauge!(name, help);
-        }
-        metrics::gauge!("foundation_api_up").set(1.0);
-        metrics::gauge!("foundation_api_database_ready").set(f64::from(u8::from(database_ready)));
-        metrics::gauge!("foundation_api_schema_ready").set(f64::from(u8::from(schema_ready)));
-        metrics::gauge!("foundation_api_db_pool_size").set(f64::from(database_pool.pool_size));
-        metrics::gauge!("foundation_api_db_pool_idle_connections")
-            .set(database_pool.idle_connections as f64);
-        metrics::gauge!("foundation_api_db_pool_max_connections")
-            .set(f64::from(database_pool.max_connections));
-        metrics::gauge!(
-            "foundation_api_build_info",
-            "service" => "foundation-api",
-            "version" => env!("CARGO_PKG_VERSION")
-        )
-        .set(1.0);
-        for metric in metrics.lakehouse_batch_runs {
-            let labels = [("contract", metric.contract.clone())];
-            metrics::gauge!(
-                "foundation_platform_lakehouse_batch_last_success_created_at_seconds",
-                &labels
-            )
-            .set(metric.created_at_unix_seconds as f64);
-            metrics::gauge!(
-                "foundation_platform_lakehouse_batch_last_success_recorded_at_seconds",
-                &labels
-            )
-            .set(metric.recorded_at_unix_seconds as f64);
-            metrics::gauge!(
-                "foundation_platform_lakehouse_batch_last_success_row_count",
-                &labels
-            )
-            .set(metric.row_count as f64);
-        }
-        for metric in metrics.ingestion_runs {
-            let labels = [
-                ("source", metric.source_slug.clone()),
-                ("status", metric.status.clone()),
-            ];
-            metrics::gauge!(
-                "foundation_platform_ingestion_run_last_finished_at_seconds",
-                &labels
-            )
-            .set(metric.finished_at_unix_seconds as f64);
-            metrics::gauge!(
-                "foundation_platform_ingestion_run_last_duration_seconds",
-                &labels
-            )
-            .set(metric.duration_seconds as f64);
-            metrics::gauge!(
-                "foundation_platform_ingestion_run_last_records_seen",
-                &labels
-            )
-            .set(metric.logical_records_seen as f64);
-            metrics::gauge!(
-                "foundation_platform_ingestion_run_last_objects_written",
-                &labels
-            )
-            .set(metric.objects_written as f64);
-            metrics::gauge!(
-                "foundation_platform_ingestion_run_last_raw_response_size_bytes",
-                &labels
-            )
-            .set(metric.raw_response_size_bytes as f64);
-        }
-        for metric in metrics.outbox_queues {
-            let labels = [("scope", metric.scope.clone())];
-            metrics::gauge!("foundation_platform_outbox_pending_event_count", &labels)
-                .set(metric.pending_event_count as f64);
-            metrics::gauge!("foundation_platform_outbox_retry_event_count", &labels)
-                .set(metric.retry_event_count as f64);
-            metrics::gauge!(
-                "foundation_platform_outbox_oldest_pending_age_seconds",
-                &labels
-            )
-            .set(metric.oldest_pending_age_seconds as f64);
-        }
-    })
-}
-
-/// The Prometheus text of the metrics `record` sets, through a recorder of their own
-/// (`metrics-exporter-prometheus`, as the HTTP metrics in `state.rs`): it writes `# HELP` and `# TYPE`
-/// and escapes label values. A family with no series writes nothing.
-fn prometheus_text(record: impl FnOnce()) -> String {
-    let recorder = PrometheusBuilder::new().build_recorder();
-    metrics::with_local_recorder(&recorder, record);
-    recorder.handle().render()
-}
-
-/// The scrape-time gauges' `# HELP` lines.
-const SCRAPE_GAUGES: &[(&str, &str)] = &[
-    (
-        "foundation_api_up",
-        "Whether the Foundation Platform API process is running.",
-    ),
-    (
-        "foundation_api_database_ready",
-        "Whether the Foundation Platform API can query PostgreSQL.",
-    ),
-    (
-        "foundation_api_schema_ready",
-        "Whether the database holds every migration this binary shipped with.",
-    ),
-    (
-        "foundation_api_db_pool_size",
-        "Current SQLx PostgreSQL pool size.",
-    ),
-    (
-        "foundation_api_db_pool_idle_connections",
-        "Current idle SQLx PostgreSQL pool connections.",
-    ),
-    (
-        "foundation_api_db_pool_max_connections",
-        "Configured maximum SQLx PostgreSQL pool connections.",
-    ),
-    (
-        "foundation_api_build_info",
-        "Foundation Platform API build metadata.",
-    ),
-    (
-        "foundation_platform_lakehouse_batch_last_success_created_at_seconds",
-        "Latest successful lakehouse batch run creation time by contract.",
-    ),
-    (
-        "foundation_platform_lakehouse_batch_last_success_recorded_at_seconds",
-        "Latest successful lakehouse batch run audit record time by contract.",
-    ),
-    (
-        "foundation_platform_lakehouse_batch_last_success_row_count",
-        "Latest successful lakehouse batch row count by contract.",
-    ),
-    (
-        "foundation_platform_ingestion_run_last_finished_at_seconds",
-        "Latest finished Bronze ingestion run time by source and status.",
-    ),
-    (
-        "foundation_platform_ingestion_run_last_duration_seconds",
-        "Latest finished Bronze ingestion run duration by source and status.",
-    ),
-    (
-        "foundation_platform_ingestion_run_last_records_seen",
-        "Latest finished Bronze ingestion records seen by source and status.",
-    ),
-    (
-        "foundation_platform_ingestion_run_last_objects_written",
-        "Latest finished Bronze ingestion objects written by source and status.",
-    ),
-    (
-        "foundation_platform_ingestion_run_last_raw_response_size_bytes",
-        "Latest finished Bronze ingestion raw response bytes archived by source and status.",
-    ),
-    (
-        "foundation_platform_outbox_pending_event_count",
-        "Unpublished outbox events by scope.",
-    ),
-    (
-        "foundation_platform_outbox_retry_event_count",
-        "Unpublished outbox events with retry_count greater than zero by scope.",
-    ),
-    (
-        "foundation_platform_outbox_oldest_pending_age_seconds",
-        "Age in seconds of the oldest unpublished outbox event by scope.",
-    ),
-];
-
 // Route labels use axum 0.8 `{param}` template syntax; they are plain strings, not format args.
 #[allow(clippy::literal_string_with_formatting_args)]
 fn canonical_route_label(path: &str) -> String {
@@ -772,7 +502,6 @@ fn canonical_route_label(path: &str) -> String {
         [] => "/".to_owned(),
         ["healthz"] => "/healthz".to_owned(),
         ["readyz"] => "/readyz".to_owned(),
-        ["metrics"] => "/metrics".to_owned(),
         ["catalog", "v1", "pipeline-graph"] => "/catalog/v1/pipeline-graph".to_owned(),
         ["catalog", "v1", "complexes"] => "/catalog/v1/complexes".to_owned(),
         ["catalog", "v1", "complexes", _] => "/catalog/v1/complexes/{id}".to_owned(),
@@ -781,7 +510,7 @@ fn canonical_route_label(path: &str) -> String {
         }
         // Every by-PNU parcel read was retired, but requests still
         // arrive (old clients, scanners) and 404. Keep the PNU normalized so those 404s stay one
-        // metric label instead of one per PNU — this normalizer bounds cardinality, it does not route.
+        // log label instead of one per PNU — this normalizer bounds cardinality, it does not route.
         ["catalog", "v1", "parcels", "by-pnu", ..] => "/catalog/v1/parcels/by-pnu/{pnu}".to_owned(),
         ["catalog", "v1", "complexes", _, "notices"] => {
             "/catalog/v1/complexes/{id}/notices".to_owned()

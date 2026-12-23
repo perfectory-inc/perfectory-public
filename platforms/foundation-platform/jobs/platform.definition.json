@@ -835,11 +835,6 @@
           }
         },
         "unit_files": {
-          "foundation-unit-failed@.service": {
-            "class": "control",
-            "memory_max": "256M",
-            "measured": "no memory peak logged 2026-10-18..11-08 (no cap, so no memory accounting); sized as a shell script that sends one alert; runs logged CPU only; systemd logs the peak of every run under this cap"
-          },
           "intelligence-model-runtime-ollama.service": {
             "class": "batch",
             "memory_max": "24G",
@@ -1339,7 +1334,6 @@
       "lakehouse-quality-gate",
       "parcel-edition-readiness",
       "lakehouse-lineage-event",
-      "lakehouse-slo-policy",
       "outbox-catalog-event-fanout",
       "event-fabric-registry",
       "gongzzang-catalog-consumer-receiver",

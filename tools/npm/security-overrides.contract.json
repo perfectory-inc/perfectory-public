@@ -4,17 +4,6 @@
   "overrides": [
     {
       "kind": "security",
-      "package": "@grpc/grpc-js",
-      "version": "1.14.5",
-      "advisories": [
-        "GHSA-f596-whhp-79r4",
-        "GHSA-m9gg-hp2v-232j"
-      ],
-      "reason": "Transitive through the OpenTelemetry gRPC exporter; 1.14.5 is the first fixed 1.14 release.",
-      "date": "2026-10-01"
-    },
-    {
-      "kind": "security",
       "package": "brace-expansion",
       "version": "5.0.12",
       "advisories": [

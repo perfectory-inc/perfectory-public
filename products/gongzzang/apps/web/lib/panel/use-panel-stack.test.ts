@@ -80,7 +80,7 @@ describe("usePanelStack", () => {
     mockSearchParams.set("p", "invalid:bad.thing");
     const { result } = renderHook(() => usePanelStack());
     expect(result.current.stack.entries).toHaveLength(0);
-    // depth-0 = silent recover (Sentry 이벤트는 telemetry.test.ts 가 검증)
+    // depth-0 = silent recover
   });
 
   it("refuses push when depth would exceed PANEL_DEPTH_MAX", () => {

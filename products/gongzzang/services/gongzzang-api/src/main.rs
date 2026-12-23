@@ -12,8 +12,6 @@ mod http {
     pub mod request_id;
 }
 
-mod observability;
-
 mod backend_authorization;
 mod backend_rate_limit;
 mod route_policy;
@@ -39,7 +37,6 @@ mod routes {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let _sentry_guard = observability::init_sentry();
     startup::init_tracing();
     app::run().await
 }

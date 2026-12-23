@@ -26,10 +26,6 @@ describe("generated Wrangler configuration", () => {
       d1_databases: [{
         binding: gateway.d1_binding, database_name: gateway.d1_database_name, migrations_dir: "migrations",
       }],
-      analytics_engine_datasets: [{
-        binding: gateway.real_user_metrics.analytics_engine_binding,
-        dataset: gateway.real_user_metrics.analytics_engine_dataset,
-      }],
       // Workers Logs (r2-connections worker_observability, W141).
       observability: connectionContract.worker_observability.wrangler,
     });

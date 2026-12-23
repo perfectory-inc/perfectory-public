@@ -2857,7 +2857,7 @@
         "handover": "none",
         "secrets": ["DATA_GO_KR_SERVICE_KEY"],
         "environment": {},
-        "work_dirs": ["METRICS_DIR"],
+        "work_dirs": [],
         "write_prefixes": [
           "bronze/source=datagokr__onbid_announcement/",
           "bronze/source=datagokr__onbid_announcement_bid_result/",
