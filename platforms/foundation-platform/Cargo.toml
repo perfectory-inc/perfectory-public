@@ -92,7 +92,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"
 clap = { version = "4.6", features = ["derive", "env", "string"] }
 tower = { version = "0.5", features = ["limit", "timeout", "util"] }
 tower-http = { version = "0.6", features = ["trace", "cors", "timeout", "request-id"] }
-# The API's HTTP metrics (foundation-api state.rs), as intelligence-platform keeps its own: the
+# The API's HTTP metrics (foundation-api state.rs): the
 # exporter writes a histogram's _bucket, _sum and _count. Rendering only: no listener, no push gateway.
 metrics = "0.24"
 metrics-exporter-prometheus = { version = "0.18", default-features = false }

@@ -76,7 +76,7 @@ struct LiveLane {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum LaneGating {
     /// `#[ignore]` — always compiled, skipped by default, selected by
-    /// `-- --ignored`. Used by foundation, identity and intelligence.
+    /// `-- --ignored`. Used by foundation and identity.
     Ignored,
     /// `#![cfg(feature = "…")]` — not compiled at all without the feature, and
     /// nothing inside is `#[ignore]`, so `--features <f>` selects it and
@@ -439,59 +439,6 @@ const AREAS: &[Area] = &[
             ],
             gating: LaneGating::Ignored,
         }],
-    },
-    Area {
-        slug: "intelligence",
-        dir: "platforms/intelligence-platform",
-        // No native -dev headers since the event backbone left: rdkafka-sys was the
-        // only crate that built C from source. python3 runs the jobs' tests below.
-        python_tests: &[
-            // The document text job: its own logic, stdlib only; the tools it
-            // drives are measured in its image.
-            PythonTests {
-                dir: "jobs/document_text",
-                python_path: Some("."),
-                args: &[
-                    "-m",
-                    "unittest",
-                    "discover",
-                    "-s",
-                    "tests",
-                    "-p",
-                    "test_*.py",
-                ],
-                covers: &["jobs/document_text/tests"],
-            },
-            // The model runtime's weight fetcher and evaluation: standard library only.
-            PythonTests {
-                dir: ".",
-                python_path: None,
-                args: &[
-                    "-m",
-                    "unittest",
-                    "discover",
-                    "-s",
-                    "jobs/model_runtime/tests",
-                    "-p",
-                    "test_*.py",
-                ],
-                covers: &["jobs/model_runtime/tests"],
-            },
-        ],
-        node_tests: &[],
-
-        live_lanes: &[
-            LiveLane {
-                name: "redis",
-                required_env: &["INTELLIGENCE_REDIS_LIVE_TEST_URL"],
-                gating: LaneGating::Ignored,
-            },
-            LiveLane {
-                name: "postgres",
-                required_env: &["INTELLIGENCE_TEST_DATABASE_URL"],
-                gating: LaneGating::Ignored,
-            },
-        ],
     },
     // The harness itself. Five Cargo workspaces exist in this repository and this
     // was the one no area declared, so `verify` never entered it and its ten unit

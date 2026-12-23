@@ -11,7 +11,7 @@
 # `settings::setting` and `settings::load_args`, or, for builders fed a lookup, one `environment.rs` that declares
 # every name the program reads and is its only lookup. Test files (`tests.rs`, `tests/`, `*_tests.rs`) are left
 # out as a class; an inline `#[cfg(test)]` module is held to the rule (the engine cannot exclude it), so a test that
-# reads the environment lives in its sibling test file. The scope names no area (area-list-has-one-home).
+# reads the environment lives in its sibling test file.
 
 rules:
   - id: settings-go-through-clap

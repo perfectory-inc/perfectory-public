@@ -110,10 +110,13 @@ def wait(branch: str, sha: str) -> list[dict]:
 
 def keep_what_main_holds() -> None:
     edited = run("git", "diff", "--no-renames", "--diff-filter=a", "--name-only", "origin/main...HEAD", "--", *KEPT).stdout.split()
+    held = run("git", "ls-files", "--", MIGRATIONS).stdout.split()
+    # A folder with no migration left went with its service; the last one of a service that still runs breaks its image, which copies them.
+    folders = {path.rsplit("/", 1)[0] for path in held}
+    edited = [path for path in edited if not path.endswith(".sql") or path.rsplit("/", 1)[0] in folders]
     if edited:
         raise Refused(f"main already holds these; restore them and add a new file instead: {' '.join(edited)}")
-    versions = Counter((path.rsplit("/", 1)[0], path.rsplit("/", 1)[1].split("_")[0])
-                       for path in run("git", "ls-files", "--", MIGRATIONS).stdout.split())
+    versions = Counter((path.rsplit("/", 1)[0], path.rsplit("/", 1)[1].split("_")[0]) for path in held)
     twice = [f"{folder}/{version}" for (folder, version), count in versions.items() if count > 1]
     if twice:
         raise Refused(f"two migrations hold one version, move this branch's to a new one: {' '.join(twice)}")

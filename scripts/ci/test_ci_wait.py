@@ -126,7 +126,8 @@ class CiWaitTest(unittest.TestCase):
         fake = Fake(listed("success"), migrations="a/migrations/20261225100000_x.sql\nb/migrations/20261225100000_y.sql\n")
         self.assertEqual(main(fake, "--land"), 0)
         self.assertLess(fake.ran.index("git rebase origin/main"), fake.ran.index("git diff --no-renames --diff-filter=a"))
-        for refused in (Fake(listed("success"), edited="a/migrations/20261225100000_x.sql\n"),
+        for refused in (Fake(listed("success"), edited="a/migrations/20261225100000_x.sql\n",
+                             migrations="a/migrations/20261225100001_y.sql\n"),
                         Fake(listed("success"), migrations="a/migrations/20261225100000_x.sql\na/migrations/20261225100000_y.sql\n")):
             self.assertEqual(main(refused, "--land"), 1)
             self.assertNotIn("git push origin HEAD:main", refused.ran)
@@ -139,11 +140,15 @@ class CiWaitTest(unittest.TestCase):
                                        *args], cwd=scratch, env=env, check=True, capture_output=True, text=True).stdout
             folder = Path(scratch, "area/migrations")
             folder.mkdir(parents=True)
+            gone = Path(scratch, "retired/migrations")
+            gone.mkdir(parents=True)
+            (gone / "20261225100000_x.sql").write_text("select 0;\n", encoding="utf-8")
             for version in "123":
                 (folder / f"2026122510000{version}_x.sql").write_text(f"select {version};\n", encoding="utf-8")
             git("init", "-q"), git("add", "-A"), git("commit", "-qm", "main"), git("update-ref", "refs/remotes/origin/main", "HEAD")
             (folder / "20261225100001_x.sql").write_text("select 9;\n", encoding="utf-8")
             (folder / "20261225100002_x.sql").unlink()
+            (gone / "20261225100000_x.sql").unlink()  # the whole service left: not named
             (folder / "20261225100003_x.sql").rename(folder / "20261225100003_y.sql")
             (folder / "20261225100004_new.sql").write_text("select 4;\n", encoding="utf-8")
             git("add", "-A"), git("commit", "-qm", "branch")

@@ -13,7 +13,6 @@ exclude = [
     "foundation-workspace-hack",
     "gongzzang-workspace-hack",
     "identity-workspace-hack",
-    "intelligence-workspace-hack",
 ]
 all-features = true
 

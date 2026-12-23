@@ -19,7 +19,6 @@ Each area owns one `migrations/` directory:
 - `products/gongzzang/migrations/`
 - `platforms/foundation-platform/migrations/`
 - `platforms/identity-platform/migrations/`
-- `platforms/intelligence-platform/migrations/`
 
 gongzzang detail SSOT: `products/gongzzang/migrations/README.md`.
 gongzzang rule: DB schema changes need user approval BEFORE creating the

@@ -69,6 +69,12 @@ jobs:
       # The tests of CI's own scripts, and of the landing helper every branch goes through.
       - name: CI script tests
         run: python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+      # The document jobs and the model runtime's tools (standard library only).
+      - name: Intelligence job tests
+        run: |
+          PYTHONPATH=platforms/intelligence-platform/jobs/document_text \
+            python3 -m unittest discover -s platforms/intelligence-platform/jobs/document_text/tests -p 'test_*.py'
+          python3 -m unittest discover -s platforms/intelligence-platform/jobs/model_runtime/tests -p 'test_*.py'
       # Every repository-wide tool and its rules (lefthook.yml `checks`), the same list a laptop runs.
       - name: Repository checks
         run: python3 scripts/ci/aqua.py exec -- lefthook run checks

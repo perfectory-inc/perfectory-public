@@ -16,17 +16,6 @@
         "tools/biome/**"
       ]
     },
-    "intelligence-ci.yml": {
-      "paths": [
-        "platforms/intelligence-platform/**",
-        "tools/xtask/**",
-        ".cargo/config.toml",
-        "rust-toolchain.toml",
-        "platforms/identity-platform/generated/openapi/identity.v1.json",
-        "platforms/identity-platform/config/workload-principal-policy.v1.json",
-        "platforms/foundation-platform/config/land-categories.contract.json"
-      ]
-    },
     "identity-ci.yml": {
       "paths": [
         "platforms/identity-platform/**",
@@ -260,7 +249,8 @@
         "tools/github/**",
         "lefthook.yml",
         "REUSE.toml",
-        "LICENSES/**"
+        "LICENSES/**",
+        "platforms/intelligence-platform/**"
       ]
     }
   },

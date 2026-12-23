@@ -124,11 +124,9 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 | Iceberg 조회 / Foundation | 발행기의 `lakehouse-query`(DuckDB) | 작은 Iceberg 표 시험 | 카탈로그가 내주는 읽기 자격증명 | 같은 명령 + 카탈로그가 내주는 읽기 자격증명 | 실행 중. Dagster 자산 검사가 이 명령으로 읽음 |
 | 데이터 전달(edge) / Foundation | 각 게이트웨이의 `pnpm test`(Miniflare 의 workerd·R2) | workerd 시험·생성 구성 drift 검사(`config:check`), `tofu test` 모의 프로바이더 | 미리보기 Worker·레인(`*-preview`) | Cloudflare Worker custom domain, 문 셋은 서울 CloudFront 앞문 뒤 | 실행 중 |
 | Catalog publish / Foundation | 기준은 dev R2 + local Postgres지만 출시 전 private 설정은 production R2/catalog 공유 | logging/protected smoke | staging R2/Postgres | production R2/Postgres | code path 실행 중, production rollout gate 필요 |
-| normalization proposal / Intelligence | local PostgreSQL workflow + mock/provider gateway | mock or explicit protected LLM lane | LLM provider credentials 필요 | LLM provider/quotas/approval policy 필요 | proposal adapter/worker 존재, provider standard 미선정 |
 | normalization review/apply / Foundation | review/apply against local Postgres | fixture DB | staging approval gate | production approval gate | Foundation write authority; Intelligence write 권한 없음 |
 | Identity / Auth | Zitadel + PostgreSQL + Valkey Compose | mock/protected identity tests | Zitadel deployment/issuer 필요 | Zitadel deployment/issuer 필요 | local IdP 실행, production 배선 미완료 |
 | App cache/session / Gongzzang | Valkey; code env is `REDIS_URL` | test fixture or isolated cache | managed Valkey endpoint | managed Valkey endpoint | runtime version 통일, endpoint만 변경 |
-| Search | PostgreSQL 전문검색(`simple`) 신호 3종(형태소·원문·제목) + `lindera` `5.1` 한국어 형태소(mecab-ko-dic), RRF(k=60) 융합; Meilisearch ADR only | 인메모리·Postgres 공유 계약 테스트 | provider 미선정 | provider 미선정 | 비계 테넌트 한정. HTTP route 없음. 벡터·재순위 없음. 결과 조립은 출처별 상한 3 + 이웃 문맥 |
 | Embedding/LLM | developer-owned gateway/Ollama tools | mock/protected lane | provider credentials 필요 | provider/모델/비용 정책 미선정 | 계획·미연결 |
 | Metrics/alerts | Prometheus + Alertmanager Compose | CI smoke/metrics checks | managed scrape/alert target 필요 | managed scrape/alert target 필요 | local Compose 실행, production target 별도 |
 
@@ -139,7 +137,7 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 | Gongzzang | Rust/Axum API·worker, Next.js web | PostgreSQL/PostGIS, Valkey, listing R2 namespace |
 | Foundation | collection, Bronze, Catalog, normalization apply, lakehouse control | PostgreSQL/PostGIS ledger, R2 raw/object, Iceberg contracts |
 | Identity | identity-api, policy worker, provisioner/migrator | PostgreSQL identity schema, Zitadel issuer contract |
-| Intelligence | intelligence-api/worker, proposal normalization | PostgreSQL workflow state, Valkey-compatible rate-limit adapter, Foundation proposal contract |
+| Intelligence | 문서 글자·사실 뽑기 작업(Python), AI 노드 | Foundation 의 `intelligence.document_*` 표, 로컬 모델 런타임 |
 
 플랫폼 간 직접 DB/Cargo path 결합은 금지하고 published HTTP/event contract만 사용한다.
 

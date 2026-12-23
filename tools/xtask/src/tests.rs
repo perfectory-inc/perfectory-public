@@ -798,7 +798,7 @@ fn a_feature_gated_suite_is_excluded_from_the_backendless_default_run() {
              that package with its backend-free defaults"
     );
 
-    for slug in ["foundation", "identity", "intelligence"] {
+    for slug in ["foundation", "identity"] {
         let area = AREAS.iter().find(|area| area.slug == slug).unwrap();
         assert_eq!(
             verify_test_commands(area),

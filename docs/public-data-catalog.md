@@ -19,7 +19,7 @@ last_reviewed: 2026-11-05
 ## 책임 경계
 
 - Foundation: 공공데이터 수집, R2 Bronze, Postgres 원장, Silver/Gold 승격 기준
-- Intelligence: 정규화 제안만 제출하며 Foundation 원장을 직접 변경하지 않음
+- Intelligence: 문서에서 뽑은 글자·사실만 내고 Foundation 원장을 직접 변경하지 않음
 - Gongzzang: Foundation이 공개한 계약을 소비
 
 루트 문서는 목록을 복제하지 않습니다. 목록을 변경할 때는 Foundation의 JSON SSOT를 수정하고 자동 생성 문서를 갱신합니다.

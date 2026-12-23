@@ -14,7 +14,7 @@
 | 바꾼 곳 | 명령 |
 |---|---|
 | 어디든 (push 전) | `python scripts/ci/verify_change.py` — 생성물, 저장소 전체 검사, 바뀐 크레이트 하나 clippy, 바뀐 시험 |
-| Rust 영역 전체 | `cargo xtask verify <foundation\|identity\|intelligence\|gongzzang\|dawneer\|tooling>` (CI 가 돌린다) |
+| Rust 영역 전체 | `cargo xtask verify <foundation\|identity\|gongzzang\|dawneer\|tooling>` (CI 가 돌린다) |
 | `products/gongzzang` 웹 | `pnpm -C products/gongzzang lint && pnpm -C products/gongzzang typecheck && pnpm -C products/gongzzang test` |
 | `consoles/dawneer/web` | `pnpm -C consoles/dawneer/web lint && pnpm -C consoles/dawneer/web test` |
 | 마크다운 링크 | `cargo xtask docs` |
@@ -50,7 +50,7 @@
 |---|---|
 | `platforms/foundation-platform` | 필지·건물·산단 카탈로그, 공공데이터 수집, 레이크하우스 |
 | `platforms/identity-platform` | 직원·서비스 인증과 인가 |
-| `platforms/intelligence-platform` | 정규화 제안만 (Foundation 에 쓰지 않는다) |
+| `platforms/intelligence-platform` | 문서에서 글자·사실을 뽑는 작업과 AI 노드 설정 |
 | `products/gongzzang` | B2C 제품. 매물 의미는 여기, 카탈로그는 계약으로만 읽는다 |
 | `consoles/dawneer` | 직원 콘솔 |
 | `scripts/` · `tools/` · `.github/` | 검증·가드·CI·버전 핀 |
