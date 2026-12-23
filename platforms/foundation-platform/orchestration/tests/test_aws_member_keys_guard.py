@@ -19,14 +19,16 @@ class TheGuard(unittest.TestCase):
         delete = guard["OnlyTheErasureRunDeletesAKey"]
         self.assertEqual((delete["effect"], delete["actions"]), ("Deny", ["s3:DeleteObject"]))
         [condition] = delete["condition"]
-        self.assertEqual((condition["test"], condition["values"]), ("ArnNotEquals", ["${local.privacy_erase_role}"]))
+        self.assertEqual((condition["test"], condition["values"]), ("ArnNotEquals", "${local.privacy_erase_roles}"))
         role = body("aws_iam_role.privacy_erase", STACK)
         # The platform's role is "${local.project}-${privacy.erase.role}" under the run role path; project is tags.project.
         self.assertEqual((role["name"], role["path"]),
                          ("${local.project}-${local.contract.privacy.erase.role}", "${local.contract.ecs.run_role_path}"))
         self.assertIn('project     = local.contract.tags.project', (STACK / "collect.tf").read_text(encoding="utf-8"))
-        self.assertIn("role${local.contract.ecs.run_role_path}${local.contract.tags.project}-${local.contract.privacy.erase.role}",
-                      (ROOT_STACK / "member-keys-guard.tf").read_text(encoding="utf-8"))
+        # Under the run role path, or where the members' stack makes it, and nowhere else.
+        source = (ROOT_STACK / "member-keys-guard.tf").read_text(encoding="utf-8")
+        self.assertIn("for path in [local.contract.ecs.run_role_path, local.deployers.members.run_role_path] :", source)
+        self.assertIn("role${path}${local.contract.tags.project}-${local.contract.privacy.erase.role}", source)
         versions = guard["NoKeyVersionOrTheBucketGoesByHand"]
         self.assertEqual((versions["effect"], "condition" in versions), ("Deny", False))
         self.assertEqual(sorted(versions["actions"]), ["s3:DeleteBucket", "s3:DeleteObjectVersion"])

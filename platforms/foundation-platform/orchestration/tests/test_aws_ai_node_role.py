@@ -93,7 +93,9 @@ class TheAiNode(unittest.TestCase):
         guard = body("aws_iam_policy.ai_node_guard", ROOT_STACK)
         self.assertEqual((guard["path"], guard["policy"]), ("${local.ci.root.path}", "${data.aws_iam_policy_document.ai_node_guard.json}"))
         attached = body("aws_iam_role_policy_attachment.ai_node_guard", ROOT_STACK)
-        self.assertEqual(attached["for_each"], {role: f"${{aws_iam_role.{role}.name}}" for role in identity.TheFixedLayer.CI_ROLES | {"iam"}})
+        self.assertEqual(attached["for_each"], {
+            **{role: f"${{aws_iam_role.{role}.name}}" for role in identity.TheFixedLayer.CI_ROLES | {"iam"}},
+            **{role: f'${{aws_iam_role.deployer["{role}"].name}}' for role in identity.ci()["deployers"]["roles"]}})
         self.assertEqual(attached["policy_arn"], "${aws_iam_policy.ai_node_guard.arn}")
         detach = iam_statements()["NeverDetachTheFixedLayersPolicies"]
         self.assertEqual((detach["effect"], detach["actions"], detach["resources"]), ("Deny", ["iam:DetachRolePolicy"], ["*"]))

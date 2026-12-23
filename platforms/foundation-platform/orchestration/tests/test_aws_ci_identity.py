@@ -243,7 +243,7 @@ def iam_statements() -> dict[str, dict]:
     # The other attachment is the AI node's own policy on its role (TheAiNode).
     # And the reads: ReadOnlyAccess and its floor on the plan and apply roles (TheReadsUnderReadOnlyAccess).
     # And the production checks' guard on their role, and their runner's policy on its role (test_aws_check_runner.py).
-    assert set(attachments) == {"iam", "ai_node", "ai_node_guard", "reads", "check_guard", "check_runner"}, set(attachments)
+    assert set(attachments) == {"iam", "ai_node", "ai_node_guard", "reads", "check_guard", "check_runner", "deployer_guard"}, set(attachments)
     attachment = attachments["iam"]
     assert (attachment["role"], attachment["policy_arn"]) == ("${aws_iam_role.iam.name}", "${aws_iam_policy.iam.arn}")
     assert body("aws_iam_policy.iam", ROOT_STACK)["policy"] == "${data.aws_iam_policy_document.iam.json}"
@@ -278,7 +278,8 @@ class TheFixedLayer(unittest.TestCase):
         # So does the production checks' runner's role, CodeBuild's (test_aws_check_runner.py).
         runner = roles.pop("check_runner")
         self.assertEqual((runner["permissions_boundary"], runner["path"]), ("${aws_iam_policy.workload_boundary.arn}", "${local.ci.root.path}"))
-        self.assertEqual(set(roles), self.CI_ROLES | {"iam"})
+        # The deploy roles of the base and the members (deployers.tf, test_aws_deployers.py) are one resource.
+        self.assertEqual(set(roles), self.CI_ROLES | {"iam", "deployer"})
         for address, role in roles.items():
             self.assertEqual(role.get("permissions_boundary"), "${aws_iam_policy.ceiling.arn}", f"aws_iam_role.{address}")
             self.assertEqual(role["path"], "${local.ci.root.path}" if address == "iam" else "${local.ci.path}", f"aws_iam_role.{address}")
@@ -573,7 +574,8 @@ class TheReadsUnderReadOnlyAccess(unittest.TestCase):
     def test_the_plan_and_apply_roles_read_through_read_only_access_and_the_floor(self) -> None:
         self.assertEqual(ci()["read_only"]["policy"], "arn:aws:iam::aws:policy/ReadOnlyAccess")
         self.assertEqual(body("local.read_roles", ROOT_STACK),
-                         {"plan": "${aws_iam_role.plan.name}", "apply": "${aws_iam_role.apply.name}", "iam": "${aws_iam_role.iam.name}"})
+                         {"plan": "${aws_iam_role.plan.name}", "apply": "${aws_iam_role.apply.name}", "iam": "${aws_iam_role.iam.name}",
+                          "base": '${aws_iam_role.deployer["base"].name}', "members": '${aws_iam_role.deployer["members"].name}'})
         attachment = body("aws_iam_role_policy_attachment.reads", ROOT_STACK)
         for policy in ("local.read_only.policy", "aws_iam_policy.reads.arn"):
             self.assertIn(policy, attachment["for_each"])

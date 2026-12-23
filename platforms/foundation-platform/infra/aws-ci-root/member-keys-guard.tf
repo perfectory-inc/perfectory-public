@@ -5,7 +5,9 @@
 
 locals {
   member_keys_bucket = "arn:aws:s3:::${local.contract.member_api.contact_keys.bucket}"
-  privacy_erase_role = "arn:aws:iam::${local.account}:role${local.contract.ecs.run_role_path}${local.contract.tags.project}-${local.contract.privacy.erase.role}"
+  # The erasure run's role, where it is and where the members' stack makes it (contract ci.deployers).
+  privacy_erase_roles = [for path in [local.contract.ecs.run_role_path, local.deployers.members.run_role_path] :
+  "arn:aws:iam::${local.account}:role${path}${local.contract.tags.project}-${local.contract.privacy.erase.role}"]
 }
 
 data "aws_iam_policy_document" "member_keys_guard" {
@@ -21,7 +23,7 @@ data "aws_iam_policy_document" "member_keys_guard" {
     condition {
       test     = "ArnNotEquals"
       variable = "aws:PrincipalArn"
-      values   = [local.privacy_erase_role]
+      values   = local.privacy_erase_roles
     }
   }
   statement {

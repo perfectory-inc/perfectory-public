@@ -310,6 +310,36 @@ data "aws_iam_policy_document" "workload_boundary" {
     actions   = ["sts:AssumeRole", "sts:AssumeRoleWithWebIdentity", "sts:TagSession"]
     resources = [local.ci_roles, local.root_roles]
   }
+  # A deployer's secrets and keys (deployers.tf) are used by the roles its stack makes, and its roles are handed on by
+  # them alone, whatever a policy of another stack's role says. A run role of the members' is under the run path, which
+  # the daemon hands on as every lane's.
+  statement {
+    sid       = "ADeployersSecretsAndKeysAreItsRoles"
+    effect    = "Deny"
+    actions   = ["kms:CreateGrant", "kms:Decrypt", "kms:GenerateDataKey*", "kms:ReEncrypt*", "secretsmanager:GetSecretValue"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = local.deployer_tag
+      values   = keys(local.deployers)
+    }
+    condition {
+      test     = "ArnNotLike"
+      variable = "aws:PrincipalArn"
+      values   = flatten(values(local.deployer_roles))
+    }
+  }
+  statement {
+    sid       = "ADeployersRolesAreHandedOnByItsRoles"
+    effect    = "Deny"
+    actions   = ["iam:PassRole"]
+    resources = [for deployer in local.deployers : "arn:aws:iam::${local.account}:role${deployer.role_paths[0]}*"]
+    condition {
+      test     = "ArnNotLike"
+      variable = "aws:PrincipalArn"
+      values   = flatten(values(local.deployer_roles))
+    }
+  }
   # The AI node: a role the stacks make gets no shell by Systems Manager, writes no document, makes no
   # association or activation and never holds the node's role, so none steps around the guard the CI roles carry
   # (ai-node.tf ai_node_guard). The node's own role carries this boundary too and needs none of it.

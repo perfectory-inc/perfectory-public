@@ -87,7 +87,8 @@ bash scripts/github/configure-public-repository.sh selected-actions   # 넣고 �
 배포 가지 규칙의 꼴)이고 `branch_policies` 는 그 환경에 들어올 수 있는 가지다. `aws-platform-prod` 는 AWS 적용 역할을 맡는 잡의 환경이다
 (`platforms/foundation-platform/config/aws-platform.contract.json` 의 `ci.environment`): `main` 의 run 만 들어오고, 검토자·대기가 없고(승인은 병합 대기열),
 관리자도 우회하지 못한다. `aws-ci-iam` 은 CI 의 역할을 적용하는 IAM 파이프라인 역할을 맡는 잡의 환경이다(`ci.iam.environment`).
-규칙은 같고, 다른 잡의 토큰이 그 역할을 맡지 못하도록 따로 둔다.
+규칙은 같고, 다른 잡의 토큰이 그 역할을 맡지 못하도록 따로 둔다. `aws-base-prod` 와 `aws-members-prod` 는 바탕과 회원의 적용 역할을 맡는 잡의 환경이다
+(`ci.deployers`).
 
 ```bash
 bash scripts/github/configure-public-repository.sh environments   # 적용하고 읽어 본다(저장소 관리자). verify 도 환경을 읽어 본다

@@ -14,7 +14,7 @@
 
 locals {
   read_only          = local.ci.read_only
-  read_roles         = { plan = aws_iam_role.plan.name, apply = aws_iam_role.apply.name, iam = aws_iam_role.iam.name }
+  read_roles         = { plan = aws_iam_role.plan.name, apply = aws_iam_role.apply.name, iam = aws_iam_role.iam.name, base = aws_iam_role.deployer["base"].name, members = aws_iam_role.deployer["members"].name }
   managed_parameters = flatten([for name in local.ci.managed_names : ["arn:aws:ssm:${local.region}:${local.account}:parameter/${name}-*", "arn:aws:ssm:${local.region}:${local.account}:parameter/${name}/*"]])
 }
 

@@ -104,7 +104,7 @@
       "perfectory-platform/zitadel-smtp": {"writers": ["terraform:aws-mail-root"], "readers": ["aws:identity_execution[config]"]},
       "perfectory-sso-only/cloudflare-token-maker": {"writers": ["person:owner"], "readers": ["cloudflare-tokens:terraform"]}
     },
-    "state_readers": {"bucket": ["aws-ci-root:apply", "aws-ci-root:iam", "aws-ci-root:plan"], "edge_state_key": ["aws-ci:cloudflare"], "mail_state_key": []},
+    "state_readers": {"bucket": ["aws-ci-root:apply", "aws-ci-root:base", "aws-ci-root:iam", "aws-ci-root:members", "aws-ci-root:plan"], "edge_state_key": ["aws-ci:cloudflare"], "mail_state_key": []},
     "state_readers_reason": "Who may read the stacks' state besides the account's people (contract account.people, SSO): the bucket by the roles that carry AWS's ReadOnlyAccess (ci.read_only), the edge stacks' key by the role that applies them; the mail stack's key by people alone (its key policy)."
   },
   "ai_node": {
@@ -293,6 +293,26 @@
       "environment": "audit-events",
       "session_minutes": 60,
       "reason": "The GitHub events' writer (.github/workflows/audit-events.yml, GitHub environment audit-events, main only) lists the audit bucket's github/ prefix and adds what it lacks, create-only, and nothing else. Its own role, not the apply role: the role the audit watches neither writes its own audit inputs nor assumes or changes this one (the role and its trust are the fixed layer's, its policy the IAM pipeline's)."
+    },
+    "deployers": {
+      "tag": "deployer",
+      "workflow": ".github/workflows/aws-apply.yml",
+      "roles": {
+        "base": {
+          "role": "perfectory-ci-base",
+          "environment": "aws-base-prod",
+          "session_minutes": 240,
+          "role_paths": ["/perfectory-platform/base/"]
+        },
+        "members": {
+          "role": "perfectory-ci-members",
+          "environment": "aws-members-prod",
+          "session_minutes": 240,
+          "role_paths": ["/perfectory-platform/members/", "/perfectory-platform/run/members/"],
+          "run_role_path": "/perfectory-platform/run/members/"
+        }
+      },
+      "reason": "One deploy role per owner of a stack (coordinator 2026-12-23): base applies what every stack stands on (the network, the databases and their bootstrap and migrations, the backups, the audit, the alarm channel, later the load balancer), members the services that hold the members (Zitadel, the member and staff APIs, the members' keys), and ci.apply the rest. Each stack makes its roles under role_paths, in the managed names, and marks what it makes with the tag; the fixed layer (infra/aws-ci-root deployers.tf) attaches a guard to each deploy role that keeps another deployer's resources and roles read-only to it, and the workload boundary keeps a deployer's secrets, keys and roles to the roles its own stack makes. workflow is the one file whose jobs may assume them. The roles hold no permission until infra/aws-ci gives them their stack's."
     },
     "size_limits": {
       "margin": 0.8,
