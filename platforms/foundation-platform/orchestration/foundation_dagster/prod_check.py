@@ -36,6 +36,7 @@ artifact, where a worker reads them with gh.
   No arguments.
 - dagster-runs: the newest runs from the Dagster webserver's GraphQL (`limit` 1-100, `job`, `lane`, `statuses`,
   `hours` 1-720), with this file's one query text, which holds no mutation: it changes nothing.
+- release-read: whether every Dagster webserver holds the code of `image`; every deploy asks (release_read.py).
 - launch-run (coordinator 2026-12-18): launches one Dagster run of a lane the contract lets a person start
   (checks.launch.lanes), with `lane`, `sido`, `reason` and `approved` (true adds collect_lane.APPROVED_TAG: a lane Dagster
   holds for its new code runs, and a current table never built gets its first build). A `sido` lane narrows to the 시도
@@ -140,7 +141,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import current_tables  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
-from foundation_dagster import alarm_checks, by_pnu_rollback, database_load, lanes_unproven, log_groups, privacy, refetch, secret_reads, token_requests  # noqa: E402
+from foundation_dagster import alarm_checks, by_pnu_rollback, database_load, lanes_unproven, log_groups, privacy, refetch, release_read, secret_reads, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -374,17 +375,17 @@ def rightsizing(args, context):
 
 
 def webserver(context):
-    """The webserver task's address: a running task of its service (no DNS name of its own; contract scaling may run several)."""
-    ecs, cluster = context.client("ecs"), context.env["CHECK_CLUSTER"]
-    tasks = ecs.list_tasks(cluster=cluster, serviceName=context.env["CHECK_WEBSERVER_SERVICE"], desiredStatus="RUNNING")["taskArns"]
-    if not tasks:
+    """A running webserver task's address."""
+    found = release_read.webservers(context)
+    if not found:
         raise Unfinished("the Dagster webserver has no running task")
-    [task] = ecs.describe_tasks(cluster=cluster, tasks=tasks[:1])["tasks"]
-    for attachment in task.get("attachments", []):
-        for detail in attachment.get("details", []):
-            if detail["name"] == "privateIPv4Address":
-                return f"http://{detail['value']}:{context.env['CHECK_WEBSERVER_PORT']}/graphql"
-    raise Unfinished("the Dagster webserver's task has no private address")
+    return found[0]
+
+
+def release(args, context):
+    if not isinstance(args.get("image"), str) or not args["image"]:
+        raise Refused("image is the code server's image")
+    return release_read.rows(args["image"], context, graphql, Unfinished)
 
 
 def dagster_runs(args, context):
@@ -1405,6 +1406,7 @@ CHECKS = {
     "log-groups": (lambda args, context: log_groups.rows(bounded(args, "days", 1, 14, 7), context), ("days",)),
     "cost": (cost, ("days",)),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
+    "release-read": (release, ("image",)),
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido", "refetch", "to", "dry_run",
                                 "erase_now", "ordered_by")),

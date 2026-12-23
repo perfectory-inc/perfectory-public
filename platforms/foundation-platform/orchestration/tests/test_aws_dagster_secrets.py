@@ -167,8 +167,8 @@ class TheRolloutMovesTheServiceLast(unittest.TestCase):
                          ["aws_ecs_task_definition.database_migrate.revision"])
         self.assertNotIn("var.runtime_image", references(body("aws_ecs_task_definition.database_bootstrap")))
         self.assertIn("aws_ecs_task_definition.database_migrate", reaching("var.runtime_image"))
-        # A code-location image moves the service and the run tasks, never a one-off step.
-        self.assertEqual(sorted(address for address in reaching("var.dagster_image") if address.startswith(("terraform_data.", "aws_ecs_task_definition.database"))), [])
+        # A code-location image moves the service and the run tasks, and no one-off step but the one that reads it back after them.
+        self.assertEqual(sorted(address for address in reaching("var.dagster_image") if address.startswith(("terraform_data.", "aws_ecs_task_definition.database"))), ["terraform_data.code_server_read"])
 
     def test_no_task_pulls_from_docker_hub(self) -> None:
         self.assertEqual(references(body("local.postgres_image")), ["local.contract.images.repository", "local.versions.container_images"])

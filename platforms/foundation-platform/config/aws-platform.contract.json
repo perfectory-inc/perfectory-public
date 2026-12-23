@@ -3550,6 +3550,7 @@
       "rightsizing": { "cpu": 256, "memory": 512 },
       "cost": { "cpu": 256, "memory": 512 },
       "dagster-runs": { "cpu": 256, "memory": 512 },
+      "release-read": { "cpu": 256, "memory": 512 },
       "code-changed-lanes": { "cpu": 256, "memory": 512 },
       "launch-run": { "cpu": 256, "memory": 512 },
       "launch-training": { "cpu": 256, "memory": 512 },
