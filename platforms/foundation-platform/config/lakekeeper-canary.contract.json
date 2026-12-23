@@ -80,6 +80,7 @@
       "platforms/foundation-platform/infra/aws-lakekeeper/probes/*.{py,sh}",
       "platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs",
       "platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_catalog_writes_check.rs",
+      "platforms/foundation-platform/infra/aws/r2-vend/r2_credentials.py",
       "scripts/ci/lakekeeper-canary.py"
     ],
     "inputs_reason": "What the canary proves (coordinator 2026-12-03, W126h): Lakekeeper's and OpenFGA's pins (catalog.tf, authz.tf; PostgreSQL's comes from the version contract and is hashed beside these), prod's config, the reconciler, and the canary itself (its contract, its script, the probes, the Rust write check). infra/aws-lakekeeper canary-inputs.tf hashes these files (repository paths, OpenTofu fileset patterns) into terraform_data.canary_inputs, and aws-apply runs the canary before a prod apply only when that resource changes: the release's image alone changes prod's plan on every release, and the canary then ran 12.5 min on every apply."
