@@ -5,6 +5,8 @@
 //! place of the task's 시도, made by the registry contract's current-rows rule, and every version the
 //! registry appended: the service reads both and decides nothing about which row is current.
 
+use std::sync::Arc;
+
 use anyhow::Context as _;
 use axum::{
     extract::{Path, Query, State},
@@ -151,7 +153,7 @@ pub async fn lookup(
         .into_response())
 }
 
-/// Runs `read` on the registry copy off the request thread.
+/// Runs `read` on the registry copy, on a connection of its own, off the request thread.
 pub(crate) async fn with_copy<T: Send + 'static>(
     state: &AppState,
     read: impl FnOnce(&AppState, &duckdb::Connection) -> anyhow::Result<T> + Send + 'static,
@@ -162,13 +164,16 @@ pub(crate) async fn with_copy<T: Send + 'static>(
             "the registry copy is unavailable".to_owned(),
         )
     };
+    let turn = Arc::clone(&state.reads)
+        .acquire_owned()
+        .await
+        .map_err(|_| unavailable())?;
     let copy = state.copy.now().ok_or_else(unavailable)?;
     let state = state.clone();
     tokio::task::spawn_blocking(move || {
-        let connection = copy
-            .lock()
-            .map_err(|_| anyhow::anyhow!("the registry copy's lock is poisoned"))?;
-        read(&state, &connection)
+        // Held until the read ends, also when its asker has gone.
+        let _held = turn;
+        read(&state, &copy.connect()?)
     })
     .await
     .map_err(|error| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?

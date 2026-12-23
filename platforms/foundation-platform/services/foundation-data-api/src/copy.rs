@@ -2,7 +2,7 @@
 //!
 //! The init container leaves the first copy and its record on the shared volume. From then on the service asks the
 //! work store for the record now and then ([`follow`]) and, when it names another copy, takes it beside the first,
-//! opens it, and puts its connection in the old one's place. A request holds the connection it began with, so a
+//! opens it, and puts it in the old one's place. A request holds the copy it began with, so a
 //! query running at that moment ends on the copy it started on, and the old copy closes with its last request.
 
 use std::{
@@ -28,11 +28,30 @@ struct About {
 
 /// The copy in service, shared by every request.
 #[derive(Clone, Default)]
-pub struct Copy(Arc<RwLock<Option<Arc<Mutex<duckdb::Connection>>>>>);
+pub struct Copy(Arc<RwLock<Option<Arc<Opened>>>>);
+
+/// One opened copy.
+pub struct Opened(Mutex<duckdb::Connection>);
+
+impl Opened {
+    /// A connection of the caller's own: `DuckDB` runs the reads of several connections at once, those of one in turn.
+    /// The lock is held for the clone alone, as the driver's own pool does (duckdb `r2d2.rs`), so no read waits for
+    /// another's query.
+    pub fn connect(&self) -> anyhow::Result<duckdb::Connection> {
+        let connection = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .try_clone()?;
+        // `USE` is the connection's, `ATTACH` the engine's.
+        connection.execute_batch("USE registry;")?;
+        Ok(connection)
+    }
+}
 
 impl Copy {
     /// The copy a request reads, to its end.
-    pub fn now(&self) -> Option<Arc<Mutex<duckdb::Connection>>> {
+    pub fn now(&self) -> Option<Arc<Opened>> {
         self.0
             .read()
             .unwrap_or_else(PoisonError::into_inner)
@@ -49,17 +68,18 @@ impl Copy {
         let connection = duckdb::Connection::open_in_memory()?;
         connection
             .execute_batch(&format!(
-                "ATTACH '{}' AS registry (READ_ONLY); USE registry;",
+                "ATTACH '{}' AS registry (READ_ONLY);",
                 path.display().to_string().replace('\'', "''")
             ))
             .with_context(|| format!("failed to open the parcel copy {}", path.display()))?;
+        let opened = Opened(Mutex::new(connection));
+        let connection = opened.connect()?;
         for table in tables {
             connection
                 .execute_batch(&format!("SELECT * FROM {table} LIMIT 1;"))
                 .with_context(|| format!("the parcel copy {} has no {table}", path.display()))?;
         }
-        *self.0.write().unwrap_or_else(PoisonError::into_inner) =
-            Some(Arc::new(Mutex::new(connection)));
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(opened));
         Ok(())
     }
 }
@@ -146,4 +166,30 @@ async fn newer(
         .with_file_name(format!("taken-{}.duckdb", record.sha256));
     store.take(&record, &path).await?;
     Ok(Some((record, path)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 2026-12-24: one slow lot search held the copy's one connection, and every other search waited for it.
+    #[test]
+    fn a_read_does_not_wait_for_another() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("parcels.duckdb");
+        duckdb::Connection::open(&path)?.execute_batch("CREATE TABLE t AS SELECT 1 AS n;")?;
+        let copy = Copy::default();
+        copy.serve(&path, &["t"])?;
+        let opened = copy.now().context("no copy")?;
+        let count = |connection: &duckdb::Connection| {
+            connection.query_row("SELECT count(*) FROM t", [], |row| row.get::<_, i64>(0))
+        };
+        let first = opened.connect()?;
+        first.execute_batch("BEGIN;")?;
+        assert_eq!(count(&first)?, 1);
+        let second = opened.connect()?;
+        assert_eq!(count(&second)?, 1, "while the first has not ended");
+        first.execute_batch("COMMIT;")?;
+        Ok(())
+    }
 }
