@@ -97,6 +97,9 @@ locals {
     # Its older logger, which the mask does not reach: for each mail it warns that the text has no footer, and writes the
     # mail's arguments with it, the address and the reset code included (v4.23.2 internal/i18n/translator.go).
     { name = "ZITADEL_LOG_LEVEL", value = "error" },
+    # The stored passwords it opens, beside the kind it makes: all are off by default, and a kind it does not know refuses
+    # its owner. Both stay on, so a sign-in works before and after the kind it makes changes, and after a roll back.
+    { name = "ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_VERIFIERS", value = "bcrypt,argon2" },
     { name = "ZITADEL_SAML_DEFAULTLOGINURLV2", value = "${local.identity_service.login_path}/login?samlRequest=" },
   ]
   # A migration may build an index for longer than the login's statement_timeout (identity-bootstrap.sql). The value is

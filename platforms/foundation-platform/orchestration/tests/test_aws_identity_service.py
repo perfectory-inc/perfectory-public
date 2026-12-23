@@ -20,6 +20,10 @@ def text(address: str) -> str:
 
 
 class IdentityOnAws(unittest.TestCase):
+    def test_every_kind_of_stored_password_opens(self) -> None:
+        source = (aws_stack.STACK / "identity.tf").read_text(encoding="utf-8")
+        self.assertIn('{ name = "ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_VERIFIERS", value = "bcrypt,argon2" }', source)
+
     def test_no_apply_can_make_a_second_master_key(self) -> None:
         made = [address for address in dict(aws_stack.blocks()) if "identity_masterkey" in address]
         self.assertEqual(made, ["aws_secretsmanager_secret.identity_masterkey"])
