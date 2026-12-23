@@ -620,8 +620,6 @@ struct Config {
     live_write: bool,
     output_dir: PathBuf,
     state_dir: PathBuf,
-    /// The node-exporter textfile directory for the coverage series; none, none written.
-    metrics_dir: Option<PathBuf>,
     /// A JSON list of item keys to owe as closed items; none, none seeded.
     closed_owed_seed: Option<PathBuf>,
 }
@@ -647,9 +645,6 @@ impl Config {
             ),
             output_dir: PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?),
             state_dir: PathBuf::from(settings::required(&format!("{PREFIX}_STATE_DIR"))?),
-            metrics_dir: settings::one(&format!("{PREFIX}_METRICS_DIR"))?
-                .filter(|value| !value.trim().is_empty())
-                .map(PathBuf::from),
             closed_owed_seed: settings::one(&format!("{PREFIX}_CLOSED_OWED_SEED"))?
                 .filter(|value| !value.trim().is_empty())
                 .map(PathBuf::from),
@@ -1416,17 +1411,6 @@ pub async fn run() -> anyhow::Result<()> {
         prune_media_memo(&mut state);
         state.paces = fetcher.rates.learned();
         state.save(&state_path)?;
-        if let Some(dir) = &config.metrics_dir {
-            // A metrics write never fails the run; a stale file pages on its own (the rule's age check).
-            let mut coverage = Coverage::of(&state, now);
-            if let Some(media) = &media_report {
-                coverage.originals_attempted = media.originals_attempted;
-                coverage.originals_rule_mismatched = media.originals_rule_mismatched;
-            }
-            if let Err(error) = write_metrics(dir, &coverage, &rates, now) {
-                tracing::warn!(error = %error, "Onbid coverage metrics were not written");
-            }
-        }
     }
     tracing::info!(
         live_write = config.live_write,
@@ -1489,9 +1473,9 @@ pub(crate) use parked::{all_parked, parked_until, quota_reset, run_warning};
 mod follow_ups;
 #[cfg(test)]
 pub(crate) use coverage::{kst14, kst14_of, MEDIA_FIELDS};
-use coverage::{listed_of, prune_media_memo, write_metrics};
+use coverage::{listed_of, prune_media_memo};
 pub(crate) use coverage::{
-    owed_bid_infos, owed_details, settle_details, Coverage, Fetched, LineOutcome, Owed,
+    owed_bid_infos, owed_details, settle_details, Fetched, LineOutcome, Owed,
 };
 use follow_ups::row_digest;
 pub(crate) use follow_ups::settle_announcements;

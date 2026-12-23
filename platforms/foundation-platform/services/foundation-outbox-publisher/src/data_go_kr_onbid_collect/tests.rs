@@ -10,8 +10,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::{
     close_vanished, collect, item_key, item_pass_due, kst14, kst14_of, kst_date, listed_of,
     owed_details, persist, prune_media_memo, read_answer, settle_details, source_contract, Answer,
-    Api, Coverage, Fetcher, ItemKey, ItemMark, LineOutcome, Listed, MediaRef, State, MEDIA_FIELDS,
-    PREFIX,
+    Api, Fetcher, ItemKey, ItemMark, LineOutcome, Listed, MediaRef, State, MEDIA_FIELDS, PREFIX,
 };
 use outbound_http_infrastructure::SlowDown;
 
@@ -661,18 +660,6 @@ fn one_detail_serves_every_round_of_an_item_until_a_round_shows_a_new_stamp() {
     );
     // A is complete for all three rounds; B's media did not land, so B alone is owed.
     assert_eq!(owed_keys(&mut state, &open, now), [(key("B", 1), false)]);
-    assert_eq!(
-        Coverage::of(
-            &State {
-                open_items: Some(open.clone()),
-                ..state.clone()
-            },
-            now
-        )
-        .covered,
-        2,
-        "A's two rounds whose bid has not ended"
-    );
 
     // A new round with a stamp A was complete at is not a reason to ask again.
     open.insert(key("A", 4));
@@ -861,53 +848,6 @@ fn the_list_digest_reads_only_the_refresh_fields_and_the_bid_end_is_korean_time(
     assert_eq!(kst14(&json!("2099-01-10")), None);
     assert_eq!(kst14_of(at("2099-01-10T01:00:00Z")), "20990110100000");
     Ok(())
-}
-
-#[test]
-fn coverage_counts_the_conditions_whose_bid_has_not_ended() {
-    let now = at("2099-01-05T00:00:00Z");
-    let mut state = State {
-        open_items: Some(BTreeSet::from([
-            key("A", 1),
-            key("B", 1),
-            key("C", 1),
-            key("D", 1),
-            key("E", 1),
-        ])),
-        ..State::default()
-    };
-    state
-        .listed
-        .insert(key("D", 1), listed("d", Some("20990101000000")));
-    state.items.insert("A".to_owned(), item_mark(&["d"], 3));
-    state.items.insert("B".to_owned(), item_mark(&["d"], 0));
-    state.items.insert("D".to_owned(), item_mark(&["d"], 3));
-    // E's photos have their originals; A shows only thumbnails.
-    state.items.insert(
-        "E".to_owned(),
-        ItemMark {
-            originals: 2,
-            ..item_mark(&["d"], 3)
-        },
-    );
-    let coverage = Coverage::of(&state, now);
-    assert_eq!(
-        (
-            coverage.open,
-            coverage.covered,
-            coverage.with_photos,
-            coverage.with_originals
-        ),
-        (4, 3, 2, 1)
-    );
-    let text = coverage.prometheus(now);
-    assert!(text.contains("foundation_onbid_item_detail_with_originals_conditions 1\n"));
-    assert!(text.contains("foundation_onbid_item_detail_coverage_ratio 0.75\n"));
-    assert!(text.contains("foundation_onbid_item_detail_open_conditions 4\n"));
-    assert!(text.contains("foundation_onbid_photo_original_rule_mismatched 0\n"));
-    assert!(Coverage::default()
-        .prometheus(now)
-        .contains("coverage_ratio 1\n"));
 }
 
 #[test]

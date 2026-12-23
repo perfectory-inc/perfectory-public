@@ -56,7 +56,6 @@ Postgres, Valkey, Identity처럼 운영 endpoint가 레포에 없는 백엔드�
 | Unix 입력 파일 열기 | [rustix](https://github.com/bytecodealliance/rustix) — 버전은 Foundation Cargo workspace/lockfile 소유 | 파일 교체 중에도 no-follow·nonblocking open을 보장. 직접 syscall/OS 숫자 상수를 만들지 않음 |
 | Lakehouse table/catalog | Iceberg Spark runtime — 판과 최소 판은 [lakehouse-engine.contract.json](../platforms/foundation-platform/contracts/lakehouse/lakehouse-engine.contract.json) `iceberg` 만 소유, R2 REST catalog 설정 | 자격증명 주입 시 실행; 기본 Compose는 shell |
 | SQL transform | 발행기 안의 DuckDB — SQL 프레임워크는 두지 않는다 | 변환은 Dagster 파티션 + `code_version` |
-| Observability | Prometheus, Alertmanager — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유; tracing/OpenTelemetry/Sentry adapters | Compose/manifest 실행 경로 확인 |
 | Identity provider | Zitadel local image — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | local Compose만 실행 중; production provider/version 배선 미완료 |
 
 ## 1.1 채택 애플리케이션 라이브러리 — 직접 만들기 전에 여기부터 본다
@@ -130,7 +129,6 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 | App cache/session / Gongzzang | Valkey; code env is `REDIS_URL` | test fixture or isolated cache | managed Valkey endpoint | managed Valkey endpoint | runtime version 통일, endpoint만 변경 |
 | Search | PostgreSQL 전문검색(`simple`) 신호 3종(형태소·원문·제목) + `lindera` `5.1` 한국어 형태소(mecab-ko-dic), RRF(k=60) 융합; Meilisearch ADR only | 인메모리·Postgres 공유 계약 테스트 | provider 미선정 | provider 미선정 | 비계 테넌트 한정. HTTP route 없음. 벡터·재순위 없음. 결과 조립은 출처별 상한 3 + 이웃 문맥 |
 | Embedding/LLM | developer-owned gateway/Ollama tools | mock/protected lane | provider credentials 필요 | provider/모델/비용 정책 미선정 | 계획·미연결 |
-| Metrics/alerts | Prometheus + Alertmanager Compose | CI smoke/metrics checks | managed scrape/alert target 필요 | managed scrape/alert target 필요 | local Compose 실행, production target 별도 |
 
 ## 3. 제품·플랫폼 소유권
 

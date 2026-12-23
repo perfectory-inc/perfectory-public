@@ -22,15 +22,13 @@
 //! The service publishes pending Catalog outbox rows and can run an explicit R2
 //! smoke test for the vector tile manifest storage path.
 
-use std::{env, fs, future::Future, path::Path, pin::Pin, sync::Arc};
+use std::{env, future::Future, path::Path, pin::Pin, sync::Arc};
 
 use anyhow::{bail, Context};
 use clap::{Parser as _, Subcommand};
 use command_line::{Cli, HubFamilyExport, Invocation, KindVersions, Table};
 use foundation_outbox::{
-    object_storage::{
-        validate_r2_smoke_object_key, ObjectStorageSmokeReport, DEFAULT_R2_SMOKE_OBJECT_KEY,
-    },
+    object_storage::{validate_r2_smoke_object_key, DEFAULT_R2_SMOKE_OBJECT_KEY},
     EventBroadcaster, LoggingBroadcaster, OutboxScope, OutboxWorker, PublisherConfig,
     R2ObjectStorage, WebhookBroadcaster,
 };
@@ -124,7 +122,6 @@ mod main_tests;
 mod media_reconcile;
 mod media_store;
 mod onbid_media;
-mod prometheus_text;
 use foundation_publisher_by_pnu::building_by_pnu_serving_export;
 use foundation_publisher_by_pnu::by_pnu_serving_state;
 use foundation_publisher_core::by_pnu_gateway_contract;
@@ -164,16 +161,14 @@ use foundation_publisher_collection::public_data_bronze_lane_orchestrator;
 use foundation_publisher_core::public_data_control_support;
 mod publish_lakehouse_lineage_event;
 mod publisher_runtime;
-#[cfg(test)]
-use publisher_runtime::{parse_webhook_endpoint_specs, write_r2_smoke_metrics};
-use publisher_runtime::{run_publisher, run_publisher_once, run_r2_smoke};
-mod r2_billing_export_collect;
-mod r2_billing_usage_metrics;
 use foundation_publisher_collection::rt_molit_real_transaction_collect;
 use foundation_publisher_core::r2_command_support;
 use foundation_publisher_core::r2_layout;
 use foundation_publisher_core::runtime_environment;
 use foundation_publisher_silver::remote_lakehouse_job;
+#[cfg(test)]
+use publisher_runtime::parse_webhook_endpoint_specs;
+use publisher_runtime::{run_publisher, run_publisher_once, run_r2_smoke};
 mod scoring_pairs_export;
 mod served_handoff;
 mod serving_source_lineage_register;
@@ -493,8 +488,6 @@ enum Command {
     PromoteIndustrialComplexBoundaryRuntime,
     #[command(name = "promote-parcel-boundary-runtime")]
     PromoteParcelBoundaryRuntime,
-    #[command(name = "collect-r2-billing-export")]
-    CollectR2BillingExport,
     #[command(name = "run-public-data-bronze-collection-lanes")]
     RunPublicDataBronzeCollectionLanes,
     #[command(name = "write-administrative-spatial-scope-registry")]
@@ -529,8 +522,6 @@ enum Command {
     ShowBuildingByPnuServingState,
     #[command(name = "publish-outbox-once")]
     PublishOutboxOnce,
-    #[command(name = "r2-billing-usage-metrics")]
-    R2BillingUsageMetrics,
     #[command(name = "register-serving-source-lineage")]
     RegisterServingSourceLineage,
     #[command(name = "run")]
@@ -641,7 +632,7 @@ fn main() -> anyhow::Result<()> {
             "{}",
             run_usage_line(
                 started.elapsed(),
-                &fs::read_to_string("/proc/self/status").unwrap_or_default(),
+                &std::fs::read_to_string("/proc/self/status").unwrap_or_default(),
                 foundation_outbox::object_storage::r2_bytes_written(),
             )
         );
@@ -1082,7 +1073,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CheckR2RuntimeTarget => {
             Box::pin(async { bronze_object_storage::live_write_target_preflight() })
         }
-        Command::CollectR2BillingExport => Box::pin(r2_billing_export_collect::run()),
         Command::RunPublicDataBronzeCollectionLanes => {
             Box::pin(public_data_bronze_lane_orchestrator::run())
         }
@@ -1101,7 +1091,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::PublishLakehouseLineageEvent => Box::pin(publish_lakehouse_lineage_event::run()),
         Command::PublishOutboxOnce => Box::pin(run_publisher_once()),
-        Command::R2BillingUsageMetrics => Box::pin(async { r2_billing_usage_metrics::run() }),
         Command::IngestVWorldDatasetFiles => Box::pin(vworld_dataset_file_ingest::run()),
         Command::InventoryVWorldDatasetFiles => Box::pin(vworld_dataset_file_inventory::run()),
         Command::RegisterServingSourceLineage => Box::pin(serving_source_lineage_register::run()),

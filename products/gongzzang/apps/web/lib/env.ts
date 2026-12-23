@@ -157,8 +157,6 @@ const PublicEnvSchema = z.object({
   NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: platformServingUrl("map_edit_gateway"),
   // The API platform's edge Worker: the listings.
   NEXT_PUBLIC_PLATFORM_API_BASE_URL: platformServingUrl("api_edge"),
-  // The share of page views that send real-user timings.
-  NEXT_PUBLIC_RUM_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0.1),
 });
 
 /**
@@ -207,7 +205,6 @@ const parsed = Schema.safeParse({
   NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: process.env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL,
   NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: process.env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL,
   NEXT_PUBLIC_PLATFORM_API_BASE_URL: process.env.NEXT_PUBLIC_PLATFORM_API_BASE_URL,
-  NEXT_PUBLIC_RUM_SAMPLE_RATE: process.env.NEXT_PUBLIC_RUM_SAMPLE_RATE,
   GONGZZANG_API_URL: process.env.GONGZZANG_API_URL,
   NAVER_MAPS_CLIENT_ID: process.env.NAVER_MAPS_CLIENT_ID,
   ZITADEL_ISSUER: process.env.ZITADEL_ISSUER,

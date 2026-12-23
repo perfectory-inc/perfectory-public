@@ -8,15 +8,6 @@ import { PanelEntryView } from "./panel-entry-view";
 import { _resetRegistryForTests, defineKind, defineView } from "./registry";
 import type { PanelStackEntry } from "./types";
 
-// Mock telemetry to avoid OTEL noise
-vi.mock("./telemetry", () => ({
-  reportPanelOpened: vi.fn(),
-  reportUrlDecodeFailed: vi.fn(),
-}));
-
-const recordPanelDataReady = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/rum", () => ({ recordPanelDataReady }));
-
 // Mock usePanelStack to avoid Next.js navigation
 vi.mock("./use-panel-stack", () => ({
   usePanelStack: () => ({
@@ -108,7 +99,6 @@ function makeRegistry({
     emptyComponent: Empty,
     authGate: { required: false },
     i18nNamespace: "panels.parcel",
-    telemetryAttrs: () => ({}),
   });
 }
 
@@ -131,10 +121,7 @@ describe("PanelEntryView error handling", () => {
   it("routes a synchronous registry render exception through the error card", async () => {
     makeRegistry();
     renderWithQuery(
-      <PanelEntryView
-        entry={{ kind: "parcel", id: "9999900501107370000", view: "summary" }}
-        depth={1}
-      />,
+      <PanelEntryView entry={{ kind: "parcel", id: "9999900501107370000", view: "summary" }} />,
     );
     await waitFor(() => {
       expect(screen.getByTestId("panel-error-card")).toHaveTextContent(
@@ -152,42 +139,12 @@ describe("PanelEntryView error handling", () => {
     });
 
     renderWithQuery(
-      <PanelEntryView
-        entry={{ kind: "parcel", id: "9999900501107370000", view: "summary" }}
-        depth={1}
-      />,
+      <PanelEntryView entry={{ kind: "parcel", id: "9999900501107370000", view: "summary" }} />,
     );
 
     await waitFor(() => {
       expect(screen.getByTestId("panel-error-card")).toHaveTextContent("ERROR: panel fetch failed");
     });
     expect(screen.queryByText("registry view rendered")).not.toBeInTheDocument();
-  });
-});
-
-describe("PanelEntryView real-user timing", () => {
-  it("reports click-to-data for a fetched panel and nothing for one opened on cached data", async () => {
-    makeRegistry({ summaryComponent: () => <div>summary rendered</div> });
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const entry: PanelStackEntry = { kind: "parcel", id: "9999900501107370000", view: "summary" };
-    const view = (
-      <NextIntlClientProvider locale="ko" messages={messages}>
-        <QueryClientProvider client={qc}>
-          <PanelEntryView entry={entry} depth={1} />
-        </QueryClientProvider>
-      </NextIntlClientProvider>
-    );
-
-    const first = render(view);
-    await screen.findByText("summary rendered");
-    await waitFor(() =>
-      expect(recordPanelDataReady).toHaveBeenCalledWith("parcel.summary", expect.any(Number)),
-    );
-    first.unmount();
-    recordPanelDataReady.mockClear();
-
-    render(view);
-    await screen.findByText("summary rendered");
-    expect(recordPanelDataReady).not.toHaveBeenCalled();
   });
 });

@@ -2,9 +2,9 @@
 //! settings they read. Moved out of `main.rs` unchanged.
 
 use super::{
-    bail, fs, r2_smoke_object_key, runtime_environment, watch, Arc, Context, EventBroadcaster,
-    LoggingBroadcaster, ObjectStorageSmokeReport, OutboxScope, OutboxWorker, Path, PgPool,
-    PublisherConfig, R2ObjectStorage, WebhookBroadcaster,
+    bail, r2_smoke_object_key, runtime_environment, watch, Arc, Context, EventBroadcaster,
+    LoggingBroadcaster, OutboxScope, OutboxWorker, PgPool, PublisherConfig, R2ObjectStorage,
+    WebhookBroadcaster,
 };
 use foundation_shared_kernel::settings;
 use std::collections::BTreeMap;
@@ -55,10 +55,6 @@ pub(super) async fn run_r2_smoke() -> anyhow::Result<()> {
         delete_request_count = report.delete_request_count,
         "R2 smoke round trip succeeded"
     );
-
-    if let Some(metrics_path) = settings::one("FOUNDATION_PLATFORM_R2_SMOKE_METRICS_PATH")? {
-        write_r2_smoke_metrics(Path::new(&metrics_path), &report)?;
-    }
 
     Ok(())
 }
@@ -146,23 +142,6 @@ async fn queue_left(pool: &PgPool, scope: OutboxScope, max_retries: i32) -> anyh
             scope.label()
         )
     })
-}
-
-pub(super) fn write_r2_smoke_metrics(
-    path: &Path,
-    report: &ObjectStorageSmokeReport,
-) -> anyhow::Result<()> {
-    let parent = path
-        .parent()
-        .context("R2 smoke metrics path must have a parent directory")?;
-    fs::create_dir_all(parent).with_context(|| {
-        format!(
-            "failed to create R2 smoke metrics directory {}",
-            parent.display()
-        )
-    })?;
-    fs::write(path, report.to_prometheus_metrics("live_r2_smoke"))
-        .with_context(|| format!("failed to write R2 smoke metrics file {}", path.display()))
 }
 
 pub(super) fn fallback_broadcaster() -> anyhow::Result<Arc<dyn EventBroadcaster>> {

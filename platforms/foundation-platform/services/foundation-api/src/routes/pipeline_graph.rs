@@ -257,11 +257,6 @@ fn runtime_overlay(snapshot: &RuntimeSnapshot, binding_index: &RuntimeBindingInd
         }
     }
 
-    nodes.insert(
-        "lakehouse-slo-policy".to_owned(),
-        slo_policy_overlay(snapshot),
-    );
-
     json!({
         "database_ready": snapshot.database_ready,
         "nodes": nodes,
@@ -344,75 +339,6 @@ const fn outbox_status(metric: &OutboxQueueMetric) -> &'static str {
     }
 
     "healthy"
-}
-
-fn slo_policy_overlay(snapshot: &RuntimeSnapshot) -> JsonValue {
-    json!({
-        "status": slo_policy_status(snapshot),
-        "reason": slo_policy_reason(snapshot),
-        "observed": {
-            "database_ready": snapshot.database_ready,
-            "lakehouse_batch_run_count": snapshot.lakehouse_batch_runs.len(),
-            "ingestion_run_count": snapshot.ingestion_runs.len(),
-            "outbox_queue_count": snapshot.outbox_queues.len(),
-            "outbox_retry_event_count": snapshot
-                .outbox_queues
-                .iter()
-                .map(|metric| metric.retry_event_count)
-                .sum::<i64>(),
-            "outbox_pending_event_count": snapshot
-                .outbox_queues
-                .iter()
-                .map(|metric| metric.pending_event_count)
-                .sum::<i64>()
-        }
-    })
-}
-
-fn slo_policy_status(snapshot: &RuntimeSnapshot) -> &'static str {
-    if !snapshot.database_ready {
-        return "unknown";
-    }
-
-    if snapshot
-        .ingestion_runs
-        .iter()
-        .any(|metric| metric.status.eq_ignore_ascii_case("failed"))
-        || snapshot
-            .outbox_queues
-            .iter()
-            .any(|metric| metric.retry_event_count > 0)
-    {
-        return "failed";
-    }
-
-    let signal_count = snapshot.lakehouse_batch_runs.len()
-        + snapshot.ingestion_runs.len()
-        + snapshot.outbox_queues.len();
-    if signal_count == 0
-        || snapshot
-            .lakehouse_batch_runs
-            .iter()
-            .any(|metric| metric.row_count <= 0)
-        || snapshot
-            .outbox_queues
-            .iter()
-            .any(|metric| metric.pending_event_count > 0)
-    {
-        return "stale";
-    }
-
-    "healthy"
-}
-
-fn slo_policy_reason(snapshot: &RuntimeSnapshot) -> String {
-    format!(
-        "database_ready={} lakehouse_batches={} ingestion_runs={} outbox_queues={}",
-        snapshot.database_ready,
-        snapshot.lakehouse_batch_runs.len(),
-        snapshot.ingestion_runs.len(),
-        snapshot.outbox_queues.len()
-    )
 }
 
 #[derive(Debug)]
@@ -748,55 +674,6 @@ mod tests {
                 .find(|node| node["id"] == "silver-industrial-complex")
                 .expect("industrial complex table")["status"],
             "implemented"
-        );
-    }
-
-    #[test]
-    fn runtime_overlay_derives_slo_policy_status_from_observed_signals() {
-        let healthy = RuntimeSnapshot {
-            database_ready: true,
-            lakehouse_batch_runs: vec![LakehouseBatchRunMetric {
-                contract: "silver.industrial_complex".to_owned(),
-                created_at_unix_seconds: 1_779_120_000,
-                recorded_at_unix_seconds: 1_779_120_030,
-                row_count: 10,
-            }],
-            ingestion_runs: vec![IngestionRunMetric {
-                source_slug: "vworld-cadastral".to_owned(),
-                status: "succeeded".to_owned(),
-                finished_at_unix_seconds: 1_779_120_060,
-                duration_seconds: 90,
-                logical_records_seen: 500,
-                objects_written: 5,
-                raw_response_size_bytes: 65_536,
-            }],
-            outbox_queues: vec![OutboxQueueMetric {
-                scope: "catalog".to_owned(),
-                pending_event_count: 0,
-                retry_event_count: 0,
-                oldest_pending_age_seconds: 0,
-            }],
-        };
-
-        let bindings = registry_bindings();
-        assert_eq!(
-            runtime_overlay(&healthy, &bindings)["nodes"]["lakehouse-slo-policy"]["status"],
-            "healthy"
-        );
-
-        let failed = RuntimeSnapshot {
-            outbox_queues: vec![OutboxQueueMetric {
-                scope: "catalog".to_owned(),
-                pending_event_count: 1,
-                retry_event_count: 1,
-                oldest_pending_age_seconds: 600,
-            }],
-            ..healthy
-        };
-
-        assert_eq!(
-            runtime_overlay(&failed, &bindings)["nodes"]["lakehouse-slo-policy"]["status"],
-            "failed"
         );
     }
 }

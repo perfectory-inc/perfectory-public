@@ -4,11 +4,9 @@
 import { ErrorBoundary } from "@suspensive/react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { createElement, useEffect, useMemo, useRef, useState } from "react";
-import { recordPanelDataReady } from "@/lib/rum";
+import { createElement, useMemo, useState } from "react";
 import { PanelCard } from "./panel-card";
 import { getKindDefinition, getView } from "./registry";
-import { reportPanelOpened } from "./telemetry";
 import type { PanelStackEntry } from "./types";
 import { usePanelStack } from "./use-panel-stack";
 
@@ -30,17 +28,14 @@ import { usePanelStack } from "./use-panel-stack";
  */
 export function PanelEntryView({
   entry,
-  depth,
   isTop = true,
 }: {
   entry: PanelStackEntry;
-  depth: number;
   isTop?: boolean;
 }) {
   const t = useTranslations("panel");
   const def = getKindDefinition(entry.kind);
   const viewDef = getView(entry.kind, entry.view);
-  const startedAt = useRef(performance.now());
   const { pop } = usePanelStack();
   const [renderError, setRenderError] = useState<Error | null>(null);
 
@@ -56,30 +51,6 @@ export function PanelEntryView({
     staleTime: viewDef?.staleTime ?? 5 * 60_000,
     enabled: Boolean(def && viewDef),
   });
-
-  // Click to rendered data, per lane. A panel that opened on cached data measured
-  // the cache, not the lane, so it is not reported.
-  const cachedAtMount = useRef(query.data !== undefined);
-  useEffect(() => {
-    if (query.isSuccess && !cachedAtMount.current) {
-      recordPanelDataReady(`${entry.kind}.${entry.view}`, performance.now() - startedAt.current);
-    }
-  }, [query.isSuccess, entry.kind, entry.view]);
-
-  // Stable scalar deps — capture entry's discriminator scalars directly so
-  // parent re-renders that produce a new `entry` object reference (URL
-  // unchanged) do not re-fire telemetry. Reconstructing the entry at call
-  // site is cheap and keeps biome's useExhaustiveDependencies satisfied.
-  const { kind, id, view } = entry;
-  useEffect(() => {
-    if (query.isSuccess) {
-      reportPanelOpened(
-        { kind, id, view } as PanelStackEntry,
-        depth,
-        performance.now() - startedAt.current,
-      );
-    }
-  }, [query.isSuccess, kind, id, view, depth]);
 
   // Spec rule § 13 — registered 안된 view import 자체가 컴파일 에러여야 하지만, runtime 의 안전망.
   const stateNarrowed = useMemo(() => {

@@ -19,9 +19,6 @@ use foundation_normalization_infrastructure::PgNormalizationUnitOfWork;
 use lakehouse_application::ports::IndustrialComplexGoldPointerReader;
 use lakehouse_application::RecordLakehouseBatchRun;
 use lakehouse_infrastructure::{PgIndustrialComplexGoldPointerReader, PgLakehouseBatchRunAudit};
-use metrics_exporter_prometheus::{
-    Matcher, PrometheusBuilder, PrometheusHandle, PrometheusRecorder,
-};
 use sqlx::migrate::Migrate;
 use sqlx::postgres::PgPoolOptions;
 use stewardship_application::LineageStewardshipStore;
@@ -320,8 +317,6 @@ async fn wait_for_first_connection(pool: &sqlx::PgPool, budget: Duration) -> any
 
 pub struct AppState {
     database_pool: sqlx::PgPool,
-    database_max_connections: u32,
-    http_metrics: ApiHttpMetrics,
     pub catalog_repo: Arc<PgCatalogRepository>,
     pub industrial_complex_gold_pointer_reader: Arc<dyn IndustrialComplexGoldPointerReader>,
     pub register_complex: RegisterIndustrialComplex,
@@ -426,100 +421,6 @@ impl IdentityAuthorization for RejectingIdentityAuthorization {
         crate::identity_authorization::IdentityAuthorizationError,
     > {
         Err(crate::identity_authorization::IdentityAuthorizationError::Unauthorized)
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ApiDatabasePoolMetric {
-    pub pool_size: u32,
-    pub idle_connections: usize,
-    pub max_connections: u32,
-}
-
-/// The API's own HTTP metrics, kept by `metrics-exporter-prometheus` 0.18 (the pattern of
-/// intelligence-platform's `observability.rs`): it writes a histogram's `_bucket`, `_sum` and `_count`,
-/// and escapes label values. The hand-written exposition before it wrote only `_bucket`, so
-/// `histogram_quantile` worked and no mean or rate of seconds could be read. Each `AppState` keeps its
-/// own recorder (`build_recorder`, recorded through `metrics::with_local_recorder`): no process-wide
-/// recorder, so one state's requests are never another's (the router tests each build one).
-#[derive(Debug)]
-struct ApiHttpMetrics {
-    recorder: PrometheusRecorder,
-    handle: PrometheusHandle,
-}
-
-const HTTP_REQUESTS: &str = "foundation_api_http_requests_total";
-const HTTP_DURATION: &str = "foundation_api_http_request_duration_seconds";
-const HTTP_TIMEOUTS: &str = "foundation_api_http_request_timeout_total";
-const HTTP_OVERLOAD: &str = "foundation_api_http_overload_rejected_total";
-/// The duration histogram's buckets; the exporter adds `+Inf`.
-const HTTP_DURATION_BUCKETS: [f64; 8] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0];
-
-impl Default for ApiHttpMetrics {
-    fn default() -> Self {
-        // `set_buckets_for_metric` refuses only an empty bucket list.
-        let recorder = PrometheusBuilder::new()
-            .set_buckets_for_metric(
-                Matcher::Full(HTTP_DURATION.to_owned()),
-                &HTTP_DURATION_BUCKETS,
-            )
-            .unwrap_or_else(|_| PrometheusBuilder::new())
-            .build_recorder();
-        let handle = recorder.handle();
-        metrics::with_local_recorder(&recorder, || {
-            metrics::describe_counter!(
-                HTTP_REQUESTS,
-                "HTTP requests handled by method, canonical route, and status."
-            );
-            metrics::describe_histogram!(
-                HTTP_DURATION,
-                "HTTP request duration by method, canonical route, status, and latency bucket."
-            );
-            metrics::describe_counter!(
-                HTTP_TIMEOUTS,
-                "HTTP requests timed out by canonical route."
-            );
-            metrics::describe_counter!(
-                HTTP_OVERLOAD,
-                "HTTP requests rejected before route handling by reason."
-            );
-        });
-        Self { recorder, handle }
-    }
-}
-
-impl ApiHttpMetrics {
-    fn record_http_request(&self, method: &str, route: &str, status: u16, duration_seconds: f64) {
-        let safe_duration = if duration_seconds.is_finite() && duration_seconds >= 0.0 {
-            duration_seconds
-        } else {
-            0.0
-        };
-        metrics::with_local_recorder(&self.recorder, || {
-            let labels = [
-                ("method", method.to_owned()),
-                ("route", route.to_owned()),
-                ("status", status.to_string()),
-            ];
-            metrics::counter!(HTTP_REQUESTS, &labels).increment(1);
-            metrics::histogram!(HTTP_DURATION, &labels).record(safe_duration);
-            if status == 408 {
-                metrics::counter!(HTTP_TIMEOUTS, "route" => route.to_owned()).increment(1);
-            }
-        });
-    }
-
-    fn record_overload_rejection(&self, reason: &str) {
-        metrics::with_local_recorder(&self.recorder, || {
-            metrics::counter!(HTTP_OVERLOAD, "reason" => reason.to_owned()).increment(1);
-        });
-    }
-
-    /// The exposition text, after the upkeep `build_recorder` leaves to its caller (it drains the
-    /// histogram samples recorded since the last scrape).
-    fn render(&self) -> String {
-        self.handle.run_upkeep();
-        self.handle.render()
     }
 }
 
@@ -629,12 +530,8 @@ impl AppState {
 
     #[cfg(test)]
     pub fn for_test_on(pool: sqlx::PgPool) -> Self {
-        Self::from_pool(
-            pool,
-            DatabaseBudgetConfig::default().max_connections,
-            Arc::new(RejectingIdentityAuthorization),
-        )
-        .with_audit_event_store(Arc::new(MemoryAuditStore::default()))
+        Self::from_pool(pool, Arc::new(RejectingIdentityAuthorization))
+            .with_audit_event_store(Arc::new(MemoryAuditStore::default()))
     }
 
     #[cfg(test)]
@@ -642,12 +539,8 @@ impl AppState {
         identity_authorization: Arc<dyn IdentityAuthorization>,
     ) -> anyhow::Result<Self> {
         let pool = sqlx::PgPool::connect_lazy(&test_database_url())?;
-        Ok(Self::from_pool(
-            pool,
-            DatabaseBudgetConfig::default().max_connections,
-            identity_authorization,
-        )
-        .with_audit_event_store(Arc::new(MemoryAuditStore::default())))
+        Ok(Self::from_pool(pool, identity_authorization)
+            .with_audit_event_store(Arc::new(MemoryAuditStore::default())))
     }
 
     #[cfg(test)]
@@ -656,13 +549,10 @@ impl AppState {
         identity_authorization: Arc<dyn IdentityAuthorization>,
     ) -> anyhow::Result<Self> {
         let pool = sqlx::PgPool::connect_lazy(&test_database_url())?;
-        Ok(Self::from_pool_with_normalization_uow(
-            pool,
-            DatabaseBudgetConfig::default().max_connections,
-            normalization_uow,
-            identity_authorization,
+        Ok(
+            Self::from_pool_with_normalization_uow(pool, normalization_uow, identity_authorization)
+                .with_audit_event_store(Arc::new(MemoryAuditStore::default())),
         )
-        .with_audit_event_store(Arc::new(MemoryAuditStore::default())))
     }
 
     async fn bootstrap_with_config(config: AppConfig) -> anyhow::Result<Self> {
@@ -685,12 +575,8 @@ impl AppState {
             Duration::from_millis(config.identity_authorization_timeout_ms),
         )?);
 
-        let state = Self::from_pool(
-            pool,
-            config.database.max_connections,
-            identity_authorization,
-        )
-        .with_runtime_manifest_publication(config.runtime_manifest_publication);
+        let state = Self::from_pool(pool, identity_authorization)
+            .with_runtime_manifest_publication(config.runtime_manifest_publication);
         let state = match config.map_edit_store {
             Some(store) => state.with_map_edit_store(Arc::new(HttpMapEditStore::new(store)?)),
             None => state,
@@ -768,21 +654,14 @@ impl AppState {
 
     fn from_pool(
         pool: sqlx::PgPool,
-        database_max_connections: u32,
         identity_authorization: Arc<dyn IdentityAuthorization>,
     ) -> Self {
         let normalization_uow = Arc::new(PgNormalizationUnitOfWork::new(pool.clone()));
-        Self::from_pool_with_normalization_uow(
-            pool,
-            database_max_connections,
-            normalization_uow,
-            identity_authorization,
-        )
+        Self::from_pool_with_normalization_uow(pool, normalization_uow, identity_authorization)
     }
 
     fn from_pool_with_normalization_uow(
         pool: sqlx::PgPool,
-        database_max_connections: u32,
         normalization_uow: Arc<dyn NormalizationUnitOfWork>,
         identity_authorization: Arc<dyn IdentityAuthorization>,
     ) -> Self {
@@ -819,8 +698,6 @@ impl AppState {
 
         Self {
             database_pool: pool,
-            database_max_connections,
-            http_metrics: ApiHttpMetrics::default(),
             catalog_repo,
             industrial_complex_gold_pointer_reader,
             register_complex,
@@ -871,34 +748,6 @@ impl AppState {
         self.database_pool.clone()
     }
 
-    pub fn database_pool_metric(&self) -> ApiDatabasePoolMetric {
-        ApiDatabasePoolMetric {
-            pool_size: self.database_pool.size(),
-            idle_connections: self.database_pool.num_idle(),
-            max_connections: self.database_max_connections,
-        }
-    }
-
-    pub fn record_http_request(
-        &self,
-        method: &str,
-        route: &str,
-        status: u16,
-        duration_seconds: f64,
-    ) {
-        self.http_metrics
-            .record_http_request(method, route, status, duration_seconds);
-    }
-
-    pub fn record_overload_rejection(&self, reason: &str) {
-        self.http_metrics.record_overload_rejection(reason);
-    }
-
-    /// The HTTP metrics in the Prometheus text format, `# HELP` and `# TYPE` lines included.
-    pub fn http_metrics_text(&self) -> String {
-        self.http_metrics.render()
-    }
-
     pub async fn latest_lakehouse_batch_run_metrics(&self) -> Vec<LakehouseBatchRunMetric> {
         let query =
             sqlx::query_as::<_, LakehouseBatchRunMetricRow>(LAKEHOUSE_BATCH_RUN_METRICS_SQL)
@@ -946,11 +795,11 @@ impl AppState {
     }
 }
 
-/// The metric queries `/metrics` runs, public so the schema test proves each one against the
+/// The queries the pipeline graph's runtime state reads, public so the schema test proves each one against the
 /// migrated database (`tests/metrics_queries_match_schema.rs`). A query that names a
 /// column the schema lacks fails there, not silently at run time: the ingestion query read
 /// `bronze_object.payload_size_bytes` (the column is `size_bytes`) from its first day, every
-/// scrape returned no rows, and the three ingestion alerts could never fire (2026-11-07 readiness sweep).
+/// read returned no rows and nothing said so (2026-11-07 readiness sweep).
 pub const LAKEHOUSE_BATCH_RUN_METRICS_SQL: &str = "SELECT DISTINCT ON (contract)
                     contract,
                     EXTRACT(EPOCH FROM created_at)::BIGINT AS created_at_unix_seconds,

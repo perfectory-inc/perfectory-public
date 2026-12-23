@@ -3,9 +3,9 @@
 use std::{error::Error, io};
 
 use foundation_outbox::object_storage::{
-    normalize_r2_inventory_prefix, validate_r2_smoke_object_key, ObjectStorageSmokeReport,
-    R2InventoryRequest, R2ObjectStorage, DEFAULT_R2_INVENTORY_MAX_KEYS,
-    DEFAULT_R2_SMOKE_OBJECT_KEY, MAX_R2_INVENTORY_MAX_KEYS,
+    normalize_r2_inventory_prefix, validate_r2_smoke_object_key, R2InventoryRequest,
+    R2ObjectStorage, DEFAULT_R2_INVENTORY_MAX_KEYS, DEFAULT_R2_SMOKE_OBJECT_KEY,
+    MAX_R2_INVENTORY_MAX_KEYS,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -49,33 +49,6 @@ fn live_r2_smoke_requires_explicit_opt_in() {
     assert!(!live_r2_smoke_enabled(Some(" 1 ")));
     assert!(!live_r2_smoke_enabled(Some("true")));
     assert!(live_r2_smoke_enabled(Some("1")));
-}
-
-#[test]
-fn r2_smoke_report_exports_operation_metrics_without_object_key() {
-    let report = ObjectStorageSmokeReport {
-        key: "gold/_smoke/foundation-platform-r2-smoke-fixture.json".to_owned(),
-        bytes_verified: 42,
-        put_request_count: 1,
-        get_request_count: 1,
-        delete_request_count: 1,
-    };
-
-    let metrics = report.to_prometheus_metrics("live_r2_smoke");
-
-    assert!(metrics.contains("# HELP foundation_platform_r2_smoke_request_total"));
-    assert!(metrics.contains(
-        "foundation_platform_r2_smoke_request_total{source=\"live_r2_smoke\",operation=\"put\"} 1"
-    ));
-    assert!(metrics.contains(
-        "foundation_platform_r2_smoke_request_total{source=\"live_r2_smoke\",operation=\"get\"} 1"
-    ));
-    assert!(metrics.contains(
-        "foundation_platform_r2_smoke_request_total{source=\"live_r2_smoke\",operation=\"delete\"} 1"
-    ));
-    assert!(metrics
-        .contains("foundation_platform_r2_smoke_bytes_verified{source=\"live_r2_smoke\"} 42"));
-    assert!(!metrics.contains("foundation-platform-r2-smoke-fixture.json"));
 }
 
 #[test]

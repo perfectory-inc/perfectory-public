@@ -172,9 +172,6 @@ connection_exceptions=(
   # Live-smoke target selection. A bucket *name* chosen by the operator for a
   # bounded write probe, not a connection the runtime configures itself with.
   FOUNDATION_PLATFORM_R2_LIVE_SMOKE_BUCKET
-  # Billing report input: the bucket whose usage rows are being summed, read
-  # from a CSV export rather than connected to.
-  FOUNDATION_PLATFORM_R2_BILLING_USAGE_METRICS_BUCKET_NAME
 )
 
 # Declared operational control families. A name outside all of them fails.
@@ -182,7 +179,6 @@ allowed_control_prefixes=(
   FOUNDATION_PLATFORM_R2_LIVE_
   FOUNDATION_PLATFORM_R2_SMOKE_
   FOUNDATION_PLATFORM_R2_INVENTORY_
-  FOUNDATION_PLATFORM_R2_BILLING_
   FOUNDATION_PLATFORM_R2_CLEANUP_VERIFY
   FOUNDATION_PLATFORM_R2_DELETE_CANDIDATES
   FOUNDATION_PLATFORM_R2_BRONZE_KEY_

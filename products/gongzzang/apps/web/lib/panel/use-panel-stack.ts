@@ -4,7 +4,6 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { g1Codec } from "./codec";
-import { reportUrlDecodeFailed } from "./telemetry";
 import type { PanelStack, PanelStackEntry } from "./types";
 import { EMPTY_STACK, PANEL_DEPTH_MAX } from "./types";
 
@@ -30,11 +29,7 @@ export function usePanelStack(): UsePanelStackResult {
   const stack = useMemo<PanelStack>(() => {
     if (!raw) return EMPTY_STACK;
     const r = g1Codec.deserialize(raw);
-    if (!r.ok) {
-      reportUrlDecodeFailed(raw, r.error);
-      return EMPTY_STACK;
-    }
-    return r.value;
+    return r.ok ? r.value : EMPTY_STACK;
   }, [raw]);
 
   const navigate = useCallback(

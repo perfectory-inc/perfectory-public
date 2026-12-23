@@ -1,7 +1,6 @@
 [Unit]
 Description=Intelligence Platform: the local model runtime (Ollama, Qwen3.6-35B-A3B) while a job that claims its memory needs it
 X-Foundation-Owner=intelligence
-OnFailure=foundation-unit-failed@%n.service
 # Never started on its own: a job that calls the model names it in Requires= and After=, and the
 # runtime stops with the last job that needs it. The job names this unit in its memory_claim and is
 # started only while the host has this unit's MemoryMax available. No [Install]: nothing boots it.

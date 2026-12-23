@@ -36,7 +36,7 @@ export function FullScreenStack({ stack }: { stack: PanelStack }) {
         </span>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <PanelEntryView entry={top} depth={total} />
+        <PanelEntryView entry={top} />
       </div>
     </div>
   );
