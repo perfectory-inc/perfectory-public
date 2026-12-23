@@ -483,7 +483,7 @@ locals {
     daemon = {
       command = ["dagster-daemon", "run", "-w", local.dagster.workspace]
       healthCheck = {
-        command     = ["CMD", "dagster-daemon", "liveness-check"]
+        command     = ["CMD", "python", "-c", file("${path.module}/daemon-check.py")]
         interval    = 60
         timeout     = 30
         retries     = 3
