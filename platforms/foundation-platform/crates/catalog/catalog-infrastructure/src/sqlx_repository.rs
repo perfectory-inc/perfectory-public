@@ -99,14 +99,6 @@ impl CatalogRepository for PgCatalogRepository {
             .as_ref()
             .map(catalog_application::complex_search::ComplexSearchText::contains_pattern);
         let sido_code = query.sido_code.as_ref().map(SidoCodeFilter::as_str);
-        let statuses: Option<Vec<&str>> = (!query.statuses.is_empty()).then(|| {
-            query
-                .statuses
-                .iter()
-                .map(|status| status.wire_name())
-                .collect()
-        });
-
         let stages: Option<Vec<&str>> = (!query.development_stages.is_empty()).then(|| {
             query
                 .development_stages
@@ -125,8 +117,7 @@ impl CatalogRepository for PgCatalogRepository {
                        OR name ILIKE $1 ESCAPE '\'
                        OR official_complex_code ILIKE $1 ESCAPE '\')
                   AND ($2::text IS NULL OR sido_code = $2)
-                  AND ($3::text[] IS NULL OR status = ANY($3::text[]))
-                  AND ($6::text[] IS NULL OR development_stage = ANY($6::text[]))
+                  AND ($3::text[] IS NULL OR development_stage = ANY($3::text[]))
             ),
             total AS (SELECT COUNT(*)::bigint AS total_count FROM filtered),
             page AS (
@@ -143,10 +134,9 @@ impl CatalogRepository for PgCatalogRepository {
         let rows = sqlx::query(&sql)
             .bind(text_pattern.as_deref())
             .bind(sido_code)
-            .bind(statuses.as_deref())
+            .bind(stages.as_deref())
             .bind(query.paging.limit())
             .bind(query.paging.offset())
-            .bind(stages.as_deref())
             .fetch_all(&self.pool)
             .await
             .map_err(map_sqlx)?;

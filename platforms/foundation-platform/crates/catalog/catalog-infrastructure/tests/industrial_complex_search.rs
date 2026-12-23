@@ -14,7 +14,7 @@ use catalog_application::complex_search::{
     ComplexSearchPaging, ComplexSearchQuery, ComplexSearchSort, ComplexSearchText, SidoCodeFilter,
 };
 use catalog_application::ports::CatalogRepository;
-use catalog_domain::IndustrialComplexStatus;
+use catalog_domain::IndustrialComplexDevelopmentStage;
 use catalog_infrastructure::PgCatalogRepository;
 use foundation_shared_kernel::ids::ComplexId;
 use sqlx::PgPool;
@@ -127,21 +127,21 @@ async fn assert_filters_narrow_the_page(repo: &PgCatalogRepository, fixture: &Se
     assert_eq!(by_sido.total, 2, "two fixtures resolve to 경기도");
 
     let mut query = search(Some(&fixture.suffix), 100);
-    query.statuses = vec![IndustrialComplexStatus::Planned];
-    let by_status = repo.search_complexes(&query).await.expect("status filter");
-    assert_eq!(by_status.total, 1);
-    assert_eq!(by_status.rows[0].name, fixture.gangneung);
+    query.development_stages = vec![IndustrialComplexDevelopmentStage::Compensating];
+    let by_stage = repo.search_complexes(&query).await.expect("stage filter");
+    assert_eq!(by_stage.total, 1);
+    assert_eq!(by_stage.rows[0].name, fixture.gangneung);
 
     let mut query = search(Some(&fixture.suffix), 100);
-    query.statuses = vec![
-        IndustrialComplexStatus::Planned,
-        IndustrialComplexStatus::Operating,
+    query.development_stages = vec![
+        IndustrialComplexDevelopmentStage::Compensating,
+        IndustrialComplexDevelopmentStage::SiteCompleted,
     ];
-    let by_statuses = repo
+    let by_stages = repo
         .search_complexes(&query)
         .await
-        .expect("multi status filter");
-    assert_eq!(by_statuses.total, 2);
+        .expect("multi stage filter");
+    assert_eq!(by_stages.total, 2);
 }
 
 /// A page past the end is empty, and the collection behind it is not.
@@ -188,7 +188,6 @@ fn search(text: Option<&str>, size: u32) -> ComplexSearchQuery {
     ComplexSearchQuery {
         text: text.map(|value| ComplexSearchText::try_new(value).expect("a word")),
         sido_code: None,
-        statuses: Vec::new(),
         development_stages: Vec::new(),
         paging: ComplexSearchPaging::try_new(Some(0), Some(size)).expect("bounded size"),
         sort: ComplexSearchSort::Name,
@@ -200,7 +199,7 @@ struct FixtureRow<'a> {
     name: &'a str,
     kind: &'a str,
     sido_code: &'a str,
-    status: &'a str,
+    development_stage: &'a str,
 }
 
 struct SearchFixture {
@@ -251,19 +250,19 @@ impl SearchFixture {
                 name: self.banwol_first.as_str(),
                 kind: "national",
                 sido_code: "41",
-                status: "operating",
+                development_stage: "site_completed",
             },
             FixtureRow {
                 name: self.banwol_second.as_str(),
                 kind: "general",
                 sido_code: "41",
-                status: "developing",
+                development_stage: "site_in_progress",
             },
             FixtureRow {
                 name: self.gangneung.as_str(),
                 kind: "general",
                 sido_code: "51",
-                status: "planned",
+                development_stage: "compensating",
             },
         ]
     }
@@ -273,7 +272,7 @@ impl SearchFixture {
             sqlx::query(
                 "INSERT INTO catalog.industrial_complex
                  (id, official_complex_code, name, kind, area_m2, sido_code,
-                  status, version)
+                  development_stage, version)
                  VALUES ($1, $2, $3, $4, 1000, $5, $6, 1)",
             )
             .bind(self.ids[index])
@@ -281,7 +280,7 @@ impl SearchFixture {
             .bind(row.name)
             .bind(row.kind)
             .bind(row.sido_code)
-            .bind(row.status)
+            .bind(row.development_stage)
             .execute(pool)
             .await
             .expect("insert search fixture complex");
