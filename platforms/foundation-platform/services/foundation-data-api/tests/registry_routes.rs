@@ -189,6 +189,16 @@ async fn a_sido_the_copy_does_not_hold_is_not_known_rather_than_absent() -> Outc
     Ok(())
 }
 
+#[tokio::test]
+async fn a_503_says_when_to_ask_again() -> Outcome {
+    let (app, _dir) = service_with("DELETE FROM place_of_code;")?;
+    let ask = Request::get("/v1/places:lookup?pnu=9999910101100010000").body(Body::empty())?;
+    let response = app.oneshot(ask).await?;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(response.headers().contains_key(header::RETRY_AFTER));
+    Ok(())
+}
+
 /// 2026-12-22 (coordinator): no request fails or sees half a copy while a newer one takes the old one's place.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_newer_copy_takes_over_while_requests_run() -> Outcome {
