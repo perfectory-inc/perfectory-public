@@ -47,7 +47,7 @@ services:
     environment: { POSTGRES_USER: "${DB_ADMIN}", POSTGRES_DB: postgres, POSTGRES_PASSWORD: "${SECRET:?run.sh sets it}" }
     healthcheck: { test: [CMD, pg_isready, -h, 127.0.0.1, -d, postgres], interval: 2s, retries: 30 }
 
-  # KMS, S3, SQS and Textract (moto; every reading ends with no words in it), behind AWS's own host names (Caddyfile).
+  # KMS, S3, SQS and Textract (moto; every reading finds no words, so staff paint each paper), behind AWS's own host names (Caddyfile).
   aws:
     <<: *service
     image: motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219
@@ -56,7 +56,7 @@ services:
     <<: *service
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "${RUN}/edge.pem:/e2e/edge.pem:ro", "${RUN}/edge.key:/e2e/edge.key:ro"]
-    environment: { ISSUER_HOST: "${ISSUER_HOST}", API_HOST: "${API_HOST}", WEB_HOST: "${WEB_HOST}", CONSOLE_HOST: "${CONSOLE_HOST}", R2_BUCKET: "${R2_BUCKET}", REGION: "${REGION}", MEMBER_KEYS_BUCKET: "${MEMBER_KEYS_BUCKET}", LEDGER_BUCKET: "${LEDGER_BUCKET}" }
+    environment: { ISSUER_HOST: "${ISSUER_HOST}", API_HOST: "${API_HOST}", WEB_HOST: "${WEB_HOST}", CONSOLE_HOST: "${CONSOLE_HOST}", R2_BUCKET: "${R2_BUCKET}", REGION: "${REGION}", MEMBER_KEYS_BUCKET: "${MEMBER_KEYS_BUCKET}", LEDGER_BUCKET: "${LEDGER_BUCKET}", MEMBER_PAPERS_BUCKET: "${MEMBER_PAPERS_BUCKET}" }
     ports: ["127.0.0.1:443:443"]
     networks:
       default:
@@ -74,6 +74,7 @@ services:
           - s3.${REGION}.amazonaws.com
           - ${MEMBER_KEYS_BUCKET}.s3.${REGION}.amazonaws.com
           - ${LEDGER_BUCKET}.s3.${REGION}.amazonaws.com
+          - ${MEMBER_PAPERS_BUCKET}.s3.${REGION}.amazonaws.com
 
   zitadel:
     <<: *service
@@ -195,7 +196,7 @@ services:
       DAWNEER_ZITADEL_INTERNAL_URL: http://zitadel:8080
       DAWNEER_FOUNDATION_API_BASE_URL: http://127.0.0.1:8080
       DAWNEER_LISTING_API_BASE_URL: https://${API_HOST}
-      DAWNEER_DOCUMENT_PHOTO_ORIGIN: https://${MEMBER_KEYS_BUCKET}.s3.${REGION}.amazonaws.com
+      DAWNEER_DOCUMENT_PHOTO_ORIGIN: https://${MEMBER_PAPERS_BUCKET}.s3.${REGION}.amazonaws.com
       DAWNEER_DATABASE_URL: postgres://dawneer_session@db:5432/foundation?sslmode=require
       PGPASSWORD: ${SECRET:?run.sh sets it}
       DAWNEER_ZITADEL_PROJECT_ID: ${PROJECT_ID:-}
@@ -210,7 +211,6 @@ services:
     environment:
       <<: [*trust, *aws]
       FOUNDATION_PLATFORM_MEMBER_API_LISTEN: 0.0.0.0:8080
-      FOUNDATION_PLATFORM_MEMBER_API_INTERNAL_LISTEN: 0.0.0.0:8081
       FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL: postgres://foundation_member@db:5432/foundation?sslmode=require
       PGPASSWORD: ${SECRET:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_OIDC_ISSUER: https://${ISSUER_HOST}
@@ -219,6 +219,8 @@ services:
       FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY: ${CONTACT_KEY:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY: ${LOOKUP_KEY:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS: s3://${MEMBER_KEYS_BUCKET}/members/
+      FOUNDATION_PLATFORM_MEMBER_API_PAPERS: s3://${MEMBER_PAPERS_BUCKET}/papers/
+      FOUNDATION_PLATFORM_MEMBER_API_LISTING_CALLER: ${SECRET:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER: s3://${LEDGER_BUCKET}/erasure/
       FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_URL: http://zitadel:8080
       FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_TOKEN: ${MEMBER_LINK_TOKEN:?run.sh sets it}
@@ -240,7 +242,8 @@ services:
       PGPASSWORD: ${SECRET:?run.sh sets it}
       FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER: https://${ISSUER_HOST}
       FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE: ${LISTING_API_AUDIENCE:-}
-      FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL: http://member-api:8081
+      FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL: http://member-api:8080
+      FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER: ${SECRET:?run.sh sets it}
       FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL: https://${API_HOST}
       FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR: r2-vend
       FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS: listing_photos

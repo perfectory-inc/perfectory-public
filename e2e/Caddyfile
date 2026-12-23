@@ -85,7 +85,7 @@ https://lambda.{$REGION}.amazonaws.com {
 	respond `{"account_id":"e2e","bucket":"{$R2_BUCKET}","writer":{"access_key_id":"e2e","secret_access_key":"e2e","session_token":"e2e","expiration":"2099-01-01T00:00:00Z"}}`
 }
 
-https://kms.{$REGION}.amazonaws.com, https://sqs.{$REGION}.amazonaws.com, https://textract.{$REGION}.amazonaws.com, https://s3.{$REGION}.amazonaws.com, https://{$MEMBER_KEYS_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$LEDGER_BUCKET}.s3.{$REGION}.amazonaws.com {
+https://kms.{$REGION}.amazonaws.com, https://sqs.{$REGION}.amazonaws.com, https://textract.{$REGION}.amazonaws.com, https://s3.{$REGION}.amazonaws.com, https://{$MEMBER_KEYS_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$LEDGER_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$MEMBER_PAPERS_BUCKET}.s3.{$REGION}.amazonaws.com {
 	import tls
 	reverse_proxy aws:5000
 }

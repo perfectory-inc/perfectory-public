@@ -33,9 +33,12 @@ async function refusedPhoto(
 }
 
 async function shows(page: Page, listing: ReturnType<Page["locator"]>): Promise<void> {
-  const photo = listing.locator("img").first();
-  await expect(photo).toBeVisible();
-  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await shown(listing.locator("img").first());
+}
+
+async function shown(picture: ReturnType<Page["locator"]>): Promise<void> {
+  await picture.scrollIntoViewIfNeeded();
+  await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 }
 
 test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async ({ browser, playwright }) => {
@@ -106,6 +109,25 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await staff.goto(`${consoleUrl}/#/listings`);
     await staff.locator("tbody a").first().click();
     await expect(staff.getByText(words)).toBeVisible();
+    // The stand-in reader finds no words, so the deed waits for staff to paint it, and no decision is taken before.
+    const paint = staff.getByRole("button", { name: "번호 가리기" });
+    await expect(async () => {
+      await staff.reload();
+      await staff.getByRole("button", { name: "올린 서류 보기" }).click();
+      await expect(paint).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 60_000 });
+    await paint.click();
+    const page = staff.getByAltText("등기부 1쪽");
+    await shown(page);
+    const at = await page.boundingBox();
+    if (!at) throw new Error("the deed's page is on no screen");
+    await staff.mouse.move(at.x + at.width * 0.2, at.y + at.height * 0.2);
+    await staff.mouse.down();
+    await staff.mouse.move(at.x + at.width * 0.5, at.y + at.height * 0.3, { steps: 5 });
+    await staff.mouse.up();
+    await staff.getByRole("button", { name: "1곳 가려서 저장" }).click();
+    await expect(staff.getByText("직접 가려야 이 서류로")).toHaveCount(0);
+    await shown(staff.getByAltText("등기부 1쪽"));
     await staff.getByRole("button", { name: "게시", exact: true }).click();
     await expect(staff.getByText("(으)로 기록했습니다")).toBeVisible();
   });
