@@ -756,6 +756,47 @@ resource "aws_cloudwatch_metric_alarm" "sensor_ticks_failing" {
   treat_missing_data  = "notBreaching"
 }
 
+# An ERROR line of a service that answers people, and the outbox's own line in Dagster's group (contract
+# alarms.logged_errors): each is one alarm, named after the service. A new service's group belongs here.
+locals {
+  logged_errors = {
+    staff       = { group = aws_cloudwatch_log_group.staff.name, line = "ERROR" }
+    listing-api = { group = aws_cloudwatch_log_group.listing_api.name, line = "ERROR" }
+    member-api  = { group = aws_cloudwatch_log_group.member_api.name, line = "ERROR" }
+    data-api    = { group = aws_cloudwatch_log_group.data_api.name, line = "ERROR" }
+    identity    = { group = aws_cloudwatch_log_group.identity.name, line = "ERROR" }
+    gongzzang   = { group = aws_cloudwatch_log_group.gongzzang.name, line = "ERROR" }
+    # foundation-outbox worker.rs: an event set aside after its last retry.
+    outbox = { group = aws_cloudwatch_log_group.dagster.name, line = "outbox event reached max retries" }
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "logged_errors" {
+  for_each       = local.logged_errors
+  name           = "${local.project}-${each.key}-logged-errors"
+  log_group_name = each.value.group
+  pattern        = "\"${each.value.line}\""
+  metric_transformation {
+    namespace = "${local.project}/logged-errors"
+    name      = each.key
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "logged_errors" {
+  for_each            = local.logged_errors
+  alarm_name          = "${local.project}-${each.key}-logged-an-error"
+  alarm_description   = "A line with \"${each.value.line}\" in ${each.value.group}: read it there (prod-check logs-query). OK means no new line, not that what failed was done."
+  namespace           = "${local.project}/logged-errors"
+  metric_name         = aws_cloudwatch_log_metric_filter.logged_errors[each.key].metric_transformation[0].name
+  statistic           = "Sum"
+  period              = local.contract.alarms.logged_errors.period_seconds
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+}
+
 # What only a person raises (contract alarms.database.load, the catalog's database alarms on the same list): the disk
 # at its ceiling, CPU, surplus credits and latency. A full disk stops Dagster and every collector at once.
 resource "aws_cloudwatch_metric_alarm" "database_load" {

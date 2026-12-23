@@ -101,6 +101,31 @@ class AFailingSensorIsNamed(unittest.TestCase):
         self.assertGreaterEqual(declared["window_minutes"], 15, "longer than a code server's restart in a deploy")
 
 
+class AServicesErrorLineIsTold(unittest.TestCase):
+    # 2026-12-23: the listing outbox set events aside for days, one ERROR line each, and nothing said so.
+    def test_every_services_log_group_is_counted_and_one_line_alarms_under_the_services_name(self):
+        counted = body("local.logged_errors")
+        read = json.loads((aws_stack.PLATFORM / "config" / "reader-log-groups.v1.json").read_text(encoding="utf-8"))
+        project = aws_stack.contract()["tags"]["project"]
+        services = {name.removeprefix(f"/{project}/") for name in read["log_groups"] if name.startswith(f"/{project}/")}
+        # Dagster's lanes tell their own errors, so its group is counted for the outbox's line alone.
+        self.assertEqual(set(counted) - {"outbox"}, services - {"dagster"}, "a service whose errors nobody is told")
+        for name in services - {"dagster"}:
+            self.assertEqual(counted[name], {"group": "${aws_cloudwatch_log_group.%s.name}" % name.replace("-", "_"), "line": "ERROR"})
+        # The very line the worker writes, in the group its run on Dagster writes to.
+        worker = (aws_stack.PLATFORM / "crates" / "foundation-outbox" / "src" / "worker.rs").read_text(encoding="utf-8")
+        self.assertEqual(counted["outbox"]["group"], "${aws_cloudwatch_log_group.dagster.name}")
+        self.assertIn(f'"{counted["outbox"]["line"]}"', worker)
+        filtered = body("aws_cloudwatch_log_metric_filter.logged_errors")
+        self.assertEqual((filtered["for_each"], filtered["log_group_name"], filtered["pattern"]),
+                         ("${local.logged_errors}", "${each.value.group}", '"${each.value.line}"'))
+        alarm = body("aws_cloudwatch_metric_alarm.logged_errors")
+        self.assertEqual((alarm["for_each"], alarm["statistic"], alarm["evaluation_periods"], alarm["threshold"],
+                          alarm["comparison_operator"], alarm["treat_missing_data"]),
+                         ("${local.logged_errors}", "Sum", 1, 1, "GreaterThanOrEqualToThreshold", "notBreaching"))
+        self.assertIn("each.key", alarm["alarm_name"], "the channel shows the name alone")
+
+
 class BothDatabasesAlarmOnWhatOnlyAPersonRaises(unittest.TestCase):
     # RDS grows the disk alone; CPU, credits and latency wait for a class change, so both databases alarm on one list.
     def test_both_stacks_alarm_on_every_signal_of_the_contract_s_one_list(self):
