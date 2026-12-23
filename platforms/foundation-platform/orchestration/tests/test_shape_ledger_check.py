@@ -1,5 +1,6 @@
 """The shape ledger check captures production and publishes it where CI reads it."""
 
+import base64
 import contextlib
 import hashlib
 import importlib.util
@@ -340,42 +341,34 @@ writer_spec.loader.exec_module(writer)
 class WriterKey(unittest.TestCase):
     """The unit's root ExecStartPre mints a 20-minute key for shape-ledger/ of the bucket only."""
 
-    def test_it_asks_for_object_read_write_on_the_prefix_for_twenty_minutes(self):
-        asked = []
+    @staticmethod
+    def call(token, method, path, body=None):
+        return 200, {"result": {"id": "token-id"}}
 
-        def call(token, method, path, body=None):
-            asked.append((method, path, body))
-            if path == "/user/tokens/verify":
-                return 200, {"result": {"id": "token-id"}}
-            return 200, {"success": True, "result": {"accessKeyId": "a", "secretAccessKey": "s", "sessionToken": "t"}}
+    @staticmethod
+    def claims(key):
+        part = base64.b64decode(key["session_token"]).split(b".")[1]
+        return json.loads(base64.urlsafe_b64decode(part + b"=" * (-len(part) % 4)))
 
-        key = writer.mint("tok", "acct", "ledger-bucket", call)
-        body = asked[1][2]
-        self.assertEqual(asked[1][1], "/accounts/acct/r2/temp-access-credentials")
-        self.assertEqual((body["bucket"], body["parentAccessKeyId"], body["permission"], body["prefixes"]),
+    def test_it_signs_object_read_write_on_the_prefix_for_twenty_minutes(self):
+        key = writer.mint("tok", "acct", "ledger-bucket", self.call)
+        claims = self.claims(key)
+        self.assertEqual((claims["bucket"], claims["iss"], claims["scope"], claims["paths"]["prefixPaths"]),
                          ("ledger-bucket", "token-id", "object-read-write", ["shape-ledger/"]))
-        self.assertEqual(body["ttlSeconds"], 1200)
+        self.assertEqual(claims["exp"] - claims["iat"], 1200)
         self.assertEqual(key["endpoint"], "https://acct.r2.cloudflarestorage.com")
         self.assertTrue(check.OBJECTS.startswith(writer.PREFIX) and check.HEAD.startswith(writer.PREFIX))
 
     def test_the_promotions_ledger_unit_gets_a_key_to_its_own_prefix_only(self):
         # The readiness job copies the host promotions ledger under parcel-editions/.
-        asked = []
-
-        def call(token, method, path, body=None):
-            asked.append(body)
-            if path == "/user/tokens/verify":
-                return 200, {"result": {"id": "token-id"}}
-            return 200, {"success": True, "result": {"accessKeyId": "a", "secretAccessKey": "s", "sessionToken": "t"}}
-
-        key = writer.mint("tok", "acct", "ledger-bucket", call, prefix="parcel-editions/")
-        self.assertEqual((asked[1]["prefixes"], key["prefix"]), (["parcel-editions/"], "parcel-editions/"))
+        key = writer.mint("tok", "acct", "ledger-bucket", self.call, prefix="parcel-editions/")
+        self.assertEqual((self.claims(key)["paths"]["prefixPaths"], key["prefix"]), (["parcel-editions/"], "parcel-editions/"))
         with self.assertRaisesRegex(RuntimeError, "no key is minted for the prefix"):
-            writer.mint("tok", "acct", "ledger-bucket", call, prefix="")
+            writer.mint("tok", "acct", "ledger-bucket", self.call, prefix="")
 
     def test_a_refusal_names_the_status_and_codes_never_a_value(self):
         def call(token, method, path, body=None):
-            return (200, {"result": {"id": "token-id"}}) if "verify" in path else (403, {"errors": [{"code": 10000}]})
+            return 403, {"errors": [{"code": 10000}]}
 
         with self.assertRaisesRegex(RuntimeError, "HTTP 403, codes .10000."):
             writer.mint("tok", "acct", "ledger-bucket", call)

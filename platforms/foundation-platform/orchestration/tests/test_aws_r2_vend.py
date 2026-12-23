@@ -1,14 +1,18 @@
 """The credential vendor serves a lane its own objects and nothing else (object half).
 
-infra/aws/r2-vend (vend.py, r2_credentials.py) with Cloudflare and Secrets Manager replaced: the lane is the
+infra/aws/r2-vend (vend.py, r2_credentials.py) with Cloudflare and Secrets Manager replaced, and what each credential
+was signed for read back out of it: the lane is the
 alias the call came through; `credentials` are read-write on the lane's write prefixes and read-only on its read
 prefixes only, with an expiration from the one platform lifetime; an empty scope is refused, never widened; a lane
 naming tables and the `pin` call are refused (the table half waits); before the owner places the
 token it is inert; every call logs the lane, the run and the expiry, never a value.
 """
 
+import base64
 import contextlib
 import datetime
+import hashlib
+import hmac
 import io
 import json
 import os
@@ -46,24 +50,38 @@ FUNCTION = "arn:aws:lambda:ap-northeast-2:091109217099:function:perfectory-platf
 
 
 class Cloudflare:
+    """Cloudflare's API as the vendor asks it: whose token this is, and nothing else."""
+
     def __init__(self, refuse=False):
         self.calls, self.refuse = [], refuse
 
     def __call__(self, token, method, path, body=None):
         self.calls.append((token, path, body))
-        if path == "/user/tokens/verify":
+        if path == "/user/tokens/verify" or self.refuse:
             return 401, {"success": False, "errors": [{"code": 1000}]}
-        if path.endswith("/tokens/verify"):
-            # An account-owned token (perfectory-r2-vend-prod) verifies on the account's endpoint.
-            return 200, {"success": True, "result": {"id": "token-id"}}
-        if self.refuse:
-            return 403, {"success": False, "errors": [{"code": 10042}]}
-        n = len(self.calls)
-        return 200, {"success": True, "result": {"accessKeyId": f"key-{n}", "secretAccessKey": f"secret-{n}",
-                                                  "sessionToken": f"session-{n}"}}
+        # An account-owned token (perfectory-r2-vend-prod) verifies on the account's endpoint.
+        assert path == f"/accounts/{ACCOUNT}/tokens/verify", path
+        return 200, {"success": True, "result": {"id": "token-id"}}
 
-    def minted(self):
-        return [body for _, path, body in self.calls if path.endswith("/r2/temp-access-credentials")]
+
+def scope(credential):
+    """What R2 reads out of a credential: {bucket, scope, prefixes, seconds}, its signature checked."""
+    kind, _, jwt = base64.b64decode(credential["session_token"]).partition(b"/")
+    head, claims, signature = jwt.split(b".")
+    key = hashlib.sha256(b"mint-token").hexdigest().encode()
+    assert kind == b"jwt" and credential["secret_access_key"] == hashlib.sha256(jwt).hexdigest()
+    assert unbase64(signature) == hmac.new(key, head + b"." + claims, hashlib.sha256).digest()
+    assert json.loads(unbase64(head)) == {"alg": "HS256", "typ": "JWT"}
+    claims = json.loads(unbase64(claims))
+    assert credential["access_key_id"] == claims["iss"] == "token-id"
+    assert (claims["sub"], claims["aud"]) == (ACCOUNT, f"{ACCOUNT}.r2.cloudflarestorage.com")
+    assert claims["paths"]["objectPaths"] == []
+    return {"bucket": claims["bucket"], "scope": claims["scope"], "prefixes": claims["paths"]["prefixPaths"],
+            "seconds": claims["exp"] - claims["iat"]}
+
+
+def unbase64(value):
+    return base64.urlsafe_b64decode(value + b"=" * (-len(value) % 4))
 
 
 def ask(lane, call_name="credentials", cloudflare=None, mint=MINT, ttl=3600):
@@ -83,29 +101,25 @@ class TheLaneIsTheAlias(unittest.TestCase):
 
 class CredentialsOnTheLanesObjects(unittest.TestCase):
     def test_read_write_on_its_prefixes_with_one_lifetime_and_no_reader_when_it_reads_nothing(self):
-        cloudflare = Cloudflare()
-        answer = ask("writes", cloudflare=cloudflare)
-        (writer,) = cloudflare.minted()
-        self.assertEqual(writer, {"bucket": BUCKET, "parentAccessKeyId": "token-id", "permission": "object-read-write",
-                                  "ttlSeconds": 3600, "prefixes": LANES["writes"]["write_prefixes"]})
+        answer = ask("writes")
+        self.assertEqual(scope(answer["writer"]), {"bucket": BUCKET, "scope": "object-read-write", "seconds": 3600,
+                                                   "prefixes": LANES["writes"]["write_prefixes"]})
         self.assertEqual(answer["expiration"], "2026-11-27T09:00:00Z")
         self.assertEqual(answer["writer"]["expiration"], answer["expiration"])
         self.assertIsNone(answer["reader"])
         self.assertNotIn("tables", answer)
 
     def test_read_only_on_its_read_prefixes(self):
-        cloudflare = Cloudflare()
-        answer = ask("reads_too", cloudflare=cloudflare)
-        writer, reader = cloudflare.minted()
-        self.assertEqual((writer["permission"], writer["prefixes"]), ("object-read-write", ["bronze/source=b__x/"]))
-        self.assertEqual((reader["permission"], reader["prefixes"]), ("object-read-only", ["bronze/source=c__profile/"]))
+        answer = ask("reads_too")
+        writer, reader = scope(answer["writer"]), scope(answer["reader"])
+        self.assertEqual((writer["scope"], writer["prefixes"]), ("object-read-write", ["bronze/source=b__x/"]))
+        self.assertEqual((reader["scope"], reader["prefixes"]), ("object-read-only", ["bronze/source=c__profile/"]))
         self.assertEqual(answer["reader"]["expiration"], answer["expiration"])
 
     def test_an_alias_that_only_reads_gets_no_writer(self):
-        cloudflare = Cloudflare()
-        answer = ask("reads_only", cloudflare=cloudflare)
-        (reader,) = cloudflare.minted()
-        self.assertEqual((reader["permission"], reader["prefixes"]), ("object-read-only", ["control/by-pnu-gate-sample/"]))
+        answer = ask("reads_only")
+        reader = scope(answer["reader"])
+        self.assertEqual((reader["scope"], reader["prefixes"]), ("object-read-only", ["control/by-pnu-gate-sample/"]))
         self.assertIsNone(answer["writer"])
         self.assertEqual(answer["reader"]["expiration"], answer["expiration"])
 
@@ -117,10 +131,9 @@ class ABakeLaneReadsItsOwnServedBasinTable(unittest.TestCase):
     Basin read, and a prefix outside Basin's is refused."""
 
     def test_the_served_table_s_prefix_alone_and_its_metadata(self):
-        cloudflare = Cloudflare()
-        answer = vend.vend("bake", "credentials", LANES, BUCKET, 3600, MINT, NOW, cloudflare, basin_tables=SERVED)
-        writer, reader = cloudflare.minted()
-        self.assertEqual((reader["permission"], reader["prefixes"]), ("object-read-only", ["__r2_data_catalog/w-1/n-1/t-1/"]))
+        answer = vend.vend("bake", "credentials", LANES, BUCKET, 3600, MINT, NOW, Cloudflare(), basin_tables=SERVED)
+        writer, reader = scope(answer["writer"]), scope(answer["reader"])
+        self.assertEqual((reader["scope"], reader["prefixes"]), ("object-read-only", ["__r2_data_catalog/w-1/n-1/t-1/"]))
         self.assertEqual(writer["prefixes"], ["serving/parcels/example/"])
         self.assertEqual(answer["basin"], {key: SERVED["bake"][key] for key in ("table", "snapshot", "metadata_location")})
 
@@ -158,16 +171,15 @@ class ATileLaneGetsItsUnitOnTheTileBucket(unittest.TestCase):
     the lakehouse bucket; no other lane gets one."""
 
     def test_two_pairs_on_its_tile_prefixes_alone(self):
-        cloudflare = Cloudflare()
-        answer = vend.vend("tiles", "credentials", LANES, BUCKET, 3600, MINT, NOW, cloudflare, tile_bucket=TILE_BUCKET)
-        state, writer, reader = cloudflare.minted()
+        answer = vend.vend("tiles", "credentials", LANES, BUCKET, 3600, MINT, NOW, Cloudflare(), tile_bucket=TILE_BUCKET)
+        state, tiles = scope(answer["writer"]), answer["tile_derivatives"]
         self.assertEqual((state["bucket"], state["prefixes"]), (BUCKET, ["collector-state/tiles/"]))
-        for body, permission in ((writer, "object-read-write"), (reader, "object-read-only")):
-            self.assertEqual(body, {"bucket": TILE_BUCKET, "parentAccessKeyId": "token-id", "permission": permission,
-                                    "ttlSeconds": 3600, "prefixes": LANES["tiles"]["tile_prefixes"]})
-        tiles = answer["tile_derivatives"]
+        for role, permission in (("writer", "object-read-write"), ("reader", "object-read-only")):
+            self.assertEqual(scope(tiles[role]), {"bucket": TILE_BUCKET, "scope": permission, "seconds": 3600,
+                                                  "prefixes": LANES["tiles"]["tile_prefixes"]})
         self.assertEqual(tiles["bucket"], TILE_BUCKET)
-        self.assertNotEqual(tiles["writer"]["access_key_id"], tiles["reader"]["access_key_id"])
+        # One parent, so one access key id: the publisher tells the pairs apart by their session tokens.
+        self.assertNotEqual(tiles["writer"]["session_token"], tiles["reader"]["session_token"])
         self.assertEqual({tiles["writer"]["expiration"], tiles["reader"]["expiration"]}, {answer["expiration"]})
 
     def test_no_other_lane_gets_a_tile_pair_and_a_tile_lane_needs_the_bucket(self):
@@ -195,7 +207,7 @@ class TheVendorRefuses(unittest.TestCase):
     def test_a_refusal_names_codes_never_a_value(self):
         with self.assertRaises(r2_credentials.MintError) as refused:
             ask("writes", cloudflare=Cloudflare(refuse=True))
-        self.assertIn("10042", str(refused.exception))
+        self.assertIn("1000", str(refused.exception))
         self.assertNotIn("mint-token", str(refused.exception))
 
     def test_inert_before_the_owner_places_the_token(self):
