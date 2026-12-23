@@ -139,9 +139,9 @@ class TheDeclaration(unittest.TestCase):
         with self.assertRaises(declared.DefinitionError):
             declared.lakekeeper_declaration(documents(), aws)
 
-    def test_before_any_switch_the_catalog_holds_nothing(self):
-        made = declared.lakekeeper_declaration(documents(marked=False), AWS)
-        self.assertEqual((made["tables"], made["lanes"]), ([], {}))
+    def test_a_lane_that_writes_a_table_the_catalog_does_not_hold_is_refused(self):
+        with self.assertRaisesRegex(declared.DefinitionError, "x_silver: writes .*silver.x_attempt"):
+            declared.lakekeeper_declaration(documents(marked=False), AWS)
 
     def test_a_service_selects_what_its_contracts_name_and_nothing_else(self):
         # Coordinator msg_9eddba484fe8 (1): the data API's catalog identity is declared the way a lane's is, select on

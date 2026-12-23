@@ -23,7 +23,7 @@
     },
     {
       "case": "a table that never removes: the newest run per key",
-      "table": "gold.complex_document_facts",
+      "table": "gold.industrial_complex_document_fact",
       "rows": [
         {"official_complex_code": "99999", "run_id": "run-1"},
         {"official_complex_code": "99999", "run_id": "run-2"},

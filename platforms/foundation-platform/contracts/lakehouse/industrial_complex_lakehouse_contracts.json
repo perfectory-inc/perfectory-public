@@ -21285,8 +21285,8 @@
       },
       "current_table": "intelligence.document_fact_outcome__current"
     },
-    "gold.complex_document_facts": {
-      "table_name": "gold.complex_document_facts",
+    "gold.industrial_complex_document_fact": {
+      "table_name": "gold.industrial_complex_document_fact",
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,
@@ -21356,7 +21356,7 @@
         "unit": "run",
         "column": "run_id"
       },
-      "current_table": "gold.complex_document_facts__current"
+      "current_table": "gold.industrial_complex_document_fact__current"
     },
     "silver.building_permit_district_zone": {
       "table_name": "silver.building_permit_district_zone",

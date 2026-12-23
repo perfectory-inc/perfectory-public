@@ -56,7 +56,7 @@ class CurrentRowsSqlTest(unittest.TestCase):
                 self.assertEqual(ordered(run(contract, case["rows"])), ordered(case["current"]))
 
     def test_a_tie_is_kept_by_the_query_so_a_reader_that_needs_one_row_counts(self):
-        contract = CONTRACTS["gold.complex_document_facts"]
+        contract = CONTRACTS["gold.industrial_complex_document_fact"]
         tied = [{"official_complex_code": "99999", "run_id": "run-2"}] * 2
         self.assertEqual(len(run(contract, tied)), 2)
 
