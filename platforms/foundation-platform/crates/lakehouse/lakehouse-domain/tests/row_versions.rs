@@ -15,8 +15,7 @@ fn named(contract: &LakehouseTableContract) -> (Vec<&'static str>, Vec<&'static 
         LakehouseRowVersions::Replaced {
             key: LakehouseRowKey::Keyless { reason },
             ..
-        }
-        | LakehouseRowVersions::Unwritten { reason } => (Vec::new(), vec![reason]),
+        } => (Vec::new(), vec![reason]),
         LakehouseRowVersions::LatestPerKey(latest) => {
             let mut columns = [latest.key, latest.newest_first].concat();
             columns.extend(latest.removal_column);
