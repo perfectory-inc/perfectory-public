@@ -216,6 +216,15 @@ variable "recoveries" {
   }
 }
 
+variable "sign_outs" {
+  description = "Organizations whose people are all signed out (aws-platform.contract.json identity.sign_outs)."
+  type        = list(object({ who = string, asked = string }))
+  validation {
+    condition     = alltrue([for line in var.sign_outs : contains(["staff", "members"], line.who) && try(timecmp(line.asked, timeadd(plantimestamp(), "1h")) < 0, false)])
+    error_message = "a sign-out names staff or members, and a UTC time that has come"
+  }
+}
+
 variable "principal_kind_action" {
   description = "platforms/identity-platform/infra/zitadel/actions/principal-kind.js, as read."
   type        = string
@@ -457,6 +466,48 @@ resource "terraform_data" "recovery" {
       DO       = each.value.do
       HOST     = var.zitadel_host
       PORT     = tostring(var.zitadel_port)
+    }
+  }
+}
+
+# Everyone of an organization signed out at once, by a line of the contract (identity.sign_outs_reason there), once and
+# within its day as a recovery is. An organization that was off for a moment refuses every refresh token from before, for
+# good (v4.23.2 internal/command/org_auth.go), and its sign-in page finds none of its sessions again
+# (internal/query/projection/session.go), so a cookie opens nothing; an access token lives minutes. Whatever happens in
+# between, the organization is turned on again.
+resource "terraform_data" "sign_out" {
+  for_each = {
+    for line in var.sign_outs : "${line.who} ${line.asked}" => line
+    if timecmp(plantimestamp(), timeadd(line.asked, "24h")) < 0
+  }
+  provisioner "local-exec" {
+    interpreter = ["/bin/sh", "-c"]
+    command     = <<-EOT
+      set -eu
+      switch() {
+        for try in 1 2 3 4 5 6 7 8 9 10; do
+          if said=$(curl -sS --fail-with-body -H "Authorization: Bearer $TF_VAR_admin_token" -H "x-zitadel-instance-host: $INSTANCE" -H 'Content-Type: application/json' -d "{\"organizationId\":\"$ORG\"}" "http://$HOST:$PORT/zitadel.org.v2.OrganizationService/$1" 2>&1); then return 0; fi
+          case "$said" in *"$2"*) return 0 ;; esac
+          sleep 3
+        done
+        echo "sign-out: $1 failed: $said" >&2; return 1
+      }
+      trap 'switch ActivateOrganization EVENT-bfnrh || exit 1' EXIT
+      switch DeactivateOrganization EVENT-Dbs2g
+      echo "sign-out: everyone of $WHO is signed out"
+    EOT
+    environment = {
+      INSTANCE = var.issuer_host
+      WHO      = each.value.who
+      ORG      = { staff = local.org_id, members = zitadel_org.members.id }[each.value.who]
+      HOST     = var.zitadel_host
+      PORT     = tostring(var.zitadel_port)
+    }
+  }
+  lifecycle {
+    precondition {
+      condition     = each.value.who != "staff" || length(var.administrators.setup_users) > 0
+      error_message = "staff can be signed out only once setup's users are gone (identity.zitadel.setup_users_gone): this run may still sign in as one of the staff organization"
     }
   }
 }

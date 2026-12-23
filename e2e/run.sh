@@ -121,7 +121,7 @@ compose up --detach --wait zitadel
 config="$identity/config"
 export TF_VAR_zitadel_host=zitadel TF_VAR_zitadel_port=8080 TF_VAR_issuer_host="$ISSUER_HOST" \
   PG_CONN_STR="postgres://zitadel_config:$SECRET@db:5432/zitadel_config?sslmode=require" \
-  TF_VAR_state_passphrase="$SECRET" TF_VAR_smtp_user=e2e TF_VAR_smtp_password=e2e TF_VAR_member_idps='{}' TF_VAR_recoveries='[]' \
+  TF_VAR_state_passphrase="$SECRET" TF_VAR_smtp_user=e2e TF_VAR_smtp_password=e2e TF_VAR_member_idps='{}' TF_VAR_recoveries='[]' TF_VAR_sign_outs='[]' \
   TF_VAR_staff_owner="{\"email\":\"$STAFF_LOGIN\"}" \
   TF_VAR_load_members_credentials="{\"password\":\"$PASSWORD\"}" TF_VAR_owner_trial_credentials="{\"password\":\"$PASSWORD\"}"
 TF_VAR_admin_token="$(tr -d '\n' <"$RUN/tokens/admin")"
