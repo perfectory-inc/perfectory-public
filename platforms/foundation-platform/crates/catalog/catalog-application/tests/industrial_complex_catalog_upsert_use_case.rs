@@ -11,8 +11,8 @@ use catalog_application::{
     IndustrialComplexCatalogRow, UpsertIndustrialComplexCatalogRows,
     UpsertIndustrialComplexCatalogRowsInput,
 };
-use catalog_domain::{CatalogError, ComplexMutation, IndustrialComplex, IndustrialComplexKind};
-use foundation_shared_kernel::ids::{ComplexId, StaffId};
+use catalog_domain::{CatalogError, IndustrialComplex, IndustrialComplexKind};
+use foundation_shared_kernel::ids::ComplexId;
 use uuid::Uuid;
 
 #[derive(Default)]
@@ -22,20 +22,6 @@ struct RecordingCatalogUnitOfWork {
 
 #[async_trait]
 impl CatalogUnitOfWork for RecordingCatalogUnitOfWork {
-    async fn create_complex(&self, _complex: &IndustrialComplex) -> Result<(), CatalogError> {
-        Err(unexpected_call("create_complex"))
-    }
-
-    async fn update_complex(
-        &self,
-        _id: ComplexId,
-        _expected_version: i64,
-        _mutate: ComplexMutation,
-        _applied_by: StaffId,
-    ) -> Result<IndustrialComplex, CatalogError> {
-        Err(unexpected_call("update_complex"))
-    }
-
     async fn upsert_complexes_by_official_code(
         &self,
         commands: &[UpsertIndustrialComplexCommand],
@@ -85,21 +71,6 @@ impl CatalogUnitOfWork for RecordingCatalogUnitOfWork {
             })
             .collect())
     }
-
-    async fn archive_complex(
-        &self,
-        _id: ComplexId,
-        _expected_version: i64,
-        _operator_staff_id: StaffId,
-        _reason: Option<String>,
-        _request_id: Option<String>,
-    ) -> Result<IndustrialComplex, CatalogError> {
-        Err(unexpected_call("archive_complex"))
-    }
-}
-
-fn unexpected_call(method: &'static str) -> CatalogError {
-    CatalogError::Infrastructure(format!("unexpected CatalogUnitOfWork::{method} call"))
 }
 
 #[tokio::test]

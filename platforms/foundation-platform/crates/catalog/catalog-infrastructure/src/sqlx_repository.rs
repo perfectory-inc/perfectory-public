@@ -9,25 +9,19 @@ use catalog_application::complex_search::{
 };
 use catalog_application::ports::CatalogRepository;
 use catalog_domain::{
-    ActiveTileSource, Blueprint, CanonicalIcebergSnapshotId, CatalogError, ComplexNotice,
-    DigitalTwinAsset, DynamicPostgisSource, FeatureIdProperty, FileAsset, IndustrialComplex,
-    IndustryGroup, IndustryGroupMember, ManifestGeneration, ParcelIndustryAssignment,
-    PublicationUnit, RuntimeTileLayer, RuntimeTileLineage, RuntimeTilesUrlTemplate,
-    ServingGeneration, ServingSourceKind, SpatialLayer, StaticPmtilesSource,
-    VectorTileRuntimeManifest,
+    ActiveTileSource, CanonicalIcebergSnapshotId, CatalogError, DynamicPostgisSource,
+    FeatureIdProperty, IndustrialComplex, ManifestGeneration, PublicationUnit, RuntimeTileLayer,
+    RuntimeTileLineage, RuntimeTilesUrlTemplate, ServingGeneration, ServingSourceKind,
+    StaticPmtilesSource, VectorTileRuntimeManifest,
 };
 use foundation_shared_kernel::ids::{
-    ComplexId, FileAssetId, NoticeId, ParcelId, SourceRecordId, VectorTileDataRevisionId,
-    VectorTileReleaseId, VectorTileRuntimeManifestId,
+    ComplexId, FileAssetId, SourceRecordId, VectorTileDataRevisionId, VectorTileReleaseId,
+    VectorTileRuntimeManifestId,
 };
 use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
 
-use crate::row_map::{
-    map_sqlx, row_to_blueprint, row_to_complex, row_to_complex_notice, row_to_digital_twin_asset,
-    row_to_file_asset, row_to_industry_group, row_to_industry_group_member,
-    row_to_parcel_industry_assignment, row_to_spatial_layer, INDUSTRIAL_COMPLEX_COLUMNS,
-};
+use crate::row_map::{map_sqlx, row_to_complex, INDUSTRIAL_COMPLEX_COLUMNS};
 use serde_json::Value as JsonValue;
 
 /// `PostgreSQL` implementation of Catalog read-only repository ports.
@@ -210,180 +204,6 @@ impl CatalogRepository for PgCatalogRepository {
         .map_err(map_sqlx)?;
 
         row_opt.as_ref().map(row_to_complex).transpose()
-    }
-
-    async fn list_complex_notices(
-        &self,
-        complex_id: ComplexId,
-    ) -> Result<Vec<ComplexNotice>, CatalogError> {
-        let rows = sqlx::query(
-            "SELECT id, complex_id, notice_type, title, summary, published_at,
-                    source_record_id, created_at, updated_at, version
-             FROM catalog.complex_notice
-             WHERE complex_id = $1
-             ORDER BY published_at DESC NULLS LAST, updated_at DESC",
-        )
-        .bind(complex_id.as_uuid())
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-
-        rows.iter().map(row_to_complex_notice).collect()
-    }
-
-    async fn list_notice_file_assets(
-        &self,
-        notice_id: NoticeId,
-    ) -> Result<Vec<FileAsset>, CatalogError> {
-        let rows = sqlx::query(
-            "SELECT fa.id, fa.object_key, fa.mime_type, fa.size_bytes, fa.checksum_sha256,
-                    fa.title, fa.source_record_id, fa.visibility, fa.created_at,
-                    fa.updated_at, fa.version
-             FROM catalog.notice_attachment na
-             JOIN catalog.file_asset fa ON fa.id = na.file_asset_id
-             WHERE na.notice_id = $1
-             ORDER BY na.display_order, fa.updated_at DESC",
-        )
-        .bind(notice_id.as_uuid())
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-
-        rows.iter().map(row_to_file_asset).collect()
-    }
-
-    async fn list_complex_attachments(
-        &self,
-        complex_id: ComplexId,
-    ) -> Result<Vec<FileAsset>, CatalogError> {
-        let rows = sqlx::query(
-            "SELECT fa.id, fa.object_key, fa.mime_type, fa.size_bytes, fa.checksum_sha256,
-                    fa.title, fa.source_record_id, fa.visibility, fa.created_at,
-                    fa.updated_at, fa.version
-             FROM catalog.complex_attachment ca
-             JOIN catalog.file_asset fa ON fa.id = ca.file_asset_id
-             WHERE ca.complex_id = $1
-             ORDER BY ca.display_order, fa.updated_at DESC",
-        )
-        .bind(complex_id.as_uuid())
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-
-        rows.iter().map(row_to_file_asset).collect()
-    }
-
-    async fn list_complex_blueprints(
-        &self,
-        complex_id: ComplexId,
-    ) -> Result<Vec<Blueprint>, CatalogError> {
-        let rows = sqlx::query(
-            "SELECT id, complex_id, file_asset_id, blueprint_kind, coordinate_system,
-                    scale, source_record_id, created_at, updated_at, version
-             FROM catalog.blueprint
-             WHERE complex_id = $1
-             ORDER BY updated_at DESC",
-        )
-        .bind(complex_id.as_uuid())
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-
-        rows.iter().map(row_to_blueprint).collect()
-    }
-
-    async fn list_complex_spatial_layers(
-        &self,
-        complex_id: ComplexId,
-    ) -> Result<Vec<SpatialLayer>, CatalogError> {
-        let rows = sqlx::query(
-            "SELECT id, complex_id, parcel_id, blueprint_id, layer_kind,
-                    geometry_object_key, source_record_id, created_at, updated_at, version
-             FROM catalog.spatial_layer
-             WHERE complex_id = $1
-             ORDER BY layer_kind, updated_at DESC",
-        )
-        .bind(complex_id.as_uuid())
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-
-        rows.iter().map(row_to_spatial_layer).collect()
-    }
-
-    async fn list_complex_digital_twin_assets(
-        &self,
-        complex_id: ComplexId,
-    ) -> Result<Vec<DigitalTwinAsset>, CatalogError> {
-        let rows = sqlx::query(
-            "SELECT id, complex_id, parcel_id, building_id, file_asset_id, asset_kind,
-                    coordinate_transform, source_record_id, created_at, updated_at, version
-             FROM catalog.digital_twin_asset
-             WHERE complex_id = $1
-             ORDER BY updated_at DESC",
-        )
-        .bind(complex_id.as_uuid())
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-
-        rows.iter().map(row_to_digital_twin_asset).collect()
-    }
-
-    async fn list_industry_groups(
-        &self,
-        complex_id: Option<ComplexId>,
-    ) -> Result<Vec<IndustryGroup>, CatalogError> {
-        let rows = sqlx::query(
-            "SELECT id, complex_id, name, description, created_at, updated_at, version
-             FROM catalog.industry_group
-             WHERE ($1::uuid IS NULL OR complex_id = $1)
-             ORDER BY name",
-        )
-        .bind(complex_id.map(|id| id.as_uuid()))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-
-        rows.iter().map(row_to_industry_group).collect()
-    }
-
-    async fn list_industry_group_members_for_complex(
-        &self,
-        complex_id: ComplexId,
-    ) -> Result<Vec<IndustryGroupMember>, CatalogError> {
-        let rows = sqlx::query(
-            "SELECT igm.industry_group_id, igm.industry_code, igm.industry_code_system
-             FROM catalog.industry_group_member igm
-             JOIN catalog.industry_group ig ON ig.id = igm.industry_group_id
-             WHERE ig.complex_id = $1
-             ORDER BY igm.industry_code",
-        )
-        .bind(complex_id.as_uuid())
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-
-        rows.iter().map(row_to_industry_group_member).collect()
-    }
-
-    async fn list_parcel_industry_assignments(
-        &self,
-        parcel_id: ParcelId,
-    ) -> Result<Vec<ParcelIndustryAssignment>, CatalogError> {
-        let rows = sqlx::query(
-            "SELECT id, parcel_id, industry_group_id, assignment_kind,
-                    source_record_id, updated_at, version
-             FROM catalog.parcel_industry_assignment
-             WHERE parcel_id = $1
-             ORDER BY updated_at DESC",
-        )
-        .bind(parcel_id.as_uuid())
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-
-        rows.iter().map(row_to_parcel_industry_assignment).collect()
     }
 
     async fn get_active_vector_tile_runtime_manifest(

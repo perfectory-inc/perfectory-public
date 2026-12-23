@@ -116,7 +116,7 @@ async fn mutate_locked(
     })
 }
 
-pub(crate) async fn lock_industrial_complex(
+async fn lock_industrial_complex(
     tx: &mut Transaction<'_, Postgres>,
     complex_id: ComplexId,
 ) -> Result<IndustrialComplex, CatalogError> {
@@ -139,7 +139,7 @@ pub(crate) async fn lock_industrial_complex(
     Ok(complex)
 }
 
-pub(crate) const fn ensure_expected_version(
+const fn ensure_expected_version(
     before: &IndustrialComplex,
     expected_version: i64,
 ) -> Result<(), CatalogError> {
@@ -152,7 +152,7 @@ pub(crate) const fn ensure_expected_version(
     Ok(())
 }
 
-pub(crate) async fn update_industrial_complex(
+async fn update_industrial_complex(
     tx: &mut Transaction<'_, Postgres>,
     complex_id: ComplexId,
     mutation: &ComplexMutation,
@@ -177,9 +177,7 @@ pub(crate) async fn update_industrial_complex(
     row_to_complex(&row)
 }
 
-pub(crate) fn industrial_complex_snapshot(
-    complex: &IndustrialComplex,
-) -> IndustrialComplexSnapshot {
+fn industrial_complex_snapshot(complex: &IndustrialComplex) -> IndustrialComplexSnapshot {
     IndustrialComplexSnapshot(serde_json::json!({
         "id": complex.id.as_uuid(),
         "official_complex_code": complex.official_complex_code,

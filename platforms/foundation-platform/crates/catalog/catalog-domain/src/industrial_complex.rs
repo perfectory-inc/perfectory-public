@@ -2,9 +2,9 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use foundation_shared_kernel::events::catalog_v1::{
-    IndustrialComplexArchivedV1, IndustrialComplexCreatedV3, IndustrialComplexUpdatedV1,
+    IndustrialComplexCreatedV3, IndustrialComplexUpdatedV1,
 };
-use foundation_shared_kernel::ids::{ComplexId, StaffId};
+use foundation_shared_kernel::ids::ComplexId;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -379,24 +379,6 @@ impl IndustrialComplex {
             complex_id: self.id,
             changed_fields,
             updated_at: self.updated_at,
-        }
-    }
-
-    /// Builds the archive outbox payload for this aggregate.
-    #[must_use]
-    pub fn archived_event(
-        &self,
-        operator_staff_id: StaffId,
-        reason: Option<String>,
-        request_id: Option<String>,
-    ) -> IndustrialComplexArchivedV1 {
-        IndustrialComplexArchivedV1 {
-            schema_version: 1,
-            complex_id: self.id,
-            operator_staff_id,
-            request_id,
-            reason,
-            archived_at: self.archived_at.unwrap_or(self.updated_at),
         }
     }
 }

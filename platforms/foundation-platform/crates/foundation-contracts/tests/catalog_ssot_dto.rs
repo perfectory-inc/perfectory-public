@@ -2,36 +2,10 @@
 
 use chrono::Utc;
 use foundation_contracts::catalog::{
-    ArchiveComplexRequest, BuildingResponse, FileAssetResponse,
-    IndustrialComplexGoldPointerResponse, IndustrialComplexResponse, ManufacturerResponse,
-    UpdateComplexRequest,
+    BuildingResponse, IndustrialComplexGoldPointerResponse, IndustrialComplexResponse,
+    ManufacturerResponse,
 };
 use uuid::Uuid;
-
-#[test]
-fn file_asset_response_uses_provider_neutral_object_key() -> Result<(), serde_json::Error> {
-    let dto = FileAssetResponse {
-        id: Uuid::nil(),
-        object_key: "complexes/2820000000/blueprints/master.pdf".to_owned(),
-        mime_type: "application/pdf".to_owned(),
-        size_bytes: 128,
-        checksum_sha256: None,
-        title: Some("master plan".to_owned()),
-        visibility: "internal".to_owned(),
-        version: 1,
-        updated_at: Utc::now(),
-    };
-
-    let json = serde_json::to_value(dto)?;
-
-    assert_eq!(
-        json["object_key"].as_str(),
-        Some("complexes/2820000000/blueprints/master.pdf")
-    );
-    let legacy_key = ["s3", "_key"].concat();
-    assert!(json.get(legacy_key.as_str()).is_none());
-    Ok(())
-}
 
 #[test]
 fn building_response_exposes_catalog_building_read_model() -> Result<(), serde_json::Error> {
@@ -199,42 +173,5 @@ fn industrial_complex_response_embeds_thin_gold_pointer_contract() -> Result<(),
     assert!(gold_pointer.get("raw_response").is_none());
     assert!(gold_pointer.get("payload").is_none());
     assert!(gold_pointer.get("url").is_none());
-    Ok(())
-}
-
-#[test]
-fn update_complex_request_uses_partial_patch_with_version_guard() -> Result<(), serde_json::Error> {
-    let dto = UpdateComplexRequest {
-        name: Some("Synthetic Industrial Complex Gamma".to_owned()),
-        area_m2: Some(9_600_000),
-        if_match_version: 3,
-    };
-
-    let json = serde_json::to_value(dto)?;
-
-    assert_eq!(
-        json["name"].as_str(),
-        Some("Synthetic Industrial Complex Gamma")
-    );
-    assert_eq!(json["area_m2"].as_u64(), Some(9_600_000));
-    assert_eq!(json["if_match_version"].as_i64(), Some(3));
-    assert!(json.get("price").is_none());
-    assert!(json.get("status").is_none());
-    Ok(())
-}
-
-#[test]
-fn archive_complex_request_uses_lifecycle_guard_not_hard_delete() -> Result<(), serde_json::Error> {
-    let dto = ArchiveComplexRequest {
-        if_match_version: 4,
-        reason: Some("duplicate source record".to_owned()),
-    };
-
-    let json = serde_json::to_value(dto)?;
-
-    assert_eq!(json["if_match_version"].as_i64(), Some(4));
-    assert_eq!(json["reason"].as_str(), Some("duplicate source record"));
-    assert!(json.get("hard_delete").is_none());
-    assert!(json.get("cascade").is_none());
     Ok(())
 }

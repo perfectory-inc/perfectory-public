@@ -36,8 +36,6 @@ const fn grant(role: &'static str, resource: &'static str, action: &'static str)
 /// Foundation's `config/identity-route-policies.contract.json`.
 pub const STAFF_ROLE_GRANTS: &[StaffRoleGrant] = &[
     grant("CATALOG_ADMIN", "foundation.catalog", "write"),
-    grant("CATALOG_ADMIN", "foundation.lakehouse", "batch_audit"),
-    grant("LAKEHOUSE_ADMIN", "foundation.lakehouse", "batch_audit"),
     grant("VECTOR_TILE_ADMIN", "foundation.spatial", "map_edit"),
     // Parcel-lineage stewardship: a steward decides review items; an
     // adjudicator also rules on decisions that need a second person.

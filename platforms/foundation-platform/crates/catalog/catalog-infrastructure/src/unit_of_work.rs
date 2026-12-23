@@ -21,7 +21,7 @@ use catalog_domain::{
     static_file_asset_id_for_build, static_release_id_for_build, static_release_martin_source_id,
     static_release_pmtiles_object_key, validate_build_promotion, validate_build_result_report,
     validate_build_snapshot_binding, BuildEvidenceDigest, CanonicalIcebergSnapshotId, CatalogError,
-    CatalogMutationKind, ComplexMutation, IndustrialComplex, IndustrialComplexDevelopmentStage,
+    CatalogMutationKind, IndustrialComplex, IndustrialComplexDevelopmentStage,
     IndustrialComplexLotSalesStatus, IndustrialComplexStatus, RequestFingerprint, RuntimeTileLayer,
     ServingGeneration, VectorTileBuildKind, VectorTileBuildOutcome, VectorTileBuildPromotionInput,
     VectorTileBuildPromotionVerdict, VectorTileBuildStatus, VectorTileRuntimeManifest,
@@ -41,10 +41,6 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-use crate::industrial_complex_transaction::{
-    ensure_expected_version, industrial_complex_snapshot, lock_industrial_complex,
-    update_industrial_complex,
-};
 use crate::row_map::{
     is_unique_violation_code, map_sqlx, row_to_complex, u64_to_i64, INDUSTRIAL_COMPLEX_COLUMNS,
 };
@@ -68,9 +64,7 @@ use dynamic_release::{
     observed_serving_generation, plan_dynamic_activation, runtime_manifest_published_event,
     serving_state_conflict, CarriedSelection, LockedPublicationUnit, ManifestUnitSelection,
 };
-use industrial_complex_upsert::{
-    map_industrial_complex_unique_violation, upsert_industrial_complexes_by_official_code,
-};
+use industrial_complex_upsert::upsert_industrial_complexes_by_official_code;
 use mutation_claim::{
     claim_build_key_tx, claim_build_start_key_tx, claim_manifest_mutation_key_tx,
     claim_mutation_key_tx, ensure_recorded_artifact_matches, record_mutation_outbox_event_tx,
@@ -133,194 +127,11 @@ impl PgCatalogUnitOfWork {
 
 #[async_trait]
 impl CatalogUnitOfWork for PgCatalogUnitOfWork {
-    async fn create_complex(&self, complex: &IndustrialComplex) -> Result<(), CatalogError> {
-        let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
-
-        let area_i64 = u64_to_i64(complex.area_m2)?;
-        let insert_res = sqlx::query(
-            // `$20::numeric` because the progress percentage travels as exact decimal text: the
-            // column is `numeric(5,2)` and binding an `f64` would store a value the source never
-            // stated. The cast is what lets Postgres parse the text it will store.
-            "INSERT INTO catalog.industrial_complex
-             (id, official_complex_code, name, kind, primary_bjdong_code,
-              area_m2, status, sido_code, sigungu_code, address_text, management_agency_name,
-              developer_name, designated_date, construction_start_date, completion_date,
-              lot_sales_status, business_period_raw, business_period_start_month,
-              business_period_end_month, development_progress_percent, designation_basis_law_raw,
-              development_method_raw, development_purpose_raw, invited_industries_raw,
-              created_at, updated_at, version, kind_raw, status_raw, lot_sales_status_raw,
-              development_stage)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                     $17, $18, $19, $20::numeric, $21, $22, $23, $24, $25, $26, $27, $28, $29,
-                     $30, $31)",
-        )
-        .bind(complex.id.as_uuid())
-        .bind(&complex.official_complex_code)
-        .bind(&complex.name)
-        .bind(complex.kind.wire_name())
-        .bind(complex.primary_bjdong_code.as_deref())
-        .bind(area_i64)
-        .bind(complex.status.map(IndustrialComplexStatus::wire_name))
-        .bind(complex.sido_code.as_deref())
-        .bind(complex.sigungu_code.as_deref())
-        .bind(complex.address_text.as_deref())
-        .bind(complex.management_agency_name.as_deref())
-        .bind(complex.developer_name.as_deref())
-        .bind(complex.designated_date)
-        .bind(complex.construction_start_date)
-        .bind(complex.completion_date)
-        .bind(
-            complex
-                .lot_sales_status
-                .map(IndustrialComplexLotSalesStatus::wire_name),
-        )
-        .bind(complex.business_period_raw.as_deref())
-        .bind(complex.business_period_start_month.as_deref())
-        .bind(complex.business_period_end_month.as_deref())
-        .bind(complex.development_progress_percent.as_deref())
-        .bind(complex.designation_basis_law_raw.as_deref())
-        .bind(complex.development_method_raw.as_deref())
-        .bind(complex.development_purpose_raw.as_deref())
-        .bind(complex.invited_industries_raw.as_deref())
-        .bind(complex.created_at)
-        .bind(complex.updated_at)
-        .bind(complex.version)
-        .bind(complex.kind_raw.as_deref())
-        .bind(complex.status_raw.as_deref())
-        .bind(complex.lot_sales_status_raw.as_deref())
-        .bind(
-            complex
-                .development_stage
-                .map(IndustrialComplexDevelopmentStage::wire_name),
-        )
-        .execute(&mut *tx)
-        .await;
-
-        match insert_res {
-            Ok(_) => {}
-            Err(sqlx::Error::Database(db)) if is_unique_violation_code(db.code().as_deref()) => {
-                return Err(map_industrial_complex_unique_violation(
-                    db.constraint(),
-                    complex.official_complex_code.as_str(),
-                ));
-            }
-            Err(e) => return Err(map_sqlx(e)),
-        }
-
-        let event = CatalogEvent::IndustrialComplexCreatedV3(complex.created_event());
-        insert_outbox_event(&mut tx, &event).await?;
-
-        tx.commit().await.map_err(map_sqlx)?;
-        Ok(())
-    }
-
     async fn upsert_complexes_by_official_code(
         &self,
         commands: &[UpsertIndustrialComplexCommand],
     ) -> Result<Vec<UpsertIndustrialComplexOutcome>, CatalogError> {
         upsert_industrial_complexes_by_official_code(&self.pool, commands).await
-    }
-
-    async fn update_complex(
-        &self,
-        id: ComplexId,
-        expected_version: i64,
-        mutate: ComplexMutation,
-        applied_by: StaffId,
-    ) -> Result<IndustrialComplex, CatalogError> {
-        let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
-
-        let before = lock_industrial_complex(&mut tx, id).await?;
-        ensure_expected_version(&before, expected_version)?;
-        let updated = update_industrial_complex(&mut tx, id, &mutate).await?;
-
-        // The row keeps only the new values; the ledger keeps what they replaced.
-        sqlx::query(
-            "INSERT INTO catalog.catalog_edit (
-                 id, command_type, target_kind, target_id, expected_version,
-                 before_snapshot, after_snapshot, applied_by_principal_id
-             ) VALUES ($1, 'catalog.industrial_complex.update', 'industrial_complex',
-                       $2, $3, $4, $5, $6)",
-        )
-        .bind(Uuid::now_v7())
-        .bind(id.as_uuid())
-        .bind(expected_version)
-        .bind(industrial_complex_snapshot(&before).as_json())
-        .bind(industrial_complex_snapshot(&updated).as_json())
-        .bind(applied_by.as_uuid())
-        .execute(&mut *tx)
-        .await
-        .map_err(map_sqlx)?;
-
-        let event = CatalogEvent::IndustrialComplexUpdated(updated.updated_event(&mutate));
-        insert_outbox_event(&mut tx, &event).await?;
-
-        tx.commit().await.map_err(map_sqlx)?;
-        Ok(updated)
-    }
-
-    async fn archive_complex(
-        &self,
-        id: ComplexId,
-        expected_version: i64,
-        operator_staff_id: StaffId,
-        reason: Option<String>,
-        request_id: Option<String>,
-    ) -> Result<IndustrialComplex, CatalogError> {
-        let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
-
-        let row = sqlx::query(&format!(
-            "UPDATE catalog.industrial_complex
-             SET archived_at = now(),
-                 archived_by_staff_id = $3,
-                 archive_reason = $4,
-                 updated_at = now(),
-                 version = version + 1
-             WHERE id = $1 AND version = $2 AND archived_at IS NULL
-             RETURNING {INDUSTRIAL_COMPLEX_COLUMNS}"
-        ))
-        .bind(id.as_uuid())
-        .bind(expected_version)
-        .bind(operator_staff_id.as_uuid())
-        .bind(reason.as_deref())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(map_sqlx)?;
-
-        let archived = if let Some(r) = row {
-            row_to_complex(&r)?
-        } else {
-            let current: Option<(i64, Option<chrono::DateTime<Utc>>)> = sqlx::query_as(
-                "SELECT version, archived_at FROM catalog.industrial_complex WHERE id = $1",
-            )
-            .bind(id.as_uuid())
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(map_sqlx)?;
-            return Err(current.map_or_else(
-                || CatalogError::ComplexNotFound(id.to_string()),
-                |(current_version, archived_at)| {
-                    if archived_at.is_some() {
-                        CatalogError::ComplexAlreadyArchived(id.to_string())
-                    } else {
-                        CatalogError::ComplexVersionConflict {
-                            expected: expected_version,
-                            current: current_version,
-                        }
-                    }
-                },
-            ));
-        };
-
-        let event = CatalogEvent::IndustrialComplexArchived(archived.archived_event(
-            operator_staff_id,
-            reason,
-            request_id,
-        ));
-        insert_outbox_event(&mut tx, &event).await?;
-
-        tx.commit().await.map_err(map_sqlx)?;
-        Ok(archived)
     }
 
     async fn promote_vector_tile_runtime_manifest(
@@ -771,7 +582,8 @@ fn extract_type_tag(envelope: &JsonValue) -> Result<String, CatalogError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_type_tag, map_industrial_complex_unique_violation, CatalogError};
+    use super::industrial_complex_upsert::map_industrial_complex_unique_violation;
+    use super::{extract_type_tag, CatalogError};
     use chrono::Utc;
     use foundation_shared_kernel::events::catalog_v1::{CatalogEvent, IndustrialComplexCreatedV1};
     use foundation_shared_kernel::ids::ComplexId;

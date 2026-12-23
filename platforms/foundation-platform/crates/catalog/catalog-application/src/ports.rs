@@ -8,17 +8,15 @@ use std::collections::BTreeMap;
 use crate::complex_search::{ComplexSearchQuery, ComplexSearchResult, SidoFacetEntry};
 use async_trait::async_trait;
 use catalog_domain::{
-    Blueprint, BuildEvidenceDigest, CanonicalIcebergSnapshotId, CatalogError, CatalogMutationKind,
-    ComplexMutation, ComplexNotice, DigitalTwinAsset, FileAsset, IndustrialComplex,
-    IndustrialComplexDevelopmentStage, IndustrialComplexKind, IndustrialComplexLotSalesStatus,
-    IndustrialComplexStatus, IndustryGroup, IndustryGroupMember, ParcelIndustryAssignment,
-    RequestFingerprint, RequestFingerprintBuilder, RuntimeTileLayer, RuntimeTileLineage,
-    RuntimeTilesUrlTemplate, ServingGeneration, SpatialLayer, ValidatedPmtilesArtifact,
-    VectorTileBuildOutcome, VectorTileRuntimeManifest,
+    BuildEvidenceDigest, CanonicalIcebergSnapshotId, CatalogError, CatalogMutationKind,
+    IndustrialComplex, IndustrialComplexDevelopmentStage, IndustrialComplexKind,
+    IndustrialComplexLotSalesStatus, IndustrialComplexStatus, RequestFingerprint,
+    RequestFingerprintBuilder, RuntimeTileLayer, RuntimeTileLineage, RuntimeTilesUrlTemplate,
+    ServingGeneration, ValidatedPmtilesArtifact, VectorTileBuildOutcome, VectorTileRuntimeManifest,
 };
 use chrono::NaiveDate;
 use foundation_shared_kernel::ids::{
-    ComplexId, NoticeId, ParcelId, PostgisProjectionRevisionId, StaffId, VectorTileBuildJobId,
+    ComplexId, PostgisProjectionRevisionId, StaffId, VectorTileBuildJobId,
     VectorTileDataRevisionId, VectorTileReleaseId,
 };
 use uuid::Uuid;
@@ -52,20 +50,6 @@ impl RuntimeManifestPublicationCapability {
     #[must_use]
     pub const fn is_enabled(self) -> bool {
         self.0
-    }
-
-    /// Interprets a deployment switch value.
-    ///
-    /// Accepts the truthy spellings the compose files and workflows already use. Anything else —
-    /// including an unset variable, an empty string, or a typo — is disabled.
-    #[must_use]
-    pub fn from_env_value(value: Option<&str>) -> Self {
-        match value.map(|raw| raw.trim().to_ascii_lowercase()) {
-            Some(normalized) if matches!(normalized.as_str(), "1" | "true" | "yes" | "on") => {
-                Self::enabled()
-            }
-            _ => Self::disabled(),
-        }
     }
 }
 
@@ -621,87 +605,6 @@ pub trait CatalogRepository: Send + Sync {
     /// Returns `CatalogError` when repository access fails.
     async fn find_complex(&self, id: ComplexId) -> Result<Option<IndustrialComplex>, CatalogError>;
 
-    /// Lists notices attached to one industrial complex.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when repository access fails.
-    async fn list_complex_notices(
-        &self,
-        complex_id: ComplexId,
-    ) -> Result<Vec<ComplexNotice>, CatalogError>;
-
-    /// Lists file assets attached to one notice.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when repository access fails.
-    async fn list_notice_file_assets(
-        &self,
-        notice_id: NoticeId,
-    ) -> Result<Vec<FileAsset>, CatalogError>;
-
-    /// Lists file assets attached directly to one industrial complex.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when repository access fails.
-    async fn list_complex_attachments(
-        &self,
-        complex_id: ComplexId,
-    ) -> Result<Vec<FileAsset>, CatalogError>;
-
-    /// Lists blueprints assigned to one industrial complex.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when repository access fails.
-    async fn list_complex_blueprints(
-        &self,
-        complex_id: ComplexId,
-    ) -> Result<Vec<Blueprint>, CatalogError>;
-
-    /// Lists spatial layers assigned to one industrial complex.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when repository access fails.
-    async fn list_complex_spatial_layers(
-        &self,
-        complex_id: ComplexId,
-    ) -> Result<Vec<SpatialLayer>, CatalogError>;
-
-    /// Lists digital twin assets assigned to one industrial complex.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when repository access fails.
-    async fn list_complex_digital_twin_assets(
-        &self,
-        complex_id: ComplexId,
-    ) -> Result<Vec<DigitalTwinAsset>, CatalogError>;
-
-    /// Lists industry groups, optionally restricted to one industrial complex.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when repository access fails.
-    async fn list_industry_groups(
-        &self,
-        complex_id: Option<ComplexId>,
-    ) -> Result<Vec<IndustryGroup>, CatalogError>;
-
-    /// Lists industry code members for all groups owned by one complex.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when repository access fails.
-    async fn list_industry_group_members_for_complex(
-        &self,
-        complex_id: ComplexId,
-    ) -> Result<Vec<IndustryGroupMember>, CatalogError>;
-
-    /// Lists industry assignments for one parcel.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when repository access fails.
-    async fn list_parcel_industry_assignments(
-        &self,
-        parcel_id: ParcelId,
-    ) -> Result<Vec<ParcelIndustryAssignment>, CatalogError>;
-
     /// Loads the active strict v2 single-source runtime manifest, if enabled and published.
     ///
     /// # Errors
@@ -714,12 +617,6 @@ pub trait CatalogRepository: Send + Sync {
 /// Mutation boundary that writes Catalog state and matching outbox events atomically.
 #[async_trait]
 pub trait CatalogUnitOfWork: Send + Sync {
-    /// Creates a new industrial complex and emits its creation event in the same transaction.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when uniqueness checks, persistence, or outbox writes fail.
-    async fn create_complex(&self, complex: &IndustrialComplex) -> Result<(), CatalogError>;
-
     /// Creates or updates industrial complexes by source-side official code in one transaction.
     ///
     /// # Errors
@@ -728,33 +625,6 @@ pub trait CatalogUnitOfWork: Send + Sync {
         &self,
         commands: &[UpsertIndustrialComplexCommand],
     ) -> Result<Vec<UpsertIndustrialComplexOutcome>, CatalogError>;
-
-    /// Updates an industrial complex, records the edit with its before and after state and its
-    /// editor, and emits its update event in the same transaction.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when the expected version is stale or persistence fails.
-    async fn update_complex(
-        &self,
-        id: ComplexId,
-        expected_version: i64,
-        mutate: ComplexMutation,
-        applied_by: StaffId,
-    ) -> Result<IndustrialComplex, CatalogError>;
-
-    /// Archives an industrial complex and emits its archive event in the same transaction.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when the complex is missing, already archived, the expected version
-    /// is stale, or persistence fails.
-    async fn archive_complex(
-        &self,
-        id: ComplexId,
-        expected_version: i64,
-        operator_staff_id: StaffId,
-        reason: Option<String>,
-        request_id: Option<String>,
-    ) -> Result<IndustrialComplex, CatalogError>;
 
     /// Compare-and-swap the normalized v2 runtime manifest pointer.
     ///

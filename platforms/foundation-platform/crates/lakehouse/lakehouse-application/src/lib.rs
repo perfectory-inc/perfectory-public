@@ -41,14 +41,8 @@ pub mod ports;
 /// Polygonal geometry primitives shared by the Silver boundary normalizers.
 pub mod polygonal_geometry;
 
-/// Use case for selecting validated Lakehouse batch promotion candidates.
-pub mod get_lakehouse_promotion_candidate;
-
 /// Industrial-complex Gold pointer publication.
 pub mod publish_industrial_complex_gold_pointer;
-
-/// Use case for recording validated Lakehouse batch run summaries.
-pub mod record_lakehouse_batch_run;
 
 /// Governed Registry artifact registration.
 pub mod register_lakehouse_object_artifact;
@@ -134,7 +128,6 @@ pub use industrial_complex_silver_plan::{
     IndustrialComplexSilverRowsInput,
 };
 
-pub use get_lakehouse_promotion_candidate::GetLakehousePromotionCandidate;
 pub use polygonal_geometry::{
     geometry_area, geometry_bounding_box, geometry_centroid, geometry_to_wkb, ring_winding,
     BoundingBoxAccumulator, GeoPoint, GeometryBoundingBox, LinearRing, ParsedPolygonalGeometry,
@@ -144,7 +137,6 @@ pub use publish_industrial_complex_gold_pointer::{
     PublishIndustrialComplexGoldPointer, PublishIndustrialComplexGoldPointerCommand,
     PublishIndustrialComplexGoldPointerInput,
 };
-pub use record_lakehouse_batch_run::{RecordLakehouseBatchRun, RecordLakehouseBatchRunInput};
 pub use register_lakehouse_object_artifact::{
     RegisterLakehouseObjectArtifact, RegisterLakehouseObjectArtifactCommand,
     RegisterLakehouseObjectArtifactInput, RegisterLakehouseObjectArtifactReceipt,

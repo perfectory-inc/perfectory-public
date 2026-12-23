@@ -13,7 +13,7 @@ export interface paths {
         };
         get: operations["listComplexes"];
         put?: never;
-        post: operations["registerComplex"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -33,134 +33,6 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch: operations["updateComplex"];
-        trace?: never;
-    };
-    "/catalog/v1/complexes/{id}/archive": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["archiveComplex"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/v1/complexes/{id}/attachments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["listComplexAttachments"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/v1/complexes/{id}/blueprints": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["listComplexBlueprints"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/v1/complexes/{id}/digital-twin-assets": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["listComplexDigitalTwinAssets"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/v1/complexes/{id}/notices": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["listComplexNotices"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/v1/complexes/{id}/spatial-layers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["listComplexSpatialLayers"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/v1/industry-groups": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["listIndustryGroups"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/v1/lakehouse/batch-runs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["recordLakehouseBatchRun"];
-        delete?: never;
-        options?: never;
-        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -174,22 +46,6 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["appendMapEdit"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/catalog/v1/parcels/{id}/industry-assignments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["listParcelIndustryAssignments"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -232,50 +88,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description Request body for archiving an industrial complex with optimistic concurrency. */
-        ArchiveComplexRequest: {
-            /**
-             * Format: int64
-             * @description Version observed by the caller; stale values return conflict.
-             */
-            if_match_version: number;
-            /** @description Optional human-readable archive reason for audit. */
-            reason?: string | null;
-        };
-        /** @description Blueprint or drawing metadata assigned to an industrial complex. */
-        BlueprintResponse: {
-            /** @description Blueprint kind. Wire values: `master_plan`, `parcel_map`, `utility_plan`, `floor_plan`, `other`. */
-            blueprint_kind: string;
-            /**
-             * Format: uuid
-             * @description Industrial complex that owns this blueprint.
-             */
-            complex_id: string;
-            /** @description Coordinate reference system used by the drawing. */
-            coordinate_system: string;
-            /**
-             * Format: uuid
-             * @description File asset that stores the blueprint object.
-             */
-            file_asset_id: string;
-            /**
-             * Format: uuid
-             * @description Stable foundation-platform identifier for the blueprint.
-             */
-            id: string;
-            /** @description Optional scale label from the source drawing. */
-            scale?: string | null;
-            /**
-             * Format: date-time
-             * @description UTC timestamp of the last canonical Catalog update.
-             */
-            updated_at: string;
-            /**
-             * Format: int64
-             * @description Monotonic record version used for optimistic concurrency.
-             */
-            version: number;
-        };
         /** @description Canonical building response. */
         BuildingResponse: {
             /**
@@ -337,117 +149,6 @@ export interface components {
              * @description UTC timestamp of the last canonical Catalog update.
              */
             updated_at: string;
-        };
-        /** @description Official notice or announcement attached to an industrial complex. */
-        ComplexNoticeResponse: {
-            /** @description File attachments linked to the notice. */
-            attachments: components["schemas"]["FileAssetResponse"][];
-            /**
-             * Format: uuid
-             * @description Industrial complex that owns this notice.
-             */
-            complex_id: string;
-            /**
-             * Format: uuid
-             * @description Stable foundation-platform identifier for the notice.
-             */
-            id: string;
-            /** @description Notice type. Wire values: `notice`, `announcement`, `sale`, `regulation`, `maintenance`, `other`. */
-            notice_type: string;
-            /**
-             * Format: date-time
-             * @description Publication timestamp when the source provides one.
-             */
-            published_at?: string | null;
-            /** @description Optional short summary prepared for list views. */
-            summary?: string | null;
-            /** @description Notice title. */
-            title: string;
-            /**
-             * Format: date-time
-             * @description UTC timestamp of the last canonical Catalog update.
-             */
-            updated_at: string;
-            /**
-             * Format: int64
-             * @description Monotonic record version used for optimistic concurrency.
-             */
-            version: number;
-        };
-        /** @description Digital twin asset metadata assigned below an industrial complex. */
-        DigitalTwinAssetResponse: {
-            /** @description Asset kind. Wire values: `model_3d`, `tileset_3d`, `point_cloud`, `panorama`, `other`. */
-            asset_kind: string;
-            /**
-             * Format: uuid
-             * @description Optional building identifier when the asset represents a building.
-             */
-            building_id?: string | null;
-            /**
-             * Format: uuid
-             * @description Industrial complex that owns this asset.
-             */
-            complex_id: string;
-            /** @description Optional coordinate transform payload for renderer alignment. */
-            coordinate_transform?: unknown;
-            /**
-             * Format: uuid
-             * @description File asset that stores the 3D or visualization artifact.
-             */
-            file_asset_id: string;
-            /**
-             * Format: uuid
-             * @description Stable foundation-platform identifier for the digital twin asset.
-             */
-            id: string;
-            /**
-             * Format: uuid
-             * @description Optional parcel that narrows the asset scope.
-             */
-            parcel_id?: string | null;
-            /**
-             * Format: date-time
-             * @description UTC timestamp of the last canonical Catalog update.
-             */
-            updated_at: string;
-            /**
-             * Format: int64
-             * @description Monotonic record version used for optimistic concurrency.
-             */
-            version: number;
-        };
-        /** @description Provider-neutral file metadata owned by foundation-platform Catalog. */
-        FileAssetResponse: {
-            /** @description Optional SHA-256 checksum in lowercase hexadecimal form. */
-            checksum_sha256?: string | null;
-            /**
-             * Format: uuid
-             * @description Stable foundation-platform identifier for the file asset.
-             */
-            id: string;
-            /** @description MIME type recorded for the object. */
-            mime_type: string;
-            /** @description Provider-neutral object storage key. This intentionally avoids S3/R2-specific naming. */
-            object_key: string;
-            /**
-             * Format: int64
-             * @description Object size in bytes.
-             */
-            size_bytes: number;
-            /** @description Optional display title for UI surfaces. */
-            title?: string | null;
-            /**
-             * Format: date-time
-             * @description UTC timestamp of the last canonical Catalog update.
-             */
-            updated_at: string;
-            /**
-             * Format: int64
-             * @description Monotonic record version used for optimistic concurrency.
-             */
-            version: number;
-            /** @description File visibility. Wire values: `public`, `internal`, `private`. */
-            visibility: string;
         };
         HealthResponse: {
             service: string;
@@ -665,42 +366,6 @@ export interface components {
             /** @description The code's current name in the 법정동 code table; absent for rows loaded before it was carried. */
             sido_name?: string | null;
         };
-        /** @description Single industry code inside an industry group. */
-        IndustryGroupMemberResponse: {
-            /** @description Industry code value, for example a KSIC code. */
-            industry_code: string;
-            /** @description Industry code system. Currently `ksic`. */
-            industry_code_system: string;
-        };
-        /** @description Industry grouping allowed or recommended inside an industrial complex. */
-        IndustryGroupResponse: {
-            /**
-             * Format: uuid
-             * @description Industrial complex that owns this industry group.
-             */
-            complex_id: string;
-            /** @description Optional source-provided description. */
-            description?: string | null;
-            /**
-             * Format: uuid
-             * @description Stable foundation-platform identifier for the industry group.
-             */
-            id: string;
-            /** @description Industry code members that make up the group. */
-            members: components["schemas"]["IndustryGroupMemberResponse"][];
-            /** @description Display name of the industry group. */
-            name: string;
-            /**
-             * Format: date-time
-             * @description UTC timestamp of the last canonical Catalog update.
-             */
-            updated_at: string;
-            /**
-             * Format: int64
-             * @description Monotonic record version used for optimistic concurrency.
-             */
-            version: number;
-        };
         /**
          * @description Manufacturer read response that deliberately omits sensitive business identifiers.
          *
@@ -801,36 +466,6 @@ export interface components {
              *     code. Absent where the source carried none.
              */
             ownership_kind_name?: string | null;
-        };
-        /** @description Assignment between a parcel and an industry group. */
-        ParcelIndustryAssignmentResponse: {
-            /** @description Assignment kind. Wire values: `allowed`, `recommended`, `restricted`. */
-            assignment_kind: string;
-            /**
-             * Format: uuid
-             * @description Stable foundation-platform identifier for the assignment.
-             */
-            id: string;
-            /**
-             * Format: uuid
-             * @description Industry group assigned to the parcel.
-             */
-            industry_group_id: string;
-            /**
-             * Format: uuid
-             * @description Parcel receiving this assignment.
-             */
-            parcel_id: string;
-            /**
-             * Format: date-time
-             * @description UTC timestamp of the last canonical Catalog update.
-             */
-            updated_at: string;
-            /**
-             * Format: int64
-             * @description Monotonic record version used for optimistic concurrency.
-             */
-            version: number;
         };
         /** @description One unit-level land right from the Foundation Catalog. */
         ParcelLandRightResponse: {
@@ -974,59 +609,6 @@ export interface components {
             status: string;
             version: string;
         };
-        /** @description Request body for registering an industrial complex. */
-        RegisterComplexRequest: {
-            /**
-             * Format: int64
-             * @description Official complex area in square meters.
-             */
-            area_m2: number;
-            /** @description Industrial complex kind. Wire values: `national`, `general`, `agricultural`, `urban_high_tech`. */
-            kind: components["schemas"]["IndustrialComplexKindValue"];
-            /** @description Human-readable industrial complex name. */
-            name: string;
-            /** @description Source-side official industrial-complex code. */
-            official_complex_code: string;
-            /** @description primary legal-dong code shared by parcels that belong to the complex, when one is known. */
-            primary_bjdong_code?: string | null;
-        };
-        /** @description Geospatial layer metadata assigned below an industrial complex. */
-        SpatialLayerResponse: {
-            /**
-             * Format: uuid
-             * @description Optional blueprint that the layer overlays.
-             */
-            blueprint_id?: string | null;
-            /**
-             * Format: uuid
-             * @description Industrial complex that owns this layer.
-             */
-            complex_id: string;
-            /** @description Optional object key for the geometry artifact. */
-            geometry_object_key?: string | null;
-            /**
-             * Format: uuid
-             * @description Stable foundation-platform identifier for the spatial layer.
-             */
-            id: string;
-            /** @description Layer kind. Wire values: `complex_boundary`, `parcel_boundary`, `zone`, `road`, `utility`, `blueprint_overlay`, `other`. */
-            layer_kind: string;
-            /**
-             * Format: uuid
-             * @description Optional parcel that narrows the layer scope.
-             */
-            parcel_id?: string | null;
-            /**
-             * Format: date-time
-             * @description UTC timestamp of the last canonical Catalog update.
-             */
-            updated_at: string;
-            /**
-             * Format: int64
-             * @description Monotonic record version used for optimistic concurrency.
-             */
-            version: number;
-        };
         /** @description One reference-date official assessment of a registered unit. */
         UnitOfficialPriceResponse: {
             /** @description Assessment reference date in YYYYMMDD format. */
@@ -1075,21 +657,6 @@ export interface components {
             structure_name: string;
             /** @description 주용도명, reconciled from 전유공용면적. Empty when unmatched. */
             usage_name: string;
-        };
-        /** @description Request body for updating canonical industrial-complex metadata with optimistic concurrency. */
-        UpdateComplexRequest: {
-            /**
-             * Format: int64
-             * @description Optional replacement official complex area in square meters.
-             */
-            area_m2?: number | null;
-            /**
-             * Format: int64
-             * @description Version observed by the caller; stale values return conflict.
-             */
-            if_match_version: number;
-            /** @description Optional replacement human-readable industrial complex name. */
-            name?: string | null;
         };
         /** @description Dynamic `PostGIS` source response. */
         VectorTileDynamicPostgisResponse: {
@@ -1284,30 +851,6 @@ export interface operations {
             };
         };
     };
-    registerComplex: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RegisterComplexRequest"];
-            };
-        };
-        responses: {
-            /** @description Industrial complex registered */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IndustrialComplexResponse"];
-                };
-            };
-        };
-    };
     getComplex: {
         parameters: {
             query?: never;
@@ -1326,213 +869,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IndustrialComplexResponse"];
-                };
-            };
-        };
-    };
-    updateComplex: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Industrial complex id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateComplexRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IndustrialComplexResponse"];
-                };
-            };
-        };
-    };
-    archiveComplex: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Industrial complex id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ArchiveComplexRequest"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IndustrialComplexResponse"];
-                };
-            };
-        };
-    };
-    listComplexAttachments: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Industrial complex id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FileAssetResponse"][];
-                };
-            };
-        };
-    };
-    listComplexBlueprints: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Industrial complex id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BlueprintResponse"][];
-                };
-            };
-        };
-    };
-    listComplexDigitalTwinAssets: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Industrial complex id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DigitalTwinAssetResponse"][];
-                };
-            };
-        };
-    };
-    listComplexNotices: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Industrial complex id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ComplexNoticeResponse"][];
-                };
-            };
-        };
-    };
-    listComplexSpatialLayers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Industrial complex id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SpatialLayerResponse"][];
-                };
-            };
-        };
-    };
-    listIndustryGroups: {
-        parameters: {
-            query?: {
-                /** @description Optional industrial complex filter */
-                complex_id?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IndustryGroupResponse"][];
-                };
-            };
-        };
-    };
-    recordLakehouseBatchRun: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": unknown;
-            };
-        };
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
         };
@@ -1591,28 +927,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-        };
-    };
-    listParcelIndustryAssignments: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Parcel id */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ParcelIndustryAssignmentResponse"][];
-                };
             };
         };
     };

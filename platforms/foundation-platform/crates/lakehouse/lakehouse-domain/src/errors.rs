@@ -9,10 +9,6 @@ pub enum LakehouseError {
     #[error("invalid lakehouse contract: {0}")]
     InvalidContract(String),
 
-    /// A Lakehouse batch run failed validation.
-    #[error("invalid lakehouse batch run summary: {0}")]
-    InvalidLakehouseBatchRun(String),
-
     /// A Registry command failed validation.
     #[error("invalid lakehouse registry input: {0}")]
     InvalidLakehouseRegistryInput(String),
