@@ -48,10 +48,10 @@
 
 | 경로 | 가진 것 |
 |---|---|
-| `platforms/foundation-platform` | 필지·건물·산단 카탈로그, 공공데이터 수집, 레이크하우스 |
+| `platforms/foundation-platform` | 필지·건물·산단 카탈로그, 매물·회원의 정본과 API, 공공데이터 수집, 레이크하우스 |
 | `platforms/identity-platform` | 직원·서비스 인증과 인가 |
 | `platforms/intelligence-platform` | 정규화 제안만 (Foundation 에 쓰지 않는다) |
-| `products/gongzzang` | B2C 제품. 매물 의미는 여기, 카탈로그는 계약으로만 읽는다 |
+| `products/gongzzang` | B2C 제품의 웹과 그 뒤의 API. 매물·회원·카탈로그는 플랫폼의 공개 계약으로만 읽고 쓴다 |
 | `consoles/dawneer` | 직원 콘솔 |
 | `scripts/` · `tools/` · `.github/` | 검증·가드·CI·버전 핀 |
 
