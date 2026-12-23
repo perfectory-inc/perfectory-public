@@ -673,22 +673,7 @@ export interface components {
             sido_code?: string | null;
             /** @description City/county/district administrative code, when one was sourced. */
             sigungu_code?: string | null;
-            /**
-             * @deprecated
-             * @description Where the complex is in its development lifecycle.
-             *
-             *     Wire values: `planned`, `developing`, `operating`, `changed`, `abolished`, `unknown`.
-             *     `unknown` and `null` are different answers — `unknown` means the source stated a lifecycle
-             *     this contract does not recognize, `null` means it stated none.
-             *
-             *     Deprecated: it merges the source's `준비중` and `보상중` into `planned` and calls `조성완료`
-             *     `operating`. Read `development_stage`; this field goes once consumers move.
-             */
-            status?: string | null;
-            /**
-             * @description The source's own words for `status` (for example `보상중`, which shares `planned` with
-             *     `준비중`).
-             */
+            /** @description The source's own words for `development_stage` (for example `보상중`). */
             status_raw?: string | null;
             /**
              * Format: date-time
@@ -713,8 +698,6 @@ export interface components {
             /** @description The code's current name in the 법정동 code table; absent for rows loaded before it was carried. */
             sido_name?: string | null;
         };
-        /** @enum {string} */
-        IndustrialComplexStatusValue: "planned" | "developing" | "operating" | "changed" | "abolished" | "unknown";
         /** @description Single industry code inside an industry group. */
         IndustryGroupMemberResponse: {
             /** @description Industry code value, for example a KSIC code. */
@@ -1302,11 +1285,6 @@ export interface operations {
                 q?: string;
                 /** @description Two-digit province code */
                 sido_code?: string;
-                /**
-                 * @deprecated
-                 * @description Deprecated: comma-separated development lifecycle filter: planned, developing, operating, changed, abolished, unknown. Use development_stage.
-                 */
-                status?: string;
                 /** @description Comma-separated development stage filter: site_completed (조성완료), site_in_progress (조성중), preparing (준비중), compensating (보상중) */
                 development_stage?: string;
                 /** @description Zero-indexed page number (default 0) */

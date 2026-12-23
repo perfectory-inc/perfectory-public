@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 
 use catalog_domain::{
     IndustrialComplexDevelopmentStage, IndustrialComplexKind, IndustrialComplexLotSalesStatus,
-    IndustrialComplexStatus,
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -43,13 +42,6 @@ macro_rules! wire_values_schema {
 wire_values_schema!(
     /// Wire values of an industrial complex's kind (`catalog_domain::IndustrialComplexKind`).
     IndustrialComplexKindValue => IndustrialComplexKind
-);
-wire_values_schema!(
-    /// Wire values of the deprecated lifecycle `status` (`catalog_domain::IndustrialComplexStatus`).
-    ///
-    /// Published as a component only: the field keeps its plain schema so its `deprecated` flag
-    /// survives (a reference to this schema would drop it).
-    IndustrialComplexStatusValue => IndustrialComplexStatus
 );
 wire_values_schema!(
     /// Wire values of `development_stage` (`catalog_domain::IndustrialComplexDevelopmentStage`).
@@ -116,16 +108,6 @@ pub struct IndustrialComplexResponse {
     pub primary_bjdong_code: Option<String>,
     /// Official complex area in square meters.
     pub area_m2: u64,
-    /// Where the complex is in its development lifecycle.
-    ///
-    /// Wire values: `planned`, `developing`, `operating`, `changed`, `abolished`, `unknown`.
-    /// `unknown` and `null` are different answers — `unknown` means the source stated a lifecycle
-    /// this contract does not recognize, `null` means it stated none.
-    ///
-    /// Deprecated: it merges the source's `준비중` and `보상중` into `planned` and calls `조성완료`
-    /// `operating`. Read `development_stage`; this field goes once consumers move.
-    #[schema(deprecated)]
-    pub status: Option<String>,
     /// How far site formation has got, one value per word the source states.
     ///
     /// Wire values: `site_completed` (조성완료), `site_in_progress` (조성중), `preparing` (준비중),
@@ -139,8 +121,7 @@ pub struct IndustrialComplexResponse {
     /// only these fields say which the source stated. `null` when the complex has no source row
     /// (registered through this API) or was loaded before the words were kept.
     pub kind_raw: Option<String>,
-    /// The source's own words for `status` (for example `보상중`, which shares `planned` with
-    /// `준비중`).
+    /// The source's own words for `development_stage` (for example `보상중`).
     pub status_raw: Option<String>,
     /// Province-level administrative code, when one was sourced.
     pub sido_code: Option<String>,
@@ -170,8 +151,8 @@ pub struct IndustrialComplexResponse {
     pub development_progress_percent: Option<String>,
     /// How far the complex has got in selling or leasing its lots.
     ///
-    /// Wire values: `planned`, `in_progress`, `completed`. Independent of `status`, which is about
-    /// building the complex: a complex can be `operating` with lots still on sale.
+    /// Wire values: `planned`, `in_progress`, `completed`. Independent of `development_stage`, which
+    /// is about building the complex: a complex can be `site_completed` with lots still on sale.
     #[schema(value_type = Option<IndustrialComplexLotSalesStatusValue>)]
     pub lot_sales_status: Option<String>,
     /// The source's own words for `lot_sales_status` (for example `분양계획`).

@@ -5,15 +5,15 @@ use foundation_contracts::catalog::{
     DigitalTwinAssetResponse, FileAssetResponse, IndustrialComplexDevelopmentStageValue,
     IndustrialComplexGoldPointerResponse, IndustrialComplexKindValue,
     IndustrialComplexListResponse, IndustrialComplexLotSalesStatusValue, IndustrialComplexResponse,
-    IndustrialComplexSidoFacetEntry, IndustrialComplexStatusValue, IndustryGroupMemberResponse,
-    IndustryGroupResponse, ManufacturerResponse, MapEditRequest, MapEditResponse,
-    ParcelCharacteristicResponse, ParcelForestLedgerResponse, ParcelIndustryAssignmentResponse,
-    ParcelLandRightResponse, ParcelPriceResponse, ParcelResponse, ParcelTransferEventResponse,
-    ParcelZoningResponse, RegisterComplexRequest, SpatialLayerResponse, UnitOfficialPriceResponse,
-    UnitResponse, UpdateComplexRequest, VectorTileDynamicPostgisResponse,
-    VectorTilePublicationUnitResponse, VectorTileRuntimeLayerResponse,
-    VectorTileRuntimeLineageResponse, VectorTileRuntimeManifestResponse,
-    VectorTileRuntimeSourceResponse, VectorTileStaticPmtilesResponse,
+    IndustrialComplexSidoFacetEntry, IndustryGroupMemberResponse, IndustryGroupResponse,
+    ManufacturerResponse, MapEditRequest, MapEditResponse, ParcelCharacteristicResponse,
+    ParcelForestLedgerResponse, ParcelIndustryAssignmentResponse, ParcelLandRightResponse,
+    ParcelPriceResponse, ParcelResponse, ParcelTransferEventResponse, ParcelZoningResponse,
+    RegisterComplexRequest, SpatialLayerResponse, UnitOfficialPriceResponse, UnitResponse,
+    UpdateComplexRequest, VectorTileDynamicPostgisResponse, VectorTilePublicationUnitResponse,
+    VectorTileRuntimeLayerResponse, VectorTileRuntimeLineageResponse,
+    VectorTileRuntimeManifestResponse, VectorTileRuntimeSourceResponse,
+    VectorTileStaticPmtilesResponse,
 };
 use utoipa::openapi::info::LicenseBuilder;
 use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityScheme};
@@ -53,7 +53,6 @@ use super::{HealthResponse, ReadinessResponse};
     components(schemas(
         // The industrial-complex value lists, so a consumer generates them from this document.
         IndustrialComplexKindValue,
-        IndustrialComplexStatusValue,
         IndustrialComplexDevelopmentStageValue,
         IndustrialComplexLotSalesStatusValue,
         ArchiveComplexRequest,
