@@ -1,24 +1,17 @@
 //! Terms drafts: staff write a draft of the next terms version and approve it, its writer too (one staff member, owner
 //! 2026-12-21), once nothing is left to confirm; an approved version never changes after.
 
-use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::{schema, Decided, Decision, Drafted, Queries, TermsDecision};
 
 use uuid::Uuid;
-
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_terms_draft_is_approved_once_nothing_is_left_to_confirm_and_never_changed_after(
 ) -> TestResult {
-    run_in_disposable_database("member_terms_drafts", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
+    run_in_production_database("member_terms_drafts", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let queries = Queries::from_contract(&schema()?)?;
         // The four imported drafts still hold values to confirm: none is approved as imported.
         let imported = queries.terms_drafts(&pool).await?;
@@ -81,13 +74,13 @@ async fn a_terms_draft_is_approved_once_nothing_is_left_to_confirm_and_never_cha
             "UPDATE member.consent_terms_draft SET written_by = 'someone'",
             "DELETE FROM member.consent_terms_decision",
         ] {
-            assert!(sqlx::query(rewrite).execute(&pool).await.is_err(), "{rewrite}");
+            assert!(sqlx::query(rewrite).execute(&admin).await.is_err(), "{rewrite}");
         }
         assert!(sqlx::query(
             "INSERT INTO member.consent_terms (terms_id, kind, effective_from, body) \
              VALUES ('marketing-unapproved', 'marketing', '2999-01-01', '{}'::jsonb)",
         )
-        .execute(&pool)
+        .execute(&admin)
         .await
         .is_err());
         // Withdrawn ends a draft; a version for a past day is refused.
@@ -110,7 +103,7 @@ async fn a_terms_draft_is_approved_once_nothing_is_left_to_confirm_and_never_cha
         let steps: Vec<String> = sqlx::query_scalar(
             "SELECT action FROM member.audit_event WHERE source = 'member' AND action LIKE 'terms.%' ORDER BY occurred_at, event_id",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(steps, ["terms.draft", "terms.revise", "terms.approve", "terms.draft", "terms.withdraw"]);
         Ok(())

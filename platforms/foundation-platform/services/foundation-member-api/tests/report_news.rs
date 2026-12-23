@@ -3,13 +3,11 @@
 //! no owner who is still a member tells its office's 대표, or with none its longest-standing 소속 공인중개사, never an
 //! 중개보조원.
 
-use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::{schema, tell_decided_reports, tell_reviewed_listings, Queries};
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
-
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 /// A synthetic member with a contact of placeholder bytes, left when `left`.
 async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
@@ -77,29 +75,29 @@ async fn report_decided(
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings_owner(
 ) -> TestResult {
-    run_in_disposable_database("member_report_news", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let reporter = member(&pool, "synthetic-sub-reporter", false).await?;
-        let owner = member(&pool, "synthetic-sub-owner", false).await?;
-        let left = member(&pool, "synthetic-sub-left", true).await?;
+    run_in_production_database("member_report_news", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
+        let reporter = member(&admin, "synthetic-sub-reporter", false).await?;
+        let owner = member(&admin, "synthetic-sub-owner", false).await?;
+        let left = member(&admin, "synthetic-sub-left", true).await?;
         for decision in ["dismiss", "take_down", "warn", "restrict"] {
-            report_decided(&pool, decision, reporter, Some(owner), None).await?;
+            report_decided(&admin, decision, reporter, Some(owner), None).await?;
         }
         // An owner who left, and a listing that named no owner, tell only the reporter.
-        report_decided(&pool, "take_down", reporter, Some(left), None).await?;
-        report_decided(&pool, "warn", reporter, None, None).await?;
+        report_decided(&admin, "take_down", reporter, Some(left), None).await?;
+        report_decided(&admin, "warn", reporter, None, None).await?;
 
         assert_eq!(tell_decided_reports(&pool).await?, 9);
         assert_eq!(tell_decided_reports(&pool).await?, 0, "a second look adds none");
         let told = |member: Uuid| {
-            let pool = pool.clone();
+            let admin = admin.clone();
             async move {
                 sqlx::query_as::<_, (String, String, Option<Uuid>)>(
                     "SELECT kind, target_id, actor_member_id FROM member.notification WHERE member_id = $1 \
                      ORDER BY kind, target_id",
                 )
                 .bind(member)
-                .fetch_all(&pool)
+                .fetch_all(&admin)
                 .await
             }
         };
@@ -118,13 +116,13 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
         assert!(told(left).await?.is_empty());
         // Each hears what came of it: the reporter the outcome, the owner why and until when.
         let details = |member: Uuid| {
-            let pool = pool.clone();
+            let admin = admin.clone();
             async move {
                 sqlx::query_scalar::<_, serde_json::Value>(
                     "SELECT jsonb_object_agg(target_id, detail) FROM member.notification WHERE member_id = $1",
                 )
                 .bind(member)
-                .fetch_one(&pool)
+                .fetch_one(&admin)
                 .await
             }
         };
@@ -139,14 +137,14 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
         assert!(heard["l-restrict"]["until"].as_str().is_some_and(|until| until.starts_with("2099-01-01")));
 
         // A take-down that found the listing closed already took nothing down: only its reporter hears of it.
-        report_decided(&pool, "take_down", reporter, Some(owner), None).await?;
+        report_decided(&admin, "take_down", reporter, Some(owner), None).await?;
         sqlx::query("UPDATE member.listing_report_event SET listing_closed = false WHERE event_id = (SELECT max(event_id::text)::uuid FROM member.listing_report_event)")
-            .execute(&pool)
+            .execute(&admin)
             .await?;
         assert_eq!(tell_decided_reports(&pool).await?, 1);
         assert_eq!(told(owner).await?.len(), 3);
         let already_down: i64 = sqlx::query_scalar("SELECT count(*) FROM member.notification WHERE detail->>'outcome' = 'already_down'")
-            .fetch_one(&pool)
+            .fetch_one(&admin)
             .await?;
         assert_eq!(already_down, 1);
         Ok(())
@@ -180,35 +178,35 @@ async fn office(pool: &PgPool, registration_no: &str, staff: &[(Uuid, &str)]) ->
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_decision_on_a_listing_with_no_owner_tells_its_offices_representative_or_longest_broker(
 ) -> TestResult {
-    run_in_disposable_database("member_report_news_office", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let reporter = member(&pool, "synthetic-sub-reporter", false).await?;
-        let left = member(&pool, "synthetic-sub-left", true).await?;
+    run_in_production_database("member_report_news_office", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
+        let reporter = member(&admin, "synthetic-sub-reporter", false).await?;
+        let left = member(&admin, "synthetic-sub-left", true).await?;
         let mut people = Vec::new();
         for n in 0..7 {
-            people.push(member(&pool, &format!("synthetic-sub-staff-{n}"), false).await?);
+            people.push(member(&admin, &format!("synthetic-sub-staff-{n}"), false).await?);
         }
         let [older_broker, representative, assistant, first_broker, second_broker, lone_assistant, stayed]: [Uuid; 7] =
             people.try_into().map_err(|_| "seven staff")?;
         let with_representative = office(
-            &pool,
+            &admin,
             "99999-2026-00001",
             &[(older_broker, "broker"), (representative, "representative"), (assistant, "assistant")],
         )
         .await?;
         let brokers_only =
-            office(&pool, "99999-2026-00002", &[(assistant, "assistant"), (first_broker, "broker"), (second_broker, "broker")]).await?;
-        let assistants_only = office(&pool, "99999-2026-00003", &[(lone_assistant, "assistant")]).await?;
+            office(&admin, "99999-2026-00002", &[(assistant, "assistant"), (first_broker, "broker"), (second_broker, "broker")]).await?;
+        let assistants_only = office(&admin, "99999-2026-00003", &[(lone_assistant, "assistant")]).await?;
         // A 대표 who left the platform is passed over for the broker.
-        let rep_left = office(&pool, "99999-2026-00004", &[(left, "representative"), (stayed, "broker")]).await?;
+        let rep_left = office(&admin, "99999-2026-00004", &[(left, "representative"), (stayed, "broker")]).await?;
 
-        report_decided(&pool, "warn", reporter, None, Some(with_representative)).await?;
-        report_decided(&pool, "take_down", reporter, Some(left), Some(brokers_only)).await?;
-        report_decided(&pool, "restrict", reporter, None, Some(assistants_only)).await?;
+        report_decided(&admin, "warn", reporter, None, Some(with_representative)).await?;
+        report_decided(&admin, "take_down", reporter, Some(left), Some(brokers_only)).await?;
+        report_decided(&admin, "restrict", reporter, None, Some(assistants_only)).await?;
         sqlx::query("UPDATE member.listing_report_event SET listing_id = 'l-assistants-only' WHERE listing_id = 'l-restrict'")
-            .execute(&pool)
+            .execute(&admin)
             .await?;
-        report_decided(&pool, "restrict", reporter, None, Some(rep_left)).await?;
+        report_decided(&admin, "restrict", reporter, None, Some(rep_left)).await?;
 
         // The reporter hears all four; a restriction holds the whole office, so its 중개보조원 hears that one too.
         assert_eq!(tell_decided_reports(&pool).await?, 8);
@@ -217,7 +215,7 @@ async fn a_decision_on_a_listing_with_no_owner_tells_its_offices_representative_
             "SELECT member_id, kind, target_id FROM member.notification WHERE member_id <> $1 ORDER BY target_id",
         )
         .bind(reporter)
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(
             told,
@@ -258,29 +256,29 @@ async fn listing_event(
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_listings_owner_hears_its_review_from_its_version_events_and_no_interest() -> TestResult {
-    run_in_disposable_database("member_listing_news", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("member_listing_news", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let queries = Queries::from_contract(&schema()?)?;
-        let owner = member(&pool, "synthetic-sub-owner", false).await?;
-        let fan = member(&pool, "synthetic-sub-fan", false).await?;
-        let left = member(&pool, "synthetic-sub-left", true).await?;
+        let owner = member(&admin, "synthetic-sub-owner", false).await?;
+        let fan = member(&admin, "synthetic-sub-fan", false).await?;
+        let left = member(&admin, "synthetic-sub-left", true).await?;
         let (approved, rejected, edited, gone) = ("l-approved", "l-rejected", "l-edited", "l-gone");
         for (listing, owner, last) in [
             (approved, owner, "published"),
             (rejected, owner, "rejected"),
             (gone, left, "published"),
         ] {
-            listing_event(&pool, listing, 1, "draft", owner).await?;
-            listing_event(&pool, listing, 2, "in_review", owner).await?;
-            listing_event(&pool, listing, 3, last, owner).await?;
+            listing_event(&admin, listing, 1, "draft", owner).await?;
+            listing_event(&admin, listing, 2, "in_review", owner).await?;
+            listing_event(&admin, listing, 3, last, owner).await?;
         }
         // A published listing edited and rejected again: the version before stays shown.
         for (version, status) in [(4, "draft"), (5, "in_review"), (6, "rejected")] {
-            listing_event(&pool, approved, version, status, owner).await?;
+            listing_event(&admin, approved, version, status, owner).await?;
         }
         // Published, then closed by its owner: no review in between, nothing to tell of the closing.
-        listing_event(&pool, edited, 1, "published", owner).await?;
-        listing_event(&pool, edited, 2, "closed", owner).await?;
+        listing_event(&admin, edited, 1, "published", owner).await?;
+        listing_event(&admin, edited, 2, "closed", owner).await?;
 
         assert_eq!(tell_reviewed_listings(&pool).await?, 3);
         assert_eq!(
@@ -292,7 +290,7 @@ async fn a_listings_owner_hears_its_review_from_its_version_events_and_no_intere
             "SELECT kind, target_id, detail FROM member.notification WHERE member_id = $1 ORDER BY kind, target_id",
         )
         .bind(owner)
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(
             told,
@@ -320,7 +318,7 @@ async fn a_listings_owner_hears_its_review_from_its_version_events_and_no_intere
             .take_interest(&pool, fan, "listing", approved)
             .await?;
         let notifications: i64 = sqlx::query_scalar("SELECT count(*) FROM member.notification")
-            .fetch_one(&pool)
+            .fetch_one(&admin)
             .await?;
         assert_eq!(notifications, 3);
         Ok(())

@@ -13,7 +13,7 @@ use std::sync::{Arc, PoisonError};
 
 use async_trait::async_trait;
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
-use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::link::Logins;
 use foundation_member_api::roster::PgRealEstateBrokerRoster;
 use foundation_member_api::sign_in::Members;
@@ -29,8 +29,6 @@ use foundation_member_api::{
 use shared::MemoryPapers;
 use sqlx::PgPool;
 use uuid::Uuid;
-
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 const ROSTER_KEY: (&str, &str) = ("99999", "99999-2099-00001");
 
@@ -328,27 +326,20 @@ async fn hold(
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
-    run_in_disposable_database("member_reads", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        roster_office(&pool).await?;
+    run_in_production_database("member_reads", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
+        roster_office(&admin).await?;
         let queries = Queries::from_contract(&schema()?)?;
-        let member_id = member(&pool, "synthetic-sub-1", false).await?;
-        member(&pool, "synthetic-sub-left", true).await?;
-        let office = brokerage(&pool, ROSTER_KEY).await?;
-        let unlisted = brokerage(&pool, ("99999", "99999-2099-09999")).await?;
-        hold(&pool, office, member_id, 1, true).await?;
+        let member_id = member(&admin, "synthetic-sub-1", false).await?;
+        member(&admin, "synthetic-sub-left", true).await?;
+        let office = brokerage(&admin, ROSTER_KEY).await?;
+        let unlisted = brokerage(&admin, ("99999", "99999-2099-09999")).await?;
+        hold(&admin, office, member_id, 1, true).await?;
         // Without its audit event there is no answer: a login that may not write source member reads nothing.
         assert!(matches!(
-            queries.member(&pool, &TestVault, "synthetic-sub-1").await,
+            queries.member(&admin, &TestVault, "synthetic-sub-1").await,
             Err(PersonalReadError::Audit(_))
         ));
-        // Now the test's login writes the member service's audit source here, as foundation_member does on AWS
-        // (its audit_writer rows, as audit.source holds the chain's).
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
 
         let me = queries
             .member(&pool, &TestVault, "synthetic-sub-1")
@@ -366,7 +357,7 @@ async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
         let audited: Vec<(String, String, String, serde_json::Value)> = sqlx::query_as(
             "SELECT action, actor_subject, object_id, after FROM member.audit_event WHERE source = 'member'",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(
             audited,
@@ -408,7 +399,7 @@ async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
             .await?
             .is_none());
         assert!(queries.memberships(&pool, "no-such-sub").await?.is_none());
-        hold(&pool, office, member_id, 2, false).await?;
+        hold(&admin, office, member_id, 2, false).await?;
         assert_eq!(
             queries.memberships(&pool, "synthetic-sub-1").await?,
             Some(Vec::new())
@@ -429,13 +420,8 @@ async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_member_signs_up_once() -> TestResult {
-    run_in_disposable_database("member_sign_up", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
+    run_in_production_database("member_sign_up", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let queries = Queries::from_contract(&schema()?)?;
         let new = NewMember {
             kind: MemberKind::Person,
@@ -463,7 +449,7 @@ async fn a_member_signs_up_once() -> TestResult {
         let (member_id, contact_id, phone, lookup): (Uuid, Uuid, Vec<u8>, Vec<u8>) = sqlx::query_as(
             "SELECT member_id, contact_id, phone, phone_lookup FROM member.contact_version",
         )
-        .fetch_one(&pool)
+        .fetch_one(&admin)
         .await?;
         assert_eq!(phone, sealed(member_id, "phone", contact_id, "010-0000-0000"));
         assert_eq!(lookup, b"lookup:01000000000");
@@ -478,7 +464,7 @@ async fn a_member_signs_up_once() -> TestResult {
         let created: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM member.audit_event WHERE source = 'member' AND action = 'member.create'",
         )
-        .fetch_one(&pool)
+        .fetch_one(&admin)
         .await?;
         assert_eq!(created, 1);
         // A synthetic member (identity.synthetic_members): no contact, and its mark alone stands in for a verification.
@@ -502,20 +488,15 @@ async fn a_member_signs_up_once() -> TestResult {
 #[allow(clippy::too_many_lines)]
 async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_invite_code(
 ) -> TestResult {
-    run_in_disposable_database("member_office_claim", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let load = roster_office(&pool).await?;
-        let roster_row = roster_representative(&pool, load).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
+    run_in_production_database("member_office_claim", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
+        let load = roster_office(&admin).await?;
+        let roster_row = roster_representative(&admin, load).await?;
         let queries = Queries::from_contract(&schema()?)?;
         let broker =
             VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
-        let representative = member(&pool, "synthetic-sub-1", false).await?;
-        verified(&pool, representative, "synthetic-ci-1").await?;
+        let representative = member(&admin, "synthetic-sub-1", false).await?;
+        verified(&admin, representative, "synthetic-ci-1").await?;
         let claim = |sub: &'static str, registration: &'static str, token: &'static str| {
             let (queries, pool, broker) = (&queries, &pool, &broker);
             async move {
@@ -564,16 +545,16 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
         let versions: Vec<(i32, Option<String>, Option<i64>)> = sqlx::query_as(
             "SELECT version, verified_by, verified_roster_member_id FROM member.brokerage_membership_version",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(versions, vec![(1, Some("registry".to_owned()), Some(roster_row))]);
         let office: Uuid =
-            sqlx::query_scalar("SELECT brokerage_id FROM member.brokerage").fetch_one(&pool).await?;
+            sqlx::query_scalar("SELECT brokerage_id FROM member.brokerage").fetch_one(&admin).await?;
 
         // A 소속공인중개사 the roster lists does not claim the office by its number: they join by its code.
-        roster_broker(&pool, load).await?;
-        let colleague = member(&pool, "synthetic-sub-2", false).await?;
-        verified(&pool, colleague, "synthetic-ci-2").await?;
+        roster_broker(&admin, load).await?;
+        let colleague = member(&admin, "synthetic-sub-2", false).await?;
+        verified(&admin, colleague, "synthetic-ci-2").await?;
         assert!(matches!(
             claim("synthetic-sub-2", ROSTER_KEY.1, "synthetic-ci-2|합성 소속").await?,
             Claim::Refused(Refusal::NotRepresentative)
@@ -621,17 +602,17 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
 
         // A 중개보조원 the roster lists joins as one; a name the office does not list joins too, as the least role,
         // with no roster row named. Each version names the representative whose code it was.
-        roster_assistant(&pool, load).await?;
-        let assistant = member(&pool, "synthetic-sub-4", false).await?;
-        verified(&pool, assistant, "synthetic-ci-4").await?;
+        roster_assistant(&admin, load).await?;
+        let assistant = member(&admin, "synthetic-sub-4", false).await?;
+        verified(&admin, assistant, "synthetic-ci-4").await?;
         let Claim::Joined(membership) =
             join("synthetic-sub-4", code.clone(), "synthetic-ci-4|합성 보조").await?
         else {
             return Err("the roster's assistant did not join".into());
         };
         assert_eq!(membership["role"], "assistant");
-        let stranger = member(&pool, "synthetic-sub-5", false).await?;
-        verified(&pool, stranger, "synthetic-ci-5").await?;
+        let stranger = member(&admin, "synthetic-sub-5", false).await?;
+        verified(&admin, stranger, "synthetic-ci-5").await?;
         let Claim::Joined(membership) =
             join("synthetic-sub-5", code.clone(), "synthetic-ci-5|합성 아무개").await?
         else {
@@ -643,7 +624,7 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
              FROM member.brokerage_membership_current WHERE member_id = ANY($1) ORDER BY member_id",
         )
         .bind(vec![colleague, assistant, stranger])
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         let invite = Some("invite".to_owned());
         assert_eq!(
@@ -696,7 +677,7 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
              WHERE member_id = ANY($1) ORDER BY member_id",
         )
         .bind(vec![assistant, stranger])
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(
             decided,
@@ -707,7 +688,7 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
         );
 
         // A member with no verification on record has nothing to compare; one refused too often is stopped first.
-        member(&pool, "synthetic-sub-3", false).await?;
+        member(&admin, "synthetic-sub-3", false).await?;
         assert!(matches!(
             join("synthetic-sub-3", code.clone(), "synthetic-ci-3|합성 소속").await?,
             Claim::NotVerified
@@ -726,7 +707,7 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
         let audited: Vec<String> = sqlx::query_scalar(
             "SELECT action FROM member.audit_event WHERE source = 'member' AND action LIKE 'brokerage.%' ORDER BY event_id",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(
             audited,
@@ -747,12 +728,12 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult {
-    run_in_disposable_database("member_inbox", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("member_inbox", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let queries = Queries::from_contract(&schema()?)?;
-        let owner = member(&pool, "synthetic-sub-owner", false).await?;
-        let fan = member(&pool, "synthetic-sub-fan", false).await?;
-        member(&pool, "synthetic-sub-left", true).await?;
+        let owner = member(&admin, "synthetic-sub-owner", false).await?;
+        let fan = member(&admin, "synthetic-sub-fan", false).await?;
+        member(&admin, "synthetic-sub-left", true).await?;
         assert_eq!(queries.member_id(&pool, "synthetic-sub-fan").await?, Some(fan));
         assert_eq!(queries.member_id(&pool, "synthetic-sub-left").await?, None);
 
@@ -773,7 +754,7 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
         let versions: Vec<(i32, bool)> = sqlx::query_as(
             "SELECT version, active FROM member.interest_version WHERE target_kind = 'listing' ORDER BY version",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(versions, vec![(1, true), (2, false), (3, true)]);
 
@@ -786,7 +767,7 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
             .bind(Uuid::now_v7())
             .bind(owner)
             .bind(kind)
-            .execute(&pool)
+            .execute(&admin)
         };
         let schema = schema()?;
         let kinds = schema["$defs"]["Notification"]["properties"]["kind"]["enum"]
@@ -887,17 +868,12 @@ async fn publish(pool: &PgPool, versions: &serde_json::Value) -> TestResult {
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_action_asks_only_its_kinds_until_consented_and_a_minor_version_carries_the_consent(
 ) -> TestResult {
-    run_in_disposable_database("member_consent_actions", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
-        publish(&pool, &synthetic_terms()).await?;
+    run_in_production_database("member_consent_actions", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
+        publish(&admin, &synthetic_terms()).await?;
         let queries = Queries::from_contract(&schema()?)?;
-        let consenting = member(&pool, "synthetic-sub-consenting", false).await?;
-        let old_only = member(&pool, "synthetic-sub-old", false).await?;
+        let consenting = member(&admin, "synthetic-sub-consenting", false).await?;
+        let old_only = member(&admin, "synthetic-sub-old", false).await?;
         let consent = |terms_id: &str, given: bool| NewConsent { terms_id: terms_id.to_owned(), given };
         let recorded = |answer| matches!(answer, Consented::Recorded(_));
         let open = |member, action: &'static str| {
@@ -944,7 +920,7 @@ async fn an_action_asks_only_its_kinds_until_consented_and_a_minor_version_carri
         )
         .bind(Uuid::now_v7())
         .bind(old_only)
-        .execute(&pool)
+        .execute(&admin)
         .await?;
         assert_eq!(open(old_only, "membership").await?, (false, ids(&[]), ids(&["marketing-now"])));
         Ok(())
@@ -956,14 +932,10 @@ async fn an_action_asks_only_its_kinds_until_consented_and_a_minor_version_carri
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_who_did(
 ) -> TestResult {
-    run_in_disposable_database("member_consent", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
-        publish(&pool, &synthetic_terms()).await?;
+    run_in_production_database("member_consent", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
+        let eraser = login(&admin, "foundation_member_erase").await?;
+        publish(&admin, &synthetic_terms()).await?;
 
         let queries = Queries::from_contract(&schema()?)?;
         let current = queries.current_terms(&pool).await?;
@@ -977,9 +949,9 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
         assert_eq!(ids, vec!["marketing-now", "third-party-now", "tos-now"]);
         assert_eq!(queries.terms_versions(&pool).await?.as_array().map(Vec::len), Some(6));
 
-        let consenting = member(&pool, "synthetic-sub-consenting", false).await?;
-        let withdrawn = member(&pool, "synthetic-sub-withdrawn", false).await?;
-        let old_only = member(&pool, "synthetic-sub-old", false).await?;
+        let consenting = member(&admin, "synthetic-sub-consenting", false).await?;
+        let withdrawn = member(&admin, "synthetic-sub-withdrawn", false).await?;
+        let old_only = member(&admin, "synthetic-sub-old", false).await?;
         let consent = |terms_id: &str, given: bool| NewConsent { terms_id: terms_id.to_owned(), given };
         let recorded = |answer| matches!(answer, Consented::Recorded(_));
         assert!(recorded(queries.consent(&pool, consenting, &consent("third-party-now", true)).await?));
@@ -1007,11 +979,12 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
         // recipient.
         canary::make(&pool, &TestVault).await?;
         canary::make(&pool, &TestVault).await?;
-        canary::check(&pool, &TestVault).await?;
-        let the_canary = canary::id(&pool).await?;
+        // The restore check reads it as the instance's master login.
+        canary::check(&admin, &TestVault).await?;
+        let the_canary = canary::id(&eraser).await?;
         let canaries: i64 = sqlx::query_scalar("SELECT count(*) FROM member.contact_version WHERE member_id = $1")
             .bind(the_canary)
-            .fetch_one(&pool)
+            .fetch_one(&admin)
             .await?;
         assert_eq!(canaries, 1);
         assert!(recorded(queries.consent(&pool, the_canary, &consent("third-party-now", true)).await?));
@@ -1026,7 +999,7 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
             "SELECT action, after FROM member.audit_event WHERE source = 'member' AND action IN ('customer.read', 'member.consent') \
              ORDER BY occurred_at, event_id",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(audited.iter().filter(|(action, _)| action == "member.consent").count(), 5);
         let read = audited.iter().find(|(action, _)| action == "customer.read").ok_or("no read")?;
@@ -1048,11 +1021,11 @@ fn keep() -> Vec<(String, u16)> {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_leaving_members_consents_end_after_their_period() -> TestResult {
-    run_in_disposable_database("member_consent_expiry", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let old = member(&pool, "sub-old", false).await?;
-        let recent = member(&pool, "sub-recent", false).await?;
-        let staying = member(&pool, "sub-staying", false).await?;
+    run_in_production_database("member_consent_expiry", |admin| async move {
+        let eraser = login(&admin, "foundation_member_erase").await?;
+        let old = member(&admin, "sub-old", false).await?;
+        let recent = member(&admin, "sub-recent", false).await?;
+        let staying = member(&admin, "sub-staying", false).await?;
         sqlx::query(
             "INSERT INTO member.member_version (member_id, version, kind, contact_id, left_at)
              SELECT member_id, 2, kind, contact_id, now() - make_interval(days => $3)
@@ -1065,10 +1038,10 @@ async fn a_leaving_members_consents_end_after_their_period() -> TestResult {
         .bind(recent)
         .bind(1096)
         .bind(1094)
-        .execute(&pool)
+        .execute(&admin)
         .await?;
         publish(
-            &pool,
+            &admin,
             &serde_json::json!([{ "terms_id": "third-party-1", "kind": "third_party", "title": "합성 제3자 제공",
                 "effective_from": "2001-01-01", "major": true, "body": "합성 전문",
                 "recipients": [{ "recipient_id": "recipient-a", "name": "", "purpose": "", "items": ["연락처"], "retention": "" }],
@@ -1079,13 +1052,13 @@ async fn a_leaving_members_consents_end_after_their_period() -> TestResult {
             "INSERT INTO member.consent (consent_id, member_id, terms_id, given)
              SELECT gen_random_uuid(), member_id, 'third-party-1', true FROM member.member",
         )
-        .execute(&pool)
+        .execute(&admin)
         .await?;
-        assert!(erasure::erase(&pool, &Shredded::default(), &MemoryPapers::default(), &[], &keep())
+        assert!(erasure::erase(&eraser, &Shredded::default(), &MemoryPapers::default(), &[], &keep())
             .await?
             .is_empty());
         let mut kept: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM member.consent")
-            .fetch_all(&pool)
+            .fetch_all(&admin)
             .await?;
         kept.sort();
         let mut want = vec![recent, staying];
@@ -1102,10 +1075,10 @@ async fn a_leaving_members_consents_end_after_their_period() -> TestResult {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_rejoin_check_ends_after_its_period() -> TestResult {
-    run_in_disposable_database("member_rejoin_expiry", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let old = member(&pool, "sub-old", false).await?;
-        let recent = member(&pool, "sub-recent", false).await?;
+    run_in_production_database("member_rejoin_expiry", |admin| async move {
+        let eraser = login(&admin, "foundation_member_erase").await?;
+        let old = member(&admin, "sub-old", false).await?;
+        let recent = member(&admin, "sub-recent", false).await?;
         sqlx::query(
             "INSERT INTO member.left_identity (member_id, ci_hmac, left_at)
              VALUES ($1, decode(repeat('ab', 32), 'hex'), now() - interval '366 days'),
@@ -1113,11 +1086,11 @@ async fn a_rejoin_check_ends_after_its_period() -> TestResult {
         )
         .bind(old)
         .bind(recent)
-        .execute(&pool)
+        .execute(&admin)
         .await?;
         // The run ends old checks even on a day no one is erased.
         assert!(erasure::erase(
-            &pool,
+            &eraser,
             &Shredded::default(),
             &MemoryPapers::default(),
             &[],
@@ -1126,7 +1099,7 @@ async fn a_rejoin_check_ends_after_its_period() -> TestResult {
         .await?
         .is_empty());
         let kept: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM member.left_identity")
-            .fetch_all(&pool)
+            .fetch_all(&admin)
             .await?;
         assert_eq!(kept, [recent]);
         Ok(())
@@ -1137,14 +1110,9 @@ async fn a_rejoin_check_ends_after_its_period() -> TestResult {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_sign_in_is_a_leavers_once_its_member_left() -> TestResult {
-    run_in_disposable_database("member_left_sign_in", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
-        let leaving = member(&pool, "sub-leaving", false).await?;
+    run_in_production_database("member_left_sign_in", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
+        let leaving = member(&admin, "sub-leaving", false).await?;
         assert!(!Members::left(&pool, "sub-leaving").await?);
         erasure::left(&pool, leaving).await?;
         assert!(Members::left(&pool, "sub-leaving").await?);
@@ -1158,25 +1126,20 @@ async fn a_sign_in_is_a_leavers_once_its_member_left() -> TestResult {
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 #[allow(clippy::too_many_lines)]
 async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -> TestResult {
-    run_in_disposable_database("member_erasure", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES
-             ('member', session_user), ('erasure', session_user)",
-        )
-        .execute(&pool)
-        .await?;
-        let leaving = member(&pool, "sub-leaving", false).await?;
-        let staying = member(&pool, "sub-staying", false).await?;
-        let office = brokerage(&pool, ("99999", "erase-0001")).await?;
-        hold(&pool, office, leaving, 1, true).await?;
+    run_in_production_database("member_erasure", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
+        let eraser = login(&admin, "foundation_member_erase").await?;
+        let leaving = member(&admin, "sub-leaving", false).await?;
+        let staying = member(&admin, "sub-staying", false).await?;
+        let office = brokerage(&admin, ("99999", "erase-0001")).await?;
+        hold(&admin, office, leaving, 1, true).await?;
         sqlx::query(
             "INSERT INTO member.interest_version (member_id, target_kind, target_id, version, active)
              VALUES ($1, 'parcel', '9999910100100010000', 1, true), ($2, 'parcel', '9999910100100010000', 1, true)",
         )
         .bind(leaving)
         .bind(staying)
-        .execute(&pool)
+        .execute(&admin)
         .await?;
         // One notification to the leaving member (read), and one to the staying member that the leaving one caused.
         let (received, caused) = (Uuid::now_v7(), Uuid::now_v7());
@@ -1189,11 +1152,11 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .bind(caused)
         .bind(leaving)
         .bind(staying)
-        .execute(&pool)
+        .execute(&admin)
         .await?;
         sqlx::query("INSERT INTO member.notification_read (notification_id) SELECT unnest($1::uuid[])")
             .bind([received, caused])
-            .execute(&pool)
+            .execute(&admin)
             .await?;
         // Each member's CI as its HMAC: two different 32-byte values.
         sqlx::query(
@@ -1202,11 +1165,11 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         )
         .bind(leaving)
         .bind(staying)
-        .execute(&pool)
+        .execute(&admin)
         .await?;
 
         // The old account each was made for, before their first version, and one more merged into the leaving one.
-        sqlx::raw_sql("ALTER TABLE member.gongzzang_import DISABLE TRIGGER USER").execute(&pool).await?;
+        sqlx::raw_sql("ALTER TABLE member.gongzzang_import DISABLE TRIGGER USER").execute(&admin).await?;
         sqlx::query(
             "INSERT INTO member.gongzzang_import (gongzzang_user_id, member_id, merged) VALUES \
              (gen_random_uuid(), $1, false), (gen_random_uuid(), $1, true), (gen_random_uuid(), $1, true), \
@@ -1214,7 +1177,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         )
         .bind(leaving)
         .bind(staying)
-        .execute(&pool)
+        .execute(&admin)
         .await?;
 
         erasure::left(&pool, leaving).await?;
@@ -1223,12 +1186,12 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             "SELECT version, left_at IS NOT NULL FROM member.member_version WHERE member_id = $1 ORDER BY version",
         )
         .bind(leaving)
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(versions, [(1, false), (2, true)], "a second leaving appends nothing");
 
-        let (unknown, the_canary, keys, papers) = (Uuid::now_v7(), canary::id(&pool).await?, Shredded::default(), MemoryPapers::default());
-        let lines = erasure::erase(&pool, &keys, &papers, &[leaving, unknown, the_canary, leaving], &keep()).await?;
+        let (unknown, the_canary, keys, papers) = (Uuid::now_v7(), canary::id(&eraser).await?, Shredded::default(), MemoryPapers::default());
+        let lines = erasure::erase(&eraser, &keys, &papers, &[leaving, unknown, the_canary, leaving], &keep()).await?;
         assert_eq!((keys.taken(), papers.deleted()), (vec![leaving, unknown], vec![(leaving, None), (unknown, None)]), "never the canary's");
         assert_eq!(
             lines,
@@ -1245,29 +1208,29 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             "SELECT member_id = $1, count(*) FROM member.gongzzang_import GROUP BY 1 ORDER BY 1",
         )
         .bind(leaving)
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(accounts, [(false, 2), (true, 1)], "every account merged into who left goes, the staying one's stay");
         let left: i64 = sqlx::query_scalar(
             "SELECT (SELECT count(*) FROM member.contact_version) + (SELECT count(*) FROM member.interest_version)
                   + (SELECT count(*) FROM member.identity_verification)",
         )
-        .fetch_one(&pool)
+        .fetch_one(&admin)
         .await?;
         assert_eq!(left, 3, "the staying member keeps their contact, interest and verification");
         let kept: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT member_id, encode(ci_hmac, 'hex') FROM member.left_identity",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(kept, [(leaving, "ab".repeat(32))], "the leaving's CI HMAC stays for the rejoin check");
 
         // A restored store forgot the leaving: the run appends it again, and deletes nothing more the second time.
         sqlx::query("DELETE FROM member.member_version WHERE member_id = $1 AND version = 2")
             .bind(leaving)
-            .execute(&pool)
+            .execute(&admin)
             .await?;
-        let lines = erasure::erase(&pool, &keys, &papers, &[leaving], &keep()).await?;
+        let lines = erasure::erase(&eraser, &keys, &papers, &[leaving], &keep()).await?;
         assert_eq!(keys.taken(), [leaving], "a key a restore could not bring back is deleted again all the same");
         assert_eq!(lines[0]["left_at_restored"], serde_json::json!(true));
         assert!(lines[0]["deleted"]
@@ -1277,7 +1240,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             "SELECT source || ' ' || action FROM member.audit_event WHERE object_id = $1 ORDER BY event_id",
         )
         .bind(leaving.to_string())
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(events, ["member member.withdraw", "erasure member.leave"]);
 
@@ -1289,13 +1252,8 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn one_person_is_one_member_and_a_second_sign_in_joins_its_logins() -> TestResult {
-    run_in_disposable_database("member_link", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
+    run_in_production_database("member_link", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let (queries, logins, new) = (Queries::from_contract(&schema()?)?, Moved::default(), new_person());
         let (one, other) = (TestVault.identity("ci-one").await?, TestVault.identity("ci-other").await?);
         let up = |sub: &'static str, ci: Vec<u8>| {
@@ -1309,7 +1267,7 @@ async fn one_person_is_one_member_and_a_second_sign_in_joins_its_logins() -> Tes
         let held: Vec<u8> =
             sqlx::query_scalar("SELECT ci_hmac FROM member.identity_verification WHERE member_id = $1::uuid")
                 .bind(member["member_id"].as_str())
-                .fetch_one(&pool)
+                .fetch_one(&admin)
                 .await?;
         assert_eq!(held, one, "the verification is kept with the member, as its HMAC");
         // The same person with another provider: its logins join the member, and no second member is made.
@@ -1318,7 +1276,7 @@ async fn one_person_is_one_member_and_a_second_sign_in_joins_its_logins() -> Tes
         assert!(queries.member_id(&pool, "synthetic-naver").await?.is_none());
         let linked: i64 =
             sqlx::query_scalar("SELECT count(*) FROM member.audit_event WHERE source = 'member' AND action = 'member.link'")
-                .fetch_one(&pool)
+                .fetch_one(&admin)
                 .await?;
         assert_eq!(linked, 1);
         // A sign-in that is a member stays as it is; another person is another member.
@@ -1333,22 +1291,17 @@ async fn one_person_is_one_member_and_a_second_sign_in_joins_its_logins() -> Tes
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_person_who_left_signs_up_again_and_the_rejoin_check_finds_them() -> TestResult {
-    run_in_disposable_database("member_rejoin", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
+    run_in_production_database("member_rejoin", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let (queries, logins, new) = (Queries::from_contract(&schema()?)?, Moved::default(), new_person());
         // Erased: the rejoin check keeps the HMAC (left_identity), the verification is gone.
-        let erased = member(&pool, "synthetic-erased", true).await?;
+        let erased = member(&admin, "synthetic-erased", true).await?;
         sqlx::query(
             "INSERT INTO member.left_identity (member_id, ci_hmac, left_at) VALUES ($1, $2, now() - interval '10 days')",
         )
         .bind(erased)
         .bind(TestVault.identity("ci-erased").await?)
-        .execute(&pool)
+        .execute(&admin)
         .await?;
         let rejoining = TestVault.identity("ci-erased").await?;
         let SignUp::Joined(again) = queries
@@ -1360,8 +1313,8 @@ async fn a_person_who_left_signs_up_again_and_the_rejoin_check_finds_them() -> T
         let again = Uuid::parse_str(again["member_id"].as_str().ok_or("no member id")?)?;
         assert_eq!(queries.rejoined(&pool, again).await?, Some(erased), "a leaving resets no benefit or sanction");
         // Left, not erased yet: the verification and the sign-in are still theirs, so the sign-up waits for the erasure.
-        let leaving = member(&pool, "synthetic-leaving", true).await?;
-        verified(&pool, leaving, "ci-leaving").await?;
+        let leaving = member(&admin, "synthetic-leaving", true).await?;
+        verified(&admin, leaving, "ci-leaving").await?;
         let waiting = TestVault.identity("ci-leaving").await?;
         assert!(matches!(
             queries.sign_up_verified(&pool, &TestVault, &logins, "synthetic-soon", &new, (&waiting, b"name")).await?,
@@ -1372,8 +1325,8 @@ async fn a_person_who_left_signs_up_again_and_the_rejoin_check_finds_them() -> T
             SignUp::Leaving
         ));
         assert!(logins.taken().is_empty());
-        let stays = member(&pool, "synthetic-stays", false).await?;
-        verified(&pool, stays, "ci-stays").await?;
+        let stays = member(&admin, "synthetic-stays", false).await?;
+        verified(&admin, stays, "ci-stays").await?;
         assert_eq!(queries.rejoined(&pool, stays).await?, None);
         Ok(())
     })
@@ -1384,16 +1337,11 @@ async fn a_person_who_left_signs_up_again_and_the_rejoin_check_finds_them() -> T
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn staff_put_a_member_in_an_office_and_take_them_out_on_the_documents_they_checked(
 ) -> TestResult {
-    run_in_disposable_database("member_staff_office", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
+    run_in_production_database("member_staff_office", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let queries = Queries::from_contract(&schema()?)?;
-        let broker = member(&pool, "synthetic-staff-broker", false).await?;
-        let gone = member(&pool, "synthetic-staff-gone", true).await?;
+        let broker = member(&admin, "synthetic-staff-broker", false).await?;
+        let gone = member(&admin, "synthetic-staff-gone", true).await?;
         // Found by the phone on the documents, and the lookup is audited as the staff member's.
         let found = queries.staff_lookup(&pool, &TestVault, "staff-1", "010-0000-0000").await?;
         assert!(found.iter().any(|m| m["member_id"] == broker.to_string()));
@@ -1419,7 +1367,7 @@ async fn staff_put_a_member_in_an_office_and_take_them_out_on_the_documents_they
         )
         .bind(brokerage_id)
         .bind(broker)
-        .fetch_one(&pool)
+        .fetch_one(&admin)
         .await?;
         assert_eq!(versions, 1);
         let (subject, memo): (Option<String>, Option<String>) = sqlx::query_as(
@@ -1428,7 +1376,7 @@ async fn staff_put_a_member_in_an_office_and_take_them_out_on_the_documents_they
         )
         .bind(brokerage_id)
         .bind(broker)
-        .fetch_one(&pool)
+        .fetch_one(&admin)
         .await?;
         assert_eq!((subject.as_deref(), memo.as_deref()), (Some("staff-1"), Some("합성 등록증 사본 확인")));
         assert_eq!(queries.staff_brokerages(&pool, broker).await?.ok_or("a member")?.len(), 1);
@@ -1443,7 +1391,7 @@ async fn staff_put_a_member_in_an_office_and_take_them_out_on_the_documents_they
             "SELECT action, actor_subject, after::text FROM member.audit_event WHERE source = 'member' \
              AND (action LIKE 'brokerage.staff_%' OR action = 'staff.member_lookup') ORDER BY event_id",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         let actions: Vec<(&str, &str)> = audited.iter().map(|(a, s, _)| (a.as_str(), s.as_str())).collect();
         assert_eq!(
