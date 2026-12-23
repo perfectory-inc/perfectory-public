@@ -18,7 +18,7 @@
 //! (orchestration/deploy/load_checks.py): every object's rows were committed whole, repeat no key
 //! of the table's unique gate and miss no required column. The last stdout line is
 //! `rt-molit-real-transaction-summary-json {json}`; a run that linked fewer unmasked lots than the
-//! contract's bound loads its rows and then fails, so it is seen.
+//! contract's bound, or quarantined an export whole, loads the rest and then fails, so it is seen.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -320,11 +320,19 @@ async fn load(plan_root: &Path) -> anyhow::Result<Pass> {
             println!("{line}");
         }
     }
-    let quarantined: Vec<&str> = objects
+    let quarantined: Vec<(String, String)> = objects
         .iter()
         .zip(&staged)
-        .filter(|(_, staged)| staged.quarantined.is_some())
-        .map(|(object, _)| object.object_key.as_str())
+        .filter_map(|(object, staged)| {
+            let why = staged.quarantined.as_ref()?;
+            Some((
+                "quarantined".to_owned(),
+                format!(
+                    "{}: none of it loaded, its lines are in {REJECTED_TABLE}: {why}",
+                    object.object_key
+                ),
+            ))
+        })
         .collect();
     let rejected: u64 = loaded
         .iter()
@@ -347,14 +355,6 @@ async fn load(plan_root: &Path) -> anyhow::Result<Pass> {
         "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
     });
     println!("rt-molit-real-transaction-summary-json {summary}");
-    if !quarantined.is_empty() {
-        eprintln!(
-            "rt-molit-real-transaction: {} export(s) quarantined whole (refused, or more lines rejected than \
-             max_rejected_share); their lines are in {REJECTED_TABLE}, the run goes on: {}",
-            quarantined.len(),
-            quarantined.join(", ")
-        );
-    }
     // Committed: the run's next passes go on, and it ends failed for it (silver_load_lane::run_passes).
     let seen = below_bound
         .iter()
@@ -366,6 +366,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<Pass> {
                 ),
             )
         })
+        .chain(quarantined)
         .collect();
     Ok(Pass {
         changed: !loaded.is_empty(),
