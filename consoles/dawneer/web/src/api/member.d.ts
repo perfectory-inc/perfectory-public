@@ -616,7 +616,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 직원이 서류를 확인하고 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. 받으면 그 회원이 사업자를 이어받고(쥐고 있던 회원은 빠지고 알림 business_taken_over), 거절하면 아무 자리도 없다. 근거 메모가 남고, 감사 기록 하나를 쓴다. */
+        /** 직원이 서류를 확인하고 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. 받으면 그 회원이 사업자를 이어받고(쥐고 있던 회원은 빠지고 알림 business_taken_over), 거절하면 아무 자리도 없다. 어느 쪽이든 신청한 회원에게 알림(business_claim_approved·business_claim_refused)이 간다. 근거 메모가 남고, 감사 기록 하나를 쓴다. */
         post: operations["staffDecideBusinessRequest"];
         delete?: never;
         options?: never;
@@ -1362,10 +1362,10 @@ export interface components {
                 visibility?: "private" | "verified_business" | "public";
             } | null;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자).
+             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 직원이 내 사업자 인증 신청을 받음, 거절함(대상은 그 신청).
              * @enum {unknown}
              */
-            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over";
+            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused";
             /**
              * Format: uuid
              * @description 알림 id (UUID v7).
@@ -1379,10 +1379,10 @@ export interface components {
             /** @description 알림이 가리키는 대상의 id. */
             target_id: string;
             /**
-             * @description 알림이 가리키는 대상의 종류(Interest 의 다섯과, 사업자 business: 대상 id 는 사업자 id).
+             * @description 알림이 가리키는 대상의 종류(Interest 의 다섯과, 사업자 business: 대상 id 는 사업자 id, 사업자 인증 신청 business_claim: 대상 id 는 claim_id).
              * @enum {unknown}
              */
-            target_kind: "listing" | "parcel" | "court_auction" | "manufacturer" | "industrial_complex" | "business";
+            target_kind: "listing" | "parcel" | "court_auction" | "manufacturer" | "industrial_complex" | "business" | "business_claim";
         };
         /** @description 한꺼번에 읽음으로 표시한 알림 수. */
         NotificationsMarked: {

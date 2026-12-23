@@ -108,8 +108,8 @@ fn a_notification_names_the_kinds_an_interest_does() -> Result<(), Box<dyn Error
     let (Some(targets), Some(named)) = (targets.as_array(), named.as_array()) else {
         return Err("no target kinds".into());
     };
-    // A notification may also name the member's own business (business_taken_over), which no one follows.
+    // A notification may also name the member's own business or business claim, which no one follows.
     assert!(targets.iter().all(|target| named.contains(target)));
-    assert_eq!(named.len(), targets.len() + 1);
+    assert_eq!(named.len(), targets.len() + 2);
     Ok(())
 }

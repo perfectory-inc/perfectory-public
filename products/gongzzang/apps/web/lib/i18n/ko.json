@@ -304,6 +304,14 @@
       "staff": "직원이 그분의 서류를 확인했어요. 내 사업자 인증은 끝났어요. 잘못된 일이면 사업자 인증을 다시 신청해 주세요.",
       "plain": "내 사업자 인증은 끝났어요. 잘못된 일이면 사업자 인증을 다시 신청해 주세요."
     },
+    "businessClaimApproved": {
+      "title": "사업자로 인증됐어요",
+      "description": "직원이 서류를 확인했어요. 이제 직거래 매물을 올릴 수 있어요."
+    },
+    "businessClaimRefused": {
+      "title": "사업자 인증을 할 수 없었어요",
+      "description": "직원이 서류를 확인했지만 인증할 수 없었어요. 궁금하면 고객센터로 문의해 주세요."
+    },
     "bell": {
       "ariaWithUnread": "미읽음 알림 {count}건",
       "ariaIdle": "알림",
@@ -325,6 +333,8 @@
         "listing_warned": "경고",
         "posting_restricted": "등록 제한",
         "business_taken_over": "사업자 이어받음",
+        "business_claim_approved": "사업자 인증 완료",
+        "business_claim_refused": "사업자 인증 거절",
         "other": "기타"
       }
     }

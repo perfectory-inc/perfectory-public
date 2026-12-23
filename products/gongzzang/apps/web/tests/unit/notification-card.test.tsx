@@ -50,6 +50,8 @@ describe("a notification", () => {
     ["posting_restricted", { until: "2099-01-01T00:00:00+00:00" }, "2099년 1월 1일까지", null],
     ["business_taken_over", { verified_by: "nts" }, "국세청 확인으로", null],
     ["business_taken_over", { verified_by: "staff" }, "직원이 그분의 서류를 확인했어요", null],
+    ["business_claim_approved", null, "사업자로 인증됐어요", "/me/brokerage"],
+    ["business_claim_refused", null, "인증할 수 없었어요", "/me/brokerage"],
   ])("%s %j", (kind, detail, words, href) => {
     const shown = show(kind, detail);
     expect(shown.text).toContain(words);

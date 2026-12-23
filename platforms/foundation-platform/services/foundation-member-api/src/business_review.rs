@@ -6,7 +6,7 @@
 //! 대표 of an open roster office in its building (`named_in_building`), or when a company agent claims it with a power
 //! of attorney and the 대표's seal certificate (`delegated`). Staff decide each once on the documents they check, with a
 //! memo: approved, its member takes the business over as a confirmed 대표 would, whoever held it told; refused, they
-//! hold no place (`member.business_claim_review`).
+//! hold no place (`member.business_claim_review`). Either way its member is told.
 
 use axum::{
     extract::{Path, State},
@@ -127,6 +127,20 @@ impl Queries {
         .bind(memo)
         .execute(&mut *tx)
         .await?;
+        sqlx::query(
+            "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
+             VALUES ($1, $2, $3, 'business_claim', $4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(member_id)
+        .bind(if decision.approve {
+            "business_claim_approved"
+        } else {
+            "business_claim_refused"
+        })
+        .bind(claim_id.to_string())
+        .execute(&mut *tx)
+        .await?;
         if !decision.approve {
             audit(
                 &mut tx,
@@ -219,7 +233,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
         "/v1/staff/business-requests/{claim_id}/decision": {
             "post": {
                 "operationId": "staffDecideBusinessRequest",
-                "summary": "직원이 서류를 확인하고 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. 받으면 그 회원이 사업자를 이어받고(쥐고 있던 회원은 빠지고 알림 business_taken_over), 거절하면 아무 자리도 없다. 근거 메모가 남고, 감사 기록 하나를 쓴다.",
+                "summary": "직원이 서류를 확인하고 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. 받으면 그 회원이 사업자를 이어받고(쥐고 있던 회원은 빠지고 알림 business_taken_over), 거절하면 아무 자리도 없다. 어느 쪽이든 신청한 회원에게 알림(business_claim_approved·business_claim_refused)이 간다. 근거 메모가 남고, 감사 기록 하나를 쓴다.",
                 "security": staff_security,
                 "parameters": [uuid_parameter("claim_id")],
                 "requestBody": body("StaffBusinessDecision"),
