@@ -684,6 +684,20 @@ describe("parcel panel categories", () => {
     }
   });
 
+  it("says the 경매 it could not read instead of having none", async () => {
+    const refused = Promise.reject(new Error("503"));
+    refused.catch(() => {});
+    reads.courtAuction = refused as never;
+    try {
+      renderPanel(parcel());
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "불러오지 못한 정보가 있어요: 경매",
+      );
+    } finally {
+      reads.courtAuction = null;
+    }
+  });
+
   it("counts a parcel's 매각결과 in 경매 and lists them with their 매각가", async () => {
     // Synthetic only (public-repo fixture-safety): a made-up result, no real court data or place names.
     reads.courtAuction = {

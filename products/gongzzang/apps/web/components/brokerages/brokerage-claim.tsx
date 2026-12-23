@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 
+import { ReadsFailed } from "@/components/load-failed";
 import {
   BROKERAGES_QUERY_KEY,
   type BrokerageMembership,
@@ -130,7 +131,7 @@ function OfficeInvite({
   });
   const [copied, setCopied] = useState(false);
 
-  if (!invite.data) return null;
+  if (!invite.data) return <ReadsFailed what={t("invite.loadFailed")} reads={[invite]} />;
   const link = inviteLink(window.location.origin, invite.data.code);
   return (
     <section aria-label={t("invite.title")} className="mt-3 flex flex-col gap-2">
@@ -205,7 +206,7 @@ function OfficeMembers({
   });
 
   const staff = members.data?.filter((member) => member.role !== "representative") ?? [];
-  if (staff.length === 0) return null;
+  if (staff.length === 0) return <ReadsFailed what={t("members.loadFailed")} reads={[members]} />;
   return (
     <section aria-label={t("members.title")} className="mt-3 flex flex-col gap-2">
       <h3 className="font-semibold text-[var(--color-ink)]">{t("members.title")}</h3>
