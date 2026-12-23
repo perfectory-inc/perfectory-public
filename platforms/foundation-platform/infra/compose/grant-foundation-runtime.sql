@@ -7,7 +7,7 @@ REVOKE ALL ON SCHEMA public FROM foundation_api;
 -- while readiness asked only `SELECT 1` and kept passing. Reading the ledger
 -- needs USAGE on the schema that holds it plus SELECT on that one table — nothing else in
 -- `public` is granted, and USAGE alone opens no other table. Without this, the probe reports
--- `unknown`, `/readyz` refuses, and the healthcheck times every deployment out.
+-- `unknown` and `/readyz` refuses.
 GRANT USAGE ON SCHEMA public TO foundation_api;
 GRANT SELECT ON TABLE public._sqlx_migrations TO foundation_api;
 
