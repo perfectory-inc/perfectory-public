@@ -182,6 +182,7 @@
       "paths": [
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/infra/aws/**",
+        "platforms/foundation-platform/infra/aws-base/**",
         "platforms/foundation-platform/infra/aws-ci/**",
         "platforms/foundation-platform/infra/aws-ci-root/**",
         "platforms/foundation-platform/infra/aws-mail-root/**",

@@ -1,4 +1,4 @@
-"""The platform's way out (W128 L3; infra/aws nat.tf, contract network.egress): one NAT instance, fck-nat's official
+"""The platform's way out (W128 L3; infra/aws-base nat.tf, contract network.egress): one NAT instance, fck-nat's official
 module, with one Elastic IP.
 
 - the module is pinned to one exact version, as every module of a stack CI applies (a range would let a new release
@@ -22,6 +22,7 @@ from aws_stack import body
 
 PLATFORM = aws_stack.PLATFORM
 STACK = PLATFORM / "infra" / "aws"
+BASE = PLATFORM / "infra" / "aws-base"
 
 
 EXACT = r"^\d+\.\d+\.\d+$"
@@ -46,8 +47,8 @@ class TheNatInstance(unittest.TestCase):
                     self.assertRegex(pinned(stack_dir, module)[1], EXACT)
 
     def test_the_module_its_role_and_its_route(self) -> None:
-        nat = aws_stack.stack(STACK)["module"]["nat"]
-        self.assertEqual(pinned(STACK, nat), ("RaJiska/fck-nat/aws", "1.6.1"))
+        nat = aws_stack.stack(BASE)["module"]["nat"]
+        self.assertEqual(pinned(BASE, nat), ("RaJiska/fck-nat/aws", "1.6.1"))
         self.assertEqual(nat["name"], "${local.project}-nat")
         self.assertIn(f"{aws_stack.contract()['tags']['project']}", aws_stack.contract()["ci"]["managed_names"])
         self.assertEqual(nat["permissions_boundary_arn"], "${local.workload_boundary}")
@@ -61,52 +62,52 @@ class TheNatInstance(unittest.TestCase):
         self.assertIs(nat["auto_rollout"], True)
         # One image by its exact name: the module's own default is the newest the publisher has.
         self.assertEqual(nat["ami_id"], "${data.aws_ami.nat.id}")
-        self.assertEqual(body("data.aws_ami.nat", STACK)["filter"], [{"name": "name", "values": ["${local.egress.nat.image}"]}])
+        self.assertEqual(body("data.aws_ami.nat", BASE)["filter"], [{"name": "name", "values": ["${local.egress.nat.image}"]}])
         self.assertRegex(aws_stack.contract()["network"]["egress"]["nat"]["image"], r"^fck-nat-al2023-hvm-[\d.]+-\d{8}-arm64-ebs$")
         # The private route table has no route of its own: the module's is the one way out.
-        self.assertNotIn("route", body("aws_route_table.private", STACK))
-        self.assertEqual(aws_stack.stack(STACK)["output"]["nat_public_ip"]["value"], "${aws_eip.nat.public_ip}")
+        self.assertNotIn("route", body("aws_route_table.private", BASE))
+        self.assertEqual(aws_stack.stack(BASE)["output"]["nat_public_ip"]["value"], "${aws_eip.nat.public_ip}")
 
     def test_a_saturated_way_out_alarms_at_a_share_of_its_type_s_own_baseline(self) -> None:
         # coordinator 2026-12-08: the first size sat at its baseline for an hour before a load failed, unseen.
-        alarm = body("aws_cloudwatch_metric_alarm.nat_saturated", STACK)
+        alarm = body("aws_cloudwatch_metric_alarm.nat_saturated", BASE)
         self.assertEqual((alarm["namespace"], alarm["metric_name"], alarm["statistic"], alarm["period"]),
                          ("AWS/EC2", "NetworkOut", "Sum", 300))
         # By the group: the module's group is named by the module (ha_mode), so a replaced instance keeps the alarm.
         self.assertEqual(alarm["dimensions"], {"AutoScalingGroupName": "${module.nat.name}"})
         self.assertEqual(alarm["threshold"], "${local.nat_baseline_bytes_per_period * local.nat_saturated.percent / 100}")
-        self.assertEqual(body("data.aws_ec2_instance_type.nat", STACK)["instance_type"], "${local.egress.nat.instance_type}")
+        self.assertEqual(body("data.aws_ec2_instance_type.nat", BASE)["instance_type"], "${local.egress.nat.instance_type}")
         saturated = aws_stack.contract()["alarms"]["nat_saturated"]
         self.assertEqual(saturated["window_minutes"] % 5, 0, "whole 5-minute periods")
         self.assertTrue(0 < saturated["percent"] < 100)
 
 
 class TheWayOutOverIpv6(unittest.TestCase):
-    """infra/aws ipv6.tf: what has an IPv6 address is reached past the NAT, and nothing comes in."""
+    """infra/aws-base ipv6.tf: what has an IPv6 address is reached past the NAT, and nothing comes in."""
 
     LAKEKEEPER = PLATFORM / "infra" / "aws-lakekeeper"
 
     def test_the_private_subnets_go_out_and_nothing_comes_in(self) -> None:
-        self.assertIs(body("aws_vpc.platform", STACK)["assign_generated_ipv6_cidr_block"], True)
-        route = body("aws_route.private_ipv6", STACK)
+        self.assertIs(body("aws_vpc.platform", BASE)["assign_generated_ipv6_cidr_block"], True)
+        route = body("aws_route.private_ipv6", BASE)
         self.assertEqual((route["route_table_id"], route["destination_ipv6_cidr_block"], route["egress_only_gateway_id"]),
                          ("${aws_route_table.private.id}", "::/0", "${aws_egress_only_internet_gateway.platform.id}"))
-        self.assertNotIn("ipv6_cidr_block", body("aws_subnet.public", STACK))
+        self.assertNotIn("ipv6_cidr_block", body("aws_subnet.public", BASE))
         for stack in (STACK, self.LAKEKEEPER):
             for name, rule in aws_stack.stack(stack)["resource"]["aws_vpc_security_group_ingress_rule"].items():
                 self.assertNotIn("cidr_ipv6", rule, name)
 
     def test_an_address_is_given_only_once_its_way_out_stands(self) -> None:
         # A client tries an IPv6 address first, and a group with no IPv6 rule drops the attempt without an answer.
-        subnet = body("aws_subnet.private", STACK)
+        subnet = body("aws_subnet.private", BASE)
         self.assertIs(subnet["assign_ipv6_address_on_creation"], True)
-        self.assertEqual(set(subnet["depends_on"]), {"${aws_route.private_ipv6}", "${aws_vpc_security_group_egress_rule.https_ipv6}",
-                                                     "${aws_vpc_security_group_egress_rule.tunnel_ipv6}"})
+        # The groups' rules are the next stack's: a base with no service yet has no client to try one.
+        self.assertEqual(subnet["depends_on"], ["${aws_route.private_ipv6}"])
 
     def test_every_group_with_a_way_out_over_ipv4_has_it_over_ipv6(self) -> None:
         def group(rule: dict) -> str:
             return re.search(r"aws_security_group\.(\w+)", rule["security_group_id"]).group(1)
-        rules = aws_stack.stack(STACK)["resource"]["aws_vpc_security_group_egress_rule"]
+        rules = aws_stack.stack()["resource"]["aws_vpc_security_group_egress_rule"]
         internet = {(group(rule), str(rule["from_port"])) for rule in rules.values() if rule.get("cidr_ipv4") == "0.0.0.0/0"}
         # Named in ipv6-rules.tf: the load test's instances and SES's SMTP endpoint stay on IPv4.
         internet -= {("load", "443"), ("identity_mail", "${local.contract.identity.smtp.port}")}
@@ -122,14 +123,14 @@ class TheWayOutOverIpv6(unittest.TestCase):
 
 
 class NoTaskHoldsAPublicAddress(unittest.TestCase):
-    """Every task of both stacks sits in the private subnets with no public IPv4 address and goes out through the NAT
+    """Every task of the stacks sits in the private subnets with no public IPv4 address and goes out through the NAT
     instance: the services, the one-off tasks (pre-deploy.sh, probe.sh) and so the runs, which take the daemon's network
     (dagster.yaml use_current_ecs_task_config) and give it to their Pipes tasks (collect_lane.child_task_kwargs). A
     lane or check that must keep its own address is an exception the contract names (network.egress.exceptions): the load
     test's instances alone, which the launcher starts in the public subnets with their own group, but for
     a scenario whose egress is nat (the login's), which it starts in the NAT's private subnet."""
 
-    STACKS = (STACK, PLATFORM / "infra" / "aws-lakekeeper")
+    STACKS = (BASE, STACK, PLATFORM / "infra" / "aws-lakekeeper")
 
     def test_no_service_and_no_one_off_task_asks_for_a_public_address(self) -> None:
         contract = aws_stack.contract()
@@ -158,10 +159,10 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
             for name, service in aws_stack.stack(directory)["resource"].get("aws_ecs_service", {}).items():
                 [network] = service["network_configuration"]
                 self.assertIs(network["assign_public_ip"], False, f"{directory.name}: {name}")
-                self.assertIn(network["subnets"], ("${[for subnet in aws_subnet.private : subnet.id]}", "${local.subnets}",
+                self.assertIn(network["subnets"], ("${[for subnet in data.aws_subnet.private : subnet.id]}", "${local.subnets}",
                                                    "${local.dagster_processes[each.key].subnets}",
                                                    # Identity: two zones from two copies, else the NAT's.
-                                                   "${local.identity_service.scaling.min_tasks > 1 ? [for subnet in aws_subnet.private : subnet.id] : local.egress_subnets}",
+                                                   "${local.identity_service.scaling.min_tasks > 1 ? [for subnet in data.aws_subnet.private : subnet.id] : local.egress_subnets}",
                                                    # The data API: one task, in the NAT's zone (W136).
                                                    "${local.egress_subnets}",
                                                    # Lakekeeper's catalog and authz: their database's zone or zones.
@@ -179,7 +180,7 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
             self.assertEqual(network["subnets"], "${local.egress_subnets}", name)
         self.assertIn(egress["nat"]["zone"], aws_stack.contract()["network"]["private_subnets"])
         # Both Single-AZ databases are pinned to that zone too.
-        platform = aws_stack.stack(STACK)["resource"]["aws_db_instance"]["platform"]
+        platform = aws_stack.stack(BASE)["resource"]["aws_db_instance"]["platform"]
         self.assertEqual(platform["availability_zone"], "${local.database.multi_az ? null : local.contract.network.egress.nat.zone}")
         catalog = aws_stack.stack(PLATFORM / "infra" / "aws-lakekeeper")["resource"]["aws_db_instance"]["catalog"]
         self.assertEqual(catalog["availability_zone"], "${local.own.multi_az ? null : local.platform.network.egress.nat.zone}")
@@ -201,7 +202,7 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
         # R2 through the NAT across a zone (CloudTrail RunTask 12-15: 119 checks, 61 of them in ap-northeast-2a, the NAT in
         # 2c; Cost Explorer APN2-DataTransfer-Regional-Bytes 0.4 USD a day on 12-12..14, 4.8 on 12-15).
         self.assertEqual(aws_stack.stack(STACK)["locals"]["egress_subnets"],
-                         ["${aws_subnet.private[local.contract.network.egress.nat.zone].id}"])
+                         ["${data.aws_subnet.private[local.contract.network.egress.nat.zone].id}"])
         lakekeeper = PLATFORM / "infra" / "aws-lakekeeper"
         self.assertEqual(aws_stack.stack(lakekeeper)["locals"]["egress_subnets"], "${sort(data.aws_subnets.egress.ids)}")
         for directory in self.STACKS:

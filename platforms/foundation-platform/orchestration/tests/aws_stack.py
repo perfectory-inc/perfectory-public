@@ -1,4 +1,4 @@
-"""The AWS stack (infra/aws/*.tf) and the AWS Dagster instance as their parsers read them, for the tests
+"""The AWS stacks (infra/aws-base and infra/aws) and the AWS Dagster instance as their parsers read them, for the tests
 that hold their rules.
 
 Parsed by the pinned conftest (aqua.yaml, installed by aqua as scripts/ci/conftest.sh does),
@@ -21,6 +21,7 @@ import sys
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 ROOT = PLATFORM.parents[1]
 STACK = PLATFORM / "infra" / "aws"
+BASE = PLATFORM / "infra" / "aws-base"
 CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
 INSTANCE = PLATFORM / "orchestration" / "deploy" / "dagster.yaml"
 # A traversal: a root name, then `.name` or `[index]` steps (hclsyntax.ScopeTraversalExpr).
@@ -37,13 +38,38 @@ def _parse(parser: str, paths: list[pathlib.Path]) -> list[dict]:
 
 
 @functools.cache
-def stack(directory: pathlib.Path = STACK) -> dict:
-    """Every block of a stack's files by kind (the platform stack's unless another directory is given):
+def stack(directory: pathlib.Path | None = None) -> dict:
+    """The blocks of a stack's files (`files_of`); with no directory, the platform's two, the base and what stands on it, as
+    one: what the second finds by name (`data.<type>.<name>`) is the base's resource of that address, so who names a
+    resource is seen across the two."""
+    if directory:
+        return files_of(sorted(directory.glob("*.tf")))
+    base, own = files_of(sorted(BASE.glob("*.tf"))), files_of(sorted(STACK.glob("*.tf")))
+    looked_up = [f"{type_}.{name}" for type_, named in own["data"].items() for name in named if name in base["resource"].get(type_, {})]
+    text = json.dumps(own)
+    for address in looked_up:
+        text = re.sub(rf"\bdata\.{re.escape(address)}\b", address, text)
+    own = json.loads(text)
+    for address in looked_up:
+        type_, name = address.split(".")
+        del own["data"][type_][name]
+    merged = {kind: {} for kind in base if kind != "terraform"} | {"terraform": base["terraform"] + own["terraform"]}
+    for part in (base, own):
+        for kind in ("resource", "data", "ephemeral"):
+            for type_, named in part[kind].items():
+                merged[kind].setdefault(type_, {}).update(named)
+        for kind in ("variable", "output", "module", "locals", "provider"):
+            merged[kind].update(part[kind])
+    return merged
+
+
+def files_of(paths: list[pathlib.Path]) -> dict:
+    """Every block of the files by kind:
     resource, data and ephemeral as {type: {name: body}}, variable, output and module as {name: body}, locals as
     {name: value}, terraform as its blocks and provider as {name: [body]}."""
     merged: dict = {"resource": {}, "data": {}, "ephemeral": {}, "variable": {}, "output": {}, "module": {}, "locals": {},
                     "terraform": [], "provider": {}}
-    for entry in _parse("hcl2", sorted(directory.glob("*.tf"))):
+    for entry in _parse("hcl2", paths):
         contents = entry["contents"]
         for kind in ("resource", "data", "ephemeral"):
             for type_, named in contents.get(kind, {}).items():
@@ -78,7 +104,7 @@ def contract() -> dict:
     return json.loads(CONTRACT.read_text(encoding="utf-8"))
 
 
-def blocks(directory: pathlib.Path = STACK) -> list[tuple[str, dict]]:
+def blocks(directory: pathlib.Path | None = None) -> list[tuple[str, dict]]:
     """(address, body) of every resource, data and ephemeral block and every local, e.g.
     ("aws_iam_role.dagster", {...}), ("data.aws_iam_policy_document.dagster", {...}), ("local.dagster_secrets", [...])."""
     found = []
@@ -89,7 +115,7 @@ def blocks(directory: pathlib.Path = STACK) -> list[tuple[str, dict]]:
     return found
 
 
-def body(address: str, directory: pathlib.Path = STACK):
+def body(address: str, directory: pathlib.Path | None = None):
     return dict(blocks(directory))[address]
 
 
@@ -137,7 +163,7 @@ def _without_strings(text: str) -> str:
     return "".join(out)
 
 
-def statements(policy_document: str, directory: pathlib.Path = STACK) -> dict[str, dict]:
+def statements(policy_document: str, directory: pathlib.Path | None = None) -> dict[str, dict]:
     """The statements of a policy document data block, by sid."""
     return {statement.get("sid", ""): statement for statement in body(policy_document, directory)["statement"]}
 

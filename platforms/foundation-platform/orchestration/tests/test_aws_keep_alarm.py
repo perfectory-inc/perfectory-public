@@ -54,7 +54,7 @@ class WhatCannotBeTakenBackIsTold(unittest.TestCase):
             self.assertIn(region, json.dumps(allowed["resources"]))
 
     def test_both_databases_carry_the_keep_tag_and_so_do_their_snapshots(self) -> None:
-        for address, stack, contract in (("aws_db_instance.platform", aws_stack.STACK, "local.contract"), ("aws_db_instance.catalog", LAKEKEEPER, "local.platform")):
+        for address, stack, contract in (("aws_db_instance.platform", aws_stack.BASE, "local.contract"), ("aws_db_instance.catalog", LAKEKEEPER, "local.platform")):
             instance = body(address, stack)
             self.assertIn(f"{contract}.ci.root.keep_tag", json.dumps(instance["tags"]), address)
             self.assertIs(instance["copy_tags_to_snapshot"], True, address)

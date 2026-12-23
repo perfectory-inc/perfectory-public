@@ -23,7 +23,7 @@ locals {
 resource "aws_security_group" "restore_sign_in" {
   name        = local.restore_sign_in
   description = "The restore drill sign-in: no inbound; out to the copy alone once it runs"
-  vpc_id      = aws_vpc.platform.id
+  vpc_id      = data.aws_vpc.platform.id
 }
 
 resource "aws_vpc_security_group_egress_rule" "restore_sign_in_copy" {
@@ -31,11 +31,11 @@ resource "aws_vpc_security_group_egress_rule" "restore_sign_in_copy" {
   ip_protocol                  = "tcp"
   from_port                    = 5432
   to_port                      = 5432
-  referenced_security_group_id = aws_security_group.restore_drill.id
+  referenced_security_group_id = data.aws_security_group.restore_drill.id
 }
 
 resource "aws_vpc_security_group_ingress_rule" "restore_drill_from_sign_in" {
-  security_group_id            = aws_security_group.restore_drill.id
+  security_group_id            = data.aws_security_group.restore_drill.id
   ip_protocol                  = "tcp"
   from_port                    = 5432
   to_port                      = 5432
@@ -53,7 +53,7 @@ data "aws_iam_policy_document" "restore_sign_in_execution" {
     actions = ["secretsmanager:GetSecretValue"]
     resources = [
       aws_secretsmanager_secret.identity_masterkey.arn,
-      aws_secretsmanager_secret.identity_database.arn,
+      data.aws_secretsmanager_secret.identity_database.arn,
       aws_secretsmanager_secret.identity_load_clients.arn,
     ]
   }

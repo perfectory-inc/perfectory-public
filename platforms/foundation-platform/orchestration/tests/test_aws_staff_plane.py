@@ -75,7 +75,7 @@ class StaffPlaneOnAws(unittest.TestCase):
         self.assertIn('{ containerName = "console", condition = "START" }', definitions[definitions.index('"cloudflared"'):])
 
     def test_the_bootstrap_makes_the_session_login_and_its_table(self) -> None:
-        bootstrap = (aws_stack.STACK / "foundation-bootstrap.sql").read_text(encoding="utf-8")
+        bootstrap = (aws_stack.BASE / "foundation-bootstrap.sql").read_text(encoding="utf-8")
         self.assertIn(f"CREATE ROLE {STAFF['session_username']}", bootstrap)
         self.assertIn(f"CREATE SCHEMA IF NOT EXISTS tower_sessions AUTHORIZATION {STAFF['session_username']}", bootstrap)
         self.assertIn(f"ALTER TABLE tower_sessions.session OWNER TO {STAFF['session_username']}", bootstrap)

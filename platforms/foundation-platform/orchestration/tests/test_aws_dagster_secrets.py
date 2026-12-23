@@ -140,7 +140,12 @@ class RunsCarryNoneOfDagstersRights(unittest.TestCase):
 
 class TheRolloutMovesTheServiceLast(unittest.TestCase):
     def test_the_rollout_migrates_before_the_service_moves(self) -> None:
-        self.assertIn("${terraform_data.database_migrate}", body("aws_ecs_service.dagster")["depends_on"])
+        # The steps are the base stack's, applied whole before the stack whose services read what they made.
+        self.assertIn("terraform_data.database_migrate", dict(aws_stack.blocks(aws_stack.BASE)))
+        self.assertEqual(aws_stack.contract()["ci"]["stacks"]["platform"]["after"], "base")
+        job = aws_stack.yaml_file(aws_stack.ROOT / ".github" / "workflows" / "aws-apply.yml")["jobs"]["platform"]
+        self.assertIn("base", job["needs"])
+        self.assertIn("needs.base.result == 'success'", job["if"])
         self.assertIn("${terraform_data.database_bootstrap}", body("terraform_data.database_migrate")["depends_on"])
         self.assertEqual([step["name"] for step in body("local.migrate_steps")], ["open", "migrate", "grants", "finalize"])
 

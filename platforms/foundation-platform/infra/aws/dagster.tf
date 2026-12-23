@@ -1,5 +1,5 @@
 # Dagster on AWS: its cluster, its always-on services (the webserver and the daemon, each its own), the roles its run
-# tasks may carry, and the alarms that say one is not running. Its database is platform-database.tf's. Names and sizes
+# tasks may carry, and the alarms that say one is not running. Its database is infra/aws-base platform-database.tf's. Names and sizes
 # are the contract's (config/aws-platform.contract.json: ecs, dagster, alarms); the image is the release's Dagster
 # image by digest, given at apply time. Collectors move in from A2, one at a time.
 
@@ -37,6 +37,15 @@ variable "dagster_service_image" {
   type        = string
   validation {
     condition     = startswith(var.dagster_service_image, "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(var.dagster_service_image, "${local.contract.images.repository}@")))
+    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+  }
+}
+
+variable "runtime_image" {
+  description = "The release's AWS runtime image by digest, from a verified record (scripts/deploy/aws-release-images.py writes it): the staff API runs from it. infra/aws-base migrates with the same one."
+  type        = string
+  validation {
+    condition     = startswith(var.runtime_image, "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(var.runtime_image, "${local.contract.images.repository}@")))
     error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
   }
 }
@@ -109,7 +118,7 @@ resource "aws_iam_role_policy_attachment" "dagster_execution" {
 data "aws_iam_policy_document" "dagster_execution" {
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.dagster_database.arn]
+    resources = [data.aws_secretsmanager_secret.dagster_database.arn]
   }
 }
 
@@ -223,7 +232,7 @@ data "aws_iam_policy_document" "run_execution" {
   statement {
     sid       = "InjectTheDatabaseRolePassword"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.dagster_database.arn]
+    resources = [data.aws_secretsmanager_secret.dagster_database.arn]
   }
 }
 
@@ -236,11 +245,11 @@ resource "aws_iam_role_policy" "run_execution" {
 locals {
   # The database role's password, by reference: a task definition holds the secret's ARN, never the value,
   # and never the master user's. The service and every run task (dagster.yaml's run_launcher) name this one.
-  dagster_password = "${aws_secretsmanager_secret.dagster_database.arn}:password::"
+  dagster_password = "${data.aws_secretsmanager_secret.dagster_database.arn}:password::"
   # Where Dagster's storage is: the service, the code servers (code-servers.tf) and every run task.
   dagster_database_environment = [
-    { name = "DAGSTER_PG_HOST", value = aws_db_instance.platform.address },
-    { name = "DAGSTER_PG_PORT", value = tostring(aws_db_instance.platform.port) },
+    { name = "DAGSTER_PG_HOST", value = data.aws_db_instance.platform.address },
+    { name = "DAGSTER_PG_PORT", value = tostring(data.aws_db_instance.platform.port) },
     { name = "DAGSTER_PG_DB", value = local.database.name },
     { name = "DAGSTER_PG_USERNAME", value = local.database.app_username },
   ]
@@ -294,7 +303,7 @@ locals {
       minimum_healthy_percent = 100
       maximum_percent         = 200
 
-      # In the NAT's and the databases' zone, as every one-copy service (main.tf egress_subnets).
+      # In the NAT's and the databases' zone, as every one-copy service (base.tf egress_subnets).
       subnets = local.egress_subnets
     }
     daemon = {
@@ -340,7 +349,6 @@ resource "aws_ecs_task_definition" "dagster" {
     }),
   ])
   # The role's secret has its value before a task reads it.
-  depends_on = [aws_secretsmanager_secret_version.dagster_database]
 }
 
 # Until 2026-11-27 one service (`dagster`) ran both processes in one task. It moves to the daemon's address,
@@ -387,22 +395,21 @@ resource "aws_ecs_service" "dagster" {
   }
   network_configuration {
     subnets          = local.dagster_processes[each.key].subnets
-    security_groups  = [aws_security_group.tasks.id]
+    security_groups  = [data.aws_security_group.tasks.id]
     assign_public_ip = false
   }
   # The apply waits until the new task runs and fails if ECS rolled the deployment back (AWS provider
   # 6.72.0 waitServiceStable: ROLLBACK_SUCCESSFUL is an error), so a green apply means the new task runs.
   wait_for_steady_state = true
   # ECS injects the password when a task starts: a new password starts the service again, after the
-  # bootstrap set it (depends_on below).
+  # base stack's bootstrap set it.
   force_new_deployment = true
   triggers = {
     database_password = local.database.password_versions.dagster_database
   }
-  # The rollout migrates first: the service moves to a new task definition only after the bootstrap and
-  # the migrate task (foundation-database.tf) exited 0. Its runs ask for the
+  # The base stack, applied before this one, has migrated the database. The runs ask for the
   # contract's run capacity (dagster.yaml run_task_kwargs), so the cluster offers it first.
-  depends_on = [terraform_data.database_migrate, aws_ecs_cluster_capacity_providers.platform]
+  depends_on = [aws_ecs_cluster_capacity_providers.platform]
   # One daemon; the webserver starts at its scaling's minimum, then Application Auto Scaling sets its count within the
   # contract's bounds (autoscaling.tf), so no apply resets it. A new capacity provider replaces the service: ECS does
   # not move a service from the Fargate launch type to a Fargate capacity provider in place (UpdateService's valid
@@ -484,8 +491,8 @@ resource "aws_cloudwatch_event_rule" "near_limit_contributor" {
 
 resource "aws_cloudwatch_event_target" "near_limit_contributor" {
   rule     = aws_cloudwatch_event_rule.near_limit_contributor.name
-  arn      = aws_sns_topic.alarms.arn
-  role_arn = aws_iam_role.alarm_ok.arn
+  arn      = data.aws_sns_topic.alarms.arn
+  role_arn = data.aws_iam_role.alarm_ok.arn
   input_transformer {
     input_paths = {
       alarm   = "$.detail.alarmName", time = "$.detail.state.timestamp",

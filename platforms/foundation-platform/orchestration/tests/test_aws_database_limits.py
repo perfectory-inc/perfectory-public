@@ -37,7 +37,7 @@ WITHOUT = {
 def logins() -> dict[str, dict[str, str]]:
     """Each login the stack's bootstraps make, and the limits set on it."""
     found: dict[str, dict[str, str]] = {}
-    for path in sorted(aws_stack.STACK.glob("*bootstrap.sql")):
+    for path in sorted((*aws_stack.BASE.glob("*bootstrap.sql"), *aws_stack.STACK.glob("*bootstrap.sql"))):
         sql = re.sub(r"--.*", "", path.read_text(encoding="utf-8"))
         for name in re.findall(r"ALTER ROLE :?\"?(\w+)\"? WITH LOGIN", sql):
             found[name] = dict(re.findall(rf"ALTER ROLE {name} SET (\w+) = '(\w+)';", sql))
@@ -71,7 +71,7 @@ class TheDatabaseLogHoldsNoPassword(unittest.TestCase):
     """The databases log each slow statement (contract database.slow_statements), so no password may be in one."""
 
     def test_a_password_is_a_bound_value_and_never_in_a_statement(self) -> None:
-        for path in (*sorted(aws_stack.STACK.glob("*bootstrap.sql")), CATALOG / "database-bootstrap.sql"):
+        for path in (*sorted((*aws_stack.BASE.glob("*bootstrap.sql"), *aws_stack.STACK.glob("*bootstrap.sql"))), CATALOG / "database-bootstrap.sql"):
             with self.subTest(file=path.name):
                 sql = re.sub(r"--.*", "", path.read_text(encoding="utf-8"))
                 self.assertNotIn(" PASSWORD ", sql)
@@ -80,18 +80,18 @@ class TheDatabaseLogHoldsNoPassword(unittest.TestCase):
                 self.assertEqual([name.strip(":\"") for name in logins], [name.strip(":'") for name in set_for])
 
     def test_each_bootstrap_reads_the_password_function_first(self) -> None:
-        for path in sorted((*aws_stack.STACK.glob("*.tf"), *CATALOG.glob("*.tf"))):
+        for path in sorted((*aws_stack.BASE.glob("*.tf"), *aws_stack.STACK.glob("*.tf"), *CATALOG.glob("*.tf"))):
             source = path.read_text(encoding="utf-8")
             for name in re.findall(r'file\("\$\{path\.module\}/([\w-]*bootstrap\.sql)"\)', source):
                 with self.subTest(file=path.name, sql=name):
-                    self.assertRegex(source, r'"\$\{(local\.role_password_sql|file\("\$\{path\.module\}/\.\./aws/role-password\.sql"\))\}'
+                    self.assertRegex(source, r'"\$\{(local\.role_password_sql|file\("\$\{path\.module\}/\.\./aws-base/role-password\.sql"\))\}'
                                              r'\$\{file\("\$\{path\.module\}/' + re.escape(name))
 
     def test_both_databases_log_slow_statements_without_their_values(self) -> None:
         parameters = aws_stack.contract()["database"]["slow_statements"]["parameters"]
         self.assertEqual({name: parameters[name] for name in ("log_parameter_max_length", "log_error_verbosity", "log_min_error_statement")},
                          {"log_parameter_max_length": "0", "log_error_verbosity": "terse", "log_min_error_statement": "panic"})
-        for stack, name in ((aws_stack.STACK, "platform"), (CATALOG, "catalog")):
+        for stack, name in ((aws_stack.BASE, "platform"), (CATALOG, "catalog")):
             with self.subTest(database=name):
                 database = aws_stack.body(f"aws_db_instance.{name}", stack)
                 self.assertEqual(database["enabled_cloudwatch_logs_exports"], ["postgresql"])

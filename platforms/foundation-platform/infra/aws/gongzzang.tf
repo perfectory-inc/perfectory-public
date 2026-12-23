@@ -22,7 +22,7 @@ locals {
   gongzzang_secret    = aws_secretsmanager_secret.gongzzang.arn
   gongzzang_placed    = aws_secretsmanager_secret.gongzzang_placed.arn
   gongzzang_db_url = { for login in ["api", "web", "migrator"] : login =>
-  "postgres://${local.gongzzang_database.logins[login]}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.gongzzang_database.name}" }
+  "postgres://${local.gongzzang_database.logins[login]}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.gongzzang_database.name}" }
   gongzzang_logs = {
     logDriver = "awslogs"
     options = {
@@ -105,7 +105,7 @@ resource "aws_iam_role_policy" "gongzzang_execution" {
 resource "aws_security_group" "gongzzang" {
   name        = local.gongzzang.task.security_group
   description = "Gongzzang task: the tunnel out, nothing in"
-  vpc_id      = aws_vpc.platform.id
+  vpc_id      = data.aws_vpc.platform.id
 }
 
 resource "aws_vpc_security_group_egress_rule" "gongzzang_tunnel" {
@@ -242,7 +242,7 @@ resource "aws_ecs_service" "gongzzang" {
   }
   network_configuration {
     subnets          = local.egress_subnets
-    security_groups  = [aws_security_group.tasks.id, aws_security_group.gongzzang.id]
+    security_groups  = [data.aws_security_group.tasks.id, aws_security_group.gongzzang.id]
     assign_public_ip = false
   }
   wait_for_steady_state = true
@@ -254,7 +254,7 @@ resource "aws_ecs_service" "gongzzang" {
 }
 
 # The database's rollout, one one-off task of four steps in order, each after the one before exited 0 (as the
-# platform's migrate task, foundation-database.tf):
+# platform's migrate task, infra/aws-base foundation-database.tf):
 #   bootstrap   the master, on `postgres`: the logins, their passwords, the group roles the migrations grant to, and the
 #               database (gongzzang-bootstrap.sql).
 #   open        the master, on the database: PostGIS, which only the master may create on RDS, and the migrator's
@@ -287,7 +287,7 @@ data "aws_iam_policy_document" "gongzzang_migrate_execution" {
   statement {
     sid       = "InjectItsPasswords"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_db_instance.platform.master_user_secret[0].secret_arn, aws_secretsmanager_secret.gongzzang.arn]
+    resources = [data.aws_db_instance.platform.master_user_secret[0].secret_arn, aws_secretsmanager_secret.gongzzang.arn]
   }
 }
 
@@ -295,16 +295,6 @@ resource "aws_iam_role_policy" "gongzzang_migrate_execution" {
   name   = "database-gongzzang"
   role   = aws_iam_role.gongzzang_migrate_execution.id
   policy = data.aws_iam_policy_document.gongzzang_migrate_execution.json
-}
-
-moved {
-  from = aws_iam_role.one_off_execution["gongzzang"]
-  to   = aws_iam_role.gongzzang_migrate_execution
-}
-
-moved {
-  from = aws_iam_role_policy.one_off_execution["gongzzang"]
-  to   = aws_iam_role_policy.gongzzang_migrate_execution
 }
 
 resource "aws_ecs_task_definition" "gongzzang_migrate" {
@@ -353,12 +343,11 @@ resource "terraform_data" "gongzzang_migrate" {
   }
   provisioner "local-exec" {
     interpreter = ["bash"]
-    command     = "${path.module}/pre-deploy.sh"
-    environment = merge(local.one_off_run_environment.database_migrate, {
+    command     = "${path.module}/../aws-base/pre-deploy.sh"
+    environment = merge(local.one_off_run_environment, {
       TASK_DEFINITION = "${aws_ecs_task_definition.gongzzang_migrate[0].family}:${aws_ecs_task_definition.gongzzang_migrate[0].revision}"
     })
   }
-  depends_on = [terraform_data.database_bootstrap]
 }
 
 # A signed-in member's listing list, read once every service it goes through runs its new definition: a load member signs
@@ -374,7 +363,7 @@ resource "terraform_data" "gongzzang_sign_in_proof" {
   ]
   provisioner "local-exec" {
     interpreter = ["bash"]
-    command     = "${path.module}/pre-deploy.sh"
+    command     = "${path.module}/../aws-base/pre-deploy.sh"
     environment = merge(local.identity_run_environment, {
       TASK_DEFINITION = "${aws_ecs_task_definition.load.family}:${aws_ecs_task_definition.load.revision}"
       SECURITY_GROUP  = aws_security_group.load.id

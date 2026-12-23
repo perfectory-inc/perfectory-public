@@ -439,6 +439,8 @@ def state_key(c: dict, name: str, stack: dict) -> str:
         return json.loads((PLATFORM / "config" / f"lakekeeper-{stack['environment']}.contract.json").read_text(encoding="utf-8"))["state_key"]
     if name == "ci-root":
         return c["ci"]["root"]["state_key"]
+    if stack.get("state_key"):
+        return stack["state_key"]
     return c["ci"]["state_key"] if stack["applied_by"] == "iam" else c["state"]["key"]
 
 

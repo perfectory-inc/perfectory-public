@@ -66,8 +66,8 @@ resource "aws_cloudwatch_event_rule" "break_glass_read" {
 
 resource "aws_cloudwatch_event_target" "break_glass_read" {
   rule     = aws_cloudwatch_event_rule.break_glass_read.name
-  arn      = aws_sns_topic.alarms.arn
-  role_arn = aws_iam_role.alarm_ok.arn
+  arn      = data.aws_sns_topic.alarms.arn
+  role_arn = data.aws_iam_role.alarm_ok.arn
   input_transformer {
     input_paths = { who = "$.detail.userIdentity.arn", at = "$.time" }
     # A literal template, as the alarms' OK: jsonencode would escape a placeholder's angle brackets.

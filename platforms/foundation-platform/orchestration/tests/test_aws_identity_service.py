@@ -144,9 +144,9 @@ class IdentityOnAws(unittest.TestCase):
         # (its own Zitadel sends the test mail) as the service; the rule on the service's group alone stranded the test.
         self.assertEqual(egress["security_group_id"], "${aws_security_group.identity_mail.id}")
         infra = aws_stack.PLATFORM / "infra" / "aws"
-        self.assertIn("security_groups  = [aws_security_group.tasks.id, aws_security_group.identity.id, aws_security_group.identity_mail.id]",
+        self.assertIn("security_groups  = [data.aws_security_group.tasks.id, aws_security_group.identity.id, aws_security_group.identity_mail.id]",
                       (infra / "identity.tf").read_text(encoding="utf-8"))
-        self.assertIn('SECURITY_GROUP  = join(",", [aws_security_group.tasks.id, aws_security_group.identity_mail.id])',
+        self.assertIn('SECURITY_GROUP  = join(",", [data.aws_security_group.tasks.id, aws_security_group.identity_mail.id])',
                       (infra / "identity-config.tf").read_text(encoding="utf-8"))
         # W130c: the Cloudflare role (infra/aws-ci ReadTheAccessClient) is its one reader; the slot refuses the rest.
         only = statements("data.aws_iam_policy_document.access_client")["OnlyTheCloudflareRoleReads"]
@@ -442,8 +442,6 @@ class IdentityOnAws(unittest.TestCase):
         depends = body("aws_ecs_service.identity")["depends_on"]
         for step in ("${terraform_data.identity_setup}", "${terraform_data.identity_migrate}", "${terraform_data.identity_config}"):
             self.assertIn(step, depends)
-        for step in ("terraform_data.identity_setup", "terraform_data.identity_migrate"):
-            self.assertIn("${terraform_data.database_bootstrap}", body(step)["depends_on"])
         # The configuration needs the instance the setup made, never the service; a new run restarts the service.
         self.assertIn("${terraform_data.identity_setup}", body("terraform_data.identity_config")["depends_on"])
         self.assertNotIn("terraform_data.identity_config", reaching("aws_ecs_service.identity"))

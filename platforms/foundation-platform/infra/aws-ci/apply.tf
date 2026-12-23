@@ -42,7 +42,7 @@ data "aws_iam_policy_document" "apply_services" {
     }
   }
 
-  # The network: the VPC, its subnets, routes, gateways, addresses and security groups (infra/aws main.tf, egress.tf).
+  # The network: the VPC, its subnets, routes, gateways, addresses and security groups (infra/aws-base main.tf, egress.tf).
   statement {
     sid = "ManageTheNetwork"
     actions = [
@@ -200,7 +200,7 @@ data "aws_iam_policy_document" "apply_services" {
     resources = ["*"]
   }
 
-  # The platform's backups (contract backup, infra/aws/backup.tf): its vaults, plan, selection and restore testing, in
+  # The platform's backups (contract backup, infra/aws-base/backup.tf): its vaults, plan, selection and restore testing, in
   # the account's Region and the copy's (W130), by name: no job is started from here (a copy, a backup or a restore
   # runs only by the plan, with the backup role, whose boundary keeps a copy in the account: NoBackupCopyOutOfTheAccount),
   # no recovery point is deleted and no vault's lock is lifted (SetTheVaultsOneLock). A vault's access or sharing policy and a restore access vault
@@ -264,7 +264,7 @@ data "aws_iam_policy_document" "apply_serving" {
   # (aws-plan 2026-12-19 23:42Z, past aws-stack.py's 90% margin). The apply role holds 8 policies here and 3 of the fixed
   # layer's (ReadOnlyAccess, its reads, the AI node's guard); aws-stack.py over_attached holds them to the account's
   # quota on every plan.
-  # The audit chain's bucket (infra/aws audit.tf), made and kept by its name. No bucket policy: the
+  # The audit chain's bucket (infra/aws-base audit.tf), made and kept by its name. No bucket policy: the
   # ceiling refuses one (NoSharingUserKeyOrTrust), and none is needed (only IAM policies of this account name the bucket).
   statement {
     sid       = "KeepTheAuditBucket"
@@ -350,7 +350,7 @@ data "aws_iam_policy_document" "apply_watch" {
   }
 
   # The one rule outside the account's Region: it carries the alarms of us-east-1 (CloudFront's metrics are there alone)
-  # to this Region's bus (infra/aws alarm-channel.tf alarm_state_global).
+  # to this Region's bus (infra/aws-base alarm-channel.tf alarm_state_global).
   statement {
     sid       = "RelayTheGlobalAlarms"
     actions   = ["events:DeleteRule", "events:PutRule", "events:PutTargets", "events:RemoveTargets", "events:TagResource", "events:UntagResource"]
@@ -371,7 +371,7 @@ data "aws_iam_policy_document" "apply_watch" {
     resources = [for name in [local.contract.budget.name, local.contract.ci.check.runner.budget.name] : "arn:aws:budgets::${local.account}:budget/${name}"]
   }
 
-  # Cost Anomaly Detection's monitor and its subscription (infra/aws cost-anomaly.tf, W141). Cost Explorer is global:
+  # Cost Anomaly Detection's monitor and its subscription (infra/aws-base cost-anomaly.tf, W141). Cost Explorer is global:
   # its calls are made in us-east-1, so no Region condition; its ARNs carry an id AWS picks, not a name.
   statement {
     sid = "KeepTheCostAnomalyMonitor"
@@ -380,7 +380,7 @@ data "aws_iam_policy_document" "apply_watch" {
     resources = ["arn:aws:ce::${local.account}:anomalymonitor/*", "arn:aws:ce::${local.account}:anomalysubscription/*"]
   }
 
-  # IAM Access Analyzer's external-access analyzer of the account (infra/aws access-analyzer.tf, W141), by the managed
+  # IAM Access Analyzer's external-access analyzer of the account (infra/aws-base access-analyzer.tf, W141), by the managed
   # names. Its findings are read with ReadOnlyAccess; the analyzer makes its
   # service-linked role (apply_identity, LetTheServicesMakeTheirOwnRoles).
   statement {
@@ -451,7 +451,7 @@ data "aws_iam_policy_document" "apply_keys" {
 }
 
 data "aws_iam_policy_document" "apply_nat" {
-  # The NAT instance the private subnets go out through (infra/aws nat.tf: fck-nat's module 1.6.1, W128 L3), held to
+  # The NAT instance the private subnets go out through (infra/aws-base nat.tf: fck-nat's module 1.6.1, W128 L3), held to
   # what that module makes (review 2026-12-04): its Auto Scaling group by the managed names, with the calls the
   # provider makes for it (6.72.0 internal/service/autoscaling/group.go); its launch template and fixed network
   # interface, made with the project's tag and kept only while they carry it. Auto Scaling launches the instance with

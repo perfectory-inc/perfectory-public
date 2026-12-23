@@ -187,7 +187,7 @@ class FoundationCiScopeTest(unittest.TestCase):
         area = "platforms/foundation-platform"
         reached = (
             f"{area}/migrations/20260719000001_foundation_platform_schema.sql",
-            f"{area}/infra/aws/foundation-runtime-grants-aws.sql",
+            f"{area}/infra/aws-base/foundation-runtime-grants-aws.sql",
             # A crate with a database test, one such a crate is built from, and the test frame itself.
             f"{area}/crates/foundation-outbox/src/lib.rs",
             f"{area}/crates/foundation-shared-kernel/src/lib.rs",
@@ -200,7 +200,7 @@ class FoundationCiScopeTest(unittest.TestCase):
         self.assertTrue(scope.reaches_database_tests(None), "unknown paths run")
         self.assertFalse(scope.reaches_database_tests([
             f"{area}/README.md", f"{area}/Cargo.lock", f"{area}/config/aws-platform.contract.json",
-            f"{area}/infra/aws/foundation-database.tf", "products/gongzzang/apps/web/page.tsx",
+            f"{area}/infra/aws-base/foundation-database.tf", "products/gongzzang/apps/web/page.tsx",
         ]))
 
     def test_the_release_dry_run_runs_only_when_started_by_hand(self) -> None:

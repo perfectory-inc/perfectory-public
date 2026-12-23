@@ -1,4 +1,4 @@
-"""The audit chain's AWS parts are made dark and hold only what they are given (infra/aws audit.tf, the
+"""The audit chain's AWS parts are made dark and hold only what they are given (infra/aws-base audit.tf, the
 contract's audit block, .github/workflows/audit-events.yml).
 
 What failing this prevents: a witness key any role of the account could sign with (a forged witness of
@@ -65,7 +65,7 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
                              ["${aws_secretsmanager_secret.foundation_audit_importer.arn}"], document)
         foundation = CONTRACT["database"]["foundation"]
         self.assertEqual(foundation["audit_importer_username"], "foundation_audit_importer")
-        bootstrap = (PLATFORM / "infra" / "aws" / "foundation-bootstrap.sql").read_text(encoding="utf-8")
+        bootstrap = (PLATFORM / "infra" / "aws-base" / "foundation-bootstrap.sql").read_text(encoding="utf-8")
         self.assertIn("ALTER ROLE foundation_audit_importer WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;\n"
                       "SELECT pg_temp.set_password('foundation_audit_importer', $1) \\bind :audit_importer_password \\g",
                       bootstrap)

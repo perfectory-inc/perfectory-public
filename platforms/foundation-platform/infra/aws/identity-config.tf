@@ -25,8 +25,8 @@ locals {
     # apply refuses an image that holds other bytes. Not the image's digest: a rebuild of the same files changes nothing.
     { name = "CONFIG_MAIN_SHA256", value = filesha256("${local.identity_config_directory}/main.tf") },
     { name = "CONFIG_LOCK_SHA256", value = filesha256("${local.identity_config_directory}/.terraform.lock.hcl") },
-    { name = "DATABASE_HOST", value = aws_db_instance.platform.address },
-    { name = "DATABASE_PORT", value = tostring(aws_db_instance.platform.port) },
+    { name = "DATABASE_HOST", value = data.aws_db_instance.platform.address },
+    { name = "DATABASE_PORT", value = tostring(data.aws_db_instance.platform.port) },
     { name = "DATABASE_NAME", value = local.zitadel.config_database },
     { name = "DATABASE_USER", value = local.zitadel.config_username },
     { name = "TF_VAR_zitadel_host", value = "localhost" },
@@ -169,7 +169,7 @@ resource "aws_secretsmanager_secret_policy" "identity_load_clients" {
 resource "aws_security_group" "identity" {
   name        = "${local.project}-identity"
   description = "The identity task: no inbound; out to the Cloudflare tunnel edge"
-  vpc_id      = aws_vpc.platform.id
+  vpc_id      = data.aws_vpc.platform.id
 }
 
 # cloudflared's connections to Cloudflare's edge (region1/region2.v2.argotunnel.com) are on port 7844, QUIC (UDP) first
@@ -193,7 +193,7 @@ resource "aws_vpc_security_group_egress_rule" "identity_tunnel" {
 resource "aws_security_group" "identity_mail" {
   name        = "${local.project}-identity-mail"
   description = "A task running Zitadel: out to the SES SMTP endpoint only"
-  vpc_id      = aws_vpc.platform.id
+  vpc_id      = data.aws_vpc.platform.id
 }
 
 resource "aws_vpc_security_group_egress_rule" "identity_smtp" {
@@ -319,8 +319,8 @@ resource "aws_ecs_task_definition" "identity_config" {
       ])
       secrets = [
         { name = "TF_VAR_admin_token", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:admin::" },
-        { name = "TF_VAR_state_passphrase", valueFrom = "${aws_secretsmanager_secret.identity_config.arn}:state_passphrase::" },
-        { name = "DATABASE_PASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_config.arn}:database::" },
+        { name = "TF_VAR_state_passphrase", valueFrom = "${data.aws_secretsmanager_secret.identity_config.arn}:state_passphrase::" },
+        { name = "DATABASE_PASSWORD", valueFrom = "${data.aws_secretsmanager_secret.identity_config.arn}:database::" },
         { name = "TF_VAR_smtp_user", valueFrom = "${local.identity_smtp_secret}:user::" },
         { name = "TF_VAR_smtp_password", valueFrom = "${local.identity_smtp_secret}:password::" },
         { name = "TF_VAR_member_idps", valueFrom = aws_secretsmanager_secret.identity_member_idps.arn },
@@ -365,7 +365,6 @@ resource "aws_ecs_task_definition" "identity_config" {
       logConfiguration = local.identity_logs
     },
   ])
-  depends_on = [aws_secretsmanager_secret_version.identity_config]
 
   # A record of a release before the identity-config image names none (a worker branch plans with main's last record):
   # nothing runs the configuration then, as with every later image (scripts/deploy/aws-release-images.py LATER_IMAGES).
@@ -380,11 +379,11 @@ resource "terraform_data" "identity_config" {
   }
   provisioner "local-exec" {
     interpreter = ["bash"]
-    command     = "${path.module}/pre-deploy.sh"
+    command     = "${path.module}/../aws-base/pre-deploy.sh"
     # Its own Zitadel sends the test mail, so it runs with the mail group too.
     environment = merge(local.identity_run_environment, {
       TASK_DEFINITION = "${aws_ecs_task_definition.identity_config.family}:${aws_ecs_task_definition.identity_config.revision}"
-      SECURITY_GROUP  = join(",", [aws_security_group.tasks.id, aws_security_group.identity_mail.id])
+      SECURITY_GROUP  = join(",", [data.aws_security_group.tasks.id, aws_security_group.identity_mail.id])
     })
   }
   depends_on = [terraform_data.identity_setup, aws_iam_role_policy.identity_config, aws_iam_role_policy.identity_execution, aws_secretsmanager_secret_version.identity_break_glass, aws_secretsmanager_secret_version.identity_staff_owner, aws_secretsmanager_secret_version.identity_synthetic]

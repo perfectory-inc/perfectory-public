@@ -17,7 +17,7 @@ import aws_stack
 INFRA = aws_stack.PLATFORM / "infra"
 CONFIG = aws_stack.PLATFORM / "config"
 # Every stack that makes, reads or writes a secret of the platform account.
-STACKS = ("aws", "aws-lakekeeper", "aws-ci", "aws-ci-root", "aws-mail-root", "cloudflare-tokens", "identity-edge")
+STACKS = ("aws-base", "aws", "aws-lakekeeper", "aws-ci", "aws-ci-root", "aws-mail-root", "cloudflare-tokens", "identity-edge")
 READS = re.compile(r"secretsmanager:(GetSecretValue|BatchGetSecretValue|Get\*|\*)$")
 WRITES = re.compile(r"secretsmanager:(PutSecretValue|\*)$")
 _FILE = re.compile(r'^\$\{jsondecode\(file\("\$\{path\.module\}/\.\./\.\./config/([^"]+)"\)\)((?:\.[a-z_]+)*)\}$')
@@ -40,7 +40,7 @@ class Unknown(Exception):
 
 @functools.cache
 def stack(name: str) -> dict:
-    return aws_stack.stack(INFRA / name)
+    return aws_stack.files_of(sorted((INFRA / name).glob("*.tf")))
 
 
 def _walk(value, path: str, env: dict):

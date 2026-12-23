@@ -12,7 +12,7 @@ data "aws_iam_policy_document" "outbox_relay" {
   statement {
     sid       = "ReadTheDatabaseRole"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_runtime.arn]
+    resources = [data.aws_secretsmanager_secret.foundation_runtime.arn]
   }
 }
 

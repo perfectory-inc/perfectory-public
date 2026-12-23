@@ -24,7 +24,7 @@ locals {
       awslogs-stream-prefix = local.staff_service.log_prefix
     }
   }
-  staff_database = "${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}"
+  staff_database = "${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.foundation.name}"
   # identity-api on the task's loopback (the container "identity" below).
   staff_identity_api = "http://127.0.0.1:${local.identity_service.api_port}"
   # The console's cutover (contract staff.console_cutover, W130c): the task joins the console tunnel and writes map edits
@@ -64,7 +64,7 @@ resource "aws_cloudwatch_log_group" "staff" {
 resource "aws_security_group" "staff" {
   name        = "${local.project}-staff"
   description = "The staff plane task: no inbound; out to the console tunnel edge at the cutover"
-  vpc_id      = aws_vpc.platform.id
+  vpc_id      = data.aws_vpc.platform.id
 }
 
 # Execution: pull, write the logs, inject the secrets (the runtime role's, the session login's and identity-api's
@@ -92,7 +92,7 @@ data "aws_iam_policy_document" "staff_execution" {
   statement {
     sid       = "InjectItsSecrets"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = concat([aws_secretsmanager_secret.foundation_staff.arn, aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.identity_database.arn], local.staff_cutover_secrets)
+    resources = concat([data.aws_secretsmanager_secret.foundation_staff.arn, aws_secretsmanager_secret.identity_results.arn, data.aws_secretsmanager_secret.identity_database.arn], local.staff_cutover_secrets)
   }
 }
 
@@ -163,11 +163,11 @@ resource "aws_ecs_task_definition" "staff" {
       essential = true
       environment = [
         { name = "IDENTITY_API_BIND_ADDR", value = "127.0.0.1:${local.identity_service.api_port}" },
-        { name = "IDENTITY_DATABASE_URL", value = "postgres://${local.identity.database.api}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.identity.database.name}?sslmode=require" },
+        { name = "IDENTITY_DATABASE_URL", value = "postgres://${local.identity.database.api}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.identity.database.name}?sslmode=require" },
         { name = "IDENTITY_ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
       ]
       secrets = [
-        { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:api::" },
+        { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.identity_database.arn}:api::" },
         { name = "IDENTITY_API_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
       ]
       linuxParameters  = { initProcessEnabled = true }
@@ -196,7 +196,7 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL", value = local.staff_map_edit_url },
       ] : [])
       secrets = concat([
-        { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_staff.arn}:password::" },
+        { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_staff.arn}:password::" },
         { name = "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
         ], local.staff_cutover ? [
         { name = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN", valueFrom = aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn },
@@ -226,7 +226,7 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "RUST_LOG", value = local.contract.logs.level },
       ]
       secrets = [
-        { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_staff.arn}:session_password::" },
+        { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_staff.arn}:session_password::" },
         { name = "DAWNEER_ZITADEL_PROJECT_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
         { name = "DAWNEER_ZITADEL_ORG_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:staff_org_id::" },
         { name = "OIDC_CLIENT_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${local.staff.console_name}_client_id::" },
@@ -275,7 +275,7 @@ resource "aws_ecs_service" "staff" {
   }
   network_configuration {
     subnets          = local.egress_subnets
-    security_groups  = [aws_security_group.tasks.id, aws_security_group.staff.id]
+    security_groups  = [data.aws_security_group.tasks.id, aws_security_group.staff.id]
     assign_public_ip = false
   }
   # A green apply means the new task runs.
@@ -287,7 +287,7 @@ resource "aws_ecs_service" "staff" {
     configuration     = local.identity_configuration
   }
   # After the identity configuration: the task reads its results' keys (a new one is there only once it has run).
-  depends_on = [terraform_data.database_bootstrap, terraform_data.database_migrate, aws_ecs_service.identity, terraform_data.identity_config, aws_iam_role_policy.staff_execution]
+  depends_on = [aws_ecs_service.identity, terraform_data.identity_config, aws_iam_role_policy.staff_execution]
 
   lifecycle {
     enabled = local.staff_runs

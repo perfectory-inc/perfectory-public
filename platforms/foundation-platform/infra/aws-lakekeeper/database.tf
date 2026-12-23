@@ -2,7 +2,7 @@
 # ones): the catalog's (Lakekeeper) and authz's (OpenFGA). Each login owns its database, so its own migrations
 # create its schema (Lakekeeper's five extensions are trusted on PostgreSQL 17, and upstream's migrate creates them
 # when the role has CREATE on the database). The bootstrap task makes the logins and databases as the instance's
-# master user, the way infra/aws/database-bootstrap.sql makes Dagster's. Passwords are generated at apply time and
+# master user, the way infra/aws-base/database-bootstrap.sql makes Dagster's. Passwords are generated at apply time and
 # written write-only: the state holds only the secrets' ARNs.
 #
 # They live on an instance of this stack's own, the contract's databases.instance: Single-AZ with automated backups and
@@ -244,7 +244,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       { name = "AUTHZ_USER", value = local.databases.authz.username },
       { name = "AUTHZ_DB", value = local.databases.authz.name },
       { name = "AUTHZ_LIMIT", value = tostring(local.databases.authz.connection_limit) },
-      { name = "BOOTSTRAP_SQL", value = "${file("${path.module}/../aws/role-password.sql")}${file("${path.module}/database-bootstrap.sql")}" },
+      { name = "BOOTSTRAP_SQL", value = "${file("${path.module}/../aws-base/role-password.sql")}${file("${path.module}/database-bootstrap.sql")}" },
     ])
     secrets = [
       { name = "PGPASSWORD", valueFrom = "${local.master_secret}:password::" },

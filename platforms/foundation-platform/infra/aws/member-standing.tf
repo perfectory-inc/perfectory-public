@@ -14,7 +14,7 @@ data "aws_iam_policy_document" "member_standing" {
   statement {
     sid       = "ReadTheMemberAndListingHoldRolesAndTheTaxOfficeKey"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_member.arn, aws_secretsmanager_secret.foundation_listing_holder.arn, aws_secretsmanager_secret.source[local.contract.member_api.business_registry_key].arn]
+    resources = [data.aws_secretsmanager_secret.foundation_member.arn, data.aws_secretsmanager_secret.foundation_listing_holder.arn, aws_secretsmanager_secret.source[local.contract.member_api.business_registry_key].arn]
   }
 }
 

@@ -4,7 +4,7 @@
 # own way out (restore-sign-in.tf).
 locals {
   ipv6_https = {
-    tasks              = aws_security_group.tasks.id
+    tasks              = data.aws_security_group.tasks.id
     check              = aws_security_group.check.id
     restore_validation = aws_security_group.restore_validation.id
   }

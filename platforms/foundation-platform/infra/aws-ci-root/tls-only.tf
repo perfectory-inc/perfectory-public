@@ -1,5 +1,5 @@
 # The buckets of the stacks CI applies answer over TLS only (AWS S3 security best practices, Security Hub S3.5): here and
-# not beside each bucket, because the ceiling lets no CI role set a bucket policy. The state bucket (infra/aws main.tf),
+# not beside each bucket, because the ceiling lets no CI role set a bucket policy. The state bucket (infra/aws-base main.tf),
 # the trail's (trail.tf) and the members' keys' (member-keys-guard.tf) say it in the policy they already have.
 
 locals {

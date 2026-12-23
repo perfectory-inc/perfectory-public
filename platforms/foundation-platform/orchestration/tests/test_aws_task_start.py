@@ -20,7 +20,7 @@ import aws_stack
 
 START = aws_stack.contract()["ecs"]["task_start"]
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-SCRIPT = aws_stack.STACK / "pre-deploy.sh"
+SCRIPT = aws_stack.BASE / "pre-deploy.sh"
 TASK = "arn:aws:ecs:ap-northeast-2:000000000000:task/synthetic/{}"
 # A fake `aws`: records each subcommand; run-task answers the next line of STARTS, the start's poll the next of STATES;
 # the task then has stopped with every container exited 0, or with FAILED's containers not.

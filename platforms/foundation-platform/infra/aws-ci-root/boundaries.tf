@@ -138,7 +138,7 @@ data "aws_iam_policy_document" "ceiling" {
     actions       = local.identity_writes
     not_resources = concat([local.ci_roles, local.ci_policies, local.service_linked_roles], local.managed_iam)
   }
-  # The state bucket's settings are the SSO profile's (infra/aws main.tf makes them; a change to them is an SSO apply),
+  # The state bucket's settings are the SSO profile's (infra/aws-base main.tf makes them; a change to them is an SSO apply),
   # so no apply can open the states or shorten their history.
   statement {
     sid    = "NeverTheStateBucketSettings"

@@ -38,12 +38,12 @@ data "aws_iam_policy_document" "privacy_erase" {
   statement {
     sid       = "ReadTheErasureRoles"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_erasure.arn]
+    resources = [data.aws_secretsmanager_secret.foundation_erasure.arn]
   }
   statement {
     sid       = "ListTheLedger"
     actions   = ["s3:ListBucket"]
-    resources = [aws_s3_bucket.audit.arn]
+    resources = [data.aws_s3_bucket.audit.arn]
     condition {
       test     = "StringLike"
       variable = "s3:prefix"
@@ -54,7 +54,7 @@ data "aws_iam_policy_document" "privacy_erase" {
   statement {
     sid       = "WriteTheResults"
     actions   = ["s3:PutObject"]
-    resources = ["${aws_s3_bucket.audit.arn}/${local.erasure_ledger.results_prefix}*"]
+    resources = ["${data.aws_s3_bucket.audit.arn}/${local.erasure_ledger.results_prefix}*"]
   }
   statement {
     sid       = "AskTheVendorForThePhotos"
@@ -213,7 +213,7 @@ resource "aws_sfn_state_machine" "privacy_erase" {
           NetworkConfiguration = {
             AwsvpcConfiguration = {
               Subnets        = local.egress_subnets
-              SecurityGroups = [aws_security_group.tasks.id]
+              SecurityGroups = [data.aws_security_group.tasks.id]
               AssignPublicIp = "DISABLED"
             }
           }

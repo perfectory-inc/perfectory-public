@@ -13,7 +13,7 @@ import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 GRANT_FILES = [PLATFORM / "infra" / "compose" / "grant-foundation-runtime.sql",
-               PLATFORM / "infra" / "aws" / "foundation-runtime-grants-aws.sql",
+               PLATFORM / "infra" / "aws-base" / "foundation-runtime-grants-aws.sql",
                *sorted((PLATFORM / "migrations").glob("*.sql"))]
 MEMBER_ROLE = "foundation_member"
 ERASE_ROLE = "foundation_member_erase"

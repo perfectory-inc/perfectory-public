@@ -4,7 +4,7 @@
 # block names everything; nothing is named here.
 #
 # What runs:
-# - the bootstrap task (foundation-database.tf) makes the `zitadel` and `identity` databases and their roles
+# - the bootstrap task (infra/aws-base foundation-database.tf) makes the `zitadel` and `identity` databases and their roles
 #   (identity-bootstrap.sql), with the passwords of the secret `identity.secrets.database`;
 # - the Zitadel setup task (`zitadel init`, then `zitadel setup`, every time Zitadel's image changes; Zitadel's docs,
 #   CLI: init once per lifecycle, setup for every version). On the first run setup creates the instance: the
@@ -36,14 +36,6 @@ locals {
   identity_runs     = var.identity_image != null
   identity_issuer   = jsondecode(file("${path.module}/../../../identity-platform/config/identity-runtime-endpoints.contract.json")).public_issuer
   identity_platform = "${path.module}/../../../identity-platform"
-  # The bootstrap task's environment names for the database secret's keys (identity-bootstrap.sql reads them).
-  identity_database_passwords = {
-    zitadel       = "ZITADEL_PASSWORD"
-    migrator      = "IDENTITY_MIGRATOR_PASSWORD"
-    api           = "IDENTITY_API_PASSWORD"
-    policy_worker = "IDENTITY_POLICY_WORKER_PASSWORD"
-    provisioner   = "IDENTITY_PROVISIONER_PASSWORD"
-  }
   # Zitadel and Login V2, one version (Zitadel's releases: the login is released with the core). Pinned here by digest
   # (tools/technology-versions.contract.json keeps it equal); run from their mirror in the release package (images.mirrors).
   zitadel_pins = {
@@ -72,8 +64,8 @@ locals {
     { name = "ZITADEL_TLS_ENABLED", value = "false" },
     # On by default, it sends zitadel.com our instance's domains and its counts of users and organizations every day.
     { name = "ZITADEL_SERVICEPING_ENABLED", value = "false" },
-    { name = "ZITADEL_DATABASE_POSTGRES_HOST", value = aws_db_instance.platform.address },
-    { name = "ZITADEL_DATABASE_POSTGRES_PORT", value = tostring(aws_db_instance.platform.port) },
+    { name = "ZITADEL_DATABASE_POSTGRES_HOST", value = data.aws_db_instance.platform.address },
+    { name = "ZITADEL_DATABASE_POSTGRES_PORT", value = tostring(data.aws_db_instance.platform.port) },
     # Its pool, from the instance's one connection budget (contract database.connection_budget).
     { name = "ZITADEL_DATABASE_POSTGRES_MAXOPENCONNS", value = tostring(local.contract.database.connection_budget.clients.zitadel.per_task) },
     { name = "ZITADEL_DATABASE_POSTGRES_DATABASE", value = local.zitadel.database },
@@ -107,8 +99,8 @@ locals {
   zitadel_migrates = [{ name = "ZITADEL_DATABASE_POSTGRES_OPTIONS", value = "-cstatement_timeout=0" }]
   zitadel_secrets = [
     { name = "ZITADEL_MASTERKEY", valueFrom = "${aws_secretsmanager_secret.identity_masterkey.arn}:masterkey::" },
-    { name = "ZITADEL_DATABASE_POSTGRES_USER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:zitadel::" },
-    { name = "ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:zitadel::" },
+    { name = "ZITADEL_DATABASE_POSTGRES_USER_PASSWORD", valueFrom = "${data.aws_secretsmanager_secret.identity_database.arn}:zitadel::" },
+    { name = "ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD", valueFrom = "${data.aws_secretsmanager_secret.identity_database.arn}:zitadel::" },
   ]
 }
 
@@ -221,18 +213,18 @@ data "aws_secretsmanager_secret" "identity_tunnel" {
 # stores the first tokens; the service's own role opens ECS Exec (staff reach Zitadel's console and APIs through it).
 locals {
   identity_execution_secrets = {
-    setup   = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_owner.arn]
-    migrate = [aws_db_instance.platform.master_user_secret[0].secret_arn, aws_secretsmanager_secret.identity_database.arn]
-    service = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, data.aws_secretsmanager_secret.identity_tunnel.arn]
-    config  = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_config.arn, "${local.identity_smtp_secret}-*", aws_secretsmanager_secret.identity_member_idps.arn, aws_secretsmanager_secret.identity_break_glass.arn, aws_secretsmanager_secret.identity_staff_owner.arn, aws_secretsmanager_secret.identity_synthetic["load_members"].arn, aws_secretsmanager_secret.identity_synthetic["owner_trial"].arn]
+    setup   = [aws_secretsmanager_secret.identity_masterkey.arn, data.aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_owner.arn]
+    migrate = [data.aws_db_instance.platform.master_user_secret[0].secret_arn, data.aws_secretsmanager_secret.identity_database.arn]
+    service = [aws_secretsmanager_secret.identity_masterkey.arn, data.aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, data.aws_secretsmanager_secret.identity_tunnel.arn]
+    config  = [aws_secretsmanager_secret.identity_masterkey.arn, data.aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, data.aws_secretsmanager_secret.identity_config.arn, "${local.identity_smtp_secret}-*", aws_secretsmanager_secret.identity_member_idps.arn, aws_secretsmanager_secret.identity_break_glass.arn, aws_secretsmanager_secret.identity_staff_owner.arn, aws_secretsmanager_secret.identity_synthetic["load_members"].arn, aws_secretsmanager_secret.identity_synthetic["owner_trial"].arn]
     # The owner's password's move's gate (owner-password.tf): its Zitadel's, the admin token and the owner's id.
-    owner_password = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_results.arn]
+    owner_password = [aws_secretsmanager_secret.identity_masterkey.arn, data.aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_results.arn]
     # The erasure run's Zitadel task (privacy.tf): its Zitadel's and the admin token.
-    erase = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn]
+    erase = [aws_secretsmanager_secret.identity_masterkey.arn, data.aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn]
     # The old Gongzzang members' import task (member-import.tf): its Zitadel's, the import machine user's token, the
     # import's database role, the restored copy's address and the tax office's key (an old business's standing). No
     # admin token.
-    member_import = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_member_import.arn, aws_secretsmanager_secret.foundation_member_import.arn, aws_secretsmanager_secret.member_import_source.arn, aws_secretsmanager_secret.source[local.contract.member_api.business_registry_key].arn]
+    member_import = [aws_secretsmanager_secret.identity_masterkey.arn, data.aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_member_import.arn, data.aws_secretsmanager_secret.foundation_member_import.arn, aws_secretsmanager_secret.member_import_source.arn, aws_secretsmanager_secret.source[local.contract.member_api.business_registry_key].arn]
   }
 }
 
@@ -414,10 +406,7 @@ resource "aws_ecs_task_definition" "identity_setup" {
       logConfiguration = local.identity_logs
     },
   ])
-  depends_on = [
-    aws_secretsmanager_secret_version.identity_database,
-    aws_secretsmanager_secret_version.identity_owner,
-  ]
+  depends_on = [aws_secretsmanager_secret_version.identity_owner]
 
   lifecycle {
     enabled = local.identity_runs
@@ -477,11 +466,10 @@ resource "aws_ecs_task_definition" "identity_migrate" {
       { name = "PGDATABASE", value = local.identity.database.name },
     ], step.sql == null ? [] : [{ name = "STEP_SQL", value = step.sql }])
     secrets = [
-      { name = "PGPASSWORD", valueFrom = step.user == local.database.master_username ? local.master_password : "${aws_secretsmanager_secret.identity_database.arn}:migrator::" },
+      { name = "PGPASSWORD", valueFrom = step.user == local.database.master_username ? local.master_password : "${data.aws_secretsmanager_secret.identity_database.arn}:migrator::" },
     ]
     logConfiguration = local.identity_logs
   }, index == 0 ? {} : { dependsOn = [{ containerName = local.identity_migrate_steps[index - 1].name, condition = "SUCCESS" }] })])
-  depends_on = [aws_secretsmanager_secret_version.identity_database]
 
   lifecycle {
     enabled = local.identity_runs
@@ -494,10 +482,10 @@ resource "terraform_data" "identity_setup" {
   }
   provisioner "local-exec" {
     interpreter = ["bash"]
-    command     = "${path.module}/pre-deploy.sh"
+    command     = "${path.module}/../aws-base/pre-deploy.sh"
     environment = merge(local.identity_run_environment, { TASK_DEFINITION = "${aws_ecs_task_definition.identity_setup.family}:${aws_ecs_task_definition.identity_setup.revision}" })
   }
-  depends_on = [terraform_data.database_bootstrap, aws_iam_role_policy.identity_setup, aws_iam_role_policy.identity_execution]
+  depends_on = [aws_iam_role_policy.identity_setup, aws_iam_role_policy.identity_execution]
 
   lifecycle {
     enabled = local.identity_runs
@@ -510,10 +498,10 @@ resource "terraform_data" "identity_migrate" {
   }
   provisioner "local-exec" {
     interpreter = ["bash"]
-    command     = "${path.module}/pre-deploy.sh"
+    command     = "${path.module}/../aws-base/pre-deploy.sh"
     environment = merge(local.identity_run_environment, { TASK_DEFINITION = "${aws_ecs_task_definition.identity_migrate.family}:${aws_ecs_task_definition.identity_migrate.revision}" })
   }
-  depends_on = [terraform_data.database_bootstrap, aws_iam_role_policy.identity_execution]
+  depends_on = [aws_iam_role_policy.identity_execution]
 
   lifecycle {
     enabled = local.identity_runs
@@ -525,7 +513,7 @@ locals {
     REGION         = local.contract.region
     CLUSTER        = aws_ecs_cluster.platform.name
     SUBNETS        = join(",", local.egress_subnets)
-    SECURITY_GROUP = aws_security_group.tasks.id
+    SECURITY_GROUP = data.aws_security_group.tasks.id
     WAIT_MINUTES   = tostring(local.database.one_off_wait_minutes)
   }
 }
@@ -702,8 +690,8 @@ resource "aws_ecs_service" "identity" {
   }
   network_configuration {
     # Two copies or more take two zones (a zone that fails leaves the sign-in the other); one sits in the databases' zone.
-    subnets          = local.identity_service.scaling.min_tasks > 1 ? [for subnet in aws_subnet.private : subnet.id] : local.egress_subnets
-    security_groups  = [aws_security_group.tasks.id, aws_security_group.identity.id, aws_security_group.identity_mail.id]
+    subnets          = local.identity_service.scaling.min_tasks > 1 ? [for subnet in data.aws_subnet.private : subnet.id] : local.egress_subnets
+    security_groups  = [data.aws_security_group.tasks.id, aws_security_group.identity.id, aws_security_group.identity_mail.id]
     assign_public_ip = false
   }
   # The callers' private name for Zitadel's port (identity-internal.tf).
@@ -736,11 +724,11 @@ resource "terraform_data" "identity_sign_in_proof" {
   triggers_replace = [aws_ecs_service.identity.task_definition, terraform_data.identity_config.id]
   provisioner "local-exec" {
     interpreter = ["bash", "-c"]
-    command     = "\"${path.module}/pre-deploy.sh\" || { walk=$?; if [ \"$walk\" = 2 ]; then \"${path.module}/service-rollback.sh\"; fi; exit \"$walk\"; }"
+    command     = "\"${path.module}/../aws-base/pre-deploy.sh\" || { walk=$?; if [ \"$walk\" = 2 ]; then \"${path.module}/service-rollback.sh\"; fi; exit \"$walk\"; }"
     environment = merge(local.identity_run_environment, {
       SERVICE         = aws_ecs_service.identity.name
       TASK_DEFINITION = "${aws_ecs_task_definition.identity_config.family}:${aws_ecs_task_definition.identity_config.revision}"
-      SECURITY_GROUP  = join(",", [aws_security_group.tasks.id, aws_security_group.identity_mail.id])
+      SECURITY_GROUP  = join(",", [data.aws_security_group.tasks.id, aws_security_group.identity_mail.id])
       OVERRIDES       = jsonencode({ containerOverrides = [for name in ["apply", "store"] : { name = name, environment = [{ name = "PROOF_ONLY", value = "1" }] }] })
     })
   }

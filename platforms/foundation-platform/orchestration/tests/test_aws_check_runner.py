@@ -15,7 +15,7 @@ from aws_stack import body, statements
 
 PLATFORM = Path(__file__).resolve().parents[2]
 ROOT_STACK = PLATFORM / "infra" / "aws-ci-root"
-STACK = PLATFORM / "infra" / "aws"
+BASE = PLATFORM / "infra" / "aws-base"
 CI_STACK = PLATFORM / "infra" / "aws-ci"
 CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
 RUNNER = CONTRACT["ci"]["check"]["runner"]
@@ -103,7 +103,7 @@ class TheRunner(unittest.TestCase):
         budget = RUNNER["budget"]
         self.assertEqual((budget["limit_usd"], budget["service"]), ("10", "CodeBuild"))
         self.assertTrue(RUNNER["removable"])
-        made = body("aws_budgets_budget.check_runner", STACK)
+        made = body("aws_budgets_budget.check_runner", BASE)
         self.assertEqual((made["name"], made["time_unit"], made["budget_type"]),
                          ("${local.contract.ci.check.runner.budget.name}", "MONTHLY", "COST"))
         self.assertEqual(made["cost_filter"], [{"name": "Service", "values": ["${local.contract.ci.check.runner.budget.service}"]}])

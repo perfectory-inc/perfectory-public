@@ -76,7 +76,7 @@
       "platforms/foundation-platform/config/lakekeeper-canary.contract.json",
       "platforms/foundation-platform/config/lakekeeper-prod.contract.json",
       "platforms/foundation-platform/infra/aws-lakekeeper/*.{tf,sh,sql}",
-      "platforms/foundation-platform/infra/aws/role-password.sql",
+      "platforms/foundation-platform/infra/aws-base/role-password.sql",
       "platforms/foundation-platform/infra/aws-lakekeeper/probes/*.{py,sh}",
       "platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs",
       "platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_catalog_writes_check.rs",

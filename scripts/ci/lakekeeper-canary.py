@@ -342,7 +342,7 @@ def up(commit: str, run: str) -> int:
                  "AUTHZ_LIMIT": "40", "AUTHZ_PASSWORD": s["authz_db"]}
     # As the task reads it (database.tf): the function that sets a password first.
     sql = "".join(path.read_text(encoding="utf-8")
-                  for path in (STACK.parent / "aws" / "role-password.sql", STACK / "database-bootstrap.sql"))
+                  for path in (STACK.parent / "aws-base" / "role-password.sql", STACK / "database-bootstrap.sql"))
     docker("exec", "-i", *env_args(bootstrap), n["postgres"], "psql", "--no-psqlrc", "--quiet", "--file", "-",
            stdin=sql, env=with_env(bootstrap), quiet=True)
     print("lakekeeper-canary: the databases are made (database-bootstrap.sql)", flush=True)

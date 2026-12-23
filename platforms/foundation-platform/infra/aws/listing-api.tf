@@ -115,7 +115,7 @@ data "aws_iam_policy_document" "listing_api_execution" {
   statement {
     sid     = "InjectItsSecrets"
     actions = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_listing.arn, data.aws_secretsmanager_secret.listing_api_edge.arn,
+    resources = [data.aws_secretsmanager_secret.foundation_listing.arn, data.aws_secretsmanager_secret.listing_api_edge.arn,
     aws_secretsmanager_secret.identity_results.arn, data.aws_secretsmanager_secret.listing_photo_purge.arn]
   }
   statement {
@@ -169,7 +169,7 @@ resource "aws_iam_role_policy" "listing_api_execution" {
 resource "aws_security_group" "listing_api" {
   name        = local.listing_api.task.security_group
   description = "Listing API task: the tunnel out, nothing in"
-  vpc_id      = aws_vpc.platform.id
+  vpc_id      = data.aws_vpc.platform.id
 }
 
 resource "aws_vpc_security_group_egress_rule" "listing_api_tunnel" {
@@ -203,7 +203,7 @@ resource "aws_ecs_task_definition" "listing_api" {
       environment = [
         { name = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value = "127.0.0.1:${local.listing_api_service.api_port}" },
         { name = "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.listing_api.per_task) },
-        { name = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value = "postgres://${local.foundation.listing_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-listing-api" },
+        { name = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value = "postgres://${local.foundation.listing_username}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-listing-api" },
         { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },
         # Writes: a member's token is verified against the public issuer, and the member API answers who they are and
         # which offices they hold, as the member task verifies (member-api.tf).
@@ -220,7 +220,7 @@ resource "aws_ecs_task_definition" "listing_api" {
         { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_PREFIXES", value = jsonencode(local.listing_photo_purge_prefixes) },
       ]
       secrets = concat(
-        [{ name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_listing.arn}:password::" }],
+        [{ name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_listing.arn}:password::" }],
         [for name, parameter in local.listing_api_catalog : { name = name, valueFrom = parameter }],
         [
           { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:listing_api_audience::" },
@@ -264,12 +264,12 @@ resource "aws_ecs_service" "listing_api" {
   # The NAT's zone, as the one-off tasks (network.egress): no traffic crosses zones.
   network_configuration {
     subnets          = local.egress_subnets
-    security_groups  = [aws_security_group.tasks.id, aws_security_group.listing_api.id]
+    security_groups  = [data.aws_security_group.tasks.id, aws_security_group.listing_api.id]
     assign_public_ip = false
   }
   wait_for_steady_state = true
   # The identity configuration writes the results' <service>_audience its task reads; it runs first.
-  depends_on = [aws_iam_role_policy.listing_api_execution, aws_iam_role_policy.listing_api, terraform_data.database_bootstrap, terraform_data.identity_config]
+  depends_on = [aws_iam_role_policy.listing_api_execution, aws_iam_role_policy.listing_api, terraform_data.identity_config]
   # Application Auto Scaling owns the count (autoscaling.tf).
   lifecycle {
     ignore_changes = [desired_count]

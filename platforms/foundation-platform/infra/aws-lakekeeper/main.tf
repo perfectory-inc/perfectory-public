@@ -85,7 +85,7 @@ data "aws_vpc" "platform" {
   tags = { Name = local.project }
 }
 
-# Its tasks sit in the platform's private subnets and go out through the platform's NAT instance (infra/aws nat.tf, W128 L3).
+# Its tasks sit in the platform's private subnets and go out through the platform's NAT instance (infra/aws-base nat.tf, W128 L3).
 data "aws_subnets" "private" {
   filter {
     name   = "vpc-id"
@@ -95,7 +95,7 @@ data "aws_subnets" "private" {
 }
 
 # The private subnet of the platform's NAT zone, the databases' zone too (aws-platform.contract.json network.egress.nat.zone):
-# the one-off tasks run there, as the platform's do (infra/aws main.tf egress_subnets); the services stay in every zone.
+# the one-off tasks run there, as the platform's do (infra/aws-base main.tf egress_subnets); the services stay in every zone.
 data "aws_subnets" "egress" {
   filter {
     name   = "vpc-id"
@@ -174,9 +174,9 @@ locals {
       awslogs-stream-prefix = prefix
     }
   } }
-  # How a one-off task is run and waited for: the platform's own rollout step (infra/aws/pre-deploy.sh), which
+  # How a one-off task is run and waited for: the platform's own rollout step (infra/aws-base/pre-deploy.sh), which
   # fails unless every container exited 0 and never prints a log line.
-  one_off_script = "${path.module}/../aws/pre-deploy.sh"
+  one_off_script = "${path.module}/../aws-base/pre-deploy.sh"
 }
 
 output "cluster" {

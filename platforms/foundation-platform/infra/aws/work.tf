@@ -54,15 +54,3 @@ resource "aws_s3_bucket_lifecycle_configuration" "work" {
     }
   }
 }
-
-# S3 from the private subnets without the NAT (gateway endpoints cost nothing, AWS PrivateLink pricing): the work store,
-# and any other S3 call a task makes in the Region.
-resource "aws_vpc_endpoint" "s3" {
-  vpc_id            = aws_vpc.platform.id
-  service_name      = "com.amazonaws.${local.contract.region}.s3"
-  vpc_endpoint_type = "Gateway"
-  route_table_ids   = [aws_route_table.private.id]
-  tags = {
-    Name = "${local.project}-s3"
-  }
-}

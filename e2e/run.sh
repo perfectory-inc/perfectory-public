@@ -5,7 +5,7 @@
 # Every setting's value comes from the contract AWS runs on. Leaves the stack up when a step fails, for its logs.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(dirname "$here")"
-platform="$root/platforms/foundation-platform"; identity="$root/platforms/identity-platform"; aws="$platform/infra/aws"
+platform="$root/platforms/foundation-platform"; identity="$root/platforms/identity-platform"; aws="$platform/infra/aws"; base="$platform/infra/aws-base"
 contract() { jq -er "$1" "$platform/config/aws-platform.contract.json"; }
 image() { jq -er --arg name "$1" '.[$name]' "$images"; }
 pinned() { jq -er --arg ref "$1" '.container_images[$ref] | "\($ref)@\(.)"' "$root/tools/technology-versions.contract.json"; }
@@ -66,21 +66,21 @@ chmod 644 "$RUN"/*.pem "$RUN/edge.key"; chmod 755 "$RUN"
 
 echo "== databases"
 # Every login's password, under the names the bootstraps read.
-cat "$aws"/{foundation,identity,gongzzang}-bootstrap.sql | sed -n 's/^\\getenv [a-z_]* \([A-Z_]*\)$/\1/p' | sort -u |
+cat "$base"/{foundation,identity}-bootstrap.sql "$aws/gongzzang-bootstrap.sql" | sed -n 's/^\\getenv [a-z_]* \([A-Z_]*\)$/\1/p' | sort -u |
   sed "s/\$/=$SECRET/" >"$RUN/passwords.env"
 bash "$root/scripts/ci/docker-pull.sh" --compose --project-name e2e --file "$here/compose.yml" --profile once
 until compose build db; do ((++tries < 4)); sleep 10; done  # its packages come from the network
 compose up --detach --wait db
 compose up --detach aws edge
-cat "$aws"/{role-password,foundation-bootstrap}.sql | sql "$DB_ADMIN" postgres --set db_name=foundation
-cat "$aws"/{role-password,identity-bootstrap}.sql | sql "$DB_ADMIN" postgres
-cat "$aws"/{role-password,gongzzang-bootstrap}.sql | sql "$DB_ADMIN" postgres --set db_name="$GONGZZANG_DB"
+cat "$base"/{role-password,foundation-bootstrap}.sql | sql "$DB_ADMIN" postgres --set db_name=foundation
+cat "$base"/{role-password,identity-bootstrap}.sql | sql "$DB_ADMIN" postgres
+cat "$base/role-password.sql" "$aws/gongzzang-bootstrap.sql" | sql "$DB_ADMIN" postgres --set db_name="$GONGZZANG_DB"
 
 # The migrate tasks' steps, in their order. Twice: a release runs them over what the last one left.
 for _ in 1 2; do
-  sql "$DB_ADMIN" foundation <"$aws/foundation-migrate-open.sql"
+  sql "$DB_ADMIN" foundation <"$base/foundation-migrate-open.sql"
   once foundation-migrate
-  cat "$platform/infra/compose/grant-foundation-runtime.sql" "$aws/foundation-runtime-grants-aws.sql" | sql foundation_migrator foundation
+  cat "$platform/infra/compose/grant-foundation-runtime.sql" "$base/foundation-runtime-grants-aws.sql" | sql foundation_migrator foundation
   sql "$DB_ADMIN" foundation <"$platform/infra/compose/finalize-foundation.sql"
 
   cat "$aws/identity-migrate-open.sql" "$identity/infra/compose/normalize-identity-database-acl.sql" | sql "$DB_ADMIN" identity

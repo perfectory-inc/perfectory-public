@@ -64,7 +64,7 @@ last_reviewed: 2026-12-22
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
-| S13 | 플랫폼 DB 는 db.t4g.small 한 구역(단일 AZ, SLA 99.5%) | 다중 AZ(SLA 99.95%) | 유료 SLA, 단일 AZ 장애로 회원 경로가 멈춘 사고, 매물 쓰기가 매출에 묶일 때. 플랫폼 DB 먼저 | +37 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database.multi_az`), `platforms/foundation-platform/infra/aws/foundation-database.tf` |
+| S13 | 플랫폼 DB 는 db.t4g.small 한 구역(단일 AZ, SLA 99.5%) | 다중 AZ(SLA 99.95%) | 유료 SLA, 단일 AZ 장애로 회원 경로가 멈춘 사고, 매물 쓰기가 매출에 묶일 때. 플랫폼 DB 먼저 | +37 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database.multi_az`), `platforms/foundation-platform/infra/aws-base/foundation-database.tf` |
 | S14 | 카탈로그 DB 도 db.t4g.small 단일 AZ | 다중 AZ(플랫폼 DB 다음) | S13 과 같음 | 39.85 → 79.70 | `platforms/foundation-platform/config/lakekeeper-prod.contract.json`, `platforms/foundation-platform/infra/aws-lakekeeper/database.tf` |
 | S15 | 읽기 복제본 없음. 부하는 클래스를 한 단계씩 올려 받는다 | 읽기 복제본, t4g.medium → m7g.large | CPU 평균 70% 15분, CPU 크레딧 과금 3일 연속, 메모리 200 MB 미만, 연결 80% 넘음 | 클래스마다 약 2배 | `platforms/foundation-platform/infra/aws/dagster.tf` (RDS 경보) |
 | S16 | 한 RDS 에 Dagster·Bronze 원장·매물·회원·신원(Zitadel)·공짱이 같이 산다 | 업무별 인스턴스(공짱·회원 경로 분리) | 연결 압박, CPU 크레딧, 한 업무 때문에 다른 업무가 멈춘 사고. S82 로 서비스마다 자기 스키마만 써서, 나누기는 DB 를 옮기고 매물 중계의 받은편지함 싱크를 큐·웹훅 배달로 바꾸는 일만 남는다 | 공짱 단독 t4g.micro 약 21 | `platforms/foundation-platform/config/aws-platform.contract.json` (`database.reason`, `database.connection_budget`) |
@@ -76,7 +76,7 @@ last_reviewed: 2026-12-22
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
-| S19 | NAT 인스턴스 한 대(t4g.nano, 한 구역. IPv6 주소가 있는 상대는 NAT 를 지나지 않는다). 상시 작업·run·DB 를 그 구역에 묶어 구역 간 전송비를 피한다 | 구역마다 NAT(안 B), 작업을 구역에 나눔 | 운영 시작(결정 2026-12-11 안 B). 한 벌 출시 결정(2026-12-19)과 같이 다시 확인. NAT 포화 경보면 크기부터 | +39 | `platforms/foundation-platform/infra/aws/nat.tf`, `platforms/foundation-platform/config/aws-platform.contract.json` (`network.egress`) |
+| S19 | NAT 인스턴스 한 대(t4g.nano, 한 구역. IPv6 주소가 있는 상대는 NAT 를 지나지 않는다). 상시 작업·run·DB 를 그 구역에 묶어 구역 간 전송비를 피한다 | 구역마다 NAT(안 B), 작업을 구역에 나눔 | 운영 시작(결정 2026-12-11 안 B). 한 벌 출시 결정(2026-12-19)과 같이 다시 확인. NAT 포화 경보면 크기부터 | +39 | `platforms/foundation-platform/infra/aws-base/nat.tf`, `platforms/foundation-platform/config/aws-platform.contract.json` (`network.egress`) |
 | S20 | 나가는 주소 하나를 제공자가 허용 목록에 둔다 | 주소 여럿(구역마다) | S19 를 바꿀 때 제공자마다 두 번째 주소 등록 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`network.egress.address`) |
 | S21 | 로드밸런서 없이 작업마다 Cloudflare Tunnel 사이드카 | ALB·NLB 와 AWS WAF, 요청 수 기준 확장 | 요청 수 기준 확장이나 AWS 쪽 WAF 가 필요할 때 | ALB 하나 약 20 | `platforms/foundation-platform/infra/aws/identity.tf` (cloudflared) |
 | S22 | Cloudflare 무료 플랜: 속도 제한 규칙 하나(IP 당), 태그 퍼지 분당 5회, 한국 통신사 경로가 느린 주소 대역 | Pro·Business, WAF 규칙 묶음, 봇 관리 | 낡은 답이 보이거나 경로 지연 불만이 쌓일 때 | Pro 약 20, Business 약 200 | `platforms/foundation-platform/infra/identity-edge/main.tf`, `platforms/foundation-platform/infra/identity-edge/api-edge.mjs` |
@@ -137,11 +137,11 @@ last_reviewed: 2026-12-22
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
-| S54 | DB 백업은 같은 리전만(일 35일, 월 1년, 월 복원 연습). 다른 리전 사본은 비용 때문에 뺐다 | 다른 리전·계정 사본 | 새 이유로 다시 열 때(리전 장애 대비 요구) | 1년 39~167 | `platforms/foundation-platform/config/aws-platform.contract.json` (`backup`), `platforms/foundation-platform/infra/aws/backup.tf` |
+| S54 | DB 백업은 같은 리전만(일 35일, 월 1년, 월 복원 연습). 다른 리전 사본은 비용 때문에 뺐다 | 다른 리전·계정 사본 | 새 이유로 다시 열 때(리전 장애 대비 요구) | 1년 39~167 | `platforms/foundation-platform/config/aws-platform.contract.json` (`backup`), `platforms/foundation-platform/infra/aws-base/backup.tf` |
 | S55 | Bronze 는 R2 한 버킷 한 벌(무기한 잠금) | 다른 제공자·리전 사본 | 미정(저장비 2배) | 저장비 2배 | `platforms/foundation-platform/config/lakehouse-bucket.contract.json` |
-| S56 | 월간 DB 백업은 Vault Lock(governance)으로 잠겼다(2026-12-22, 풀 수 있는 것은 사람의 관리자 SSO 와 루트뿐). 감사 버킷은 버전만(Object Lock 없음). 자동 교체가 되는 KMS 키는 모두 켜져 있고, 서명 키와 HMAC 키는 KMS 가 자동으로 바꾸지 못한다 | 감사 기록도 Object Lock | 보안 기록만 담는 AWS 계정을 만들지 정한 뒤 | 0 | `platforms/foundation-platform/infra/aws/audit.tf`, `platforms/foundation-platform/infra/aws/backup.tf` |
+| S56 | 월간 DB 백업은 Vault Lock(governance)으로 잠겼다(2026-12-22, 풀 수 있는 것은 사람의 관리자 SSO 와 루트뿐). 감사 버킷은 버전만(Object Lock 없음). 자동 교체가 되는 KMS 키는 모두 켜져 있고, 서명 키와 HMAC 키는 KMS 가 자동으로 바꾸지 못한다 | 감사 기록도 Object Lock | 보안 기록만 담는 AWS 계정을 만들지 정한 뒤 | 0 | `platforms/foundation-platform/infra/aws-base/audit.tf`, `platforms/foundation-platform/infra/aws-base/backup.tf` |
 | S57 | **끝남 2026-12-20**: 복원 연습이 복원한 DB 에 로그인해 표와 행을 세고 카나리 연락처를 연 뒤 지운다. 첫 연습은 2027-01-02 | 복원본 내용 검증 | 끝남 | 소액 | `platforms/foundation-platform/config/aws-platform.contract.json` (`backup.restore_test`) |
-| S58 | **끝남 2026-12-19**: 카탈로그 DB 도 월 1년 스냅샷과 월 복원 연습에 들어 있다 | 월 1년 스냅샷과 복원 연습 | 끝남 | 두 DB 약 4 | `platforms/foundation-platform/config/lakekeeper-prod.contract.json`, `platforms/foundation-platform/infra/aws/backup.tf` |
+| S58 | **끝남 2026-12-19**: 카탈로그 DB 도 월 1년 스냅샷과 월 복원 연습에 들어 있다 | 월 1년 스냅샷과 복원 연습 | 끝남 | 두 DB 약 4 | `platforms/foundation-platform/config/lakekeeper-prod.contract.json`, `platforms/foundation-platform/infra/aws-base/backup.tf` |
 | S59 | 고객 사진 사본은 하나(버전 30일, Object Lock·다른 리전 없음) | Object Lock, 다른 리전 사본 | 결정 때(지우기 규칙과 같이 봄) | 1 이하 | 없음(main 에 아직 없음) |
 
 ### 보안과 감시

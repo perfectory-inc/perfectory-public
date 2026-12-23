@@ -15,7 +15,7 @@ locals {
   # The members' data keys and the customers' photo copy, each named below with what it holds (the policy's size).
   keep_keys   = "arn:aws:s3:::${local.contract.member_api.contact_keys.bucket}"
   keep_photos = "arn:aws:s3:::${local.contract.customer_photos.copy_bucket}"
-  # AWS Backup's role (infra/aws backup.tf) ends its own copies: a restore test's instance, a monthly snapshot past its
+  # AWS Backup's role (infra/aws-base backup.tf) ends its own copies: a restore test's instance, a monthly snapshot past its
   # life. Only AWS Backup assumes it: no CI role changes a trust (the ceiling) or remakes this role (below).
   backup_role = "arn:aws:iam::${local.account}:role/${local.contract.tags.project}-backup"
 }

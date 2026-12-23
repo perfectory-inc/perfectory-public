@@ -75,6 +75,8 @@ class ItRunsWhatProdRuns(unittest.TestCase):
     def test_the_databases_come_from_the_stack_s_bootstrap(self) -> None:
         source = SCRIPT.read_text(encoding="utf-8")
         self.assertIn('STACK / "database-bootstrap.sql"', source)
+        self.assertIn('STACK.parent / "aws-base" / "role-password.sql"', source)
+        self.assertTrue((STACK.parent / "aws-base" / "role-password.sql").is_file())
         sql = (STACK / "database-bootstrap.sql").read_text(encoding="utf-8")
         for name in ("CATALOG_USER", "CATALOG_DB", "CATALOG_LIMIT", "CATALOG_PASSWORD", "AUTHZ_USER", "AUTHZ_DB", "AUTHZ_LIMIT", "AUTHZ_PASSWORD"):
             self.assertIn("\\getenv", sql)

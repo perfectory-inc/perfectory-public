@@ -1,4 +1,4 @@
-# The same way out over IPv6 as over IPv4 for this stack's tasks (infra/aws ipv6.tf says why). This stack is applied
+# The same way out over IPv6 as over IPv4 for this stack's tasks (infra/aws-base ipv6.tf says why). This stack is applied
 # before the platform's, so the rules are there before the subnets hand out an IPv6 address.
 resource "aws_vpc_security_group_egress_rule" "https_ipv6" {
   for_each = merge({

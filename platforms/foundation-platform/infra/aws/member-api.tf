@@ -145,7 +145,7 @@ data "aws_iam_policy_document" "member_api_execution" {
   statement {
     sid     = "InjectItsSecrets"
     actions = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.foundation_member.arn, data.aws_secretsmanager_secret.member_api_tunnel.arn,
+    resources = [data.aws_secretsmanager_secret.foundation_member.arn, data.aws_secretsmanager_secret.member_api_tunnel.arn,
     aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.identity_member_link.arn,
     aws_secretsmanager_secret.source[local.member_api.business_registry_key].arn, aws_secretsmanager_secret.member_api_identity_agency.arn,
     aws_secretsmanager_secret.member_sign_in_caller.arn]
@@ -177,7 +177,7 @@ data "aws_iam_policy_document" "member_api" {
   statement {
     sid       = "RecordALeaving"
     actions   = ["s3:PutObject"]
-    resources = ["${aws_s3_bucket.audit.arn}/${local.erasure_ledger.requests_prefix}*"]
+    resources = ["${data.aws_s3_bucket.audit.arn}/${local.erasure_ledger.requests_prefix}*"]
     condition {
       test     = "StringEquals"
       variable = "s3:if-none-match"
@@ -212,7 +212,7 @@ resource "aws_iam_role_policy" "member_api_certificates" {
 }
 
 locals {
-  # What the account's root does with a key: administer it, never use it (as the audit witness key's, audit.tf).
+  # What the account's root does with a key: administer it, never use it (as the audit witness key's, infra/aws-base audit.tf).
   member_key_administration = ["kms:CancelKeyDeletion", "kms:CreateAlias", "kms:DeleteAlias", "kms:Describe*",
     "kms:DisableKey", "kms:EnableKey", "kms:EnableKeyRotation", "kms:DisableKeyRotation", "kms:Get*", "kms:List*",
     "kms:PutKeyPolicy", "kms:RevokeGrant", "kms:ScheduleKeyDeletion", "kms:TagResource", "kms:UntagResource",
@@ -390,7 +390,7 @@ resource "aws_kms_alias" "member_lookup" {
 resource "aws_security_group" "member_api" {
   name        = local.member_api.task.security_group
   description = "Member API task: the tunnel out, nothing in"
-  vpc_id      = aws_vpc.platform.id
+  vpc_id      = data.aws_vpc.platform.id
 }
 
 resource "aws_vpc_security_group_egress_rule" "member_api_tunnel" {
@@ -424,12 +424,12 @@ resource "aws_ecs_task_definition" "member_api" {
       environment = [
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LISTEN", value = "127.0.0.1:${local.member_api_service.api_port}" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_INTERNAL_LISTEN", value = "0.0.0.0:${local.member_internal.port}" },
-        { name = "FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL", value = "postgres://${local.foundation.member_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-member-api" },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL", value = "postgres://${local.foundation.member_username}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-member-api" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS", value = local.contact_keys_url },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value = aws_kms_alias.member_lookup.arn },
-        { name = "FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER", value = "s3://${aws_s3_bucket.audit.id}/${local.erasure_ledger.requests_prefix}" },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER", value = "s3://${data.aws_s3_bucket.audit.id}/${local.erasure_ledger.requests_prefix}" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_INQUIRIES", value = "s3://${aws_s3_bucket.inquiries.id}/${local.inquiry.prefix}" },
         # Account linking: Zitadel's API by its private name (identity-internal.tf).
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_URL", value = local.identity_internal_url },
@@ -438,7 +438,7 @@ resource "aws_ecs_task_definition" "member_api" {
         { name = "AWS_REGION", value = local.contract.region },
       ]
       secrets = [
-        { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_member.arn}:password::" },
+        { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_member.arn}:password::" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:member_api_audience::" },
         # The staff project, for the console's staff routes alone: terms drafts and approvals, office placements (contract identity.audiences).
         { name = "FOUNDATION_PLATFORM_MEMBER_API_STAFF_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
@@ -491,7 +491,7 @@ resource "aws_ecs_service" "member_api" {
   # The NAT's zone, as the one-off tasks (network.egress): no traffic crosses zones.
   network_configuration {
     subnets          = local.egress_subnets
-    security_groups  = [aws_security_group.tasks.id, aws_security_group.member_api.id]
+    security_groups  = [data.aws_security_group.tasks.id, aws_security_group.member_api.id]
     assign_public_ip = false
   }
   # The internal callers' private name for it (member-internal.tf).
@@ -505,5 +505,5 @@ resource "aws_ecs_service" "member_api" {
     configuration = local.identity_configuration
   }
   # The identity configuration writes the results' <service>_audience its task reads; it runs first.
-  depends_on = [aws_iam_role_policy.member_api_execution, aws_secretsmanager_secret_version.member_api_identity_agency, terraform_data.database_bootstrap, terraform_data.identity_config]
+  depends_on = [aws_iam_role_policy.member_api_execution, aws_secretsmanager_secret_version.member_api_identity_agency, terraform_data.identity_config]
 }

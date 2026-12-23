@@ -219,7 +219,7 @@ resource "aws_iam_role_policy" "check_execution" {
 resource "aws_security_group" "check" {
   name        = local.contract.ci.check.task.security_group
   description = "Production checks: no inbound"
-  vpc_id      = aws_vpc.platform.id
+  vpc_id      = data.aws_vpc.platform.id
 }
 
 resource "aws_vpc_security_group_egress_rule" "check_https" {
@@ -235,12 +235,12 @@ resource "aws_vpc_security_group_egress_rule" "check_webserver" {
   ip_protocol                  = "tcp"
   from_port                    = local.contract.checks.webserver_port
   to_port                      = local.contract.checks.webserver_port
-  referenced_security_group_id = aws_security_group.tasks.id
+  referenced_security_group_id = data.aws_security_group.tasks.id
 }
 
 # The webserver's port from the checks alone; every other task of the group still takes nothing in.
 resource "aws_vpc_security_group_ingress_rule" "webserver_from_checks" {
-  security_group_id            = aws_security_group.tasks.id
+  security_group_id            = data.aws_security_group.tasks.id
   ip_protocol                  = "tcp"
   from_port                    = local.contract.checks.webserver_port
   to_port                      = local.contract.checks.webserver_port
@@ -404,7 +404,7 @@ resource "aws_iam_role_policy" "load" {
 resource "aws_security_group" "load" {
   name        = local.contract.checks.load.security_group
   description = "Load test instances: out to HTTPS, no inbound"
-  vpc_id      = aws_vpc.platform.id
+  vpc_id      = data.aws_vpc.platform.id
 }
 
 resource "aws_vpc_security_group_egress_rule" "load_https" {
@@ -578,7 +578,7 @@ resource "aws_sfn_state_machine" "check" {
                 CapacityProviderStrategy = [for each in local.contract.ecs.long_run_capacity_provider_strategy : { CapacityProvider = each.capacityProvider, Weight = each.weight }]
                 NetworkConfiguration = {
                   AwsvpcConfiguration = {
-                    Subnets        = "{% $parse($states.input.args).scenario in ${jsonencode(local.load_via_nat)} ? ${jsonencode(local.egress_subnets)} : ${jsonencode([for subnet in aws_subnet.public : subnet.id])} %}"
+                    Subnets        = "{% $parse($states.input.args).scenario in ${jsonencode(local.load_via_nat)} ? ${jsonencode(local.egress_subnets)} : ${jsonencode([for subnet in data.aws_subnet.public : subnet.id])} %}"
                     SecurityGroups = [aws_security_group.load.id]
                     AssignPublicIp = "{% $parse($states.input.args).scenario in ${jsonencode(local.load_via_nat)} ? 'DISABLED' : 'ENABLED' %}"
                   }

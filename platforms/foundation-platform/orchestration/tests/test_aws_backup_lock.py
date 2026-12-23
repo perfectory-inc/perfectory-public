@@ -6,7 +6,7 @@ from __future__ import annotations
 import fnmatch
 import unittest
 
-from aws_stack import PLATFORM, STACK, blocks, body, statements
+from aws_stack import BASE, PLATFORM, blocks, body, statements
 
 CI_STACK = PLATFORM / "infra" / "aws-ci"
 NEVER = ("DeleteBackupVaultLockConfiguration", "DeleteRecoveryPoint", "DisassociateRecoveryPoint", "UpdateRecoveryPointLifecycle")
@@ -14,14 +14,14 @@ NEVER = ("DeleteBackupVaultLockConfiguration", "DeleteRecoveryPoint", "Disassoci
 
 class TheVaultsLock(unittest.TestCase):
     def test_the_vault_is_locked_between_the_two_periods_and_not_in_compliance_mode(self) -> None:
-        self.assertEqual(body("aws_backup_vault_lock_configuration.platform", STACK), {
+        self.assertEqual(body("aws_backup_vault_lock_configuration.platform", BASE), {
             "backup_vault_name": "${aws_backup_vault.platform.name}",
             "min_retention_days": "${local.backup.daily.retention_days}",
             "max_retention_days": "${local.backup.monthly.delete_after_days}"})
 
     def test_a_locked_copy_is_taken_every_day_and_every_month_each_with_its_own_life(self) -> None:
         self.assertEqual({rule["rule_name"]: (rule["target_vault_name"], rule["schedule"], rule["lifecycle"][0]["delete_after"])
-                          for rule in body("aws_backup_plan.platform", STACK)["rule"]}, {
+                          for rule in body("aws_backup_plan.platform", BASE)["rule"]}, {
             "daily": ("${aws_backup_vault.platform.name}", "${local.backup.daily.copy_schedule}",
                       "${local.backup.daily.retention_days}"),
             "monthly": ("${aws_backup_vault.platform.name}", "${local.backup.monthly.schedule}",

@@ -15,8 +15,9 @@ name: aws-apply
 # it was last applied, so a merged change cannot leave every pull request unable to plan. Then, as the apply role (it
 # trusts only environment aws-platform-prod; both environments let only main in), whatever the CI's apply gave: the
 # Lakekeeper canary (a job, not a stack; it runs only when prod's plan changes its inputs,
-# terraform_data.canary_inputs), then Lakekeeper prod (a manual snapshot of its database first), then platform (after
-# the catalog, whatever its result: W109g, W131). Each runs after the CI's job whatever its result: the order only.
+# terraform_data.canary_inputs), then Lakekeeper prod (a manual snapshot of its database first); beside them the base
+# (the network, the database and its migrations, the alarm channel), then platform, only when the base was applied. The
+# canary and the base run after the CI's job whatever its result: the order only.
 # The CI identity's fixed layer (infra/aws-ci-root) only SSO applies; its job plans main's HEAD on every run,
 # fails while that stack has changes, and stops nothing. One job per stack and one concurrency group per stack. A
 # failed job tells the platform's alarm topic, which AWS Chatbot carries to Slack. workflow_dispatch applies main's
@@ -76,13 +77,62 @@ jobs:
           commit="$(python3 scripts/deploy/aws-stack.py target --ref HEAD --workflow .github/workflows/aws-apply.yml)"
           if [ -n "$commit" ]; then echo "commit=$commit" >>"$GITHUB_OUTPUT"; fi
 
-  platform:
-    # After the CI's own job, whatever its result, and beside the catalog's, not after it (config/aws-platform.contract.json
-    # ci.stacks.platform after_reason; W136, 2026-12-16: the catalog's canary and its prod apply, which runs on every
-    # release, held every platform apply 6-11 min); a lane that meets a catalog slot not yet written waits for it
-    # (contract collect.waiting_load_cron).
+  base:
+    # What the other stacks stand on (infra/aws-base), the database's bootstrap and migrations with it. After the CI's own
+    # job, whatever its result.
     needs: [target, ci]
     if: ${{ !cancelled() && needs.target.outputs.commit != '' }}
+    name: Apply base
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 230
+    environment: aws-platform-prod
+    concurrency:
+      group: aws-apply-base
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          ref: ${{ needs.target.outputs.commit }}
+          # main's history: the state's recorded release is compared with this one (aws-stack.py source_verdict).
+          fetch-depth: 0
+      - name: Generate the declared artifacts
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Install OpenTofu
+        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py apply
+      - name: Assume the apply role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ steps.aws.outputs.apply }}
+          aws-region: ${{ steps.aws.outputs.region }}
+          role-session-name: aws-apply-base-${{ github.run_id }}
+          role-duration-seconds: 14400
+      - name: Plan and apply
+        env:
+          COMMIT: ${{ needs.target.outputs.commit }}
+          SCOPE: ${{ github.event_name == 'workflow_run' && '--skip-unchanged' || '' }}
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply base --commit "$COMMIT" ${SCOPE:+"$SCOPE"} --summary "$GITHUB_STEP_SUMMARY"
+      - name: Tell the alarm channel the apply failed
+        if: ${{ failure() }}
+        env:
+          COMMIT: ${{ needs.target.outputs.commit }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/deploy/aws-stack.py notify base --commit "$COMMIT" --run "$RUN_URL"
+
+  platform:
+    # After the base, only when it was applied: its migrations come before the services that read what they made. Beside the
+    # catalog's, not after it (config/aws-platform.contract.json ci.stacks.platform after_reason; W136, 2026-12-16: the
+    # catalog's canary and its prod apply, which runs on every release, held every platform apply 6-11 min); a lane that
+    # meets a catalog slot not yet written waits for it (contract collect.waiting_load_cron).
+    needs: [target, base]
+    if: ${{ !cancelled() && needs.base.result == 'success' }}
     name: Apply platform
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 230

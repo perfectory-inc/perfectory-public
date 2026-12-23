@@ -1,4 +1,4 @@
-# The monthly restore drill's content check (backup.tf; orchestration/foundation_dagster/restore_validation.py): AWS Backup
+# The monthly restore drill's content check (infra/aws-base backup.tf; orchestration/foundation_dagster/restore_validation.py): AWS Backup
 # calls a restore COMPLETED once the instance exists; this logs in to the copy and puts a verdict on the job
 # (PutRestoreValidationResult) before the validation window ends and the copy is deleted.
 #
@@ -14,14 +14,14 @@ locals {
   catalog_databases  = jsondecode(file("${path.module}/../../config/lakekeeper-prod.contract.json")).databases
   # The databases each drilled instance must hold with their tables: the platform's two, and the catalog's two.
   restore_expected_databases = {
-    (aws_db_instance.platform.identifier) = [local.database.name, local.database.foundation.name]
-    (local.catalog_database.identifier)   = [local.catalog_databases.catalog.name, local.catalog_databases.authz.name]
+    (local.database.identifier)                   = [local.database.name, local.database.foundation.name]
+    (local.catalog_databases.instance.identifier) = [local.catalog_databases.catalog.name, local.catalog_databases.authz.name]
   }
   # The instance and database whose copy also opens the canary member's contact (contract member_api.canary).
-  restore_canary = { instance = aws_db_instance.platform.identifier, database = local.database.foundation.name }
+  restore_canary = { instance = local.database.identifier, database = local.database.foundation.name }
   # The instance and database whose copy Zitadel's master key must open.
   restore_masterkey = {
-    instance = aws_db_instance.platform.identifier
+    instance = local.database.identifier
     database = local.identity.zitadel.database
     owner    = local.identity.zitadel.username
     secret   = aws_secretsmanager_secret.identity_masterkey.arn
@@ -34,7 +34,7 @@ locals {
 resource "aws_security_group" "restore_validation" {
   name        = local.restore_validation
   description = "The restore drill content check: no inbound"
-  vpc_id      = aws_vpc.platform.id
+  vpc_id      = data.aws_vpc.platform.id
 }
 
 resource "aws_vpc_security_group_egress_rule" "restore_validation_https" {
@@ -50,12 +50,12 @@ resource "aws_vpc_security_group_egress_rule" "restore_validation_copy" {
   ip_protocol                  = "tcp"
   from_port                    = 5432
   to_port                      = 5432
-  referenced_security_group_id = aws_security_group.restore_drill.id
+  referenced_security_group_id = data.aws_security_group.restore_drill.id
 }
 
 # The copy's one way in: the check, on Postgres' port.
 resource "aws_vpc_security_group_ingress_rule" "restore_drill_from_validation" {
-  security_group_id            = aws_security_group.restore_drill.id
+  security_group_id            = data.aws_security_group.restore_drill.id
   ip_protocol                  = "tcp"
   from_port                    = 5432
   to_port                      = 5432
@@ -226,7 +226,7 @@ resource "aws_sfn_state_machine" "restore_validation" {
       }
       HoldsTheCopyZitadel = {
         Type    = "Choice"
-        Choices = [{ Condition = "{% $detail.sourceResourceArn = '${aws_db_instance.platform.arn}' %}", Next = "FindTheCopy" }]
+        Choices = [{ Condition = "{% $detail.sourceResourceArn = '${data.aws_db_instance.platform.db_instance_arn}' %}", Next = "FindTheCopy" }]
         Default = "CheckTheCopy"
       }
       # Before the check: AWS Backup deletes the copy once its verdict is in (developer guide, "Restore testing").
@@ -294,7 +294,7 @@ resource "aws_sfn_state_machine" "restore_validation" {
           }
         }
         # The copy lives the validation window; the check is minutes.
-        TimeoutSeconds = local.backup.restore_test.validation_window_hours * 3600
+        TimeoutSeconds = local.contract.backup.restore_test.validation_window_hours * 3600
         End            = true
       }
     }
@@ -309,11 +309,26 @@ resource "aws_cloudwatch_event_rule" "restore_completed" {
     source        = ["aws.backup"]
     "detail-type" = ["Restore Job State Change"]
     detail = {
-      status                = ["COMPLETED"]
+      status = ["COMPLETED"]
       # By the plan's name: AWS ends its ARN with an id of its own.
       restoreTestingPlanArn = [{ wildcard = "arn:aws:backup:${local.contract.region}:${local.contract.account.id}:restore-testing-plan:${local.contract.backup.restore_test.plan}-*" }]
     }
   })
+}
+
+data "aws_iam_policy_document" "events_assume" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["events.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.contract.account.id]
+    }
+  }
 }
 
 resource "aws_iam_role" "restore_validation_start" {
@@ -342,7 +357,7 @@ resource "aws_cloudwatch_event_target" "restore_completed" {
 }
 
 # A check that found the copy wanting, or could not run, ends its execution failed: the alarm topic hears it, as a
-# backup job's failure (backup.tf).
+# backup job's failure (infra/aws-base backup.tf).
 resource "aws_cloudwatch_event_rule" "restore_validation_failed" {
   name        = "${local.restore_validation}-failed"
   description = "The restore drill's content check failed."
@@ -358,8 +373,8 @@ resource "aws_cloudwatch_event_rule" "restore_validation_failed" {
 
 resource "aws_cloudwatch_event_target" "restore_validation_failed" {
   rule     = aws_cloudwatch_event_rule.restore_validation_failed.name
-  arn      = aws_sns_topic.alarms.arn
-  role_arn = aws_iam_role.alarm_ok.arn
+  arn      = data.aws_sns_topic.alarms.arn
+  role_arn = data.aws_iam_role.alarm_ok.arn
   input_transformer {
     input_paths    = { status = "$.detail.status", time = "$.time" }
     input_template = <<-EOT

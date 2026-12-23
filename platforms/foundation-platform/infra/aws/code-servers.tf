@@ -14,7 +14,7 @@ resource "aws_service_discovery_service" "code_location" {
   for_each = local.code_locations
   name     = each.key
   dns_config {
-    namespace_id   = aws_service_discovery_private_dns_namespace.platform.id
+    namespace_id   = data.aws_service_discovery_dns_namespace.platform.id
     routing_policy = "MULTIVALUE"
     dns_records {
       type = "A"
@@ -34,20 +34,20 @@ resource "aws_service_discovery_service" "code_location" {
 # run network named at deploy time (W107 report, not decided here).
 resource "aws_vpc_security_group_ingress_rule" "code_servers" {
   for_each                     = local.code_locations
-  security_group_id            = aws_security_group.tasks.id
+  security_group_id            = data.aws_security_group.tasks.id
   ip_protocol                  = "tcp"
   from_port                    = each.value.port
   to_port                      = each.value.port
-  referenced_security_group_id = aws_security_group.tasks.id
+  referenced_security_group_id = data.aws_security_group.tasks.id
 }
 
 resource "aws_vpc_security_group_egress_rule" "code_servers" {
   for_each                     = local.code_locations
-  security_group_id            = aws_security_group.tasks.id
+  security_group_id            = data.aws_security_group.tasks.id
   ip_protocol                  = "tcp"
   from_port                    = each.value.port
   to_port                      = each.value.port
-  referenced_security_group_id = aws_security_group.tasks.id
+  referenced_security_group_id = data.aws_security_group.tasks.id
 }
 
 # What a code server does with AWS: its sensors publish metadata-only notifications to the alarm topic
@@ -63,7 +63,7 @@ data "aws_iam_policy_document" "code_server" {
   statement {
     sid       = "PublishAlarms"
     actions   = ["sns:Publish"]
-    resources = [aws_sns_topic.alarms.arn]
+    resources = [data.aws_sns_topic.alarms.arn]
   }
   # The sweep of restored databases (orchestration/foundation_dagster/restored_database.py): it lists the instances and
   # deletes only those under the restored prefix; which have expired is their tag's to say.
@@ -121,7 +121,7 @@ resource "aws_iam_role_policy_attachment" "code_server_execution" {
 data "aws_iam_policy_document" "code_server_execution" {
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.dagster_database.arn, aws_secretsmanager_secret.foundation_operator_requests.arn]
+    resources = [data.aws_secretsmanager_secret.dagster_database.arn, data.aws_secretsmanager_secret.foundation_operator_requests.arn]
   }
 }
 
@@ -138,7 +138,7 @@ resource "aws_ecs_task_definition" "code_server" {
   network_mode             = "awsvpc"
   cpu                      = each.value.cpu
   memory                   = each.value.memory
-  # The Dagster database role's password, which its sensors read the instance with (platform-database.tf), and the run-now
+  # The Dagster database role's password, which its sensors read the instance with (infra/aws-base platform-database.tf), and the run-now
   # requests reader's.
   execution_role_arn = aws_iam_role.code_server_execution.arn
   task_role_arn      = aws_iam_role.code_server.arn
@@ -154,15 +154,15 @@ resource "aws_ecs_task_definition" "code_server" {
     "--python-file", each.value.python_file, "--location-name", each.key]
     environment = concat(local.dagster_database_environment, [
       { name = "DAGSTER_CURRENT_IMAGE", value = var.dagster_image },
-      { name = "DAGSTER_ALARM_TOPIC_ARN", value = aws_sns_topic.alarms.arn },
+      { name = "DAGSTER_ALARM_TOPIC_ARN", value = data.aws_sns_topic.alarms.arn },
       # The console's run-now requests (operator_requests.py): the ledger's reader, which may SELECT that one table.
-      { name = "FOUNDATION_PLATFORM_OPERATOR_REQUESTS_HOST", value = aws_db_instance.platform.address },
-      { name = "FOUNDATION_PLATFORM_OPERATOR_REQUESTS_PORT", value = tostring(aws_db_instance.platform.port) },
+      { name = "FOUNDATION_PLATFORM_OPERATOR_REQUESTS_HOST", value = data.aws_db_instance.platform.address },
+      { name = "FOUNDATION_PLATFORM_OPERATOR_REQUESTS_PORT", value = tostring(data.aws_db_instance.platform.port) },
       { name = "FOUNDATION_PLATFORM_OPERATOR_REQUESTS_DB", value = local.foundation.name },
       { name = "FOUNDATION_PLATFORM_OPERATOR_REQUESTS_USER", value = local.foundation.operator_requests_username },
     ])
     secrets = concat(local.dagster_secrets, [
-      { name = "FOUNDATION_PLATFORM_OPERATOR_REQUESTS_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_operator_requests.arn}:password::" },
+      { name = "FOUNDATION_PLATFORM_OPERATOR_REQUESTS_PASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_operator_requests.arn}:password::" },
     ])
     readonlyRootFilesystem = false
     linuxParameters        = { initProcessEnabled = true }
@@ -182,7 +182,6 @@ resource "aws_ecs_task_definition" "code_server" {
       }
     }
   }])
-  depends_on = [aws_secretsmanager_secret_version.dagster_database, aws_secretsmanager_secret_version.foundation_operator_requests]
 }
 
 resource "aws_ecs_service" "code_server" {
@@ -216,7 +215,7 @@ resource "aws_ecs_service" "code_server" {
   }
   network_configuration {
     subnets          = local.egress_subnets
-    security_groups  = [aws_security_group.tasks.id]
+    security_groups  = [data.aws_security_group.tasks.id]
     assign_public_ip = false
   }
   service_registries {
@@ -227,8 +226,8 @@ resource "aws_ecs_service" "code_server" {
   triggers = {
     database_password = local.database.password_versions.dagster_database
   }
-  # A location's code reads the schema the release migrated (foundation-database.tf).
-  depends_on = [terraform_data.database_migrate, aws_ecs_cluster_capacity_providers.platform]
+  # A location's code reads the schema the release migrated (infra/aws-base, applied before this stack).
+  depends_on = [aws_ecs_cluster_capacity_providers.platform]
   # A new capacity provider replaces the service (see aws_ecs_service.dagster).
   lifecycle {
     replace_triggered_by = [terraform_data.code_server_capacity[each.key]]
@@ -248,8 +247,8 @@ resource "terraform_data" "code_server_read" {
   triggers_replace = [aws_ecs_service.code_server[each.key].task_definition, aws_ecs_service.dagster["webserver"].task_definition]
   provisioner "local-exec" {
     interpreter = ["bash"]
-    command     = "${path.module}/pre-deploy.sh"
-    environment = merge(local.one_off_run_environment.database_migrate, {
+    command     = "${path.module}/../aws-base/pre-deploy.sh"
+    environment = merge(local.one_off_run_environment, {
       TASK_DEFINITION = "${aws_ecs_task_definition.check.family}:${aws_ecs_task_definition.check.revision}"
       SECURITY_GROUP  = aws_security_group.check.id
       OVERRIDES = jsonencode({ containerOverrides = [{

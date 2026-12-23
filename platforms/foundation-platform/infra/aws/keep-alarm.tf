@@ -56,8 +56,8 @@ resource "aws_cloudwatch_event_rule" "keep" {
 
 resource "aws_cloudwatch_event_target" "keep" {
   rule     = aws_cloudwatch_event_rule.keep.name
-  arn      = aws_sns_topic.alarms.arn
-  role_arn = aws_iam_role.alarm_ok.arn
+  arn      = data.aws_sns_topic.alarms.arn
+  role_arn = data.aws_iam_role.alarm_ok.arn
   input_transformer {
     input_paths = { event = "$.detail.eventName", who = "$.detail.userIdentity.arn", error = "$.detail.errorCode", at = "$.time" }
     # A literal template, as the alarms' OK: jsonencode would escape a placeholder's angle brackets.
@@ -67,7 +67,7 @@ resource "aws_cloudwatch_event_target" "keep" {
   }
 }
 
-# To this Region's bus and so to the rule above, by the role that carries us-east-1's alarms (alarm-channel.tf alarm_relay).
+# To this Region's bus and so to the rule above, by the role that carries us-east-1's alarms (infra/aws-base alarm-channel.tf alarm_relay).
 resource "aws_cloudwatch_event_rule" "root_sign_in" {
   for_each    = local.root_sign_in_regions
   region      = each.key
@@ -84,5 +84,5 @@ resource "aws_cloudwatch_event_target" "root_sign_in" {
   region   = each.key
   rule     = each.value.name
   arn      = "arn:aws:events:${local.contract.region}:${local.contract.account.id}:event-bus/default"
-  role_arn = aws_iam_role.alarm_relay.arn
+  role_arn = data.aws_iam_role.alarm_relay.arn
 }

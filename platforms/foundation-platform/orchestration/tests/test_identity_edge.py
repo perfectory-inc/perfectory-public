@@ -239,7 +239,7 @@ class TheLoadTestSkipsTheLoginLimitForItsRunAlone(unittest.TestCase):
         issuer = json.loads((PLATFORM.parent / "identity-platform" / "config" / "identity-runtime-endpoints.contract.json").read_text(encoding="utf-8"))
         front = json.loads((PLATFORM / "config" / "cdn-front-door.contract.json").read_text(encoding="utf-8"))
         self.assertTrue(issuer["public_issuer"]["host"].endswith("." + front["zone"]))
-        self.assertIn("output \"nat_public_ip\"", (PLATFORM / "infra" / "aws" / "nat.tf").read_text(encoding="utf-8"))
+        self.assertIn("output \"nat_public_ip\"", (PLATFORM / "infra" / "aws-base" / "nat.tf").read_text(encoding="utf-8"))
 
 
 class ATunnelBehindAccessChecksItsToken(unittest.TestCase):

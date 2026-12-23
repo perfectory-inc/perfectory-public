@@ -45,7 +45,7 @@ class TheKeys(unittest.TestCase):
         self.assertGreater(CONTRACT["member_api"]["contact_keys"]["noncurrent_days"], 0)
 
     def test_no_backup_plan_takes_the_bucket(self):
-        self.assertNotIn("member_keys", text(AWS / "backup.tf"))
+        self.assertNotIn("member_keys", text(PLATFORM / "infra" / "aws-base" / "backup.tf"))
 
 
 class TheCanary(unittest.TestCase):

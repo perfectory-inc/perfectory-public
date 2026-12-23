@@ -73,7 +73,7 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
         # In the public subnets with an address of its own, but a scenario whose egress is nat (the login's): in the
         # NAT's private subnet, out from the address the issuer's rate limit exempts (contract identity.rate_limit_reason).
         via_nat = "$parse($states.input.args).scenario in ${jsonencode(local.load_via_nat)}"
-        self.assertIn(f'Subnets        = "{{% {via_nat} ? ${{jsonencode(local.egress_subnets)}} : ${{jsonencode([for subnet in aws_subnet.public : subnet.id])}} %}}"', definition)
+        self.assertIn(f'Subnets        = "{{% {via_nat} ? ${{jsonencode(local.egress_subnets)}} : ${{jsonencode([for subnet in data.aws_subnet.public : subnet.id])}} %}}"', definition)
         self.assertIn(f"AssignPublicIp = \"{{% {via_nat} ? 'DISABLED' : 'ENABLED' %}}\"", definition)
         scenarios = json.loads((STACK.parents[1] / "config" / "load-test.contract.json").read_text(encoding="utf-8"))["scenarios"]
         self.assertEqual([name for name, scenario in scenarios.items() if scenario.get("egress", "public") != "public"],

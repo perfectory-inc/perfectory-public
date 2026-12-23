@@ -106,7 +106,7 @@ resource "aws_iam_role_policy" "data_api_execution" {
 resource "aws_security_group" "data_api" {
   name        = local.data_api.task.security_group
   description = "Data API task: the search engine port from the platform tasks only"
-  vpc_id      = aws_vpc.platform.id
+  vpc_id      = data.aws_vpc.platform.id
 }
 
 resource "aws_vpc_security_group_ingress_rule" "data_api_engine" {
@@ -114,11 +114,11 @@ resource "aws_vpc_security_group_ingress_rule" "data_api_engine" {
   ip_protocol                  = "tcp"
   from_port                    = local.data_api_address.port
   to_port                      = local.data_api_address.port
-  referenced_security_group_id = aws_security_group.tasks.id
+  referenced_security_group_id = data.aws_security_group.tasks.id
 }
 
 resource "aws_vpc_security_group_egress_rule" "tasks_to_data_api_engine" {
-  security_group_id            = aws_security_group.tasks.id
+  security_group_id            = data.aws_security_group.tasks.id
   ip_protocol                  = "tcp"
   from_port                    = local.data_api_address.port
   to_port                      = local.data_api_address.port
@@ -137,7 +137,7 @@ resource "aws_vpc_security_group_egress_rule" "data_api_tunnel" {
 resource "aws_service_discovery_service" "data_api_engine" {
   name = local.data_api_address.name
   dns_config {
-    namespace_id   = aws_service_discovery_private_dns_namespace.platform.id
+    namespace_id   = data.aws_service_discovery_dns_namespace.platform.id
     routing_policy = "MULTIVALUE"
     dns_records {
       type = "A"
@@ -324,7 +324,7 @@ resource "aws_ecs_service" "data_api" {
   # The NAT's zone, as the one-off tasks (network.egress): no traffic crosses zones.
   network_configuration {
     subnets          = local.egress_subnets
-    security_groups  = [aws_security_group.tasks.id, aws_security_group.data_api.id]
+    security_groups  = [data.aws_security_group.tasks.id, aws_security_group.data_api.id]
     assign_public_ip = false
   }
   service_registries {

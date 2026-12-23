@@ -7,12 +7,12 @@ import unittest
 from pathlib import Path
 
 import aws_stack
-from aws_stack import STACK, body, contract, statements
+from aws_stack import BASE, STACK, body, contract, statements
 
 ROOT_STACK = Path(STACK).parent / "aws-ci-root"
 # The buckets whose own policy says it, and that policy's document.
 OWN_POLICY = {
-    contract()["state"]["bucket"]: ("data.aws_iam_policy_document.state", STACK),
+    contract()["state"]["bucket"]: ("data.aws_iam_policy_document.state", BASE),
     contract()["trail"]["bucket"]: ("data.aws_iam_policy_document.trail_bucket", ROOT_STACK),
     contract()["member_api"]["contact_keys"]["bucket"]: ("data.aws_iam_policy_document.member_keys_guard", ROOT_STACK),
 }
@@ -29,8 +29,8 @@ def value(expression: str, directory: Path):
 
 class TlsOnly(unittest.TestCase):
     def test_no_bucket_is_left_out(self) -> None:
-        made = {value(bucket["bucket"], directory) for directory in (STACK, ROOT_STACK)
-                for bucket in aws_stack.stack(directory)["resource"]["aws_s3_bucket"].values()}
+        made = {value(bucket["bucket"], directory) for directory in (BASE, STACK, ROOT_STACK)
+                for bucket in aws_stack.stack(directory)["resource"].get("aws_s3_bucket", {}).values()}
         listed = re.findall(r"local\.[\w.]+", aws_stack.stack(ROOT_STACK)["locals"]["tls_only_buckets"])
         self.assertEqual(made, {value(name, ROOT_STACK) for name in listed} | set(OWN_POLICY))
 

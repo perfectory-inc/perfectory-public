@@ -560,7 +560,7 @@ def computed_reads(source: str, text: str, tracked: set[str], tracked_dirs: set[
     assigned += [(node.target.id, node.value) for node in ast.walk(tree)
                  if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None]
     # A parameter's default is what a helper reads when its caller passes nothing (W136, 2026-12-16): the AWS tests read
-    # the stack through aws_stack.stack(directory=STACK), which globs its *.tf; #2491 changed infra/aws/nat.tf and
+    # the stack through aws_stack.stack(directory=STACK), which globs its *.tf; #2491 changed infra/aws-base/nat.tf and
     # test_aws_egress, which reads nat.tf that way, was not selected, so main went red.
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):

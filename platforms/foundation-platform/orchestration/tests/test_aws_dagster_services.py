@@ -109,8 +109,9 @@ class AServicesErrorLineIsTold(unittest.TestCase):
         project = aws_stack.contract()["tags"]["project"]
         services = {name.removeprefix(f"/{project}/") for name in read["log_groups"] if name.startswith(f"/{project}/")}
         # Dagster's lanes tell their own errors, so its group is counted for the outbox's line alone.
-        self.assertEqual(set(counted) - {"outbox"}, services - {"dagster"}, "a service whose errors nobody is told")
-        for name in services - {"dagster"}:
+        services -= {"dagster"}
+        self.assertEqual(set(counted) - {"outbox"}, services, "a service whose errors nobody is told")
+        for name in services:
             self.assertEqual(counted[name], {"group": "${aws_cloudwatch_log_group.%s.name}" % name.replace("-", "_"),
                                              "pattern": "%ERROR|Error:%" if name == "gongzzang" else '"ERROR"'})
         # The very line the worker writes, in the group its run on Dagster writes to.
@@ -139,7 +140,7 @@ class BothDatabasesAlarmOnWhatOnlyAPersonRaises(unittest.TestCase):
             self.assertIn(signal["missing"], ("missing", "notBreaching"), name)
             # The stacks send a pN as an extended statistic, anything else as a statistic.
             self.assertRegex(signal["statistic"], r"^(Average|Minimum|Maximum|Sum|SampleCount|p\d+)$", name)
-        for directory, contract in ((aws_stack.STACK, "local.contract"),
+        for directory, contract in ((aws_stack.BASE, "local.contract"),
                                     (aws_stack.PLATFORM / "infra" / "aws-lakekeeper", "local.platform")):
             alarm = body("aws_cloudwatch_metric_alarm.database_load", directory)
             self.assertEqual(alarm["for_each"], "${%s.alarms.database.load}" % contract, directory)
@@ -151,7 +152,7 @@ class EveryAlarmTakesOneWayToTheChannel(unittest.TestCase):
     # 2026-12-22: an alarm's own action reached the topic in CloudWatch's format and never the channel; custom
     # notifications did (contract alarms.route_reason).
     def test_no_alarm_of_either_stack_has_an_action_of_its_own(self):
-        for directory in (aws_stack.STACK, aws_stack.PLATFORM / "infra" / "aws-lakekeeper", aws_stack.PLATFORM / "infra" / "cdn"):
+        for directory in (aws_stack.BASE, aws_stack.STACK, aws_stack.PLATFORM / "infra" / "aws-lakekeeper", aws_stack.PLATFORM / "infra" / "cdn"):
             alarms = [(address, value) for address, value in aws_stack.blocks(directory)
                       if address.startswith(("aws_cloudwatch_metric_alarm.", "aws_cloudwatch_composite_alarm."))]
             self.assertTrue(alarms, directory)

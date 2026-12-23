@@ -9,4 +9,4 @@
 ## 규칙
 
 - 다른 영역은 인증 공급자(Zitadel)를 직접 보지 않고 이 영역의 공개 계약을 쓴다.
-- DB 역할은 일마다 하나씩, 최소 권한이다(`platforms/foundation-platform/infra/aws/identity-bootstrap.sql`). 런타임 서비스에 admin 자격을 주지 않는다.
+- DB 역할은 일마다 하나씩, 최소 권한이다(`platforms/foundation-platform/infra/aws-base/identity-bootstrap.sql`). 런타임 서비스에 admin 자격을 주지 않는다.

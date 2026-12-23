@@ -17,7 +17,7 @@ locals {
   ci_stacks = { for name, stack in local.ci.stacks : name => stack if stack.applied_by == "ci" }
   lakekeeper = { for name, stack in local.ci_stacks : name => jsondecode(file("${path.module}/../../config/lakekeeper-${stack.environment}.contract.json"))
   if lookup(stack, "environment", null) != null }
-  ci_state_keys = distinct(concat(local.contract.state.moves.keys, [for name, stack in local.ci_stacks : lookup(stack, "environment", null) == null ? local.contract.state.key : local.lakekeeper[name].state_key]))
+  ci_state_keys = distinct(concat(local.contract.state.moves.keys, [for name, stack in local.ci_stacks : lookup(stack, "environment", null) == null ? lookup(stack, "state_key", local.contract.state.key) : local.lakekeeper[name].state_key]))
 
   state_bucket = "arn:aws:s3:::${local.contract.state.bucket}"
   # What the apply role may create and change: roles and managed policies named <name>-... or under /<name>/.
@@ -26,14 +26,14 @@ locals {
   # service condition (apply.tf HandRdsItsMonitoringRoles).
   rds_monitoring_roles = [for name in local.ci.managed_names : "arn:aws:iam::${local.account}:role/${name}*-rds-monitoring"]
   managed_policies     = flatten([for name in local.ci.managed_names : ["arn:aws:iam::${local.account}:policy/${name}-*", "arn:aws:iam::${local.account}:policy/${name}/*"]])
-  # The instance profiles the stacks make for their instances' roles (the NAT instance, infra/aws nat.tf), by the same names.
+  # The instance profiles the stacks make for their instances' roles (the NAT instance, infra/aws-base nat.tf), by the same names.
   # The Auto Scaling groups they make (the NAT instance's), by the same names.
   managed_autoscaling_groups = flatten([for name in local.ci.managed_names : "arn:aws:autoscaling:${local.region}:${local.account}:autoScalingGroup:*:autoScalingGroupName/${name}-*"])
   managed_instance_profiles  = flatten([for name in local.ci.managed_names : ["arn:aws:iam::${local.account}:instance-profile/${name}-*", "arn:aws:iam::${local.account}:instance-profile/${name}/*"]])
   # The SSM parameters and the KMS key aliases the stacks keep, by the same names (/<name>-.../ or /<name>/...).
   managed_parameters = flatten([for name in local.ci.managed_names : ["arn:aws:ssm:${local.region}:${local.account}:parameter/${name}-*", "arn:aws:ssm:${local.region}:${local.account}:parameter/${name}/*"]])
   managed_aliases    = flatten([for name in local.ci.managed_names : ["arn:aws:kms:${local.region}:${local.account}:alias/${name}-*", "arn:aws:kms:${local.region}:${local.account}:alias/${name}/*"]])
-  # The audit chain's bucket (infra/aws audit.tf).
+  # The audit chain's bucket (infra/aws-base audit.tf).
   audit_bucket = "arn:aws:s3:::${local.contract.audit.bucket}"
   # The load test's files (infra/aws check.tf).
   load_results_bucket = "arn:aws:s3:::${local.contract.checks.load.results.bucket}"

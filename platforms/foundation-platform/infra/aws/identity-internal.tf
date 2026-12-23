@@ -17,7 +17,7 @@ locals {
 resource "aws_service_discovery_service" "zitadel" {
   name = local.identity_internal.name
   dns_config {
-    namespace_id   = aws_service_discovery_private_dns_namespace.platform.id
+    namespace_id   = data.aws_service_discovery_dns_namespace.platform.id
     routing_policy = "MULTIVALUE"
     dns_records {
       type = "A"

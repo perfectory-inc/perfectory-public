@@ -148,6 +148,7 @@ def resolve(text: str, stack_dir: pathlib.Path, environment: str | None = None) 
         roots["name"] = lakekeeper(environment)["name"]
     if (stack_dir / "collect.tf").exists():
         roots["project"] = contract()["tags"]["project"]
+    if (stack_dir / "chatbot.tf").exists():
         roots["chatbot"] = contract()["alarms"]["chatbot"]
 
     def value(expression: str) -> str:
@@ -824,7 +825,7 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
                                     f"{name}: {type_}.{address} is {full}, outside {patterns}")
 
     def test_the_apply_role_writes_the_ci_stacks_states_and_not_its_own(self) -> None:
-        keys = [contract()["state"]["key"] if "environment" not in stack else lakekeeper(stack["environment"])["state_key"]
+        keys = [stack.get("state_key", contract()["state"]["key"]) if "environment" not in stack else lakekeeper(stack["environment"])["state_key"]
                 for stack in ci_stacks().values()]
         written = role_statements("apply")["WriteTheStatesCiApplies"]
         self.assertEqual(written["actions"], ["s3:PutObject", "s3:DeleteObject"])
@@ -918,7 +919,7 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         self.assertEqual((unnamed["effect"], unnamed["actions"]), ("Deny", ["backup:CopyFromBackupVault"]))
         self.assertEqual(unnamed["condition"], [{"test": "Null", "variable": "backup:CopyTargets", "values": ["true"]}])
         # Every copy a plan of the platform's stack makes goes to a vault of the same stack.
-        for plan in aws_stack.stack(PLATFORM / "infra" / "aws")["resource"].get("aws_backup_plan", {}).values():
+        for plan in aws_stack.stack(PLATFORM / "infra" / "aws-base")["resource"].get("aws_backup_plan", {}).values():
             for rule in plan["rule"] if isinstance(plan["rule"], list) else [plan["rule"]]:
                 copies = rule.get("copy_action", [])
                 for action in copies if isinstance(copies, list) else [copies]:
@@ -963,7 +964,8 @@ class EveryAwsStackKeepsItsStateAndItsAccount(unittest.TestCase):
 
     def test_every_aws_stack_keeps_its_state_in_the_contract_s_bucket_under_its_key_and_pins_the_account(self) -> None:
         expected = {name: (stack, ci()["state_key"] if stack["dir"] == "infra/aws-ci" else
-                           lakekeeper(stack["environment"])["state_key"] if "environment" in stack else contract()["state"]["key"])
+                           lakekeeper(stack["environment"])["state_key"] if "environment" in stack else
+                           stack.get("state_key", contract()["state"]["key"]))
                     for name, stack in ci()["stacks"].items()}
         expected["ci-root"] = ({"dir": ci()["root"]["dir"]}, ci()["root"]["state_key"])
         for name, (stack, key) in expected.items():

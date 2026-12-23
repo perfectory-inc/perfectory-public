@@ -78,7 +78,7 @@ data "aws_iam_policy_document" "member_import" {
   statement {
     sid       = "RecordALeaving"
     actions   = ["s3:PutObject"]
-    resources = ["${aws_s3_bucket.audit.arn}/${local.erasure_ledger.requests_prefix}*"]
+    resources = ["${data.aws_s3_bucket.audit.arn}/${local.erasure_ledger.requests_prefix}*"]
     condition {
       test     = "StringEquals"
       variable = "s3:if-none-match"
@@ -128,15 +128,15 @@ resource "aws_ecs_task_definition" "member_import" {
       environment = [
         { name = "ZITADEL_URL", value = "http://localhost:${local.identity_service.zitadel_port}" },
         { name = "ISSUER_HOST", value = local.identity_issuer.host },
-        { name = "FOUNDATION_PLATFORM_MEMBER_IMPORT_DATABASE_URL", value = "postgres://${local.foundation.member_import_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-member-import" },
+        { name = "FOUNDATION_PLATFORM_MEMBER_IMPORT_DATABASE_URL", value = "postgres://${local.foundation.member_import_username}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-member-import" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS", value = local.contact_keys_url },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value = aws_kms_alias.member_lookup.arn },
-        { name = "FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER", value = "s3://${aws_s3_bucket.audit.id}/${local.erasure_ledger.requests_prefix}" },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER", value = "s3://${data.aws_s3_bucket.audit.id}/${local.erasure_ledger.requests_prefix}" },
         { name = "AWS_REGION", value = local.contract.region },
       ]
       secrets = [
-        { name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_member_import.arn}:password::" },
+        { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_member_import.arn}:password::" },
         { name = "FOUNDATION_PLATFORM_MEMBER_IMPORT_SOURCE_DATABASE_URL", valueFrom = aws_secretsmanager_secret.member_import_source.arn },
         { name = "ZITADEL_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_member_import.arn}:token::" },
         { name = "ZITADEL_ORGANIZATION", valueFrom = "${aws_secretsmanager_secret.identity_member_import.arn}:organization::" },
@@ -217,7 +217,7 @@ resource "aws_sfn_state_machine" "member_import" {
           NetworkConfiguration = {
             AwsvpcConfiguration = {
               Subnets        = local.egress_subnets
-              SecurityGroups = [aws_security_group.tasks.id]
+              SecurityGroups = [data.aws_security_group.tasks.id]
               AssignPublicIp = "DISABLED"
             }
           }

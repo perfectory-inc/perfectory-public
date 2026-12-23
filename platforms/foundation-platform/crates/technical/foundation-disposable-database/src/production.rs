@@ -1,7 +1,7 @@
 //! A disposable database as the AWS rollout makes it, reached by the logins production gives its services.
 //!
 //! A test that connects as the administrator never meets a missing grant: the listing relay delivered nothing in
-//! production while its tests passed. Here the rollout's own files (infra/aws/foundation-database.tf: bootstrap,
+//! production while its tests passed. Here the rollout's own files (infra/aws-base/foundation-database.tf: bootstrap,
 //! open, every migration as the migrator, grants, finalize) make one template database per version of those files, each
 //! test copies it, and a service's code is given [`login`] as that service's role. The administrator's pool is for what
 //! another service would have written and for the test's own reading.
@@ -31,14 +31,14 @@ const TEMPLATE_LOCK: i64 = 0x666f_756e_6461;
 /// The schema's owner, which every migration and grant runs as.
 const MIGRATOR: &str = "foundation_migrator";
 
-const BOOTSTRAP: &str = "infra/aws/foundation-bootstrap.sql";
+const BOOTSTRAP: &str = "infra/aws-base/foundation-bootstrap.sql";
 /// The rollout's files, in its order; the migrations run after the third.
 const FILES: [&str; 6] = [
-    "infra/aws/role-password.sql",
+    "infra/aws-base/role-password.sql",
     BOOTSTRAP,
-    "infra/aws/foundation-migrate-open.sql",
+    "infra/aws-base/foundation-migrate-open.sql",
     "infra/compose/grant-foundation-runtime.sql",
-    "infra/aws/foundation-runtime-grants-aws.sql",
+    "infra/aws-base/foundation-runtime-grants-aws.sql",
     "infra/compose/finalize-foundation.sql",
 ];
 
@@ -144,7 +144,7 @@ async fn exists(admin: &mut PgConnection, database: &str) -> TestResult<bool> {
     )
 }
 
-/// Makes `database` with the rollout's steps (infra/aws/foundation-database.tf, `migrate_steps`).
+/// Makes `database` with the rollout's steps (infra/aws-base/foundation-database.tf, `migrate_steps`).
 async fn roll_out(admin: &mut PgConnection, migrations: &Migrator, database: &str) -> TestResult {
     // The instance's master login, which RDS makes: the grants name it.
     let master: bool =

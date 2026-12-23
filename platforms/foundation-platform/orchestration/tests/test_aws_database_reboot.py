@@ -18,7 +18,7 @@ import unittest
 import aws_stack
 from aws_stack import body, references
 
-SCRIPT = aws_stack.STACK / "reboot-database.sh"
+SCRIPT = aws_stack.BASE / "reboot-database.sh"
 # A fake `aws`: records each call and answers describe-db-instances with the next status of STATUSES.
 FAKE_AWS = """#!/usr/bin/env bash
 echo "$*" >> "$CALLS"

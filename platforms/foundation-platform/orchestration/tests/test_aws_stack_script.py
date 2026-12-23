@@ -405,11 +405,13 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
         with mock.patch.object(self.module, "aws", side_effect=self.answers), mock.patch.object(self.module, "images", return_value=release), \
                 mock.patch.object(self.module, "node_commit", return_value="2" * 40), \
                 mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=False), redirect_stdout(out):
-            for name in self.contract["ci"]["stacks"]["platform"]["variables"]:
+            stacks = [self.contract["ci"]["stacks"][name] for name in ("base", "platform")]
+            for name in (*stacks[0]["variables"], *stacks[1]["variables"]):
                 os.environ.pop(f"TF_VAR_{name}", None)
-            values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["platform"], "1" * 40, None, pathlib.Path("."))
-        self.assertEqual(values["budget_alert_emails"], ["owner@example.invalid"])
-        self.assertEqual((values["vpc_cidr"], values["slack_team_id"], values["slack_channel_id"]), ("198.51.100.0/24", "T0SECRET00", "C0SECRET00"))
+            base, values = (self.module.variables(self.contract, stack, "1" * 40, None, pathlib.Path(".")) for stack in stacks)
+        self.assertEqual(base["budget_alert_emails"], ["owner@example.invalid"])
+        self.assertEqual((base["vpc_cidr"], base["slack_team_id"], base["slack_channel_id"]), ("198.51.100.0/24", "T0SECRET00", "C0SECRET00"))
+        self.assertEqual(base["runtime_image"], release["runtime_image"])
         self.assertEqual({name: values[name] for name in release}, release)
         self.assertEqual(values["source_commit"], "1" * 40)
         printed = out.getvalue().splitlines()

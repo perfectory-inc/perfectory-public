@@ -188,7 +188,7 @@ after_deploy_trigger(document) if {
 # only publish to the platform's alarm topic.
 aws_oidc_jobs(path) := {"plan"} if {
 	file_name(path) == "aws-plan.yml"
-} else := {"platform", "lakekeeper-canary", "lakekeeper-prod", "ci", "ci-check", "ci-rollback", "ci-root"} if {
+} else := {"base", "platform", "lakekeeper-canary", "lakekeeper-prod", "ci", "ci-check", "ci-rollback", "ci-root"} if {
 	file_name(path) == "aws-apply.yml"
 } else := {"identity-edge", "shape-ledger", "lakehouse-bucket", "cdn", "workers"} if {
 	file_name(path) == "cloudflare-apply.yml"

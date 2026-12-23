@@ -15,6 +15,15 @@ variable "runtime_image" {
 
 locals {
   foundation = local.database.foundation
+  identity   = local.contract.identity
+  # The bootstrap task's environment names for the database secret's keys (identity-bootstrap.sql reads them).
+  identity_database_passwords = {
+    zitadel       = "ZITADEL_PASSWORD"
+    migrator      = "IDENTITY_MIGRATOR_PASSWORD"
+    api           = "IDENTITY_API_PASSWORD"
+    policy_worker = "IDENTITY_POLICY_WORKER_PASSWORD"
+    provisioner   = "IDENTITY_PROVISIONER_PASSWORD"
+  }
   # Read first by every bootstrap that sets passwords.
   role_password_sql = file("${path.module}/role-password.sql")
 }
@@ -323,7 +332,7 @@ locals {
   one_off_logs = {
     logDriver = "awslogs"
     options = {
-      awslogs-group  = aws_cloudwatch_log_group.dagster.name
+      awslogs-group  = local.contract.dagster.log_group
       awslogs-region = local.contract.region
     }
   }
@@ -374,7 +383,7 @@ data "aws_iam_policy_document" "one_off_execution" {
   statement {
     sid       = "WriteItsLogs"
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-    resources = ["${aws_cloudwatch_log_group.dagster.arn}:log-stream:database-${each.key}/*"]
+    resources = ["arn:aws:logs:${local.contract.region}:${local.contract.account.id}:log-group:${local.contract.dagster.log_group}:log-stream:database-${each.key}/*"]
   }
   statement {
     sid       = "InjectItsPasswords"
@@ -577,7 +586,7 @@ locals {
       database_migrate   = aws_ecs_task_definition.database_migrate
       } : name => {
       REGION          = local.contract.region
-      CLUSTER         = aws_ecs_cluster.platform.name
+      CLUSTER         = local.contract.ecs.cluster
       SUBNETS         = join(",", local.egress_subnets)
       SECURITY_GROUP  = aws_security_group.tasks.id
       TASK_DEFINITION = "${task.family}:${task.revision}"
@@ -617,7 +626,7 @@ resource "aws_secretsmanager_secret_version" "identity_database" {
 
 resource "aws_secretsmanager_secret" "identity_config" {
   name        = local.identity.secrets.config
-  description = "The Zitadel configuration's state passphrase and the password of its state database's login (${local.zitadel.config_username})."
+  description = "The Zitadel configuration's state passphrase and the password of its state database's login (${local.identity.zitadel.config_username})."
 }
 
 ephemeral "aws_secretsmanager_random_password" "identity_config" {

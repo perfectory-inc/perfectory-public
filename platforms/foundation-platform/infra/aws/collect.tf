@@ -84,7 +84,7 @@ locals {
   basin_parameter = "/${local.lakekeeper_name}/basin/served_tables"
   # The database role each lane's runs connect as (the contract's lane `database`, collect_lane.database_url): the
   # runtime role, or the publisher for a lane that publishes tile releases.
-  lane_database_secret = { for id, lane in local.collect.lanes : id => try(lane.database, "runtime") == "publisher" ? aws_secretsmanager_secret.foundation_publisher.arn : aws_secretsmanager_secret.foundation_runtime.arn }
+  lane_database_secret = { for id, lane in local.collect.lanes : id => try(lane.database, "runtime") == "publisher" ? data.aws_secretsmanager_secret.foundation_publisher.arn : data.aws_secretsmanager_secret.foundation_runtime.arn }
   # Source key slots, each with the lanes whose commands read it (contract collect.source_secrets).
   source_secrets = { for name, slot in local.collect.source_secrets : name => {
     slot  = slot
@@ -434,7 +434,7 @@ data "aws_iam_policy_document" "lane" {
       resources = [
         statement.value.snapshot,
         local.restored_instances,
-        "${local.rds_arn}:subgrp:${aws_db_subnet_group.platform.name}",
+        "${local.rds_arn}:subgrp:${local.database.identifier}",
         "${local.rds_arn}:og:*",
         "${local.rds_arn}:pg:*",
         # The snapshot keeps its own account's option group, which the restore is authorized against (run

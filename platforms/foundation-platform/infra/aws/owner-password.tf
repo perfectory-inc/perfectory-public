@@ -88,7 +88,7 @@ resource "terraform_data" "owner_password" {
     # the alias. An alias that is gone (NotFoundException) means a former run did both.
     command = <<-EOT
       set -euo pipefail
-      "${path.module}/pre-deploy.sh"
+      "${path.module}/../aws-base/pre-deploy.sh"
       if ! state="$(aws kms describe-key --region "$REGION" --key-id "$KEY_ALIAS" --query '[KeyMetadata.KeyId, KeyMetadata.KeyState]' --output text 2>&1)"; then
         if grep -q NotFoundException <<<"$state"; then printf 'owner password: %s is gone; a former run scheduled the key\n' "$KEY_ALIAS"; exit 0; fi
         printf '%s\n' "$state" >&2; exit 1
