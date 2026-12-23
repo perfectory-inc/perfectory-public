@@ -189,9 +189,8 @@ jobs:
         uses: ./.github/actions/rust-setup
         with:
           workspaces: |
-            platforms/foundation-platform
             tools/xtask
-          shared-key: rust-quality-dependencies
+          shared-key: xtask
           save: never
       - &cargo-deny
         name: Install cargo-deny
