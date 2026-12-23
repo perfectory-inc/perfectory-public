@@ -514,7 +514,7 @@ fn the_crate_reads_back_its_own_zip64_archive() {
 mod postgres {
     use super::*;
     use crate::bronze_object_members::{measured_by, record, run_with, Recorded, RunConfig};
-    use foundation_disposable_database::{run_in_disposable_database, TestResult};
+    use foundation_disposable_database::{login, run_in_production_database, TestResult};
     use sqlx::PgPool;
     use uuid::Uuid;
 
@@ -576,8 +576,8 @@ mod postgres {
     #[tokio::test]
     #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
     async fn measuring_twice_records_once_and_a_failure_is_retried() -> TestResult {
-        run_in_disposable_database("bronze_object_members", |pool| async move {
-            crate::test_support::MIGRATOR.run(&pool).await?;
+        run_in_production_database("bronze_object_members", |admin| async move {
+            let pool = login(&admin, "foundation_api").await?;
             let selected = source(&pool, "testsrc__archive").await?;
             let other = source(&pool, "othersrc__archive").await?;
             let archive = crate_zip(

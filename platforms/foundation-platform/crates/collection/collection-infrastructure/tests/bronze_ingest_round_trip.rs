@@ -12,6 +12,7 @@ use collection_domain::{
     SourcePayloadFormat,
 };
 use collection_infrastructure::{PgBronzeIngestRepository, PgBronzeIngestUnitOfWork};
+use foundation_disposable_database::shared_login;
 use foundation_shared_kernel::ids::{
     BronzeObjectId, IngestionRunId, SchemaProfileId, SourceCatalogId,
 };
@@ -20,15 +21,10 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// Connection for this `#[ignore]`d live suite. Both failure modes abort the
-/// test: a configured-but-unreachable database must not silently downgrade a
-/// contract test into a no-op that still reports success.
 async fn pool() -> PgPool {
-    let url = std::env::var("DATABASE_URL")
-        .expect("DATABASE_URL must be set; run `cargo xtask integration foundation`");
-    PgPool::connect(&url)
+    shared_login("foundation_api")
         .await
-        .expect("connect to the database in DATABASE_URL")
+        .expect("log in to the shared production copy")
 }
 
 #[tokio::test]

@@ -61,6 +61,26 @@ where
     .await
 }
 
+/// [`login`] to the one copy that every test calling this shares, for tests that name their own rows and need no copy
+/// each. It goes with the test server.
+///
+/// # Errors
+///
+/// As [`run_in_production_database`].
+pub async fn shared_login(role: &str) -> TestResult<PgPool> {
+    let template = template().await?;
+    let name = format!("{template}_shared");
+    let mut admin = locked_admin().await?;
+    if !exists(&mut admin, &name).await? {
+        admin
+            .execute(format!(r#"CREATE DATABASE "{name}" TEMPLATE "{template}""#).as_str())
+            .await?;
+    }
+    admin.close().await?;
+    let shared = PgPoolOptions::new().connect_lazy_with(admin_options()?.database(&name));
+    login(&shared, role).await
+}
+
 /// A pool of `admin`'s database whose sessions are logged in as `role`, with the rights production gives it and no more.
 ///
 /// # Errors
@@ -89,17 +109,8 @@ async fn template() -> TestResult<String> {
     version.copy_from_slice(&hash.finish().as_ref()[..8]);
     let name = format!("foundation_production_{:016x}", u64::from_be_bytes(version));
 
-    let mut admin = PgConnection::connect_with(&admin_options()?).await?;
-    sqlx::query("SELECT pg_advisory_lock($1)")
-        .bind(TEMPLATE_LOCK)
-        .execute(&mut admin)
-        .await?;
-    let made: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)")
-            .bind(&name)
-            .fetch_one(&mut admin)
-            .await?;
-    if !made {
+    let mut admin = locked_admin().await?;
+    if !exists(&mut admin, &name).await? {
         // Renamed once whole, so a rollout that failed leaves no template behind.
         let making = format!("{name}_making");
         admin
@@ -110,9 +121,27 @@ async fn template() -> TestResult<String> {
             .execute(format!(r#"ALTER DATABASE "{making}" RENAME TO "{name}""#).as_str())
             .await?;
     }
-    // The session's end gives the lock back.
     admin.close().await?;
     Ok(name)
+}
+
+/// An administrator's session that alone makes databases other tests look for; its end gives the lock back.
+async fn locked_admin() -> TestResult<PgConnection> {
+    let mut admin = PgConnection::connect_with(&admin_options()?).await?;
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(TEMPLATE_LOCK)
+        .execute(&mut admin)
+        .await?;
+    Ok(admin)
+}
+
+async fn exists(admin: &mut PgConnection, database: &str) -> TestResult<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)")
+            .bind(database)
+            .fetch_one(admin)
+            .await?,
+    )
 }
 
 /// Makes `database` with the rollout's steps (infra/aws/foundation-database.tf, `migrate_steps`).

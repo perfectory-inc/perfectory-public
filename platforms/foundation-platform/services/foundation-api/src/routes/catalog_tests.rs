@@ -8,6 +8,7 @@ use axum::http::{HeaderMap, HeaderValue};
 use catalog_domain::{IndustrialComplex, IndustrialComplexKind};
 use chrono::Utc;
 use foundation_contracts::catalog::ManufacturerResponse;
+use foundation_disposable_database::shared_login;
 use foundation_shared_kernel::ids::{
     ComplexId, FileAssetId, ManufacturerId, ParcelId, SourceRecordId,
 };
@@ -17,15 +18,10 @@ use sqlx::PgPool;
 use std::{collections::HashMap, sync::Arc};
 use uuid::Uuid;
 
-/// Connection for the two `#[ignore]`d live tests in this module. Both failure
-/// modes abort the test: a configured-but-unreachable database must not silently
-/// downgrade a contract test into a no-op that still reports success.
 async fn pool() -> PgPool {
-    let url = std::env::var("DATABASE_URL")
-        .expect("DATABASE_URL must be set; run `cargo xtask integration foundation`");
-    PgPool::connect(&url)
+    shared_login("foundation_staff")
         .await
-        .expect("connect to the database in DATABASE_URL")
+        .expect("log in to the shared production copy")
 }
 
 #[test]

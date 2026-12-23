@@ -1,7 +1,7 @@
 //! `PostgreSQL` behaviour of the steward store, against the real migrations.
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
-use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use sqlx::PgPool;
 use stewardship_application::{
     DecideCommand, DecideOutcome, LineageStewardshipStore, ReviewItemFilter,
@@ -11,16 +11,6 @@ use stewardship_domain::{
 };
 use stewardship_infrastructure::PgLineageStewardshipStore;
 use uuid::Uuid;
-
-/// The platform's migrations, read at run time: cargo runs a test from its package directory, so
-/// the relative path resolves without a compile-time read (scripts/guard/build-coupling-baseline.sh).
-async fn migrate(pool: &PgPool) -> TestResult {
-    sqlx::migrate::Migrator::new(std::path::Path::new("../../../migrations"))
-        .await?
-        .run(pool)
-        .await?;
-    Ok(())
-}
 
 // Synthetic parcels in the repository-reserved 99999 namespace (public-fixture-safety).
 const NEW_A: &str = "9999930100100010000";
@@ -89,8 +79,8 @@ fn decide(item_id: Uuid, etag: &str, decider: Uuid, key: &str, outcome: Outcome)
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_claimed_item_is_decided_once_and_a_retry_replays() -> TestResult {
-    run_in_disposable_database("steward_decide", |pool| async move {
-        migrate(&pool).await?;
+    run_in_production_database("steward_decide", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let store = PgLineageStewardshipStore::new(pool.clone());
         let (id, etag) = item(&pool, NEW_A, ReviewStatus::NeedsReview, false).await?;
         let (alice, bob) = (Uuid::from_u128(1), Uuid::from_u128(2));
@@ -175,8 +165,8 @@ async fn a_claimed_item_is_decided_once_and_a_retry_replays() -> TestResult {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn stale_evidence_and_a_taken_predecessor_are_refused() -> TestResult {
-    run_in_disposable_database("steward_refusals", |pool| async move {
-        migrate(&pool).await?;
+    run_in_production_database("steward_refusals", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let store = PgLineageStewardshipStore::new(pool.clone());
         let (a, etag_a) = item(&pool, NEW_A, ReviewStatus::NeedsReview, false).await?;
         let (b, etag_b) = item(&pool, NEW_B, ReviewStatus::NeedsReview, false).await?;
@@ -214,8 +204,8 @@ async fn stale_evidence_and_a_taken_predecessor_are_refused() -> TestResult {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn overturning_a_link_in_effect_waits_for_a_second_person() -> TestResult {
-    run_in_disposable_database("steward_four_eyes", |pool| async move {
-        migrate(&pool).await?;
+    run_in_production_database("steward_four_eyes", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let store = PgLineageStewardshipStore::new(pool.clone());
         let (id, etag) = item(&pool, NEW_A, ReviewStatus::Sample, true).await?;
         let (alice, bob) = (Uuid::from_u128(1), Uuid::from_u128(2));
@@ -251,8 +241,8 @@ async fn overturning_a_link_in_effect_waits_for_a_second_person() -> TestResult 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn decisions_cannot_be_rewritten_and_claims_expire() -> TestResult {
-    run_in_disposable_database("steward_append_only", |pool| async move {
-        migrate(&pool).await?;
+    run_in_production_database("steward_append_only", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let store = PgLineageStewardshipStore::new(pool.clone());
         let (id, etag) = item(&pool, NEW_A, ReviewStatus::Pending, false).await?;
         let (alice, bob) = (Uuid::from_u128(1), Uuid::from_u128(2));
@@ -308,8 +298,8 @@ fn handoff_text(at: &str, subjects: &[(u128, &str)]) -> String {
 async fn a_handoff_replaces_the_queue_whole_and_never_goes_back() -> TestResult {
     use stewardship_domain::handoff::parse_handoff;
 
-    run_in_disposable_database("steward_handoff", |pool| async move {
-        migrate(&pool).await?;
+    run_in_production_database("steward_handoff", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let store = PgLineageStewardshipStore::new(pool.clone());
         let both = [(101, NEW_A), (102, NEW_B)];
         let first = store
@@ -374,8 +364,8 @@ async fn a_handoff_replaces_the_queue_whole_and_never_goes_back() -> TestResult 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn only_standing_decisions_in_effect_fold_and_each_folds_once() -> TestResult {
-    run_in_disposable_database("steward_fold", |pool| async move {
-        migrate(&pool).await?;
+    run_in_production_database("steward_fold", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let store = PgLineageStewardshipStore::new(pool.clone());
         for (subject, status) in [(NEW_A, ReviewStatus::NeedsReview), (NEW_B, ReviewStatus::Sample)] {
             let (id, _) = item(&pool, subject, status, status == ReviewStatus::Sample).await?;
@@ -478,8 +468,8 @@ async fn legal_dong_pairs_are_decided_on_the_same_tables_and_exported_for_the_pa
     use stewardship_domain::handoff::parse_handoff;
     use stewardship_domain::ItemKind;
 
-    run_in_disposable_database("steward_legal_dong", |pool| async move {
-        migrate(&pool).await?;
+    run_in_production_database("steward_legal_dong", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let store = PgLineageStewardshipStore::new(pool.clone());
         assert_eq!(store.legal_dong_decisions().await?.review_items, 0, "nothing published yet");
         store.replace_review_items(&parse_handoff(&legal_dong_handoff("2099-09-01T00:00:00Z"))?).await?;
@@ -588,8 +578,8 @@ async fn place_references_load_beside_the_other_kinds_and_take_only_notes() -> T
     use stewardship_domain::handoff::parse_handoff;
     use stewardship_domain::ItemKind;
 
-    run_in_disposable_database("steward_place_reference", |pool| async move {
-        migrate(&pool).await?;
+    run_in_production_database("steward_place_reference", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let store = PgLineageStewardshipStore::new(pool.clone());
         store.replace_review_items(&parse_handoff(&place_reference_handoff())?).await?;
         let (_parcel, _) = item(&pool, NEW_A, ReviewStatus::Pending, false).await?;

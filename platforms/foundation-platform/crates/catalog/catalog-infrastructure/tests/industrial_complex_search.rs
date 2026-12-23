@@ -16,19 +16,15 @@ use catalog_application::complex_search::{
 use catalog_application::ports::CatalogRepository;
 use catalog_domain::IndustrialComplexDevelopmentStage;
 use catalog_infrastructure::PgCatalogRepository;
+use foundation_disposable_database::shared_login;
 use foundation_shared_kernel::ids::ComplexId;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// Connection for this `#[ignore]`d live suite. Both failure modes abort the test: a
-/// configured-but-unreachable database must not silently downgrade a contract test into a no-op
-/// that still reports success.
 async fn pool() -> PgPool {
-    let url = std::env::var("DATABASE_URL")
-        .expect("DATABASE_URL must be set; run `cargo xtask integration foundation`");
-    PgPool::connect(&url)
+    shared_login("foundation_staff")
         .await
-        .expect("connect to the database in DATABASE_URL")
+        .expect("log in to the shared production copy")
 }
 
 #[tokio::test]

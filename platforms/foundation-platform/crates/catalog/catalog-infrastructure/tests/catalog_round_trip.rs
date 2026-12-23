@@ -25,22 +25,15 @@ use catalog_domain::{
 };
 use catalog_infrastructure::{PgCatalogRepository, PgCatalogUnitOfWork};
 use chrono::{NaiveDate, Utc};
+use foundation_disposable_database::shared_login;
 use foundation_shared_kernel::ids::ComplexId;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// Connection for this `#[ignore]`d live suite.
-///
-/// Both failure modes abort the test. A database that is configured but
-/// unreachable used to return `None`, and the caller returned early — so a
-/// connectivity regression inside the integration job would silently convert
-/// these contract tests into no-ops behind a green check.
 async fn pool() -> PgPool {
-    let url = std::env::var("DATABASE_URL")
-        .expect("DATABASE_URL must be set; run `cargo xtask integration foundation`");
-    PgPool::connect(&url)
+    shared_login("foundation_staff")
         .await
-        .expect("connect to the database in DATABASE_URL")
+        .expect("log in to the shared production copy")
 }
 
 #[tokio::test]

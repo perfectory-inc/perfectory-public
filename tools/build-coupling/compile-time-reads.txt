@@ -1,9 +1,7 @@
 # Every Rust source file that reads a file at compile time, and how many times.
 # Checked by scripts/guard/build-coupling-baseline.sh; rewrite with its --write and commit.
 platforms/foundation-platform/crates/catalog/catalog-domain/src/map_edit.rs:1
-platforms/foundation-platform/crates/catalog/catalog-infrastructure/tests/industrial_complex_transaction_participant.rs:1
 platforms/foundation-platform/crates/catalog/catalog-infrastructure/tests/parcel_complex_membership.rs:1
-platforms/foundation-platform/crates/catalog/catalog-infrastructure/tests/spatial_tile_publication.rs:1
 platforms/foundation-platform/crates/catalog/catalog-infrastructure/tests/vector_tile_runtime_manifest_promote.rs:1
 platforms/foundation-platform/crates/collection/collection-domain/src/source_slug.rs:1
 platforms/foundation-platform/crates/collection/collection-domain/tests/court_auction_contract.rs:1
@@ -23,8 +21,6 @@ platforms/foundation-platform/crates/lakehouse/lakehouse-domain/tests/lakehouse_
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/tests/onbid_contract.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-domain/tests/package_boundary.rs:1
 platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/src/snapshot_pin.rs:1
-platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/tests/gold_publication_atomicity.rs:1
-platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/tests/lakehouse_registry_atomicity.rs:1
 platforms/foundation-platform/crates/normalization/foundation-normalization-domain/tests/package_boundary.rs:1
 platforms/foundation-platform/crates/normalization/foundation-normalization-infrastructure/src/building_register_unit.rs:1
 platforms/foundation-platform/crates/normalization/foundation-normalization-infrastructure/tests/active_override_reader.rs:1
@@ -46,7 +42,6 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/hos
 platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/ledger_pool.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/profile_gateway_contract.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/schema_registry.rs:1
-platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/test_support.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_energy_monthly_silver_export.rs:2
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_energy_stage/tests.rs:1

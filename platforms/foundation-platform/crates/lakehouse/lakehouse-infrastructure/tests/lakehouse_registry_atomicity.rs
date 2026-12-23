@@ -12,19 +12,15 @@ use lakehouse_infrastructure::{PgLakehouseRegistryRepository, PgLakehouseRegistr
 use sqlx::PgPool;
 use uuid::Uuid;
 
-mod support;
-
-use support::{run_in_disposable_database, TestResult};
-
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations");
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn artifact_insert_failure_rolls_back_asset_version_and_artifact() -> TestResult {
     let suffix = Uuid::now_v7().simple().to_string();
     let label = format!("lakehouse_registry_atomicity_{}", &suffix[..12]);
-    run_in_disposable_database(&label, move |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database(&label, move |admin| async move {
+        let pool = login(&admin, "foundation_api").await?;
         let qualified_name = format!("gongzzang.gold.rollback_{}", &suffix[..12]);
         let bucket_name = format!("gongzzang-lakehouse-rollback-{}", &suffix[..12]);
         let object_key = format!("gold/rollback-{}/manifest.json", &suffix[..12]);
@@ -41,7 +37,7 @@ async fn artifact_insert_failure_rolls_back_asset_version_and_artifact() -> Test
             LakehouseNamespaceStatus::Active,
         )?;
         repository.upsert_storage_namespace(&namespace).await?;
-        let trigger = ArtifactFailureTrigger::install(&pool, &suffix, &object_key).await?;
+        let trigger = ArtifactFailureTrigger::install(&admin, &suffix, &object_key).await?;
 
         let result = unit_of_work
             .register_object_artifact(RegisterLakehouseObjectArtifactCommand {
@@ -63,7 +59,7 @@ async fn artifact_insert_failure_rolls_back_asset_version_and_artifact() -> Test
                 logical_record_count: Some(1),
             })
             .await;
-        trigger.remove(&pool).await?;
+        trigger.remove(&admin).await?;
 
         let asset_count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM catalog.lakehouse_data_asset WHERE qualified_name = $1",
