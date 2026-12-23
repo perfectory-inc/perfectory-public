@@ -4,13 +4,20 @@
 
 mod shared;
 
-use std::{fmt::Write as _, sync::Arc, time::Duration};
+use std::{
+    fmt::Write as _,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::{
-    certificate::TextReader as _,
+    certificate::{Frame, Line, TextReader},
     erasure,
-    papers::{open::pixels, waits, Area, Masked, PaperStore as _},
+    papers::{numbers, open::pixels, waits, Area, Masked, PaperStore as _},
     vault::MemberKeys,
 };
 use shared::{papers, MemoryPapers, NoReader, Reads, Sheet};
@@ -121,11 +128,139 @@ async fn a_corporations_number_stays_beside_a_persons_that_is_painted() -> TestR
     assert!(said[0].contains("800202-2******"), "{}", said[0]);
     assert!(!said[0].contains("23456 "), "{}", said[0]);
     assert!(!said[0].contains("234567"), "{}", said[0]);
-    // The same shape with no corporation named is a person's until staff say otherwise.
-    let (paper, said) =
-        painted(vec![Sheet::new(900, &["합성 대표 110111-1234569"])], false).await?;
-    assert_eq!(paper.fronts, ["1101111"]);
-    assert!(!said[0].contains("234569"), "{}", said[0]);
+    Ok(())
+}
+
+/// A covering cannot be undone and a number left is kept, so a number is judged by how it starts and by the words beside
+/// it, and where they do not agree staff look. Each number here is synthetic.
+#[test]
+fn a_number_is_covered_or_kept_only_when_its_start_and_its_words_agree() {
+    let covered = [
+        // Labelled, in a label of both kinds too.
+        &["주민등록번호 900303-3234569"][..],
+        &["주민(법인)등록번호 700101-1083931"],
+        &["생년월일(법인등록번호)", "800202-2083931"],
+        // Beside a corporation's name, where one in ten has a corporation's check digit.
+        &["주식회사합성 대표 합성인 700101-1083236"],
+        &["주식회사합성", "합성 대표 700101-1083939"],
+        &["주식회사합성 110111-1234569", "합성 대표 700101-1083931"],
+        &["법인등록번호 110111-1234569 대표 주민등록번호 700101-1083236"],
+        // A corporation's label that is not its own.
+        &["법인등록번호 : 대표 합성인 700101-1083931"],
+        &["법인등록번호", "합성 대표 900303-3234569"],
+        // Its first digits a registry's, its day no kind of corporation.
+        &["합성 대표 110101-1234567"],
+    ];
+    let kept = [
+        // A registration certificate's, before and since the check digit went.
+        &[
+            "사업자등록증",
+            "(법인사업자)",
+            "법인등록번호 : 110111-1234569",
+        ][..],
+        &["법인등록번호 : 110111-0123456"],
+        &["법인등록번호 : 110111-1000123"],
+        &["법인등록번호", "110111-1000123"],
+        &["법 인 등 록 번 호 : 134511-0123456"],
+        &["주민등록번호 : 주식회사합성 110111-0123456"],
+        // A deed's owner, its name on the number's row or the one above, and under the summary's heading.
+        &["소유자 주식회사합성 110111-1234569"],
+        &["소유자 주식회사합성 110111-0123456"],
+        &["공유자 주식회사합성", "110111-1234569"],
+        &[
+            "등기명의인 (주민)등록번호 최종지분",
+            "주식회사합성 (소유자) 110111-0123456 단독소유",
+        ],
+    ];
+    let left_to_staff = [
+        // It starts as a corporation's and none is named, or a person is.
+        &["합성 대표 110111-1234569"][..],
+        &["합성 대표 110111-0123456"],
+        &["주민등록번호 110111-1234569"],
+        &[
+            "법인등록번호 대표자 성명 그리고 주민등록번호",
+            "110111-0123456",
+        ],
+        // It may be a child's beside a corporation's name, its check digit a person's or none.
+        &["주식회사합성 합성인 110111-1083933"],
+        &["주식회사합성 합성인 211113-3234567"],
+        // Labelled a corporation's, and no corporation's starts so.
+        &["법인등록번호 700101-1083931"],
+        &["법인등록번호 900303-3234569"],
+    ];
+    // By (whole, doubtful): the numbers covered and those left to staff.
+    for (rows, found) in covered
+        .iter()
+        .map(|rows| (*rows, (1, 0)))
+        .chain(kept.iter().map(|rows| (*rows, (0, 0))))
+        .chain(left_to_staff.iter().map(|rows| (*rows, (0, 1))))
+    {
+        let lines: Vec<Line> = (1_u8..)
+            .zip(rows)
+            .map(|(at, row)| line(row, 0.1 * f32::from(at)))
+            .collect();
+        let page = numbers::look(&lines, (900.0, 1200.0));
+        assert_eq!((page.whole.len(), page.doubtful.len()), found, "{rows:?}");
+        // The last number is the one asked about: what a reading of the paper keeps says a corporation's alone.
+        let number = rows
+            .iter()
+            .flat_map(|row| row.split(' '))
+            .rfind(|word| word.len() == 14 && word.contains('-'))
+            .unwrap_or_default();
+        let says = lines
+            .iter()
+            .any(|line| numbers::masked(&line.text, &page).contains(number));
+        assert_eq!(says, found == (0, 0), "{rows:?}");
+    }
+}
+
+/// A line that says `text`, `top` of the way down its page.
+fn line(text: &str, top: f32) -> Line {
+    Line {
+        text: text.to_owned(),
+        frame: Frame {
+            left: 0.1,
+            top,
+            width: 0.6,
+            height: 0.05,
+        },
+        ..Line::default()
+    }
+}
+
+/// A reader that reads a second number only once the first is covered, and no label of it.
+#[derive(Default)]
+struct ReadsMoreLater(AtomicBool);
+
+#[async_trait::async_trait]
+impl TextReader for ReadsMoreLater {
+    async fn lines(&self, _: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
+        let later = self.0.swap(true, Ordering::Relaxed);
+        let texts = if later {
+            ["주민등록번호 700101-", "합성 대표 110111-1234569"]
+        } else {
+            ["주민등록번호 700101-1234567", "합성 대표"]
+        };
+        Ok(Some(
+            [0.2, 0.4]
+                .into_iter()
+                .zip(texts)
+                .map(|(top, text)| line(text, top))
+                .collect(),
+        ))
+    }
+}
+
+#[tokio::test]
+async fn a_doubtful_number_read_only_after_the_covering_waits_for_staff_too() -> TestResult {
+    let papers = papers(
+        Arc::new(MemoryPapers::default()),
+        Arc::new(ReadsMoreLater::default()),
+    );
+    let photo = Sheet::new(900, &["합성"]).photo()?;
+    let paper = papers.mask(vec![photo], false).await?;
+    assert_eq!(paper.fronts, ["7001011"]);
+    assert_eq!(paper.waits_for, Some(waits::UNSURE));
     Ok(())
 }
 

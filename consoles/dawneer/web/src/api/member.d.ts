@@ -1872,7 +1872,7 @@ export interface components {
              */
             url_expires_at: string;
             /**
-             * @description 까닭: unread 기계가 읽지 못했다, still_shown 칠한 뒤에도 번호가 읽혔다, unsure 번호가 있어야 할 서류에서 찾지 못했다.
+             * @description 까닭: unread 기계가 읽지 못했다, still_shown 칠한 뒤에도 번호가 읽혔다, unsure 번호가 있어야 할 서류에서 찾지 못했거나, 개인의 것인지 법인의 것인지 확실하지 않다.
              * @enum {unknown}
              */
             waits_for: "unread" | "still_shown" | "unsure";
