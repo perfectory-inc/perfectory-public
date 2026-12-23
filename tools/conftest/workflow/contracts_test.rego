@@ -451,7 +451,7 @@ test_allowlisted_action_that_no_workflow_uses_is_refused if {
 }
 
 # The AWS plan takes the plan role's token in its plan job, on a worker branch's push.
-aws_plan := object.union(valid, {"true": object.union(valid["true"], {"push": {"branches": ["w/**"]}}), "jobs": object.union(valid.jobs, {"plan": {
+aws_plan := object.union(valid, {"true": object.union(valid["true"], {"push": {"branches": ["w/**"]}}), "jobs": object.union(valid.jobs, {"infra-plan": {
 	"name": "Plan", "runs-on": "ubuntu-24.04", "timeout-minutes": 5,
 	"permissions": {"contents": "read", "id-token": "write"},
 	"steps": [{"run": "echo"}],
@@ -461,8 +461,8 @@ test_the_aws_plan_takes_a_token_only_in_its_plan_job if {
 	accepted(named("aws-plan.yml", aws_plan))
 	refused(named("other.yml", aws_plan))
 	refused(named("aws-plan.yml", json.patch(aws_plan, [{"op": "add", "path": "/jobs/build/permissions", "value": {"contents": "read", "id-token": "write"}}])))
-	refused(named("aws-plan.yml", json.patch(aws_plan, [{"op": "add", "path": "/jobs/plan/permissions/attestations", "value": "write"}])))
-	refused(named("aws-plan.yml", json.patch(aws_plan, [{"op": "add", "path": "/jobs/plan/permissions/pull-requests", "value": "write"}])))
+	refused(named("aws-plan.yml", json.patch(aws_plan, [{"op": "add", "path": "/jobs/infra-plan/permissions/attestations", "value": "write"}])))
+	refused(named("aws-plan.yml", json.patch(aws_plan, [{"op": "add", "path": "/jobs/infra-plan/permissions/pull-requests", "value": "write"}])))
 }
 
 aws_apply := {
