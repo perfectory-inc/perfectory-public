@@ -2,7 +2,9 @@
 (sido_partitions.py). The run harness is test_dagster_aws_collectors' (imported as a module, so its
 tests are not collected here twice)."""
 
+import json
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 import test_dagster_aws_collectors as base
@@ -23,6 +25,9 @@ class SidoPartitions(unittest.TestCase):
         partitioned = {name for name, definition in lanes.items() if definition.partitions_def is not None}
         self.assertEqual(partitioned, expected)
         self.assertTrue(expected, "no Gold build commits a 시도 at a time")
+        told = json.loads((Path(__file__).parents[4] / "consoles/dawneer/web/src/lib/sido-lanes.json").read_text(encoding="utf-8"))
+        self.assertEqual((told["runs"], set(told["lanes"])), (len(codes), partitioned),
+                         "the console says how many runs a run-now starts")
         for name in sorted(expected):
             self.assertEqual(lanes[name].partitions_def.get_partition_keys(), codes, name)
             checks = {key.name for key in lanes[name].check_keys}

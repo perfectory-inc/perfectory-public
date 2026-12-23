@@ -4,9 +4,10 @@ import { useState } from "react";
 import type { DawneerClient, ListingReport, ReportDecision, ReviewReport } from "../api/client";
 import { ApiError } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
-import { CATEGORY_LABEL, descriptionText, LISTING_STATUS_LABEL, priceText } from "../lib/listingReview";
 import {
   DECISION_LABEL,
+  decisionEffects,
+  decisionOutcome,
   decisionReady,
   decisionRequest,
   REPORT_REASON_LABEL,
@@ -14,6 +15,7 @@ import {
   type RestrictDays,
   reportRefusal,
 } from "../lib/listingReport";
+import { CATEGORY_LABEL, descriptionText, LISTING_STATUS_LABEL, priceText } from "../lib/listingReview";
 
 const message = (error: unknown) =>
   error instanceof ApiError ? reportRefusal(error.status, error.message) : String((error as Error)?.message ?? error);
@@ -34,9 +36,10 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
   const decide = useMutation({
     mutationFn: () => client.decideReport(reportId, decisionRequest(decision, note, days)),
     onSuccess: (next: ReviewReport) => {
+      const before = queries.getQueryData<ReviewReport>(["review-report", reportId])?.listing?.status;
       queries.setQueryData(["review-report", reportId], next);
       void queries.invalidateQueries({ queryKey: ["review-reports"] });
-      setNotice(`${DECISION_LABEL[decision]}(으)로 기록했습니다.`);
+      setNotice(decisionOutcome(decision, before, next.listing?.status));
       setNote("");
     },
     onError: (e) => setNotice(message(e)),
@@ -46,6 +49,12 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
   if (view.isError) return <p className="text-red-700">{message(view.error)}</p>;
   const { report, listing, other_reports: others, owner_restrictions: restrictions } = view.data;
   const open = report.decision === null;
+  const now = Date.now();
+  const restricted =
+    restrictions
+      .filter((r) => Date.parse(r.until) > now)
+      .map((r) => `${when(r.until)}까지`)
+      .join(", ") || "없음";
 
   return (
     <section className="space-y-6">
@@ -69,7 +78,7 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
         <dt className="text-slate-500">사무소</dt>
         <dd className="font-mono">{report.brokerage_id ?? "—"}</dd>
         <dt className="text-slate-500">소유자 게시 제한</dt>
-        <dd>{restrictions.length ? restrictions.map((r) => `${when(r.until)}까지`).join(", ") : "없음"}</dd>
+        <dd>{restricted}</dd>
       </dl>
 
       <div className="space-y-2 rounded-lg bg-white p-4 text-sm shadow-sm">
@@ -155,7 +164,15 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
             </label>
             <ConfirmAction
               label={DECISION_LABEL[decision]}
-              question={`이 신고를 "${DECISION_LABEL[decision]}${decision === "restrict" ? ` ${days}일` : ""}"(으)로 처리할까요? 결정은 한 번만 하고 바꿀 수 없습니다.`}
+              title={`신고 처리: ${DECISION_LABEL[decision]}${decision === "restrict" ? ` ${days}일` : ""}`}
+              now={[
+                ["신고 까닭", REPORT_REASON_LABEL[report.reason]],
+                ["매물", listing ? `${LISTING_STATUS_LABEL[listing.status]} · 판 ${listing.version}` : "지워짐"],
+                ["신고한 판", `판 ${report.listing_version}`],
+                ["소유자 게시 제한", restricted],
+                ["메모", note.trim() || "없음"],
+              ]}
+              effects={decisionEffects(decision, days, listing?.status)}
               disabled={decide.isPending || !decisionReady(decision, note)}
               onConfirm={() => {
                 setNotice(null);

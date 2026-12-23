@@ -457,7 +457,7 @@ export class DawneerClient {
 		);
 	}
 
-	/** Approves or withdraws the revision the staff member read; the writer of that revision cannot approve it. */
+	/** Approves or withdraws the revision the staff member read. */
 	decideTermsDraft(
 		draftId: string,
 		decision: TermsDecision,
@@ -572,7 +572,9 @@ export class DawneerClient {
 
 	/** Customers' mails to the inquiry address, newest first, after the mail `before`. */
 	staffInquiries(before?: string): Promise<StaffInquiryPage> {
-		const query = before ? `?${new URLSearchParams({ before }).toString()}` : "";
+		const query = before
+			? `?${new URLSearchParams({ before }).toString()}`
+			: "";
 		return this.call(`staff/inquiries${query}`, {}, "member");
 	}
 

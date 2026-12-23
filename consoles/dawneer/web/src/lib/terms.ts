@@ -21,16 +21,12 @@ export const TERMS_STATUS_LABEL: Record<TermsStatus, string> = {
  * Each version's status on `today` (`YYYY-MM-DD`, KST): of a kind, the latest version effective by today is current,
  * later ones are announced and earlier ones past — the member service's own rule (`consent_terms_current`).
  */
-export function termsStatuses(
-  versions: readonly ConsentTerms[],
-  today: string,
-): Map<string, TermsStatus> {
+export function termsStatuses(versions: readonly ConsentTerms[], today: string): Map<string, TermsStatus> {
   const current = new Map<string, ConsentTerms>();
   for (const version of versions) {
     if (version.effective_from > today) continue;
     const held = current.get(version.kind);
-    if (!held || version.effective_from > held.effective_from)
-      current.set(version.kind, version);
+    if (!held || version.effective_from > held.effective_from) current.set(version.kind, version);
   }
   return new Map(
     versions.map((version) => [
@@ -44,10 +40,33 @@ export function termsStatuses(
   );
 }
 
-/** Today in Korea as `YYYY-MM-DD`, the day the member service counts effective dates by. */
-export function koreaToday(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(
-    now,
-  );
+/** What a draft changes against the version in effect: the text lines only one of them has, in order. A moved line is
+ * not a change. */
+export function changedLines(
+  before: ConsentTerms | undefined,
+  after: ConsentTerms,
+): { gone: string[]; added: string[] } {
+  const lines = (terms: ConsentTerms | undefined) =>
+    terms
+      ? [
+          terms.title,
+          ...terms.body.split("\n"),
+          terms.refusal_right,
+          terms.refusal_consequence,
+          ...terms.recipients.map((recipient) => `받는 자: ${JSON.stringify(recipient)}`),
+        ]
+          .map((line) => line.trim())
+          .filter(Boolean)
+      : [];
+  const old = lines(before);
+  const now = lines(after);
+  return {
+    gone: old.filter((line) => !now.includes(line)),
+    added: now.filter((line) => !old.includes(line)),
+  };
 }
 
+/** Today in Korea as `YYYY-MM-DD`, the day the member service counts effective dates by. */
+export function koreaToday(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(now);
+}
