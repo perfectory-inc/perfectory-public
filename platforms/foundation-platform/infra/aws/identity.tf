@@ -621,14 +621,16 @@ resource "aws_ecs_task_definition" "identity" {
     {
       # Listens on every interface at ZITADEL_PORT: v4 has no listen address setting (`zitadel start --help`: --port
       # only), so the port is what is named.
-      name             = "zitadel"
-      image            = local.identity_images.zitadel
-      essential        = true
-      command          = ["start", "--masterkeyFromEnv", "--tlsMode", "external"]
-      environment      = local.zitadel_environment
-      secrets          = local.zitadel_secrets
-      linuxParameters  = { initProcessEnabled = true }
-      healthCheck      = merge(local.health_check, { command = ["CMD", "/app/zitadel", "ready"], startPeriod = 60 })
+      name            = "zitadel"
+      image           = local.identity_images.zitadel
+      essential       = true
+      command         = ["start", "--masterkeyFromEnv", "--tlsMode", "external"]
+      environment     = local.zitadel_environment
+      secrets         = local.zitadel_secrets
+      linuxParameters = { initProcessEnabled = true }
+      # Its image holds the one program, whose only probe reads the database too (/debug/ready; v4.23.2 cmd/ready). A copy
+      # is replaced only after 150 seconds of it, so a database that is away for a moment does not take the service along.
+      healthCheck      = merge(local.health_check, { command = ["CMD", "/app/zitadel", "ready"], startPeriod = 60, retries = 10 })
       logConfiguration = local.identity_logs
     },
     {
@@ -649,10 +651,11 @@ resource "aws_ecs_task_definition" "identity" {
         { name = "LOG_LEVEL", value = "warn" },
         { name = "NODE_OPTIONS", value = "--import=data:text/javascript,console.log=()=>{}" },
       ]
-      secrets          = [{ name = "ZITADEL_SERVICE_USER_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:login::" }]
-      dependsOn        = [{ containerName = "zitadel", condition = "HEALTHY" }]
-      linuxParameters  = { initProcessEnabled = true }
-      healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/node", "/app/healthcheck.mjs", "${local.identity_service.login_path}/ready"], startPeriod = 30 })
+      secrets         = [{ name = "ZITADEL_SERVICE_USER_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:login::" }]
+      dependsOn       = [{ containerName = "zitadel", condition = "HEALTHY" }]
+      linuxParameters = { initProcessEnabled = true }
+      # Itself only: /ready asks Zitadel, which asks the database. The sign-in proof below walks the rest before traffic.
+      healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/node", "/app/healthcheck.mjs", "${local.identity_service.login_path}/healthy"], startPeriod = 30 })
       logConfiguration = local.identity_logs
     },
     {
