@@ -9,14 +9,14 @@ import { ROUTES } from "@/lib/routes";
 
 export type SignInStep = "options" | "password" | "idp" | "idp/finish";
 
-/** 회원 서비스의 답: 200 이면 `callback_url`·`idps`·`auth_url`, 아니면 `result`(gone·refused·wrong·locked·needs_email). */
+/** 회원 서비스의 답: 200 이면 `callback_url`·`idps`·`auth_url`, 아니면 `code`(gone·refused·wrong·locked·needs_email). */
 export type SignInAnswer = {
   readonly status: number;
   readonly body: {
     readonly callback_url?: string;
     readonly auth_url?: string;
     readonly idps?: readonly { readonly id: string; readonly name: string }[];
-    readonly result?: string;
+    readonly code?: string;
   };
 };
 
@@ -45,6 +45,6 @@ export function afterSignIn(authRequest: string, answer: SignInAnswer): Response
   const location =
     answer.status === 200 && answer.body.callback_url
       ? answer.body.callback_url
-      : backToLogin(authRequest, answer.body.result ?? "unavailable");
+      : backToLogin(authRequest, answer.body.code ?? "unavailable");
   return new Response(null, { status: 303, headers: { Location: location } });
 }

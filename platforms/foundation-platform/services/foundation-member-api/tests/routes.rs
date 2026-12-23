@@ -1,6 +1,6 @@
 //! The whole router by address, on the migrated store with a stand-in token issuer: no route answers a caller who names
-//! no one but the few the public reads, a route of our own services' is none of the public's, and a member suspended or
-//! a staff member without the role is refused at the next request.
+//! no one but the few the public reads, a route of our own services' takes the one service's secret alone, and a member
+//! suspended or a staff member without the role is refused at the next request.
 
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
@@ -19,7 +19,6 @@ use foundation_identity_token::IdentityTokenVerifier;
 use foundation_member_api::{
     certificate::{Line, TextReader},
     erasure::ErasureLedger,
-    internal,
     link::ZitadelLogins,
     openapi_document,
     roster::PgRealEstateBrokerRoster,
@@ -27,9 +26,10 @@ use foundation_member_api::{
     sign_in::{SignIn, ZitadelDirectory},
     vault::{MemberKeys, Vault},
     zitadel::Api,
-    AppState, Queries, Staff,
+    ActingMembers, AppState, Queries, GONGZZANG, LISTING,
 };
 use serde_json::{json, Value};
+use service_shell::Identities;
 use sqlx::PgPool;
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -43,6 +43,8 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 const MEMBERS: &str = "member-project";
 const STAFF: &str = "staff-project";
 const ORGANIZATION: &str = "members-organization";
+const GONGZZANG_SECRET: &str = "a synthetic secret of the product's API";
+const LISTING_SECRET: &str = "a synthetic secret of the listing service";
 
 /// What answers a caller who names no one, and why. Every other route of the router refuses them.
 const PUBLIC: [(&str, &str); 5] = [
@@ -111,8 +113,8 @@ impl TextReader for Unused {
     }
 }
 
-/// The service's state on `pool`: its tokens are `issuer`'s, its sign-in directory `zitadel`.
-fn state(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<AppState> {
+/// The service on `pool`: its tokens are `issuer`'s, its sign-in directory `zitadel`.
+fn service(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<Router> {
     let verifier = |audience: &str| {
         IdentityTokenVerifier::new(
             issuer,
@@ -130,19 +132,28 @@ fn state(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<AppState> {
         )
     };
     let roster = Arc::new(PgRealEstateBrokerRoster::new(pool.clone()));
-    Ok(AppState {
+    let queries = Arc::new(Queries::from_contract(&schema()?)?);
+    let identities = Identities {
+        member_tokens: Some(Arc::new(verifier(MEMBERS)?)),
+        staff_tokens: Some(Arc::new(verifier(STAFF)?)),
+        members: Some(Arc::new(ActingMembers {
+            pool: pool.clone(),
+            queries: queries.clone(),
+        })),
+        services: [
+            (GONGZZANG, GONGZZANG_SECRET.to_owned()),
+            (LISTING, LISTING_SECRET.to_owned()),
+        ]
+        .into(),
+    };
+    let state = AppState {
         pool,
-        queries: Arc::new(Queries::from_contract(&schema()?)?),
-        verifier: Arc::new(verifier(MEMBERS)?),
+        queries,
         broker: VerifyRealEstateBroker::new(roster, None),
         identity: None,
         logins: Some(Arc::new(ZitadelLogins::new(api()?, ORGANIZATION.into()))),
         vault: Arc::new(Unused),
         ledger: Arc::new(Unused),
-        staff: Some(Arc::new(Staff::from_contract(
-            &schema()?,
-            verifier(STAFF)?,
-        )?)),
         registry: None,
         standing: None,
         reader: Arc::new(Unused),
@@ -153,10 +164,10 @@ fn state(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<AppState> {
             ORGANIZATION.into(),
             Vec::new(),
             Vec::new(),
-            "the product's own secret".into(),
         ))),
         mailbox: None,
-    })
+    };
+    Ok(router(&state, identities)?)
 }
 
 /// The paths `router` serves, read from the router itself: a route added is in here with no list to keep.
@@ -252,10 +263,9 @@ async fn every_route_but_the_few_public_ones_refuses_a_caller_who_names_no_one()
     let issuer = issuer().await;
     // No request here reads the store: one that would is a caller let in, and fails.
     let pool = PgPool::connect_lazy("postgres://nobody@127.0.0.1:1/none")?;
-    let state = state(pool, &issuer.uri(), &issuer.uri())?;
-    let (public, inside) = (router(state.clone()), internal::router(state));
+    let app = service(pool, &issuer.uri(), &issuer.uri())?;
     let document = openapi_document()?;
-    let served = paths(&public);
+    let served = paths(&app);
     let described: BTreeSet<String> = document["paths"]
         .as_object()
         .ok_or("no paths")?
@@ -263,14 +273,12 @@ async fn every_route_but_the_few_public_ones_refuses_a_caller_who_names_no_one()
         .cloned()
         .chain(["/healthz".to_owned()])
         .collect();
-    assert_eq!(
-        served, described,
-        "every public route is in the document, and no other"
-    );
+    let beyond: Vec<&String> = described.difference(&served).collect();
+    assert!(beyond.is_empty(), "described and not served: {beyond:?}");
 
     let open: BTreeSet<&str> = PUBLIC.iter().map(|(path, _)| *path).collect();
     let mut wrong = Vec::new();
-    for path in &served {
+    for path in &described {
         for method in [
             Method::GET,
             Method::POST,
@@ -289,13 +297,10 @@ async fn every_route_but_the_few_public_ones_refuses_a_caller_who_names_no_one()
             }
             let expected = if operation.is_null() {
                 StatusCode::METHOD_NOT_ALLOWED
-            } else if operation["security"] == json!([{ "productCaller": [] }]) {
-                // The product's API names itself by its own secret, not by a sign-in.
-                StatusCode::FORBIDDEN
             } else {
                 StatusCode::UNAUTHORIZED
             };
-            let answered = public
+            let answered = app
                 .clone()
                 .oneshot(unsigned(&document, &method, path)?)
                 .await?
@@ -309,22 +314,22 @@ async fn every_route_but_the_few_public_ones_refuses_a_caller_who_names_no_one()
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 
-    let ours: BTreeSet<String> = paths(&inside).difference(&served).cloned().collect();
-    assert!(
-        !ours.is_empty(),
-        "the internal routes are read from the router"
-    );
-    for path in &ours {
-        let answered = public
-            .clone()
-            .oneshot(unsigned(&document, &Method::GET, path)?)
-            .await?
-            .status();
-        assert_eq!(
-            answered,
-            StatusCode::NOT_FOUND,
-            "{path} is our own services' alone"
-        );
+    // The routes only the listing service asks are in no public document. They take its secret and nobody else's.
+    let ours: Vec<&String> = served.difference(&described).collect();
+    assert!(!ours.is_empty(), "the listing service's routes are served");
+    let member = token(&issuer.uri(), MEMBERS, "member-sub", &[])?;
+    let staff = token(&issuer.uri(), STAFF, "staff-sub", &["Admin"])?;
+    for path in ours {
+        for named in [None, Some(&*member), Some(&*staff), Some(GONGZZANG_SECRET)] {
+            let mut request = unsigned(&document, &Method::GET, path)?;
+            if let Some(named) = named {
+                request
+                    .headers_mut()
+                    .insert(header::AUTHORIZATION, format!("Bearer {named}").parse()?);
+            }
+            let answered = app.clone().oneshot(request).await?.status();
+            assert_eq!(answered, StatusCode::UNAUTHORIZED, "{path}");
+        }
     }
     Ok(())
 }
@@ -391,7 +396,7 @@ async fn a_suspended_member_and_a_staff_member_without_the_role_are_refused_at_t
             .expect(1)
             .mount(&zitadel)
             .await;
-        let app = router(state(pool.clone(), &issuer.uri(), &zitadel.uri())?);
+        let app = service(pool.clone(), &issuer.uri(), &zitadel.uri())?;
         let member_id = member(&pool, "member-sub", false).await?;
         let left = member(&pool, "left-sub", true).await?;
         let theirs = token(&issuer.uri(), MEMBERS, "member-sub", &[])?;

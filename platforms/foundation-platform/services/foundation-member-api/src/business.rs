@@ -10,28 +10,22 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use anyhow::Context as _;
-
-use axum::{
-    extract::{Path, State},
-    http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-    Json,
-};
+use anyhow::{anyhow, Context as _};
+use axum::{extract::State, http::StatusCode};
 use catalog_domain::real_estate_broker::unit_key;
 use chrono::NaiveDate;
 use outbound_http_infrastructure::{record_response, ProviderRate};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use service_shell::{Caller, Json, Member, Path, Problem, Staff};
 use sqlx::PgPool;
 use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::identity::{IdentityError, IdentityVerifier};
-use crate::inbox::{list, no_member, unavailable, unsigned};
-use crate::staff::{evidence, failed, is_member, looked, staff_subject};
+use crate::staff::{evidence, is_member, looked};
 use crate::vault::Vault;
-use crate::{answer, audit, body, subject, uuid_parameter, AppState, Queries};
+use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
 
 /// The body of a business claim (`BusinessClaim` of the contract). No `Debug`: the token names a person.
 #[derive(Deserialize)]
@@ -375,22 +369,6 @@ pub enum BusinessClaimed {
     Unavailable,
     /// Refused, and counted.
     Refused(BusinessRefusal),
-}
-
-impl BusinessClaimed {
-    /// The outcome's name, what a log may say of a claim.
-    #[must_use]
-    pub const fn outcome(&self) -> &'static str {
-        match self {
-            Self::Joined(_) => "joined",
-            Self::Claimed(_) => "claimed",
-            Self::NotAMember => "not_a_member",
-            Self::NotVerified => "not_verified",
-            Self::TooManyFailures => "too_many_failures",
-            Self::Unavailable => "unavailable",
-            Self::Refused(refusal) => refusal.outcome(),
-        }
-    }
 }
 
 /// A business membership of the current version `alias` of `member.business_membership_current` joined to
@@ -901,16 +879,25 @@ async fn refuse(
     Ok(BusinessClaimed::Refused(refusal))
 }
 
-/// `POST /v1/members/me/businesses`: claims the business the tax office confirms the verified member represents.
-pub async fn claim(
+/// 사업자 인증 신청: 국세청 진위확인으로 사업자번호·개업일·대표자명(본인인증 실명)·상호·사업장 주소를 모두 맞추고 계속사업자면 신청을 남긴다(202, 확인 중). 주소를 장소로 놓은 뒤 몇 분 안에 대표로 들거나, 중개사무소라 거절되거나, 다른 대표가 있어 직원 확인으로 간다(GET /v1/members/me/business-claims). 이미 대표로 서 있으면 그 소속을 답한다.
+#[utoipa::path(
+    post,
+    path = "/v1/members/me/businesses",
+    operation_id = "claimBusiness",
+    request_body = contract::BusinessClaim,
+    responses(
+        (status = 200, description = "이미 대표로 서 있는 사업자 소속.", body = contract::BusinessMembership),
+        (status = 202, description = "국세청이 맞다고 한 신청(checking).", body = contract::BusinessClaimState),
+        (status = 403, description = "본인인증한 회원이 아니다(비교할 본인인증 기록이 없다)."),
+        (status = 422, description = "거절했다(code: invalid 번호·날짜 형식이 틀리거나 상호·주소가 비었거나 김, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 국세청 기록과 번호·개업일·대표자명·상호·주소 중 하나가 맞지 않음(등록증에 적힌 그대로 적어야 한다), suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다."),
+        (status = 429, description = "지난 하루 거절이 너무 많다(x-member.claims.failures_per_day, 사무소 청구와 함께 센다). 본인인증을 묻지도 않는다."),
+    )
+)]
+pub(crate) async fn claim(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Member>,
     Json(body): Json<BusinessClaim>,
-) -> Response {
-    let subject = match subject(&state, &headers).await {
-        Ok(subject) => subject,
-        Err(refused) => return refused.into_response(),
-    };
+) -> Answer<(StatusCode, Json<Value>)> {
     let claimed = state
         .queries
         .claim_business(
@@ -918,90 +905,76 @@ pub async fn claim(
             state.registry.as_deref(),
             state.identity.as_deref(),
             state.vault.as_ref(),
-            &subject,
+            &caller.subject,
             &body,
         )
-        .await;
-    let outcome = claimed.as_ref().map_or("failed", BusinessClaimed::outcome);
-    tracing::info!(outcome, "a business claim");
+        .await?;
     match claimed {
-        Ok(BusinessClaimed::Joined(membership)) => Json(membership).into_response(),
-        Ok(BusinessClaimed::Claimed(state)) => (StatusCode::ACCEPTED, Json(state)).into_response(),
-        Ok(BusinessClaimed::NotAMember) => StatusCode::NOT_FOUND.into_response(),
-        Ok(BusinessClaimed::NotVerified) => StatusCode::FORBIDDEN.into_response(),
-        Ok(BusinessClaimed::TooManyFailures) => StatusCode::TOO_MANY_REQUESTS.into_response(),
-        Ok(BusinessClaimed::Unavailable) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
-        Ok(BusinessClaimed::Refused(refusal)) => (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({ "result": refusal.outcome() })),
-        )
-            .into_response(),
-        Err(error) => {
-            tracing::error!(error = format!("{error:#}"), "a business claim failed");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
+        BusinessClaimed::Joined(membership) => Ok((StatusCode::OK, Json(membership))),
+        BusinessClaimed::Claimed(claim) => Ok((StatusCode::ACCEPTED, Json(claim))),
+        BusinessClaimed::NotAMember => Err(Reason::NoSuchMember.into()),
+        BusinessClaimed::NotVerified => Err(Reason::NotVerified.into()),
+        BusinessClaimed::TooManyFailures => Err(Reason::TooManyFailures.into()),
+        BusinessClaimed::Unavailable => Err(Problem::unavailable(anyhow!(
+            "the verification agency or the tax office could not be asked"
+        ))),
+        BusinessClaimed::Refused(refusal) => Err(refusal.into()),
     }
 }
 
-/// `GET /v1/members/me/business-claims`: the caller's newest business claims and what each came to.
-pub async fn claims(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let subject = match subject(&state, &headers).await {
-        Ok(subject) => subject,
-        Err(refused) => return refused.into_response(),
-    };
-    match state.queries.business_claims(&state.pool, &subject).await {
-        Ok(Some(claims)) => Json(claims).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            tracing::error!(
-                error = format!("{error:#}"),
-                "the member's business claims read failed"
-            );
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
+/// 부른 회원의 최근 사업자 인증 신청 열 건과 각각의 결과, 새것부터.
+#[utoipa::path(
+    get,
+    path = "/v1/members/me/business-claims",
+    operation_id = "myBusinessClaims",
+    responses(
+        (status = 200, description = "신청과 결과.", body = [contract::BusinessClaimState]),
+    )
+)]
+pub(crate) async fn claims(State(state): State<AppState>, caller: Caller<Member>) -> Answer {
+    let claims = state
+        .queries
+        .business_claims(&state.pool, &caller.subject)
+        .await?;
+    Ok(Json(json!(claims.ok_or(Reason::NoSuchMember)?)))
 }
 
-/// `GET /v1/members/me/businesses`: the businesses the caller represents now.
-pub async fn memberships(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let subject = match subject(&state, &headers).await {
-        Ok(subject) => subject,
-        Err(refused) => return refused.into_response(),
-    };
-    match state.queries.businesses(&state.pool, &subject).await {
-        Ok(Some(businesses)) => Json(businesses).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            tracing::error!(
-                error = format!("{error:#}"),
-                "the member's businesses read failed"
-            );
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
+/// 부른 회원이 지금 대표로 인증된 사업자들.
+#[utoipa::path(
+    get,
+    path = "/v1/members/me/businesses",
+    operation_id = "myBusinesses",
+    responses(
+        (status = 200, description = "지금의 사업자 소속.", body = [contract::BusinessMembership]),
+    )
+)]
+pub(crate) async fn memberships(State(state): State<AppState>, caller: Caller<Member>) -> Answer {
+    let held = state
+        .queries
+        .businesses(&state.pool, &caller.subject)
+        .await?;
+    Ok(Json(json!(held.ok_or(Reason::NoSuchMember)?)))
 }
 
-/// `GET /v1/businesses/{business_id}/members/{member_id}`: `200` when the member represents the business now, `404`
-/// when not.
-pub async fn membership(
+/// 회원이 지금 그 사업자의 대표인지.
+#[utoipa::path(
+    get,
+    path = "/v1/businesses/{business_id}/members/{member_id}",
+    operation_id = "businessMembership",
+    responses(
+        (status = 200, description = "지금의 사업자 소속.", body = contract::BusinessMembership),
+        (status = 404, description = "그 회원은 그 사업자의 대표가 아니다."),
+    )
+)]
+pub(crate) async fn membership(
     State(state): State<AppState>,
     Path((business_id, member_id)): Path<(Uuid, Uuid)>,
-) -> Response {
-    match state
+) -> Answer {
+    let membership = state
         .queries
         .business_membership(&state.pool, business_id, member_id)
-        .await
-    {
-        Ok(Some(membership)) => Json(membership).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            tracing::error!(
-                error = format!("{error:#}"),
-                "a business membership read failed"
-            );
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
+        .await?;
+    Ok(Json(membership.ok_or(Reason::NoSuchMembership)?))
 }
 
 /// The body of a staff placement in a business (`StaffBusinessPlacement`). No `Debug`: the memo may name a person.
@@ -1137,197 +1110,92 @@ impl Queries {
     }
 }
 
-/// `GET /v1/staff/members/{member_id}/businesses`: the businesses a member represents.
-pub async fn staff_memberships(
+/// 회원 하나가 지금 대표로 있는 사업자들.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/members/{member_id}/businesses",
+    operation_id = "staffMemberBusinesses",
+    responses(
+        (status = 200, description = "사업자 소속들.", body = [contract::BusinessMembership]),
+        (status = 404, description = "그런 회원이 없거나 탈퇴했다."),
+    )
+)]
+pub(crate) async fn staff_memberships(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Staff>,
     Path(member_id): Path<Uuid>,
-) -> Response {
-    let staff = match staff_subject(&state, &headers).await {
-        Ok(staff) => staff,
-        Err(refused) => return refused.into_response(),
-    };
-    let read = async {
-        let read = state
-            .queries
-            .staff_businesses(&state.pool, member_id)
-            .await?;
-        if read.is_some() {
-            let member = member_id.to_string();
-            let seen = json!({ "seen": "businesses" });
-            looked(&state.pool, &staff, "staff.member_read", &member, &seen).await?;
-        }
-        anyhow::Ok(read)
-    };
-    match read.await {
-        Ok(Some(memberships)) => Json(memberships).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => failed("member businesses", &error),
-    }
+) -> Answer<Json<Vec<Value>>> {
+    let held = state
+        .queries
+        .staff_businesses(&state.pool, member_id)
+        .await?
+        .ok_or(Reason::NoSuchMember)?;
+    let seen = json!({ "seen": "businesses" });
+    let member = member_id.to_string();
+    let staff = &caller.staff_id;
+    looked(&state.pool, staff, "staff.member_read", &member, &seen).await?;
+    Ok(Json(held))
 }
 
-/// `POST /v1/staff/members/{member_id}/businesses`: staff put the member in a business as its 대표.
-pub async fn staff_place(
+/// 직원이 서류(사업자등록증·대표 신분)를 확인하고 회원을 사업자의 대표로 넣는다(국세청 조회가 안 될 때, 사업자가 없으면 만든다). 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다. 이미 대표면 그대로 답한다.
+#[utoipa::path(
+    post,
+    path = "/v1/staff/members/{member_id}/businesses",
+    operation_id = "staffPlaceInBusiness",
+    request_body = contract::StaffBusinessPlacement,
+    responses(
+        (status = 200, description = "그 회원의 그 사업자 소속.", body = contract::BusinessMembership),
+        (status = 404, description = "그런 회원이 없거나 탈퇴했다."),
+        (status = 422, description = "사업자번호나 근거를 받지 않는다."),
+    )
+)]
+pub(crate) async fn staff_place(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Staff>,
     Path(member_id): Path<Uuid>,
     Json(placement): Json<StaffBusinessPlacement>,
-) -> Response {
-    let staff = match staff_subject(&state, &headers).await {
-        Ok(staff) => staff,
-        Err(refused) => return refused.into_response(),
-    };
-    if !ten_digits(placement.business_no.trim()) || evidence(&placement.evidence).is_none() {
-        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+) -> Answer {
+    if evidence(&placement.evidence).is_none() {
+        return Err(Reason::EvidenceInvalid.into());
     }
-    match state
+    if !ten_digits(placement.business_no.trim()) {
+        return Err(Reason::PlacementInvalid.into());
+    }
+    let membership = state
         .queries
-        .staff_place_business(&state.pool, &staff, member_id, &placement)
-        .await
-    {
-        Ok(Some(membership)) => Json(membership).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => failed("business placement", &error),
-    }
+        .staff_place_business(&state.pool, &caller.staff_id, member_id, &placement)
+        .await?;
+    Ok(Json(membership.ok_or(Reason::NoSuchMember)?))
 }
 
-/// `POST /v1/staff/members/{member_id}/businesses/{business_id}/remove`: staff take the member out of the business.
-pub async fn staff_remove(
+/// 직원이 서류를 확인하고 회원을 사업자의 대표에서 뺀다. 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다.
+#[utoipa::path(
+    post,
+    path = "/v1/staff/members/{member_id}/businesses/{business_id}/remove",
+    operation_id = "staffRemoveFromBusiness",
+    request_body = contract::StaffBusinessRemoval,
+    responses(
+        (status = 204, description = "뺐다."),
+        (status = 404, description = "그 회원은 이 사업자의 대표가 아니다."),
+        (status = 422, description = "근거가 비었거나 너무 길다."),
+    )
+)]
+pub(crate) async fn staff_remove(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Staff>,
     Path((member_id, business_id)): Path<(Uuid, Uuid)>,
     Json(removal): Json<StaffBusinessRemoval>,
-) -> Response {
-    let staff = match staff_subject(&state, &headers).await {
-        Ok(staff) => staff,
-        Err(refused) => return refused.into_response(),
-    };
-    if evidence(&removal.evidence).is_none() {
-        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
-    }
-    match state
+) -> Answer<StatusCode> {
+    let memo = evidence(&removal.evidence).ok_or(Reason::EvidenceInvalid)?;
+    let removed = state
         .queries
-        .staff_remove_business(
-            &state.pool,
-            &staff,
-            member_id,
-            business_id,
-            &removal.evidence,
-        )
-        .await
-    {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => failed("business removal", &error),
+        .staff_remove_business(&state.pool, &caller.staff_id, member_id, business_id, memo)
+        .await?;
+    if removed {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(Reason::NoSuchMembership.into())
     }
-}
-
-/// The `OpenAPI` paths of a member's business.
-#[must_use]
-// One JSON literal, one path after another.
-#[allow(clippy::too_many_lines)]
-pub fn openapi_paths() -> serde_json::Map<String, Value> {
-    let (unsigned, no_member, unavailable) = (unsigned(), no_member(), unavailable());
-    let staff_security = json!([{ "staffToken": [] }]);
-    let staff_unsigned = json!({ "description": "직원 토큰이 없거나 검증되지 않았다." });
-    let staff_forbidden =
-        json!({ "description": "직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다." });
-    let staff_unavailable =
-        json!({ "description": "직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다." });
-    let Value::Object(paths) = json!({
-        "/v1/members/me/businesses": {
-            "get": {
-                "operationId": "myBusinesses",
-                "summary": "부른 회원이 지금 대표로 인증된 사업자들.",
-                "security": [{ "memberToken": [] }],
-                "responses": {
-                    "200": list("지금의 사업자 소속.", "BusinessMembership"),
-                    "401": unsigned,
-                    "404": no_member,
-                    "503": unavailable
-                }
-            },
-            "post": {
-                "operationId": "claimBusiness",
-                "summary": "사업자 인증 신청: 국세청 진위확인으로 사업자번호·개업일·대표자명(본인인증 실명)·상호·사업장 주소를 모두 맞추고 계속사업자면 신청을 남긴다(202, 확인 중). 주소를 장소로 놓은 뒤 몇 분 안에 대표로 들거나, 중개사무소라 거절되거나, 다른 대표가 있어 직원 확인으로 간다(GET /v1/members/me/business-claims). 이미 대표로 서 있으면 그 소속을 답한다.",
-                "security": [{ "memberToken": [] }],
-                "requestBody": body("BusinessClaim"),
-                "responses": {
-                    "200": answer("이미 대표로 서 있는 사업자 소속.", "BusinessMembership"),
-                    "202": answer("국세청이 맞다고 한 신청(checking).", "BusinessClaimState"),
-                    "401": unsigned,
-                    "403": { "description": "본인인증한 회원이 아니다(비교할 본인인증 기록이 없다)." },
-                    "404": no_member,
-                    "422": { "description": "거절했다(result: invalid 번호·날짜 형식이 틀리거나 상호·주소가 비었거나 김, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 국세청 기록과 번호·개업일·대표자명·상호·주소 중 하나가 맞지 않음(등록증에 적힌 그대로 적어야 한다), suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다." },
-                    "429": { "description": "지난 하루 거절이 너무 많다(x-member.claims.failures_per_day, 사무소 청구와 함께 센다). 본인인증을 묻지도 않는다." },
-                    "503": { "description": "로그인 토큰의 서명 키, 본인인증 기관이나 국세청에 묻지 못했다. 실패로 세지 않는다." }
-                }
-            }
-        },
-        "/v1/members/me/business-claims": {
-            "get": {
-                "operationId": "myBusinessClaims",
-                "summary": "부른 회원의 최근 사업자 인증 신청 열 건과 각각의 결과, 새것부터.",
-                "security": [{ "memberToken": [] }],
-                "responses": {
-                    "200": list("신청과 결과.", "BusinessClaimState"),
-                    "401": unsigned,
-                    "404": no_member,
-                    "503": unavailable
-                }
-            }
-        },
-        "/v1/staff/members/{member_id}/businesses": {
-            "get": {
-                "operationId": "staffMemberBusinesses",
-                "summary": "회원 하나가 지금 대표로 있는 사업자들.",
-                "security": staff_security,
-                "parameters": [uuid_parameter("member_id")],
-                "responses": {
-                    "200": list("사업자 소속들.", "BusinessMembership"),
-                    "401": staff_unsigned,
-                    "403": staff_forbidden,
-                    "404": { "description": "그런 회원이 없거나 탈퇴했다." },
-                    "503": staff_unavailable
-                }
-            },
-            "post": {
-                "operationId": "staffPlaceInBusiness",
-                "summary": "직원이 서류(사업자등록증·대표 신분)를 확인하고 회원을 사업자의 대표로 넣는다(국세청 조회가 안 될 때, 사업자가 없으면 만든다). 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다. 이미 대표면 그대로 답한다.",
-                "security": staff_security,
-                "parameters": [uuid_parameter("member_id")],
-                "requestBody": body("StaffBusinessPlacement"),
-                "responses": {
-                    "200": answer("그 회원의 그 사업자 소속.", "BusinessMembership"),
-                    "401": staff_unsigned,
-                    "403": staff_forbidden,
-                    "404": { "description": "그런 회원이 없거나 탈퇴했다." },
-                    "422": { "description": "사업자번호나 근거를 받지 않는다." },
-                    "503": staff_unavailable
-                }
-            }
-        },
-        "/v1/staff/members/{member_id}/businesses/{business_id}/remove": {
-            "post": {
-                "operationId": "staffRemoveFromBusiness",
-                "summary": "직원이 서류를 확인하고 회원을 사업자의 대표에서 뺀다. 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다.",
-                "security": staff_security,
-                "parameters": [uuid_parameter("member_id"), uuid_parameter("business_id")],
-                "requestBody": body("StaffBusinessRemoval"),
-                "responses": {
-                    "204": { "description": "뺐다." },
-                    "401": staff_unsigned,
-                    "403": staff_forbidden,
-                    "404": { "description": "그 회원은 이 사업자의 대표가 아니다." },
-                    "422": { "description": "근거가 비었거나 너무 길다." },
-                    "503": staff_unavailable
-                }
-            }
-        }
-    }) else {
-        unreachable!("a JSON object literal")
-    };
-    paths
 }
 
 #[cfg(test)]

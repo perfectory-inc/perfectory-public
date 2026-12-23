@@ -13,6 +13,9 @@ use clap::Parser as _;
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
+    /// Asks the service in this container whether it is healthy.
+    #[arg(long)]
+    healthcheck: bool,
 }
 
 #[derive(clap::Subcommand)]
@@ -31,12 +34,13 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // Logs go to stderr: `erase` prints its lines on stdout for the erasure run to read.
-    tracing_subscriber::fmt()
-        .json()
-        .with_writer(std::io::stderr)
-        .init();
-    match Cli::parse().command {
+    let cli = Cli::parse();
+    if cli.healthcheck {
+        let at = foundation_shared_kernel::settings::load::<foundation_member_api::Listen>()?;
+        return service_shell::healthy(&at.listen);
+    }
+    service_shell::log();
+    match cli.command {
         Some(Command::Erase(settings)) => {
             let lines = foundation_member_api::erasure::run(&settings).await?;
             let mut out = std::io::stdout().lock();

@@ -177,12 +177,15 @@ async function refused(response: Response): Promise<ApiError> {
 	try {
 		const body = JSON.parse(text) as {
 			error?: string;
+			detail?: string;
+			violations?: { detail: string }[];
 			reason?: string;
 			until?: string;
 		};
+		const told = [body.detail, ...(body.violations ?? []).map((each) => each.detail)];
 		return new ApiError(
 			response.status,
-			body.error ?? text,
+			body.error ?? (body.detail ? told.join(" ") : text),
 			body.reason,
 			body.until,
 		);

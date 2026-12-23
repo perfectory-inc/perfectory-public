@@ -273,14 +273,20 @@ class IdentityOnAws(unittest.TestCase):
         rule = body(ingress[0])
         self.assertEqual((rule["for_each"], rule["referenced_security_group_id"]),
                          ("${toset(local.member_internal.callers)}", "${local.member_caller_groups[each.key]}"))
-        self.assertEqual((rule["from_port"], rule["to_port"]), ("${local.member_internal.port}",) * 2)
+        self.assertEqual((rule["from_port"], rule["to_port"]), ("${local.member_api_service.api_port}",) * 2)
         self.assertEqual(body("local.member_caller_groups"), {"listing_api": "${aws_security_group.listing_api.id}"})
         self.assertEqual(body("aws_ecs_service.member_api")["service_registries"], [{"registry_arn": "${aws_service_discovery_service.member_api.arn}"}])
-        # The tunnel's port stays on the loopback, and the listing task asks by the private name.
+        # The listing task asks by the private name, and its own routes with a secret the two tasks' roles alone read.
         api = body("aws_ecs_task_definition.member_api")["container_definitions"]
-        self.assertIn("127.0.0.1:${local.member_api_service.api_port}", api)
-        self.assertIn("0.0.0.0:${local.member_internal.port}", api)
-        self.assertIn("local.member_internal_url", body("aws_ecs_task_definition.listing_api")["container_definitions"])
+        self.assertIn("0.0.0.0:${local.member_api_service.api_port}", api)
+        listing = body("aws_ecs_task_definition.listing_api")["container_definitions"]
+        self.assertIn("local.member_internal_url", listing)
+        self.assertEqual(body("aws_ssm_parameter.member_listing_caller")["type"], "SecureString")
+        for holder in (api, listing):
+            self.assertIn("aws_ssm_parameter.member_listing_caller.arn", holder)
+        readers = sorted(address for address, value in blocks() if address.startswith("data.aws_iam_policy_document.")
+                         and "aws_ssm_parameter.member_listing_caller" in json.dumps(value))
+        self.assertEqual(readers, ["data.aws_iam_policy_document.listing_api_execution", "data.aws_iam_policy_document.member_api_execution"])
 
     def test_the_member_link_user_manages_the_members_organization_alone(self) -> None:
         # Condition 3 and 4: the members' organization's user manager, nothing more, so the staff's is out of its reach

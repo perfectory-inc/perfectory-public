@@ -9,21 +9,20 @@
 //! one of the member apps and its scope names the members' organization, and the person signed in is a user of the
 //! members' organization. A staff user is refused here whatever their password.
 //!
-//! The routes answer the product's API alone: it sends a secret the two share as its bearer (the edge passes only
-//! `Authorization` on), so no one on the internet checks a password here past the web's limits.
+//! The routes answer the product's API alone (their door), so no one on the internet checks a password here past the
+//! web's limits.
 
 use std::sync::Arc;
 
-use anyhow::{bail, Context};
+use anyhow::{anyhow, bail, Context};
 use async_trait::async_trait;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
-use axum::Json;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use service_shell::{Json, Problem};
+use utoipa::ToSchema;
 
-use crate::AppState;
+use crate::{Answer, AppState};
 
 /// An OIDC auth request, as far as a sign-in reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +34,7 @@ pub struct AuthRequest {
 }
 
 /// An external identity provider a member may sign in with.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct Idp {
     /// Zitadel's id of the provider.
     pub id: String,
@@ -103,16 +102,14 @@ pub trait Directory: Send + Sync {
     async fn create_user(&self, organization: &str, request: Value) -> anyhow::Result<String>;
 }
 
-/// What a sign-in route answers.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Outcome {
-    /// Signed in: the browser goes to this URL (the app's callback with its code).
-    Callback(String),
+/// Why no one is signed in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turned {
     /// The auth request is gone (expired or already finished): start again.
     Gone,
     /// Not a member's request, or not a member: refused.
     Refused,
-    /// The name or the password is wrong.
+    /// The name or the password is wrong, or the external login is not theirs.
     Wrong,
     /// The user is locked.
     Locked,
@@ -126,7 +123,6 @@ pub struct SignIn {
     organization: String,
     clients: Vec<String>,
     origins: Vec<String>,
-    caller: String,
 }
 
 /// Whether `value` may be one Zitadel id in a path: letters, digits, `_` and `-` (`V2_<number>` for an auth request,
@@ -140,35 +136,20 @@ fn an_id(value: &str) -> bool {
 
 impl SignIn {
     /// Sign-ins to `organization` through `directory`, for the member apps `clients`, sending a person back only to
-    /// `origins` (the browser origins), answering only a caller that sends `caller` (the product's API).
+    /// `origins` (the browser origins).
     #[must_use]
     pub const fn new(
         directory: Arc<dyn Directory>,
         organization: String,
         clients: Vec<String>,
         origins: Vec<String>,
-        caller: String,
     ) -> Self {
         Self {
             directory,
             organization,
             clients,
             origins,
-            caller,
         }
-    }
-
-    /// Whether `sent` is the product API's secret; compared over every byte, so the time says nothing of a prefix.
-    #[must_use]
-    pub fn called_by_the_product(&self, sent: Option<&str>) -> bool {
-        let (sent, caller) = (sent.unwrap_or_default().as_bytes(), self.caller.as_bytes());
-        !caller.is_empty()
-            && sent.len() == caller.len()
-            && sent
-                .iter()
-                .zip(caller)
-                .fold(0, |differ, (a, b)| differ | (a ^ b))
-                == 0
     }
 
     /// Whether `request` is a member app's request to the members' organization: `None` when it is gone.
@@ -192,24 +173,26 @@ impl SignIn {
     }
 
     /// Finishes `request` with what a check answered.
-    async fn finish(&self, request: &str, checked: Checked) -> anyhow::Result<Outcome> {
+    async fn finish(
+        &self,
+        request: &str,
+        checked: Checked,
+    ) -> anyhow::Result<Result<String, Turned>> {
         Ok(match checked {
-            Checked::Session(session) => {
-                Outcome::Callback(self.directory.callback(request, &session).await?)
-            }
-            Checked::Wrong => Outcome::Wrong,
-            Checked::Locked => Outcome::Locked,
+            Checked::Session(session) => Ok(self.directory.callback(request, &session).await?),
+            Checked::Wrong => Err(Turned::Wrong),
+            Checked::Locked => Err(Turned::Locked),
         })
     }
 
-    /// The providers a member may sign in with for `request`: `Err(outcome)` when the request is gone or not ours.
+    /// The providers a member may sign in with for `request`: `Err(turned)` when the request is gone or not ours.
     ///
     /// # Errors
     /// Zitadel could not be asked.
-    pub async fn options(&self, request: &str) -> anyhow::Result<Result<Vec<Idp>, Outcome>> {
+    pub async fn options(&self, request: &str) -> anyhow::Result<Result<Vec<Idp>, Turned>> {
         match self.ours(request).await? {
-            None => Ok(Err(Outcome::Gone)),
-            Some(false) => Ok(Err(Outcome::Refused)),
+            None => Ok(Err(Turned::Gone)),
+            Some(false) => Ok(Err(Turned::Refused)),
             Some(true) => Ok(Ok(self.directory.active_idps(&self.organization).await?)),
         }
     }
@@ -223,10 +206,10 @@ impl SignIn {
         request: &str,
         name: &str,
         password: &str,
-    ) -> anyhow::Result<Outcome> {
+    ) -> anyhow::Result<Result<String, Turned>> {
         match self.ours(request).await? {
-            None => return Ok(Outcome::Gone),
-            Some(false) => return Ok(Outcome::Refused),
+            None => return Ok(Err(Turned::Gone)),
+            Some(false) => return Ok(Err(Turned::Refused)),
             Some(true) => {}
         }
         // Found in the members' organization alone: a staff user of the same name is never reached.
@@ -235,16 +218,16 @@ impl SignIn {
             .user_by_name(&self.organization, name)
             .await?
         else {
-            return Ok(Outcome::Wrong);
+            return Ok(Err(Turned::Wrong));
         };
         if !self.a_member(&user).await? {
-            return Ok(Outcome::Refused);
+            return Ok(Err(Turned::Refused));
         }
         let checked = self.directory.password_session(&user, password).await?;
         self.finish(request, checked).await
     }
 
-    /// Starts an external login with `idp`, back to `success` or `failure`: the provider's URL, or `Err(outcome)`.
+    /// Starts an external login with `idp`, back to `success` or `failure`: the provider's URL, or `Err(turned)`.
     ///
     /// # Errors
     /// Zitadel could not be asked.
@@ -254,10 +237,10 @@ impl SignIn {
         idp: &str,
         success: &str,
         failure: &str,
-    ) -> anyhow::Result<Result<String, Outcome>> {
+    ) -> anyhow::Result<Result<String, Turned>> {
         let idps = match self.options(request).await? {
             Ok(idps) => idps,
-            Err(outcome) => return Ok(Err(outcome)),
+            Err(turned) => return Ok(Err(turned)),
         };
         // Only the members' providers, and back only to the product's own pages: no open redirect.
         if !idps.iter().any(|offered| offered.id == idp)
@@ -265,7 +248,7 @@ impl SignIn {
                 .iter()
                 .all(|url| self.ours_to_return_to(url))
         {
-            return Ok(Err(Outcome::Refused));
+            return Ok(Err(Turned::Refused));
         }
         Ok(Ok(self
             .directory
@@ -291,22 +274,22 @@ impl SignIn {
         request: &str,
         intent: &str,
         token: &str,
-    ) -> anyhow::Result<Outcome> {
+    ) -> anyhow::Result<Result<String, Turned>> {
         match self.ours(request).await? {
-            None => return Ok(Outcome::Gone),
-            Some(false) => return Ok(Outcome::Refused),
+            None => return Ok(Err(Turned::Gone)),
+            Some(false) => return Ok(Err(Turned::Refused)),
             Some(true) => {}
         }
         if !an_id(intent) {
-            return Ok(Outcome::Refused);
+            return Ok(Err(Turned::Refused));
         }
         let Some(found) = self.directory.retrieve_intent(intent, token).await? else {
-            return Ok(Outcome::Refused);
+            return Ok(Err(Turned::Refused));
         };
         let user = match (found.user_id, found.new_user) {
             (Some(user), _) => {
                 if !self.a_member(&user).await? {
-                    return Ok(Outcome::Refused);
+                    return Ok(Err(Turned::Refused));
                 }
                 user
             }
@@ -315,7 +298,7 @@ impl SignIn {
                     .as_str()
                     .is_none_or(str::is_empty)
                 {
-                    return Ok(Outcome::NeedsEmail);
+                    return Ok(Err(Turned::NeedsEmail));
                 }
                 new_user["organization"] = json!({ "orgId": self.organization });
                 self.directory
@@ -594,253 +577,199 @@ impl Directory for ZitadelDirectory {
     }
 }
 
-/// `POST /v1/sign-in/options`'s body.
-#[derive(Deserialize)]
-pub struct OptionsBody {
+/// 로그인 요청 하나.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SignInRequest {
+    /// Zitadel 의 로그인 요청(auth request) id.
+    #[schema(min_length = 1)]
     auth_request: String,
 }
 
-/// `POST /v1/sign-in/password`'s body.
-#[derive(Deserialize)]
-pub struct PasswordBody {
+/// 아이디와 비밀번호로 하는 로그인.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SignInPassword {
+    /// Zitadel 의 로그인 요청(auth request) id.
+    #[schema(min_length = 1)]
     auth_request: String,
+    /// 아이디.
+    #[schema(min_length = 1)]
     login_name: String,
+    /// 비밀번호.
+    #[schema(min_length = 1)]
     password: String,
 }
 
-/// `POST /v1/sign-in/idp`'s body.
-#[derive(Deserialize)]
-pub struct StartBody {
+/// 외부 로그인 시작.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SignInStart {
+    /// Zitadel 의 로그인 요청(auth request) id.
+    #[schema(min_length = 1)]
     auth_request: String,
+    /// 고른 제공자의 id.
+    #[schema(min_length = 1)]
     idp_id: String,
+    /// 끝나면 돌아올 주소.
+    #[schema(min_length = 1)]
     success_url: String,
+    /// 못 하면 돌아올 주소.
+    #[schema(min_length = 1)]
     failure_url: String,
 }
 
-/// `POST /v1/sign-in/idp/finish`'s body.
-#[derive(Deserialize)]
-pub struct FinishBody {
+/// 외부 로그인 끝.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SignInFinish {
+    /// Zitadel 의 로그인 요청(auth request) id.
+    #[schema(min_length = 1)]
     auth_request: String,
+    /// 돌아온 주소에 붙은 외부 로그인 id.
+    #[schema(min_length = 1)]
     intent_id: String,
+    /// 돌아온 주소에 붙은 외부 로그인 토큰.
+    #[schema(min_length = 1)]
     intent_token: String,
 }
 
-/// The answer to an outcome that is not a URL.
-fn refused(outcome: &Outcome) -> Response {
-    let (status, result) = match outcome {
-        Outcome::Callback(url) => {
-            return (StatusCode::OK, Json(json!({ "callback_url": url }))).into_response()
-        }
-        Outcome::Gone => (StatusCode::NOT_FOUND, "gone"),
-        Outcome::Refused => (StatusCode::FORBIDDEN, "refused"),
-        Outcome::Wrong => (StatusCode::UNAUTHORIZED, "wrong"),
-        Outcome::Locked => (StatusCode::LOCKED, "locked"),
-        Outcome::NeedsEmail => (StatusCode::UNPROCESSABLE_ENTITY, "needs_email"),
-    };
-    (status, Json(json!({ "result": result }))).into_response()
+/// 쓸 수 있는 외부 로그인 제공자.
+#[derive(Serialize, ToSchema)]
+pub struct SignInOptions {
+    /// 제공자들.
+    idps: Vec<Idp>,
 }
 
-/// `503` for Zitadel's failures: their ids are logged, never a name or a password.
-fn unavailable(error: &anyhow::Error) -> Response {
-    tracing::warn!(error = %error, "a sign-in could not reach Zitadel");
-    StatusCode::SERVICE_UNAVAILABLE.into_response()
+/// 시작한 외부 로그인.
+#[derive(Serialize, ToSchema)]
+pub struct SignInStarted {
+    /// 제공자의 로그인 주소.
+    auth_url: String,
 }
 
-/// The sign-in, for the product's API alone: `503` before the login client's token, `403` for any other caller.
-fn ready<'a>(state: &'a AppState, headers: &HeaderMap) -> Result<&'a SignIn, StatusCode> {
-    let sign_in = state
+/// 끝난 로그인.
+#[derive(Serialize, ToSchema)]
+pub struct SignInFinished {
+    /// 브라우저를 보낼 앱의 callback 주소.
+    callback_url: String,
+}
+
+/// The members' sign-in, once it is set up.
+fn ready(state: &AppState) -> Result<&SignIn, Problem> {
+    state
         .sign_in
         .as_deref()
-        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-    if sign_in.called_by_the_product(crate::bearer(headers)) {
-        Ok(sign_in)
-    } else {
-        Err(StatusCode::FORBIDDEN)
-    }
+        .ok_or_else(|| Problem::unavailable(anyhow!("no login client is set up")))
 }
 
-/// `POST /v1/sign-in/options`: the providers a member may sign in with for an auth request.
-pub async fn options(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<OptionsBody>,
-) -> Response {
-    let sign_in = match ready(&state, &headers) {
-        Ok(sign_in) => sign_in,
-        Err(status) => return status.into_response(),
-    };
-    match sign_in.options(&body.auth_request).await {
-        Ok(Ok(idps)) => Json(json!({ "idps": idps })).into_response(),
-        Ok(Err(outcome)) => refused(&outcome),
-        Err(error) => unavailable(&error),
-    }
+/// What Zitadel answered, or that it could not be asked: its errors name ids, never a name or a password.
+fn answered<T>(asked: anyhow::Result<Result<T, Turned>>) -> Result<T, Problem> {
+    Ok(asked.map_err(Problem::unavailable)??)
 }
 
-/// `POST /v1/sign-in/password`: signs a temporary or test member in with a name and a password.
-pub async fn password(
+/// 로그인 요청 하나에 회원이 쓸 수 있는 외부 로그인 제공자. 공짱 웹 서버가 우리 로그인 화면을 그릴 때 부른다.
+#[utoipa::path(
+    post,
+    path = "/v1/sign-in/options",
+    operation_id = "signInOptions",
+    request_body = SignInRequest,
+    responses(
+        (status = 200, description = "회원 조직의 로그인 정책이 내놓는 외부 로그인 제공자(키가 들어온 것만).", body = SignInOptions),
+        (status = 403, description = "code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다)."),
+        (status = 404, description = "code gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다."),
+    )
+)]
+pub(crate) async fn options(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<PasswordBody>,
-) -> Response {
-    let sign_in = match ready(&state, &headers) {
-        Ok(sign_in) => sign_in,
-        Err(status) => return status.into_response(),
-    };
-    match sign_in
+    Json(body): Json<SignInRequest>,
+) -> Answer<Json<SignInOptions>> {
+    let idps = answered(ready(&state)?.options(&body.auth_request).await)?;
+    Ok(Json(SignInOptions { idps }))
+}
+
+/// 아이디와 비밀번호로 로그인(임시·시험 회원만, 비밀번호 가입은 없다). 회원 조직 안에서만 찾는다.
+#[utoipa::path(
+    post,
+    path = "/v1/sign-in/password",
+    operation_id = "signInWithPassword",
+    request_body = SignInPassword,
+    responses(
+        (status = 200, description = "로그인 끝: 브라우저를 callback_url(앱의 callback, code 포함)로 보낸다.", body = SignInFinished),
+        (status = 422, description = "code wrong: 아이디나 비밀번호가 틀렸다(어느 쪽인지 말하지 않는다)."),
+        (status = 403, description = "code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다)."),
+        (status = 404, description = "code gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다."),
+        (status = 423, description = "code locked: 비밀번호를 여러 번 틀려 잠겼다."),
+    )
+)]
+pub(crate) async fn password(
+    State(state): State<AppState>,
+    Json(body): Json<SignInPassword>,
+) -> Answer<Json<SignInFinished>> {
+    let signed_in = ready(&state)?
         .password(&body.auth_request, &body.login_name, &body.password)
-        .await
-    {
-        Ok(outcome) => refused(&outcome),
-        Err(error) => unavailable(&error),
-    }
+        .await;
+    let callback_url = answered(signed_in)?;
+    Ok(Json(SignInFinished { callback_url }))
 }
 
-/// `POST /v1/sign-in/idp`: starts an external login.
-pub async fn start(
+/// 외부 로그인(카카오·네이버·구글) 시작. 돌아올 주소는 브라우저 출처(`browser_origins`)만 받는다.
+#[utoipa::path(
+    post,
+    path = "/v1/sign-in/idp",
+    operation_id = "startSignInWithIdp",
+    request_body = SignInStart,
+    responses(
+        (status = 200, description = "제공자의 로그인 주소: 브라우저를 auth_url 로 보낸다.", body = SignInStarted),
+        (status = 403, description = "code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다)."),
+        (status = 404, description = "code gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다."),
+    )
+)]
+pub(crate) async fn start(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<StartBody>,
-) -> Response {
-    let sign_in = match ready(&state, &headers) {
-        Ok(sign_in) => sign_in,
-        Err(status) => return status.into_response(),
-    };
-    match sign_in
+    Json(body): Json<SignInStart>,
+) -> Answer<Json<SignInStarted>> {
+    let started = ready(&state)?
         .start(
             &body.auth_request,
             &body.idp_id,
             &body.success_url,
             &body.failure_url,
         )
-        .await
-    {
-        Ok(Ok(url)) => Json(json!({ "auth_url": url })).into_response(),
-        Ok(Err(outcome)) => refused(&outcome),
-        Err(error) => unavailable(&error),
-    }
+        .await;
+    let auth_url = answered(started)?;
+    Ok(Json(SignInStarted { auth_url }))
 }
 
-/// `POST /v1/sign-in/idp/finish`: finishes an external login.
-pub async fn finish(
+/// 외부 로그인 끝: 연결된 회원으로, 없으면 제공자의 프로필로 새 회원 로그인을 만들어 로그인한다.
+#[utoipa::path(
+    post,
+    path = "/v1/sign-in/idp/finish",
+    operation_id = "finishSignInWithIdp",
+    request_body = SignInFinish,
+    responses(
+        (status = 200, description = "로그인 끝: 브라우저를 callback_url(앱의 callback, code 포함)로 보낸다.", body = SignInFinished),
+        (status = 403, description = "code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다)."),
+        (status = 404, description = "code gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다."),
+        (status = 422, description = "code wrong: 외부 로그인을 확인하지 못했다. code needs_email: 제공자가 이메일을 주지 않아 새 회원을 만들 수 없다."),
+    )
+)]
+pub(crate) async fn finish(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<FinishBody>,
-) -> Response {
-    let sign_in = match ready(&state, &headers) {
-        Ok(sign_in) => sign_in,
-        Err(status) => return status.into_response(),
-    };
-    match sign_in
+    Json(body): Json<SignInFinish>,
+) -> Answer<Json<SignInFinished>> {
+    let signed_in = ready(&state)?
         .finish_idp(&body.auth_request, &body.intent_id, &body.intent_token)
-        .await
-    {
-        Ok(outcome) => refused(&outcome),
-        Err(error) => unavailable(&error),
-    }
-}
-
-/// A required JSON body of these string fields.
-fn strings(fields: &[&str]) -> Value {
-    let properties: serde_json::Map<String, Value> = fields
-        .iter()
-        .map(|field| {
-            (
-                (*field).to_owned(),
-                json!({ "type": "string", "minLength": 1 }),
-            )
-        })
-        .collect();
-    json!({ "required": true, "content": { "application/json": { "schema": {
-        "type": "object", "additionalProperties": false, "required": fields, "properties": properties
-    } } } })
-}
-
-/// The sign-in's outcomes that are not a URL, by status.
-fn outcomes(results: &[(&str, &str)]) -> serde_json::Map<String, Value> {
-    results
-        .iter()
-        .map(|(status, description)| ((*status).to_owned(), json!({ "description": description })))
-        .collect()
-}
-
-/// The sign-in routes' `OpenAPI` paths: public (before sign-in), called by the product's web server.
-#[must_use]
-pub fn openapi_paths() -> serde_json::Map<String, Value> {
-    let common = [
-        ("403", "result refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). 본문 없는 403 은 공짱 API 가 아닌 호출자다."),
-        ("404", "result gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다."),
-        ("503", "로그인 클라이언트가 설정되지 않았거나 Zitadel 에 닿지 못했다."),
-    ];
-    let callback = json!({ "description": "로그인 끝: 브라우저를 callback_url(앱의 callback, code 포함)로 보낸다.", "content": { "application/json": { "schema": {
-        "type": "object", "required": ["callback_url"], "properties": { "callback_url": { "type": "string" } }
-    } } } });
-    let mut password = outcomes(&common);
-    password.insert("200".to_owned(), callback.clone());
-    password.extend(outcomes(&[
-        (
-            "401",
-            "result wrong: 아이디나 비밀번호가 틀렸다(어느 쪽인지 말하지 않는다).",
-        ),
-        ("423", "result locked: 비밀번호를 여러 번 틀려 잠겼다."),
-    ]));
-    let mut finish = outcomes(&common);
-    finish.insert("200".to_owned(), callback);
-    finish.extend(outcomes(&[
-        ("401", "result wrong: 외부 로그인을 확인하지 못했다."),
-        (
-            "422",
-            "result needs_email: 제공자가 이메일을 주지 않아 새 회원을 만들 수 없다.",
-        ),
-    ]));
-    let mut options = outcomes(&common);
-    options.insert("200".to_owned(), json!({ "description": "회원 조직의 로그인 정책이 내놓는 외부 로그인 제공자(키가 들어온 것만).", "content": { "application/json": { "schema": {
-        "type": "object", "required": ["idps"], "properties": { "idps": { "type": "array", "items": {
-            "type": "object", "required": ["id", "name"], "properties": { "id": { "type": "string" }, "name": { "type": "string" } }
-        } } }
-    } } } }));
-    let mut start = outcomes(&common);
-    start.insert("200".to_owned(), json!({ "description": "제공자의 로그인 주소: 브라우저를 auth_url 로 보낸다.", "content": { "application/json": { "schema": {
-        "type": "object", "required": ["auth_url"], "properties": { "auth_url": { "type": "string" } }
-    } } } }));
-    let Value::Object(paths) = json!({
-        "/v1/sign-in/options": { "post": {
-            "operationId": "signInOptions",
-            "security": [{ "productCaller": [] }],
-            "summary": "로그인 요청 하나에 회원이 쓸 수 있는 외부 로그인 제공자. 공짱 웹 서버가 우리 로그인 화면을 그릴 때 부른다.",
-            "requestBody": strings(&["auth_request"]),
-            "responses": options
-        } },
-        "/v1/sign-in/password": { "post": {
-            "operationId": "signInWithPassword",
-            "security": [{ "productCaller": [] }],
-            "summary": "아이디와 비밀번호로 로그인(임시·시험 회원만, 비밀번호 가입은 없다). 회원 조직 안에서만 찾는다.",
-            "requestBody": strings(&["auth_request", "login_name", "password"]),
-            "responses": password
-        } },
-        "/v1/sign-in/idp": { "post": {
-            "operationId": "startSignInWithIdp",
-            "security": [{ "productCaller": [] }],
-            "summary": "외부 로그인(카카오·네이버·구글) 시작. 돌아올 주소는 브라우저 출처(browser_origins)만 받는다.",
-            "requestBody": strings(&["auth_request", "idp_id", "success_url", "failure_url"]),
-            "responses": start
-        } },
-        "/v1/sign-in/idp/finish": { "post": {
-            "operationId": "finishSignInWithIdp",
-            "security": [{ "productCaller": [] }],
-            "summary": "외부 로그인 끝: 연결된 회원으로, 없으면 제공자의 프로필로 새 회원 로그인을 만들어 로그인한다.",
-            "requestBody": strings(&["auth_request", "intent_id", "intent_token"]),
-            "responses": finish
-        } }
-    }) else {
-        unreachable!("a JSON object literal")
-    };
-    paths
+        .await;
+    let callback_url = answered(signed_in)?;
+    Ok(Json(SignInFinished { callback_url }))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use axum::routing::post;
+    use super::{Checked, Directory as _, ZitadelDirectory};
+    use axum::{http::StatusCode, routing::post, Json};
+    use serde_json::{json, Value};
 
     /// What a real Zitadel 4.23.2 (and 4.21.0) answered: the sentence is English, the id is the same in any language.
     #[tokio::test]

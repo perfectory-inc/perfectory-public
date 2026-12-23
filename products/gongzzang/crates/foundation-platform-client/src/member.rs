@@ -486,6 +486,15 @@ impl MemberApiClient {
             .map_err(|error| MemberApiError::Decode(error.to_string()))
     }
 
+    /// The word of a refusal (`Problem.code`), whatever the status.
+    async fn code(response: reqwest::Response) -> Result<String, MemberApiError> {
+        #[derive(Deserialize)]
+        struct Problem {
+            code: String,
+        }
+        Ok(Self::decode::<Problem>(response).await?.code)
+    }
+
     /// The id of the member `token` signs in as, or `None` when they have not signed up (or left).
     ///
     /// # Errors
@@ -597,10 +606,6 @@ impl MemberApiClient {
         token: &str,
         identity_token: &str,
     ) -> Result<IdentityRecorded, MemberApiError> {
-        #[derive(Deserialize)]
-        struct Outcome {
-            result: String,
-        }
         let body = serde_json::json!({ "identity_token": identity_token });
         let response = self
             .send(Call {
@@ -617,15 +622,13 @@ impl MemberApiClient {
             StatusCode::NO_CONTENT => Ok(IdentityRecorded::Verified),
             StatusCode::NOT_FOUND => Ok(IdentityRecorded::NotAMember),
             StatusCode::SERVICE_UNAVAILABLE => Ok(IdentityRecorded::Unavailable),
-            StatusCode::CONFLICT => Ok(
-                match Self::decode::<Outcome>(response).await?.result.as_str() {
-                    "linked" => IdentityRecorded::Linked,
-                    _ => IdentityRecorded::Leaving,
-                },
-            ),
-            StatusCode::UNPROCESSABLE_ENTITY => Ok(IdentityRecorded::Refused(
-                Self::decode::<Outcome>(response).await?.result,
-            )),
+            StatusCode::CONFLICT => Ok(match Self::code(response).await?.as_str() {
+                "linked" => IdentityRecorded::Linked,
+                _ => IdentityRecorded::Leaving,
+            }),
+            StatusCode::UNPROCESSABLE_ENTITY => {
+                Ok(IdentityRecorded::Refused(Self::code(response).await?))
+            }
             status => Err(MemberApiError::Status(status)),
         }
     }
@@ -699,10 +702,6 @@ impl MemberApiClient {
         claim: &BusinessClaim<'_>,
         identity_token: &str,
     ) -> Result<BusinessClaimed, MemberApiError> {
-        #[derive(Deserialize)]
-        struct Refusal {
-            result: String,
-        }
         let mut body = serde_json::json!({
             "business_no": claim.business_no,
             "start_date": claim.start_date,
@@ -740,9 +739,9 @@ impl MemberApiClient {
             StatusCode::FORBIDDEN => Ok(BusinessClaimed::NotVerified),
             StatusCode::TOO_MANY_REQUESTS => Ok(BusinessClaimed::TooManyFailures),
             StatusCode::SERVICE_UNAVAILABLE => Ok(BusinessClaimed::Unavailable),
-            StatusCode::UNPROCESSABLE_ENTITY => Ok(BusinessClaimed::Refused(
-                Self::decode::<Refusal>(response).await?.result,
-            )),
+            StatusCode::UNPROCESSABLE_ENTITY => {
+                Ok(BusinessClaimed::Refused(Self::code(response).await?))
+            }
             status => Err(MemberApiError::Status(status)),
         }
     }
@@ -758,10 +757,6 @@ impl MemberApiClient {
         media_type: &str,
         bytes: &[u8],
     ) -> Result<CertificateUploaded, MemberApiError> {
-        #[derive(Deserialize)]
-        struct Refusal {
-            result: String,
-        }
         let response = self
             .send(Call {
                 operation: "upload_business_certificate",
@@ -780,9 +775,9 @@ impl MemberApiClient {
             StatusCode::UNSUPPORTED_MEDIA_TYPE => Ok(CertificateUploaded::Unsupported),
             StatusCode::PAYLOAD_TOO_LARGE => Ok(CertificateUploaded::TooLarge),
             StatusCode::SERVICE_UNAVAILABLE => Ok(CertificateUploaded::Unavailable),
-            StatusCode::UNPROCESSABLE_ENTITY => Ok(CertificateUploaded::Refused(
-                Self::decode::<Refusal>(response).await?.result,
-            )),
+            StatusCode::UNPROCESSABLE_ENTITY => {
+                Ok(CertificateUploaded::Refused(Self::code(response).await?))
+            }
             status => Err(MemberApiError::Status(status)),
         }
     }
@@ -819,10 +814,6 @@ impl MemberApiClient {
 
     /// What a claim's or a join's answer says.
     async fn claimed(response: reqwest::Response) -> Result<BrokerageClaimed, MemberApiError> {
-        #[derive(Deserialize)]
-        struct Refusal {
-            result: String,
-        }
         match response.status() {
             StatusCode::OK => Ok(BrokerageClaimed::Joined(Self::decode(response).await?)),
             StatusCode::NOT_FOUND => Ok(BrokerageClaimed::NotAMember),
@@ -830,9 +821,9 @@ impl MemberApiClient {
             StatusCode::CONFLICT => Ok(BrokerageClaimed::OfficeNotInRoster),
             StatusCode::TOO_MANY_REQUESTS => Ok(BrokerageClaimed::TooManyFailures),
             StatusCode::SERVICE_UNAVAILABLE => Ok(BrokerageClaimed::Unavailable),
-            StatusCode::UNPROCESSABLE_ENTITY => Ok(BrokerageClaimed::Refused(
-                Self::decode::<Refusal>(response).await?.result,
-            )),
+            StatusCode::UNPROCESSABLE_ENTITY => {
+                Ok(BrokerageClaimed::Refused(Self::code(response).await?))
+            }
             status => Err(MemberApiError::Status(status)),
         }
     }
@@ -1041,12 +1032,16 @@ impl MemberApiClient {
             })
             .await?;
         let status = response.status();
-        let answer = if status == StatusCode::CREATED {
-            None
-        } else {
-            response.json::<serde_json::Value>().await.ok()
-        };
-        signed_up(status, answer)
+        if status == StatusCode::CREATED {
+            return Ok(SignedUp::Created);
+        }
+        // A proxy's refusal has no word.
+        let code = Self::code(response).await.unwrap_or_default();
+        if code == "consent_required" {
+            let action = self.action_terms("membership").await?;
+            return Ok(SignedUp::ConsentRequired(Box::new(action)));
+        }
+        not_signed_up(status, &code)
     }
 
     /// The member's interests that hold, newest first, of `target_kind` alone when given.
@@ -1282,34 +1277,17 @@ pub enum MemberApiConfigError {
     HttpClient(#[from] reqwest::Error),
 }
 
-/// What the member service's answer to a sign-up means; a 503 is an answer only when a verification went with it.
-fn signed_up(
-    status: StatusCode,
-    answer: Option<serde_json::Value>,
-) -> Result<SignedUp, MemberApiError> {
-    let result = answer
-        .as_ref()
-        .and_then(|answer| answer.get("result"))
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_owned);
-    match (status, result.as_deref()) {
-        (StatusCode::CREATED, _) => Ok(SignedUp::Created),
-        (StatusCode::FORBIDDEN, _) => answer
-            .and_then(|answer| serde_json::from_value(answer).ok())
-            .map(|action| SignedUp::ConsentRequired(Box::new(action)))
-            .ok_or(MemberApiError::Status(status)),
-        (StatusCode::CONFLICT, Some("linked")) => Ok(SignedUp::Linked),
-        (StatusCode::CONFLICT, Some("leaving")) => Ok(SignedUp::Leaving),
-        (StatusCode::CONFLICT, _) => Ok(SignedUp::AlreadyMember),
-        (StatusCode::UNPROCESSABLE_ENTITY, Some("consent_not_current")) => {
-            Ok(SignedUp::ConsentNotCurrent)
-        }
-        (StatusCode::UNPROCESSABLE_ENTITY, _) => Ok(SignedUp::IdentityRefused),
-        (StatusCode::SERVICE_UNAVAILABLE, Some("consent_unpublished")) => {
-            Ok(SignedUp::ConsentUnpublished)
-        }
-        (StatusCode::SERVICE_UNAVAILABLE, _) => Ok(SignedUp::Unavailable),
-        (status, _) => Err(MemberApiError::Status(status)),
+/// What the member service's refusal of a sign-up means, by its word.
+fn not_signed_up(status: StatusCode, code: &str) -> Result<SignedUp, MemberApiError> {
+    match code {
+        "already_member" => Ok(SignedUp::AlreadyMember),
+        "linked" => Ok(SignedUp::Linked),
+        "leaving" => Ok(SignedUp::Leaving),
+        "identity_refused" => Ok(SignedUp::IdentityRefused),
+        "consent_not_current" => Ok(SignedUp::ConsentNotCurrent),
+        "consent_unpublished" => Ok(SignedUp::ConsentUnpublished),
+        _ if status == StatusCode::SERVICE_UNAVAILABLE => Ok(SignedUp::Unavailable),
+        _ => Err(MemberApiError::Status(status)),
     }
 }
 
@@ -1317,7 +1295,7 @@ fn signed_up(
 mod tests {
     use reqwest::StatusCode;
 
-    use super::{code_segment, signed_up, uuid_segment, MemberApiClient, SignedUp};
+    use super::{code_segment, not_signed_up, uuid_segment, MemberApiClient, SignedUp};
 
     #[test]
     fn a_target_is_one_path_segment_each() {
@@ -1341,53 +1319,41 @@ mod tests {
     }
 
     #[test]
-    fn a_sign_up_answer_reads_linked_and_leaving_and_a_503_as_no_agency() {
-        let read = |status, result: Option<&str>| {
-            signed_up(
-                status,
-                result.map(|result| serde_json::json!({ "result": result })),
-            )
-            .ok()
-        };
-        assert_eq!(read(StatusCode::CREATED, None), Some(SignedUp::Created));
-        assert_eq!(
-            read(StatusCode::CONFLICT, None),
-            Some(SignedUp::AlreadyMember)
-        );
-        assert_eq!(
-            read(StatusCode::CONFLICT, Some("linked")),
-            Some(SignedUp::Linked)
-        );
-        assert_eq!(
-            read(StatusCode::CONFLICT, Some("leaving")),
-            Some(SignedUp::Leaving)
-        );
-        assert_eq!(
-            read(StatusCode::UNPROCESSABLE_ENTITY, None),
-            Some(SignedUp::IdentityRefused)
-        );
-        assert_eq!(
-            read(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Some("consent_not_current")
+    fn a_refused_sign_up_is_read_by_its_word_and_a_503_without_one_as_no_agency() {
+        let read = |status, code| not_signed_up(status, code).ok();
+        for (status, code, means) in [
+            (
+                StatusCode::CONFLICT,
+                "already_member",
+                SignedUp::AlreadyMember,
             ),
-            Some(SignedUp::ConsentNotCurrent)
-        );
-        assert_eq!(
-            read(StatusCode::SERVICE_UNAVAILABLE, None),
-            Some(SignedUp::Unavailable)
-        );
-        assert_eq!(
-            read(StatusCode::SERVICE_UNAVAILABLE, Some("consent_unpublished")),
-            Some(SignedUp::ConsentUnpublished)
-        );
-        assert_eq!(read(StatusCode::BAD_REQUEST, None), None);
-        // A 403 is the action's versions still to consent to; one of another shape is no answer.
-        let action = serde_json::json!({ "action": "membership", "published": true, "required": [], "offered": [] });
-        assert!(matches!(
-            signed_up(StatusCode::FORBIDDEN, Some(action)),
-            Ok(SignedUp::ConsentRequired(action)) if action.action == "membership"
-        ));
-        assert!(read(StatusCode::FORBIDDEN, Some("other")).is_none());
+            (StatusCode::CONFLICT, "linked", SignedUp::Linked),
+            (StatusCode::CONFLICT, "leaving", SignedUp::Leaving),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "identity_refused",
+                SignedUp::IdentityRefused,
+            ),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "consent_not_current",
+                SignedUp::ConsentNotCurrent,
+            ),
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "consent_unpublished",
+                SignedUp::ConsentUnpublished,
+            ),
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "unavailable",
+                SignedUp::Unavailable,
+            ),
+            (StatusCode::SERVICE_UNAVAILABLE, "", SignedUp::Unavailable),
+        ] {
+            assert_eq!(read(status, code), Some(means), "{status} {code}");
+        }
+        assert_eq!(read(StatusCode::BAD_REQUEST, "bad_body"), None);
+        assert_eq!(read(StatusCode::CONFLICT, ""), None);
     }
 }

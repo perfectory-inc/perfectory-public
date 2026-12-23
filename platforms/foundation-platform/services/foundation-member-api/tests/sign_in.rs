@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
 use foundation_member_api::sign_in::{
-    AuthRequest, Checked, Directory, Idp, Intent, Outcome, Session, SignIn,
+    AuthRequest, Checked, Directory, Idp, Intent, Session, SignIn, Turned,
 };
 use serde_json::{json, Value};
 
@@ -176,29 +176,24 @@ fn sign_in(directory: Arc<Fake>) -> SignIn {
         MEMBERS.to_owned(),
         vec![APP.to_owned()],
         vec!["https://app.example.invalid".to_owned()],
-        "product-caller-secret".to_owned(),
     )
 }
 
 #[tokio::test]
-async fn only_the_product_api_is_answered_and_no_id_reaches_another_path() -> anyhow::Result<()> {
+async fn no_id_reaches_another_path() -> anyhow::Result<()> {
     let sign_in = sign_in(Arc::new(fake()));
-    assert!(sign_in.called_by_the_product(Some("product-caller-secret")));
-    assert!(!sign_in.called_by_the_product(Some("product-caller-secreT")));
-    assert!(!sign_in.called_by_the_product(Some("product-caller")));
-    assert!(!sign_in.called_by_the_product(None));
     // An id with a path's characters is never sent to Zitadel: the request is gone, the intent refused.
     assert_eq!(
         sign_in
             .password("../users/1", "trial", "right-password")
             .await?,
-        Outcome::Gone
+        Err(Turned::Gone)
     );
     assert_eq!(
         sign_in
             .finish_idp("ours", "linked/../x", "intent-token")
             .await?,
-        Outcome::Refused
+        Err(Turned::Refused)
     );
     Ok(())
 }
@@ -208,41 +203,41 @@ async fn a_password_signs_a_member_in_and_only_a_member() -> anyhow::Result<()> 
     let sign_in = sign_in(Arc::new(fake()));
     assert!(matches!(
         sign_in.password("ours", "trial", "right-password").await?,
-        Outcome::Callback(url) if url.contains("session=session-user-trial")
+        Ok(url) if url.contains("session=session-user-trial")
     ));
     assert_eq!(
         sign_in.password("ours", "trial", "wrong").await?,
-        Outcome::Wrong
+        Err(Turned::Wrong)
     );
     assert_eq!(
         sign_in.password("ours", "nobody", "right-password").await?,
-        Outcome::Wrong
+        Err(Turned::Wrong)
     );
     assert_eq!(
         sign_in.password("ours", "locked", "right-password").await?,
-        Outcome::Locked
+        Err(Turned::Locked)
     );
     // A staff user is never found here, even with their own password.
     assert_eq!(
         sign_in.password("ours", "owner", "staff-password").await?,
-        Outcome::Wrong
+        Err(Turned::Wrong)
     );
     // Another app's request, a request to another organization, a finished one.
     assert_eq!(
         sign_in
             .password("other-app", "trial", "right-password")
             .await?,
-        Outcome::Refused
+        Err(Turned::Refused)
     );
     assert_eq!(
         sign_in
             .password("staff-org", "trial", "right-password")
             .await?,
-        Outcome::Refused
+        Err(Turned::Refused)
     );
     assert_eq!(
         sign_in.password("gone", "trial", "right-password").await?,
-        Outcome::Gone
+        Err(Turned::Gone)
     );
     Ok(())
 }
@@ -254,24 +249,24 @@ async fn a_provider_signs_in_its_member_or_makes_one_and_never_a_staff_user() ->
     let sign_in = sign_in(directory.clone());
     assert!(matches!(
         sign_in.finish_idp("ours", "linked", "intent-token").await?,
-        Outcome::Callback(url) if url.contains("session=session-user-trial")
+        Ok(url) if url.contains("session=session-user-trial")
     ));
     assert_eq!(
         sign_in
             .finish_idp("ours", "staff-linked", "intent-token")
             .await?,
-        Outcome::Refused
+        Err(Turned::Refused)
     );
     assert_eq!(
         sign_in
             .finish_idp("ours", "linked", "another-token")
             .await?,
-        Outcome::Refused
+        Err(Turned::Refused)
     );
-    assert!(matches!(
-        sign_in.finish_idp("ours", "new", "intent-token").await?,
-        Outcome::Callback(_)
-    ));
+    assert!(sign_in
+        .finish_idp("ours", "new", "intent-token")
+        .await?
+        .is_ok());
     let created = directory
         .created
         .lock()
@@ -283,13 +278,13 @@ async fn a_provider_signs_in_its_member_or_makes_one_and_never_a_staff_user() ->
         sign_in
             .finish_idp("ours", "no-email", "intent-token")
             .await?,
-        Outcome::NeedsEmail
+        Err(Turned::NeedsEmail)
     );
     assert_eq!(
         sign_in
             .finish_idp("staff-org", "linked", "intent-token")
             .await?,
-        Outcome::Refused
+        Err(Turned::Refused)
     );
     Ok(())
 }
@@ -308,7 +303,7 @@ async fn a_provider_is_started_only_for_the_members_and_back_to_our_pages() -> a
             name: "kakao".to_owned()
         }])
     );
-    assert_eq!(sign_in.options("staff-org").await?, Err(Outcome::Refused));
+    assert_eq!(sign_in.options("staff-org").await?, Err(Turned::Refused));
     assert!(sign_in
         .start("ours", "idp-kakao", back.0, back.1)
         .await?
@@ -322,15 +317,15 @@ async fn a_provider_is_started_only_for_the_members_and_back_to_our_pages() -> a
                 back.1
             )
             .await?,
-        Err(Outcome::Refused)
+        Err(Turned::Refused)
     );
     assert_eq!(
         sign_in.start("ours", "idp-staff", back.0, back.1).await?,
-        Err(Outcome::Refused)
+        Err(Turned::Refused)
     );
     assert_eq!(
         sign_in.start("gone", "idp-kakao", back.0, back.1).await?,
-        Err(Outcome::Gone)
+        Err(Turned::Gone)
     );
     Ok(())
 }

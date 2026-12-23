@@ -58,10 +58,6 @@ impl MemberApiClient {
         media_type: &str,
         bytes: &[u8],
     ) -> Result<DocumentUploaded, MemberApiError> {
-        #[derive(Deserialize)]
-        struct Refusal {
-            result: String,
-        }
         let response = self
             .send(Call {
                 operation: "upload_business_document",
@@ -81,9 +77,9 @@ impl MemberApiClient {
             StatusCode::TOO_MANY_REQUESTS => Ok(DocumentUploaded::TooMany),
             StatusCode::UNSUPPORTED_MEDIA_TYPE => Ok(DocumentUploaded::Unsupported),
             StatusCode::PAYLOAD_TOO_LARGE => Ok(DocumentUploaded::TooLarge),
-            StatusCode::UNPROCESSABLE_ENTITY => Ok(DocumentUploaded::Refused(
-                Self::decode::<Refusal>(response).await?.result,
-            )),
+            StatusCode::UNPROCESSABLE_ENTITY => {
+                Ok(DocumentUploaded::Refused(Self::code(response).await?))
+            }
             status => Err(MemberApiError::Status(status)),
         }
     }

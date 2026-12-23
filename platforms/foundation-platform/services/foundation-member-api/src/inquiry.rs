@@ -7,22 +7,18 @@
 
 use std::sync::Arc;
 
-use anyhow::Context;
+use anyhow::{anyhow, Context};
 use async_trait::async_trait;
-use axum::{
-    extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-    Json,
-};
+use axum::extract::State;
 use chrono::{DateTime, Utc};
 use mail_parser::{Message, MessageParser};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use service_shell::{Caller, Json, Path, Problem, Query, Staff};
 use sqlx::PgPool;
+use utoipa::IntoParams;
 
-use crate::staff::{failed, staff_holding};
-use crate::{answer, audit, erasure::s3_at, AppState};
+use crate::{audit, contract, erasure::s3_at, refusal::Reason, Answer, AppState};
 
 /// How many mails a page of the list holds.
 const PAGE: usize = 30;
@@ -320,95 +316,68 @@ async fn looked(
 }
 
 /// The list's query.
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
 pub struct Page {
-    /// The last mail of the page before.
+    /// 앞 쪽의 마지막 메일(`next_before`).
+    #[param(value_type = String, required = false)]
     before: Option<String>,
 }
 
-/// `GET /v1/staff/inquiries`: a page of customers' mails, newest first.
-pub async fn staff_list(
+/// The customers' mailbox, once it is set up.
+fn customers(state: &AppState) -> Result<&dyn Mailbox, Problem> {
+    state
+        .mailbox
+        .as_deref()
+        .ok_or_else(|| Problem::unavailable(anyhow!("no mailbox is set up")))
+}
+
+/// 고객이 문의 주소로 보낸 메일들, 새것부터 한 쪽. 보낸 사람과 제목은 버킷의 원문에서 그때 읽는다. 보관 기간이 지난 메일은 없다. 볼 때마다 감사 기록 하나를 쓴다.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/inquiries",
+    operation_id = "staffInquiries",
+    params(Page),
+    responses(
+        (status = 200, description = "메일 한 쪽.", body = contract::StaffInquiryPage),
+    )
+)]
+pub(crate) async fn staff_list(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Staff>,
     Query(page): Query<Page>,
-) -> Response {
-    let staff = match staff_holding(&state, &headers, |staff| &staff.inquiry_roles).await {
-        Ok(staff) => staff,
-        Err(refused) => return refused.into_response(),
-    };
-    let Some(mailbox) = state.mailbox.as_deref() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    match inquiries(&state.pool, mailbox, &staff, page.before.as_deref()).await {
-        Ok(page) => Json(page).into_response(),
-        Err(error) => failed("inquiries", &error),
-    }
+) -> Answer {
+    let (mailbox, before) = (customers(&state)?, page.before.as_deref());
+    Ok(Json(
+        inquiries(&state.pool, mailbox, &caller.staff_id, before).await?,
+    ))
 }
 
-/// `GET /v1/staff/inquiries/{inquiry_id}`: one customer's mail.
-pub async fn staff_read(
+/// 메일 하나: 글자만 보이고(HTML 은 글자로 바꾼다) 첨부는 이름과 크기만 보인다. 바이러스 검사를 통과하지 못했거나 너무 큰 메일은 내용을 싣지 않는다(blocked). 볼 때마다 감사 기록 하나를 쓴다.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/inquiries/{inquiry_id}",
+    operation_id = "staffInquiry",
+    params(("inquiry_id" = String, Path)),
+    responses(
+        (status = 200, description = "그 메일.", body = contract::StaffInquiry),
+        (status = 404, description = "그런 메일이 없거나 보관 기간이 지났다."),
+    )
+)]
+pub(crate) async fn staff_read(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> Response {
-    let staff = match staff_holding(&state, &headers, |staff| &staff.inquiry_roles).await {
-        Ok(staff) => staff,
-        Err(refused) => return refused.into_response(),
-    };
-    let Some(mailbox) = state.mailbox.as_deref() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    match inquiry(&state.pool, mailbox, &staff, &id).await {
-        Ok(Some(mail)) => Json(mail).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => failed("inquiry", &error),
-    }
-}
-
-/// The `OpenAPI` paths of the inquiries.
-#[must_use]
-pub fn openapi_paths() -> serde_json::Map<String, Value> {
-    let staff_security = json!([{ "staffToken": [] }]);
-    let staff_unsigned = json!({ "description": "직원 토큰이 없거나 검증되지 않았다." });
-    let staff_forbidden =
-        json!({ "description": "직원 토큰에 문의함 역할(x-member.inquiry_staff)이 없다." });
-    let staff_unavailable = json!({ "description": "문의함이나 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다." });
-    let Value::Object(paths) = json!({
-        "/v1/staff/inquiries": {
-            "get": {
-                "operationId": "staffInquiries",
-                "summary": "고객이 문의 주소로 보낸 메일들, 새것부터 한 쪽. 보낸 사람과 제목은 버킷의 원문에서 그때 읽는다. 보관 기간이 지난 메일은 없다. 볼 때마다 감사 기록 하나를 쓴다.",
-                "security": staff_security,
-                "parameters": [{ "name": "before", "in": "query", "required": false,
-                    "description": "앞 쪽의 next_before.", "schema": { "type": "string" } }],
-                "responses": {
-                    "200": answer("메일 한 쪽.", "StaffInquiryPage"),
-                    "401": staff_unsigned,
-                    "403": staff_forbidden,
-                    "503": staff_unavailable
-                }
-            }
-        },
-        "/v1/staff/inquiries/{inquiry_id}": {
-            "get": {
-                "operationId": "staffInquiry",
-                "summary": "메일 하나: 글자만 보이고(HTML 은 글자로 바꾼다) 첨부는 이름과 크기만 보인다. 바이러스 검사를 통과하지 못했거나 너무 큰 메일은 내용을 싣지 않는다(blocked). 볼 때마다 감사 기록 하나를 쓴다.",
-                "security": staff_security,
-                "parameters": [{ "name": "inquiry_id", "in": "path", "required": true, "schema": { "type": "string" } }],
-                "responses": {
-                    "200": answer("그 메일.", "StaffInquiry"),
-                    "401": staff_unsigned,
-                    "403": staff_forbidden,
-                    "404": { "description": "그런 메일이 없거나 보관 기간이 지났다." },
-                    "503": staff_unavailable
-                }
-            }
-        }
-    }) else {
-        unreachable!("a JSON object literal")
-    };
-    paths
+    caller: Caller<Staff>,
+    Path(inquiry_id): Path<String>,
+) -> Answer {
+    let mail = inquiry(
+        &state.pool,
+        customers(&state)?,
+        &caller.staff_id,
+        &inquiry_id,
+    )
+    .await?;
+    Ok(Json(mail.ok_or(Reason::NoSuchInquiry)?))
 }
 
 #[cfg(test)]
