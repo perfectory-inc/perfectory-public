@@ -47,7 +47,6 @@ pub mod provider_acquisition_plan;
 pub mod recording_ledger;
 pub mod rt_molit_real_transaction_collect;
 pub mod rt_molit_real_transaction_export_ingest;
-pub mod vworld_cadastral_silver_shard_export;
 pub mod vworld_credentials;
 pub mod vworld_dataset_collection_plan;
 pub mod vworld_dataset_file_ingest;

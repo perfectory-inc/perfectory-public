@@ -2,10 +2,9 @@
 //! it refused.
 
 use chrono::{DateTime, Utc};
-use collection_domain::VWorldCadastralDedupedFeature;
 use lakehouse_application::{
-    normalize_vworld_cadastral_silver_parcel_boundary_rows, VWorldCadastralSilverParcelBoundaryRow,
-    VWorldCadastralSilverParcelBoundaryRowsInput,
+    normalize_vworld_cadastral_silver_parcel_boundary_rows, VWorldCadastralFeature,
+    VWorldCadastralSilverParcelBoundaryRow, VWorldCadastralSilverParcelBoundaryRowsInput,
 };
 use lakehouse_domain::SILVER_PARCEL_BOUNDARIES;
 use serde_json::json;
@@ -32,12 +31,10 @@ fn rows(pnus: &[&str]) -> anyhow::Result<Vec<VWorldCadastralSilverParcelBoundary
                 "coordinates": [[[0.0, 0.0], [0.001, 0.0], [0.001, 0.001], [0.0, 0.001], [0.0, 0.0]]]
             });
             let properties = json!({"pnu": pnu, "jibun": "1", "bonbun": "0001", "bubun": "0000"});
-            VWorldCadastralDedupedFeature {
+            VWorldCadastralFeature {
                 pnu: (*pnu).to_owned(),
-                feature: json!({"type": "Feature", "properties": properties, "geometry": geometry}),
                 properties,
                 geometry,
-                occurrence_count: 1,
             }
         })
         .collect::<Vec<_>>();

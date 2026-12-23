@@ -17,7 +17,7 @@
 //!    its files, as the hand-run step did not.
 //! 3. Each owed 시도 is a pass (`silver_load_lane::TablePass`): its ZIPs are read by ranged
 //!    request, [`CONVERSIONS`] at a time, and converted
-//!    (`vworld_cadastral_shapefile_silver_export::object_rows`); the rows go into the stage; the
+//!    (`vworld_cadastral_shapefile_rows::object_rows`); the rows go into the stage; the
 //!    Spark job's gates (`parcel_boundaries_stage::refusals`) refuse the pass, and nothing of it is
 //!    written; then one commit records the 시도's objects. The nation is never one table: the
 //!    largest 시도 is about six million parcels.
@@ -41,7 +41,7 @@ use foundation_publisher_silver::{
     parcel_boundaries_stage::{loaded_regions, refusals, stage_object, OBJECT_ROWS, TABLE},
     process_memory,
     silver_changes::ResultChecks,
-    vworld_cadastral_shapefile_silver_export::{object_rows, RowLineage},
+    vworld_cadastral_shapefile_rows::{object_rows, RowLineage},
     vworld_parcel_editions::{
         accepted_prefix, load_objects, names, snapshot_id, valid_from_utc, with_accepted,
         CONTRACT_JSON,

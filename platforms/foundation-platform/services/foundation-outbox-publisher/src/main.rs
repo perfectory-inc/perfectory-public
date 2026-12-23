@@ -159,7 +159,6 @@ mod shapefile_polygon_reader;
 mod tile_assets;
 mod unit_official_price_versions_build;
 mod zoning_handoff_export;
-use foundation_publisher_collection::vworld_cadastral_silver_shard_export;
 use foundation_publisher_collection::vworld_dataset_collection_plan;
 use foundation_publisher_collection::vworld_dataset_file_ingest;
 use foundation_publisher_collection::vworld_dataset_file_inventory;
@@ -293,10 +292,6 @@ enum Command {
     /// `export-<lane>-silver-handoff` of a HUB family lane, by its lane id.
     #[command(flatten)]
     ExportHubFamilySilverHandoff(Table<HubFamilyExport>),
-    #[command(name = "export-vworld-cadastral-shapefile-silver-handoff")]
-    ExportVWorldCadastralShapefileSilverHandoff,
-    #[command(name = "export-vworld-cadastral-silver-handoff-shard")]
-    ExportVWorldCadastralSilverHandoffShard,
     #[command(name = "export-land-use-plan-silver-handoff")]
     ExportLandUsePlanSilverHandoff,
     #[command(name = "export-land-use-zone-code-silver-handoff")]
@@ -675,12 +670,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::ShowParcelByPnuServingState => Box::pin(by_pnu_serving_state::run_parcel()),
         Command::ShowBuildingByPnuServingState => Box::pin(by_pnu_serving_state::run_building()),
-        Command::ExportVWorldCadastralShapefileSilverHandoff => {
-            Box::pin(foundation_publisher_silver::vworld_cadastral_shapefile_silver_export::run())
-        }
-        Command::ExportVWorldCadastralSilverHandoffShard => {
-            Box::pin(vworld_cadastral_silver_shard_export::run())
-        }
         Command::ExportBuildingRegisterExclusiveUnitSilverHandoff => Box::pin(
             foundation_publisher_silver::building_register_exclusive_unit_silver_export::run(),
         ),

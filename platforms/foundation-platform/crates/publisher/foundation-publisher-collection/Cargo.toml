@@ -33,7 +33,6 @@ foundation-publisher-core = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 futures-util = { workspace = true }
 http-body = { workspace = true }
-lakehouse-application = { workspace = true }
 outbound-http-infrastructure = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
