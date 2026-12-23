@@ -73,6 +73,14 @@ export function joinBlocks(auction: PublicAuction): PublicAuctionRound[] {
   }));
 }
 
+/** The rounds still taking bids: the Gold is built once a day, so a round whose bidding ended since is dropped here. */
+export function biddable(auction: PublicAuction, now: Date = new Date()): PublicAuction {
+  return {
+    ...auction,
+    rounds: auction.rounds.filter((round) => Date.parse(round.bid_ends_at) > now.getTime()),
+  };
+}
+
 /** A parcel with no on-bid public auction is not served: 404 is "none", not a failure. */
 export async function fetchPublicAuction(
   pnu: string,
@@ -85,5 +93,5 @@ export async function fetchPublicAuction(
     signal,
   );
   if (document === null) return [];
-  return joinBlocks(document.public_auction);
+  return joinBlocks(biddable(document.public_auction));
 }
