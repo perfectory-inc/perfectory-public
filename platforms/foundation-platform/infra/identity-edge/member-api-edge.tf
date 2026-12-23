@@ -1,5 +1,5 @@
 # The domain-3 member API's edge (contract member_api): its tunnel, the tunnel's routes to
-# foundation-member-api on the task's loopback, the token in the task's secret, and its hostname behind Access, as the
+# foundation-member-api over the task's loopback, the token in the task's secret, and its hostname behind Access, as the
 # data API's (data-api-edge.tf). The member task (infra/aws member-api.tf) runs the connector.
 #
 # Access admits staff (the console's policy) and the API edge Worker (api-edge.tf, its service token): the public reach

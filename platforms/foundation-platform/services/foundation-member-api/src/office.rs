@@ -4,25 +4,20 @@
 //! a joiner starts with; the representative decides it, and may take anyone out (owner, 2026-12-02). The name is
 //! compared, never kept; a member whose claims or codes keep being refused is stopped for the day (`x-member.claims`).
 
-use anyhow::Context as _;
-use axum::{
-    extract::{Path, State},
-    http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-    Json,
-};
+use anyhow::{anyhow, Context as _};
+use axum::{extract::State, http::StatusCode};
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use catalog_domain::real_estate_broker::{BrokerMatch, BrokerVerifyQuery};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use service_shell::{Caller, Json, Member, Path, Problem};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::identity::{IdentityError, IdentityVerifier};
-use crate::inbox::{no_member, unavailable, unsigned};
 use crate::vault::Vault;
-use crate::{answer, audit, body, subject, uuid_parameter, AppState, Queries};
+use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
 
 /// The body of an office claim (`BrokerageClaim` of the contract). No `Debug`: the token names a person.
 #[derive(Deserialize)]
@@ -105,22 +100,6 @@ pub enum Claim {
     Refused(Refusal),
     /// Found only by the live register, which does not give the office's 시군구 (or, to join, its roster row).
     OfficeNotInRoster,
-}
-
-impl Claim {
-    /// The outcome's name, what a log may say of a claim.
-    #[must_use]
-    pub const fn outcome(&self) -> &'static str {
-        match self {
-            Self::Joined(_) => "joined",
-            Self::NotAMember => "not_a_member",
-            Self::NotVerified => "not_verified",
-            Self::TooManyFailures => "too_many_failures",
-            Self::Unavailable => "unavailable",
-            Self::Refused(refusal) => refusal.outcome(),
-            Self::OfficeNotInRoster => "office_not_in_roster",
-        }
-    }
 }
 
 /// What reading an invite code came to.
@@ -819,40 +798,39 @@ async fn refuse(pool: &PgPool, member_id: Uuid, refusal: Refusal) -> anyhow::Res
 }
 
 /// A claim's or a join's answer.
-fn claimed(claimed: anyhow::Result<Claim>, what: &'static str) -> Response {
-    let outcome = claimed.as_ref().map_or("failed", Claim::outcome);
-    tracing::info!(outcome, what);
-    match claimed {
-        Ok(Claim::Joined(membership)) => Json(membership).into_response(),
-        Ok(Claim::NotAMember) => StatusCode::NOT_FOUND.into_response(),
-        Ok(Claim::NotVerified) => StatusCode::FORBIDDEN.into_response(),
-        Ok(Claim::TooManyFailures) => StatusCode::TOO_MANY_REQUESTS.into_response(),
-        Ok(Claim::Unavailable) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
-        Ok(Claim::Refused(refusal)) => {
-            let mut refused = json!({ "result": refusal.outcome() });
-            if let Refusal::NoMatch(checked) = refusal {
-                refused["checked"] = json!(checked);
-            }
-            (StatusCode::UNPROCESSABLE_ENTITY, Json(refused)).into_response()
-        }
-        Ok(Claim::OfficeNotInRoster) => StatusCode::CONFLICT.into_response(),
-        Err(error) => {
-            tracing::error!(error = format!("{error:#}"), what, "failed");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
+fn claimed(claim: Claim) -> Answer {
+    match claim {
+        Claim::Joined(membership) => Ok(Json(membership)),
+        Claim::NotAMember => Err(Reason::NoSuchMember.into()),
+        Claim::NotVerified => Err(Reason::NotVerified.into()),
+        Claim::TooManyFailures => Err(Reason::TooManyFailures.into()),
+        Claim::Unavailable => Err(Problem::unavailable(anyhow!(
+            "the verification agency or the roster could not be asked"
+        ))),
+        Claim::Refused(refusal) => Err(refusal.into()),
+        Claim::OfficeNotInRoster => Err(Reason::OfficeNotInRoster.into()),
     }
 }
 
-/// `POST /v1/members/me/brokerages`: the verified 대표 claims the office the roster finds them in.
+/// 대표의 사무소 인증: 본인인증 실명과 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 대표로 든다. 이미 그렇게 서 있으면 그대로 답한다. 소속 공인중개사·중개보조원은 이 길이 아니라 사무소 초대 코드로 든다.
+#[utoipa::path(
+    post,
+    path = "/v1/members/me/brokerages",
+    operation_id = "claimBrokerage",
+    request_body = contract::BrokerageClaim,
+    responses(
+        (status = 200, description = "지금의 소속.", body = contract::BrokerageMembership),
+        (status = 403, description = "본인인증한 회원이 아니다(비교할 본인인증 기록이 없다)."),
+        (status = 409, description = "실시간 등록부에서만 찾았다. 명부에 사무소가 오른 뒤(하루 이틀) 다시 든다."),
+        (status = 422, description = "거절했다(code: invalid 등록번호가 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, in_business 회사(사업자)에 소속된 회원, not_representative 명부가 그 사람을 그 사무소의 대표가 아닌 소속으로 둠: 대표에게 초대 코드를 받아 든다). 하루 실패 수에 센다."),
+        (status = 429, description = "지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 본인인증도 코드도 묻지 않는다."),
+    )
+)]
 pub async fn claim(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Member>,
     Json(body): Json<BrokerageClaim>,
-) -> Response {
-    let subject = match subject(&state, &headers).await {
-        Ok(subject) => subject,
-        Err(refused) => return refused.into_response(),
-    };
+) -> Answer {
     claimed(
         state
             .queries
@@ -861,26 +839,34 @@ pub async fn claim(
                 &state.broker,
                 state.identity.as_deref(),
                 state.vault.as_ref(),
-                &subject,
+                &caller.subject,
                 &body.registration_no,
                 &body.identity_token,
             )
-            .await,
-        "an office claim",
+            .await?,
     )
 }
 
-/// `POST /v1/brokerage-invites/{code}/join`: the verified member joins the office the code invites to.
+/// 초대 코드로 사무소에 합류한다. 코드가 대표의 동의라서 대표가 받는 단계는 없다. 본인인증 실명이 명부의 그 사무소에 있으면 명부의 직위로, 없으면 중개보조원으로 시작하고, 직위는 대표가 바꾼다. 이미 소속이면 그대로 답한다.
+#[utoipa::path(
+    post,
+    path = "/v1/brokerage-invites/{code}/join",
+    operation_id = "joinBrokerage",
+    params(("code" = String, Path, description = "초대 코드(8자, 대소문자·띄어쓰기·- 는 따지지 않는다).", min_length = 1, max_length = 32)),
+    request_body = contract::BrokerageJoin,
+    responses(
+        (status = 200, description = "지금의 소속.", body = contract::BrokerageMembership),
+        (status = 403, description = "본인인증한 회원이 아니다(비교할 본인인증 기록이 없다)."),
+        (status = 422, description = "거절했다(code: identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, office_not_open 명부의 그 사무소가 영업중이 아님, unknown_invite 지금 어느 사무소의 코드도 아님, in_business 회사(사업자)에 소속된 회원). 하루 실패 수에 센다."),
+        (status = 429, description = "지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 본인인증도 코드도 묻지 않는다."),
+    )
+)]
 pub async fn join(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Member>,
     Path(code): Path<String>,
     Json(body): Json<BrokerageJoin>,
-) -> Response {
-    let subject = match subject(&state, &headers).await {
-        Ok(subject) => subject,
-        Err(refused) => return refused.into_response(),
-    };
+) -> Answer {
     claimed(
         state
             .queries
@@ -889,327 +875,229 @@ pub async fn join(
                 &state.broker,
                 state.identity.as_deref(),
                 state.vault.as_ref(),
-                &subject,
+                &caller.subject,
                 &code,
                 &body.identity_token,
             )
-            .await,
-        "an office join",
+            .await?,
     )
 }
 
-/// `GET /v1/brokerage-invites/{code}`: the office the code invites to.
+/// 초대 코드가 부르는 사무소: 합류 전에 회원이 확인한다. 없는 코드는 하루 실패 수에 센다.
+#[utoipa::path(
+    get,
+    path = "/v1/brokerage-invites/{code}",
+    operation_id = "invitedBrokerage",
+    params(("code" = String, Path, description = "초대 코드(8자, 대소문자·띄어쓰기·- 는 따지지 않는다).", min_length = 1, max_length = 32)),
+    responses(
+        (status = 200, description = "코드가 부르는 사무소.", body = contract::InvitedBrokerage),
+        (status = 422, description = "code: unknown_invite 지금 어느 사무소의 코드도 아니다(다시 만들어 끝난 코드 포함). 하루 실패 수에 센다."),
+        (status = 429, description = "지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 본인인증도 코드도 묻지 않는다."),
+    )
+)]
 pub async fn invited(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Member>,
     Path(code): Path<String>,
-) -> Response {
-    let subject = match subject(&state, &headers).await {
-        Ok(subject) => subject,
-        Err(refused) => return refused.into_response(),
-    };
-    match state.queries.invited(&state.pool, &subject, &code).await {
-        Ok(Invited::Office(office)) => Json(office).into_response(),
-        Ok(Invited::NotAMember) => StatusCode::NOT_FOUND.into_response(),
-        Ok(Invited::TooManyFailures) => StatusCode::TOO_MANY_REQUESTS.into_response(),
-        Ok(Invited::Unknown) => (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({ "result": Refusal::UnknownInvite.outcome() })),
-        )
-            .into_response(),
-        Err(error) => {
-            tracing::error!(error = format!("{error:#}"), "an invite read failed");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
+) -> Answer {
+    match state
+        .queries
+        .invited(&state.pool, &caller.subject, &code)
+        .await?
+    {
+        Invited::Office(office) => Ok(Json(office)),
+        Invited::NotAMember => Err(Reason::NoSuchMember.into()),
+        Invited::TooManyFailures => Err(Reason::TooManyFailures.into()),
+        Invited::Unknown => Err(Refusal::UnknownInvite.into()),
     }
 }
 
 /// An office's invite code for its representative: the current one, or a new one when `remake`.
-async fn invite(
-    state: &AppState,
-    headers: &HeaderMap,
-    brokerage_id: Uuid,
-    remake: bool,
-) -> Response {
-    let subject = match subject(state, headers).await {
-        Ok(subject) => subject,
-        Err(refused) => return refused.into_response(),
-    };
-    match state
+async fn invite(state: &AppState, subject: &str, brokerage_id: Uuid, remake: bool) -> Answer {
+    let invite = state
         .queries
-        .invite(&state.pool, &subject, brokerage_id, remake)
-        .await
-    {
-        Ok(Some(invite)) => Json(invite).into_response(),
-        Ok(None) => StatusCode::FORBIDDEN.into_response(),
-        Err(error) => {
-            tracing::error!(error = format!("{error:#}"), "an office invite failed");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
+        .invite(&state.pool, subject, brokerage_id, remake)
+        .await?;
+    Ok(Json(invite.ok_or(Reason::NotRepresentative)?))
 }
 
-/// `GET /v1/members/me/brokerages/{brokerage_id}/invite`: the office's current invite code.
+/// 대표가 사무소의 지금 초대 코드를 본다(복사해 건넨다). 없거나 기한(x-member.invites.days)이 지났으면 새로 만든다.
+#[utoipa::path(
+    get,
+    path = "/v1/members/me/brokerages/{brokerage_id}/invite",
+    operation_id = "brokerageInvite",
+    responses(
+        (status = 200, description = "사무소의 지금 초대 코드.", body = contract::BrokerageInvite),
+        (status = 403, description = "이 사무소의 대표가 아니다."),
+    )
+)]
 pub async fn current_invite(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Member>,
     Path(brokerage_id): Path<Uuid>,
-) -> Response {
-    invite(&state, &headers, brokerage_id, false).await
+) -> Answer {
+    invite(&state, &caller.subject, brokerage_id, false).await
 }
 
-/// `POST /v1/members/me/brokerages/{brokerage_id}/invite`: a new invite code, ending the one before.
+/// 대표가 초대 코드를 다시 만든다. 옛 코드는 바로 받지 않는다. 감사 기록 하나를 남긴다.
+#[utoipa::path(
+    post,
+    path = "/v1/members/me/brokerages/{brokerage_id}/invite",
+    operation_id = "remakeBrokerageInvite",
+    responses(
+        (status = 200, description = "사무소의 지금 초대 코드.", body = contract::BrokerageInvite),
+        (status = 403, description = "이 사무소의 대표가 아니다."),
+    )
+)]
 pub async fn remake_invite(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Member>,
     Path(brokerage_id): Path<Uuid>,
-) -> Response {
-    invite(&state, &headers, brokerage_id, true).await
+) -> Answer {
+    invite(&state, &caller.subject, brokerage_id, true).await
 }
 
-/// `GET /v1/members/me/brokerages/{brokerage_id}/members`: the office's people now, for its representative.
+/// 대표가 사무소의 지금 소속 인원을 본다(대표 먼저). 각자 가린 이메일을 같이 준다. 감사 기록 하나를 남긴다.
+#[utoipa::path(
+    get,
+    path = "/v1/members/me/brokerages/{brokerage_id}/members",
+    operation_id = "officeMembers",
+    responses(
+        (status = 200, description = "지금의 소속 인원.", body = [contract::OfficeMember]),
+        (status = 403, description = "이 사무소의 대표가 아니다."),
+    )
+)]
 pub async fn office_members(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Member>,
     Path(brokerage_id): Path<Uuid>,
-) -> Response {
-    let subject = match subject(&state, &headers).await {
-        Ok(subject) => subject,
-        Err(refused) => return refused.into_response(),
-    };
-    match state
+) -> Answer<Json<Vec<Value>>> {
+    let vault = state.vault.as_ref();
+    let people = state
         .queries
-        .office_members(&state.pool, state.vault.as_ref(), &subject, brokerage_id)
-        .await
-    {
-        Ok(Some(people)) => Json(people).into_response(),
-        Ok(None) => StatusCode::FORBIDDEN.into_response(),
-        Err(error) => {
-            tracing::error!(
-                error = format!("{error:#}"),
-                "an office's people read failed"
-            );
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
+        .office_members(&state.pool, vault, &caller.subject, brokerage_id)
+        .await?;
+    Ok(Json(people.ok_or(Reason::NotRepresentative)?))
 }
 
-/// A representative's change of one of their people, answered.
+/// A representative's change of one of their people: their place now, or none once they are out.
 async fn change(
     state: &AppState,
-    headers: &HeaderMap,
+    subject: &str,
     (brokerage_id, member_id): (Uuid, Uuid),
     role: Option<&str>,
-) -> Response {
-    let subject = match subject(state, headers).await {
-        Ok(subject) => subject,
-        Err(refused) => return refused.into_response(),
-    };
+) -> Answer<Option<Value>> {
     match state
         .queries
-        .change_member(&state.pool, &subject, brokerage_id, member_id, role)
-        .await
+        .change_member(&state.pool, subject, brokerage_id, member_id, role)
+        .await?
     {
-        Ok(Changed::Set(membership)) => Json(membership).into_response(),
-        Ok(Changed::Removed) => StatusCode::NO_CONTENT.into_response(),
-        Ok(Changed::Invalid) => StatusCode::UNPROCESSABLE_ENTITY.into_response(),
-        Ok(Changed::NotRepresentative) => StatusCode::FORBIDDEN.into_response(),
-        Ok(Changed::NoMember) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            tracing::error!(
-                error = format!("{error:#}"),
-                "an office member change failed"
-            );
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
+        Changed::Set(membership) => Ok(Some(membership)),
+        Changed::Removed => Ok(None),
+        Changed::Invalid => Err(Reason::RoleNotGiven.into()),
+        Changed::NotRepresentative => Err(Reason::NotRepresentative.into()),
+        Changed::NoMember => Err(Reason::NoSuchMembership.into()),
     }
 }
 
-/// `POST /v1/members/me/brokerages/{brokerage_id}/members/{member_id}`: the representative sets a member's role.
+/// 대표가 소속 인원의 직위(소속 공인중개사·중개보조원)를 정한다. 명부와 달라도 막지 않는다. 누가 언제 정했는지 새 판과 감사 기록에 남는다.
+#[utoipa::path(
+    post,
+    path = "/v1/members/me/brokerages/{brokerage_id}/members/{member_id}",
+    operation_id = "setOfficeMemberRole",
+    request_body = contract::BrokerageRoleChange,
+    responses(
+        (status = 200, description = "그 회원의 지금 소속.", body = contract::BrokerageMembership),
+        (status = 403, description = "이 사무소의 대표가 아니다."),
+        (status = 404, description = "그 사무소에 지금 그 회원이 없다(대표 자신 포함)."),
+        (status = 422, description = "대표가 주는 직위가 아니다(broker 또는 assistant)."),
+    )
+)]
 pub async fn set_member_role(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(ids): Path<(Uuid, Uuid)>,
+    caller: Caller<Member>,
+    Path((brokerage_id, member_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<BrokerageRoleChange>,
-) -> Response {
-    change(&state, &headers, ids, Some(&body.role)).await
+) -> Answer {
+    let place = (brokerage_id, member_id);
+    let membership = change(&state, &caller.subject, place, Some(&body.role)).await?;
+    Ok(Json(membership.unwrap_or_default()))
 }
 
-/// `POST /v1/members/me/brokerages/{brokerage_id}/members/{member_id}/remove`: the representative takes a member out.
+/// 대표가 소속 인원을 내보낸다. 누가 언제 했는지 새 판과 감사 기록에 남는다.
+#[utoipa::path(
+    post,
+    path = "/v1/members/me/brokerages/{brokerage_id}/members/{member_id}/remove",
+    operation_id = "removeOfficeMember",
+    responses(
+        (status = 204, description = "내보냈다."),
+        (status = 403, description = "이 사무소의 대표가 아니다."),
+        (status = 404, description = "그 사무소에 지금 그 회원이 없다(대표 자신 포함)."),
+    )
+)]
 pub async fn remove_member(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(ids): Path<(Uuid, Uuid)>,
-) -> Response {
-    change(&state, &headers, ids, None).await
+    caller: Caller<Member>,
+    Path((brokerage_id, member_id)): Path<(Uuid, Uuid)>,
+) -> Answer<StatusCode> {
+    change(&state, &caller.subject, (brokerage_id, member_id), None).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
-/// `GET /v1/members/me/brokerages`: the offices the caller holds a place in now (no personal value).
-pub async fn memberships(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let subject = match subject(&state, &headers).await {
-        Ok(subject) => subject,
-        Err(refused) => return refused.into_response(),
-    };
-    match state.queries.memberships(&state.pool, &subject).await {
-        Ok(Some(memberships)) => Json(memberships).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            tracing::error!(
-                error = format!("{error:#}"),
-                "the member's offices read failed"
-            );
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
+/// 부른 회원이 지금 소속된 사무소들(대표·소속 공인중개사·중개보조원).
+#[utoipa::path(
+    get,
+    path = "/v1/members/me/brokerages",
+    operation_id = "myBrokerages",
+    responses(
+        (status = 200, description = "지금의 소속.", body = [contract::BrokerageMembership]),
+    )
+)]
+pub async fn memberships(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+) -> Answer<Json<Vec<Value>>> {
+    let held = state
+        .queries
+        .memberships(&state.pool, &caller.subject)
+        .await?;
+    Ok(Json(held.ok_or(Reason::NoSuchMember)?))
 }
 
-/// The `OpenAPI` paths of a member's office.
-// One table of the office's paths: split, it would only scatter them.
-#[allow(clippy::too_many_lines)]
-pub fn openapi_paths() -> serde_json::Map<String, Value> {
-    let (unsigned, no_member, unavailable) = (unsigned(), no_member(), unavailable());
-    let code_parameter = json!({ "name": "code", "in": "path", "required": true, "description": "초대 코드(8자, 대소문자·띄어쓰기·- 는 따지지 않는다).", "schema": { "type": "string", "minLength": 1, "maxLength": 32 } });
-    let refused = "거절했다(result: invalid 등록번호가 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, in_business 회사(사업자)에 소속된 회원";
-    let too_many = json!({ "description": "지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 본인인증도 코드도 묻지 않는다." });
-    let not_representative =
-        json!({ "description": "이 사무소의 대표가 아니다(또는 회원이 아니다)." });
-    let ids = json!([uuid_parameter("brokerage_id"), uuid_parameter("member_id")]);
-    let invite_answers = json!({
-        "200": answer("사무소의 지금 초대 코드.", "BrokerageInvite"),
-        "401": unsigned,
-        "403": { "description": "이 사무소의 대표가 아니다(또는 회원이 아니다)." },
-        "503": unavailable
-    });
-    let Value::Object(paths) = json!({
-        "/v1/members/me/brokerages": {
-            "get": {
-                "operationId": "myBrokerages",
-                "summary": "부른 회원이 지금 소속된 사무소들(대표·소속 공인중개사·중개보조원).",
-                "security": [{ "memberToken": [] }],
-                "responses": {
-                    "200": crate::inbox::list("지금의 소속.", "BrokerageMembership"),
-                    "401": unsigned,
-                    "404": no_member,
-                    "503": unavailable
-                }
-            },
-            "post": {
-                "operationId": "claimBrokerage",
-                "summary": "대표의 사무소 인증: 본인인증 실명과 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 대표로 든다. 이미 그렇게 서 있으면 그대로 답한다. 소속 공인중개사·중개보조원은 이 길이 아니라 사무소 초대 코드로 든다.",
-                "security": [{ "memberToken": [] }],
-                "requestBody": body("BrokerageClaim"),
-                "responses": {
-                    "200": answer("지금의 소속.", "BrokerageMembership"),
-                    "401": unsigned,
-                    "403": { "description": "본인인증한 회원이 아니다(비교할 본인인증 기록이 없다)." },
-                    "404": no_member,
-                    "409": { "description": "실시간 등록부에서만 찾았다. 명부에 사무소가 오른 뒤(하루 이틀) 다시 든다." },
-                    "422": { "description": format!("{refused}, not_representative 명부가 그 사람을 그 사무소의 대표가 아닌 소속으로 둠: 대표에게 초대 코드를 받아 든다). 하루 실패 수에 센다.") },
-                    "429": too_many,
-                    "503": { "description": "로그인 토큰의 서명 키, 본인인증 기관이나 명부를 읽지 못했다." }
-                }
-            }
-        },
-        "/v1/members/me/brokerages/{brokerage_id}/invite": {
-            "get": {
-                "operationId": "brokerageInvite",
-                "summary": "대표가 사무소의 지금 초대 코드를 본다(복사해 건넨다). 없거나 기한(x-member.invites.days)이 지났으면 새로 만든다.",
-                "security": [{ "memberToken": [] }],
-                "parameters": [uuid_parameter("brokerage_id")],
-                "responses": invite_answers
-            },
-            "post": {
-                "operationId": "remakeBrokerageInvite",
-                "summary": "대표가 초대 코드를 다시 만든다. 옛 코드는 바로 받지 않는다. 감사 기록 하나를 남긴다.",
-                "security": [{ "memberToken": [] }],
-                "parameters": [uuid_parameter("brokerage_id")],
-                "responses": invite_answers
-            }
-        },
-        "/v1/members/me/brokerages/{brokerage_id}/members": {
-            "get": {
-                "operationId": "officeMembers",
-                "summary": "대표가 사무소의 지금 소속 인원을 본다(대표 먼저). 각자 가린 이메일을 같이 준다. 감사 기록 하나를 남긴다.",
-                "security": [{ "memberToken": [] }],
-                "parameters": [uuid_parameter("brokerage_id")],
-                "responses": {
-                    "200": crate::inbox::list("지금의 소속 인원.", "OfficeMember"),
-                    "401": unsigned,
-                    "403": not_representative,
-                    "503": unavailable
-                }
-            }
-        },
-        "/v1/members/me/brokerages/{brokerage_id}/members/{member_id}": {
-            "post": {
-                "operationId": "setOfficeMemberRole",
-                "summary": "대표가 소속 인원의 직위(소속 공인중개사·중개보조원)를 정한다. 명부와 달라도 막지 않는다. 누가 언제 정했는지 새 판과 감사 기록에 남는다.",
-                "security": [{ "memberToken": [] }],
-                "parameters": ids,
-                "requestBody": body("BrokerageRoleChange"),
-                "responses": {
-                    "200": answer("그 회원의 지금 소속.", "BrokerageMembership"),
-                    "401": unsigned,
-                    "403": not_representative,
-                    "404": { "description": "그 사무소에 지금 그 회원이 없다(대표 자신 포함)." },
-                    "422": { "description": "대표가 주는 직위가 아니다(broker 또는 assistant)." },
-                    "503": unavailable
-                }
-            }
-        },
-        "/v1/members/me/brokerages/{brokerage_id}/members/{member_id}/remove": {
-            "post": {
-                "operationId": "removeOfficeMember",
-                "summary": "대표가 소속 인원을 내보낸다. 누가 언제 했는지 새 판과 감사 기록에 남는다.",
-                "security": [{ "memberToken": [] }],
-                "parameters": ids,
-                "responses": {
-                    "204": { "description": "내보냈다." },
-                    "401": unsigned,
-                    "403": not_representative,
-                    "404": { "description": "그 사무소에 지금 그 회원이 없다(대표 자신 포함)." },
-                    "503": unavailable
-                }
-            }
-        },
-        "/v1/brokerage-invites/{code}": {
-            "get": {
-                "operationId": "invitedBrokerage",
-                "summary": "초대 코드가 부르는 사무소: 합류 전에 회원이 확인한다. 없는 코드는 하루 실패 수에 센다.",
-                "security": [{ "memberToken": [] }],
-                "parameters": [code_parameter],
-                "responses": {
-                    "200": answer("코드가 부르는 사무소.", "InvitedBrokerage"),
-                    "401": unsigned,
-                    "404": no_member,
-                    "422": { "description": "result: unknown_invite 지금 어느 사무소의 코드도 아니다(다시 만들어 끝난 코드 포함). 하루 실패 수에 센다." },
-                    "429": too_many,
-                    "503": unavailable
-                }
-            }
-        },
-        "/v1/brokerage-invites/{code}/join": {
-            "post": {
-                "operationId": "joinBrokerage",
-                "summary": "초대 코드로 사무소에 합류한다. 코드가 대표의 동의라서 대표가 받는 단계는 없다. 본인인증 실명이 명부의 그 사무소에 있으면 명부의 직위로, 없으면 중개보조원으로 시작하고, 직위는 대표가 바꾼다. 이미 소속이면 그대로 답한다.",
-                "security": [{ "memberToken": [] }],
-                "parameters": [code_parameter],
-                "requestBody": body("BrokerageJoin"),
-                "responses": {
-                    "200": answer("지금의 소속.", "BrokerageMembership"),
-                    "401": unsigned,
-                    "403": { "description": "본인인증한 회원이 아니다(비교할 본인인증 기록이 없다)." },
-                    "404": no_member,
-                    "422": { "description": "거절했다(result: identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, office_not_open 명부의 그 사무소가 영업중이 아님, unknown_invite 지금 어느 사무소의 코드도 아님, in_business 회사(사업자)에 소속된 회원). 하루 실패 수에 센다." },
-                    "429": too_many,
-                    "503": { "description": "로그인 토큰의 서명 키, 본인인증 기관이나 명부를 읽지 못했다." }
-                }
-            }
-        }
-    }) else {
-        unreachable!("a JSON object literal")
-    };
-    paths
+/// 중개사무소 하나와 지금 소속된 회원. 상호와 영업 상태는 중개사 명부의 것.
+#[utoipa::path(
+    get,
+    path = "/v1/brokerages/{brokerage_id}",
+    operation_id = "brokerage",
+    responses(
+        (status = 200, description = "중개사무소.", body = contract::Brokerage),
+        (status = 404, description = "그런 중개사무소가 없다."),
+    )
+)]
+pub async fn brokerage(State(state): State<AppState>, Path(brokerage_id): Path<Uuid>) -> Answer {
+    let office = state.queries.brokerage(&state.pool, brokerage_id).await?;
+    Ok(Json(office.ok_or(Reason::NoSuchBrokerage)?))
+}
+
+/// 회원이 지금 그 사무소에 속해 있는지, 사무소가 휴업인지와 대표가 누구인지.
+#[utoipa::path(
+    get,
+    path = "/v1/brokerages/{brokerage_id}/members/{member_id}",
+    operation_id = "brokerageMembership",
+    responses(
+        (status = 200, description = "지금의 소속.", body = contract::BrokerageMembership),
+        (status = 404, description = "그 회원은 그 사무소에 없다."),
+    )
+)]
+pub async fn membership(
+    State(state): State<AppState>,
+    Path((brokerage_id, member_id)): Path<(Uuid, Uuid)>,
+) -> Answer {
+    let membership = state
+        .queries
+        .membership(&state.pool, brokerage_id, member_id)
+        .await?;
+    Ok(Json(membership.ok_or(Reason::NoSuchMembership)?))
 }
 
 #[cfg(test)]

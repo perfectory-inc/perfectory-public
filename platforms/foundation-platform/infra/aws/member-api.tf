@@ -1,13 +1,13 @@
 # The domain-3 member API (contract member_api): one always-on task of two containers, after
 # the listing API's shape (listing-api.tf):
-#   api          foundation-member-api on the loopback (api_port) and, for our own services, on its internal port
-#                (member-internal.tf), from the release's code-location image. It reads the
+#   api          foundation-member-api on api_port, from the release's code-location image: the tunnel's on the loopback
+#                and our own services' (member-internal.tf), each route behind its own door. It reads the
 #                store as its own database role, the only role on the schema member, and verifies a member's token with
 #                the public issuer's published keys for the platform project (its audience, identity.secrets.results).
 #                A contact's columns are sealed with their member's data key, which one KMS key wraps and member-keys.tf
 #                keeps, and a phone found by the HMAC of another (keys).
 #   cloudflared  the tunnel infra/identity-edge makes, healthy only while connected.
-# The tunnel is the public's one way in; the contract's internal callers reach the internal port. It reads no lakehouse table, so it has no catalog client.
+# The tunnel is the public's one way in; the contract's internal callers reach the port. It reads no lakehouse table, so it has no catalog client.
 
 locals {
   member_api         = local.contract.member_api
@@ -122,6 +122,21 @@ resource "aws_secretsmanager_secret_policy" "member_sign_in_caller" {
   block_public_policy = true
 }
 
+# The listing API's own (listing-api.tf): its bearer on the routes only it asks. A standard parameter costs nothing where a
+# secret is 0.40 USD a month; the account's own SSM key encrypts it, and the two tasks' execution roles read it.
+ephemeral "aws_secretsmanager_random_password" "member_listing_caller" {
+  password_length     = 48
+  exclude_punctuation = true
+}
+
+resource "aws_ssm_parameter" "member_listing_caller" {
+  name             = "/${local.project}/member-listing-caller"
+  description      = "The secret the listing API sends on the member API's routes only it asks; minted by the stack."
+  type             = "SecureString"
+  value_wo         = ephemeral.aws_secretsmanager_random_password.member_listing_caller.random_password
+  value_wo_version = 1
+}
+
 resource "aws_cloudwatch_log_group" "member_api" {
   name              = local.member_api.task.log_group
   retention_in_days = local.contract.logs.retention_days
@@ -149,6 +164,11 @@ data "aws_iam_policy_document" "member_api_execution" {
     aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.identity_member_link.arn,
     aws_secretsmanager_secret.source[local.member_api.business_registry_key].arn, aws_secretsmanager_secret.member_api_identity_agency.arn,
     aws_secretsmanager_secret.member_sign_in_caller.arn]
+  }
+  statement {
+    sid       = "InjectTheListingCaller"
+    actions   = ["ssm:GetParameters"]
+    resources = [aws_ssm_parameter.member_listing_caller.arn]
   }
 }
 
@@ -422,8 +442,7 @@ resource "aws_ecs_task_definition" "member_api" {
       command   = ["/opt/foundation-platform/release/foundation-member-api"]
       # The password reaches sqlx as PGPASSWORD (the URL names none), as the listing task's (listing-api.tf).
       environment = [
-        { name = "FOUNDATION_PLATFORM_MEMBER_API_LISTEN", value = "127.0.0.1:${local.member_api_service.api_port}" },
-        { name = "FOUNDATION_PLATFORM_MEMBER_API_INTERNAL_LISTEN", value = "0.0.0.0:${local.member_internal.port}" },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_LISTEN", value = "0.0.0.0:${local.member_api_service.api_port}" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL", value = "postgres://${local.foundation.member_username}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-member-api" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
@@ -450,12 +469,13 @@ resource "aws_ecs_task_definition" "member_api" {
         { name = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:sign_in_token::" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CLIENTS", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:sign_in_clients::" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER", valueFrom = aws_secretsmanager_secret.member_sign_in_caller.arn },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_LISTING_CALLER", valueFrom = aws_ssm_parameter.member_listing_caller.arn },
         # The synthetic members' ids and kinds (contract identity.synthetic_members), written by the same configuration.
         { name = "FOUNDATION_PLATFORM_MEMBER_API_SYNTHETIC", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:synthetic::" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_IDENTITY_AGENCY", valueFrom = aws_secretsmanager_secret.member_api_identity_agency.arn },
       ]
-      # The image has Python and no curl: the health route, which reads nothing.
-      healthCheck      = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.member_api_service.api_port}/healthz', timeout=4)"], startPeriod = 15 })
+      # The service asks itself (service-shell run.rs healthy): the health route, which reads nothing.
+      healthCheck      = merge(local.health_check, { command = ["CMD", "/opt/foundation-platform/release/foundation-member-api", "--healthcheck"], startPeriod = 15 })
       logConfiguration = local.member_api_logs
     },
     {

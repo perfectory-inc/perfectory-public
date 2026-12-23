@@ -13,21 +13,17 @@ use std::collections::BTreeSet;
 
 use anyhow::{bail, Context};
 use async_trait::async_trait;
-use axum::{
-    extract::State,
-    http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-};
+use axum::{extract::State, http::StatusCode};
 use foundation_shared_kernel::settings::non_blank;
 use serde_json::{json, Value};
+use service_shell::{Caller, Member, Problem};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
     audit,
-    inbox::me,
     vault::{MemberKeys, S3MemberKeys},
-    AppState,
+    Answer, AppState,
 };
 
 /// Where a member's leaving is recorded before the store forgets them.
@@ -141,26 +137,27 @@ pub(crate) async fn append_leaving(
     Ok(Some(version + 1))
 }
 
-/// `DELETE /v1/members/me`: records the leaving in the ledger, then in the store. The erasure run deletes the rest.
-pub async fn leave(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let member_id = match me(&state, &headers).await {
-        Ok(member_id) => member_id,
-        Err(refused) => return refused.into_response(),
-    };
-    if let Err(error) = state.ledger.request(member_id).await {
-        tracing::error!(
-            error = format!("{error:#}"),
-            "the erasure ledger refused a leaving"
-        );
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    }
-    match left(&state.pool, member_id).await {
-        Ok(()) => StatusCode::ACCEPTED.into_response(),
-        Err(error) => {
-            tracing::error!(error = %error, "the member store failed a leaving");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
+/// 탈퇴: 삭제 원장에 요청을 남기고 탈퇴 판을 쌓는다. 이때부터 회원은 없는 사람이다. 연락처·관심·알림·사무소 소속은 정해 둔 기간(privacy-retention 계약의 `after_leave_days`) 동안 누구에게도 보이지 않게 두었다가 매일 도는 삭제 run 이 지운다.
+#[utoipa::path(
+    delete,
+    path = "/v1/members/me",
+    operation_id = "leave",
+    responses(
+        (status = 202, description = "탈퇴를 받았다. 지우기는 정해 둔 기간이 지난 뒤의 삭제 run 에서 끝난다."),
+    )
+)]
+pub(crate) async fn leave(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+) -> Answer<StatusCode> {
+    // The ledger first: a leaving the store alone knew would come back with a restored database.
+    state
+        .ledger
+        .request(caller.member_id)
+        .await
+        .map_err(Problem::unavailable)?;
+    left(&state.pool, caller.member_id).await?;
+    Ok(StatusCode::ACCEPTED)
 }
 
 /// Appends `member_id`'s leaving with its audit event of source `member` (`member.withdraw`; the erasure run's restoring

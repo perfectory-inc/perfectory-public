@@ -46,7 +46,7 @@ export default async function LoginPage({
   if (authRequest) {
     const options = await signInStep("options", { auth_request: authRequest });
     if (options.status === 200) idps = options.body.idps ?? [];
-    else shown = failure(options.body.result) ?? "unavailable";
+    else shown = failure(options.body.code) ?? "unavailable";
   }
   // A request that is over or not ours has nothing to finish: only starting again helps.
   const finished =

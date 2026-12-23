@@ -2,28 +2,23 @@
 //!
 //! For when the identity verification cannot be had or the roster lists the office late (`x-member.office_staff`). The
 //! same membership versions as a claim's, `verified_by` staff, naming the staff member and the memo; one audit event
-//! each naming the version and that it holds a memo, never the memo (the version is kept by its retention class). A
-//! staff token reaches these routes alone (the staff verifier, the staff project's audience), holding an
-//! `x-member.office_staff` role.
-
-use std::collections::BTreeSet;
+//! each naming the version and that it holds a memo, never the memo (the version is kept by its retention class).
 
 use axum::{
-    extract::{Path, Request, State},
-    http::{HeaderMap, StatusCode},
+    extract::{Request, State},
+    http::StatusCode,
     middleware::Next,
-    response::{IntoResponse, Response},
-    Json,
+    response::Response,
 };
 use foundation_shared_kernel::staff_address;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use service_shell::{Caller, Json, Path, Staff};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::inbox::list;
 use crate::vault::{phone_digits, Vault};
-use crate::{answer, audit, bearer, body, refused, uuid_parameter, AppState, Queries, Staff};
+use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
 
 /// The body of a lookup (`StaffMemberLookup`). No `Debug`: it holds a phone number.
 #[derive(Deserialize)]
@@ -314,38 +309,6 @@ impl Queries {
     }
 }
 
-/// The staff member's subject, when their token holds an office role.
-pub(crate) async fn staff_subject(
-    state: &AppState,
-    headers: &HeaderMap,
-) -> Result<String, StatusCode> {
-    staff_holding(state, headers, |staff| &staff.office_roles).await
-}
-
-/// The staff member's subject, when the request's token is a staff token holding one of `roles`; otherwise the refusal:
-/// `503` with no staff verifier configured, `401` for no token or one that does not verify, `403` without the role.
-pub(crate) async fn staff_holding(
-    state: &AppState,
-    headers: &HeaderMap,
-    roles: fn(&Staff) -> &BTreeSet<String>,
-) -> Result<String, StatusCode> {
-    let access = state
-        .staff
-        .as_deref()
-        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-    let token = bearer(headers).ok_or(StatusCode::UNAUTHORIZED)?;
-    let verified = access
-        .verifier
-        .verify_member(token)
-        .await
-        .map_err(refused)?;
-    if verified.roles.is_disjoint(roles(access)) {
-        Err(StatusCode::FORBIDDEN)
-    } else {
-        Ok(verified.subject)
-    }
-}
-
 /// Keeps the address the staff console sent for the request's staff events.
 pub async fn from_address(request: Request, next: Next) -> Response {
     let sent = request.headers().get(staff_address::HEADER).cloned();
@@ -371,240 +334,146 @@ pub async fn looked(
     Ok(())
 }
 
-/// `POST /v1/staff/sessions`: the console notes that the token's staff member signed in or out. Any staff member.
-pub async fn session(
+/// 직원 콘솔이 직원의 로그인과 로그아웃을 감사 기록에 남긴다. 접속한 주소는 콘솔이 머리글로 보낸다.
+#[utoipa::path(
+    post,
+    path = "/v1/staff/sessions",
+    operation_id = "staffSession",
+    request_body = contract::StaffSession,
+    responses(
+        (status = 204, description = "남겼다."),
+        (status = 422, description = "event 가 아는 값이 아니다."),
+    )
+)]
+pub(crate) async fn session(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Staff>,
     Json(session): Json<StaffSession>,
-) -> Response {
-    let Some(access) = state.staff.as_deref() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    let Some(token) = bearer(&headers) else {
-        return StatusCode::UNAUTHORIZED.into_response();
-    };
-    // A member can ask for a token of this audience too; what makes one staff is a role of its project.
-    let staff = match access.verifier.verify_member(token).await {
-        Ok(verified) if verified.roles.is_empty() => return StatusCode::FORBIDDEN.into_response(),
-        Ok(verified) => verified.subject,
-        Err(error) => return refused(error).into_response(),
-    };
+) -> Answer<StatusCode> {
     let action = match session.event {
         SessionEvent::SignIn => "staff.sign_in",
         SessionEvent::SignOut => "staff.sign_out",
         SessionEvent::SignOutIdle => "staff.sign_out_idle",
     };
-    match looked(&state.pool, &staff, action, &staff, &json!({})).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(error) => failed("a session's note", &error),
-    }
+    let staff = &caller.staff_id;
+    looked(&state.pool, staff, action, staff, &json!({})).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
-/// The answer to a staff write or read that failed.
-pub(crate) fn failed(what: &str, error: &anyhow::Error) -> Response {
-    tracing::error!(what, error = format!("{error:#}"), "a staff request failed");
-    StatusCode::INTERNAL_SERVER_ERROR.into_response()
-}
-
-/// `POST /v1/staff/members/lookup`: the members a phone number on the documents names.
-pub async fn lookup(
+/// 직원이 서류의 휴대폰 번호로 회원을 찾는다. 번호는 키 해시로만 비교하고, 찾은 것은 감사한다.
+#[utoipa::path(
+    post,
+    path = "/v1/staff/members/lookup",
+    operation_id = "staffMemberLookup",
+    request_body = contract::StaffMemberLookup,
+    responses(
+        (status = 200, description = "그 번호를 지금 연락처로 가진 회원들.", body = [contract::MemberRef]),
+        (status = 422, description = "번호에 숫자가 없다."),
+    )
+)]
+pub(crate) async fn lookup(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Staff>,
     Json(body): Json<StaffMemberLookup>,
-) -> Response {
-    let staff = match staff_subject(&state, &headers).await {
-        Ok(staff) => staff,
-        Err(refused) => return refused.into_response(),
-    };
+) -> Answer<Json<Vec<Value>>> {
     if phone_digits(&body.phone).is_empty() {
-        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+        return Err(Reason::PhoneInvalid.into());
     }
-    match state
-        .queries
-        .staff_lookup(&state.pool, state.vault.as_ref(), &staff, &body.phone)
-        .await
-    {
-        Ok(members) => Json(members).into_response(),
-        Err(error) => failed("member lookup", &error),
-    }
-}
-
-/// `GET /v1/staff/members/{member_id}/brokerages`: a member's offices, held or asked for.
-pub async fn brokerages(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(member_id): Path<Uuid>,
-) -> Response {
-    let staff = match staff_subject(&state, &headers).await {
-        Ok(staff) => staff,
-        Err(refused) => return refused.into_response(),
-    };
-    let read = async {
-        let read = state
+    let vault = state.vault.as_ref();
+    Ok(Json(
+        state
             .queries
-            .staff_brokerages(&state.pool, member_id)
-            .await?;
-        if read.is_some() {
-            let member = member_id.to_string();
-            let seen = json!({ "seen": "brokerages" });
-            looked(&state.pool, &staff, "staff.member_read", &member, &seen).await?;
-        }
-        anyhow::Ok(read)
-    };
-    match read.await {
-        Ok(Some(memberships)) => Json(memberships).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => failed("member offices", &error),
-    }
+            .staff_lookup(&state.pool, vault, &caller.staff_id, &body.phone)
+            .await?,
+    ))
 }
 
-/// `POST /v1/staff/members/{member_id}/brokerages`: staff put the member in an office.
-pub async fn place(
+/// 회원 하나의 지금 사무소 소속.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/members/{member_id}/brokerages",
+    operation_id = "staffMemberBrokerages",
+    responses(
+        (status = 200, description = "소속들.", body = [contract::StaffBrokerageMembership]),
+        (status = 404, description = "그런 회원이 없거나 탈퇴했다."),
+    )
+)]
+pub(crate) async fn brokerages(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Staff>,
+    Path(member_id): Path<Uuid>,
+) -> Answer<Json<Vec<Value>>> {
+    let held = state
+        .queries
+        .staff_brokerages(&state.pool, member_id)
+        .await?
+        .ok_or(Reason::NoSuchMember)?;
+    let seen = json!({ "seen": "brokerages" });
+    let member = member_id.to_string();
+    let staff = &caller.staff_id;
+    looked(&state.pool, staff, "staff.member_read", &member, &seen).await?;
+    Ok(Json(held))
+}
+
+/// 직원이 서류를 확인하고 회원을 사무소에 넣는다(대표 승인 없이 바로 소속, 사무소가 없으면 만든다). 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다. 이미 그 역할로 속해 있으면 그대로 답한다.
+#[utoipa::path(
+    post,
+    path = "/v1/staff/members/{member_id}/brokerages",
+    operation_id = "staffPlaceInBrokerage",
+    request_body = contract::StaffBrokeragePlacement,
+    responses(
+        (status = 200, description = "그 회원의 그 사무소 소속.", body = contract::StaffBrokerageMembership),
+        (status = 404, description = "그런 회원이 없거나 탈퇴했다."),
+        (status = 422, description = "시군구 코드·등록번호·역할·근거 중 받지 않는 것이 있다."),
+    )
+)]
+pub(crate) async fn place(
+    State(state): State<AppState>,
+    caller: Caller<Staff>,
     Path(member_id): Path<Uuid>,
     Json(placement): Json<StaffBrokeragePlacement>,
-) -> Response {
-    let staff = match staff_subject(&state, &headers).await {
-        Ok(staff) => staff,
-        Err(refused) => return refused.into_response(),
-    };
+) -> Answer {
+    if evidence(&placement.evidence).is_none() {
+        return Err(Reason::EvidenceInvalid.into());
+    }
     if !valid(&placement) {
-        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+        return Err(Reason::PlacementInvalid.into());
     }
-    match state
+    let membership = state
         .queries
-        .staff_place(&state.pool, &staff, member_id, &placement)
-        .await
-    {
-        Ok(Some(membership)) => Json(membership).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => failed("office placement", &error),
-    }
+        .staff_place(&state.pool, &caller.staff_id, member_id, &placement)
+        .await?;
+    Ok(Json(membership.ok_or(Reason::NoSuchMember)?))
 }
 
-/// `POST /v1/staff/members/{member_id}/brokerages/{brokerage_id}/remove`: staff take the member out of the office.
-pub async fn remove(
+/// 직원이 서류를 확인하고 회원을 사무소에서 뺀다. 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다.
+#[utoipa::path(
+    post,
+    path = "/v1/staff/members/{member_id}/brokerages/{brokerage_id}/remove",
+    operation_id = "staffRemoveFromBrokerage",
+    request_body = contract::StaffBrokerageRemoval,
+    responses(
+        (status = 204, description = "뺐다."),
+        (status = 404, description = "그 회원은 이 사무소에 속해 있지도 신청하지도 않았다."),
+        (status = 422, description = "근거가 비었거나 너무 길다."),
+    )
+)]
+pub(crate) async fn remove(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Staff>,
     Path((member_id, brokerage_id)): Path<(Uuid, Uuid)>,
     Json(removal): Json<StaffBrokerageRemoval>,
-) -> Response {
-    let staff = match staff_subject(&state, &headers).await {
-        Ok(staff) => staff,
-        Err(refused) => return refused.into_response(),
-    };
-    if evidence(&removal.evidence).is_none() {
-        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
-    }
-    match state
+) -> Answer<StatusCode> {
+    let memo = evidence(&removal.evidence).ok_or(Reason::EvidenceInvalid)?;
+    let removed = state
         .queries
-        .staff_remove(
-            &state.pool,
-            &staff,
-            member_id,
-            brokerage_id,
-            &removal.evidence,
-        )
-        .await
-    {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
-        Ok(false) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => failed("office removal", &error),
+        .staff_remove(&state.pool, &caller.staff_id, member_id, brokerage_id, memo)
+        .await?;
+    if removed {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(Reason::NoSuchMembership.into())
     }
-}
-
-/// The `OpenAPI` paths of the staff's office decisions.
-#[must_use]
-pub fn openapi_paths() -> serde_json::Map<String, Value> {
-    let security = json!([{ "staffToken": [] }]);
-    let unsigned = json!({ "description": "직원 토큰이 없거나 검증되지 않았다." });
-    let forbidden =
-        json!({ "description": "직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다." });
-    let unavailable =
-        json!({ "description": "직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다." });
-    let Value::Object(paths) = json!({
-        "/v1/staff/sessions": {
-            "post": {
-                "operationId": "staffSession",
-                "summary": "직원 콘솔이 직원의 로그인과 로그아웃을 감사 기록에 남긴다. 접속한 주소는 콘솔이 머리글로 보낸다.",
-                "security": security,
-                "requestBody": body("StaffSession"),
-                "responses": {
-                    "204": { "description": "남겼다." },
-                    "401": unsigned,
-                    "403": { "description": "직원의 토큰이 아니다(역할이 하나도 없다)." },
-                    "422": { "description": "event 가 아는 값이 아니다." },
-                    "503": unavailable
-                }
-            }
-        },
-        "/v1/staff/members/lookup": {
-            "post": {
-                "operationId": "staffMemberLookup",
-                "summary": "직원이 서류의 휴대폰 번호로 회원을 찾는다. 번호는 키 해시로만 비교하고, 찾은 것은 감사한다.",
-                "security": security,
-                "requestBody": body("StaffMemberLookup"),
-                "responses": {
-                    "200": list("그 번호를 지금 연락처로 가진 회원들.", "MemberRef"),
-                    "401": unsigned,
-                    "403": forbidden,
-                    "422": { "description": "번호에 숫자가 없다." },
-                    "503": unavailable
-                }
-            }
-        },
-        "/v1/staff/members/{member_id}/brokerages": {
-            "get": {
-                "operationId": "staffMemberBrokerages",
-                "summary": "회원 하나의 지금 사무소 소속.",
-                "security": security,
-                "parameters": [uuid_parameter("member_id")],
-                "responses": {
-                    "200": list("소속들.", "StaffBrokerageMembership"),
-                    "401": unsigned,
-                    "403": forbidden,
-                    "404": { "description": "그런 회원이 없거나 탈퇴했다." },
-                    "503": unavailable
-                }
-            },
-            "post": {
-                "operationId": "staffPlaceInBrokerage",
-                "summary": "직원이 서류를 확인하고 회원을 사무소에 넣는다(대표 승인 없이 바로 소속, 사무소가 없으면 만든다). 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다. 이미 그 역할로 속해 있으면 그대로 답한다.",
-                "security": security,
-                "parameters": [uuid_parameter("member_id")],
-                "requestBody": body("StaffBrokeragePlacement"),
-                "responses": {
-                    "200": answer("그 회원의 그 사무소 소속.", "StaffBrokerageMembership"),
-                    "401": unsigned,
-                    "403": forbidden,
-                    "404": { "description": "그런 회원이 없거나 탈퇴했다." },
-                    "422": { "description": "시군구 코드·등록번호·역할·근거 중 받지 않는 것이 있다." },
-                    "503": unavailable
-                }
-            }
-        },
-        "/v1/staff/members/{member_id}/brokerages/{brokerage_id}/remove": {
-            "post": {
-                "operationId": "staffRemoveFromBrokerage",
-                "summary": "직원이 서류를 확인하고 회원을 사무소에서 뺀다. 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다.",
-                "security": security,
-                "parameters": [uuid_parameter("member_id"), uuid_parameter("brokerage_id")],
-                "requestBody": body("StaffBrokerageRemoval"),
-                "responses": {
-                    "204": { "description": "뺐다." },
-                    "401": unsigned,
-                    "403": forbidden,
-                    "404": { "description": "그 회원은 이 사무소에 속해 있지도 신청하지도 않았다." },
-                    "422": { "description": "근거가 비었거나 너무 길다." },
-                    "503": unavailable
-                }
-            }
-        }
-    }) else {
-        unreachable!("a JSON object literal")
-    };
-    paths
 }
 
 #[cfg(test)]

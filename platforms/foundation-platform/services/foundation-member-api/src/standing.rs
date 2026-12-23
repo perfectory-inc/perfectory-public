@@ -20,9 +20,11 @@
 use std::collections::BTreeMap;
 
 use anyhow::Context as _;
+use axum::extract::State;
 use foundation_shared_kernel::settings::non_blank;
 use serde::Serialize;
 use serde_json::{json, Value};
+use service_shell::{Json, Path};
 use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
     PgConnection, PgPool,
@@ -30,7 +32,7 @@ use sqlx::{
 use uuid::Uuid;
 
 use crate::business::{BusinessStatus, NtsRegistry, Registered, NTS_STATUS_URL, STATUS_BATCH};
-use crate::Queries;
+use crate::{refusal::Reason, Answer, AppState, Queries};
 
 /// The settings of a standing run.
 #[derive(clap::Args)]
@@ -479,26 +481,24 @@ async fn end_business(tx: &mut PgConnection, business_id: Uuid) -> anyhow::Resul
     Ok(u64::try_from(held.len())?)
 }
 
-/// `GET /v1/businesses/{business_id}/standing`: the tax office's standing of the business now ([`ask_now`]).
-///
-/// The listing service asks it before a business lists or submits for review: `{"standing": …}`, one of `open`,
-/// `suspended`, `closed` and `unknown` (nothing known now and nothing kept), `404` when there is no such business. A GET that keeps what it heard, as the daily run would: asking twice keeps nothing twice.
-pub async fn business_standing(
-    axum::extract::State(state): axum::extract::State<crate::AppState>,
-    axum::extract::Path(business_id): axum::extract::Path<Uuid>,
-) -> axum::response::Response {
-    use axum::response::IntoResponse as _;
-    match ask_now(&state.pool, state.standing.as_deref(), business_id).await {
-        Ok(Some(standing)) => axum::Json(json!({ "standing": standing })).into_response(),
-        Ok(None) => axum::http::StatusCode::NOT_FOUND.into_response(),
-        Err(error) => {
-            tracing::error!(
-                error = format!("{error:#}"),
-                "a business standing ask failed"
-            );
-            axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
+/// 국세청이 지금 말하는 사업자의 상태: open, suspended, closed, 아는 것이 없으면 unknown. 들은 것은 매일 점검처럼 남긴다.
+#[utoipa::path(
+    get,
+    path = "/v1/businesses/{business_id}/standing",
+    operation_id = "businessStanding",
+    responses(
+        (status = 200, description = "standing 에 지금 상태.", body = Object),
+        (status = 404, description = "그런 사업자가 없다."),
+    )
+)]
+pub(crate) async fn business_standing(
+    State(state): State<AppState>,
+    Path(business_id): Path<Uuid>,
+) -> Answer {
+    let standing = ask_now(&state.pool, state.standing.as_deref(), business_id)
+        .await?
+        .ok_or(Reason::NoSuchBusiness)?;
+    Ok(Json(json!({ "standing": standing })))
 }
 
 /// The run's audit event of source `member` on `member_id`: a system's change, no person's.

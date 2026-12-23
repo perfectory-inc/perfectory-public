@@ -20,24 +20,21 @@ use aws_sdk_textract::{
     types::{Block, BlockType, Document, DocumentLocation, Geometry, JobStatus, S3Object},
 };
 use axum::{
-    body::Bytes,
-    extract::{Path, State},
+    extract::State,
     http::{header::CONTENT_TYPE, HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-    Json,
 };
 use chrono::NaiveDate;
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{json, Value};
+use service_shell::{Bytes, Caller, Json, Member, Path, Problem, Staff};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::business::{Asked, BusinessRegistry, Registered};
-use crate::inbox::{list, no_member, unsigned};
-use crate::staff::{failed, is_member, staff_subject};
+use crate::staff::is_member;
 use crate::vault::{MemberKeys, Vault};
-use crate::{answer, audit, subject, uuid_parameter, AppState, Queries};
+use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
 
 /// The most a photo may be: Textract's limit for one synchronous call.
 pub const MAX_BYTES: usize = 10 * 1024 * 1024;
@@ -463,73 +460,69 @@ const fn unread_reason<T>(lines: &[T], reading: &Reading) -> Option<&'static str
     }
 }
 
-/// `POST /v1/members/me/business-certificates`: the caller's photo of their registration certificate (the body, as
-/// its `Content-Type`), kept and read once; `201` with what it says (`BusinessCertificate`).
-pub async fn upload(State(state): State<AppState>, headers: HeaderMap, photo: Bytes) -> Response {
-    let subject = match subject(&state, &headers).await {
-        Ok(subject) => subject,
-        Err(refused) => return refused.into_response(),
-    };
-    let media_type = headers
+/// The type of the photo in a request's body, one of [`MEDIA_TYPES`].
+///
+/// # Errors
+/// It is of another type, or says none.
+pub(crate) fn photo_type(headers: &HeaderMap) -> Result<&'static str, Reason> {
+    headers
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
         .map(str::trim)
         .and_then(|value| {
             MEDIA_TYPES
-                .iter()
+                .into_iter()
                 .find(|known| known.eq_ignore_ascii_case(value))
-        });
-    let Some(media_type) = media_type else {
-        return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
-    };
+        })
+        .ok_or(Reason::PhotoType)
+}
+
+/// 사업자등록증 사진(JPEG·PNG, 또는 한 쪽짜리 PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 사진은 회원과 함께 지워진다.
+#[utoipa::path(
+    post,
+    path = "/v1/members/me/business-certificates",
+    operation_id = "uploadBusinessCertificate",
+    request_body(content((inline(contract::Photo) = "image/jpeg"), (inline(contract::Photo) = "image/png"), (inline(contract::Photo) = "application/pdf"))),
+    responses(
+        (status = 201, description = "올린 등록증과 읽은 것(못 읽었으면 unread_reason).", body = contract::BusinessCertificate),
+        (status = 413, description = "10MB 를 넘는다."),
+        (status = 415, description = "JPEG·PNG·PDF 가 아니다."),
+        (status = 422, description = "code empty 빈 본문, unreadable 읽을 수 없는 문서(여러 쪽 PDF·암호 PDF·깨진 파일). 아무것도 남기지 않는다."),
+        (status = 429, description = "지난 하루 읽기가 x-member.certificates.per_day 에 닿았다(못 읽은 것도 센다, 한 장마다 유료 읽기)."),
+    )
+)]
+pub(crate) async fn upload(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    headers: HeaderMap,
+    Bytes(photo): Bytes,
+) -> Answer<(StatusCode, Json<Value>)> {
+    let media_type = photo_type(&headers)?;
     if photo.is_empty() {
-        return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({ "result": "empty" })),
-        )
-            .into_response();
+        return Err(Reason::PhotoEmpty.into());
     }
-    let member_id = match state.queries.member_ref(&state.pool, &subject).await {
-        Ok(Some((member_id, _))) => member_id,
-        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
-        Err(error) => return failed("the member read", &error),
-    };
-    match take_a_read(&state, member_id).await {
-        Ok(true) => {}
-        Ok(false) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
-        Err(error) => return failed("the day's certificates read", &error.into()),
+    let member_id = caller.member_id;
+    if !take_a_read(&state, member_id).await? {
+        return Err(Reason::TooManyUploads.into());
     }
-    let lines = match state.reader.lines(&photo).await {
-        Ok(Some(lines)) => lines,
-        Ok(None) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(json!({ "result": "unreadable" })),
-            )
-                .into_response()
-        }
-        Err(error) => {
-            tracing::error!(error = format!("{error:#}"), "a certificate was not read");
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        }
-    };
+    let lines = state
+        .reader
+        .lines(&photo)
+        .await
+        .map_err(Problem::unavailable)?
+        .ok_or(Reason::PhotoUnreadable)?;
     let reading = read(&lines);
     let reason = unread_reason(&lines, &reading);
     let unsure = unsure(&lines, &reading, state.queries.certificate_confidence_floor);
     let evidence = evidence(&lines, &reading);
     drop(lines);
-    match keep(
+    let mut certificate = keep(
         &state, member_id, media_type, photo, &reading, reason, &evidence,
     )
-    .await
-    {
-        Ok(mut certificate) => {
-            certificate["unsure"] = json!(unsure);
-            (StatusCode::CREATED, Json(certificate)).into_response()
-        }
-        Err(error) => failed("a certificate's keeping", &error),
-    }
+    .await?;
+    certificate["unsure"] = json!(unsure);
+    Ok((StatusCode::CREATED, Json(certificate)))
 }
 
 /// Takes one of `member_id`'s `x-member.certificates.per_day` reads of the last day, or `false` when none is left:
@@ -565,7 +558,7 @@ async fn keep(
     state: &AppState,
     member_id: Uuid,
     media_type: &str,
-    photo: Bytes,
+    photo: axum::body::Bytes,
     reading: &Reading,
     reason: Option<&str>,
     evidence: &Value,
@@ -623,28 +616,27 @@ async fn keep(
     Ok(certificate)
 }
 
-/// `GET /v1/staff/members/{member_id}/business-certificates`: the member's certificates for staff.
-///
-/// The newest first, each with a link that opens its photo for [`VIEW_SECONDS`] (`StaffBusinessCertificate`); each look
-/// is audited.
-pub async fn staff_list(
+/// 직원이 회원이 올린 사업자등록증을 본다: 최신 20장, 각 사진을 5분 동안 여는 서명 링크와 읽은 것. 볼 때마다 감사한다.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/members/{member_id}/business-certificates",
+    operation_id = "staffMemberBusinessCertificates",
+    responses(
+        (status = 200, description = "그 회원의 등록증들, 최신 것 먼저.", body = [contract::StaffBusinessCertificate]),
+        (status = 404, description = "그런 회원이 없거나 탈퇴했다."),
+    )
+)]
+pub(crate) async fn staff_list(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Staff>,
     Path(member_id): Path<Uuid>,
-) -> Response {
-    let staff = match staff_subject(&state, &headers).await {
-        Ok(staff) => staff,
-        Err(refused) => return refused.into_response(),
-    };
-    match state
+) -> Answer<Json<Vec<Value>>> {
+    let files = state.files.as_ref();
+    let certificates = state
         .queries
-        .staff_certificates(&state.pool, state.files.as_ref(), &staff, member_id)
-        .await
-    {
-        Ok(Some(certificates)) => Json(certificates).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => failed("a member's certificates", &error),
-    }
+        .staff_certificates(&state.pool, files, &caller.staff_id, member_id)
+        .await?;
+    Ok(Json(certificates.ok_or(Reason::NoSuchMember)?))
 }
 
 impl Queries {
@@ -918,53 +910,6 @@ async fn raise(
     tx.commit().await?;
     report.verified += 1;
     Ok(Ok(()))
-}
-
-/// The `OpenAPI` paths of a member's certificate.
-#[must_use]
-pub fn openapi_paths() -> serde_json::Map<String, Value> {
-    let photo = json!({ "schema": { "type": "string", "format": "binary" } });
-    let Value::Object(paths) = json!({
-        "/v1/members/me/business-certificates": {
-            "post": {
-                "operationId": "uploadBusinessCertificate",
-                "summary": "사업자등록증 사진(JPEG·PNG, 또는 한 쪽짜리 PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 사진은 회원과 함께 지워진다.",
-                "security": [{ "memberToken": [] }],
-                "requestBody": {
-                    "required": true,
-                    "content": { "image/jpeg": photo, "image/png": photo, "application/pdf": photo }
-                },
-                "responses": {
-                    "201": answer("올린 등록증과 읽은 것(못 읽었으면 unread_reason).", "BusinessCertificate"),
-                    "401": unsigned(),
-                    "404": no_member(),
-                    "413": { "description": "10MB 를 넘는다." },
-                    "415": { "description": "JPEG·PNG·PDF 가 아니다." },
-                    "429": { "description": "지난 하루 읽기가 x-member.certificates.per_day 에 닿았다(못 읽은 것도 센다, 한 장마다 유료 읽기)." },
-                    "422": { "description": "result empty 빈 본문, unreadable 읽을 수 없는 문서(여러 쪽 PDF·암호 PDF·깨진 파일). 아무것도 남기지 않는다." },
-                    "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나 문서 읽기(Textract)에 닿지 못했다. 아무것도 남기지 않는다." }
-                }
-            }
-        },
-        "/v1/staff/members/{member_id}/business-certificates": {
-            "get": {
-                "operationId": "staffMemberBusinessCertificates",
-                "summary": "직원이 회원이 올린 사업자등록증을 본다: 최신 20장, 각 사진을 5분 동안 여는 서명 링크와 읽은 것. 볼 때마다 감사한다.",
-                "security": [{ "staffToken": [] }],
-                "parameters": [uuid_parameter("member_id")],
-                "responses": {
-                    "200": list("그 회원의 등록증들, 최신 것 먼저.", "StaffBusinessCertificate"),
-                    "401": { "description": "직원 토큰이 없거나 검증되지 않았다." },
-                    "403": { "description": "직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다." },
-                    "404": { "description": "그런 회원이 없거나 탈퇴했다." },
-                    "503": { "description": "직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다." }
-                }
-            }
-        }
-    }) else {
-        unreachable!("an object literal")
-    };
-    paths
 }
 
 /// The name `member_id`'s identity verification returned; none when they have none (a name they gave themselves is

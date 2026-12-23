@@ -9,20 +9,19 @@
 //! hold no place (`member.business_claim_review`). Either way its member is told.
 
 use axum::{
-    extract::{Path, State},
-    http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-    Json,
+    extract::State,
+    http::StatusCode,
+    response::{IntoResponse as _, Response},
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use service_shell::{Caller, Json, Path, Staff};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::business::{business, business_membership_object, place};
-use crate::inbox::list;
-use crate::staff::{evidence, failed, looked, staff_subject};
-use crate::{answer, audit, body, uuid_parameter, AppState, Queries};
+use crate::staff::{evidence, looked};
+use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
 
 /// The body of a staff decision on a claim left to them (`StaffBusinessDecision`). No `Debug`: the memo may name a
 /// person.
@@ -170,95 +169,56 @@ impl Queries {
     }
 }
 
-/// `GET /v1/staff/business-requests`: the business claims waiting for staff.
-pub async fn staff_requests(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let staff = match staff_subject(&state, &headers).await {
-        Ok(staff) => staff,
-        Err(refused) => return refused.into_response(),
-    };
-    let read = async {
-        let requests = state.queries.business_requests(&state.pool).await?;
-        let members: Vec<&Value> = requests.iter().map(|one| &one["member_id"]).collect();
-        let seen = json!({ "member_ids": members });
-        let action = "staff.business_requests_read";
-        looked(&state.pool, &staff, action, "business_requests", &seen).await?;
-        anyhow::Ok(requests)
-    };
-    match read.await {
-        Ok(requests) => Json(requests).into_response(),
-        Err(error) => failed("business requests", &error),
-    }
+/// 직원 확인을 기다리는 사업자 인증 신청들(represented 다른 회원이 이미 대표, `address_unchecked` 주소를 못 맞췄는데 중개사무소 신호가 있음, `named_in_building` 같은 건물 영업중 중개사무소의 명부 대표가 본인, delegated 회사 담당자가 위임장·인감증명서를 냄 — documents 의 id 를 GET /v1/staff/members/{member_id}/business-documents 에서 연다), 오래된 것부터.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/business-requests",
+    operation_id = "staffBusinessRequests",
+    responses(
+        (status = 200, description = "기다리는 신청들.", body = [contract::BusinessRequest]),
+    )
+)]
+pub(crate) async fn staff_requests(
+    State(state): State<AppState>,
+    caller: Caller<Staff>,
+) -> Answer<Json<Vec<Value>>> {
+    let requests = state.queries.business_requests(&state.pool).await?;
+    let members: Vec<&Value> = requests.iter().map(|one| &one["member_id"]).collect();
+    let seen = json!({ "member_ids": members });
+    let (staff, action) = (&caller.staff_id, "staff.business_requests_read");
+    looked(&state.pool, staff, action, "business_requests", &seen).await?;
+    Ok(Json(requests))
 }
 
-/// `POST /v1/staff/business-requests/{claim_id}/decision`: staff decide a business claim waiting for them.
-pub async fn staff_decide(
+/// 직원이 서류를 확인하고 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. 받으면 그 회원이 사업자를 이어받고(쥐고 있던 회원은 빠지고 알림 `business_taken_over`), 거절하면 아무 자리도 없다. 어느 쪽이든 신청한 회원에게 알림(`business_claim_approved`·`business_claim_refused`)이 간다. 근거 메모가 남고, 감사 기록 하나를 쓴다.
+#[utoipa::path(
+    post,
+    path = "/v1/staff/business-requests/{claim_id}/decision",
+    operation_id = "staffDecideBusinessRequest",
+    request_body = contract::StaffBusinessDecision,
+    responses(
+        (status = 200, description = "받았다: 그 회원의 그 사업자 소속.", body = contract::BusinessMembership),
+        (status = 204, description = "거절했다."),
+        (status = 404, description = "그 신청은 직원 확인을 기다리고 있지 않다."),
+        (status = 422, description = "근거가 비었거나 너무 길다."),
+    )
+)]
+pub(crate) async fn staff_decide(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Staff>,
     Path(claim_id): Path<Uuid>,
     Json(decision): Json<StaffBusinessDecision>,
-) -> Response {
-    let staff = match staff_subject(&state, &headers).await {
-        Ok(staff) => staff,
-        Err(refused) => return refused.into_response(),
-    };
+) -> Answer<Response> {
     if evidence(&decision.evidence).is_none() {
-        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+        return Err(Reason::EvidenceInvalid.into());
     }
     match state
         .queries
-        .staff_decide_business_claim(&state.pool, &staff, claim_id, &decision)
-        .await
+        .staff_decide_business_claim(&state.pool, &caller.staff_id, claim_id, &decision)
+        .await?
     {
-        Ok(BusinessDecided::Approved(membership)) => Json(membership).into_response(),
-        Ok(BusinessDecided::Rejected) => StatusCode::NO_CONTENT.into_response(),
-        Ok(BusinessDecided::NoRequest) => StatusCode::NOT_FOUND.into_response(),
-        Err(error) => failed("business decision", &error),
+        BusinessDecided::Approved(membership) => Ok(Json(membership).into_response()),
+        BusinessDecided::Rejected => Ok(StatusCode::NO_CONTENT.into_response()),
+        BusinessDecided::NoRequest => Err(Reason::NoSuchRequest.into()),
     }
-}
-
-/// The `OpenAPI` paths of staff's decisions on business claims.
-#[must_use]
-pub fn openapi_paths() -> serde_json::Map<String, Value> {
-    let staff_security = json!([{ "staffToken": [] }]);
-    let staff_unsigned = json!({ "description": "직원 토큰이 없거나 검증되지 않았다." });
-    let staff_forbidden =
-        json!({ "description": "직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다." });
-    let staff_unavailable =
-        json!({ "description": "직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다." });
-    let Value::Object(paths) = json!({
-        "/v1/staff/business-requests": {
-            "get": {
-                "operationId": "staffBusinessRequests",
-                "summary": "직원 확인을 기다리는 사업자 인증 신청들(represented 다른 회원이 이미 대표, address_unchecked 주소를 못 맞췄는데 중개사무소 신호가 있음, named_in_building 같은 건물 영업중 중개사무소의 명부 대표가 본인, delegated 회사 담당자가 위임장·인감증명서를 냄 — documents 의 id 를 GET /v1/staff/members/{member_id}/business-documents 에서 연다), 오래된 것부터.",
-                "security": staff_security,
-                "responses": {
-                    "200": list("기다리는 신청들.", "BusinessRequest"),
-                    "401": staff_unsigned,
-                    "403": staff_forbidden,
-                    "503": staff_unavailable
-                }
-            }
-        },
-        "/v1/staff/business-requests/{claim_id}/decision": {
-            "post": {
-                "operationId": "staffDecideBusinessRequest",
-                "summary": "직원이 서류를 확인하고 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. 받으면 그 회원이 사업자를 이어받고(쥐고 있던 회원은 빠지고 알림 business_taken_over), 거절하면 아무 자리도 없다. 어느 쪽이든 신청한 회원에게 알림(business_claim_approved·business_claim_refused)이 간다. 근거 메모가 남고, 감사 기록 하나를 쓴다.",
-                "security": staff_security,
-                "parameters": [uuid_parameter("claim_id")],
-                "requestBody": body("StaffBusinessDecision"),
-                "responses": {
-                    "200": answer("받았다: 그 회원의 그 사업자 소속.", "BusinessMembership"),
-                    "204": { "description": "거절했다." },
-                    "401": staff_unsigned,
-                    "403": staff_forbidden,
-                    "404": { "description": "그 신청은 직원 확인을 기다리고 있지 않다." },
-                    "422": { "description": "근거가 비었거나 너무 길다." },
-                    "503": staff_unavailable
-                }
-            }
-        }
-    }) else {
-        unreachable!("a JSON object literal")
-    };
-    paths
 }

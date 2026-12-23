@@ -2,7 +2,7 @@
 //! 2026-12-21), once nothing is left to confirm; an approved version never changes after.
 
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
-use foundation_member_api::{schema, Decided, Drafted, Queries, TermsDecision};
+use foundation_member_api::{schema, Decided, Decision, Drafted, Queries, TermsDecision};
 
 use uuid::Uuid;
 
@@ -28,7 +28,7 @@ async fn a_terms_draft_is_approved_once_nothing_is_left_to_confirm_and_never_cha
             .and_then(|drafts| drafts.iter().find(|d| d["version"]["kind"] == "terms_of_service"))
             .ok_or("no imported terms of service")?;
         let tos_id: Uuid = tos["draft_id"].as_str().ok_or("no id")?.parse()?;
-        let approve = |revision| TermsDecision { revision, decision: "approved".to_owned() };
+        let approve = |revision| TermsDecision { revision, decision: Decision::Approved };
         assert!(matches!(
             queries.decide_terms(&pool, tos_id, &approve(1), "synthetic-approver").await?,
             Decided::NotReady(_)
@@ -102,7 +102,7 @@ async fn a_terms_draft_is_approved_once_nothing_is_left_to_confirm_and_never_cha
             queries.decide_terms(&pool, old_id, &approve(1), "synthetic-approver").await?,
             Decided::NotReady(_)
         ));
-        let withdraw = TermsDecision { revision: 1, decision: "withdrawn".to_owned() };
+        let withdraw = TermsDecision { revision: 1, decision: Decision::Withdrawn };
         assert!(matches!(
             queries.decide_terms(&pool, old_id, &withdraw, "synthetic-writer").await?,
             Decided::Recorded(_)

@@ -123,6 +123,11 @@ data "aws_iam_policy_document" "listing_api_execution" {
     actions   = ["ssm:GetParameters"]
     resources = values(local.listing_api_catalog)
   }
+  statement {
+    sid       = "InjectItsSecretForTheMemberApi"
+    actions   = ["ssm:GetParameters"]
+    resources = [aws_ssm_parameter.member_listing_caller.arn]
+  }
 }
 
 # The task's own role: the API asks the R2 credential vendor for its photo keys through its own alias, and sends and
@@ -223,6 +228,8 @@ resource "aws_ecs_task_definition" "listing_api" {
         [{ name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_listing.arn}:password::" }],
         [for name, parameter in local.listing_api_catalog : { name = name, valueFrom = parameter }],
         [
+          # Its bearer on the member API's routes only it asks (member-api.tf member_listing_caller).
+          { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER", valueFrom = aws_ssm_parameter.member_listing_caller.arn },
           { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:listing_api_audience::" },
           { name = "FOUNDATION_PLATFORM_EDGE_CACHE_WRITER_TOKEN", valueFrom = data.aws_secretsmanager_secret.listing_photo_purge.arn },
         ],

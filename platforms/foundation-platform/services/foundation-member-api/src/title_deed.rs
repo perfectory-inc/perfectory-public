@@ -8,22 +8,18 @@
 
 use std::time::Duration;
 
-use axum::{
-    extract::{Path, Query, State},
-    http::HeaderMap,
-    response::{IntoResponse, Response},
-    Json,
-};
+use axum::extract::State;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use service_shell::{Caller, Json, Path, Query, Staff};
 use sqlx::PgPool;
+use utoipa::IntoParams;
 use uuid::Uuid;
 
 use crate::certificate::{Job, Line, TextReader};
-use crate::staff::{failed, staff_subject};
 use crate::vault::{MemberKeys, Vault};
-use crate::{audit, uuid_parameter, AppState};
+use crate::{audit, contract, Answer, AppState};
 
 /// A title deed's document kind.
 pub const KIND: &str = "title_deed";
@@ -239,39 +235,46 @@ pub fn follow(state: AppState, document_id: Uuid, job: String) {
     });
 }
 
-/// `?business_id=` of the staff card: the business the listing is posted as (the listing review's `business_id`).
-#[derive(Deserialize)]
+/// `?business_id=` of the staff card.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct OwnershipQuery {
+    /// 매물을 올린 사업자(매물 심사의 `business_id`): 소유자를 그 대표·법인등록번호와 견준다.
+    #[param(value_type = Uuid, required = false)]
     business_id: Option<Uuid>,
 }
 
-/// `GET /v1/staff/listings/{listing_id}/ownership`: the documents a direct listing's lister uploaded for it
-/// (`StaffOwnershipDocument`), as [`ownership`] gives them.
-pub async fn staff_ownership(
+/// 직원이 직거래 매물의 소유 확인 서류(올린 등기부, 대리인이면 위임장·인감증명서)를 본다: 각 사진을 5분 동안 여는 서명 링크, 등기부는 Textract 가 읽은 소재지(배치된 `place_id`)·소유자 대조(본인인증 실명·사업자 대표·법인등록번호)·근거 상자. 결정은 직원이 한다. 볼 때마다 감사한다.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/listings/{listing_id}/ownership",
+    operation_id = "staffListingOwnership",
+    params(OwnershipQuery),
+    responses(
+        (status = 200, description = "그 매물에 올린 서류들, 최신 것 먼저.", body = [contract::StaffOwnershipDocument]),
+    )
+)]
+pub(crate) async fn staff_ownership(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    caller: Caller<Staff>,
     Path(listing_id): Path<Uuid>,
     Query(query): Query<OwnershipQuery>,
-) -> Response {
-    let staff = match staff_subject(&state, &headers).await {
-        Ok(staff) => staff,
-        Err(refused) => return refused.into_response(),
-    };
-    let read = ownership(
-        &state.pool,
-        (
-            state.vault.as_ref(),
-            state.files.as_ref(),
-            state.reader.as_ref(),
-        ),
-        &staff,
-        listing_id,
-        query.business_id,
+) -> Answer<Json<Vec<Value>>> {
+    let (vault, files, reader) = (
+        state.vault.as_ref(),
+        state.files.as_ref(),
+        state.reader.as_ref(),
     );
-    match read.await {
-        Ok(documents) => Json(documents).into_response(),
-        Err(error) => failed("a listing's ownership documents", &error),
-    }
+    Ok(Json(
+        ownership(
+            &state.pool,
+            (vault, files, reader),
+            &caller.staff_id,
+            listing_id,
+            query.business_id,
+        )
+        .await?,
+    ))
 }
 
 /// One uploaded document's row: its id, member, kind, object, the Textract job and the card's base.
@@ -366,22 +369,27 @@ pub async fn ownership(
 }
 
 /// `?since=` of [`opened`]: when the version under review was written.
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct Since {
     since: chrono::DateTime<chrono::Utc>,
 }
 
-/// `GET /v1/listings/{listing_id}/ownership/opened`: `{"title_deed": …}`, whether staff opened a title deed uploaded for
-/// the listing since `since`. The listing service asks it as a reviewer publishes.
-pub async fn opened(
+/// 직원이 그 매물에 올라온 등기부를 since 뒤에 열어 봤는지. 매물 서비스가 심사를 게시할 때 묻는다.
+#[utoipa::path(
+    get,
+    path = "/v1/listings/{listing_id}/ownership/opened",
+    operation_id = "titleDeedOpened",
+    params(Since),
+    responses((status = 200, description = "title_deed 가 참이면 열어 봤다.", body = Object))
+)]
+pub(crate) async fn opened(
     State(state): State<AppState>,
     Path(listing_id): Path<Uuid>,
     Query(Since { since }): Query<Since>,
-) -> Response {
-    match title_deed_opened(&state.pool, listing_id, since).await {
-        Ok(opened) => Json(json!({ "title_deed": opened })).into_response(),
-        Err(error) => failed("whether a listing's title deed was opened", &error.into()),
-    }
+) -> Answer {
+    let opened = title_deed_opened(&state.pool, listing_id, since).await?;
+    Ok(Json(json!({ "title_deed": opened })))
 }
 
 /// Whether staff opened a title deed uploaded for `listing_id` since `since`.
@@ -456,34 +464,6 @@ async fn deed(
         "is_company": corp_no.map(|corp_no| corp_nos.iter().any(|read| read == corp_no)),
         "evidence": evidence,
     }))
-}
-
-/// The route's `OpenAPI` path.
-#[must_use]
-pub fn openapi_paths() -> serde_json::Map<String, Value> {
-    let Value::Object(paths) = json!({
-        "/v1/staff/listings/{listing_id}/ownership": {
-            "get": {
-                "operationId": "staffListingOwnership",
-                "summary": "직원이 직거래 매물의 소유 확인 서류(올린 등기부, 대리인이면 위임장·인감증명서)를 본다: 각 사진을 5분 동안 여는 서명 링크, 등기부는 Textract 가 읽은 소재지(배치된 place_id)·소유자 대조(본인인증 실명·사업자 대표·법인등록번호)·근거 상자. 결정은 직원이 한다. 볼 때마다 감사한다.",
-                "security": [{ "staffToken": [] }],
-                "parameters": [
-                    uuid_parameter("listing_id"),
-                    { "name": "business_id", "in": "query", "required": false, "schema": { "type": "string", "format": "uuid" },
-                      "description": "매물을 올린 사업자(매물 검토 읽기의 business_id): 대표·법인등록번호와 대조한다." }
-                ],
-                "responses": {
-                    "200": crate::inbox::list("그 매물에 올린 서류들, 최신 것 먼저.", "StaffOwnershipDocument"),
-                    "401": { "description": "직원 토큰이 없거나 검증되지 않았다." },
-                    "403": { "description": "직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다." },
-                    "503": { "description": "직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다." }
-                }
-            }
-        }
-    }) else {
-        unreachable!("an object literal")
-    };
-    paths
 }
 
 #[cfg(test)]

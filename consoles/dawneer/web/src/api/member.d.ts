@@ -62,7 +62,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 한 행동(x-member.consents: membership 가입, deal_request 매수·매도 의뢰)의 지금 판: 필수 판과 같이 묻는 선택 판. 가입 화면이 읽는다. */
+        /** 한 행동(x-member.consents: membership 가입, `deal_request` 매수·매도 의뢰)의 지금 판: 필수 판과 같이 묻는 선택 판. 가입 화면이 읽는다. */
         get: operations["actionConsentTerms"];
         put?: never;
         post?: never;
@@ -170,7 +170,7 @@ export interface paths {
         put?: never;
         /** 가입: 로그인 토큰의 사람을 본인인증(필수)으로 회원으로 만든다. 한 사람은 한 회원. */
         post: operations["signUp"];
-        /** 탈퇴: 삭제 원장에 요청을 남기고 탈퇴 판을 쌓는다. 이때부터 회원은 없는 사람이다. 연락처·관심·알림·사무소 소속은 정해 둔 기간(privacy-retention 계약의 after_leave_days) 동안 누구에게도 보이지 않게 두었다가 매일 도는 삭제 run 이 지운다. */
+        /** 탈퇴: 삭제 원장에 요청을 남기고 탈퇴 판을 쌓는다. 이때부터 회원은 없는 사람이다. 연락처·관심·알림·사무소 소속은 정해 둔 기간(privacy-retention 계약의 `after_leave_days`) 동안 누구에게도 보이지 않게 두었다가 매일 도는 삭제 run 이 지운다. */
         delete: operations["leave"];
         options?: never;
         head?: never;
@@ -307,7 +307,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 회사 담당자(대표가 아닌 사람)가 사업자 인증 신청에 낼 위임장(power_of_attorney) 또는 대표의 인감증명서(seal_certificate), 직거래 매물을 올린 사람이 그 매물의 등기부(title_deed, 등기사항증명서) 사진(JPEG·PNG·PDF, 10MB 까지)을 올린다. 신청(POST /v1/members/me/businesses 의 agent)에 그 id 를 넣거나 listing_id 로 자기 매물에 붙이면 직원이 본다. 등기부는 listing_id 가 꼭 있고, Textract 가 소재지·소유자를 읽어 직원 카드에 보인다(GET /v1/staff/listings/{listing_id}/ownership). 같은 파일을 다시 올리면 전에 남긴 것의 id 와 종류를 돌려준다. 사진은 회원과 함께 지워지고, 붙은 매물이 모두 닫히고 낸 사업자 신청이 모두 직원 결정된 지 30일 뒤에도 지워진다(신청과 결정 기록은 남는다). 위임장·인감증명서는 글자를 읽지 않는다. */
+        /** 회사 담당자(대표가 아닌 사람)가 사업자 인증 신청에 낼 위임장(`power_of_attorney`) 또는 대표의 인감증명서(`seal_certificate`), 직거래 매물을 올린 사람이 그 매물의 등기부(`title_deed`, 등기사항증명서) 사진(JPEG·PNG·PDF, 10MB 까지)을 올린다. 신청(POST /v1/members/me/businesses 의 agent)에 그 id 를 넣거나 `listing_id` 로 자기 매물에 붙이면 직원이 본다. 등기부는 `listing_id` 가 꼭 있고, Textract 가 소재지·소유자를 읽어 직원 카드에 보인다(`GET /v1/staff/listings/{listing_id}/ownership`). 같은 파일을 다시 올리면 전에 남긴 것의 id 와 종류를 돌려준다. 사진은 회원과 함께 지워지고, 붙은 매물이 모두 닫히고 낸 사업자 신청이 모두 직원 결정된 지 30일 뒤에도 지워진다(신청과 결정 기록은 남는다). 위임장·인감증명서는 글자를 읽지 않는다. */
         post: operations["uploadBusinessDocument"];
         delete?: never;
         options?: never;
@@ -358,7 +358,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 한 행동의 지금 판 가운데 회원이 아직 동의하지 않은 것. 행동의 API 는 처리 첫 줄에 이것을 묻고, required 가 남았으면 이 답 그대로 403 으로 거절한다. 화면은 그 판을 보여 주고 동의를 받은 뒤 같은 요청을 다시 보낸다. 가입의 필수 판이 남았으면 로그인 때 묻는다. */
+        /** 한 행동의 지금 판 가운데 회원이 아직 동의하지 않은 것. 행동의 API 는 처리 첫 줄에 이것을 묻고, required 가 남았으면 403(code `consent_required`)으로 거절한다. 화면은 그 판을 보여 주고 동의를 받은 뒤 같은 요청을 다시 보낸다. 가입의 필수 판이 남았으면 로그인 때 묻는다. */
         get: operations["myActionConsentTerms"];
         put?: never;
         post?: never;
@@ -411,7 +411,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 본인인증 시작: 본인인증 기관(NICE)의 창 주소와 이 로그인에 봉인된 handle 을 준다. 창이 돌려준 web_transaction_id 를 붙인 "<handle>.<web_transaction_id>" 가 가입·사업자·사무소 청구의 identity_token 이다(10분 안, 한 번). */
+        /** 본인인증 시작: 본인인증 기관(NICE)의 창 주소와 이 로그인에 봉인된 handle 을 준다. 창이 돌려준 `web_transaction_id` 를 붙인 `<handle>.<web_transaction_id>` 가 가입·사업자·사무소 청구의 `identity_token` 이다(10분 안, 한 번). */
         post: operations["startIdentityVerification"];
         delete?: never;
         options?: never;
@@ -531,7 +531,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 외부 로그인(카카오·네이버·구글) 시작. 돌아올 주소는 브라우저 출처(browser_origins)만 받는다. */
+        /** 외부 로그인(카카오·네이버·구글) 시작. 돌아올 주소는 브라우저 출처(`browser_origins`)만 받는다. */
         post: operations["startSignInWithIdp"];
         delete?: never;
         options?: never;
@@ -597,7 +597,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원 확인을 기다리는 사업자 인증 신청들(represented 다른 회원이 이미 대표, address_unchecked 주소를 못 맞췄는데 중개사무소 신호가 있음, named_in_building 같은 건물 영업중 중개사무소의 명부 대표가 본인, delegated 회사 담당자가 위임장·인감증명서를 냄 — documents 의 id 를 GET /v1/staff/members/{member_id}/business-documents 에서 연다), 오래된 것부터. */
+        /** 직원 확인을 기다리는 사업자 인증 신청들(represented 다른 회원이 이미 대표, `address_unchecked` 주소를 못 맞췄는데 중개사무소 신호가 있음, `named_in_building` 같은 건물 영업중 중개사무소의 명부 대표가 본인, delegated 회사 담당자가 위임장·인감증명서를 냄 — documents 의 id 를 GET /v1/staff/members/{member_id}/business-documents 에서 연다), 오래된 것부터. */
         get: operations["staffBusinessRequests"];
         put?: never;
         post?: never;
@@ -616,7 +616,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 직원이 서류를 확인하고 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. 받으면 그 회원이 사업자를 이어받고(쥐고 있던 회원은 빠지고 알림 business_taken_over), 거절하면 아무 자리도 없다. 어느 쪽이든 신청한 회원에게 알림(business_claim_approved·business_claim_refused)이 간다. 근거 메모가 남고, 감사 기록 하나를 쓴다. */
+        /** 직원이 서류를 확인하고 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. 받으면 그 회원이 사업자를 이어받고(쥐고 있던 회원은 빠지고 알림 `business_taken_over`), 거절하면 아무 자리도 없다. 어느 쪽이든 신청한 회원에게 알림(`business_claim_approved`·`business_claim_refused`)이 간다. 근거 메모가 남고, 감사 기록 하나를 쓴다. */
         post: operations["staffDecideBusinessRequest"];
         delete?: never;
         options?: never;
@@ -665,7 +665,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원이 직거래 매물의 소유 확인 서류(올린 등기부, 대리인이면 위임장·인감증명서)를 본다: 각 사진을 5분 동안 여는 서명 링크, 등기부는 Textract 가 읽은 소재지(배치된 place_id)·소유자 대조(본인인증 실명·사업자 대표·법인등록번호)·근거 상자. 결정은 직원이 한다. 볼 때마다 감사한다. */
+        /** 직원이 직거래 매물의 소유 확인 서류(올린 등기부, 대리인이면 위임장·인감증명서)를 본다: 각 사진을 5분 동안 여는 서명 링크, 등기부는 Textract 가 읽은 소재지(배치된 `place_id`)·소유자 대조(본인인증 실명·사업자 대표·법인등록번호)·근거 상자. 결정은 직원이 한다. 볼 때마다 감사한다. */
         get: operations["staffListingOwnership"];
         put?: never;
         post?: never;
@@ -1244,6 +1244,13 @@ export interface components {
              */
             return_url: string;
         };
+        /** @description An external identity provider a member may sign in with. */
+        Idp: {
+            /** @description Zitadel's id of the provider. */
+            id: string;
+            /** @description Its name, as the policy file gives it (`kakao`, `naver`, `google`). */
+            name: string;
+        };
         /** @description 회원이 관심 둔 것 하나 (공짱의 찜). 대상은 id 로만 가리키고 이름은 대상의 도메인에서 읽는다. */
         Interest: {
             /**
@@ -1425,6 +1432,69 @@ export interface components {
              * @description 이 소속이 지금 모습이 된 때.
              */
             since: string;
+        };
+        /** @description An answer that is not the one asked for. */
+        Problem: {
+            /** @description What went wrong, one word a program tells it by. It does not change; `detail` may. */
+            code: string;
+            /** @description What went wrong, for a person. */
+            detail: string;
+            /**
+             * Format: int32
+             * @description The HTTP status.
+             */
+            status: number;
+            /** @description The fields that are not right. */
+            violations?: components["schemas"]["Violation"][];
+        };
+        /** @description 외부 로그인 끝. */
+        SignInFinish: {
+            /** @description Zitadel 의 로그인 요청(auth request) id. */
+            auth_request: string;
+            /** @description 돌아온 주소에 붙은 외부 로그인 id. */
+            intent_id: string;
+            /** @description 돌아온 주소에 붙은 외부 로그인 토큰. */
+            intent_token: string;
+        };
+        /** @description 끝난 로그인. */
+        SignInFinished: {
+            /** @description 브라우저를 보낼 앱의 callback 주소. */
+            callback_url: string;
+        };
+        /** @description 쓸 수 있는 외부 로그인 제공자. */
+        SignInOptions: {
+            /** @description 제공자들. */
+            idps: components["schemas"]["Idp"][];
+        };
+        /** @description 아이디와 비밀번호로 하는 로그인. */
+        SignInPassword: {
+            /** @description Zitadel 의 로그인 요청(auth request) id. */
+            auth_request: string;
+            /** @description 아이디. */
+            login_name: string;
+            /** @description 비밀번호. */
+            password: string;
+        };
+        /** @description 로그인 요청 하나. */
+        SignInRequest: {
+            /** @description Zitadel 의 로그인 요청(auth request) id. */
+            auth_request: string;
+        };
+        /** @description 외부 로그인 시작. */
+        SignInStart: {
+            /** @description Zitadel 의 로그인 요청(auth request) id. */
+            auth_request: string;
+            /** @description 못 하면 돌아올 주소. */
+            failure_url: string;
+            /** @description 고른 제공자의 id. */
+            idp_id: string;
+            /** @description 끝나면 돌아올 주소. */
+            success_url: string;
+        };
+        /** @description 시작한 외부 로그인. */
+        SignInStarted: {
+            /** @description 제공자의 로그인 주소. */
+            auth_url: string;
         };
         /** @description 직원이 보는 회원 하나의 지금 사무소 소속 하나. 이름·연락처·근거 메모는 싣지 않는다. */
         StaffBrokerageMembership: {
@@ -1800,6 +1870,13 @@ export interface components {
             /** @description 안 읽은 알림 수. 1000 에서 멈춘다 (그 값은 그 이상). */
             count: number;
         };
+        /** @description One field that is not right. */
+        Violation: {
+            /** @description What is wrong with it, for a person. Never the value sent. */
+            detail: string;
+            /** @description The field, `a.b[0]` for one inside another. */
+            field: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1830,21 +1907,7 @@ export interface operations {
                     "application/json": components["schemas"]["InvitedBrokerage"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description result: unknown_invite 지금 어느 사무소의 코드도 아니다(다시 만들어 끝난 코드 포함). 하루 실패 수에 센다. */
+            /** @description code: unknown_invite 지금 어느 사무소의 코드도 아니다(다시 만들어 끝난 코드 포함). 하루 실패 수에 센다. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1858,12 +1921,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -1892,13 +1957,6 @@ export interface operations {
                     "application/json": components["schemas"]["BrokerageMembership"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 본인인증한 회원이 아니다(비교할 본인인증 기록이 없다). */
             403: {
                 headers: {
@@ -1906,14 +1964,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절했다(result: identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, office_not_open 명부의 그 사무소가 영업중이 아님, unknown_invite 지금 어느 사무소의 코드도 아님, in_business 회사(사업자)에 소속된 회원). 하루 실패 수에 센다. */
+            /** @description 거절했다(code: identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, office_not_open 명부의 그 사무소가 영업중이 아님, unknown_invite 지금 어느 사무소의 코드도 아님, in_business 회사(사업자)에 소속된 회원). 하루 실패 수에 센다. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1927,12 +1978,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키, 본인인증 기관이나 명부를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -1963,6 +2016,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     actionConsentTerms: {
@@ -1992,6 +2054,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     consentTerms: {
@@ -2010,6 +2081,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConsentTerms"][];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -2032,26 +2112,14 @@ export interface operations {
                     "application/json": components["schemas"]["TermsDraft"][];
                 };
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-            /** @description 약관을 쓰고 승인하는 역할(x-member.terms_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-                content?: never;
-            };
-            /** @description 직원 토큰을 받도록 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -2077,20 +2145,6 @@ export interface operations {
                     "application/json": components["schemas"]["TermsDraft"];
                 };
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 약관을 쓰고 승인하는 역할(x-member.terms_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 판의 모양이 아니다: 종류, id, 날짜, 제목·본문, 제3자 제공 판의 받는 자와 중대한 변경. */
             422: {
                 headers: {
@@ -2098,12 +2152,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰을 받도록 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -2131,20 +2187,6 @@ export interface operations {
                     "application/json": components["schemas"]["TermsDraft"];
                 };
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 약관을 쓰고 승인하는 역할(x-member.terms_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 그런 초안이 없다. */
             404: {
                 headers: {
@@ -2166,12 +2208,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰을 받도록 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -2199,20 +2243,6 @@ export interface operations {
                     "application/json": components["schemas"]["TermsDraft"];
                 };
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 약관을 쓰고 승인하는 역할(x-member.terms_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 그런 초안이 없다. */
             404: {
                 headers: {
@@ -2234,12 +2264,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰을 받도록 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -2259,6 +2291,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConsentTerms"][];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -2281,26 +2322,14 @@ export interface operations {
                     "application/json": components["schemas"]["Member"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-                content?: never;
-            };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했거나, 읽기 감사를 쓰지 못했다(감사 없이는 개인정보를 내보내지 않는다). */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -2326,42 +2355,42 @@ export interface operations {
                     "application/json": components["schemas"]["Member"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
+            /** @description code consent_required: 가입의 필수 판(x-member.consents.membership) 가운데 동의하지 않은 판이 있다(GET /v1/consents/actions/membership 의 required). 본인인증을 쓰기 전에 거절한다. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 가입의 필수 판(x-member.consents.membership) 가운데 동의하지 않은 판이 있다: 본인인증을 쓰기 전에 거절한다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsentAction"];
-                };
-            };
-            /** @description 이 로그인의 회원이 이미 있다. 한 사람은 한 회원: result linked 는 그 본인인증의 회원이 이미 있어 이 로그인 수단을 그 회원에 붙였다(다시 로그인하면 그 회원), result leaving 은 그 로그인이나 본인인증의 회원이 탈퇴해 지우기를 기다리는 중(정해 둔 기간이 지나 지운 뒤에 가입). */
+            /** @description code already_member: 이 로그인의 회원이 이미 있다. 한 사람은 한 회원: code linked 는 그 본인인증의 회원이 이미 있어 이 로그인 수단을 그 회원에 붙였다(다시 로그인하면 그 회원), code leaving 은 그 로그인이나 본인인증의 회원이 탈퇴해 지우기를 기다리는 중(정해 둔 기간이 지나 지운 뒤에 가입). */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description result identity_refused: 본인인증 기관이 토큰을 받지 않았다(위조·재사용·만료). result consent_not_current: consents 에 가입이 묻는 지금의 판이 아닌 id 가 있다. */
+            /** @description code identity_refused: 본인인증 기관이 토큰을 받지 않았다(위조·재사용·만료). code consent_not_current: consents 에 가입이 묻는 지금의 판이 아닌 id 가 있다. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했거나, 감사를 쓰지 못했다(그러면 아무것도 남기지 않는다). 또는 본인인증 기관이나 로그인 디렉터리(Zitadel)에 닿지 못했거나 아직 설정되지 않았다(계약 전 값 없음: 가입도 받지 않는다). result consent_unpublished: 가입의 필수 종류에 지금의 판이 없다(약관이 게시되기 전엔 가입을 받지 않는다). */
+            /** @description 감사를 쓰지 못했거나(그러면 아무것도 남기지 않는다) 본인인증 기관이나 로그인 디렉터리(Zitadel)에 닿지 못했거나 아직 설정되지 않았다(계약 전 값 없음: 가입도 받지 않는다). code consent_unpublished: 가입의 필수 종류에 지금의 판이 없다(약관이 게시되기 전엔 가입을 받지 않는다). */
             503: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -2381,26 +2410,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-                content?: never;
-            };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했거나, 삭제 원장에 쓰지 못했다(그러면 탈퇴 판도 쌓지 않는다). */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -2422,26 +2439,14 @@ export interface operations {
                     "application/json": components["schemas"]["BrokerageMembership"][];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-                content?: never;
-            };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -2467,22 +2472,8 @@ export interface operations {
                     "application/json": components["schemas"]["BrokerageMembership"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 본인인증한 회원이 아니다(비교할 본인인증 기록이 없다). */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2495,7 +2486,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 거절했다(result: invalid 등록번호가 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, in_business 회사(사업자)에 소속된 회원, not_representative 명부가 그 사람을 그 사무소의 대표가 아닌 소속으로 둠: 대표에게 초대 코드를 받아 든다). 하루 실패 수에 센다. */
+            /** @description 거절했다(code: invalid 등록번호가 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, in_business 회사(사업자)에 소속된 회원, not_representative 명부가 그 사람을 그 사무소의 대표가 아닌 소속으로 둠: 대표에게 초대 코드를 받아 든다). 하루 실패 수에 센다. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2509,12 +2500,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키, 본인인증 기관이나 명부를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -2538,26 +2531,21 @@ export interface operations {
                     "application/json": components["schemas"]["BrokerageInvite"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 사무소의 대표가 아니다(또는 회원이 아니다). */
+            /** @description 이 사무소의 대표가 아니다. */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -2581,26 +2569,21 @@ export interface operations {
                     "application/json": components["schemas"]["BrokerageInvite"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 사무소의 대표가 아니다(또는 회원이 아니다). */
+            /** @description 이 사무소의 대표가 아니다. */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -2624,26 +2607,21 @@ export interface operations {
                     "application/json": components["schemas"]["OfficeMember"][];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 사무소의 대표가 아니다(또는 회원이 아니다). */
+            /** @description 이 사무소의 대표가 아니다. */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -2672,14 +2650,7 @@ export interface operations {
                     "application/json": components["schemas"]["BrokerageMembership"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 사무소의 대표가 아니다(또는 회원이 아니다). */
+            /** @description 이 사무소의 대표가 아니다. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2700,12 +2671,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -2728,14 +2701,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 사무소의 대표가 아니다(또는 회원이 아니다). */
+            /** @description 이 사무소의 대표가 아니다. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2749,12 +2715,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -2782,20 +2750,6 @@ export interface operations {
                     "application/json": components["schemas"]["BusinessCertificate"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 10MB 를 넘는다. */
             413: {
                 headers: {
@@ -2810,7 +2764,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description result empty 빈 본문, unreadable 읽을 수 없는 문서(여러 쪽 PDF·암호 PDF·깨진 파일). 아무것도 남기지 않는다. */
+            /** @description code empty 빈 본문, unreadable 읽을 수 없는 문서(여러 쪽 PDF·암호 PDF·깨진 파일). 아무것도 남기지 않는다. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2824,12 +2778,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했거나 문서 읽기(Textract)에 닿지 못했다. 아무것도 남기지 않는다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -2851,34 +2807,23 @@ export interface operations {
                     "application/json": components["schemas"]["BusinessClaimState"][];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-                content?: never;
-            };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
     uploadBusinessDocument: {
         parameters: {
             query: {
-                kind: "power_of_attorney" | "seal_certificate" | "title_deed";
-                /** @description 이 서류를 붙일 자기 매물(직거래 소유 확인). 등기부는 꼭 있다. */
+                /** @description 서류 종류: `power_of_attorney`, `seal_certificate` 또는 `title_deed`. */
+                kind: string;
+                /** @description 이 서류를 붙일 자기 매물. 등기부에는 꼭 있다. */
                 listing_id?: string;
             };
             header?: never;
@@ -2902,20 +2847,6 @@ export interface operations {
                     "application/json": components["schemas"]["BusinessDocument"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 10MB 를 넘는다. */
             413: {
                 headers: {
@@ -2930,7 +2861,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description result kind 종류가 셋 중 하나가 아님, listing 등기부에 listing_id 가 없거나 자기 매물이 아님, empty 빈 본문. 아무것도 남기지 않는다. */
+            /** @description code kind 종류가 셋 중 하나가 아님, listing 등기부에 listing_id 가 없거나 자기 매물이 아님, empty 빈 본문. 아무것도 남기지 않는다. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2944,12 +2875,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -2971,26 +2904,14 @@ export interface operations {
                     "application/json": components["schemas"]["BusinessMembership"][];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-                content?: never;
-            };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -3025,13 +2946,6 @@ export interface operations {
                     "application/json": components["schemas"]["BusinessClaimState"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 본인인증한 회원이 아니다(비교할 본인인증 기록이 없다). */
             403: {
                 headers: {
@@ -3039,14 +2953,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절했다(result: invalid 번호·날짜 형식이 틀리거나 상호·주소가 비었거나 김, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 국세청 기록과 번호·개업일·대표자명·상호·주소 중 하나가 맞지 않음(등록증에 적힌 그대로 적어야 한다), suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다. */
+            /** @description 거절했다(code: invalid 번호·날짜 형식이 틀리거나 상호·주소가 비었거나 김, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 국세청 기록과 번호·개업일·대표자명·상호·주소 중 하나가 맞지 않음(등록증에 적힌 그대로 적어야 한다), suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3060,12 +2967,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키, 본인인증 기관이나 국세청에 묻지 못했다. 실패로 세지 않는다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -3087,26 +2996,14 @@ export interface operations {
                     "application/json": components["schemas"]["Consent"][];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-                content?: never;
-            };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -3132,20 +3029,6 @@ export interface operations {
                     "application/json": components["schemas"]["Consent"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 이용약관·개인정보 수집·이용에서 철회했다: 탈퇴로만 끝난다. */
             409: {
                 headers: {
@@ -3160,12 +3043,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -3189,26 +3074,21 @@ export interface operations {
                     "application/json": components["schemas"]["ConsentAction"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 그런 행동이 없거나, 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
+            /** @description 그런 행동이 없다. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -3230,26 +3110,14 @@ export interface operations {
                     "application/json": components["schemas"]["MemberRef"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-                content?: never;
-            };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -3273,40 +3141,28 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description result linked: 다른 회원이 이 본인인증을 가져 이 로그인 수단을 그 회원에 붙였고 이 회원은 탈퇴했다(다시 로그인하면 그 회원). result leaving: 그 회원이 탈퇴해 지우기를 기다리는 중(정해 둔 기간이 지나 지운 뒤에 된다). */
+            /** @description code linked: 다른 회원이 이 본인인증을 가져 이 로그인 수단을 그 회원에 붙였고 이 회원은 탈퇴했다(다시 로그인하면 그 회원). code leaving: 그 회원이 탈퇴해 지우기를 기다리는 중(정해 둔 기간이 지나 지운 뒤에 된다). */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description result identity_refused: 본인인증 기관이 토큰을 받지 않았다. identity_mismatch: 이 회원은 다른 사람의 본인인증을 가졌다. */
+            /** @description code identity_refused: 본인인증 기관이 토큰을 받지 않았다. identity_mismatch: 이 회원은 다른 사람의 본인인증을 가졌다. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키, 본인인증 기관(계약 전 값 없음)이나 로그인 디렉터리, 삭제 원장에 닿지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -3332,26 +3188,21 @@ export interface operations {
                     "application/json": components["schemas"]["IdentityVerification"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description result return_url_refused: 돌아갈 주소가 우리 앱(browser_origins)의 것이 아니다. */
+            /** @description code return_url_refused: 돌아갈 주소가 우리 앱(browser_origins)의 것이 아니다. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했거나, 본인인증 기관이 아직 설정되지 않았거나(계약 전 값 없음) 닿지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -3375,20 +3226,6 @@ export interface operations {
                     "application/json": components["schemas"]["Interest"][];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 그런 대상 종류가 없다. */
             422: {
                 headers: {
@@ -3396,12 +3233,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -3435,26 +3274,21 @@ export interface operations {
                     "application/json": components["schemas"]["Interest"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했거나, 그런 대상 종류·id 가 없다. */
+            /** @description 그런 대상 종류·id 가 없다. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -3477,26 +3311,21 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했거나, 그런 대상 종류·id 가 없다. */
+            /** @description 그런 대상 종류·id 가 없다. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -3521,26 +3350,14 @@ export interface operations {
                     "application/json": components["schemas"]["Notification"][];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-                content?: never;
-            };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -3564,20 +3381,6 @@ export interface operations {
                     "application/json": components["schemas"]["NotificationsMarked"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 그런 알림 종류가 없다. */
             422: {
                 headers: {
@@ -3585,12 +3388,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -3612,26 +3417,14 @@ export interface operations {
                     "application/json": components["schemas"]["UnreadNotifications"];
                 };
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-                content?: never;
-            };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -3653,26 +3446,21 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 로그인의 회원이 없거나, 그 회원의 알림이 아니다. */
+            /** @description 그 회원의 알림이 아니다. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 로그인 토큰의 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -3685,12 +3473,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    auth_request: string;
-                    failure_url: string;
-                    idp_id: string;
-                    success_url: string;
-                };
+                "application/json": components["schemas"]["SignInStart"];
             };
         };
         responses: {
@@ -3700,31 +3483,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        auth_url: string;
-                    };
+                    "application/json": components["schemas"]["SignInStarted"];
                 };
             };
-            /** @description result refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). 본문 없는 403 은 공짱 API 가 아닌 호출자다. */
+            /** @description code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description result gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다. */
+            /** @description code gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 로그인 클라이언트가 설정되지 않았거나 Zitadel 에 닿지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -3737,11 +3520,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    auth_request: string;
-                    intent_id: string;
-                    intent_token: string;
-                };
+                "application/json": components["schemas"]["SignInFinish"];
             };
         };
         responses: {
@@ -3751,45 +3530,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        callback_url: string;
-                    };
+                    "application/json": components["schemas"]["SignInFinished"];
                 };
             };
-            /** @description result wrong: 외부 로그인을 확인하지 못했다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description result refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). 본문 없는 403 은 공짱 API 가 아닌 호출자다. */
+            /** @description code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description result gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다. */
+            /** @description code gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description result needs_email: 제공자가 이메일을 주지 않아 새 회원을 만들 수 없다. */
+            /** @description code wrong: 외부 로그인을 확인하지 못했다. code needs_email: 제공자가 이메일을 주지 않아 새 회원을 만들 수 없다. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 로그인 클라이언트가 설정되지 않았거나 Zitadel 에 닿지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -3802,9 +3574,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    auth_request: string;
-                };
+                "application/json": components["schemas"]["SignInRequest"];
             };
         };
         responses: {
@@ -3814,34 +3584,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        idps: {
-                            id: string;
-                            name: string;
-                        }[];
-                    };
+                    "application/json": components["schemas"]["SignInOptions"];
                 };
             };
-            /** @description result refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). 본문 없는 403 은 공짱 API 가 아닌 호출자다. */
+            /** @description code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description result gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다. */
+            /** @description code gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 로그인 클라이언트가 설정되지 않았거나 Zitadel 에 닿지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -3854,11 +3621,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    auth_request: string;
-                    login_name: string;
-                    password: string;
-                };
+                "application/json": components["schemas"]["SignInPassword"];
             };
         };
         responses: {
@@ -3868,45 +3631,45 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        callback_url: string;
-                    };
+                    "application/json": components["schemas"]["SignInFinished"];
                 };
             };
-            /** @description result wrong: 아이디나 비밀번호가 틀렸다(어느 쪽인지 말하지 않는다). */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description result refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). 본문 없는 403 은 공짱 API 가 아닌 호출자다. */
+            /** @description code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description result gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다. */
+            /** @description code gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description result locked: 비밀번호를 여러 번 틀려 잠겼다. */
+            /** @description code wrong: 아이디나 비밀번호가 틀렸다(어느 쪽인지 말하지 않는다). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code locked: 비밀번호를 여러 번 틀려 잠겼다. */
             423: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 로그인 클라이언트가 설정되지 않았거나 Zitadel 에 닿지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -3928,26 +3691,14 @@ export interface operations {
                     "application/json": components["schemas"]["BusinessRequest"][];
                 };
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-                content?: never;
-            };
-            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -3982,20 +3733,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 그 신청은 직원 확인을 기다리고 있지 않다. */
             404: {
                 headers: {
@@ -4010,19 +3747,21 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
     staffInquiries: {
         parameters: {
             query?: {
-                /** @description 앞 쪽의 next_before. */
+                /** @description 앞 쪽의 마지막 메일(`next_before`). */
                 before?: string;
             };
             header?: never;
@@ -4040,26 +3779,14 @@ export interface operations {
                     "application/json": components["schemas"]["StaffInquiryPage"];
                 };
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-            /** @description 직원 토큰에 문의함 역할(x-member.inquiry_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-                content?: never;
-            };
-            /** @description 문의함이나 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -4083,20 +3810,6 @@ export interface operations {
                     "application/json": components["schemas"]["StaffInquiry"];
                 };
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 직원 토큰에 문의함 역할(x-member.inquiry_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 그런 메일이 없거나 보관 기간이 지났다. */
             404: {
                 headers: {
@@ -4104,19 +3817,21 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 문의함이나 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
     staffListingOwnership: {
         parameters: {
             query?: {
-                /** @description 매물을 올린 사업자(매물 검토 읽기의 business_id): 대표·법인등록번호와 대조한다. */
+                /** @description 매물을 올린 사업자(매물 심사의 `business_id`): 소유자를 그 대표·법인등록번호와 견준다. */
                 business_id?: string;
             };
             header?: never;
@@ -4136,26 +3851,14 @@ export interface operations {
                     "application/json": components["schemas"]["StaffOwnershipDocument"][];
                 };
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-                content?: never;
-            };
-            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -4181,20 +3884,6 @@ export interface operations {
                     "application/json": components["schemas"]["MemberRef"][];
                 };
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 번호에 숫자가 없다. */
             422: {
                 headers: {
@@ -4202,12 +3891,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -4231,20 +3922,6 @@ export interface operations {
                     "application/json": components["schemas"]["StaffBrokerageMembership"][];
                 };
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 그런 회원이 없거나 탈퇴했다. */
             404: {
                 headers: {
@@ -4252,12 +3929,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -4285,20 +3964,6 @@ export interface operations {
                     "application/json": components["schemas"]["StaffBrokerageMembership"];
                 };
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 그런 회원이 없거나 탈퇴했다. */
             404: {
                 headers: {
@@ -4313,12 +3978,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -4345,20 +4012,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 그 회원은 이 사무소에 속해 있지도 신청하지도 않았다. */
             404: {
                 headers: {
@@ -4373,12 +4026,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -4402,20 +4057,6 @@ export interface operations {
                     "application/json": components["schemas"]["StaffBusinessCertificate"][];
                 };
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 그런 회원이 없거나 탈퇴했다. */
             404: {
                 headers: {
@@ -4423,12 +4064,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -4452,20 +4095,6 @@ export interface operations {
                     "application/json": components["schemas"]["StaffBusinessDocument"][];
                 };
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 그런 회원이 없거나 탈퇴했다. */
             404: {
                 headers: {
@@ -4473,12 +4102,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -4502,20 +4133,6 @@ export interface operations {
                     "application/json": components["schemas"]["BusinessMembership"][];
                 };
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 그런 회원이 없거나 탈퇴했다. */
             404: {
                 headers: {
@@ -4523,12 +4140,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -4556,20 +4175,6 @@ export interface operations {
                     "application/json": components["schemas"]["BusinessMembership"];
                 };
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 그런 회원이 없거나 탈퇴했다. */
             404: {
                 headers: {
@@ -4584,12 +4189,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -4616,20 +4223,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 직원 토큰에 사무소 확인 역할(x-member.office_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 그 회원은 이 사업자의 대표가 아니다. */
             404: {
                 headers: {
@@ -4644,12 +4237,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -4677,20 +4272,6 @@ export interface operations {
                     "application/json": components["schemas"]["MemberSuspension"];
                 };
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 직원 토큰에 회원 정지 역할(x-member.suspension_staff)이 없다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description 그런 회원이 없거나 탈퇴했다. */
             404: {
                 headers: {
@@ -4705,12 +4286,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰 검증이나 로그인 디렉터리(Zitadel)가 설정되지 않았거나 답하지 않았다. 디렉터리가 답하지 않았으면 회원 쪽은 이미 바뀌었다: 같은 요청을 다시 보내면 로그인 쪽도 끝난다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };
@@ -4734,20 +4317,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰이 없거나 검증되지 않았다. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 직원의 토큰이 아니다(역할이 하나도 없다). */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             /** @description event 가 아는 값이 아니다. */
             422: {
                 headers: {
@@ -4755,12 +4324,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
             };
         };
     };

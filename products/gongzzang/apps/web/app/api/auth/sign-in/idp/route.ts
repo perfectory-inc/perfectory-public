@@ -24,6 +24,6 @@ export async function POST(req: NextRequest) {
   const location =
     answer.status === 200 && answer.body.auth_url
       ? answer.body.auth_url
-      : backToLogin(authRequest, answer.body.result ?? "unavailable");
+      : backToLogin(authRequest, answer.body.code ?? "unavailable");
   return new Response(null, { status: 303, headers: { Location: location } });
 }

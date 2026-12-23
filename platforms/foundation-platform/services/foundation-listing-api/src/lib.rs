@@ -934,8 +934,11 @@ pub struct ListingApiSettings {
     #[arg(long = "oidc-audience", env = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", value_parser = non_blank)]
     pub oidc_audience: Option<String>,
     /// The member service's origin inside the VPC (contract `member_api.internal`).
-    #[arg(long = "member-api-url", env = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value_parser = non_blank)]
+    #[arg(long = "member-api-url", env = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value_parser = non_blank, requires = "member_caller")]
     pub member_api_url: Option<String>,
+    /// The secret this service sends as its bearer on the member service's routes only it asks.
+    #[arg(long = "member-caller", env = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER", hide_env_values = true, value_parser = non_blank)]
+    pub member_caller: Option<String>,
     /// The data API's origin as the products read it (the API edge, `https://api.…`): its place lookup places each
     /// listing's PNUs. Without it every new place waits (`pending`).
     #[arg(long = "data-api-url", env = "FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL", value_parser = non_blank)]
@@ -967,9 +970,12 @@ impl ListingApiSettings {
     /// # Errors
     /// The contract declares no lifecycle, the issuer or the member service is no URL the service may call.
     pub fn writes(&self) -> anyhow::Result<Option<write::Writes>> {
-        let (Some(issuer), Some(audience), Some(members)) =
-            (&self.oidc_issuer, &self.oidc_audience, &self.member_api_url)
-        else {
+        let (Some(issuer), Some(audience), Some(members), Some(secret)) = (
+            &self.oidc_issuer,
+            &self.oidc_audience,
+            &self.member_api_url,
+            &self.member_caller,
+        ) else {
             return Ok(None);
         };
         Ok(Some(write::Writes {
@@ -982,7 +988,7 @@ impl ListingApiSettings {
                 std::time::Duration::from_secs(5),
             )
             .map_err(|error| anyhow!("the sign-in token issuer {issuer}: {error}"))?,
-            members: write::Members::new(members)?,
+            members: write::Members::new(members, secret.clone())?,
             lookup: self
                 .data_api_url
                 .as_deref()
