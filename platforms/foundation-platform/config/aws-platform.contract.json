@@ -1825,6 +1825,8 @@
         "command": "run-by-pnu-bake",
         "size": "large",
         "handover": "none",
+        "paused": true,
+        "paused_reason": "The new table's first build is from empty on the Lakekeeper catalog: the packs stay the host's last bake until that build is compared with the Basin table (T17, one 시도); the PR that records the verdict unpauses this lane, whose first run is a takeover (the served Gold names the old table), so it bakes every pack once.",
         "secrets": [],
         "environment": {
           "LANE": "parcel-factories"
