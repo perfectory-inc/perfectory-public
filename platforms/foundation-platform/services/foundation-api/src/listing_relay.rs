@@ -16,12 +16,13 @@ use sqlx::PgPool;
 use tokio::sync::watch;
 
 /// An event without all four fields (one written before events carried an owner) is delivered as nothing.
+/// The conflict names no column: naming one reads it, and this role only adds to the inbox.
 const DELIVER: &str = "INSERT INTO member.listing_event \
          (event_id, listing_id, version, status, owner_member_id, occurred_at) \
      SELECT $1, $2->>'listing_id', ($2->>'version')::integer, $2->>'status', ($2->>'owner_member_id')::uuid, $3 \
      WHERE $2->>'listing_id' IS NOT NULL AND $2->>'version' IS NOT NULL AND $2->>'status' IS NOT NULL \
          AND $2->>'owner_member_id' IS NOT NULL \
-     ON CONFLICT (event_id) DO NOTHING";
+     ON CONFLICT DO NOTHING";
 
 /// A decision event without its report, listing, decision and reporter is delivered as nothing.
 const DELIVER_DECISION: &str = "INSERT INTO member.listing_report_event \
@@ -30,7 +31,7 @@ const DELIVER_DECISION: &str = "INSERT INTO member.listing_report_event \
          ($2->>'owner_member_id')::uuid, ($2->>'brokerage_id')::uuid, $3 \
      WHERE $2->>'report_id' IS NOT NULL AND $2->>'listing_id' IS NOT NULL AND $2->>'decision' IS NOT NULL \
          AND $2->>'reporter_member_id' IS NOT NULL \
-     ON CONFLICT (event_id) DO NOTHING";
+     ON CONFLICT DO NOTHING";
 
 /// The listing outbox's receiver: its version and report decision events into the member service's inbox, every
 /// other event to no one.
@@ -79,9 +80,46 @@ pub async fn run(pool: PgPool, shutdown: watch::Receiver<bool>) -> Result<(), Pu
 mod tests {
     use foundation_outbox::{EventBroadcaster as _, EventEnvelope, OutboxScope};
     use serde_json::json;
+    use sqlx::{postgres::PgPoolOptions, PgPool};
     use uuid::Uuid;
 
     use super::MemberInbox;
+
+    const GRANTS: &str = include_str!("../../../infra/compose/grant-foundation-runtime.sql");
+
+    /// A pool whose one session is the runtime role with what the platform lets it do in the schema member.
+    async fn as_runtime_role(pool: &PgPool) -> anyhow::Result<PgPool> {
+        sqlx::raw_sql(
+            "DO $$ BEGIN CREATE ROLE foundation_api; EXCEPTION WHEN duplicate_object THEN NULL; END $$",
+        )
+        .execute(pool)
+        .await?;
+        // Comments go first: one may hold a `;`.
+        let statements: String = GRANTS
+            .lines()
+            .map(|line| line.split("--").next().unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join("\n");
+        for grant in statements.split(';').filter(|statement| {
+            statement.trim_start().starts_with("GRANT")
+                && statement.contains("member")
+                && statement.split_whitespace().last() == Some("foundation_api")
+        }) {
+            sqlx::raw_sql(grant).execute(pool).await?;
+        }
+        Ok(PgPoolOptions::new()
+            .max_connections(1)
+            .after_connect(|connection, _| {
+                Box::pin(async move {
+                    sqlx::query("SET ROLE foundation_api")
+                        .execute(connection)
+                        .await?;
+                    Ok(())
+                })
+            })
+            .connect_with(pool.connect_options().as_ref().clone())
+            .await?)
+    }
 
     fn event(event_type: &str, payload: serde_json::Value) -> EventEnvelope {
         EventEnvelope {
@@ -93,15 +131,15 @@ mod tests {
         }
     }
 
-    /// A version or report decision event lands in the inbox once however often it is delivered; an ownerless
-    /// version or other event, never.
+    /// A version or report decision event lands in the inbox once however often the runtime role, with its own grants,
+    /// delivers it; an ownerless version or other event, never.
     #[tokio::test]
     #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
     async fn a_listing_version_event_lands_in_the_member_inbox_once(
     ) -> foundation_disposable_database::TestResult {
         foundation_disposable_database::run_in_disposable_database("member_inbox", |pool| async move {
             crate::MIGRATOR.run(&pool).await?;
-            let inbox = MemberInbox { pool: pool.clone() };
+            let inbox = MemberInbox { pool: as_runtime_role(&pool).await? };
             let owner = Uuid::now_v7();
             let appended = foundation_outbox::LISTING_VERSION_APPENDED;
             let version = event(
