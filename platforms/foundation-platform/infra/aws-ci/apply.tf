@@ -355,6 +355,14 @@ data "aws_iam_policy_document" "apply_watch" {
     resources = ["arn:aws:events:us-east-1:${local.account}:rule/${local.contract.alarms.topic}-state"]
   }
 
+  # The root user's sign-in is recorded in one of these Regions, and a rule in each sends it to this Region's bus
+  # (infra/aws keep-alarm.tf).
+  statement {
+    sid       = "RelayTheRootSignIn"
+    actions   = ["events:DeleteRule", "events:PutRule", "events:PutTargets", "events:RemoveTargets", "events:TagResource", "events:UntagResource"]
+    resources = [for region in ["us-east-1", "us-east-2", "us-west-2"] : "arn:aws:events:${region}:${local.account}:rule/${local.contract.tags.project}-root-sign-in"]
+  }
+
   statement {
     sid       = "ManageTheBudget"
     actions   = ["budgets:ModifyBudget", "budgets:TagResource", "budgets:UntagResource"]

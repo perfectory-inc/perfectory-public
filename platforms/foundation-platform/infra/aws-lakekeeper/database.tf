@@ -128,6 +128,7 @@ resource "aws_db_instance" "catalog" {
   lifecycle {
     prevent_destroy = true
   }
+  tags = { (local.platform.ci.root.keep_tag) = "true" } # platform contract ci.root.keep_tag_reason
 }
 
 resource "aws_secretsmanager_secret" "database" {
