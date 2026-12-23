@@ -356,3 +356,46 @@ fn demolition_reports_are_distinct_on_the_provider_s_text_and_written_trimmed() 
     assert_eq!(written, recorded);
     Ok(())
 }
+
+#[test]
+fn the_dataset_folder_builds_the_rows_of_the_stage_digest_and_all() -> anyhow::Result<()> {
+    use crate::kind_versions_stage::{build_in_parts, read_for_test};
+
+    let connection = Connection::open_in_memory()?;
+    load(&connection, &sites())?;
+    // One of the two documents carries a place id, whose digest is made another way.
+    connection.execute_batch(&format!(
+        "INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', 'synthetic-site', '{SITE_PNU}', \
+         '2099-01-01', NULL, 'synthetic-release', TIMESTAMP '2099-01-01');"
+    ))?;
+    let folder = crate::dataset_stage::register_masters()?;
+    let stages: [(&str, &dyn KindVersionsStage); 2] =
+        [("stage_rows", &REGISTER_MASTERS), ("folder_rows", &folder)];
+    for (rows, stage) in stages {
+        read_for_test(stage, &connection, EDITION, "")?;
+        build_in_parts(
+            stage,
+            &connection,
+            true,
+            "999990000000000001",
+            "2099-01-03T00:00:00Z",
+        )?;
+        connection.execute_batch(&format!("CREATE TABLE {rows} AS FROM built"))?;
+    }
+    let pair = |sql: &str| -> anyhow::Result<(i64, i64)> {
+        Ok(connection.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?)))?)
+    };
+    assert_eq!(
+        pair("SELECT count(*), count(place_id) FROM folder_rows")?,
+        (2, 1)
+    );
+    assert_eq!(
+        pair(&crate::row_fold::rows_on_one_side_sql(
+            "stage_rows",
+            "folder_rows"
+        ))?,
+        (0, 0)
+    );
+    assert_eq!(folder.inputs(), REGISTER_MASTERS.inputs());
+    Ok(())
+}

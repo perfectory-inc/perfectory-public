@@ -127,6 +127,8 @@ thiserror = "1"
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 encoding_rs = "0.8"
+# A dataset folder's definition (`dataset.yaml`) is read by the publisher. Reading only.
+serde-saphyr = { version = "3.1", default-features = false, features = ["deserialize"] }
 # Every CSV our code reads or writes (W126): quoting, doubled quotes, line ends inside a quoted field
 # and the UTF-8 BOM are the crate's, not ours. A provider's Silver file is read by DuckDB's read_csv.
 csv = "1.4"

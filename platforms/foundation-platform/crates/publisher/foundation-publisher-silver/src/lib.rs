@@ -160,6 +160,8 @@ pub mod building_unit_placement;
 pub mod complex_catalog_stage;
 /// The connected groups of a graph by its edges (petgraph's union-find).
 pub mod connected_groups;
+/// A dataset folder (`dataset.yaml` and its SQL) as a stage of the parcel kinds' driver.
+pub mod dataset_stage;
 /// The registered-factory kind's Gold in `DuckDB`.
 pub mod factory_kind_stage;
 pub mod intelligence_documents_stage;
