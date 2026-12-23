@@ -69,7 +69,6 @@ mod data_go_kr_file_data_collect;
 mod data_go_kr_file_data_silver_load;
 mod data_go_kr_onbid_collect;
 mod data_go_kr_rtms_collect;
-mod dataset_rehearsal;
 mod dbase_table;
 mod describe_checks;
 mod describe_requirements;
@@ -453,18 +452,6 @@ enum Command {
     BuildLineageReviewQueueVersions,
     #[command(name = "build-place-id-versions")]
     BuildPlaceIdVersions,
-    #[command(name = "build-parcel-register-masters-dataset-versions")]
-    BuildRegisterMastersDatasetVersions,
-    #[command(name = "build-parcel-demolitions-dataset-versions")]
-    BuildDemolitionsDatasetVersions,
-    #[command(name = "build-parcel-energy-dataset-versions")]
-    BuildEnergyDatasetVersions,
-    #[command(name = "build-parcel-factories-dataset-versions")]
-    BuildFactoriesDatasetVersions,
-    #[command(name = "build-parcel-ownership-dataset-versions")]
-    BuildOwnershipDatasetVersions,
-    #[command(name = "build-parcel-land-dataset-versions")]
-    BuildParcelLandDatasetVersions,
     #[command(name = "build-place-link-versions")]
     BuildPlaceLinkVersions,
     #[command(name = "sync-search-names")]
@@ -1042,18 +1029,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(lineage_review_queue_versions_build::run())
         }
         Command::BuildPlaceIdVersions => Box::pin(place_id_versions_build::run()),
-        Command::BuildRegisterMastersDatasetVersions => Box::pin(dataset_rehearsal::run(
-            &dataset_rehearsal::REGISTER_MASTERS_FOLDER,
-        )),
-        Command::BuildDemolitionsDatasetVersions => Box::pin(dataset_rehearsal::run(
-            &dataset_rehearsal::DEMOLITIONS_FOLDER,
-        )),
-        Command::BuildEnergyDatasetVersions => Box::pin(dataset_rehearsal::run(&dataset_rehearsal::ENERGY_FOLDER)),
-        Command::BuildFactoriesDatasetVersions => Box::pin(dataset_rehearsal::run(&dataset_rehearsal::FACTORIES_FOLDER)),
-        Command::BuildOwnershipDatasetVersions => Box::pin(dataset_rehearsal::run(&dataset_rehearsal::OWNERSHIP_FOLDER)),
-        Command::BuildParcelLandDatasetVersions => Box::pin(dataset_rehearsal::run(
-            &dataset_rehearsal::PARCEL_LAND_FOLDER,
-        )),
         Command::BuildPlaceLinkVersions => Box::pin(place_link_versions_build::run()),
         Command::SyncSearchNames => Box::pin(search_name_index_sync::run()),
         Command::InitSearchServing => Box::pin(search_serving_init::run()),

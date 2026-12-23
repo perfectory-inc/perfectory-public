@@ -15,15 +15,7 @@ from foundation_dagster import collect_lane
 REHEARSAL = "rehearsal"
 # What a rehearsal records of its build's summary (kind_versions_build run_by_sido): counts and versions, no row.
 REHEARSAL_FACTS = ("table", "served_edition", "code_version", "moved_inputs", "moved_code_or_edition", "rows", "diff",
-                   "seconds", "phase_millis", "memory_peak_bytes", "duckdb_memory_limit_bytes", "pins", "compared")
-# one-off: until the lane is built from its dataset folder. Its rehearsal builds one 시도 twice from the same inputs, by
-# the lane's stage and by the folder, and compares the two (the publisher's dataset_rehearsal).
-DATASET_BUILDS = {"gold_parcel_demolitions_versions_build": "build-parcel-demolitions-dataset-versions",
-                  "gold_parcel_energy_versions_build": "build-parcel-energy-dataset-versions",
-                  "gold_parcel_factories_versions_build": "build-parcel-factories-dataset-versions",
-                  "gold_parcel_ownership_versions_build": "build-parcel-ownership-dataset-versions",
-                  "gold_parcel_panel_versions_build": "build-parcel-land-dataset-versions",
-                  "gold_parcel_register_masters_versions_build": "build-parcel-register-masters-dataset-versions"}
+                   "seconds", "phase_millis", "memory_peak_bytes", "duckdb_memory_limit_bytes", "pins")
 
 
 def rehearsal_job(job_id, lane, platform, job_list, launcher):
@@ -33,8 +25,6 @@ def rehearsal_job(job_id, lane, platform, job_list, launcher):
 
         launch = launcher(context, platform, None, None, checks=False)
         extra = {f"{lane['env_prefix']}_REHEARSAL": "1", **collect_lane.engine_log_environment()}
-        if job_id in DATASET_BUILDS:
-            extra[f"{lane['env_prefix']}_BUILD"] = DATASET_BUILDS[job_id]
 
         def rehearsed(argv, env):
             report = launch(argv, {**env, **extra})

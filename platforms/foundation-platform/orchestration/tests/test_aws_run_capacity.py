@@ -62,12 +62,13 @@ def refresh_units():
 
 
 def sido_commits():
-    """Each kind build's job and whether it commits a 시도 at a time (`Partitioning::Sido` `per_sido_commits: true`,
+    """Each kind build's job and whether it commits a 시도 at a time (a dataset folder, or `per_sido_commits: true`:
     the head records each 시도's state and the next run builds the rest); a whole-table kind or a
     `false` is the one commit of the whole table."""
     kinds = {}
     for block in KIND.findall(KINDS.read_text(encoding="utf-8")):
-        kinds[re.search(r'\bjob: "([^"]+)"', block).group(1)] = re.search(r"\bper_sido_commits: true\b", block) is not None
+        kinds[re.search(r'\bjob: "([^"]+)"', block).group(1)] = re.search(
+            r"\bper_sido_commits: true\b|\bPartitioning::Folder\(", block) is not None
     return kinds
 
 

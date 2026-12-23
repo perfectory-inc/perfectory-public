@@ -1,14 +1,12 @@
 //! The ownership kind's rules on synthetic inputs (PNUs under `99999`): the newest release's rows
 //! with their ties, owners sorted on their fields with a null first, the page bound, unit owners
 //! counted per 소유구분명, a renumbered code on the served parcel, an unserved PNU and a removed one
-//! left out, the bytes Spark writes, and the partial diff. The judgement against the Spark job is its
-//! takeover verdict.
+//! left out, the bytes Spark writes, and the partial diff.
 
 use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
-use super::*;
-use crate::kind_versions_stage::KindVersionsStage;
+use crate::{dataset_stage::DatasetStage, kind_versions_stage::KindVersionsStage};
 
 const EDITION: &str = "synthetic__parcel-209906";
 const FACTORY: &str = "9999910100100010000";
@@ -18,6 +16,14 @@ const REMOVED: &str = "9999910100100040000";
 const UNSERVED: &str = "9999910100100050000";
 const MOVED: &str = "9999910300100010000";
 const OLD_CODE: &str = "9999910200100010000";
+
+/// The stage of the folder these rules are the documents of.
+fn folder() -> anyhow::Result<&'static DatasetStage> {
+    crate::dataset_folders::stage("by-pnu/ownership")
+}
+
+/// The owners a document lists.
+const OWNER_PAGE_BOUND: u32 = 100;
 
 /// One owner row: (pnu, 집합건물일련번호, 공유인일련번호, 소유구분코드, 소유구분명, 변동일자, 공유인수,
 /// release, ingested, `row_state`).
@@ -193,7 +199,7 @@ fn digest(pnu: &str, document: &str, total: i64) -> anyhow::Result<String> {
 }
 
 fn build_all(connection: &Connection) -> anyhow::Result<Vec<(String, String, i64, String)>> {
-    OWNERSHIP.build(
+    folder()?.build(
         connection,
         true,
         "999990000000000001",
@@ -207,7 +213,7 @@ fn build_all(connection: &Connection) -> anyhow::Result<Vec<(String, String, i64
 fn a_document_is_spark_s_bytes_with_owners_sorted_null_first() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     load(&connection, &rows())?;
-    let read = crate::kind_versions_stage::read_for_test(&OWNERSHIP, &connection, EDITION, "")?;
+    let read = crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "")?;
     // The factory's three newest rows, four unit rows, the bounded parcel's 105 and the moved one.
     assert_eq!(
         (read.served_parcels, read.rows),
@@ -239,7 +245,7 @@ fn a_document_is_spark_s_bytes_with_owners_sorted_null_first() -> anyhow::Result
 fn unit_owners_are_counted_most_first_and_a_null_name_first_among_equals() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     load(&connection, &rows())?;
-    crate::kind_versions_stage::read_for_test(&OWNERSHIP, &connection, EDITION, "")?;
+    crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "")?;
     let rows = build_all(&connection)?;
     let (_, complex, total, _) = &rows[1];
     let expected = document(
@@ -259,7 +265,7 @@ fn unit_owners_are_counted_most_first_and_a_null_name_first_among_equals() -> an
 fn a_parcel_past_the_bound_keeps_the_first_owners_and_counts_all() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     load(&connection, &rows())?;
-    crate::kind_versions_stage::read_for_test(&OWNERSHIP, &connection, EDITION, "")?;
+    crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "")?;
     let rows = build_all(&connection)?;
     let (_, many, total, _) = &rows[2];
     let owners: Vec<String> = (1..=OWNER_PAGE_BOUND)
@@ -274,7 +280,7 @@ fn a_parcel_past_the_bound_keeps_the_first_owners_and_counts_all() -> anyhow::Re
 fn a_partial_run_names_only_the_parcels_whose_rows_or_service_changed() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     load(&connection, &rows())?;
-    crate::kind_versions_stage::read_for_test(&OWNERSHIP, &connection, EDITION, "_old")?;
+    crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "_old")?;
     // A new release changes one factory owner's 변동일자; nothing else moves.
     let mut newer = rows();
     newer.push(Row {
@@ -284,12 +290,12 @@ fn a_partial_run_names_only_the_parcels_whose_rows_or_service_changed() -> anyho
         ..row(FACTORY, None, "000001")
     });
     load(&connection, &newer)?;
-    crate::kind_versions_stage::read_for_test(&OWNERSHIP, &connection, EDITION, "")?;
+    crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "")?;
     assert_eq!(
-        crate::kind_versions_stage::changed_for_test(&OWNERSHIP, &connection)?,
+        crate::kind_versions_stage::changed_for_test(folder()?, &connection)?,
         1
     );
-    OWNERSHIP.build(
+    folder()?.build(
         &connection,
         false,
         "999990000000000002",
@@ -318,16 +324,16 @@ fn the_parts_of_a_sido_build_the_documents_one_statement_would() -> anyhow::Resu
     use crate::kind_versions_parts::{build_cut, Cut};
     let connection = Connection::open_in_memory()?;
     load(&connection, &rows())?;
-    crate::kind_versions_stage::read_for_test(&OWNERSHIP, &connection, EDITION, "")?;
+    crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "")?;
     let whole = build_all(&connection)?;
     assert_eq!(whole.len(), 4);
     let stamps = ("999990000000000001", "2099-03-01T00:00:00Z");
     // One part (every synthetic PNU starts with 99999), its two 동 (99999101, 99999103) once it
     // holds more rows than a part may, and a part a parcel.
     for (digits, rows, parts) in [(5, u64::MAX, 1), (5, 1, 2), (19, 1, 5)] {
-        OWNERSHIP.create_built(&connection)?;
+        folder()?.create_built(&connection)?;
         let cut = Cut { digits, rows };
-        let built_parts = build_cut(&OWNERSHIP, &connection, true, stamps.0, stamps.1, &cut)?;
+        let built_parts = build_cut(folder()?, &connection, true, stamps.0, stamps.1, &cut)?;
         assert_eq!(built_parts, parts, "{digits} digits, {rows} rows");
         assert_eq!(built(&connection)?, whole, "{digits} digits, {rows} rows");
     }
@@ -352,12 +358,12 @@ fn a_partial_run_builds_only_the_parts_its_targets_name() -> anyhow::Result<()> 
     use crate::kind_versions_parts::{build_cut, Cut};
     let connection = Connection::open_in_memory()?;
     load(&connection, &rows())?;
-    crate::kind_versions_stage::read_for_test(&OWNERSHIP, &connection, EDITION, "")?;
+    crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "")?;
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE targets AS SELECT '{MOVED}' AS pnu;"
     ))?;
     let parts = build_cut(
-        &OWNERSHIP,
+        folder()?,
         &connection,
         false,
         "999990000000000002",
@@ -400,7 +406,7 @@ fn the_largest_sigungu_builds_inside_a_gibibyte() -> anyhow::Result<()> {
          CREATE TABLE served AS \
            SELECT '99999' || lpad(CAST(parcel AS VARCHAR), 14, '0') AS pnu \
            FROM range({PARCELS}) t(parcel); \
-         CREATE TABLE ownership_rows AS \
+         CREATE TABLE owners AS \
            SELECT s.pnu, CAST(NULL AS VARCHAR) AS collective_building_serial_no, \
              '202610' AS base_year_month, '20261001' AS data_reference_date, \
              lpad(CAST(owner AS VARCHAR), 6, '0') AS co_owner_serial_no, \
@@ -412,9 +418,9 @@ fn the_largest_sigungu_builds_inside_a_gibibyte() -> anyhow::Result<()> {
              '20200101' AS ownership_changed_on, {OWNERS_A_PARCEL} AS co_owner_count \
            FROM served s, range({OWNERS_A_PARCEL}) o(owner);"
     ))?;
-    OWNERSHIP.create_built(&connection)?;
+    folder()?.create_built(&connection)?;
     let parts = build_in_parts(
-        &OWNERSHIP,
+        folder()?,
         &connection,
         true,
         "999990000000000001",
@@ -427,17 +433,5 @@ fn the_largest_sigungu_builds_inside_a_gibibyte() -> anyhow::Result<()> {
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     assert_eq!((documents, owners), (PARCELS, PARCELS * OWNERS_A_PARCEL));
-    Ok(())
-}
-
-#[test]
-fn the_dataset_folder_builds_the_rows_of_the_stage() -> anyhow::Result<()> {
-    use crate::dataset_stage::{ownership, tests::beside_stage};
-
-    let connection = Connection::open_in_memory()?;
-    load(&connection, &rows())?;
-    let [(documents, placed), one_side] =
-        beside_stage(&connection, &OWNERSHIP, &ownership()?, EDITION)?;
-    assert_eq!((documents, placed, one_side), (4, 0, (0, 0)));
     Ok(())
 }

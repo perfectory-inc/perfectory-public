@@ -179,7 +179,7 @@ fn a_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {
         "../../../../../contracts/schema-registry/parcel_sub_parcels_by_pnu/1/1.schema.json"
     ))?;
     let mut recorded = std::collections::BTreeSet::new();
-    crate::building_energy_stage::tests::schema_paths(
+    crate::dataset_stage::tests::schema_paths(
         &schema["properties"]["sub_parcels"],
         "sub_parcels",
         &mut recorded,
@@ -196,7 +196,7 @@ fn a_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {
     )?;
     assert_eq!(rows[0].0, site);
     let mut written = std::collections::BTreeSet::new();
-    crate::building_energy_stage::tests::json_paths(
+    crate::dataset_stage::tests::json_paths(
         &serde_json::from_str(&rows[0].1)?,
         "sub_parcels",
         &mut written,

@@ -147,8 +147,6 @@ pub mod legal_dong_code_snapshot_stage;
 /// What every polygon unit's served edition shares: the judgment of the ledgered edits.
 pub mod map_edit_fold_stage;
 
-/// The building energy kind's Gold in `DuckDB`.
-pub mod building_energy_stage;
 pub mod building_permit_stage;
 pub mod building_sub_parcel_stage;
 /// Where a building register unit is served: its building's PNU with evidence, else its own.
@@ -157,10 +155,10 @@ pub mod building_unit_placement;
 pub mod complex_catalog_stage;
 /// The connected groups of a graph by its edges (petgraph's union-find).
 pub mod connected_groups;
+/// The dataset folders built into the publisher.
+pub mod dataset_folders;
 /// A dataset folder (`dataset.yaml` and its SQL) as a stage of the parcel kinds' driver.
 pub mod dataset_stage;
-/// The registered-factory kind's Gold in `DuckDB`.
-pub mod factory_kind_stage;
 pub mod intelligence_documents_stage;
 /// The build of one 시도 in parts held by their rows, for every such kind.
 pub mod kind_versions_parts;
@@ -168,8 +166,6 @@ pub mod kind_versions_parts;
 pub mod kind_versions_spool_store;
 /// What every parcel kind Gold of appended row versions shares.
 pub mod kind_versions_stage;
-/// The parcel ownership kind's Gold in `DuckDB`.
-pub mod land_ownership_stage;
 pub mod land_section_stage;
 /// The relation lines of the land movement history.
 pub mod land_transfer_relation_stage;
@@ -182,8 +178,6 @@ pub mod parcel_boundaries_stage;
 pub mod parcel_marker_stage;
 /// The parcel nearby kind's Gold in `DuckDB`.
 pub mod parcel_nearby_stage;
-/// The parcel panel's Gold in `DuckDB`.
-pub mod parcel_panel_stage;
 pub mod parcel_registry_stage;
 pub mod parcel_shape;
 /// The places' filter attributes in `DuckDB`.
@@ -194,7 +188,7 @@ pub mod place_id_join;
 pub mod place_id_release_stage;
 /// Each source row placed in the three steps, and the first Gold keyed by place id.
 pub mod place_link_stage;
-/// The register kinds' Gold in `DuckDB`: 총괄표제부, 철거·멸실.
+/// How the 건축인허가 document writes a field.
 pub mod record_kind_stage;
 pub mod regulation_zone_stage;
 /// The names text search serves.

@@ -26,7 +26,7 @@
     {
       "id": "gold_parcel_panel_versions_build",
       "dagster_group": "gold",
-      "description": "Parcel panel Gold as a table of appended row versions (scripts/ops/gold-versions-build.sh parcel → publisher build-parcel-panel-versions): gold.parcel_profile (the parcel profile, owner 12-10: the word of the industrial complex profile), computed by DuckDB inside the publisher (parcel_panel_stage::PANEL, one 시도 at a time, each row set's current rows chosen per 시도) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. Since B5 of the Basin move (W136) it is built on AWS from its inputs' heads, never a shadow (its readers read it, Serves::Table); its first build there holds every key, and the verdict is the T17 compare (one 시도) against the Spark gold.parcel_panel left in Basin. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows, zone anchors, 법정동 names or served parcels changed (ParcelPanel::changed_pnus). It reads no lineage, as the Spark build it shadows does not (gold-panel-rebuild.contract.json unmeasured_inputs). It starts no Spark session. The six kinds and the parcel lane's bake still read the Spark table until they move (W129).",
+      "description": "Parcel panel Gold as a table of appended row versions (scripts/ops/gold-versions-build.sh parcel → publisher build-parcel-panel-versions): gold.parcel_profile (the parcel profile, owner 12-10: the word of the industrial complex profile), computed by DuckDB inside the publisher (datasets/by-pnu/parcel-land, one 시도 at a time, each row set's current rows chosen per 시도) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. Since B5 of the Basin move (W136) it is built on AWS from its inputs' heads, never a shadow (its readers read it, Serves::Table); its first build there holds every key, and the verdict is the T17 compare (one 시도) against the Spark gold.parcel_panel left in Basin. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows, zone anchors, 법정동 names or served parcels changed (ParcelPanel::changed_pnus). It reads no lineage, as the Spark build it shadows does not (gold-panel-rebuild.contract.json unmeasured_inputs). It starts no Spark session. The six kinds and the parcel lane's bake still read the Spark table until they move (W129).",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "gold-place-id-registry-to-gold-parcel-profile",
@@ -96,7 +96,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs",
+        "platforms/foundation-platform/datasets/by-pnu/parcel-land/document.sql",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
@@ -109,7 +109,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/parcel-land/dataset.yaml"
       ],
       "description": "같은 발행의 번호 표를 커밋에 적어 둔다. 필지 묶음의 번호 목록은 여기 적힌 스냅숏에서 굽는다."
     },
@@ -210,7 +210,7 @@
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/parcel-land/document.sql"
       ],
       "description": "속성을 parcel_id 로 붙이고 스냅숏마다 ID 목록·연결 파일·변경 내역을 낸다."
     },
@@ -230,7 +230,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/parcel-land/document.sql"
       ],
       "description": "용도지역·지구 판정(포함 1·2, 접함 3 은 버린다)을 서빙 법정동 코드로 다시 매겨 PNU 에 접는다. 현재 행은 시도마다 고른다(4억 행)."
     },
@@ -240,7 +240,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/parcel-land/document.sql"
       ],
       "description": "용도지역 코드의 상위 코드를 따라 앵커를 찾는다(최대 16 단계). 앵커가 바뀐 코드의 필지만 다시 짓는다."
     },
@@ -250,7 +250,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/parcel-land/document.sql"
       ],
       "description": "가장 새 공시지가(기준연도·월·가격 순)를 필지에 접는다."
     },
@@ -260,7 +260,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/parcel-land/document.sql"
       ],
       "description": "넓이가 0 보다 큰 토지특성 한 행을 필지에 접는다; 두 행이면 거부한다."
     },
@@ -270,7 +270,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/parcel-land/document.sql"
       ],
       "description": "넓이가 0 보다 큰 임야대장 한 행을 필지에 접는다; 두 행이면 거부한다."
     },
@@ -280,7 +280,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/parcel-land/document.sql"
       ],
       "description": "(이동 순번, 필지 이력 순번)마다 한 항목, 이동일 최신 순으로 접는다; 필지 이력 순번이 없으면 거부한다."
     },
@@ -290,7 +290,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/parcel-land/document.sql"
       ],
       "description": "(권리 일련번호, 동, 층, 호, 실)마다 한 항목, 앞 200 개와 전체 수를 접는다."
     },
@@ -300,7 +300,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/parcel-land/document.sql"
       ],
       "description": "재편으로 바뀐 코드의 행을 서빙 코드로 읽는다. 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
     },
@@ -310,7 +310,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/parcel-land/document.sql"
       ],
       "description": "가장 새 법정동 목록이 존재로 적은 이름과 최하위 이름을 필지에 단다. 이름이 바뀐 코드의 필지만 다시 짓는다."
     },
@@ -320,7 +320,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/parcel-land/document.sql"
       ],
       "description": "옛 코드 아래 서빙된 필지에 그 장소의 가장 새 공식 PNU 를 준다: 다리의 현재 줄에서 자기 줄이 닫혔고 장소가 연 코드가 하나뿐일 때 그 코드(place_id_join::official_pnus_sql, 1:1 공식 짝만). 법정동 이름은 그 코드의 이름이다. 공식 PNU 가 바뀐 필지만 다시 짓는다."
     },
