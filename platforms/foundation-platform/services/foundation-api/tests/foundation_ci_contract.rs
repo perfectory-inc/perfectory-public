@@ -51,52 +51,6 @@ fn assert_one_embedded_migrator(migrator: &str) {
 }
 
 #[test]
-fn foundation_ci_takes_its_inputs_and_preflights_the_static_release_toolchain() {
-    let foundation_ci = read(".github/workflows/foundation-ci.yml");
-    // Area workflows take their inputs from the change-scope contract.
-    let change_scope: serde_json::Value =
-        serde_json::from_str(&read("tools/ci/change-scope.json")).expect("parse change scope");
-
-    // Foundation CI is a scoped workflow too: its inputs are in the contract, and a
-    // change to the contract itself reruns every scoped workflow. An `@<workflow>` item stands for
-    // that workflow's paths (scripts/ci/change_scope.py expand_references, one level).
-    let workflows = &change_scope["workflows"];
-    let foundation_inputs: Vec<&serde_json::Value> = workflows["foundation-ci.yml"]["paths"]
-        .as_array()
-        .expect("foundation-ci.yml is a scoped workflow")
-        .iter()
-        .flat_map(|item| {
-            item.as_str().and_then(|s| s.strip_prefix('@')).map_or_else(
-                || vec![item],
-                |name| {
-                    workflows[name]["paths"]
-                        .as_array()
-                        .expect("an `@` item names a scoped workflow")
-                        .iter()
-                        .collect()
-                },
-            )
-        })
-        .collect();
-    assert!(
-        foundation_inputs
-            .iter()
-            .any(|glob| *glob == "scripts/tiles/**"),
-        "Foundation CI must take the static-release toolchain installer (scripts/tiles/**) as an input"
-    );
-    require_all(
-        &foundation_ci,
-        &[
-            "static_release_toolchain_contract.py install",
-            "--platform linux-x86_64",
-            "--platform windows-x86_64",
-            "verify-static-release-toolchain",
-        ],
-        "Foundation executable-toolchain preflight",
-    );
-}
-
-#[test]
 fn canonical_foundation_migrator_is_the_only_schema_executor() {
     let foundation_ci = read(".github/workflows/foundation-ci.yml");
     let migrator =

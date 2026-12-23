@@ -44,12 +44,6 @@ class FoundationCiScopeTest(unittest.TestCase):
                 "platforms/foundation-platform/migrations/20260719000001_foundation_platform_schema.sql",
                 "platforms/foundation-platform/services/foundation-api/Dockerfile",
             ),
-            "static-release-toolchain-windows": (
-                "platforms/foundation-platform/config/static-release-toolchain.contract.json",
-                "scripts/tiles/static_release_toolchain_contract.py",
-                "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/static_release_toolchain.rs",
-                "platforms/foundation-platform/services/foundation-outbox-publisher/src/main.rs",
-            ),
             "dagster-aws": (
                 "scripts/verify/foundation-dagster-aws.sh",
                 "platforms/foundation-platform/orchestration/deploy/Dockerfile.aws",
@@ -162,8 +156,7 @@ class FoundationCiScopeTest(unittest.TestCase):
         self.assertEqual(
             skipped,
             ["aws-images", "compose-smoke", "dagster-aws",
-             "postgres-integration", "release-image", "static-release-toolchain-windows", "suites",
-             "supply-chain"],
+             "postgres-integration", "release-image", "suites", "supply-chain"],
         )
         self.assertNotIn("rust-quality", skipped)
         # The push to main runs what the same change reaches: Postgres integration.
@@ -242,15 +235,14 @@ class FoundationCiScopeTest(unittest.TestCase):
                     selected=set(scope.GATES), paths=["x/y.md"], crates_answer=crates, suites_answer=suites,
                     event_name="schedule",
                 )
-                # The nightly run runs no release dry run and no AWS images check run, whatever the crate answer
-                # (the AWS images' check run is a push's).
+                # The nightly run bakes no image, whatever the crate answer.
                 self.assertEqual(skipped, [scope.AWS_IMAGES_JOB, scope.RELEASE_JOB])
                 # A presubmit with the same answer still leaves every postsubmit job, Postgres integration
                 # included, to the push to main.
                 self.assertEqual(
                     scope.skipped_jobs(selected=set(scope.GATES), paths=["x/y.md"], crates_answer=crates,
                                        suites_answer=suites, event_name="pull_request"),
-                    sorted(scope.POSTSUBMIT | {scope.RELEASE_JOB}),
+                    sorted(scope.POSTSUBMIT | {scope.RELEASE_JOB, scope.AWS_IMAGES_JOB}),
                 )
         # Unknown paths (no comparison): supply-chain runs.
         self.assertNotIn(
@@ -350,7 +342,6 @@ class FoundationCiScopeTest(unittest.TestCase):
         for job in ("postgres-integration", "rust-quality"):
             self.assertNotIn(job, skipped)
         self.assertIn("dagster-aws", skipped, "a gate the change does not reach is still skipped on main")
-        self.assertIn(scope.AWS_IMAGES_JOB, skipped, "the change reaches no AWS image")
 
         out, skipped = run("refs/heads/w/topic")
         for job in scope.POSTSUBMIT:
@@ -363,7 +354,6 @@ class FoundationCiScopeTest(unittest.TestCase):
         mutations = (
             ("compose-smoke", "platforms/foundation-platform/infra/compose/**"),
             ("compose-smoke", "platforms/foundation-platform/.dockerignore"),
-            ("static-release-toolchain-windows", "platforms/foundation-platform/config/static-release-toolchain.contract.json"),
             ("dagster-aws", "platforms/foundation-platform/orchestration/deploy/**"),
             ("dagster-aws", "scripts/verify/foundation-dagster-aws.sh"),
         )
@@ -480,8 +470,6 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
                          {*scope.CRATE_JOBS, scope.SUITE_JOB, scope.SUPPLY_CHAIN_JOB, scope.RELEASE_JOB, scope.AWS_IMAGES_JOB})
 
     def test_the_aws_images_check_run_holds_no_write_and_publishes_nothing(self) -> None:
-        # 2026-12-02: release 092c53bf's maintenance check failed on main, where the AWS image checks ran alone. A pull
-        # request that reaches those images runs the same build and checks from main's cache, writing nothing.
         section = self._job_section(scope.AWS_IMAGES_JOB)
         self.assertIn("scripts/deploy/aws-images-build.py --check-only", section)
         self.assertIn("runs-on: ubuntu-24.04-arm", section)
@@ -490,16 +478,13 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, work)
 
-    def test_the_aws_images_run_on_a_main_push_that_reaches_them_and_never_on_a_presubmit(self) -> None:
+    def test_only_a_run_by_hand_bakes_the_aws_images(self) -> None:
         maintenance = "platforms/foundation-platform/orchestration/deploy/Dockerfile.maintenance"
-        document = "platforms/foundation-platform/README.md"
-        self.assertTrue(scope.aws_images_selected("push", [maintenance]))
-        self.assertTrue(scope.aws_images_selected("push", ["scripts/deploy/aws-images-build.py"]))
-        self.assertTrue(scope.aws_images_selected("workflow_dispatch", None))
-        self.assertFalse(scope.aws_images_selected("push", [document]))
-        self.assertIn(scope.AWS_IMAGES_JOB, scope.skipped_jobs(
-            selected=set(), paths=[maintenance], crates_answer="", suites_answer="", event_name="pull_request"))
-        self.assertFalse(scope.aws_images_selected("schedule", [maintenance]))
+        for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                skipped = scope.skipped_jobs(
+                    selected=set(), paths=[maintenance], crates_answer="", suites_answer="", event_name=event)
+                self.assertEqual(scope.AWS_IMAGES_JOB in skipped, event != "workflow_dispatch")
 
     def test_the_release_dry_run_holds_no_write_and_publishes_nothing(self) -> None:
         # The pull request's build reads main's cache and writes nothing anywhere.
@@ -554,18 +539,6 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
         with self.assertRaises(AssertionError):
             self._assert_all_post_selector_steps_are_guarded(gate, mutated)
 
-    def test_step_condition_is_admitted_only_on_the_shared_rust_setup(self) -> None:
-        gate = "static-release-toolchain-windows"
-        section = self._job_section(gate)
-        gate_if = "        if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}\n"
-        for mutated in (
-            section.replace("      - name: Set up Rust\n", "      - name: Restore anything\n", 1),
-            section.replace(f"      - name: Set up Rust\n{gate_if}", "      - name: Set up Rust\n        if: always()\n", 1),
-        ):
-            self.assertNotEqual(section, mutated)
-            with self.assertRaises(AssertionError):
-                self._assert_all_post_selector_steps_are_guarded(gate, mutated)
-
     def _job_section(self, gate: str) -> str:
         start = self.workflow.index(f"  {gate}:\n")
         following = re.search(r"(?m)^  [a-z0-9-]+:\s*$", self.workflow[start + 3 :])
@@ -584,22 +557,6 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
         for step in steps[selector + 1 :]:
             if not step.strip():
                 continue
-            # The shared Rust setup with its cache, and the apt package cache,
-            # carry the gate as a step condition instead: a cache is an action, so it cannot open
-            # with a shell guard, and an unselected run must neither restore nor save it.
-            if "FOUNDATION_CI_GATE_SELECTED == 'true'" in step:
-                self.assertRegex(
-                    step,
-                    r"(?m)^      - name: (Set up Rust|Restore apt package cache)\n"
-                    r"        if: \$\{\{ env\.FOUNDATION_CI_GATE_SELECTED == 'true' \}\}\n",
-                    "only the shared Rust setup and the caches may skip by step condition",
-                )
-                continue
-            # Its save is asked for only by scripts/ci/apt-install.sh, which runs only behind the
-            # gate's shell guard, so an unselected run never sets PERFECTORY_APT_CACHE_SAVE.
-            if re.search(r"(?m)^      - name: Save apt package cache\n", step):
-                self.assertIn("env.PERFECTORY_APT_CACHE_SAVE != ''", step)
-                continue
             self.assertNotRegex(
                 step,
                 r"(?m)^(?:      - |        )uses:",
@@ -607,11 +564,7 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
             )
             if not re.search(r"(?m)^        run:", step):
                 continue
-            guard = (
-                'if ($env:FOUNDATION_CI_GATE_SELECTED -ne "true") {'
-                if gate == "static-release-toolchain-windows"
-                else 'if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then'
-            )
+            guard = 'if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then'
             run_body = step.split("        run:", 1)[1]
             commands = [
                 line.strip()
