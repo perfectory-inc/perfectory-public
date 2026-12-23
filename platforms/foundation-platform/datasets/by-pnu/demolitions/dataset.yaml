@@ -1,0 +1,17 @@
+# 멸실신고. 신고에는 관리번호가 없어 칸이 모두 같은 줄을 한 건으로 본다.
+table: gold.parcel_demolition
+key: [pnu]
+split: sido
+reads:
+  reports:
+    table: silver.building_permit_demolition_loss
+    columns:
+      - demolition_kind_name
+      - demolition_start_date
+      - demolition_end_date
+      - demolition_loss_date
+      - total_floor_area_m2
+      - building_count
+      - main_purpose_name
+      - structure_name
+sql: document.sql

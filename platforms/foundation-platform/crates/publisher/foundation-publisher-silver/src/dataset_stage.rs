@@ -163,6 +163,20 @@ pub fn register_masters() -> anyhow::Result<DatasetStage> {
     )
 }
 
+/// The 멸실신고 of each parcel (`datasets/by-pnu/demolitions`).
+///
+/// # Errors
+/// The folder's definition is refused ([`DatasetStage::of`]).
+pub fn demolitions() -> anyhow::Result<DatasetStage> {
+    DatasetStage::of(
+        include_str!("../../../../datasets/by-pnu/demolitions/dataset.yaml"),
+        &[(
+            "document.sql",
+            include_str!("../../../../datasets/by-pnu/demolitions/document.sql"),
+        )],
+    )
+}
+
 fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contract_by_table_name(table)
         .with_context(|| format!("no lakehouse contract for {table}"))

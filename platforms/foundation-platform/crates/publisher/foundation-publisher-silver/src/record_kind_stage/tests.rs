@@ -7,7 +7,7 @@ use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::kind_versions_stage::KindVersionsStage;
+use crate::{dataset_stage::DatasetStage, kind_versions_stage::KindVersionsStage};
 
 const RECORD_BOUND: u32 = REGISTER_MASTERS.bound;
 
@@ -276,19 +276,15 @@ fn a_partial_run_names_the_pnus_whose_sites_or_parcels_changed() -> anyhow::Resu
 /// The demolition reports remove duplicates and rank on the provider's text and trim only what the
 /// document writes (`building_demolition_silver_to_gold.py`): a report padded with spaces is another
 /// report than the same one unpadded, and both are written trimmed.
-#[test]
-fn demolition_reports_are_distinct_on_the_provider_s_text_and_written_trimmed() -> anyhow::Result<()>
-{
-    let connection = Connection::open_in_memory()?;
-    // The parcels and the code change table; the 총괄표제부 rows are not read here.
-    load(&connection, &sites())?;
+/// Four made-up demolition reports of one parcel, two of them the same report under two keys.
+fn reports() -> String {
     let report = |key: &str, kind: &str, loss: &str| {
         format!(
             "('{key}', '{SITE_PNU}', '{kind}', NULL, NULL, '{loss}', '10', '1', '공장', NULL, \
              '202610', TIMESTAMP '2099-01-02', NULL)"
         )
     };
-    connection.execute_batch(&format!(
+    format!(
         "CREATE OR REPLACE TABLE silver_building_permit_demolition_loss (mgmt_key VARCHAR, pnu VARCHAR, \
            demolition_kind_name VARCHAR, demolition_start_date VARCHAR, demolition_end_date VARCHAR, \
            demolition_loss_date VARCHAR, total_floor_area_m2 VARCHAR, building_count VARCHAR, \
@@ -300,7 +296,16 @@ fn demolition_reports_are_distinct_on_the_provider_s_text_and_written_trimmed() 
         // The same report under two keys: one report.
         report("d3", "멸실", "20210101"),
         report("d4", "멸실", "20210101"),
-    ))?;
+    )
+}
+
+#[test]
+fn demolition_reports_are_distinct_on_the_provider_s_text_and_written_trimmed() -> anyhow::Result<()>
+{
+    let connection = Connection::open_in_memory()?;
+    // The parcels and the code change table; the 총괄표제부 rows are not read here.
+    load(&connection, &sites())?;
+    connection.execute_batch(&reports())?;
     let read = crate::kind_versions_stage::read_for_test(&DEMOLITIONS, &connection, EDITION, "")?;
     assert_eq!(read.rows, 3);
     DEMOLITIONS.build(
@@ -358,44 +363,58 @@ fn demolition_reports_are_distinct_on_the_provider_s_text_and_written_trimmed() 
 }
 
 #[test]
-fn the_dataset_folder_builds_the_rows_of_the_stage_digest_and_all() -> anyhow::Result<()> {
-    use crate::kind_versions_stage::{build_in_parts, read_for_test};
+fn each_dataset_folder_builds_the_rows_of_its_stage_digest_and_all() -> anyhow::Result<()> {
+    use crate::dataset_stage::{demolitions, register_masters};
 
     let connection = Connection::open_in_memory()?;
     load(&connection, &sites())?;
-    // One of the two documents carries a place id, whose digest is made another way.
+    // One parcel carries a place id, whose digest is made another way.
     connection.execute_batch(&format!(
         "INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', 'synthetic-site', '{SITE_PNU}', \
-         '2099-01-01', NULL, 'synthetic-release', TIMESTAMP '2099-01-01');"
+         '2099-01-01', NULL, 'synthetic-release', TIMESTAMP '2099-01-01'); {}",
+        reports()
     ))?;
-    let folder = crate::dataset_stage::register_masters()?;
+    assert_eq!(
+        both(&connection, &REGISTER_MASTERS, &register_masters()?)?,
+        [(2, 1), (0, 0)]
+    );
+    assert_eq!(
+        both(&connection, &DEMOLITIONS, &demolitions()?)?,
+        [(1, 1), (0, 0)]
+    );
+    Ok(())
+}
+
+/// The folder's documents and those of them with a place id, then the rows only the stage and only the folder built.
+fn both(
+    connection: &Connection,
+    stage: &RecordKind,
+    folder: &DatasetStage,
+) -> anyhow::Result<[(i64, i64); 2]> {
+    use crate::kind_versions_stage::{build_in_parts, read_for_test};
+
+    assert_eq!(folder.inputs(), stage.inputs());
     let stages: [(&str, &dyn KindVersionsStage); 2] =
-        [("stage_rows", &REGISTER_MASTERS), ("folder_rows", &folder)];
+        [("stage_rows", stage), ("folder_rows", folder)];
     for (rows, stage) in stages {
-        read_for_test(stage, &connection, EDITION, "")?;
+        read_for_test(stage, connection, EDITION, "")?;
         build_in_parts(
             stage,
-            &connection,
+            connection,
             true,
             "999990000000000001",
             "2099-01-03T00:00:00Z",
         )?;
-        connection.execute_batch(&format!("CREATE TABLE {rows} AS FROM built"))?;
+        connection.execute_batch(&format!("CREATE OR REPLACE TABLE {rows} AS FROM built"))?;
     }
     let pair = |sql: &str| -> anyhow::Result<(i64, i64)> {
         Ok(connection.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?)))?)
     };
-    assert_eq!(
+    Ok([
         pair("SELECT count(*), count(place_id) FROM folder_rows")?,
-        (2, 1)
-    );
-    assert_eq!(
         pair(&crate::row_fold::rows_on_one_side_sql(
             "stage_rows",
-            "folder_rows"
+            "folder_rows",
         ))?,
-        (0, 0)
-    );
-    assert_eq!(folder.inputs(), REGISTER_MASTERS.inputs());
-    Ok(())
+    ])
 }
