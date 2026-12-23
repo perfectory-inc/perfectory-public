@@ -3539,6 +3539,7 @@
       "token-requests": { "cpu": 256, "memory": 512 },
       "secret-reads": { "cpu": 256, "memory": 512 },
       "alarm-history": { "cpu": 256, "memory": 512 },
+      "database-load": { "cpu": 256, "memory": 512 },
       "alarm-drill": { "cpu": 256, "memory": 512 },
       "log-groups": { "cpu": 256, "memory": 512 },
       "rightsizing": { "cpu": 256, "memory": 512 },
