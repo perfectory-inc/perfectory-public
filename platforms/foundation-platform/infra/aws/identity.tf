@@ -100,6 +100,13 @@ locals {
     # The stored passwords it opens, beside the kind it makes: all are off by default, and a kind it does not know refuses
     # its owner. Both stay on, so a sign-in works before and after the kind it makes changes, and after a roll back.
     { name = "ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_VERIFIERS", value = "bcrypt,argon2" },
+    # New passwords, and an older one at its next sign-in, are stored as argon2id over OWASP's least (19 MiB, 2, 1): a
+    # check holds MEMORY KiB, and the task (a quarter of its 1 GiB used at rest) fills near thirty at once. bcrypt 14, its
+    # default, took the task's CPU for 2.5 to 4.2 s a check (measured 2026-12-23).
+    { name = "ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_HASHER_ALGORITHM", value = "argon2id" },
+    { name = "ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_HASHER_MEMORY", value = "32768" },
+    { name = "ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_HASHER_TIME", value = "3" },
+    { name = "ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_HASHER_THREADS", value = "1" },
     { name = "ZITADEL_SAML_DEFAULTLOGINURLV2", value = "${local.identity_service.login_path}/login?samlRequest=" },
   ]
   # A migration may build an index for longer than the login's statement_timeout (identity-bootstrap.sql). The value is
