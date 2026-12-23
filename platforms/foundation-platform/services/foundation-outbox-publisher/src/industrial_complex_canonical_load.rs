@@ -44,6 +44,7 @@ use lakehouse_domain::GOLD_COMPLEX_CATALOG;
 use serde::Serialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use std::collections::BTreeSet;
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -190,9 +191,8 @@ impl CanonicalLoadConfig {
         );
         Ok(Self {
             database_url: settings::required(DATABASE_URL_ENV)?,
-            expected_row_count: settings::one(EXPECTED_ROW_COUNT_ENV)?
-                .map(|value| parse_positive_u64(value.as_str(), EXPECTED_ROW_COUNT_ENV))
-                .transpose()?,
+            expected_row_count: settings::one_parsed::<NonZeroU64>(EXPECTED_ROW_COUNT_ENV)?
+                .map(NonZeroU64::get),
             summary_path: settings::one(SUMMARY_PATH_ENV)?.map(PathBuf::from),
         })
     }
@@ -517,14 +517,6 @@ fn write_summary(path: &Path, summary: &CanonicalLoadSummary) -> anyhow::Result<
         .context("failed to serialize the industrial-complex canonical load summary")?;
     std::fs::write(path, payload)
         .with_context(|| format!("failed to write the summary {}", path.display()))
-}
-
-fn parse_positive_u64(value: &str, name: &str) -> anyhow::Result<u64> {
-    let parsed = value
-        .parse::<u64>()
-        .with_context(|| format!("{name} must be a positive integer"))?;
-    ensure!(parsed > 0, "{name} must be greater than zero");
-    Ok(parsed)
 }
 
 #[cfg(test)]

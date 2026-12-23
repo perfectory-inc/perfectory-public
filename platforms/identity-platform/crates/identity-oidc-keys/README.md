@@ -17,5 +17,4 @@ Identity 플랫폼의 bearer 검증기 둘(스태프 `staff-identity-infrastruct
   토큰이 요청마다 IdP 를 부르게 하지 못합니다.
 - 동시에 온 요청은 받기 하나를 기다립니다.
 
-두 값은 루트 계약 [`tools/token-verification.contract.json`](../../../../tools/token-verification.contract.json)
-이 정하고, `scripts/guard/one-jwks-verifier.py` 가 이 파일의 상수와 계약을 맞춰 보고 다른 곳의 JWKS 받기를 거부합니다.
+두 값은 영역마다 같고, semgrep 규칙 `one-jwks-verifier` 가 다른 곳의 JWKS 받기를 거부합니다.

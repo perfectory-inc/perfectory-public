@@ -15,10 +15,5 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 gongzzang-workspace-hack.workspace = true
 
-[dev-dependencies]
-chrono = { workspace = true }
-sha2 = { workspace = true }
-tempfile = { workspace = true }
-
 [lints]
 workspace = true

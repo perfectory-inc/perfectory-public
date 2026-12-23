@@ -277,14 +277,6 @@ impl IcebergRestCatalog {
         })
     }
 
-    /// This client with `rebuilds` as the run's declared rebuilds in place of its environment's
-    /// (`RebuildBranches`).
-    #[must_use]
-    pub fn with_rebuild_branches(mut self, rebuilds: RebuildBranches) -> Self {
-        self.rebuilds = rebuilds;
-        self
-    }
-
     /// This client with `allowed` as the run's list of tables in place of its environment's (`AllowedTables`).
     #[must_use]
     pub fn with_allowed_tables(mut self, allowed: AllowedTables) -> Self {
@@ -943,31 +935,6 @@ impl IcebergRestCatalog {
                 .map(str::to_owned)
                 .collect()
         }))
-    }
-
-    /// The load identities branch `branch` records: what a resumed load has already staged on
-    /// it. A branch not made yet stages from `main`, so `main`'s are its answer.
-    ///
-    /// # Errors
-    ///
-    /// Returns `LakehouseError` when the catalog cannot be reached.
-    pub async fn load_staged_batch_objects(
-        &self,
-        table_name: lakehouse_domain::TableName,
-        branch: &str,
-    ) -> Result<std::collections::BTreeSet<String>, LakehouseError> {
-        Ok(self
-            .load_table_response(table_name)
-            .await?
-            .map(|payload| {
-                let metadata = &payload.metadata;
-                let head = branch_head(metadata, branch).or_else(|| main_head(metadata));
-                ingested_batch_objects(
-                    lineage(metadata, head).map(|snapshot| &snapshot.summary),
-                    &metadata.properties,
-                )
-            })
-            .unwrap_or_default())
     }
 
     /// The table as this run sees it: as stored, but for a table whose declared rebuild this run writes,

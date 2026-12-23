@@ -35,19 +35,6 @@ pub struct ProviderAcquisitionJob {
     expected_file_name: String,
 }
 
-/// Evidence emitted by an acquisition worker after writing a landing object.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProviderAcquisitionEvidence {
-    /// Internal acquisition job id.
-    pub job_id: String,
-    /// Temporary landing object key, never a final Bronze object key.
-    pub landing_object_key: String,
-    /// Landing object size in bytes.
-    pub size_bytes: u64,
-    /// Optional checksum if the acquisition worker computed one.
-    pub checksum_sha256: Option<String>,
-}
-
 /// Validation error for provider acquisition domain values.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProviderAcquisitionError {
@@ -111,12 +98,6 @@ impl ProviderAcquisitionJob {
     #[must_use]
     pub fn expected_file_name(&self) -> &str {
         &self.expected_file_name
-    }
-
-    /// Acquisition jobs are instructions, not final Bronze source identities.
-    #[must_use]
-    pub const fn is_bronze_identity(&self) -> bool {
-        false
     }
 }
 

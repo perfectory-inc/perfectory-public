@@ -115,7 +115,7 @@ struct BrokenLines {
 /// One lane of the family, derived from its entry.
 #[derive(Debug)]
 pub struct HubFamilyLane {
-    /// The Silver refresh lane and systemd instance name (`housing-permit-unit-outline`).
+    /// The Silver refresh lane's name (`housing-permit-unit-outline`).
     pub id: &'static str,
     /// The family file that holds the entry.
     pub family_file: &'static str,

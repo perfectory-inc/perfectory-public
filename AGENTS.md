@@ -13,12 +13,12 @@
 
 | 바꾼 곳 | 명령 |
 |---|---|
-| 어디든 (push 전) | `python scripts/ci/verify_change.py` — 생성물, 바뀐 셸·Python lint, 바뀐 크레이트 하나 clippy, 바뀐 시험 |
-| Rust 영역 전체 | `cargo xtask verify <foundation\|identity\|intelligence\|gongzzang\|dawneer\|tooling>` (CI 가 돌린다) |
+| 어디든 (push 전) | `python scripts/ci/verify_change.py` — 생성물, 저장소 전체 검사, 바뀐 크레이트 하나 clippy, 바뀐 시험 |
+| Rust 영역 전체 | `cargo xtask verify <foundation\|identity\|gongzzang\|dawneer\|tooling>` (CI 가 돌린다) |
 | `products/gongzzang` 웹 | `pnpm -C products/gongzzang lint && pnpm -C products/gongzzang typecheck && pnpm -C products/gongzzang test` |
 | `consoles/dawneer/web` | `pnpm -C consoles/dawneer/web lint && pnpm -C consoles/dawneer/web test` |
 | 마크다운 링크 | `cargo xtask docs` |
-| 가드 | `bash scripts/guard/monorepo-guard.sh` (실패 대응은 `.claude/skills/respond-to-guard-failure`) |
+| 저장소 전체 검사 | `python scripts/ci/aqua.py exec -- lefthook run checks` — CI 와 같은 목록(`lefthook.yml` 의 `checks`). 규칙은 각 도구의 규칙 파일에 있고, 막히면 코드를 고친다 |
 
 - 노트북에서는 `cargo test` 와 여러 크레이트 빌드를 하지 않는다. 크레이트 하나 clippy 는 빈 RAM 4GB 이상일 때만. 나머지는 CI 가 한다.
 - 결과가 비었거나 한도 오류로 끝난 검사는 통과가 아니다.
@@ -50,7 +50,7 @@
 |---|---|
 | `platforms/foundation-platform` | 필지·건물·산단 카탈로그, 매물·회원의 정본과 API, 공공데이터 수집, 레이크하우스 |
 | `platforms/identity-platform` | 직원·서비스 인증과 인가 |
-| `platforms/intelligence-platform` | 정규화 제안만 (Foundation 에 쓰지 않는다) |
+| `platforms/intelligence-platform` | 문서에서 글자·사실을 뽑는 작업과 AI 노드 설정 |
 | `products/gongzzang` | B2C 제품의 웹과 그 뒤의 API. 매물·회원·카탈로그는 플랫폼의 공개 계약으로만 읽고 쓴다 |
 | `consoles/dawneer` | 직원 콘솔 |
 | `scripts/` · `tools/` · `.github/` | 검증·가드·CI·버전 핀 |

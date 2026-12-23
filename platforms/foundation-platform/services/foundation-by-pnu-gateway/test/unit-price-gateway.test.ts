@@ -8,7 +8,7 @@ import { startGateway } from "./miniflare";
 // A pack-only lane of the contract's `by_pnu_lanes`: it never had objects, so a
 // manifest without section packs is an outage and an object at the base key is never read, whatever
 // the serving binding says. PNUs and snapshot ids sit in the repository-reserved synthetic
-// namespaces (`scripts/guard/public-fixture-safety.py`).
+// namespaces (`tools/semgrep/rules/public-repository-safety.yml`).
 const PNU = "9999900000100000000";
 const GATEWAY = connectionContract.by_pnu_lanes["unit-price"];
 // The lane's document schema is its subject in the schema registry.

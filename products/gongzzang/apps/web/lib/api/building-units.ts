@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type EdgeBuildingProfile, EdgeUnitSchema, fetchBuildingProfile } from "./building-edge";
+import { type EdgeBuildingProfile, EdgeUnitSchema } from "./building-edge";
 
 export const BuildingUnitSchema = EdgeUnitSchema;
 export type BuildingUnit = z.infer<typeof BuildingUnitSchema>;
@@ -17,12 +17,4 @@ export function toBuildingUnitsResponse(
   return {
     units: [...profile.buildings.flatMap((building) => building.units), ...profile.unlinked_units],
   };
-}
-
-export async function fetchBuildingUnits(
-  pnu: string,
-  buildingId?: string | null,
-  signal?: AbortSignal,
-): Promise<BuildingUnitsResponse> {
-  return toBuildingUnitsResponse(await fetchBuildingProfile(pnu, signal), buildingId);
 }

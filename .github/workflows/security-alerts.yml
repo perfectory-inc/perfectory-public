@@ -1,7 +1,6 @@
 name: security-alerts
 # Says which security alerts are open on main: every hour this counts the
-# open Dependabot alerts and code scanning alerts on main by severity, and reads the advisories the nightly Cargo
-# check names (scripts/ci/security_alerts.py). The run fails while anything is open, naming each source in an
+# open Dependabot alerts and code scanning alerts on main by severity (scripts/ci/security_alerts.py). The run fails while anything is open, naming each source in an
 # annotation; when that changes, the `alert` job tells Slack #alerts through the platform's alarm topic
 # (scripts/ci/ci_alert.py; AWS Chatbot, the route the AWS apply alarms take). Until 2026-12-04 the data host's
 # service checks read the same sources and relayed them. A count

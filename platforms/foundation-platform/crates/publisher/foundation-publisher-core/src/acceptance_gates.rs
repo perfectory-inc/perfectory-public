@@ -3,7 +3,7 @@
 //! `contracts/lakehouse/acceptance-gates.contract.json` declares every bound that accepts or
 //! refuses data as one ODCS v3.1.0 `DataQuality` entry: what the gate measures, its numbers, and each
 //! number's unit and reason. A gate's code asks this module for its numbers by the gate's id and
-//! never writes one itself (`scripts/guard/acceptance-gates-come-from-the-list.sh`); the Python
+//! never writes one itself (semgrep rule `acceptance-gate-numbers-come-from-the-list`); the Python
 //! reader is `orchestration/foundation_dagster/acceptance_gates.py`, over the same list. The gate is still
 //! judged where it runs, before anything is written; only its numbers live in the list, with the
 //! tables it judges, on which the code locations declare its check (`crate::pipes::gate_verdict`).
@@ -210,7 +210,7 @@ mod tests {
     fn a_gate_names_the_tables_it_judges_and_whether_it_refuses() -> anyhow::Result<()> {
         assert!(judges("data_go_kr_file_shrink", "silver.port")?);
         assert!(!judges("data_go_kr_file_shrink", "silver.legal_dong_code")?);
-        assert!(!judges("write_amplification", "gold.parcel_panel")?);
+        assert!(!judges("table_rows_by_sido", "gold.parcel_panel")?);
         assert!(refuses("data_go_kr_file_shrink")?);
         assert!(!refuses("parcel_source_resolution")?);
         assert!(judges("no_such_gate", "silver.port").is_err());
@@ -261,7 +261,7 @@ mod tests {
     #[test]
     fn an_undeclared_gate_or_number_is_an_error_not_a_default() {
         assert!(threshold("no_such_gate", "no_such_bound").is_err());
-        assert!(threshold("write_amplification", "no_such_bound").is_err());
-        assert!(argument("write_amplification", "no_such_argument").is_err());
+        assert!(threshold("table_rows_by_sido", "no_such_bound").is_err());
+        assert!(argument("table_rows_by_sido", "no_such_argument").is_err());
     }
 }

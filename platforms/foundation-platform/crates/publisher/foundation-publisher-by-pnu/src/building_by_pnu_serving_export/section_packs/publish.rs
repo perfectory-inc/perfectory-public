@@ -5,12 +5,10 @@
 //!
 //! - **base** — the summaries hold base packs of one generation per section. Every section listed
 //!   must hold exactly the summaries' packs, every row of the Gold snapshot (the count the
-//!   catalog's table metadata records; `PACK_EXPECTED_DOCUMENT_COUNT`, when stated, must agree),
-//!   and a sample of them must read back as the summaries recorded. The **first** base publish
-//!   (no `section_packs` yet) is the cut-over: it also needs the gateway to say it reads
-//!   `section_packs`, the installed scheduled bake to declare that it bakes pack patches (else the
-//!   packs would stop taking daily changes; runbook 7절), and the equality and latency evidence of
-//!   that generation (gate 가, 나), both passing.
+//!   catalog's table metadata records), and a sample of them must read back as the summaries
+//!   recorded. The **first** base publish (no `section_packs` yet) also needs the gateway to say it
+//!   reads `section_packs`, and the installed bake of the lane to run by itself (else the packs
+//!   would stop taking daily changes).
 //! - **patch** — the summaries hold patch `m` of every section, each under the generation the lane
 //!   serves that section from: exactly the change set's upserts as documents and its deletes as
 //!   tombstones.
@@ -23,17 +21,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{ensure, Context};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use super::bake::{summary_schema_version, PackEntry, PackExportSummary};
-use super::{equality, gate};
+use super::sample;
 use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
 use crate::by_pnu_pack::Pack;
-use crate::by_pnu_section_pack_manifest::{
-    CutoverRecord, PackPatch, PartsRef, SectionPacksState, SectionState,
-};
+use crate::by_pnu_section_pack_manifest::{PackPatch, PartsRef, SectionPacksState, SectionState};
 use crate::by_pnu_serving_manifest::{ServedManifest, ServingManifest, StoredManifest};
 use crate::by_pnu_serving_manifest_publish::{self as manifest_publish, gold_table};
 use crate::by_pnu_serving_patch_export::read_pnu_list;
@@ -55,13 +51,11 @@ pub struct PublishConfig {
     /// The export summaries; none for a reflect, which writes no pack.
     pub summary_dir: Option<PathBuf>,
     pub expected_gold_snapshot: String,
-    /// The Gold snapshot's row count as the catalog records it (cross-checked against a stated one).
+    /// The Gold snapshot's row count as the catalog records it.
     pub gold_record_count: Option<u64>,
     /// The installed release's platform tree, whose job list and AWS contract the first pack
     /// publish reads.
     pub installed_release: PathBuf,
-    pub equality_evidence: Option<PathBuf>,
-    pub latency_evidence: Option<PathBuf>,
     pub change_set: Option<ChangeSetPaths>,
 }
 
@@ -106,8 +100,6 @@ impl PublishConfig {
             installed_release: PathBuf::from(
                 env("INSTALLED_RELEASE_PATH")?.unwrap_or_else(|| INSTALLED_RELEASE.to_owned()),
             ),
-            equality_evidence: env("PACK_EQUALITY_EVIDENCE_PATH")?.map(PathBuf::from),
-            latency_evidence: env("PACK_LATENCY_EVIDENCE_PATH")?.map(PathBuf::from),
             change_set,
         })
     }
@@ -120,12 +112,8 @@ impl PublishConfig {
 pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     super::sections::check_contract_sections(lane)?;
     let mut config = PublishConfig::from_env(lane)?;
-    let stated = settings::one(&lane.env("PACK_EXPECTED_DOCUMENT_COUNT"))?
-        .map(|raw| raw.parse::<u64>())
-        .transpose()
-        .context("the expected document count must be a number")?;
     config.gold_record_count =
-        Some(gate::gold_record_count(lane, &config.expected_gold_snapshot, stated).await?);
+        Some(sample::gold_record_count(lane, &config.expected_gold_snapshot).await?);
     let store = ByPnuServingStore::open(lane, &config.output)?;
     let gateway = format!("https://{}", lane.worker_hostname()?);
     let state = publish(&config, &store, &gateway).await?;
@@ -182,7 +170,7 @@ pub async fn publish(
         None => pack_only_envelope(config)?,
     };
     // A whole generation names the documents the edge probe asks this lane for.
-    let mut sample = Vec::new();
+    let mut named = Vec::new();
     let mut state = match &config.summary_dir {
         None => reflected(config, &live)?,
         Some(dir) => {
@@ -199,8 +187,8 @@ pub async fn publish(
                         .iter()
                         .flat_map(|summary| summary.equality.sample_candidates.iter().cloned())
                         .collect();
-                    let size = section_pack_policy()?.cutover_gate.latency_sample_size;
-                    sample = equality::ranked_sample(candidates, size)?;
+                    let size = section_pack_policy()?.gate_sample.size;
+                    named = sample::ranked_sample(candidates, size)?;
                     base(config, store, &live, &summaries, gateway_base_url).await?
                 }
                 Some(patch) => patched(config, store, &live, &summaries, patch).await?,
@@ -220,8 +208,8 @@ pub async fn publish(
         .await?,
     );
     // Before the manifest: a sample that cannot be written stops the publish with nothing moved.
-    if !sample.is_empty() {
-        let body = serde_json::to_vec(&serde_json::json!({ "sample": sample }))?;
+    if !named.is_empty() {
+        let body = serde_json::to_vec(&serde_json::json!({ "sample": named }))?;
         let checksum = format!("{:x}", Sha256::digest(&body));
         let published = published_at_utc.replace(['-', ':'], "");
         let key = crate::r2_layout::by_pnu::gate_sample_key(config.lane, &published, &checksum);
@@ -304,13 +292,24 @@ fn with_packs(
     })
 }
 
+/// Every `*.json` file of `dir`, sorted.
+fn summary_paths(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
+    let mut paths = std::fs::read_dir(dir)
+        .with_context(|| format!("failed to read {}", dir.display()))?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<Result<Vec<_>, _>>()?;
+    paths.retain(|path| path.extension().is_some_and(|ext| ext == "json"));
+    paths.sort();
+    Ok(paths)
+}
+
 /// Every `*.json` export summary of the directory, all of one snapshot and one patch.
 fn read_summaries(
     lane: ByPnuLane,
     dir: &Path,
     expected_snapshot: &str,
 ) -> anyhow::Result<Vec<PackExportSummary>> {
-    let paths = equality::summary_paths(dir)?;
+    let paths = summary_paths(dir)?;
     let mut summaries = Vec::with_capacity(paths.len());
     for path in &paths {
         let summary: PackExportSummary = serde_json::from_slice(&std::fs::read(path)?)
@@ -522,7 +521,6 @@ async fn base(
                 "the first pack publish is one generation of every section"
             );
             require_scheduled_pack_bake(config.lane, &config.installed_release)?;
-            let cutover = cutover_gate(config, generation, snapshot, expected)?;
             let mut state = SectionPacksState {
                 schema_version: policy.manifest_section_packs_schema_version,
                 format_version: policy.format_version,
@@ -539,7 +537,6 @@ async fn base(
                     .map(|name| section_state(name, 0))
                     .collect::<anyhow::Result<_>>()?,
                 patches: Vec::new(),
-                cutover: Some(cutover),
             };
             state.schema_version = state.schema_version_for_sections()?;
             manifest_publish::require_gateway_reads(
@@ -771,48 +768,6 @@ pub fn require_scheduled_pack_bake(lane: ByPnuLane, release: &Path) -> anyhow::R
         lane.name()
     );
     Ok(())
-}
-
-/// Gate (가)+(나) of the first publish, or the refusal naming what is missing.
-fn cutover_gate(
-    config: &PublishConfig,
-    generation: u64,
-    snapshot: &str,
-    expected_documents: u64,
-) -> anyhow::Result<CutoverRecord> {
-    let (Some(equality), Some(latency)) = (&config.equality_evidence, &config.latency_evidence)
-    else {
-        bail!(
-            "the first pack publish is the cut-over: it needs {} and {} of \
-             generation {generation}, both passing",
-            config.lane.env("PACK_EQUALITY_EVIDENCE_PATH"),
-            config.lane.env("PACK_LATENCY_EVIDENCE_PATH")
-        );
-    };
-    let (equality, equality_sha256) = gate::read::<gate::EqualityEvidence>(equality)?;
-    gate::require_equality(
-        config.lane,
-        &equality,
-        generation,
-        snapshot,
-        expected_documents,
-    )?;
-    let (latency, latency_sha256) = gate::read::<gate::LatencyEvidence>(latency)?;
-    let latency_waiver = gate::require_latency_or_waiver(
-        config.lane,
-        &latency,
-        &latency_sha256,
-        generation,
-        &equality,
-    )?;
-    if let Some(waiver) = &latency_waiver {
-        tracing::warn!(lane = config.lane.unit(), waiver = %waiver, "cut-over latency gate waived");
-    }
-    Ok(CutoverRecord {
-        equality_evidence_sha256: equality_sha256,
-        latency_evidence_sha256: latency_sha256,
-        latency_waiver,
-    })
 }
 
 #[derive(Deserialize)]

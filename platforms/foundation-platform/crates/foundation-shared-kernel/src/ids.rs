@@ -96,22 +96,6 @@ id_newtype!(
     "Catalog static vector tile build job identifier."
 );
 id_newtype!(
-    LakehouseStorageNamespaceId,
-    "Lakehouse Registry storage namespace identifier."
-);
-id_newtype!(
-    LakehouseDataAssetId,
-    "Lakehouse Registry data asset identifier."
-);
-id_newtype!(
-    LakehouseDatasetVersionId,
-    "Lakehouse Registry dataset version identifier."
-);
-id_newtype!(
-    LakehouseObjectArtifactId,
-    "Lakehouse Registry object artifact identifier."
-);
-id_newtype!(
     PrincipalId,
     "Opaque Foundation-local identifier for an authorized principal.\n\n\
      A Catalog entity identifier cannot be used where a principal is required.\n\n\

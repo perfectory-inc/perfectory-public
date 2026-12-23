@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "purpose": "Single source of truth for the CPU and memory the release admission gives each container it starts while it builds a release on the production host. scripts/deploy/foundation-release-admission.py reads it from the control checkout; tools/host-memory-budget.contract.json counts it as a one-shot job.",
+  "purpose": "Single source of truth for the CPU and memory the release admission gives each container it starts while it builds a release. scripts/deploy/foundation-release-admission.py reads it.",
   "builders": {
     "publisher": {
       "cpus": 2,

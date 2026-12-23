@@ -11,10 +11,6 @@
 //! reconciled by checksum rather than failed: same content -> idempotent success / recover the
 //! missing row; different content -> fail loud (`ChecksumConflict`, the quarantine terminal). This
 //! is the recoverable commit protocol; see [`BronzeCommitter::commit`].
-//!
-//! This module routes the building-register API-page lane through the seam. The remaining compile
-//! invariants (page-size validation, key-compile collapse, semantic guard) are left as explicit
-//! `// Task:` seams below.
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -24,15 +20,10 @@ use foundation_shared_kernel::ObjectKey;
 use serde_json::Value as JsonValue;
 use uuid::Uuid;
 
-use crate::building_register_bronze_plan::{
-    BuildingRegisterBronzePlanError, BuildingRegisterPageRequest,
-};
 use crate::ports::BronzeIngestUnitOfWork;
-use crate::public_data_bronze_plan::{PublicDataBronzePagePlan, PublicDataPageRequest};
-use crate::real_transaction_bronze_plan::RealTransactionPageRequest;
-use crate::vworld_cadastral_bronze_plan::VWorldCadastralPageRequest;
-use crate::vworld_land_register_bronze_plan::VWorldLandRegisterPageRequest;
-use crate::vworld_ned_bronze_plan::VWorldNedPageRequest;
+use crate::public_data_bronze_plan::{
+    PublicDataBronzePagePlan, PublicDataBronzePlanError, PublicDataPageRequest,
+};
 
 /// The `bronze_object` row of this source at `object_key`, settled against `checksum_sha256`: none ->
 /// `Ok(None)` (the key is the run's to write); the same checksum -> idempotent success (already
@@ -83,16 +74,7 @@ pub enum BronzePayload {
     // post-upload). Do NOT add it in Task 1.
 }
 
-impl BronzePayload {
-    /// Returns the in-memory bytes when this payload is buffered, or `None` for a future streaming
-    /// variant.
-    #[must_use]
-    pub fn as_in_memory_bytes(&self) -> Option<&[u8]> {
-        match self {
-            Self::InMemory(bytes) => Some(bytes),
-        }
-    }
-}
+impl BronzePayload {}
 
 /// A fully-planned, in-memory Bronze object ready to be committed.
 ///
@@ -150,16 +132,10 @@ pub struct StreamingBronzeCommitOutcome {
 /// The committer OWNS the key-compile step: it takes these raw inputs and internally runs
 /// the lane's Bronze plan (via [`PublicDataPageRequest::compile_bronze_page_plan`]) to derive the
 /// object key, checksum, dedupe key, and the `bronze_object` record — instead of the caller
-/// pre-building a [`PlannedBronzeObject`]. This is the single place the upcoming compile-time rules
-/// (canonical page-size validation, operation-collapse, the cadastral scope-key, and the
-/// reserved-partition-key semantic guard) will attach, for EVERY data.go.kr page lane.
-///
-/// Each lane keeps a stable named alias: [`BuildingRegisterCommitInput`] and
-/// [`RealTransactionCommitInput`] (and the upcoming V-World cadastral / NED / land lanes) are just
-/// `Req`-bound aliases of this one struct, so adding a lane adds no new input type.
+/// pre-building a [`PlannedBronzeObject`].
 #[derive(Clone, Debug)]
 pub struct PublicDataPageCommitInput<'a, Req> {
-    /// Stable lowercase source slug, for example `datagokr__building_register_main`.
+    /// Stable lowercase source slug, for example `industrylandorkr__industrial_complex`.
     pub source_slug: &'a str,
     /// Ingestion date recorded as run context (the readable object key is not date-partitioned).
     pub ingest_date: NaiveDate,
@@ -185,9 +161,7 @@ pub struct PublicDataPageCommitInput<'a, Req> {
 ///
 /// The caller still needs the compiled [`PublicDataBronzePagePlan`] downstream (schema-profile
 /// upserts + the run's logical-record / size accounting), so the committer returns it here instead
-/// of forcing the caller to recompile it. The plan type is the SAME for every lane (the per-lane
-/// `*BronzePagePlan` types are aliases of [`PublicDataBronzePagePlan`]), so one outcome type serves
-/// all lanes; [`BuildingRegisterCommitOutcome`] / [`RealTransactionCommitOutcome`] are aliases.
+/// of forcing the caller to recompile it.
 #[derive(Clone, Debug)]
 pub struct PublicDataPageCommitOutcome {
     /// Object key written and recorded.
@@ -201,87 +175,18 @@ pub struct PublicDataPageCommitOutcome {
     pub plan: PublicDataBronzePagePlan,
 }
 
-/// Building-register page commit input: a [`PublicDataPageCommitInput`] bound to the
-/// building-register lane request. Kept as a named alias so the building-register call site is stable.
-pub type BuildingRegisterCommitInput<'a> =
-    PublicDataPageCommitInput<'a, BuildingRegisterPageRequest>;
-
-/// Real-transaction page commit input: a [`PublicDataPageCommitInput`] bound to the real-transaction
-/// lane request. Kept as a named alias so the real-transaction call site is stable.
-pub type RealTransactionCommitInput<'a> = PublicDataPageCommitInput<'a, RealTransactionPageRequest>;
-
-/// V-World NED page commit input: a [`PublicDataPageCommitInput`] bound to the generic V-World NED
-/// lane request. Kept as a named alias so the NED call site is stable.
-pub type VWorldNedCommitInput<'a> = PublicDataPageCommitInput<'a, VWorldNedPageRequest>;
-
-/// V-World cadastral page commit input: a [`PublicDataPageCommitInput`] bound to the V-World
-/// cadastral lane request. Kept as a named alias so the cadastral call site is stable.
-pub type VWorldCadastralCommitInput<'a> = PublicDataPageCommitInput<'a, VWorldCadastralPageRequest>;
-
-/// V-World land-register page commit input: a [`PublicDataPageCommitInput`] bound to the V-World
-/// land-register lane request. Kept as a named alias so the land-register call site is stable.
-pub type VWorldLandRegisterCommitInput<'a> =
-    PublicDataPageCommitInput<'a, VWorldLandRegisterPageRequest>;
-
-/// Building-register page commit outcome.
-///
-/// The compiled plan is a
-/// [`BuildingRegisterBronzePagePlan`](crate::building_register_bronze_plan::BuildingRegisterBronzePagePlan)
-/// (an alias of the shared [`PublicDataBronzePagePlan`]); kept as a named alias so callers read
-/// `BuildingRegisterCommitOutcome` while the underlying type is shared.
-pub type BuildingRegisterCommitOutcome = PublicDataPageCommitOutcome;
-
-/// Real-transaction page commit outcome.
-///
-/// The compiled plan is a
-/// [`RealTransactionBronzePagePlan`](crate::real_transaction_bronze_plan::RealTransactionBronzePagePlan)
-/// (an alias of the shared [`PublicDataBronzePagePlan`]); kept as a named alias so callers read
-/// `RealTransactionCommitOutcome` while the underlying type is shared.
-pub type RealTransactionCommitOutcome = PublicDataPageCommitOutcome;
-
-/// V-World NED page commit outcome.
-///
-/// The compiled plan is a
-/// [`VWorldNedBronzePagePlan`](crate::vworld_ned_bronze_plan::VWorldNedBronzePagePlan) (an alias of
-/// the shared [`PublicDataBronzePagePlan`]); kept as a named alias so callers read
-/// `VWorldNedCommitOutcome` while the underlying type is shared.
-pub type VWorldNedCommitOutcome = PublicDataPageCommitOutcome;
-
-/// V-World cadastral page commit outcome.
-///
-/// The compiled plan is a
-/// [`VWorldCadastralBronzePagePlan`](crate::vworld_cadastral_bronze_plan::VWorldCadastralBronzePagePlan)
-/// (an alias of the shared [`PublicDataBronzePagePlan`]); kept as a named alias so callers read
-/// `VWorldCadastralCommitOutcome` while the underlying type is shared.
-pub type VWorldCadastralCommitOutcome = PublicDataPageCommitOutcome;
-
-/// V-World land-register page commit outcome.
-///
-/// The compiled plan is a
-/// [`VWorldLandRegisterBronzePagePlan`](crate::vworld_land_register_bronze_plan::VWorldLandRegisterBronzePagePlan)
-/// (an alias of the shared [`PublicDataBronzePagePlan`]); kept as a named alias so callers read
-/// `VWorldLandRegisterCommitOutcome` while the underlying type is shared.
-pub type VWorldLandRegisterCommitOutcome = PublicDataPageCommitOutcome;
-
 /// Error returned by a Bronze commit.
 #[derive(Debug, thiserror::Error)]
 pub enum BronzeCommitError {
     /// The raw page identity could not be compiled into a Bronze object key/plan.
     ///
     /// Raised before any storage write or metadata record: the committer owns the key-compile step,
-    /// so an invalid request (e.g. malformed region code) surfaces here. The later page-size,
-    /// operation-collapse, cadastral scope-key, and semantic-guard rules attach to this same compile
-    /// step and will surface through this variant too.
-    ///
-    /// The source type is the shared [`PublicDataBronzePlanError`] every data.go.kr page lane's plan
-    /// returns (`BuildingRegisterBronzePlanError` and `RealTransactionBronzePlanError` are both
-    /// aliases of it), so this one variant carries the compile failure for every lane the committer
-    /// owns the key-compile for.
+    /// so an invalid request surfaces here.
     #[error("failed to compile Bronze object plan: {source}")]
     Plan {
         /// Underlying per-lane Bronze plan error.
         #[source]
-        source: BuildingRegisterBronzePlanError,
+        source: PublicDataBronzePlanError,
     },
     /// The object storage write failed before the metadata row could be recorded.
     #[error("failed to write Bronze object to storage: {key}: {source}")]
@@ -928,16 +833,8 @@ impl BronzeCommitter {
     /// The committer owns the key-compile step: it runs the lane's Bronze plan through
     /// [`PublicDataPageRequest::compile_bronze_page_plan`] to derive the object key, checksum, dedupe
     /// key, and the `bronze_object` record, then routes the result through the SAME shared
-    /// [`commit`](Self::commit) write+record+recovery core. Behaviour is identical to the previous
-    /// per-lane `commit_<lane>_page` methods: same object key, same bytes, same recorded row, same
-    /// recovery semantics, same error messages — only the duplicated body is now collapsed to one.
-    ///
-    /// This is the single place the upcoming per-lane compile-time rules (canonical page-size
-    /// validation, operation-collapse, the cadastral scope-key, and the reserved-partition-key
-    /// semantic guard) attach — they will run inside the lane's `compile_bronze_page_plan` (or the
-    /// shared `plan_public_data_bronze_page` it delegates to), derived here before the write, so this
-    /// one generic method does not block them. Adding the remaining V-World cadastral / NED / land
-    /// page lanes is therefore a new [`PublicDataPageRequest`] impl, not a new commit method.
+    /// [`commit`](Self::commit) write+record+recovery core. A new page lane is a new
+    /// [`PublicDataPageRequest`] impl, not a new commit method.
     ///
     /// # Errors
     ///
@@ -957,10 +854,8 @@ impl BronzeCommitter {
         Uow: BronzeIngestUnitOfWork + ?Sized,
         Req: PublicDataPageRequest,
     {
-        // The committer's owned key-compile: each lane supplies its provider partition shape +
-        // validation + logical-items pointer + candidate-key suffixes through the trait, producing the
-        // SHARED page plan. The page-size / operation-collapse / cadastral-scope / semantic-guard rules
-        // plug in INSIDE this compile (the lane impl or its shared `plan_public_data_bronze_page`).
+        // Each lane supplies its partition shape, validation, logical-items pointer and candidate-key
+        // suffixes through the trait.
         let mut plan = input
             .request
             .compile_bronze_page_plan(
@@ -1018,109 +913,6 @@ impl BronzeCommitter {
             bronze_object_id,
             plan,
         })
-    }
-
-    /// Commits one building-register page — a thin wrapper over the generic
-    /// [`commit_public_data_page`](Self::commit_public_data_page) that keeps the building-register
-    /// call site stable. The duplicated commit body lives ONCE, in the generic.
-    ///
-    /// # Errors
-    ///
-    /// See [`commit_public_data_page`](Self::commit_public_data_page).
-    pub async fn commit_building_register_page<Writer, Uow>(
-        &self,
-        writer: &Writer,
-        uow: &Uow,
-        input: BuildingRegisterCommitInput<'_>,
-    ) -> Result<BuildingRegisterCommitOutcome, BronzeCommitError>
-    where
-        Writer: BronzeRawObjectWriter + ?Sized,
-        Uow: BronzeIngestUnitOfWork + ?Sized,
-    {
-        self.commit_public_data_page(writer, uow, input).await
-    }
-
-    /// Commits one real-transaction page — a thin wrapper over the generic
-    /// [`commit_public_data_page`](Self::commit_public_data_page) that keeps the real-transaction
-    /// call site stable. The duplicated commit body lives ONCE, in the generic.
-    ///
-    /// # Errors
-    ///
-    /// See [`commit_public_data_page`](Self::commit_public_data_page).
-    pub async fn commit_real_transaction_page<Writer, Uow>(
-        &self,
-        writer: &Writer,
-        uow: &Uow,
-        input: RealTransactionCommitInput<'_>,
-    ) -> Result<RealTransactionCommitOutcome, BronzeCommitError>
-    where
-        Writer: BronzeRawObjectWriter + ?Sized,
-        Uow: BronzeIngestUnitOfWork + ?Sized,
-    {
-        self.commit_public_data_page(writer, uow, input).await
-    }
-
-    /// Commits one generic V-World NED page — a thin wrapper over the generic
-    /// [`commit_public_data_page`](Self::commit_public_data_page) that keeps the NED call site
-    /// stable. The duplicated commit body lives ONCE, in the generic.
-    ///
-    /// # Errors
-    ///
-    /// See [`commit_public_data_page`](Self::commit_public_data_page).
-    pub async fn commit_vworld_ned_page<Writer, Uow>(
-        &self,
-        writer: &Writer,
-        uow: &Uow,
-        input: VWorldNedCommitInput<'_>,
-    ) -> Result<VWorldNedCommitOutcome, BronzeCommitError>
-    where
-        Writer: BronzeRawObjectWriter + ?Sized,
-        Uow: BronzeIngestUnitOfWork + ?Sized,
-    {
-        self.commit_public_data_page(writer, uow, input).await
-    }
-
-    /// Commits one V-World cadastral page — a thin wrapper over the generic
-    /// [`commit_public_data_page`](Self::commit_public_data_page) that keeps the cadastral call site
-    /// stable. The duplicated commit body lives ONCE, in the generic; the cadastral lane's redesigned
-    /// object key (human-readable `attr_filter` scope, no `operation`/`filter_kind`/`size` segments)
-    /// is produced inside its `compile_bronze_page_plan`, so routing it here gives it
-    /// `CreateOnly` + the recoverable commit protocol for free.
-    ///
-    /// # Errors
-    ///
-    /// See [`commit_public_data_page`](Self::commit_public_data_page).
-    pub async fn commit_vworld_cadastral_page<Writer, Uow>(
-        &self,
-        writer: &Writer,
-        uow: &Uow,
-        input: VWorldCadastralCommitInput<'_>,
-    ) -> Result<VWorldCadastralCommitOutcome, BronzeCommitError>
-    where
-        Writer: BronzeRawObjectWriter + ?Sized,
-        Uow: BronzeIngestUnitOfWork + ?Sized,
-    {
-        self.commit_public_data_page(writer, uow, input).await
-    }
-
-    /// Commits one V-World land-register page — a thin wrapper over the generic
-    /// [`commit_public_data_page`](Self::commit_public_data_page) that keeps the land-register call
-    /// site stable. The duplicated commit body lives ONCE, in the generic.
-    ///
-    /// # Errors
-    ///
-    /// See [`commit_public_data_page`](Self::commit_public_data_page).
-    pub async fn commit_vworld_land_register_page<Writer, Uow>(
-        &self,
-        writer: &Writer,
-        uow: &Uow,
-        input: VWorldLandRegisterCommitInput<'_>,
-    ) -> Result<VWorldLandRegisterCommitOutcome, BronzeCommitError>
-    where
-        Writer: BronzeRawObjectWriter + ?Sized,
-        Uow: BronzeIngestUnitOfWork + ?Sized,
-    {
-        self.commit_public_data_page(writer, uow, input).await
     }
 }
 

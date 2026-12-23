@@ -44,7 +44,7 @@ use super::super::{
 use super::expansion::{self, ExpansionProbe, Probe};
 use super::sections::{self, PackDocument, PackProvenance, Renderer};
 use super::takeover::{BasinReader, BasinServed, Explained, Takeover, TakeoverCheck};
-use super::{gate, read};
+use super::{read, sample};
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_pack;
 use crate::by_pnu_section_pack_manifest::SectionPacksState;
@@ -133,7 +133,7 @@ pub struct BakeConfig {
     pub expected_gold_snapshot: Option<String>,
     pub max_concurrency: usize,
     pub summary_path: PathBuf,
-    /// Sample candidates per million PNUs (`gate::candidate_rate` of the Gold's record count);
+    /// Sample candidates per million PNUs (`sample::candidate_rate` of the Gold's record count);
     /// `None` is the contract's rate.
     pub sample_candidates_per_million: Option<u64>,
     /// Where each finished dong is recorded, so a run stopped inside a shard resumes at the dong.
@@ -530,7 +530,7 @@ pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result
         )
         .await?;
         summary.gold_record_count =
-            Some(gate::gold_record_count(lane, &snapshot.snapshot_id.to_string(), None).await?);
+            Some(sample::gold_record_count(lane, &snapshot.snapshot_id.to_string()).await?);
         write_summary(&config.summary_path, &summary)?;
         return Ok(());
     }
@@ -561,8 +561,8 @@ pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result
         ),
         None => None,
     };
-    // A small lane draws its candidates at a rate that still yields gate (나)'s sample.
-    config.sample_candidates_per_million = Some(gate::candidate_rate(gold_record_count)?);
+    // A small lane draws its candidates at a rate that still yields the gate sample.
+    config.sample_candidates_per_million = Some(sample::candidate_rate(gold_record_count)?);
     let mut summary = bake(
         &config,
         &store,
@@ -672,7 +672,7 @@ pub(super) async fn scan(
             .cloned()
             .collect::<Vec<_>>();
         let live =
-            gate::gold_record_count(config.lane, &snapshot.snapshot_id.to_string(), None).await?;
+            sample::gold_record_count(config.lane, &snapshot.snapshot_id.to_string()).await?;
         (current, live)
     } else {
         let live = rows.live_record_count();

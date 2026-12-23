@@ -1,27 +1,21 @@
 #!/usr/bin/env bash
-# The repository's OSV gate.
+# The repository's one advisory check (RustSec is in OSV), under the one allow list osv-scanner.toml.
 #
-#   osv-scan.sh               a pull request, a merge group or a push to main (CHANGE_SCOPE_EVENT,
-#                             CHANGE_SCOPE_BASE: the push's `before`) is judged by OSV-Scanner's own PR
-#                             mode: the pinned upstream image scans the tracked lockfiles at the change's
-#                             base and at its head, each under its own osv-scanner.toml, and its
-#                             osv-reporter fails only on what the head adds. A push decides a deploy
-#                             (scripts/deploy/release_checks.py), so an advisory published today on code
-#                             main already had must not fail it (2026-12-01: seven did, every deploy
-#                             after ec6cf85e was refused). The runs that report (schedule, manual) scan
-#                             everything, `cargo xtask ci osv-gate`, whose `advisory` annotations page
-#                             #alerts; they decide no deploy.
-#   osv-scan.sh sarif <path>  the full scan of the checkout as SARIF, for code scanning; findings are
-#                             not a failure, a scan that did not complete is.
+#   osv-scan.sh               what a change brings: OSV-Scanner's own PR mode scans the tracked lockfiles at the
+#                             change's base and at its head and fails only on what the head adds. A push decides
+#                             a deploy (scripts/deploy/release_checks.py), so an advisory published today on
+#                             code main already had must not fail it (2026-12-01: every deploy was refused).
+#   osv-scan.sh sarif <path>  what main has: the full scan as SARIF, which dependency-advisories.yml files as
+#                             code scanning alerts every day. Findings are not a failure, a scan that did not
+#                             complete is.
 #
 # Upstream's reusable PR workflow checks out $GITHUB_BASE_REF, which GitHub sets only for pull
-# requests: in a merge group it would compare the head with itself. This runs the same two binaries
-# with the base commit the event names.
+# requests. This runs the same two binaries with the base commit the event names.
 set -euo pipefail
 
 OSV_IMAGE="ghcr.io/google/osv-scanner-action:v2.7.1@sha256:3fa25659351c9a5527b30d73b6f3c2ee0bcac106d6220948211d87379d08f243"
 REPORT=target/supply-chain/osv-report.json
-# Every lockfile kind the repository tracks; tools/xtask/src/ci.rs OSV_LOCKFILES is the same list (its test).
+# Every lockfile kind the repository tracks.
 # OSV-Scanner reads any *.txt whose name holds `requirements` as pip's (uv pip compile's requirements-aws.txt and kin).
 LOCKFILES=('*Cargo.lock' '*pnpm-lock.yaml' '*requirements*.txt')
 
@@ -77,20 +71,22 @@ IFS=$'\t' read -r CHANGE_SCOPE_EVENT CHANGE_SCOPE_BASE <<<"$scope"
 
 case "${CHANGE_SCOPE_EVENT:-}" in
   pull_request | push) ;;
-  *) exec cargo xtask ci osv-gate --report-path "$REPORT" ;;
+  *)
+    echo "osv-scan: $CHANGE_SCOPE_EVENT changes nothing; dependency-advisories.yml scans the whole tree"
+    exit 0
+    ;;
 esac
 
-# A gate that can no longer fail would pass every change: a planted advisory must be refused first
-# (smallvec 1.6.0 is RUSTSEC-2021-0003).
+# A gate that can no longer fail would pass every change: a planted lodash 4.17.20 must be refused first. It stands in
+# the second document of a pnpm 12 lockfile, which OSV-Scanner 2.5.0 did not read.
 mkdir -p "$work/planted"
 git -C "$work/planted" init --quiet
-printf '%s\n' 'version = 3' '' '[[package]]' 'name = "smallvec"' 'version = "1.6.0"' \
-  'source = "registry+https://github.com/rust-lang/crates.io-index"' >"$work/planted/Cargo.lock"
+cp tools/osv-gate/planted-two-document-pnpm-lock.yaml.fixture "$work/planted/pnpm-lock.yaml"
 : >"$work/planted/osv-scanner.toml"
-git -C "$work/planted" add Cargo.lock osv-scanner.toml
+git -C "$work/planted" add pnpm-lock.yaml osv-scanner.toml
 scanner "$work/planted" json planted.json || true
 if reporter "" planted.json >/dev/null 2>&1; then
-  echo "::error::OSV-Scanner's PR mode passed a planted advisory (smallvec 1.6.0), so it cannot judge this change"
+  echo "::error::OSV-Scanner's PR mode passed a planted advisory (lodash 4.17.20), so it cannot judge this change"
   exit 1
 fi
 
@@ -101,7 +97,10 @@ trap 'git worktree remove --force "$work/base"' EXIT
 
 scanner "$work/base" json old.json
 scanner "$PWD" json new.json
-# The npm fix proposal (cargo xtask npm prepare-advisory-fix) reads the head's findings.
+# The run keeps the head's findings as an artifact.
 mkdir -p "${REPORT%/*}"
 cp "$work/out/new.json" "$REPORT"
-reporter old.json new.json
+reporter old.json new.json || {
+  echo "::error::An npm package: run 'pnpm audit --fix' and then 'pnpm install' beside its pnpm-lock.yaml; pnpm writes the floor into pnpm-workspace.yaml."
+  exit 1
+}

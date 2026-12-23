@@ -3,10 +3,7 @@
 //! `#[arg(long = "…", env = NAME, value_parser = non_blank)]`: clap parses it, and it is described from the
 //! same declaration.
 //!
-//! What a command needs is what `describe-requirements` answers ([`requirements`]) and what clap refuses a
-//! run without, so the two cannot drift apart. 2026-11-21..24 the parcel registry's steps had moved into the
-//! publisher, which reads the lakehouse writer keys, while its unit loaded no file that holds them: nothing
-//! compared what the code reads with what the unit is given, and every run failed.
+//! What a command needs is what clap refuses a run without; [`requirements`] reads the same declaration.
 //!
 //! clap has no environment-only argument: one without `long` or `short` is positional (clap_builder 4.6.7
 //! `Arg::is_positional`), so every setting has a long name, its environment name without
@@ -26,7 +23,7 @@ pub mod prefixes {
 
 use std::collections::BTreeMap;
 
-use clap::error::{ContextKind, ContextValue, ErrorKind};
+use clap::error::{ContextKind, ContextValue};
 use clap::{Args, Command, FromArgMatches};
 
 /// The value parser of every setting: the value trimmed, a blank one refused.
@@ -285,50 +282,10 @@ pub fn requirements(command: &Command) -> Vec<String> {
     lines
 }
 
-/// The settings `command` and its subcommands declare whose value the process environment holds and
-/// clap refuses, each as `NAME: reason` without its value; a missing one is not looked for.
-///
-/// The deploy asks this of the new release against each environment file of the host before it switches
-/// (`check-settings`), so a blank or unusable value fails the deploy and not the running service.
-#[must_use]
-pub fn unusable(command: &Command) -> Vec<String> {
-    let mut found = Vec::new();
-    collect_unusable(&named(command.clone()), &mut found);
-    found.sort();
-    found.dedup();
-    found
-}
-
-fn collect_unusable(command: &Command, found: &mut Vec<String>) {
-    for sub in command.get_subcommands() {
-        collect_unusable(sub, found);
-    }
-    for arg in command.get_arguments() {
-        let Some(name) = arg.get_env().and_then(|name| name.to_str()) else {
-            continue;
-        };
-        // The setting alone, read from the environment as its command reads it: nothing else is
-        // required, and an unset one is not an error.
-        let alone = Command::new("check").no_binary_name(true).arg(
-            clap::Arg::new("value")
-                .long("value")
-                .env(name.to_owned())
-                .value_parser(arg.get_value_parser().clone())
-                .action(clap::ArgAction::Set),
-        );
-        if let Err(error) = alone.try_get_matches_from(std::iter::empty::<String>()) {
-            let reason = match (error.kind(), std::error::Error::source(&error)) {
-                (ErrorKind::InvalidUtf8, _) => "is not UTF-8".to_owned(),
-                (_, Some(source)) => source.to_string(),
-                (kind, None) => kind.to_string(),
-            };
-            found.push(format!("{name}: {reason}"));
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use clap::error::ErrorKind;
+
     use super::*;
 
     #[derive(Args, Debug, Eq, PartialEq)]
@@ -412,18 +369,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_held_value_clap_refuses_is_named_without_the_value() {
-        let command = Command::new("program").subcommand(
-            Command::new("one").arg(
-                clap::Arg::new("synthetic")
-                    .long("synthetic")
-                    .env("PATH")
-                    .value_parser(|_: &str| Err::<String, _>("refused".to_owned())),
-            ),
-        );
-        assert_eq!(unusable(&command), ["PATH: refused"]);
-    }
     #[test]
     fn a_setting_named_at_run_time_is_read_and_a_missing_one_refused_by_name() {
         let given = load_args([setting("PATH").required(true)]);

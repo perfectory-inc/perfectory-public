@@ -6,7 +6,6 @@
         "consoles/dawneer/**",
         "platforms/foundation-platform/generated/openapi/lineage-review.v1.json",
         "tools/xtask/**",
-        "scripts/ci/apt-install.sh",
         ".cargo/config.toml",
         "rust-toolchain.toml",
         "platforms/foundation-platform/generated/openapi/catalog.v1.json",
@@ -17,24 +16,11 @@
         "tools/biome/**"
       ]
     },
-    "intelligence-ci.yml": {
-      "paths": [
-        "platforms/intelligence-platform/**",
-        "tools/xtask/**",
-        "scripts/ci/apt-install.sh",
-        ".cargo/config.toml",
-        "rust-toolchain.toml",
-        "platforms/identity-platform/generated/openapi/identity.v1.json",
-        "platforms/identity-platform/config/workload-principal-policy.v1.json",
-        "platforms/foundation-platform/config/land-categories.contract.json"
-      ]
-    },
     "identity-ci.yml": {
       "paths": [
         "platforms/identity-platform/**",
         "platforms/foundation-platform/config/identity-route-policies.contract.json",
         "tools/xtask/**",
-        "scripts/ci/apt-install.sh",
         "scripts/ci/docker-pull.sh",
         ".cargo/config.toml",
         "rust-toolchain.toml"
@@ -44,7 +30,6 @@
       "paths": [
         "products/gongzzang/**",
         "tools/xtask/**",
-        "scripts/ci/apt-install.sh",
         ".cargo/config.toml",
         "rust-toolchain.toml",
         "platforms/foundation-platform/config/r2-connections.contract.json",
@@ -69,6 +54,7 @@
     "gongzzang-frontend.yml": {
       "paths": [
         "e2e/**",
+        "tools/technology-versions.contract.json",
         "products/gongzzang/apps/web/**",
         "products/gongzzang/packages/ui/**",
         "products/gongzzang/migrations/**",
@@ -125,7 +111,6 @@
     "gongzzang-walking-skeleton.yml": {
       "paths": [
         "products/gongzzang/**",
-        "scripts/ci/apt-install.sh",
         "tools/xtask/**",
         ".cargo/config.toml",
         "rust-toolchain.toml",
@@ -150,11 +135,6 @@
         "@foundation-release-build.yml",
         ".github/workflows/foundation-release-build.yml",
         "scripts/verify/foundation-dagster-aws.sh",
-        "scripts/ci/foundation_postgres_production_shape.py",
-        "scripts/ci/test_foundation_postgres_production_shape.py",
-        "scripts/ci/production-shape-fetch.py",
-        "scripts/ci/test_production_shape_fetch.py",
-        "scripts/ci/test_parcel_promotions_check.py",
         ".github/workflows/audit-events.yml",
         "consoles/dawneer/server/src/main.rs",
         "platforms/identity-platform/services/identity-api/src/state.rs",
@@ -165,10 +145,7 @@
         "docs/technology-stack.md",
         "deny.toml",
         "tools/xtask/**",
-        "scripts/ci/apt-install.sh",
         ".cargo/config.toml",
-        "tools/container-images.env",
-        "tools/host-memory-budget.contract.json",
         "tools/technology-versions.contract.json",
         "tools/biome/**",
         "scripts/ci/aqua.py",
@@ -255,20 +232,12 @@
         ".github/workflows/cloudflare-apply.yml",
         "scripts/github/**",
         "scripts/ci/fetch_pinned.py",
-        "scripts/ci/actionlint.sh",
-        "compose.verify-image.yml",
-        ".dockerignore",
-        "tools/verify-image/**",
-        "scripts/ci/parcel-promotions-check.py",
-        "scripts/guard/migration-approval-gates.py",
         "tools/*.json",
         "tools/*.env",
-        "tools/ci/migration-approval-gates.contract.json",
         "tools/github/**",
         "tools/sigstore/**",
         "rust-toolchain.toml",
         "scripts/tiles/**",
-        "scripts/ci/ci_time_budget.py",
         ".github/workflows/foundation-ci.yml",
         "scripts/catalog/declared_definitions.py",
         "scripts/catalog/definition.v1.schema.json",
@@ -295,12 +264,12 @@
     "monorepo-guard.yml": {
       "reason": "Repository-wide invariants (layout, versions, workflow policy, supply chain) read every area.",
       "owns": [
-        "scripts/guard/**",
         "scripts/github/**",
         "tools/github/**",
         "lefthook.yml",
         "REUSE.toml",
-        "LICENSES/**"
+        "LICENSES/**",
+        "platforms/intelligence-platform/**"
       ]
     }
   },
@@ -342,8 +311,6 @@
         "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json",
         "platforms/foundation-platform/orchestration/jobs.v1.json",
         "platforms/foundation-platform/orchestration/redaction/redact.py",
-        "platforms/foundation-platform/scripts/ops/data-quality-check.py",
-        "platforms/foundation-platform/scripts/ops/internal_http.py",
         "scripts/verify/foundation-dagster-aws.sh",
         "platforms/foundation-platform/jobs/**",
         "platforms/foundation-platform/datasets/**",
@@ -377,7 +344,6 @@
       "scripts/ci/aqua.py",
       "tools/pinned-artifacts.json",
       "scripts/ci/rust-setup.sh",
-      "scripts/ci/apt-install.sh",
       "scripts/ci/generate-declared.sh"
     ],
     "run_all_in_workspace": [
@@ -394,668 +360,5 @@
         "platforms/foundation-platform/config/lakekeeper-prod.contract.json"
       ]
     }
-  },
-  "guards": {
-    "$comment": "The one ordered list of guards scripts/guard/monorepo-guard.sh runs. `paths`: what can change the guard's verdict; its own script and .py, every repository file its scripts name (followed through named scripts), and for <guard>-self-test the scripts of <guard>, reads, are inputs without being listed. `always`: the guard reads every change, and why, with `budget_seconds`: what it may take on a CI runner, at most 60 (the runner fails a CI sweep over it). A pull request, and a push read as one, runs the guards whose inputs it touches; main, the daily run, a manual or local run, an unknown comparison, or a change to the runner, scripts/guard/lib or a selector run every guard; an edit of this file runs, besides, the guards whose entry it added or edited (2026-12-02/03: every edit ran all of them and required/repository hit its time limit). Checked by scripts/ci/test_guard_scope.py.",
-    "job_minutes": 35,
-    "job_minutes_measured": "required/repository's time limit (.github/workflows/monorepo-guard.yml, checked by scripts/ci/guard_scope.py). A run of every guard (the nightly, a change to the runner or a selector), 2026-11-25..12-01: 16.0-18.6 min finished (5 runs); prometheus-rules-pass-their-tests-self-test 358-622 s is the slowest guard. 2026-12-02: apt-install-self-test's snapshot case read sixteen indexes from snapshot.ubuntu.com for 13+ min and #1906 was cancelled; it reads one now (measured 2.06 MB in 21 s against 34.3 MB in 256 s). A narrowed pull request run takes 2.5-5 min.",
-    "run": [
-      {
-        "name": "hook-isolation-self-test",
-        "always": "Re-runs fixture-building self-tests under a poisoned GIT_DIR; any guard change can break isolation.",
-        "budget_seconds": 10
-      },
-      {
-        "name": "static-release-toolchain-ssot-self-test",
-        "paths": [
-          "scripts/tiles/**",
-          "platforms/foundation-platform/config/static-release-toolchain.contract.json"
-        ]
-      },
-      {
-        "name": "static-release-toolchain-ssot",
-        "always": "Any tracked file may restate a pinned static-release tool version or digest.",
-        "budget_seconds": 10
-      },
-      {
-        "name": "backend-profile-consistency",
-        "paths": [
-          "platforms/foundation-platform/**",
-          ".github/workflows/foundation-ci.yml",
-          "docs/technology-stack.md"
-        ]
-      },
-      {
-        "name": "backend-profile-consistency-self-test",
-        "paths": []
-      },
-      {
-        "name": "r2-env-namespace-consistency",
-        "paths": [
-          "platforms/**",
-          "scripts/**",
-          "docs/**",
-          "tools/**",
-          ".github/**"
-        ]
-      },
-      {
-        "name": "r2-env-namespace-consistency-self-test",
-        "paths": [
-          "platforms/foundation-platform/config/**",
-          "platforms/foundation-platform/.env.example"
-        ]
-      },
-      {
-        "name": "environment-variable-naming-self-test",
-        "paths": [
-          "platforms/foundation-platform/config/**"
-        ]
-      },
-      {
-        "name": "environment-variable-naming",
-        "paths": [
-          "platforms/foundation-platform/**",
-          "scripts/**",
-          ".github/**",
-          "tools/**",
-          "docs/**"
-        ]
-      },
-      {
-        "name": "migration-naming-self-test",
-        "paths": []
-      },
-      {
-        "name": "migration-naming",
-        "paths": [
-          "products/*/migrations/**",
-          "platforms/*/migrations/**"
-        ]
-      },
-      {
-        "name": "migrations-go-forward-only-self-test",
-        "paths": []
-      },
-      {
-        "name": "migrations-go-forward-only",
-        "paths": [
-          "**/migrations/*.sql"
-        ]
-      },
-      {
-        "name": "migrations-apply-on-postgres-self-test",
-        "paths": []
-      },
-      {
-        "name": "migrations-apply-on-postgres",
-        "paths": [
-          "**/migrations/*.sql"
-        ]
-      },
-      {
-        "name": "unique-package-names",
-        "paths": [
-          "**/Cargo.toml"
-        ]
-      },
-      {
-        "name": "semgrep-rules-self-test",
-        "paths": [
-          "tools/semgrep/**",
-          "aqua.yaml"
-        ]
-      },
-      {
-        "name": "semgrep-rules",
-        "always": "Code-pattern rules (tools/semgrep/rules) span every language and area, so any tracked file can match one.",
-        "budget_seconds": 60
-      },
-      {
-        "name": "parcel-edition-promotion-is-readiness-gated-self-test",
-        "paths": [
-          "@parcel-edition-promotion-is-readiness-gated"
-        ]
-      },
-      {
-        "name": "parcel-edition-promotion-is-readiness-gated",
-        "paths": [
-          "platforms/foundation-platform/scripts/lakehouse/jobs/**",
-          "platforms/foundation-platform/datasets/silver/parcel-boundary/vworld-parcel-source-objects.json"
-        ]
-      },
-      {
-        "name": "package-publication-policy-self-test",
-        "paths": []
-      },
-      {
-        "name": "public-fixture-safety-self-test",
-        "paths": []
-      },
-      {
-        "name": "public-doc-boundary-self-test",
-        "paths": []
-      },
-      {
-        "name": "tracked-blob-sizes-self-test",
-        "paths": []
-      },
-      {
-        "name": "public-repository-safety",
-        "always": "Public-tree hygiene: any tracked path or content may leak private evidence.",
-        "budget_seconds": 30
-      },
-      {
-        "name": "tracked-paths-are-portable-self-test",
-        "paths": []
-      },
-      {
-        "name": "tracked-paths-are-portable",
-        "always": "Every tracked path must check out on every OS; any change can add a path.",
-        "budget_seconds": 10
-      },
-      {
-        "name": "container-runtime-policy-self-test",
-        "paths": [
-          "tools/conftest/**",
-          "aqua.yaml",
-          "scripts/tiles/**",
-          "platforms/foundation-platform/config/static-release-toolchain.contract.json",
-          "tools/container-images.env"
-        ]
-      },
-      {
-        "name": "container-runtime-policy",
-        "always": "Every compose file, Dockerfile and shell script in any area may pull an image or publish a port.",
-        "budget_seconds": 30
-      },
-      {
-        "name": "every-container-has-a-memory-cap-self-test",
-        "paths": [
-          "tools/host-memory-budget.contract.json",
-          "tools/conftest/compose/host.rego",
-          "tools/conftest/compose/host_test.rego",
-          "scripts/ci/compose_model.py",
-          "scripts/ci/unit_memory.py"
-        ]
-      },
-      {
-        "name": "every-container-has-a-memory-cap",
-        "always": "Walks the whole tree for compose files; any area may add a service.",
-        "budget_seconds": 30
-      },
-      {
-        "name": "runtime-secrets-contract-self-test",
-        "paths": []
-      },
-      {
-        "name": "runtime-secrets-contract",
-        "paths": [
-          "platforms/foundation-platform/config/**",
-          "platforms/foundation-platform/infra/systemd/**",
-          "platforms/foundation-platform/scripts/**",
-          "platforms/foundation-platform/docs/**",
-          "platforms/foundation-platform/orchestration/**"
-        ]
-      },
-      {
-        "name": "credential-names-self-test",
-        "paths": [
-          "platforms/foundation-platform/config/runtime-secrets.contract.json",
-          "platforms/foundation-platform/scripts/deploy/runtime_secrets.py"
-        ]
-      },
-      {
-        "name": "credential-names",
-        "always": "Reads every tracked file for a credential-shaped FOUNDATION_PLATFORM_ name.",
-        "budget_seconds": 10
-      },
-      {
-        "name": "container-images-match-the-contract-self-test",
-        "paths": [
-          "scripts/catalog/**",
-          "tools/technology-versions.contract.json"
-        ]
-      },
-      {
-        "name": "container-images-match-the-contract",
-        "always": "Any tracked file may carry an image digest; the contract must match all of them.",
-        "budget_seconds": 18
-      },
-      {
-        "name": "workflow-policy-self-test",
-        "paths": [
-          ".github/workflows/**",
-          ".github/actions/**",
-          "tools/github/**",
-          "tools/conftest/workflow/**",
-          "aqua.yaml"
-        ]
-      },
-      {
-        "name": "lefthook-policy-self-test",
-        "paths": [
-          "tools/conftest/lefthook/**",
-          "aqua.yaml"
-        ]
-      },
-      {
-        "name": "lefthook-policy",
-        "paths": [
-          "lefthook.yml",
-          "tools/conftest/lefthook/**",
-          "aqua.yaml"
-        ]
-      },
-      {
-        "name": "zizmor-workflows-self-test",
-        "paths": [
-          ".github/zizmor.yml",
-          "aqua.yaml"
-        ]
-      },
-      {
-        "name": "zizmor-workflows",
-        "paths": [
-          ".github/workflows/**",
-          ".github/actions/**",
-          ".github/zizmor.yml",
-          "aqua.yaml"
-        ]
-      },
-      {
-        "name": "github-policy-json-self-test",
-        "paths": [
-          "scripts/github/**",
-          "tools/github/**",
-          "products/gongzzang/apps/web/public/fonts/**",
-          "LICENSES/**",
-          ".gitattributes",
-          "THIRD_PARTY_NOTICES.md"
-        ]
-      },
-      {
-        "name": "apt-install-self-test",
-        "paths": [
-          "scripts/ci/apt-install.sh"
-        ]
-      },
-      {
-        "name": "repository-identity-policy-self-test",
-        "paths": [
-          "scripts/github/**",
-          "tools/github/**",
-          "products/gongzzang/apps/web/public/fonts/**",
-          "LICENSES/**",
-          "LICENSE",
-          "REUSE.toml",
-          ".gitattributes",
-          "THIRD_PARTY_NOTICES.md"
-        ]
-      },
-      {
-        "name": "legal-publication-self-test",
-        "paths": [
-          "scripts/github/**",
-          "tools/github/**",
-          "products/gongzzang/apps/web/public/fonts/**",
-          "LICENSES/**",
-          "LICENSE",
-          "REUSE.toml",
-          ".gitattributes",
-          "THIRD_PARTY_NOTICES.md"
-        ]
-      },
-      {
-        "name": "third-party-artifact-policy-self-test",
-        "paths": [
-          "scripts/github/**",
-          "tools/github/**",
-          "products/gongzzang/apps/web/public/fonts/**",
-          "LICENSES/**",
-          "LICENSE",
-          "REUSE.toml",
-          ".gitattributes",
-          "THIRD_PARTY_NOTICES.md"
-        ]
-      },
-      {
-        "name": "gitleaks-policy-self-test",
-        "paths": [
-          ".gitleaks.toml"
-        ]
-      },
-      {
-        "name": "release-build-self-test",
-        "paths": [
-          "scripts/deploy/foundation-release-admission.py",
-          "tools/release-build.contract.json",
-          "rust-toolchain.toml",
-          "platforms/foundation-platform/docker-compose.yml"
-        ]
-      },
-      {
-        "name": "release-push-self-test",
-        "paths": [
-          ".github/workflows/foundation-release-build.yml"
-        ]
-      },
-      {
-        "name": "npm-security-overrides-self-test",
-        "paths": [
-          "tools/npm/**"
-        ]
-      },
-      {
-        "name": "npm-security-overrides",
-        "paths": [
-          "tools/npm/**",
-          "tools/technology-versions.contract.json",
-          "**/package.json",
-          "**/pnpm-lock.yaml",
-          "**/pnpm-workspace.yaml"
-        ]
-      },
-      {
-        "name": "actions-cache-controls-self-test",
-        "paths": [
-          "scripts/github/**",
-          "tools/github/**"
-        ]
-      },
-      {
-        "name": "billing-budgets-self-test",
-        "paths": [
-          "scripts/github/**",
-          "tools/github/**"
-        ]
-      },
-      {
-        "name": "foundation-ci-scope-self-test",
-        "paths": [
-          "scripts/ci/**",
-          ".github/workflows/foundation-ci.yml"
-        ]
-      },
-      {
-        "name": "ci-time-budget-self-test",
-        "paths": [
-          "scripts/ci/**",
-          "tools/ci/**"
-        ]
-      },
-      {
-        "name": "build-coupling-baseline-self-test",
-        "paths": []
-      },
-      {
-        "name": "build-coupling-baseline",
-        "paths": [
-          "**/*.rs",
-          "**/Cargo.toml",
-          "**/Dockerfile*",
-          "**/*.dockerignore",
-          "**/*compose*.yml",
-          "platforms/foundation-platform/**",
-          "scripts/deploy/foundation-release-admission.py",
-          "tools/build-coupling/compile-time-reads.txt"
-        ]
-      },
-      {
-        "name": "shell-and-python-lint",
-        "paths": [
-          "**/*.sh",
-          "**/*.py",
-          ".shellcheckrc",
-          "ruff.toml",
-          "aqua.yaml",
-          "aqua-checksums.json"
-        ]
-      },
-      {
-        "name": "file-line-limit-self-test",
-        "paths": []
-      },
-      {
-        "name": "file-line-limit",
-        "always": "Any tracked source or document file can grow past the line limit; the scan is one `git ls-files` and a newline count.",
-        "budget_seconds": 10
-      },
-      {
-        "name": "env-names-are-declared-self-test",
-        "paths": []
-      },
-      {
-        "name": "env-names-are-declared",
-        "paths": [
-          "platforms/foundation-platform/**",
-          "scripts/guard/env-names-are-declared*"
-        ]
-      },
-      {
-        "name": "one-jwks-verifier-self-test",
-        "paths": []
-      },
-      {
-        "name": "one-jwks-verifier",
-        "always": "Any tracked Rust, TypeScript or JavaScript source can gain its own JWKS fetcher (W123, tools/token-verification.contract.json); the scan is one `git ls-files` and a read of each source file.",
-        "budget_seconds": 20
-      },
-      {
-        "name": "declared-definitions-reproduce-artifacts-self-test",
-        "paths": [
-          "platforms/foundation-platform/jobs/**",
-          "platforms/foundation-platform/datasets/**",
-          "scripts/catalog/declared_definitions.py",
-          "scripts/catalog/definition.v1.schema.json",
-          "platforms/foundation-platform/orchestration/jobs.v1.json",
-          "platforms/foundation-platform/generated/data-contracts/**",
-          "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json",
-          "platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json",
-          "platforms/foundation-platform/config/r2-connections.contract.json",
-          "platforms/foundation-platform/contracts/schema-registry/registry.json",
-          "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/lakehouse_registry.rs",
-          "platforms/foundation-platform/config/lakekeeper-prod.contract.json",
-          "platforms/foundation-platform/config/lakekeeper-canary.contract.json",
-          "platforms/foundation-platform/config/aws-platform.contract.json",
-          "platforms/foundation-platform/.env.example",
-          "platforms/foundation-platform/.env.local.example",
-          "platforms/foundation-platform/services/*/wrangler*.jsonc",
-          "products/gongzzang/contracts/platform-integration/lakehouse-registry-policy.v1.json",
-          "tools/host-memory-budget.contract.json",
-          "scripts/catalog/render-pipeline-map.py",
-          "scripts/catalog/pipeline_graph.py",
-          "docs/data-pipeline-map.md"
-        ]
-      },
-      {
-        "name": "by-pnu-document-records-are-append-only-self-test",
-        "paths": []
-      },
-      {
-        "name": "by-pnu-document-records-are-append-only",
-        "paths": [
-          "platforms/foundation-platform/contracts/by-pnu-documents/**"
-        ]
-      },
-      {
-        "name": "a-pull-request-undoes-no-merged-commit-self-test",
-        "paths": []
-      },
-      {
-        "name": "a-pull-request-undoes-no-merged-commit",
-        "always": "Any change may carry a tree that undoes an earlier commit (#1780 undid #1777, 2026-11-27; be8c95f1f8 undid 9a530ed60d, 2026-12-20); one git log of the files it changes and two git apply checks a commit.",
-        "budget_seconds": 30
-      },
-      {
-        "name": "schema-registry-self-test",
-        "paths": [
-          "platforms/foundation-platform/scripts/schema_registry.py",
-          "platforms/foundation-platform/orchestration/tests/test_schema_registry.py",
-          "platforms/foundation-platform/contracts/schema-registry/**",
-          "platforms/foundation-platform/contracts/by-pnu-documents/**",
-          "platforms/foundation-platform/config/r2-connections.contract.json"
-        ]
-      },
-      {
-        "name": "schema-registry",
-        "always": "Any tracked source file may spell a registered subject's versioned string by hand; the scan is one `git grep`, the rest reads the registry's few files.",
-        "budget_seconds": 15
-      },
-      {
-        "name": "onbid-field-coverage-self-test",
-        "paths": [
-          "@onbid-field-coverage"
-        ]
-      },
-      {
-        "name": "onbid-field-coverage",
-        "paths": [
-          "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json",
-          "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
-          "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
-          "platforms/foundation-platform/contracts/schema-registry/**",
-          "platforms/foundation-platform/scripts/schema_registry.py",
-          "products/gongzzang/apps/web/components/panels/parcel/public-auction*.tsx"
-        ]
-      },
-      {
-        "name": "pipeline-graph-covers-every-dataset-self-test",
-        "paths": [
-          "scripts/catalog/**",
-          "platforms/foundation-platform/docs/catalog/**",
-          "platforms/foundation-platform/contracts/lakehouse/**",
-          "platforms/foundation-platform/scripts/lakehouse/**",
-          "platforms/foundation-platform/migrations/**"
-        ]
-      },
-      {
-        "name": "pipeline-graph-covers-every-dataset",
-        "paths": [
-          "scripts/catalog/**",
-          "platforms/foundation-platform/docs/catalog/**",
-          "platforms/foundation-platform/contracts/lakehouse/**",
-          "platforms/foundation-platform/migrations/**",
-          "platforms/foundation-platform/services/**",
-          "platforms/foundation-platform/crates/**",
-          "platforms/foundation-platform/scripts/**",
-          "platforms/foundation-platform/orchestration/**"
-        ]
-      },
-      {
-        "name": "region-code-pairs-have-one-home-self-test",
-        "paths": [
-          "platforms/foundation-platform/contracts/lakehouse/**"
-        ]
-      },
-      {
-        "name": "region-code-pairs-have-one-home",
-        "always": "Walks every source and contract file for a second home of a region-code pair.",
-        "budget_seconds": 10
-      },
-      {
-        "name": "area-registry-self-test",
-        "paths": []
-      },
-      {
-        "name": "area-registry",
-        "always": "Walks every tracked non-prose file for a hand-written copy of the area list.",
-        "budget_seconds": 10
-      },
-      {
-        "name": "scale-ledger-self-test",
-        "paths": []
-      },
-      {
-        "name": "scale-ledger",
-        "always": "Walks every tracked file for a pointer to a scale-ledger row, which any change can add.",
-        "budget_seconds": 10
-      },
-      {
-        "name": "migration-approval-gates-self-test",
-        "paths": [
-          "tools/ci/migration-approval-gates.contract.json"
-        ]
-      },
-      {
-        "name": "migration-approval-gates",
-        "paths": [
-          "tools/ci/migration-approval-gates.contract.json",
-          "**/migrations/**"
-        ]
-      },
-      {
-        "name": "the-contract-names-where-its-objects-live-self-test",
-        "paths": []
-      },
-      {
-        "name": "the-contract-names-where-its-objects-live",
-        "paths": [
-          "platforms/foundation-platform/**"
-        ]
-      },
-      {
-        "name": "names-are-declared-once-self-test",
-        "paths": []
-      },
-      {
-        "name": "names-are-declared-once",
-        "paths": [
-          "**/*.rs",
-          "**/*.py",
-          "**/*.sql",
-          "**/*.ts",
-          "**/*.tsx",
-          "platforms/foundation-platform/jobs/platform.definition.json",
-          "platforms/foundation-platform/config/naming.contract.json",
-          "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
-          "scripts/catalog/declared_definitions.py",
-          "platforms/foundation-platform/infra/aws-lakekeeper/probes/**"
-        ]
-      },
-      {
-        "name": "acceptance-gates-come-from-the-list-self-test",
-        "paths": []
-      },
-      {
-        "name": "acceptance-gates-come-from-the-list",
-        "paths": [
-          "platforms/foundation-platform/**"
-        ]
-      },
-      {
-        "name": "public-tree-snapshot-self-test",
-        "paths": [
-          "scripts/ci/**",
-          "tools/github/**",
-          "LICENSES/**",
-          "products/gongzzang/apps/web/public/fonts/**",
-          ".gitattributes",
-          "REUSE.toml",
-          "LICENSE",
-          "THIRD_PARTY_NOTICES.md",
-          "CONTRIBUTING.md",
-          "tools/container-images.env"
-        ]
-      },
-      {
-        "name": "safe-git-transport-self-test",
-        "paths": [
-          "scripts/github/**"
-        ]
-      },
-      {
-        "name": "repository-identity-capture-self-test",
-        "paths": [
-          "scripts/github/**",
-          "tools/github/**"
-        ]
-      },
-      {
-        "name": "public-github-policy",
-        "always": "Pins the GitHub desired state against the scripts that apply it and every workflow file.",
-        "budget_seconds": 10
-      }
-    ]
   }
 }

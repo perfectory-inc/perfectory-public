@@ -1,0 +1,15 @@
+# Fixture for foundation-crate-layers.yml. `--test` does not apply paths, so every rule sees every line.
+[dependencies]
+# ok: catalog-and-collection-stand-below-the-lakehouse, collection-does-not-stand-on-the-catalog, lakehouse-reads-only-the-normalization-domain
+foundation-shared-kernel = { path = "../../foundation-shared-kernel" }
+# ruleid: catalog-and-collection-stand-below-the-lakehouse
+lakehouse-domain = { path = "../../lakehouse/lakehouse-domain" }
+# ruleid: catalog-and-collection-stand-below-the-lakehouse
+lakehouse-maintenance.workspace = true
+# ruleid: collection-does-not-stand-on-the-catalog
+catalog-domain = { path = "../../catalog/catalog-domain" }
+# ok: lakehouse-reads-only-the-normalization-domain
+# ruleid: catalog-and-collection-stand-below-the-lakehouse
+foundation-normalization-domain = { path = "../../normalization/foundation-normalization-domain" }
+# ruleid: catalog-and-collection-stand-below-the-lakehouse, lakehouse-reads-only-the-normalization-domain
+foundation-normalization-infrastructure = { path = "../../normalization/foundation-normalization-infrastructure" }

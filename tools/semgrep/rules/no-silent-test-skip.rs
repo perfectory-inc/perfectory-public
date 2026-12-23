@@ -1,5 +1,5 @@
 // Fixture for tools/semgrep/rules/no-silent-test-skip.yml (`opengrep scan --test`). Not compiled.
-// Every case of the former scripts/guard/no-silent-test-skip-self-test.sh, one function each.
+// One function a case.
 
 #[tokio::test]
 async fn match_arm_prints_a_skip_and_returns() {

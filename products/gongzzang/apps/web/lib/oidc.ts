@@ -153,12 +153,12 @@ let _keys: { uri: string; keys: JWTVerifyGetKey } | null = null;
 /**
  * IdP 서명 키 — 발견 문서의 `jwks_uri` 를 jose `createRemoteJWKSet` 로 읽는다. 모르는 `kid` 는
  * 마지막으로 받은 뒤 쿨다운이 지나야 다시 받고, 동시에 한 번만 받는다(jose `RemoteJWKSetOptions`). 두 값은
- * 루트 계약 `tools/token-verification.contract.json` 의 것이고 `scripts/guard/one-jwks-verifier.py` 가 맞춰 본다.
+ * 영역마다 같다(semgrep 규칙 `one-jwks-verifier`).
  */
 function issuerKeys(as: oauth.AuthorizationServer): JWTVerifyGetKey {
   if (!as.jwks_uri) throw new Error("oidc: discovery document has no jwks_uri");
   if (_keys?.uri !== as.jwks_uri) {
-    // tools/token-verification.contract.json: 모르는 kid 는 30 s 뒤에만 다시, 묶음은 300 s 동안 쓴다.
+    // 모르는 kid 는 30 s 뒤에만 다시, 묶음은 300 s 동안 쓴다.
     _keys = {
       uri: as.jwks_uri,
       keys: createRemoteJWKSet(new URL(as.jwks_uri), {

@@ -1,10 +1,8 @@
 //! A JSON document as the values it says, not as one engine writes it (rules.txt "no Spark byte
 //! emulation").
 //!
-//! The one reading both ends of a takeover hold two engines' writings to: the switch's content check
-//! (`section_packs::expansion::same_content` of the by-PNU publisher) compares the documents it
-//! bakes with the served ones through it, and the takeover verdict (`gold_takeover_sides` of the
-//! outbox publisher) compares the Gold's `*_json` columns through it. A null member is the field's
+//! The content check of a by-PNU lane's switch (`section_packs::expansion::same_content`) compares
+//! the documents it bakes with the served ones through it. A null member is the field's
 //! absence (an optional field an older writer never wrote); a number is its value (`1.0E7`,
 //! `10000000.0` and `10000000` are one); an instant is its time (`…00.000Z` and `…00Z` are one).
 //! Text, the members of an object and the order of a list stay as written; members are compared

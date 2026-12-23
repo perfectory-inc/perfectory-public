@@ -45,16 +45,11 @@ use crate::errors::PublishError;
 
 use super::{
     ByteStream, CreateOnlyCopyObjectRequest, EvidenceByteReader, ObjectStorageService,
-    ObjectStorageSmokeReport, ObjectStorageStreamingService, ObjectWriteMode, PutObjectRequest,
-    R2InventoryAuditReport, R2InventoryObject, R2InventoryReport, R2InventoryRequest,
-    StreamingObjectRehash, StreamingPutObjectRequest,
+    ObjectStorageStreamingService, ObjectWriteMode, PutObjectRequest, R2InventoryAuditReport,
+    R2InventoryObject, R2InventoryReport, R2InventoryRequest, StreamingObjectRehash,
+    StreamingPutObjectRequest,
 };
 
-/// Default R2 object key used by the smoke command.
-pub const DEFAULT_R2_SMOKE_OBJECT_KEY: &str = "gold/_smoke/foundation-platform-r2-smoke.json";
-
-const R2_SMOKE_CONTENT_TYPE: &str = "application/json";
-const R2_SMOKE_CACHE_CONTROL: &str = "no-store, max-age=0";
 const R2_RANGE_READ_CHUNK_BYTES: i64 = 16 * 1024 * 1024;
 
 /// Streaming writes at or above this size go multipart instead of a single `PutObject`.
@@ -402,59 +397,6 @@ impl R2ObjectStorage {
     #[must_use]
     pub const fn namespace(&self) -> R2KeyNamespace {
         self.namespace
-    }
-
-    /// Performs a write/read/delete round trip against R2 using a dedicated smoke object key.
-    ///
-    /// # Errors
-    ///
-    /// Returns `PublishError` when the key is unsafe, R2 rejects any operation, or the read
-    /// content differs from the written payload.
-    pub async fn round_trip_smoke(
-        &self,
-        key: String,
-        body: Vec<u8>,
-    ) -> Result<ObjectStorageSmokeReport, PublishError> {
-        validate_r2_smoke_object_key(&key)?;
-        if body.is_empty() {
-            return Err(PublishError::Infrastructure(
-                "R2 smoke body must not be empty".to_owned(),
-            ));
-        }
-
-        <Self as ObjectStorageService>::put_object(
-            self,
-            PutObjectRequest {
-                key: key.clone(),
-                body: body.clone(),
-                content_type: R2_SMOKE_CONTENT_TYPE.to_owned(),
-                cache_control: R2_SMOKE_CACHE_CONTROL.to_owned(),
-                // Smoke object: mutable, re-runnable, stays OverwriteAllowed.
-                write_mode: ObjectWriteMode::OverwriteAllowed,
-                // Smoke does not stamp a Bronze checksum.
-                sha256: None,
-            },
-        )
-        .await?;
-
-        let read_result = self.get_object_bytes(&key).await;
-        let delete_result = self.delete_object(&key).await;
-        let read_body = read_result?;
-        delete_result?;
-
-        if read_body != body {
-            return Err(PublishError::Infrastructure(format!(
-                "R2 smoke object key {key} did not round-trip exactly"
-            )));
-        }
-
-        Ok(ObjectStorageSmokeReport {
-            key,
-            bytes_verified: body.len(),
-            put_request_count: 1,
-            get_request_count: 1,
-            delete_request_count: 1,
-        })
     }
 
     /// Reads an object from R2.
@@ -1177,36 +1119,6 @@ impl R2HttpStatus for aws_sdk_s3::config::http::HttpResponse {
     fn status_code(&self) -> u16 {
         self.status().as_u16()
     }
-}
-
-/// Validates that an R2 smoke key is a plain relative object key.
-///
-/// # Errors
-///
-/// Returns `PublishError` when the key is empty, absolute or path-like.
-pub fn validate_r2_smoke_object_key(key: &str) -> Result<(), PublishError> {
-    let trimmed = key.trim();
-    if trimmed.is_empty() {
-        return Err(r2_smoke_key_error("must not be empty"));
-    }
-    if trimmed != key {
-        return Err(r2_smoke_key_error(
-            "must not contain leading or trailing whitespace",
-        ));
-    }
-    if trimmed.starts_with('/') {
-        return Err(r2_smoke_key_error("must be a relative object key"));
-    }
-    if trimmed.contains('\\') || trimmed.contains("..") {
-        return Err(r2_smoke_key_error(
-            "must not contain path traversal or backslash segments",
-        ));
-    }
-    Ok(())
-}
-
-fn r2_smoke_key_error(reason: &str) -> PublishError {
-    PublishError::Infrastructure(format!("R2 smoke object key {reason}"))
 }
 
 fn validate_relative_r2_object_key(key: &str, field: &str) -> Result<(), PublishError> {

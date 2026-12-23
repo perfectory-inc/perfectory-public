@@ -213,7 +213,7 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         runtime = self.module.dockerfile_inputs(RUNTIME[1], RUNTIME[2])
         self.assertIn(f"{TREE}/migrations", runtime)
         self.assertIn(f"{TREE}/orchestration/jobs.v1.json", runtime)
-        self.assertIn(f"{TREE}/contracts/lakehouse/hub-lane-family-*.v1.json", runtime)
+        self.assertIn(f"{TREE}/contracts", runtime)
 
     def test_a_change_touches_an_image_by_path_by_directory_or_by_glob(self) -> None:
         runtime = self.module.dockerfile_inputs(RUNTIME[1], RUNTIME[2])

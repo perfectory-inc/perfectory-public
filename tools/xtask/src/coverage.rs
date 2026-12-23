@@ -7,11 +7,10 @@
 //! table in `main.rs` keeps only each lane's name, environment and gating, so no list of targets
 //! exists to fall behind the tests.
 //!
-//! [`check`] is what `scripts/guard/live-lane-completeness.sh` was, reading the `Area` table
-//! directly instead of parsing this crate's source: every live target belongs to one declared
+//! [`check`] reads the `Area` table: every live target belongs to one declared
 //! lane, every Python test file to one suite (or a workflow), every Cargo workspace to an area,
 //! and every test-shaped npm script to a workflow, an area suite or a local-only declaration.
-//! `verify tooling` runs it once per CI run (`repository_guard`).
+//! `verify tooling` runs it once per CI run (`repository_coverage`).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -298,7 +297,7 @@ pub(crate) fn check(root: &Path, areas: &[Area], workflows: &Path) -> Vec<String
 }
 
 /// A Python file with tests in it (found by content, not name) sits under exactly one area
-/// suite's `covers` root, or a workflow names it.
+/// suite's `covers` root, or a workflow names it or discovers its folder.
 fn python_problems(
     root: &Path,
     areas: &[Area],
@@ -331,6 +330,8 @@ fn python_problems(
             ));
             continue;
         }
+        let folder = at.rsplit_once('/').map_or("", |(folder, _)| folder);
+        let discovered = format!("unittest discover -s {folder} ");
         let owners = areas
             .iter()
             .flat_map(|area| {
@@ -342,7 +343,9 @@ fn python_problems(
             .count();
         match owners {
             1 => {}
-            0 if workflows.iter().any(|text| text.contains(&at)) => {}
+            0 if workflows
+                .iter()
+                .any(|text| text.contains(&at) || text.contains(&discovered)) => {}
             0 => problems.push(format!(
                 "{at}: claimed by no area's python_tests covers root and named by no workflow"
             )),
