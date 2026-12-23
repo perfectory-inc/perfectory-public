@@ -49,7 +49,8 @@ IMPORT_GRANTS = {
     # Their old document photos (owner 2026-12-21).
     "GRANT SELECT, INSERT ON TABLE member.business_certificate, member.broker_document TO foundation_member_import",
     # The old listings' owners: one function appends them, and no listing table is read or written.
-    "GRANT SELECT ON TABLE member.business_standing_current TO foundation_member_import",
+    "GRANT SELECT ON TABLE member.business_standing_current, member.real_estate_broker_lookup_load "
+    "TO foundation_member_import",
     "GRANT USAGE ON SCHEMA listing TO foundation_member_import",
     "GRANT EXECUTE ON FUNCTION listing.old_listing_gets_its_owner(uuid, uuid, uuid, uuid) TO foundation_member_import",
     "GRANT EXECUTE ON FUNCTION member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "

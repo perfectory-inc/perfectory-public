@@ -140,7 +140,8 @@ GRANT SELECT, INSERT ON TABLE member.brokerage, member.business, member.brokerag
 GRANT SELECT, INSERT ON TABLE member.business_certificate, member.broker_document TO foundation_member_import;
 -- With them, the old listings' owners: whether an office or business stopped is read as the daily hold reads it, and
 -- the one function writes the owner of a listing no one holds. It reads and writes no listing table.
-GRANT SELECT ON TABLE member.business_standing_current TO foundation_member_import;
+GRANT SELECT ON TABLE member.business_standing_current, member.real_estate_broker_lookup_load
+    TO foundation_member_import;
 GRANT USAGE ON SCHEMA listing TO foundation_member_import;
 GRANT EXECUTE ON FUNCTION listing.old_listing_gets_its_owner(uuid, uuid, uuid, uuid) TO foundation_member_import;
 GRANT EXECUTE ON FUNCTION
