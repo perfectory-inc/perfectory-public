@@ -35,13 +35,14 @@ done
 export LOGIN_TOKEN=none MEMBER_LINK_TOKEN=none SIGN_IN_TOKEN=none CONSOLE_CLIENT_SECRET=none
 REGION="$(contract .region)"
 MEMBER_KEYS_BUCKET="$(contract .member_api.contact_keys.bucket)"
+MEMBER_PAPERS_BUCKET="$(contract .member_api.papers.bucket)"
 API_HOST="$(contract .api_edge.hostname)"
 CONSOLE_HOST="$(contract '.staff.public_base_url | ltrimstr("https://")')"
 DB_ADMIN="$(contract .database.master_username)"
 GONGZZANG_DB="$(contract .database.gongzzang_app.name)"
 ISSUER_HOST="$(jq -er .public_issuer.host "$identity/config/identity-runtime-endpoints.contract.json")"
 WEB_HOST="$(jq -er '.applications[0].login_base_uri | ltrimstr("https://")' "$identity/config/member-applications.v1.json")"
-export REGION MEMBER_KEYS_BUCKET API_HOST CONSOLE_HOST DB_ADMIN GONGZZANG_DB ISSUER_HOST WEB_HOST
+export REGION MEMBER_KEYS_BUCKET MEMBER_PAPERS_BUCKET API_HOST CONSOLE_HOST DB_ADMIN GONGZZANG_DB ISSUER_HOST WEB_HOST
 export R2_BUCKET=e2e-photos LEDGER_BUCKET=e2e-ledger CONTACT_KEY LOOKUP_KEY
 CONTACT_KEY="$(contract .member_api.keys.contact)"
 LOOKUP_KEY="$(contract .member_api.keys.lookup)"
@@ -95,7 +96,7 @@ echo "== AWS stand-ins"
 compose exec -T aws python - <<PY
 import boto3
 at = {"endpoint_url": "http://127.0.0.1:5000", "region_name": "$REGION", "aws_access_key_id": "e2e", "aws_secret_access_key": "e2e"}
-for bucket in ("$MEMBER_KEYS_BUCKET", "$LEDGER_BUCKET", "$R2_BUCKET"):
+for bucket in ("$MEMBER_KEYS_BUCKET", "$MEMBER_PAPERS_BUCKET", "$LEDGER_BUCKET", "$R2_BUCKET"):
     boto3.client("s3", **at).create_bucket(Bucket=bucket, CreateBucketConfiguration={"LocationConstraint": "$REGION"})
 # The gateway reads the photo store by its binding, not by a signed request.
 boto3.client("s3", **at).put_bucket_policy(Bucket="$R2_BUCKET", Policy='{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::$R2_BUCKET/*"}]}')
@@ -114,7 +115,7 @@ config="$identity/config"
 export TF_VAR_zitadel_host=zitadel TF_VAR_zitadel_port=8080 TF_VAR_issuer_host="$ISSUER_HOST" \
   PG_CONN_STR="postgres://zitadel_config:$SECRET@db:5432/zitadel_config?sslmode=require" \
   TF_VAR_state_passphrase="$SECRET" TF_VAR_smtp_user=e2e TF_VAR_smtp_password=e2e TF_VAR_member_idps='{}' TF_VAR_recoveries='[]' \
-  TF_VAR_staff_owner="{\"email\":\"$STAFF_LOGIN\"}" TF_VAR_break_glass_credentials="{\"password\":\"$PASSWORD\",\"totp_secret\":\"JBSWY3DPEHPK3PXP\"}" \
+  TF_VAR_staff_owner="{\"email\":\"$STAFF_LOGIN\"}" \
   TF_VAR_load_members_credentials="{\"password\":\"$PASSWORD\"}" TF_VAR_owner_trial_credentials="{\"password\":\"$PASSWORD\"}"
 TF_VAR_admin_token="$(tr -d '\n' <"$RUN/tokens/admin")"
 # Read below by their prefix.
@@ -131,10 +132,10 @@ TF_VAR_admin_token="$(tr -d '\n' <"$RUN/tokens/admin")"
   TF_VAR_smtp="$(contract '.identity.smtp | tojson')"
   TF_VAR_load_test="$(contract '.identity.load_test | tojson')"
   TF_VAR_audiences="$(contract '.identity.audiences | tojson')"
-  TF_VAR_break_glass="$(contract '.identity.break_glass | {username, generation} | tojson')"
   TF_VAR_synthetic_members="$(contract '.identity.synthetic_members | tojson')"
   TF_VAR_console_applications="$(<"$config/staff-console-applications.v1.json")"
   TF_VAR_member_applications="$(<"$config/member-applications.v1.json")"
+  TF_VAR_staff_grants="$(<"$config/staff-grants.v1.json")"
   TF_VAR_login_policy="$(<"$config/staff-login-policy.v1.json")"
   TF_VAR_member_login_policy="$(<"$config/member-login-policy.v1.json")"
   TF_VAR_principal_policy="$(<"$config/workload-principal-policy.v1.json")"
