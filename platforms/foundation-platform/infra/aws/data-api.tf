@@ -101,21 +101,6 @@ resource "aws_vpc_security_group_egress_rule" "data_api_tunnel" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-# The name the lane reached the engine by. Nothing registers here any more; it is deleted once the last task that did
-# has gone (Cloud Map refuses to delete a service with an instance).
-resource "aws_service_discovery_service" "data_api_engine" {
-  name = "search"
-  dns_config {
-    namespace_id   = data.aws_service_discovery_dns_namespace.platform.id
-    routing_policy = "MULTIVALUE"
-    dns_records {
-      type = "A"
-      ttl  = 10
-    }
-  }
-  # No health_check_custom_config, as the code locations' (code-servers.tf).
-}
-
 resource "aws_ecs_task_definition" "data_api" {
   family                   = local.data_api.task.family
   requires_compatibilities = ["FARGATE"]

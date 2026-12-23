@@ -213,19 +213,19 @@ class AServiceIsRaisedOnlyOverTablesProductionHolds(unittest.TestCase):
     """2026-12-20: the data API was raised to one task before silver.juso_road_address was ever loaded (its lane's sensor
     was stopped); its init stopped on the missing snapshot, restarted, failed two applies and minted a token each time."""
 
-    DATA_API = "perfectory-platform-data-api"
+    LISTING_API = "perfectory-platform-listing-api"
 
     def test_a_catalog_reader_raised_from_no_task_names_the_tables_it_reads(self) -> None:
         module = load()
         c = json.loads(module.CONTRACT.read_text(encoding="utf-8"))
-        grants = json.loads(module.DECLARATION.read_text(encoding="utf-8"))["services"][c["data_api"]["catalog_principal"]]["select"]
-        raised = {"resource_changes": [change("aws_ecs_service.data_api", ("update",), {"name": self.DATA_API, "desired_count": 0},
-                                              {"name": self.DATA_API, "desired_count": 1})]}
-        self.assertEqual(module.raised_services(raised, c), {self.DATA_API: grants})
-        made = {"resource_changes": [change("aws_ecs_service.data_api", ("create",), None, {"name": self.DATA_API, "desired_count": 1})]}
-        self.assertEqual(module.raised_services(made, c), {self.DATA_API: grants})
+        grants = json.loads(module.DECLARATION.read_text(encoding="utf-8"))["services"][c["listing_api"]["catalog_principal"]]["select"]
+        raised = {"resource_changes": [change("aws_ecs_service.listing_api", ("update",), {"name": self.LISTING_API, "desired_count": 0},
+                                              {"name": self.LISTING_API, "desired_count": 1})]}
+        self.assertEqual(module.raised_services(raised, c), {self.LISTING_API: grants})
+        made = {"resource_changes": [change("aws_ecs_service.listing_api", ("create",), None, {"name": self.LISTING_API, "desired_count": 1})]}
+        self.assertEqual(module.raised_services(made, c), {self.LISTING_API: grants})
         # Already running, stopped, or a service that reads no catalog: nothing to ask.
-        for before, after, name in ((1, 2, self.DATA_API), (1, 0, self.DATA_API), (0, 1, "perfectory-platform-identity")):
+        for before, after, name in ((1, 2, self.LISTING_API), (1, 0, self.LISTING_API), (0, 1, "perfectory-platform-identity")):
             plan = {"resource_changes": [change("aws_ecs_service.x", ("update",), {"name": name, "desired_count": before},
                                                 {"name": name, "desired_count": after})]}
             self.assertEqual(module.raised_services(plan, c), {}, (before, after, name))

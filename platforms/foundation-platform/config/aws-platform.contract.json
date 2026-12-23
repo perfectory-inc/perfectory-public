@@ -3756,12 +3756,6 @@
       "security_group": "perfectory-platform-data-api",
       "log_group": "/perfectory-platform/data-api"
     },
-    "catalog_principal": "data-api",
-    "reads": {
-      "config/search-index.contract.json": [
-        "table"
-      ]
-    },
     "engine_image": "getmeili/meilisearch:v1.60.1",
     "index_lane": "search_name_index_sync",
     "copy_prefix": "serving/data-api/",
@@ -3771,7 +3765,7 @@
     "tunnel_secret": "perfectory-platform/data-api-tunnel",
     "hostname": "data-api.perfectory.io",
     "hostname_reason": "The tunnel's hostname (infra/identity-edge data-api-edge.tf), on the platform's domain, behind Cloudflare Access: staff (the console's policy) and the API edge Worker (api_edge, its Access service token) alone reach it. The public reaches the data API through the edge (api.perfectory.io) only, as the listing API, and partners' keys are checked there (config/api-keys.contract.json).",
-    "reason": "The domain-1 data API is one always-on task of four containers: its init (the code location's foundation-outbox-publisher init-search-serving, once: it takes the copy and the names' snapshot index_lane left under copy_prefix), Meilisearch (engine_image, pinned and mirrored like every image AWS runs, on engine_port of the loopback, started from that snapshot; an engine release the lane has not run yet starts from the release before's, which it moves to its own as it imports it), foundation-data-api on api_port (loopback) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret). Meilisearch's master key is the source slot engine_key_source (collect.source_secrets), made by infra/aws data-api.tf (no one puts it) and read by the task's execution role (the init) and the Dagster lane's role alone; the service gets the search-only key from the init. The task reads no catalog since it starts from the snapshot; its identity catalog_principal goes with the next change: one Lakekeeper principal with select on the tables its contracts name (reads: {contract: [field paths]}), generated into the declaration's services (scripts/catalog/declared_definitions.py), never a hand grant; its client is injected by task.execution_role alone (infra/aws-lakekeeper parameters.tf) and the process keeps one Cognito token until shortly before it expires (lakehouse_rest_catalog TOKENS). Nothing comes in to the task but by the tunnel."
+    "reason": "The domain-1 data API is one always-on task of four containers: its init (the code location's foundation-outbox-publisher init-search-serving, once: it takes the copy and the names' snapshot index_lane left under copy_prefix), Meilisearch (engine_image, pinned and mirrored like every image AWS runs, on engine_port of the loopback, started from that snapshot; an engine release the lane has not run yet starts from the release before's, which it moves to its own as it imports it), foundation-data-api on api_port (loopback) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret). Meilisearch's master key is the source slot engine_key_source (collect.source_secrets), made by infra/aws data-api.tf (no one puts it) and read by the task's execution role (the init) and the Dagster lane's role alone; the service gets the search-only key from the init. The task reads no catalog. Nothing comes in to the task but by the tunnel."
   },
   "listing_api": {
     "health": {
