@@ -82,51 +82,6 @@ pub(super) fn unpublished_schemas(lane: ByPnuLane) -> Vec<String> {
     vec![crate::by_pnu_serving_manifest_publish::document_schema_version(lane).to_owned()]
 }
 
-/// The report of one PNU in an unpublished generation whose view the caller read once. A probe of
-/// thousands of PNUs reads each section's parts index once instead of once per PNU: 10,000 sampled
-/// PNUs asked R2 for the same `parts.json` 10,000 times, and one failed ask failed the
-/// parcel-ownership cut-over gate after 660 s (2026-11-05).
-///
-/// # Errors
-/// Returns an error when the PNU is malformed or a pack cannot be read.
-pub(super) async fn inspect_unpublished(
-    store: &ByPnuServingStore,
-    pnu: &str,
-    view: &PackView,
-    generation: u64,
-) -> anyhow::Result<JsonValue> {
-    by_pnu::check_key(store.lane(), by_pnu_packs::gold_key_of(pnu))?;
-    inspect_view(
-        store,
-        pnu,
-        view,
-        format!("generation {generation}"),
-        &unpublished_schemas(store.lane()),
-    )
-    .await
-}
-
-/// The report of one PNU as `state` (a recorded manifest's section packs) serves it.
-///
-/// # Errors
-/// Returns an error when the PNU is malformed or a pack cannot be read.
-pub async fn inspect_state(
-    store: &ByPnuServingStore,
-    pnu: &str,
-    state: &crate::by_pnu_section_pack_manifest::SectionPacksState,
-) -> anyhow::Result<JsonValue> {
-    by_pnu::check_key(store.lane(), by_pnu_packs::gold_key_of(pnu))?;
-    let view = PackView::served(store, store.lane(), state).await?;
-    inspect_view(
-        store,
-        pnu,
-        &view,
-        "recorded state".to_owned(),
-        &servable_schemas(store.lane(), state),
-    )
-    .await
-}
-
 /// The document schemas `state` may answer with: what it records and what the contract lets the
 /// lane serve (`SectionPacksState::servable_document_schema_versions`).
 fn servable_schemas(

@@ -16,13 +16,17 @@ use foundation_normalization_domain::{
     normalize_building_register_floor, resolve_building_floors, BuildingFloorCounts,
     FloorRowEvidence, NormalizedBuildingRegisterFloor, RawBuildingRegisterFloor,
 };
-use lakehouse_domain::{LakehouseTableContract, SILVER_BUILDING_REGISTER_FLOORS};
+use foundation_shared_kernel::Sha256Hex;
+use lakehouse_domain::SILVER_BUILDING_REGISTER_FLOORS;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue};
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-use columns::{building_register_floor_transport_columns, column_names};
+use crate::silver_quality::{
+    column_names, increment_metric, record_required_string_quality, required_quality_metrics,
+    timestamp_json, validate_lineage_part,
+};
+use columns::building_register_floor_transport_columns;
 use foundation_normalization_domain::detect_entity_impacts;
 pub use hub_bulk::parse_building_register_floor_source_row_from_hub_bulk_text_line;
 pub use public_data::parse_building_register_floor_source_rows_from_public_data_json;
@@ -133,7 +137,7 @@ pub struct BuildingRegisterFloorSilverHandoff {
     pub transport_columns: Vec<String>,
     /// Newline-delimited JSON records for a downstream writer, not final lakehouse storage.
     pub jsonl: String,
-    /// Quality metrics keyed using the same convention as `SparkRunSummary`.
+    /// Quality metrics, keyed by name.
     pub quality_metrics: BTreeMap<String, u64>,
     /// Number of distinct source snapshots represented by the handoff.
     pub source_snapshot_count: u64,
@@ -180,35 +184,6 @@ pub enum BuildingRegisterFloorSilverPlanError {
     InvalidInput(String),
 }
 
-/// Builds a Silver handoff directly from one data.go.kr Bronze JSON payload.
-///
-/// # Errors
-/// Returns `BuildingRegisterFloorSilverPlanError` when JSON parsing, source-row parsing,
-/// deterministic normalization, or handoff building fails.
-pub fn build_building_register_floor_silver_handoff_from_public_data_bronze_json(
-    input: &PublicDataBuildingRegisterFloorBronzeJsonInput<'_>,
-) -> Result<BuildingRegisterFloorSilverHandoff, BuildingRegisterFloorSilverPlanError> {
-    let rows = normalize_building_register_floor_silver_rows_from_public_data_bronze_json(input)?;
-    build_building_register_floor_silver_handoff(&rows)
-}
-
-/// Builds both Silver handoff and AI proposal input from one Bronze JSON payload.
-///
-/// # Errors
-/// Returns `BuildingRegisterFloorSilverPlanError` when JSON parsing, deterministic
-/// normalization, Silver handoff building, or proposal input building fails.
-pub fn build_building_register_floor_silver_outputs_from_public_data_bronze_json(
-    input: &PublicDataBuildingRegisterFloorBronzeJsonInput<'_>,
-) -> Result<BuildingRegisterFloorSilverOutputs, BuildingRegisterFloorSilverPlanError> {
-    let rows = normalize_building_register_floor_silver_rows_from_public_data_bronze_json(input)?;
-    Ok(BuildingRegisterFloorSilverOutputs {
-        silver_handoff: build_building_register_floor_silver_handoff(&rows)?,
-        normalization_proposal_input: build_building_register_floor_normalization_proposal_input(
-            &rows,
-        )?,
-    })
-}
-
 /// Normalizes building-register floor source rows into Silver rows.
 ///
 /// # Errors
@@ -237,16 +212,20 @@ pub fn normalize_building_register_floor_silver_rows_with_title_counts<
     input: &BuildingRegisterFloorSilverRowsInput<'_>,
     title_floor_counts: &HashMap<String, BuildingFloorCounts, S>,
 ) -> Result<Vec<BuildingRegisterFloorSilverRow>, BuildingRegisterFloorSilverPlanError> {
-    validate_lineage_part("source_snapshot_id", input.source_snapshot_id)?;
-    validate_lineage_part("bronze_object_key", input.bronze_object_key)?;
+    validate_lineage_part("source_snapshot_id", input.source_snapshot_id)
+        .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
+    validate_lineage_part("bronze_object_key", input.bronze_object_key)
+        .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
 
     // Pass 1: per-row deterministic normalization plus the two witness numbers.
     let mut normalized: Vec<NormalizedBuildingRegisterFloor> =
         Vec::with_capacity(input.records.len());
     let mut evidence: Vec<FloorRowEvidence> = Vec::with_capacity(input.records.len());
     for record in input.records {
-        validate_lineage_part("source_record_id", &record.source_record_id)?;
-        validate_lineage_part("mgm_bldrgst_pk", &record.mgm_bldrgst_pk)?;
+        validate_lineage_part("source_record_id", &record.source_record_id)
+            .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
+        validate_lineage_part("mgm_bldrgst_pk", &record.mgm_bldrgst_pk)
+            .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
         let raw = raw_floor(record);
         let per_row = normalize_building_register_floor(raw);
         let (provider_number, label_number) = building_register_floor_evidence_numbers(raw);
@@ -501,7 +480,7 @@ fn floor_entity_context_pack_value(
         "schema_version": schema_version,
         "context_pack_id": format!(
             "floor-context-pack:{}",
-            sha256_hex(context_pack_seed.as_bytes())
+            Sha256Hex::of(context_pack_seed.as_bytes()).as_str()
         ),
         "source_system": "foundation-platform.silver.building_register_floors",
         "target": {
@@ -766,34 +745,9 @@ fn validate_handoff_row(
     if row.normalization_status == "proposal_required" {
         increment_metric(quality_metrics, "proposal_required_count");
     }
-    if !is_lowercase_sha256(&row.row_checksum_sha256) {
+    if Sha256Hex::parse(&row.row_checksum_sha256).is_err() {
         increment_metric(quality_metrics, "invalid_checksum_count");
     }
-}
-
-fn required_quality_metrics(contract: &LakehouseTableContract) -> BTreeMap<String, u64> {
-    let mut metrics = BTreeMap::from([("row_count".to_owned(), 0)]);
-    for column in contract.columns.iter().filter(|column| column.required) {
-        metrics.insert(format!("{}__null_count", column.name), 0);
-        if column.logical_type == "string" {
-            metrics.insert(format!("{}__empty_count", column.name), 0);
-        }
-    }
-    metrics
-}
-
-fn record_required_string_quality(
-    name: &'static str,
-    value: &str,
-    quality_metrics: &mut BTreeMap<String, u64>,
-) {
-    if value.is_empty() {
-        increment_metric(quality_metrics, &format!("{name}__empty_count"));
-    }
-}
-
-fn increment_metric(metrics: &mut BTreeMap<String, u64>, name: &str) {
-    *metrics.entry(name.to_owned()).or_insert(0) += 1;
 }
 
 fn row_to_json_value(row: &BuildingRegisterFloorSilverRow) -> JsonValue {
@@ -883,7 +837,7 @@ fn row_checksum(
     if let JsonValue::Object(record) = &mut payload {
         record.remove("row_checksum_sha256");
     }
-    Ok(sha256_hex(compact_json_line(&payload)?.as_bytes()))
+    Ok(Sha256Hex::of(compact_json_line(&payload)?.as_bytes()).into())
 }
 
 fn optional_string_json(value: Option<&String>) -> JsonValue {
@@ -898,40 +852,7 @@ fn optional_i16_json(value: Option<i16>) -> JsonValue {
     value.map_or(JsonValue::Null, JsonValue::from)
 }
 
-fn timestamp_json(value: DateTime<Utc>) -> String {
-    value.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-}
-
 fn compact_json_line(value: &JsonValue) -> Result<String, BuildingRegisterFloorSilverPlanError> {
     serde_json::to_string(value)
         .map_err(|error| BuildingRegisterFloorSilverPlanError::InvalidInput(error.to_string()))
-}
-
-pub(crate) fn validate_lineage_part(
-    label: &'static str,
-    value: &str,
-) -> Result<(), BuildingRegisterFloorSilverPlanError> {
-    if value.trim() == value && !value.is_empty() {
-        return Ok(());
-    }
-    Err(BuildingRegisterFloorSilverPlanError::InvalidInput(format!(
-        "{label} must be non-empty text without surrounding whitespace"
-    )))
-}
-
-fn is_lowercase_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut checksum, byte| {
-            use std::fmt::Write as _;
-            let _ = write!(&mut checksum, "{byte:02x}");
-            checksum
-        })
 }

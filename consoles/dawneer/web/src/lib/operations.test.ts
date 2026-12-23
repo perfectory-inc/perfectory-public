@@ -8,14 +8,14 @@ describe("collection freshness", () => {
     const graph: PipelineGraph = {
       nodes: [
         { id: "declared-only", title: "not bound" },
-        { id: "loaded", title: "Synthetic silver", runtime_bindings: [{ kind: "lakehouse_contract", value: "silver.synthetic" }] },
+        { id: "loaded", title: "Synthetic fanout", runtime_bindings: [{ kind: "outbox_scope", value: "synthetic" }] },
         { id: "collected", title: "Synthetic source", runtime_bindings: [{ kind: "ingestion_source", value: "synthetic" }] },
-        { id: "silent", table_name: "silver.silent", runtime_bindings: [{ kind: "lakehouse_contract", value: "silver.silent" }] },
+        { id: "silent", table_name: "silver.silent", runtime_bindings: [{ kind: "ingestion_source", value: "silent" }] },
       ],
       runtime: {
         database_ready: true,
         nodes: {
-          loaded: { status: "healthy", reason: "rows", observed: { recorded_at_unix_seconds: 1767337200 } },
+          loaded: { status: "healthy", reason: "no event waits", observed: {} },
           collected: { status: "failed", reason: "failed run", observed: { finished_at_unix_seconds: 1767340800 } },
         },
       },

@@ -315,7 +315,6 @@ pub(crate) const COMPLEX_CATALOG_BUILD: KindBuild = KindBuild {
     job: "build-complex-catalog-versions",
     partitioning: Partitioning::Whole {
         stage: &complex_catalog_stage::CATALOG,
-        sido_column: Some("sido_code"),
     },
 };
 
@@ -329,7 +328,6 @@ pub(crate) const ADMINISTRATIVE_BOUNDARY_BUILD: KindBuild = KindBuild {
     job: "build-administrative-boundary-versions",
     partitioning: Partitioning::Whole {
         stage: &administrative_boundary_served_stage::SERVED_ADMINISTRATIVE_BOUNDARIES,
-        sido_column: Some("canonical_code"),
     },
 };
 
@@ -342,7 +340,6 @@ pub(crate) const COMPLEX_BOUNDARY_BUILD: KindBuild = KindBuild {
     job: "build-industrial-complex-boundary-versions",
     partitioning: Partitioning::Whole {
         stage: &industrial_complex_boundary_served_stage::SERVED_COMPLEX_BOUNDARIES,
-        sido_column: None,
     },
 };
 
@@ -355,7 +352,6 @@ pub(crate) const SEARCH_NAME_BUILD: KindBuild = KindBuild {
     job: "build-search-name-versions",
     partitioning: Partitioning::Whole {
         stage: &search_name_stage::SEARCH_NAMES,
-        sido_column: Some("sido"),
     },
 };
 

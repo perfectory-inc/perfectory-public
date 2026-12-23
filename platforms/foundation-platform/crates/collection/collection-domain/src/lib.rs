@@ -40,8 +40,8 @@ pub use operation_dataset_slug::{
     real_transaction_dataset_slug, standard_code_dataset_slug, vworld_ned_dataset_slug,
 };
 pub use provider_acquisition::{
-    ProviderAcquisitionError, ProviderAcquisitionEvidence, ProviderAcquisitionJob,
-    ProviderAcquisitionMethod, ProviderAcquisitionResource,
+    ProviderAcquisitionError, ProviderAcquisitionJob, ProviderAcquisitionMethod,
+    ProviderAcquisitionResource,
 };
 pub use run_stamp::run_stamp_range;
 pub use source_slug::{

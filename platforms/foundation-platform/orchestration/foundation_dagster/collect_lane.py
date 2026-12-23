@@ -39,14 +39,10 @@ the SSM parameters `/<catalog>/principal/<lane>/...` whose secret its role alone
 address `/<catalog>/catalog/...`, all six in one GetParameters (infra/aws-lakekeeper/parameters.tf, W128 L2). A lane that states `state: table` keeps no state object: what
 it owes is that table.
 
-A load lane's tables are held to their data contracts after each materialization: the quality
-job's own evaluation (scripts/ops/data-quality-check.py, its rules read by contract_rules.py), through the lane's
+A load lane's tables are held to their data contracts after each materialization: contract_judge.py's
+evaluation of the rules contract_rules.py reads, through the lane's
 catalog client and the publisher's `lakehouse-query` (contract_checks). lanes.py declares one blocking check per
 rule, so a failure fails the run and reaches the alarm channel (alerts.py).
-
-`import-ledger` is the one-off of the rollout (infra/aws/ledger-import.tf, before the service moves): the host's
-exports of the ledger rows of the sources whose lanes moved (control/evidence/ledger_move/) go
-into the AWS ledger, each through the publisher's `import-bronze-ledger-rows`, which keeps what is there.
 """
 
 import base64
@@ -54,7 +50,7 @@ import binascii
 import datetime
 import functools
 import hashlib
-import importlib.util
+import importlib
 import io
 import json
 import os
@@ -106,11 +102,7 @@ LAKEHOUSE_CONTRACTS = PLATFORM_ROOT / "contracts" / "lakehouse"
 # production contract (its name names the principal slots).
 LAKEKEEPER = PLATFORM_ROOT / "config" / "lakekeeper-declaration.v1.json"
 LANE_PREFIXES = PLATFORM_ROOT / "config" / "collect-lane-prefixes.v1.json"  # each lane's R2 prefixes (generated)
-TABLE_MOVES = PLATFORM_ROOT / "config" / "table-moves.contract.json"
 LAKEKEEPER_CONTRACT = PLATFORM_ROOT / "config" / "lakekeeper-prod.contract.json"
-# The quality job's evaluation of the data contracts' rules, which a load lane runs after it materializes (W109f).
-QUALITY = PLATFORM_ROOT / "scripts" / "ops" / "data-quality-check.py"
-QUALITY_MODULE = "foundation_data_quality_check"
 CONTRACTS = PLATFORM_ROOT / "generated" / "data-contracts"
 PUBLISHER = "foundation-outbox-publisher"
 MATERIALIZES = "changed"
@@ -123,7 +115,6 @@ QUIET = ("unchanged", WAITING, "skipped", HELD)
 # Labels of a run (the UI filters by them); the run queue limits by neither.
 KIND_TAG = "perfectory-platform/kind"
 LANE_TAG = "perfectory-platform/lane"
-HANDOFF = "handoff"
 OVERLAP = "overlap"
 # A source with no host copy (owner 2026-11-28, the data.go.kr RTMS lane): AWS only, from empty state at first.
 NONE = "none"
@@ -150,9 +141,6 @@ INPUTS, HAND = "inputs", "hand"
 TABLE_STATE, LEDGER_STATE = "table", "ledger"
 NO_STATE_OBJECT = (TABLE_STATE, LEDGER_STATE)
 # A command that asked nothing because what it needs is not there yet (`foundation-job-not-ready <what>`).
-# The rollout's one-off that moves the host's ledger exports into the AWS ledger; its vendor alias reads them.
-LEDGER_IMPORT = "bronze_ledger_import"
-LEDGER_EXPORTS = "control/evidence/ledger_move/"
 
 
 def contract(job_list=None):
@@ -185,8 +173,7 @@ def job(job_id, job_list=None):
     return next(entry for entry in all_jobs(job_list) if entry["id"] == job_id)
 
 
-# What a job's DuckDB stage holds on disk (its definition's disk_max), as the host's unit passes it
-# (scripts/ci/unit_memory.py): systemd's sizes.
+# What a job's DuckDB stage holds on disk (its definition's disk_max).
 DISK_MAX_ENV = env_name("DUCKDB_DISK_MAX_BYTES")
 DISK_SIZE = re.compile(r"([0-9]+)([KMG])")
 DISK_UNITS = {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30}
@@ -472,7 +459,7 @@ def _read_graph(path):
 
 def check_reads(job_id, job_list=None, declaration=None):
     """The tables lane `job_id`'s job reads only along a running `validates` edge (carried_edges), or, for a load (a
-    write grant), only in its contract step (the quality job's 법정동 code tables, declared_definitions CHECK_READS): a
+    write grant), only in its contract step (the 법정동 code tables, declared_definitions CHECK_READS): a
     check's read.
     The grant lets the check read it, but its change is not the lane's input: the check judges it again at the lane's
     next run (coordinator 2026-12-10, W134: the boundary load's region rule reads the code tables the pairing writes,
@@ -486,7 +473,9 @@ def check_reads(job_id, job_list=None, declaration=None):
     carried = carried_edges(by_id[job_id], edges)
     checked = {tables[edge["from"]] for edge in carried if edge["relation"] == VALIDATES and edge["from"] in tables}
     if (declaration or lakekeeper_declaration())["lanes"].get(job_id, {}).get("write"):
-        checked |= {quality().CODE_CHANGE_TABLE, quality().CODE_SNAPSHOT_TABLE}
+        from foundation_dagster import contract_judge
+
+        checked |= {contract_judge.CODE_CHANGE_TABLE, contract_judge.CODE_SNAPSHOT_TABLE}
     read = {tables[edge["from"]] for edge in carried if edge["relation"] != VALIDATES and edge["from"] in tables}
     return checked - read
 
@@ -1319,31 +1308,15 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
     return {"outcome": word, "state_read": read_key, "state_written": written, "seconds": seconds, "report": report}
 
 
-def quality():
-    """The quality job's evaluation of the contracts' rules (scripts/ops/data-quality-check.py), loaded once."""
-    if QUALITY_MODULE not in sys.modules:
-        spec = importlib.util.spec_from_file_location(QUALITY_MODULE, QUALITY)
-        module = importlib.util.module_from_spec(spec)
-        sys.path.insert(0, str(QUALITY.parent))
-        try:
-            spec.loader.exec_module(module)
-        finally:
-            sys.path.remove(str(QUALITY.parent))
-        sys.modules[QUALITY_MODULE] = module
-    return sys.modules[QUALITY_MODULE]
-
-
 def contract_checks(job_id, tables, parameters_client, latest, program=None, accounts=None):
     """[(table, check, passed, severity, metadata)] of the data contracts of `tables` (the Lakekeeper tables lane
-    `job_id` writes): the quality job's own evaluation, read through the lane's catalog client by the publisher's
-    `lakehouse-query`, with the checks every table carries (data-quality-check.check_table_health, table_health.py). Enforced from the first run (ERROR on a failure), since the host judged these contracts
-    before their switch; the region rule only reports (WARN). `latest` gives each check's newest evaluation, so a table whose snapshot and rules are
-    those of its last count is not counted again. `accounts(table)` gives what the run's commits of a table said became
-    of the rows they read (definitions.row_accounts), which the rows check holds each table to."""
-    module = quality()
+    `job_id` writes): contract_judge's verdicts, read through the lane's catalog client by the publisher's
+    `lakehouse-query`. `latest` gives each check's newest evaluation, so a table whose snapshot and rules are those of
+    its last count is not counted again. `accounts(table)` gives what the run's commits of a table said became of the
+    rows they read (lanes.row_accounts), which the rows check holds each table to."""
+    from foundation_dagster import contract_judge  # reads YAML, which the image's code-versions stage has not
+
     paths = [CONTRACTS / f"{table}.odcs.yaml" for table in tables]
-    ids = [module.contract_of(path)[0]["id"] for path in paths]
-    first_checked = {contract_id: 0 for contract_id in ids}
     client = run_catalog_client(parameters_client, job_id)
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
     argv = [*program, "lakehouse-query"] if isinstance(program, (list, tuple)) else [program, "lakehouse-query"]
@@ -1359,19 +1332,15 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
                            timeout=1500, env=env)
 
         def read(queries):
-            return module.lakehouse(queries, run=run)
+            return contract_judge.lakehouse(queries, run)
 
         def publish(table, check, passed, severity, metadata):
             found.append((table, check, passed, severity, metadata))
 
-        totals = module.new_totals()
-        module.check_contracts(paths, totals, read=read, first_checked=first_checked, latest=latest,
-                               judged_before=lambda _contract: True, publish=publish)
+        contract_judge.check_contracts(paths, read, latest, publish)
         if region_rule_here():
-            module.check_region_codes(paths, totals, read=read, first_checked=first_checked, latest=latest,
-                                      publish=publish)
-        # The checks every table carries: key, rows per 시도, resolution.
-        module.check_table_health(paths, totals, read=read, latest=latest, publish=publish, accounts=accounts)
+            contract_judge.check_region_codes(paths, read, latest, publish)
+        contract_judge.check_table_health(paths, read, latest, publish, accounts)
     return found
 
 
@@ -1398,103 +1367,20 @@ PUBLISH_REBUILDS = "lakehouse-rebuild-publish"
 
 
 def region_rule_here(declaration=None):
-    """Whether the region rule runs here: the 법정동 code tables it reads are on the Lakekeeper catalog. Until their
-    switch the rule is not declared on AWS and runs nowhere (the host's quality job is off)."""
-    module = quality()
+    """Whether the region rule runs here: the 법정동 code tables it reads are on the Lakekeeper catalog."""
+    from foundation_dagster import contract_judge
+
     tables = set((declaration or lakekeeper_declaration())["tables"])
-    return {module.CODE_SNAPSHOT_TABLE, module.CODE_CHANGE_TABLE} <= tables
-
-
-def ledger_exports(store, bucket):
-    """The keys of the host's ledger exports (`<LEDGER_EXPORTS><date>-<source>.jsonl.gz`), in name order."""
-    keys = []
-    for page in store.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=LEDGER_EXPORTS):
-        keys.extend(item["Key"] for item in page.get("Contents", []) if item["Key"].endswith(".jsonl.gz"))
-    return sorted(keys)
-
-
-def table_moves():
-    """The names of the table groups that move once (config/table-moves.contract.json, which table_move.rs compiles in)."""
-    return [move["name"] for move in json.loads(TABLE_MOVES.read_text(encoding="utf-8"))["moves"]]
-
-
-def superseded_moves():
-    """The exports a later group replaces (config/table-moves.contract.json `superseded`): the import passes them by,
-    and they stay where they are (W135: the tile ledger's first export, refused on a PostGIS-era release)."""
-    return set(json.loads(TABLE_MOVES.read_text(encoding="utf-8")).get("superseded", {}))
-
-
-def import_ledger(run_id, secrets_client, lambda_client, log, program=None, store_factory=object_store, declaration=None,
-                  moves=None, superseded=None):
-    """The rollout's one-off: every host ledger export into the AWS ledger, through the
-    publisher's `import-bronze-ledger-rows`, which keeps every row already there (so a second run imports
-    nothing). Returns the export keys; RunFailed on the first that does not import, and before any import while a
-    source the declaration moves (ledger_sources) or a table group that moves (config/table-moves.contract.json) has
-    no export yet (infra/aws/ledger-import.tf runs it only when ledger_sources or the importer changes, W126h). The
-    host job bronze_ledger_export that wrote the exports retired with the host (W136, 2026-12-16) after writing every
-    one; the step goes in its own pull request."""
-    platform = contract()
-    credentials = vended(lambda_client, vendor_function(platform), LEDGER_IMPORT, run_id)
-    reader = credentials.get("reader")
-    if not reader:
-        raise RunFailed(f"the vendor gave {LEDGER_IMPORT} no read credential on {LEDGER_EXPORTS}")
-    store = store_factory({**credentials, "writer": reader})
-    passed_by = superseded_moves() if superseded is None else set(superseded)
-    exports = [key for key in ledger_exports(store, credentials["bucket"])
-               if key[len(LEDGER_EXPORTS) + 11:-len(".jsonl.gz")] not in passed_by]
-    declared = {source for sources in (declaration or lakekeeper_declaration())["ledger_sources"].values() for source in sources}
-    # The table groups that move once (config/table-moves.contract.json, W130): their exports are due as a source's.
-    declared |= set(table_moves() if moves is None else moves)
-    # `<date YYYY-MM-DD>-<source>.jsonl.gz`, as the publisher's bronze_ledger_move::exported_source reads it.
-    missing = sorted(declared - {key[len(LEDGER_EXPORTS) + 11:-len(".jsonl.gz")] for key in exports})
-    if missing:
-        raise RunFailed(f"no export yet under {LEDGER_EXPORTS} of {', '.join(missing)}: the host job "
-                        "bronze_ledger_export that wrote them retired (W136): a source the host never held needs no import")
-    program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
-    command = "import-bronze-ledger-rows"
-    argv = [*program, command] if isinstance(program, (list, tuple)) else [program, command]
-    base = {
-        env_name("RUNTIME_ENV"): "production",
-        env_name("EXECUTION_CONTEXT"): "service",
-        env_name("R2_LAKEHOUSE_ENDPOINT"): endpoint(credentials),
-        env_name("R2_LAKEHOUSE_BUCKET"): credentials["bucket"],
-        env_name("R2_LAKEHOUSE_REGION"): "auto",
-        **reader_environment(reader, credential_process(LEDGER_IMPORT, run_id, "reader")),
-        # The publisher: the tile publication ledger's move writes publication revisions (W135).
-        "DATABASE_URL": database_url(secrets_client, platform, "publisher"),
-    }
-    # The sources' exports first, then the table groups in the contract's order (config/table-moves.contract.json): a
-    # group whose rows another's reference comes before it (orchestration/tests/test_table_move.py; W135: a reference
-    # refused the tile ledger's first import on 2026-12-09, a group a later one could need).
-    groups = table_moves() if moves is None else moves
-    exports.sort(key=lambda key: (groups.index(group) + 1 if (group := key[len(LEDGER_EXPORTS) + 11:-len(".jsonl.gz")])
-                                  in groups else 0, key))
-    for key in exports:
-        log(f"{LEDGER_IMPORT}: {key}")
-        done = subprocess.run(argv, env={**os.environ, **base, env_name("LEDGER_IMPORT_OBJECT"): key},
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                              errors="replace", check=False)
-        for line in done.stdout.splitlines():
-            log(redact(line))
-        if done.returncode != 0:
-            raise RunFailed(f"{command} exited {done.returncode} on {key}")
-    return exports
+    return {contract_judge.CODE_SNAPSHOT_TABLE, contract_judge.CODE_CHANGE_TABLE} <= tables
 
 
 if __name__ == "__main__":
     import boto3
 
     _platform = contract()
-    if len(sys.argv) == 2 and sys.argv[1] == "import-ledger":
-        # The rollout's one-off task (infra/aws/ledger-import.tf): its role invokes only its own alias.
-        _run = datetime.datetime.now(datetime.timezone.utc).strftime("rollout-%Y%m%dT%H%M%SZ")
-        _imported = import_ledger(_run, boto3.client("secretsmanager", region_name=_platform["region"]),
-                                  boto3.client("lambda", region_name=_platform["region"]), print)
-        print(f"{LEDGER_IMPORT}: {len(_imported)} export(s) imported or already there")
-        sys.exit(0)
     # credential-process <job id> <run id> [writer|reader]: the lane's role asks the vendor through its own alias.
     if len(sys.argv) not in (4, 5) or sys.argv[1] != CREDENTIAL_PROCESS or sys.argv[4:5] not in ([], *([r] for r in CREDENTIAL_ROLES)):
-        sys.exit(f"usage: {sys.argv[0]} {CREDENTIAL_PROCESS} <job id> <run id> [{'|'.join(CREDENTIAL_ROLES)}] | import-ledger")
+        sys.exit(f"usage: {sys.argv[0]} {CREDENTIAL_PROCESS} <job id> <run id> [{'|'.join(CREDENTIAL_ROLES)}]")
     _answer = vended(boto3.client("lambda", region_name=_platform["region"]), vendor_function(_platform), sys.argv[2],
                      sys.argv[3])
     print(json.dumps(credential_process_answer(_answer, sys.argv[4] if len(sys.argv) == 5 else "writer")))

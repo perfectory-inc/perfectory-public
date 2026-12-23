@@ -55,10 +55,6 @@ impl Reason {
     pub const DUPLICATE_KEY: Self = Self(Cow::Borrowed("duplicate_key"));
     /// A line of the source file held no row.
     pub const BLANK_LINE: Self = Self(Cow::Borrowed("blank_line"));
-    /// The row is of a period or edition the load does not cover.
-    pub const OUTSIDE_EDITION: Self = Self(Cow::Borrowed("outside_edition"));
-    /// The table holds a newer row of the key, so the row read is not current.
-    pub const OLDER_THAN_CURRENT: Self = Self(Cow::Borrowed("older_than_current"));
 
     /// A rule of the load's own, under the name the load gives it.
     #[must_use]

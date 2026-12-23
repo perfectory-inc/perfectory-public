@@ -21,6 +21,7 @@ use stewardship_domain::{evidence_etag, ReviewStatus};
 use uuid::Uuid;
 
 use crate::duckdb_parquet_stage::with_contract_columns;
+use crate::lineage_carry::NOT_IN_EFFECT;
 use crate::lineage_steward_read::{
     fingerprint, newest_derivations, standing_decision, LineageRow, STEWARD,
 };
@@ -46,8 +47,6 @@ pub const AWAITING_DATA_REASONS: [&str; 4] =
     ["jibun_masked", "no_address", "no_jibun", "no_source_code"];
 /// Sample row keys an item carries at most.
 pub const SAMPLE_KEYS: usize = 5;
-/// A parcel's grades that put it in front of a person.
-const REVIEW_GRADES: [&str; 2] = ["needs_review", "pending"];
 /// The subject's code part of an item without a 법정동 code.
 const NO_CODE: &str = "-";
 
@@ -85,7 +84,7 @@ pub fn item_id(unit: &str, subject_code: &str) -> String {
 }
 
 fn is_review(grade: &str) -> bool {
-    REVIEW_GRADES.contains(&grade)
+    NOT_IN_EFFECT.contains(&grade)
 }
 
 fn optional(text: &str) -> Option<String> {
@@ -169,7 +168,7 @@ pub fn load_review_lineage(
     source: &Source<'_>,
 ) -> anyhow::Result<Vec<LineageRow>> {
     let table = source.of(LINEAGE_SOURCE.as_str())?;
-    let grades = REVIEW_GRADES
+    let grades = NOT_IN_EFFECT
         .iter()
         .map(|grade| format!("'{grade}'"))
         .collect::<Vec<_>>()

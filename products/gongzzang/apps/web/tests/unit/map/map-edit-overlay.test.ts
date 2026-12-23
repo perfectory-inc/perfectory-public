@@ -15,7 +15,7 @@ import {
 
 const EDITED = "00000000-0000-5000-8000-000000000001";
 const DELETED = "00000000-0000-5000-8000-000000000002";
-// The reserved synthetic coordinate namespace of scripts/guard/public-fixture-safety.py (half-open).
+// The reserved synthetic coordinate namespace of tools/semgrep/rules/public-repository-safety.yml (half-open).
 const SQUARE = {
   type: "Polygon",
   coordinates: [

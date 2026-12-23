@@ -2,11 +2,10 @@
 
 `contracts/lakehouse/acceptance-gates.contract.json` declares every bound that accepts or refuses data as one ODCS v3.1.0
 DataQuality entry: what the gate measures, its numbers, each number's unit and reason. A gate's code asks this
-module for its numbers by the gate's id and never writes one itself; scripts/guard/acceptance-gates-come-from-the-list.sh
-refuses a bound written as a number in a gate's code. The gate is still judged where it runs, before anything is
+module for its numbers by the gate's id and never writes one itself (semgrep rule
+acceptance-gate-numbers-come-from-the-list). The gate is still judged where it runs, before anything is
 written; only its numbers live in the list. The list also names the tables each gate judges (`tables`): both code
-locations declare the gate's asset check on those tables from it, and the run that judges reports the verdict. No
-PySpark here: the shape-ledger check runs on the host without it.
+locations declare the gate's asset check on those tables from it, and the run that judges reports the verdict.
 """
 
 from __future__ import annotations

@@ -211,13 +211,6 @@ fn role_capability_boundaries_expose_decision_and_reason_code(
             "missing_capability",
         ),
         (
-            "VECTOR_TILE_ADMIN",
-            "foundation.operations",
-            "operate",
-            ResourceAction::Deny,
-            "missing_capability",
-        ),
-        (
             "MASTER_ADMIN",
             "arbitrary.resource",
             "arbitrary_action",

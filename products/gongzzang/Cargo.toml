@@ -14,7 +14,6 @@ members = [
     "crates/circuit-breaker",
     "crates/gongzzang-persistence",
     "crates/gongzzang-outbox",
-    "crates/repo-guard",
     "services/gongzzang-api",
     # 다른 services/* 와 crates/* 는 sub-project 2+에서 추가됨.
 ]
@@ -74,7 +73,6 @@ sqlx = { version = "0.8", default-features = false, features = [
     "migrate",
 ] }
 thiserror = "1"
-tempfile = "3"
 tokio = "1"
 tower = "0.5"
 tower-http = "0.6"

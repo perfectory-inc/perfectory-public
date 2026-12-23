@@ -1,28 +1,20 @@
+import { readFileSync } from "node:fs";
+
+// What each route makes a browser load first: `next build` names those chunks itself. The total of all chunks was
+// limited before; it grows with every screen, whoever opens it, so the limit was raised seven times in three days.
+const routes = JSON.parse(readFileSync(".next/diagnostics/route-bundle-stats.json", "utf8"));
+if (routes.length === 0) throw new Error("next build listed no routes: nothing would be checked");
+
 // Sizes only, through @size-limit/file. The app preset also measured run time in headless Chrome
 // (estimo -> puppeteer -> extract-zip, which has two unfixed advisories) and every check disabled that.
-// 455: direct listings (lister choice, business claim) took main from 447.8 to about 451.3.
-// 465: identity verification (popup, return page, the sign-up and next-login identity steps) took main from 454.0 to 461.4.
-// 470: the certificate photo's upload (shrink, base64, the reading filling the claim) took main to 465.3.
-// 475: the office invite (join page, invite card, the representative's members list) took main to 470.3.
-// 480: the title deed upload before a direct listing goes to review (dialog, 법인등록번호) took main to 475.2.
-// 485: a signed-in page reloads itself when its session ended (lib/api.ts, about 0.5) took main past 480 (480.5).
-const PRODUCTION_BUNDLE_LIMIT = "485 KB";
-const TURBOPACK_RUNTIME_LIMIT = "20 KB";
+const ROUTE_LIMIT = "360 KB";
+// A route with no code of its own: what the root layout and Next put on every page.
+const SHARED_ROUTE = "/_not-found";
+const SHARED_LIMIT = "240 KB";
 
-const productionBundleCheck = {
-  name: "production bundle (all JS chunks, gzipped)",
-  path: ".next/static/chunks/*.js",
-  limit: PRODUCTION_BUNDLE_LIMIT,
+export default routes.map(({ route, firstLoadChunkPaths }) => ({
+  name: route,
+  path: firstLoadChunkPaths.map((path) => path.replaceAll("\\", "/")),
+  limit: route === SHARED_ROUTE ? SHARED_LIMIT : ROUTE_LIMIT,
   gzip: true,
-};
-
-const turbopackRuntimeCheck = {
-  name: "production bundle (turbopack runtime)",
-  path: ".next/static/chunks/turbopack-*.js",
-  limit: TURBOPACK_RUNTIME_LIMIT,
-  gzip: true,
-};
-
-export default process.env.GONGZZANG_BAZEL_SIZE_LIMIT === "1"
-  ? [productionBundleCheck]
-  : [productionBundleCheck, turbopackRuntimeCheck];
+}));

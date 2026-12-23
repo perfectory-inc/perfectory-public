@@ -17,7 +17,7 @@ on:
   # The other runs' successes start no watch: the release build's run after each merge clears a red job.
   workflow_run:
     workflows: [foundation-release-build, Foundation Platform CI, aws-plan, dawneer-ci, docs, CI, db-migrations, frontend,
-      sqlx-prepare, walking-skeleton, identity-ci, intelligence-ci, monorepo-guard, secret-scan]
+      sqlx-prepare, walking-skeleton, identity-ci, monorepo-guard, secret-scan]
     types: [completed]
     branches: [main]
   schedule:

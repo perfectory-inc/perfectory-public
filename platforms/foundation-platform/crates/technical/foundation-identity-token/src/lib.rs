@@ -1,4 +1,4 @@
-//! The platform's one verifier of the identity platform's JWTs (`tools/token-verification.contract.json`):
+//! The platform's one verifier of the identity platform's JWTs:
 //! local Zitadel JWT verification with a bounded JWKS cache, shared by foundation-api (staff and
 //! service tokens) and the member API (a member's sign-in token).
 
@@ -21,8 +21,7 @@ const ALLOWED_TOKEN_ALGORITHMS: &[Algorithm] = &[
     Algorithm::ES256,
     Algorithm::ES384,
 ];
-// Root contract tools/token-verification.contract.json; scripts/guard/one-jwks-verifier.py holds
-// these to it and refuses a JWKS fetch anywhere else.
+// The same two values in every area's verifier (tools/semgrep/rules/one-jwks-verifier.yml).
 const JWKS_CACHE_MAX_AGE: Duration = Duration::from_secs(300);
 const UNKNOWN_KID_REFRESH_MIN_INTERVAL: Duration = Duration::from_secs(30);
 

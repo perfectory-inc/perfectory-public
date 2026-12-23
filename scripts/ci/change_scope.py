@@ -46,13 +46,10 @@ MAIN_REF = "refs/heads/main"
 REQUIRED_JOB = "required"
 # The verification tool every area CI runs lives outside every area.
 XTASK_RUN = re.compile(r"cargo\s+.*xtask\s+(verify|integration)")
-# xtask installs an area's Debian packages through scripts/ci/apt-install.sh (tools/xtask/src/process.rs).
-XTASK_INPUTS = ("tools/xtask/**", ".cargo/config.toml", "rust-toolchain.toml", "scripts/ci/apt-install.sh")
+XTASK_INPUTS = ("tools/xtask/**", ".cargo/config.toml", "rust-toolchain.toml")
 # Repository files a workflow names in its steps are its inputs without being listed.
 NAMED_FILE = re.compile(r"(?<![\w./-])((?:[\w.-]+/)+[\w.-]+\.(?:sh|py|json|toml|yml|yaml))\b")
-# A name written from the checkout root counts like a bare one. 2026-11-19, #1510 changed
-# scripts/ci/apt-install.sh; three workflows run it as "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh"
-# and none of them took it as an input (the name was read as GITHUB_WORKSPACE/scripts/...).
+# A name written from the checkout root counts like a bare one (#1510).
 CHECKOUT_ROOT = re.compile(r"\$GITHUB_WORKSPACE/|\$\{GITHUB_WORKSPACE\}/|\$\{\{ ?github\.workspace ?\}\}/")
 # A local action a step uses (`uses: ./.github/actions/rust-setup`) is read through its action.yml.
 LOCAL_ACTION = re.compile(r"^\s*(?:-\s+)?uses:\s*\./([\w./-]+?)/?\s*(?:#.*)?$", re.MULTILINE)
@@ -103,17 +100,16 @@ def job_paths(contract: dict, workflow: str) -> dict[str, list[str]]:
 
 
 def expand_references(contract: dict) -> dict:
-    """A `paths` item `@<name>` stands for every path of the workflow or guard `<name>`, so
+    """A `paths` item `@<name>` stands for every path of the workflow `<name>`, so
     two entries that read the same tree write it once. One level: the named entry lists paths."""
     entries = dict(contract.get("workflows", {}))
-    entries.update({g["name"]: g for g in contract.get("guards", {}).get("run", []) if "name" in g})
     own = {name: list(entry.get("paths", [])) for name, entry in entries.items()}
     for name, entry in entries.items():
         paths = []
         for item in own[name]:
             target = [item] if not item.startswith("@") else own.get(item[1:])
             if target is None or (item.startswith("@") and any(t.startswith("@") for t in target)):
-                raise ValueError(f"{CONTRACT}: {name} names `{item}`, which is no workflow or guard listing plain paths")
+                raise ValueError(f"{CONTRACT}: {name} names `{item}`, which is no workflow listing plain paths")
             paths += [t for t in target if t not in paths]
         if "paths" in entry:
             entry["paths"] = paths

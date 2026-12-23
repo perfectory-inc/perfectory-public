@@ -19,8 +19,8 @@ use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
-use super::gate;
 use super::read::{self, PackView, Resolved};
+use super::sample;
 use super::sections::{PackDocument, PackProvenance, Renderer};
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_section_pack_manifest::SectionPacksState;
@@ -73,10 +73,10 @@ impl Probe {
         Self { state, per_million }
     }
 
-    /// Whether the scan keeps `pnu` for the probe: the same draw as gate (나)'s sample, at the
+    /// Whether the scan keeps `pnu` for the probe: the same draw as the gate sample, at the
     /// probe's rate.
     pub(super) fn keeps(&self, pnu: &str) -> bool {
-        gate::is_sample_candidate_at(pnu, self.per_million).unwrap_or(false)
+        sample::is_sample_candidate_at(pnu, self.per_million).unwrap_or(false)
     }
 }
 

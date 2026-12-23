@@ -13,7 +13,6 @@ product-identity-infrastructure = { path = "../../crates/product-identity-infras
 foundation-platform-client = { path = "../../crates/foundation-platform-client", version = "0.1.0" }
 uuid = { workspace = true }
 shared-kernel = { path = "../../crates/shared-kernel", version = "0.1.0" }
-gongzzang-persistence = { path = "../../crates/gongzzang-persistence", version = "0.1.0" }
 axum = { workspace = true }
 axum-client-ip = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
@@ -21,7 +20,6 @@ sqlx = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-chrono = { workspace = true }
 reqwest = { workspace = true }
 tower-http = { workspace = true, features = ["trace"] }
 tracing = { workspace = true }
@@ -34,7 +32,6 @@ subtle = "2"
 gongzzang-workspace-hack.workspace = true
 
 [dev-dependencies]
-tempfile = { workspace = true }
 tower = { workspace = true }
 
 # Regenerates the traffic/auth policy artifacts from the registry SSOT.

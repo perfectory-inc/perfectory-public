@@ -18,10 +18,9 @@ locals {
   # so every tile lane reaches both and no lane names them.
   tile_runtime_manifest = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).vector_tile_gateway.runtime_manifest
   # A lane's own state prefix is generated from its id, beside the prefixes it declares (contract collect.state_reason).
-  # The rollout's ledger import (ledger-import.tf) is one more alias: read-only on the host's ledger exports. The Worker
-  # deploys' smoke in CI is another, read-only on the serving monitors' gate samples and nothing else;
+  # The Worker deploys' smoke in CI is one more alias, read-only on the serving monitors' gate samples and nothing else;
   # the edge probe (edge-probe.tf) reads them through it too.
-  # The production checks' r2-list is a third, read-only on its areas alone (contract checks.r2_list).
+  # The production checks' r2-list is another, read-only on its areas alone (contract checks.r2_list).
   # A tile lane's tile prefixes (its unit's releases and prefix cache, and the runtime manifest its release writes) are on
   # the tile derivatives bucket; every other lane has none.
   # A by-PNU bake lane may also be minted read-only on the one Basin table its packs still answer from, as the resolver
@@ -36,10 +35,6 @@ locals {
     tile_prefixes  = try(concat(lane.tiles.r2_prefixes, [local.tile_runtime_manifest.object_key, local.tile_runtime_manifest.copies_prefix]), [])
     basin_reads    = local.basin_on && lane.command == "run-by-pnu-bake"
     } }, {
-    (local.ledger_import) = {
-      write_prefixes = ["${local.collect.state_prefix}${local.ledger_import}/"]
-      read_prefixes  = ["control/evidence/ledger_move/"]
-    }
     (local.by_pnu_smoke) = {
       write_prefixes = []
       read_prefixes  = [local.gate_samples]

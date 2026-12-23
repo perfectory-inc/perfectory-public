@@ -5,8 +5,7 @@ use collection_domain::{
 };
 
 #[test]
-fn vworld_raon_job_keeps_provider_identity_but_is_not_bronze_identity(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn vworld_raon_job_keeps_provider_identity() -> Result<(), Box<dyn std::error::Error>> {
     let job = ProviderAcquisitionJob::new_vworld_raon(
         "vworldkr__parcel",
         "20991231DS99991",
@@ -24,7 +23,6 @@ fn vworld_raon_job_keeps_provider_identity_but_is_not_bronze_identity(
             file_no: "9001".to_owned(),
         }
     );
-    assert!(!job.is_bronze_identity());
     Ok(())
 }
 

@@ -246,6 +246,43 @@ fn every_multi_member_workspace_keeps_a_workspace_hack() {
     }
 }
 
+/// A stale workspace-hack crate is excused only while the lock's last commit is Renovate's.
+#[test]
+fn only_renovates_lock_excuses_a_stale_workspace_hack() {
+    let dir = std::env::temp_dir().join(format!("xtask-hakari-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = |args: &[&str]| {
+        let done = Command::new("git").arg("-C").arg(&dir).args(args).output();
+        assert!(done.unwrap().status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    let mut answers = Vec::new();
+    for (author, file) in [
+        ("renovate[bot]", "Cargo.lock"),
+        ("a person", "README.md"),
+        ("a person", "Cargo.lock"),
+    ] {
+        std::fs::write(dir.join(file), format!("{author} {file}")).unwrap();
+        git(&["add", file]);
+        let (name, email) = (format!("user.name={author}"), "user.email=t@example.com");
+        git(&[
+            "-c",
+            &name,
+            "-c",
+            email,
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            file,
+        ]);
+        answers.push(renovate_wrote_the_lock(&dir));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(answers, [true, true, false]);
+}
+
 fn names(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
 }
@@ -606,28 +643,22 @@ fn targets_of(area: &Area, lane: &LiveLane) -> Vec<LaneTarget> {
 
 /// A lane must run exactly the targets it declares — never a workspace sweep.
 ///
-/// `--workspace ... -- --ignored` is what used to drag R2/lakehouse
-/// tests into the Postgres job, where they find no backend, take their
-/// "resource absent" branch, and are reported as passed. Enumerating targets
-/// per lane is what makes an unrun test impossible to mistake for a verified
-/// one.
+/// `--workspace ... -- --ignored` runs a test whose backend is absent. Enumerating targets per lane is
+/// what makes an unrun test impossible to mistake for a verified one.
 #[test]
 fn live_lane_runs_only_its_declared_targets_and_never_sweeps_the_workspace() {
     let area = AREAS.iter().find(|area| area.slug == "foundation").unwrap();
     let lane = area
         .live_lanes
         .iter()
-        .find(|lane| lane.name == "r2")
-        .expect("foundation must declare an r2 live lane");
+        .find(|lane| lane.name == "postgres")
+        .expect("foundation must declare a postgres live lane");
 
-    // The env contract itself is asserted by
-    // `foundation_lanes_require_every_variable_their_targets_read`; this
-    // test owns only the shape of the command.
     assert!(!lane.required_env.is_empty());
 
     let targets = targets_of(area, lane);
     let commands = lane_commands(lane, &targets);
-    assert!(!targets.is_empty(), "the r2 lane found no target");
+    assert!(!targets.is_empty(), "the postgres lane found no target");
     assert_eq!(commands.len(), targets.len());
     for command in &commands {
         assert!(command.iter().any(|arg| arg == "--locked"));
@@ -738,41 +769,6 @@ fn ignore_gated_lane_keeps_ignored_and_enables_no_feature() {
     }
 }
 
-/// A lane must demand every variable its targets read — including the ones
-/// that are switches rather than connection strings.
-///
-/// An audit of all 55 targets found lanes whose contract was short (the
-/// Kafka lane, deleted with its broadcaster, passed against
-/// no broker without its mode switch). `r2_smoke_contract`'s second ignored
-/// test asserts on FOUNDATION_PLATFORM_R2_INVENTORY_LIVE_SMOKE, which nothing
-/// in the repository exports: the lane's promised refusal could not fire —
-/// and r2 has never run, so nothing would have told us.
-#[test]
-fn foundation_lanes_require_every_variable_their_targets_read() {
-    let area = AREAS.iter().find(|area| area.slug == "foundation").unwrap();
-    let lane = |name: &str| {
-        area.live_lanes
-            .iter()
-            .find(|lane| lane.name == name)
-            .unwrap_or_else(|| panic!("foundation must declare a {name} lane"))
-    };
-
-    assert_eq!(
-        lane("r2").required_env,
-        &[
-            "FOUNDATION_PLATFORM_R2_LIVE_SMOKE",
-            "FOUNDATION_PLATFORM_R2_INVENTORY_LIVE_SMOKE",
-            "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
-            "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY",
-            "FOUNDATION_PLATFORM_RUNTIME_ENV",
-            "FOUNDATION_PLATFORM_EXECUTION_CONTEXT",
-            "FOUNDATION_PLATFORM_R2_LIVE_SMOKE_BUCKET",
-            "FOUNDATION_PLATFORM_R2_LIVE_WRITE_CONFIRM",
-        ]
-    );
-}
-
 /// `verify` is the DB-less run, so it must not switch a live suite on —
 /// and it must learn which suites those are from the lane table, not from a
 /// hand-maintained bool beside it.
@@ -802,7 +798,7 @@ fn a_feature_gated_suite_is_excluded_from_the_backendless_default_run() {
              that package with its backend-free defaults"
     );
 
-    for slug in ["foundation", "identity", "intelligence"] {
+    for slug in ["foundation", "identity"] {
         let area = AREAS.iter().find(|area| area.slug == slug).unwrap();
         assert_eq!(
             verify_test_commands(area),

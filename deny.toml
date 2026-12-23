@@ -1,7 +1,9 @@
 # The one cargo-deny policy of every Cargo workspace (root SSOT program item 13, 2026-12-16). cargo-deny reads the
 # first deny.toml it finds walking up from the workspace's manifest, so no area keeps its own: five copies had
 # drifted (gongzzang without the unmaintained/unsound check or the openssl ban, an openssl wrapper chain the graph
-# had left, a header naming another area). An area's real exception is a line here with its reason.
+# had left, a header naming another area). An area's real exception is a line here with its reason. Advisories are
+# OSV-Scanner's (scripts/ci/osv-scan.sh). A yanked release without an advisory is an accepted gap: the lock still
+# builds the same bytes, and Renovate's weekly lockfile maintenance moves off it.
 
 [graph]
 # hakari writes each workspace-hack crate; its plain version lines are the point, not a second
@@ -11,26 +13,8 @@ exclude = [
     "foundation-workspace-hack",
     "gongzzang-workspace-hack",
     "identity-workspace-hack",
-    "intelligence-workspace-hack",
 ]
 all-features = true
-
-[advisories]
-yanked = "deny"
-# Fail on unmaintained/unsound advisories anywhere in the dependency graph, not just workspace-local crates, so
-# transitive advisories are caught rather than silently scope-excluded. Accepted findings are listed in `ignore`
-# with a justification (foundation-platform adversarial review PCR2-73 / remediation #10).
-unmaintained = "all"
-unsound = "all"
-# Every ignore carries its osv-scanner.toml effectiveUntil as its expiry. One workspace's ignore is
-# another's unused one, so each run only warns; scripts/ci/cargo-advisories.sh, which checks every workspace,
-# fails an ignore no workspace encounters.
-unused-ignored-advisory = "warn"
-ignore = [
-    { id = "RUSTSEC-2026-0543", expiry = "2027-02-16", reason = "chrono is unmaintained (informational, all versions; no fixed release exists as of 2026-11-18, latest 0.4.45); every workspace takes it directly or through sqlx-core, arrow, parquet, iceberg, openidconnect and others, so it cannot leave a lockfile by our change alone; mirrors osv-scanner.toml; review by 2027-02-16" },
-    { id = "RUSTSEC-2023-0071", expiry = "2027-02-16", reason = "rsa 0.9 Marvin timing attack on private-key operations; fixed in rsa 0.10, but openidconnect 4.1.0 (latest) requires rsa ^0.9.2 (ramosbugs/openidconnect-rs#140, open). Dawneer's console never holds an RSA private key: it only verifies the issuer's RS256 signatures with public keys; only the tests sign, with a key made at test time; mirrors osv-scanner.toml; review by 2027-02-16" },
-    { id = "RUSTSEC-2024-0436", expiry = "2027-02-02", reason = "parquet 59.1.0 still directly depends on paste; no compatible released Parquet 59.x removes it as of 2026-07-23" },
-]
 
 [licenses]
 confidence-threshold = 0.92
@@ -54,8 +38,11 @@ allow = [
 # borrow-or-share (MIT-0, OSI approved: MIT without the attribution clause) is a dependency of fluent-uri under
 # jsonschema's `referencing`, the validator foundation's takeover verdict holds each document to the schema
 # registry with. MIT-0 asks less than MIT.
+# minicbor (BlueOak-1.0.0, OSI approved, permissive: a copy comes with the license's text or its link) is new in the
+# locks: the weekly lockfile maintenance brings it in as a transitive dependency.
 exceptions = [
     { crate = "borrow-or-share", allow = ["MIT-0"] },
+    { crate = "minicbor", allow = ["BlueOak-1.0.0"] },
 ]
 
 [bans]

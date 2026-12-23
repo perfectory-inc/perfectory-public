@@ -14,21 +14,13 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import sys
 import unittest
 from pathlib import Path
 
-sys.dont_write_bytecode = True
-JOBS = Path(__file__).resolve().parents[1] / "jobs"
-sys.path.insert(0, str(JOBS))
-
-import platform_contracts  # noqa: E402
-
-CASES = Path(__file__).resolve().parent / "fixtures" / "current_rows_cases.json"
-
-
-def contracts() -> list[dict]:
-    return list(platform_contracts.load_lakehouse_artifact()["contracts"].values())
+TESTS = Path(__file__).resolve().parent
+CASES = TESTS / "fixtures" / "current_rows_cases.json"
+CONTRACTS = json.loads((TESTS.parents[2] / "contracts/lakehouse/industrial_complex_lakehouse_contracts.json")
+                       .read_text(encoding="utf-8"))["contracts"]
 
 
 def render(contract: dict, source: str, columns: list[str], row_filter: str = "TRUE") -> str:
@@ -60,35 +52,11 @@ class CurrentRowsSqlTest(unittest.TestCase):
         self.assertTrue(cases)
         for case in cases:
             with self.subTest(case["case"]):
-                contract = platform_contracts.load_lakehouse_contract(case["table"])
+                contract = CONTRACTS[case["table"]]
                 self.assertEqual(ordered(run(contract, case["rows"])), ordered(case["current"]))
 
-    def test_every_versioned_table_carries_the_query_and_no_other_table_does(self):
-        versioned = 0
-        for contract in contracts():
-            latest = platform_contracts.current_row_latest(contract)
-            with self.subTest(contract["table_name"]):
-                if latest is None:
-                    self.assertIsNone(contract["current_rows_sql"])
-                    continue
-                versioned += 1
-                for slot in ("{columns}", "{source}", "{filter}"):
-                    self.assertEqual(contract["current_rows_sql"].count(slot), 1, slot)
-                sql = render(contract, "t", list(latest.key), "a = 1")
-                self.assertIn(f"PARTITION BY {', '.join(latest.key)} ORDER BY "
-                              + ", ".join(f"{column} DESC NULLS LAST" for column in latest.newest_first), sql)
-                self.assertIn("FROM t WHERE a = 1", sql)
-                predicate = platform_contracts.current_row_predicate(contract)
-                self.assertEqual(f"AND ({predicate})" in sql, predicate is not None)
-                # A removal marker is dropped after the newest row is chosen: dropped before, the
-                # row it removed would look current again.
-                inner, _, outer = sql.partition("WHERE foundation_current_rank = 1")
-                self.assertNotIn(f"'{platform_contracts.REMOVED}'", inner)
-                self.assertEqual(f"<> '{platform_contracts.REMOVED}'" in outer, latest.removal_column is not None)
-        self.assertGreater(versioned, 0)
-
     def test_a_tie_is_kept_by_the_query_so_a_reader_that_needs_one_row_counts(self):
-        contract = platform_contracts.load_lakehouse_contract("gold.complex_document_facts")
+        contract = CONTRACTS["gold.complex_document_facts"]
         tied = [{"official_complex_code": "99999", "run_id": "run-2"}] * 2
         self.assertEqual(len(run(contract, tied)), 2)
 

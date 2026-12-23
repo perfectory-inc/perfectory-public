@@ -12,7 +12,6 @@ export const BuildingPermitsDocumentSchema = Generated.extend({ pnu: PnuSchema }
 export type BuildingPermits = z.infer<typeof BuildingPermitsDocumentSchema>["building_permits"] & {
   total: number;
 };
-export type BuildingPermitRecord = BuildingPermits["records"][number];
 
 /** A parcel the lane has no document for (not published yet, or no permit): null, not a failure. */
 export async function fetchBuildingPermits(

@@ -14,7 +14,7 @@ use axum::Json;
 use serde::Serialize;
 use serde_json::{json, Map as JsonMap, Value as JsonValue};
 
-use crate::state::{AppState, IngestionRunMetric, LakehouseBatchRunMetric, OutboxQueueMetric};
+use crate::state::{AppState, IngestionRunMetric, OutboxQueueMetric};
 
 const PIPELINE_GRAPH_REGISTRY_PATH_ENV: &str =
     foundation_shared_kernel::settings::names::PIPELINE_GRAPH_REGISTRY_PATH;
@@ -26,19 +26,17 @@ pub async fn get_pipeline_graph(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<JsonValue>, PipelineGraphError> {
     let database_ready = state.database_ready().await;
-    let (lakehouse_batch_runs, ingestion_runs, outbox_queues) = if database_ready {
+    let (ingestion_runs, outbox_queues) = if database_ready {
         tokio::join!(
-            state.latest_lakehouse_batch_run_metrics(),
             state.latest_ingestion_run_metrics(),
             state.outbox_queue_metrics()
         )
     } else {
-        (Vec::new(), Vec::new(), Vec::new())
+        (Vec::new(), Vec::new())
     };
 
     let snapshot = RuntimeSnapshot {
         database_ready,
-        lakehouse_batch_runs,
         ingestion_runs,
         outbox_queues,
     };
@@ -139,7 +137,6 @@ fn repository_root() -> PathBuf {
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct RuntimeSnapshot {
     database_ready: bool,
-    lakehouse_batch_runs: Vec<LakehouseBatchRunMetric>,
     ingestion_runs: Vec<IngestionRunMetric>,
     outbox_queues: Vec<OutboxQueueMetric>,
 }
@@ -147,7 +144,6 @@ struct RuntimeSnapshot {
 #[derive(Debug, Default, Eq, PartialEq)]
 struct RuntimeBindingIndex {
     ingestion_sources: HashMap<String, String>,
-    lakehouse_contracts: HashMap<String, String>,
     outbox_scopes: HashMap<String, String>,
 }
 
@@ -192,9 +188,6 @@ fn runtime_binding_index(registry: &JsonValue) -> Result<RuntimeBindingIndex, Pi
             match kind {
                 "ingestion_source" => {
                     insert_runtime_binding(&mut index.ingestion_sources, kind, value, node_id)?;
-                }
-                "lakehouse_contract" => {
-                    insert_runtime_binding(&mut index.lakehouse_contracts, kind, value, node_id)?;
                 }
                 "outbox_scope" => {
                     insert_runtime_binding(&mut index.outbox_scopes, kind, value, node_id)?;
@@ -245,12 +238,6 @@ fn runtime_overlay(snapshot: &RuntimeSnapshot, binding_index: &RuntimeBindingInd
         }
     }
 
-    for metric in &snapshot.lakehouse_batch_runs {
-        if let Some(node_id) = binding_index.lakehouse_contracts.get(&metric.contract) {
-            nodes.insert(node_id.to_owned(), lakehouse_overlay(metric));
-        }
-    }
-
     for metric in &snapshot.outbox_queues {
         if let Some(node_id) = binding_index.outbox_scopes.get(&metric.scope) {
             nodes.insert(node_id.to_owned(), outbox_overlay(metric));
@@ -294,21 +281,6 @@ fn ingestion_status(metric: &IngestionRunMetric) -> &'static str {
     }
 
     "stale"
-}
-
-fn lakehouse_overlay(metric: &LakehouseBatchRunMetric) -> JsonValue {
-    json!({
-        "status": if metric.row_count > 0 { "healthy" } else { "stale" },
-        "reason": format!(
-            "latest successful lakehouse batch contract={} row_count={}",
-            metric.contract, metric.row_count
-        ),
-        "observed": {
-            "created_at_unix_seconds": metric.created_at_unix_seconds,
-            "recorded_at_unix_seconds": metric.recorded_at_unix_seconds,
-            "row_count": metric.row_count
-        }
-    })
 }
 
 fn outbox_overlay(metric: &OutboxQueueMetric) -> JsonValue {
@@ -373,7 +345,7 @@ mod tests {
         pipeline_graph_response, pipeline_graph_response_from_artifacts, runtime_binding_index,
         runtime_overlay, RuntimeSnapshot,
     };
-    use crate::state::{IngestionRunMetric, LakehouseBatchRunMetric, OutboxQueueMetric};
+    use crate::state::{IngestionRunMetric, OutboxQueueMetric};
     use serde_json::json;
     use std::path::PathBuf;
 
@@ -521,7 +493,6 @@ mod tests {
         let graph = pipeline_graph_response_from_artifacts(
             &RuntimeSnapshot {
                 database_ready: false,
-                lakehouse_batch_runs: Vec::new(),
                 ingestion_runs: Vec::new(),
                 outbox_queues: Vec::new(),
             },
@@ -540,7 +511,6 @@ mod tests {
     fn response_returns_the_registry_contract() {
         let graph = pipeline_graph_response(&RuntimeSnapshot {
             database_ready: false,
-            lakehouse_batch_runs: Vec::new(),
             ingestion_runs: Vec::new(),
             outbox_queues: Vec::new(),
         })
@@ -565,15 +535,6 @@ mod tests {
                     ]
                 },
                 {
-                    "id": "custom-gold-dataset",
-                    "runtime_bindings": [
-                        {
-                            "kind": "lakehouse_contract",
-                            "value": "gold.custom_dataset"
-                        }
-                    ]
-                },
-                {
                     "id": "custom-outbox-fanout",
                     "runtime_bindings": [
                         {
@@ -587,12 +548,6 @@ mod tests {
         let bindings = runtime_binding_index(&registry).expect("runtime bindings");
         let snapshot = RuntimeSnapshot {
             database_ready: true,
-            lakehouse_batch_runs: vec![LakehouseBatchRunMetric {
-                contract: "gold.custom_dataset".to_owned(),
-                created_at_unix_seconds: 1_779_120_000,
-                recorded_at_unix_seconds: 1_779_120_030,
-                row_count: 42,
-            }],
             ingestion_runs: vec![IngestionRunMetric {
                 source_slug: "custom-building-source".to_owned(),
                 status: "succeeded".to_owned(),
@@ -616,7 +571,6 @@ mod tests {
             overlay["nodes"]["custom-building-ingest"]["status"],
             "healthy"
         );
-        assert_eq!(overlay["nodes"]["custom-gold-dataset"]["status"], "healthy");
         assert_eq!(
             overlay["nodes"]["custom-outbox-fanout"]["status"],
             "healthy"
@@ -627,12 +581,6 @@ mod tests {
     fn runtime_overlay_marks_observed_pipeline_nodes_without_changing_registry() {
         let snapshot = RuntimeSnapshot {
             database_ready: true,
-            lakehouse_batch_runs: vec![LakehouseBatchRunMetric {
-                contract: "gold.complex_catalog".to_owned(),
-                created_at_unix_seconds: 1_779_120_000,
-                recorded_at_unix_seconds: 1_779_120_030,
-                row_count: 42,
-            }],
             ingestion_runs: vec![IngestionRunMetric {
                 source_slug: "data-go-kr-building-register".to_owned(),
                 status: "succeeded".to_owned(),
@@ -656,10 +604,6 @@ mod tests {
         assert_eq!(overlay["database_ready"], true);
         assert_eq!(
             overlay["nodes"]["building-register-bronze-ingest"]["status"],
-            "healthy"
-        );
-        assert_eq!(
-            overlay["nodes"]["gold-complex-catalog"]["status"],
             "healthy"
         );
         assert_eq!(

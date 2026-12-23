@@ -6,7 +6,7 @@ use anyhow::{ensure, Context};
 
 use super::super::sections::{self, PackDocument, PackProvenance};
 use super::super::takeover::Explained;
-use super::super::{gate, read};
+use super::super::{read, sample};
 use super::{BakeConfig, WithheldDocument, MAX_DIFFERING};
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_pack::{Pack, PackIdentity, PackWriter};
@@ -144,8 +144,8 @@ pub(in super::super) fn check_round_trip(
         Some(rate) => rate,
         None => {
             crate::by_pnu_gateway_contract::section_pack_policy()?
-                .cutover_gate
-                .sample_candidates_per_million
+                .gate_sample
+                .candidates_per_million
         }
     };
     let mut baked: Vec<read::SectionPacksOfUnit> = Vec::new();
@@ -283,7 +283,8 @@ pub(in super::super) fn check_round_trip(
             &document.pnu,
             answer.as_deref() == Some(document.bytes.as_slice()),
         );
-        if patch.is_none() && gate::is_sample_candidate_at(&document.pnu, candidates_per_million)? {
+        if patch.is_none() && sample::is_sample_candidate_at(&document.pnu, candidates_per_million)?
+        {
             check.candidates.push(document.pnu.clone());
         }
     }

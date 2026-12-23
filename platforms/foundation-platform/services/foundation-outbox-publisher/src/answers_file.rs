@@ -4,8 +4,8 @@
 //! The publisher's stdout is its log: its own tracing lines and, since `open_engine` turned on the
 //! profiler (2026-12-16, #2484), `DuckDB`'s `Metrics` lines, one set a statement. A caller that read
 //! its answers from stdout took a log line for one: from 09:44Z that day five lanes' contract steps
-//! failed on `lakehouse-query` (`JSONDecodeError: Extra data`). `lakehouse-query` and
-//! `lakehouse-file-shapes` answer here, and their callers read only this file.
+//! failed on `lakehouse-query` (`JSONDecodeError: Extra data`). `lakehouse-query`
+//! answers here, and its caller reads only this file.
 
 use std::fs::File;
 use std::io::{BufWriter, Write as _};

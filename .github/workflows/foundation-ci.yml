@@ -99,9 +99,6 @@ jobs:
           if [ "$AFFECTED" = true ]; then
             python3 scripts/ci/test_foundation_ci_scope.py
             python3 scripts/ci/test_dagster_defs_diff.py
-            python3 scripts/ci/test_foundation_postgres_production_shape.py
-            python3 scripts/ci/test_production_shape_fetch.py
-            python3 scripts/ci/test_parcel_promotions_check.py
             python3 scripts/ci/test_lakekeeper_migration_check.py
           fi
           python3 scripts/ci/foundation_ci_scope.py --skipped-jobs --affected "$AFFECTED" \
@@ -125,23 +122,10 @@ jobs:
       - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      # The production-shape gates judge against production's published shape, not
-      # a committed copy; the ledger bucket's public read domain needs no secret.
-      - name: Fetch production's published table shapes
-        shell: bash
-        run: python3 "$GITHUB_WORKSPACE/scripts/ci/production-shape-fetch.py"
       - name: Restore pinned release binaries
         uses: ./.github/actions/pinned-cache
         with:
           mode: restore
-      # scripts/ci/apt-install.sh keeps the .deb files it had to download here; a hit installs this
-      # job's packages with no network (the 2026-11-11 Ubuntu mirror outage).
-      - name: Restore apt package cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/apt
-          key: apt-packages-v1-${{ runner.os }}-${{ github.job }}
-          restore-keys: apt-packages-v1-${{ runner.os }}-${{ github.job }}-
 
       - name: Set up Rust
         uses: ./.github/actions/rust-setup
@@ -227,14 +211,6 @@ jobs:
           path: platforms/foundation-platform/target/cargo-timings/
           if-no-files-found: ignore
           retention-days: 7
-      # Saved from main's runs only, and only when apt-install.sh downloaded a set the
-      # restored cache did not hold.
-      - name: Save apt package cache
-        if: ${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/apt
-          key: apt-packages-v1-${{ runner.os }}-${{ github.job }}-${{ env.PERFECTORY_APT_CACHE_SAVE }}
 
   suites:
     needs: [scope]
@@ -253,28 +229,10 @@ jobs:
       - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      # The production-shape gates judge against production's published shape, not
-      # a committed copy; the ledger bucket's public read domain needs no secret.
-      - name: Fetch production's published table shapes
-        shell: bash
-        run: python3 "$GITHUB_WORKSPACE/scripts/ci/production-shape-fetch.py"
-      # The host lays its promotions ledger over the parcel source contract, and a
-      # contract it does not continue stops every reader on the first deploy; judged here first.
-      - name: Judge the parcel source contract against production's promotions ledger
-        shell: bash
-        run: python3 "$GITHUB_WORKSPACE/scripts/ci/parcel-promotions-check.py"
       - name: Restore pinned release binaries
         uses: ./.github/actions/pinned-cache
         with:
           mode: restore
-      # scripts/ci/apt-install.sh keeps the .deb files it had to download here; a hit installs this
-      # job's packages with no network (the 2026-11-11 Ubuntu mirror outage).
-      - name: Restore apt package cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/apt
-          key: apt-packages-v1-${{ runner.os }}-${{ github.job }}
-          restore-keys: apt-packages-v1-${{ runner.os }}-${{ github.job }}-
 
       - name: Set up Rust
         uses: ./.github/actions/rust-setup
@@ -339,6 +297,10 @@ jobs:
           key: node-cache-foundation-${{ runner.os }}-pnpm-${{ hashFiles('platforms/foundation-platform/services/pnpm-lock.yaml') }}
           restore-keys: node-cache-foundation-${{ runner.os }}-pnpm-
 
+      - name: Install pytest
+        run: >-
+          python3 -m pip install --user --break-system-packages --quiet --only-binary=:all: --require-hashes
+          -r services/foundation-provider-acquisition-worker/requirements-test.txt
       # The Python and Node half of `verify foundation`: the same suites,
       # declared in xtask, on a runner that does not share its CPU with cargo.
       - name: Verify (Python and Node suites)
@@ -348,14 +310,6 @@ jobs:
           CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
         run: cargo xtask verify foundation --part suites --affected
-      # Saved from main's runs only, and only when apt-install.sh downloaded a set the
-      # restored cache did not hold.
-      - name: Save apt package cache
-        if: ${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/apt
-          key: apt-packages-v1-${{ runner.os }}-${{ github.job }}-${{ env.PERFECTORY_APT_CACHE_SAVE }}
       - name: Save pnpm store
         if: ${{ github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin)
@@ -463,19 +417,13 @@ jobs:
       - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      # The production-shape gates judge against production's published shape, not
-      # a committed copy; the ledger bucket's public read domain needs no secret.
-      - name: Fetch production's published table shapes
-        shell: bash
-        run: python3 "$GITHUB_WORKSPACE/scripts/ci/production-shape-fetch.py"
 
       - name: Set dynamic database URL
         env:
           POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: echo "DATABASE_URL=postgres://foundation_platform:foundation_platform_dev_2026@localhost:${POSTGRES_PORT}/foundation_platform" >> "$GITHUB_ENV"
 
-      # A change that reaches no crate needs no database, no apt and no compile. On
-      # #870 (one ADR) this job spent 4m07s on apt-get and 18 s on a migration build for 0 tests.
+      # A change that reaches no crate needs no database, and no compile.
       - name: Select crates
         working-directory: ${{ github.workspace }}
         shell: bash
@@ -506,45 +454,6 @@ jobs:
           # A change that reaches no crate restores no dependency cache.
           cache: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
 
-      # scripts/ci/apt-install.sh keeps the .deb files it had to download here; a hit installs this
-      # job's packages with no network (the 2026-11-11 Ubuntu mirror outage).
-      - name: Restore apt package cache
-        if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/apt
-          key: apt-packages-v1-${{ runner.os }}-${{ github.job }}
-          restore-keys: apt-packages-v1-${{ runner.os }}-${{ github.job }}-
-
-      - name: Install database client
-        shell: bash
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "No Foundation crate is verified; the database client is not needed."
-            exit 0
-          fi
-          set -euo pipefail
-          bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" postgresql-client
-          psql --version
-
-      # A change's new migrations run onto main's schema holding a synthetic row
-      # in every table production holds rows in, not only onto the empty database below.
-      - name: Apply new migrations onto production-shaped rows
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        env:
-          SHAPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "No Foundation crate is verified; no migration runs."
-            exit 0
-          fi
-          # A worker branch's migrations are new against main, not against its own last push.
-          case "$GITHUB_REF" in
-            refs/heads/w/*) SHAPE_BASE="$(git merge-base origin/main HEAD)" ;;
-          esac
-          cargo xtask ci postgres-production-shape "$DATABASE_URL" "$SHAPE_BASE"
-
       - name: Run migrations through the production runner
         run: |
           if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
@@ -569,14 +478,6 @@ jobs:
             exit 0
           fi
           cargo xtask integration foundation --affected
-      # Saved from main's runs only, and only when apt-install.sh downloaded a set the
-      # restored cache did not hold.
-      - name: Save apt package cache
-        if: ${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/apt
-          key: apt-packages-v1-${{ runner.os }}-${{ github.job }}-${{ env.PERFECTORY_APT_CACHE_SAVE }}
 
   # The release build's x86 image (.github/workflows/foundation-release-build.yml aws-raon), built
   # here as a dry run: the amd64 publisher and the RAON task image on it from the same script, read from main's
@@ -646,9 +547,6 @@ jobs:
       - name: Room for the build
         working-directory: ${{ github.workspace }}
         run: bash scripts/ci/release-build-runner-room.sh
-      - name: Install skopeo
-        working-directory: ${{ github.workspace }}
-        run: bash scripts/ci/apt-install.sh skopeo
       # The linux-aarch64 DuckDB extension files, from the cache main's release build fills on this architecture.
       - name: Restore pinned release binaries
         uses: ./.github/actions/pinned-cache

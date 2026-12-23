@@ -24,7 +24,7 @@ local/CI/staging/production에서 어떤 backend를 바라보는지를 한 곳�
 개발자 PC의 프로세스는 `FOUNDATION_PLATFORM_RUNTIME_ENV=local`,
 `FOUNDATION_PLATFORM_EXECUTION_CONTEXT=developer`와 개발 버킷(`foundation-platform-lakehouse-dev`)만 쓴다.
 운영 R2·카탈로그는 운영 작업(`EXECUTION_CONTEXT=service`)만 쓰고, 운영을 가리키는 개발자 프로세스는
-런타임 정책이 거절한다(`runtime_environment.rs`, `scripts/guard/backend-profile-consistency.sh`).
+런타임 정책이 거절한다(`runtime_environment.rs`).
 Postgres, Valkey, Identity처럼 운영 endpoint가 레포에 없는 백엔드는 로컬 구성을 쓰며, 주소를 추측해
 운영에 연결하지 않는다.
 
@@ -51,10 +51,10 @@ Postgres, Valkey, Identity처럼 운영 endpoint가 레포에 없는 백엔드�
 | Edge 게이트웨이(데이터 전달) | Cloudflare Workers(module Worker, Wrangler) — 이름·호스트·캐시 헤더·CPU 한도는 [r2-connections.contract.json](../platforms/foundation-platform/config/r2-connections.contract.json) 만 소유 | 타일·by-PNU·프로필·지도 편집 Worker 가 비공개 R2 를 읽어 낸다. 실행 중 |
 | CDN 앞문 | Amazon CloudFront(별도 AWS 계정, OpenTofu `hashicorp/aws`) — 문·캐시 정책·예산은 [cdn-front-door.contract.json](../platforms/foundation-platform/config/cdn-front-door.contract.json) 만 소유 | 한국 방문자가 읽는 문(타일·카탈로그·건물·단가·프로필·API)을 서울 엣지에서 받고 원점 Worker 의 `Cache-Control` 을 따른다. 실행 중 |
 | Object storage | Cloudflare R2, S3 API | `aws-sdk-s3` adapter. 출시 전에는 private 설정으로 production R2 공유; 이후 dev R2 분리. MinIO 미채택 |
-| Lakehouse compute | DuckDB(Rust 발행기 안) — 모든 변환과 조회·검사. Spark — Iceberg 표 유지보수와, 아직 옮기지 않은 변환(장부: [lakehouse-engine.contract.json](../platforms/foundation-platform/contracts/lakehouse/lakehouse-engine.contract.json) `engines.spark_sessions`). DuckDB 가 R2 의 Bronze 와 Iceberg 를 읽는 확장(httpfs·avro·iceberg)은 실행 중 내려받지 않고 릴리스가 싣는다 — 판과 다이제스트는 [duckdb-extensions.contract.json](../platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json). Trino — 독자가 옮겨 갈 때까지. 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | Foundation lakehouse Compose |
+| Lakehouse compute | DuckDB(Rust 발행기 안) — 모든 변환과 조회·검사. Spark — Iceberg 표 유지보수뿐. DuckDB 가 R2 의 Bronze 와 Iceberg 를 읽는 확장(httpfs·avro·iceberg)은 실행 중 내려받지 않고 릴리스가 싣는다 — 판과 다이제스트는 [duckdb-extensions.contract.json](../platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json). 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | Foundation lakehouse Compose |
 | 층 자료 임시 그룹 처리 | DuckDB — 정확한 crate 버전은 [Foundation Cargo workspace](../platforms/foundation-platform/Cargo.toml)가 소유 | 기존 Rust 정규화에 완전한 건물 그룹을 전달. 영속 원장 아님. 기존 Cargo 검증 경로에서 검사하며 운영 설치·실행은 별도 확인 |
 | Unix 입력 파일 열기 | [rustix](https://github.com/bytecodealliance/rustix) — 버전은 Foundation Cargo workspace/lockfile 소유 | 파일 교체 중에도 no-follow·nonblocking open을 보장. 직접 syscall/OS 숫자 상수를 만들지 않음 |
-| Lakehouse table/catalog | Iceberg Spark runtime — 판과 최소 판은 [lakehouse-engine.contract.json](../platforms/foundation-platform/contracts/lakehouse/lakehouse-engine.contract.json) `iceberg` 만 소유, R2 REST catalog 설정 | 자격증명 주입 시 실행; 기본 Compose는 shell |
+| Lakehouse table/catalog | Iceberg Spark runtime — 판은 [lakehouse-maintenance.contract.json](../platforms/foundation-platform/contracts/lakehouse/lakehouse-maintenance.contract.json) `aws.iceberg_version` 만 소유, R2 REST catalog 설정 | 자격증명 주입 시 실행; 기본 Compose는 shell |
 | SQL transform | 발행기 안의 DuckDB — SQL 프레임워크는 두지 않는다 | 변환은 Dagster 파티션 + `code_version` |
 | Identity provider | Zitadel local image — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | local Compose만 실행 중; production provider/version 배선 미완료 |
 
@@ -77,7 +77,7 @@ Postgres, Valkey, Identity처럼 운영 endpoint가 레포에 없는 백엔드�
 | 원천(공공 API·웹사이트)에 묻는 속도: 스로틀·시간 초과·끊긴 연결이면 늦추고 `Retry-After` 를 지킨다 | AWS SDK 적응형 재시도 모드의 CUBIC 토큰 버킷 — aws-smithy-runtime `1.16.2` 의 `client_rate_limiter.rs` 를 그대로 들여온 `foundation-provider-pace::ProviderRate`(Apache-2.0, 그 크레이트는 그 두 메서드를 공개하지 않는다). HTTP 답은 `outbound-http-infrastructure` 의 `execute_paced`·`record_response` 가 읽는다. | 원천마다 손으로 고른 고정 간격(500 ms·5 초·15 초)이 생기고, 그 숫자가 run 을 몇 시간 늘린다(2026-12-01 공매 6,212 초). semgrep 규칙 `collectors-wait-only-on-the-provider` 가 수집기의 `sleep` 을 거부한다 |
 | 원천 하나에 동시에 보내는 요청 수(AIMD) | [tower-resilience-core](https://github.com/joshrotenberg/tower-resilience) 의 `AimdController`(MIT/Apache-2.0, 기본 기능 없이) 위의 `foundation-provider-pace::InFlight` | 넓히고 줄이는 규칙을 레인마다 다시 짠다(법원경매의 옛 `Pace`) |
 | 초성 검색, 조사(은/는·이/가) 자동 선택, 한글 분해·조합 | [es-hangul](https://github.com/toss/es-hangul) | 자모 배열과 유니코드 산술을 손으로 적게 된다. 한국어가 1차 언어인 제품에서 가장 조용히 틀리는 자리다 |
-| 서버가 받은 Zitadel JWT 의 서명 확인(API·identity·Foundation) | [jsonwebtoken](https://github.com/Keats/jsonwebtoken) 의 `jwk::JwkSet`·`DecodingKey::from_jwk`, 영역마다 검증기 하나(영역 간 Cargo 의존 금지라 영역마다 하나): 발견 문서의 `jwks_uri`, 모르는 `kid` 는 최소 간격 뒤에만 다시, 받기는 한 번에 하나. 값과 검증기 목록은 `tools/token-verification.contract.json`, 지킴이 `one-jwks-verifier` 가 다른 곳의 JWKS 받기를 거부한다. 시험 키는 시험이 돌 때 만든다(gitleaks 규칙 `private-key-body-without-header`) | 영역마다 손으로 짠 캐시가 갈라져 모르는 `kid` 마다 IdP 를 부르고(2026-12-02 감사), 시험용 개인 키가 PEM 머리를 나눠 비밀 스캐너를 피한 채 커밋된다 |
+| 서버가 받은 Zitadel JWT 의 서명 확인(API·identity·Foundation) | [jsonwebtoken](https://github.com/Keats/jsonwebtoken) 의 `jwk::JwkSet`·`DecodingKey::from_jwk`, 영역마다 검증기 하나(영역 간 Cargo 의존 금지라 영역마다 하나): 발견 문서의 `jwks_uri`, 모르는 `kid` 는 최소 간격 뒤에만 다시, 받기는 한 번에 하나. semgrep 규칙 `one-jwks-verifier` 가 다른 곳의 JWKS 받기를 거부한다. 시험 키는 시험이 돌 때 만든다(gitleaks 규칙 `private-key-body-without-header`) | 영역마다 손으로 짠 캐시가 갈라져 모르는 `kid` 마다 IdP 를 부르고(2026-12-02 감사), 시험용 개인 키가 PEM 머리를 나눠 비밀 스캐너를 피한 채 커밋된다 |
 | 웹 로그인(OIDC 인가 코드·PKCE·갱신·로그아웃)과 받은 JWT 의 서명 확인 | [oauth4webapi](https://github.com/panva/oauth4webapi) — 인가·로그아웃·폐기(RFC 7009) 주소는 발견 문서에서 읽는다; [jose](https://github.com/panva/jose) `jwtVerify`·`createRemoteJWKSet`(모르는 `kid` 는 마지막으로 받은 뒤 쿨다운이 지나야 다시 받는다). 서명 확인 없이 claim 을 읽는 `decodeJwt` 는 Biome 이 거부한다 | IdP 경로를 손으로 쓰면 옮길 때 조용히 깨지고, payload 를 손으로 풀어 읽은 `jti` 가 거부 목록·감사 기록에 들어간다(2026-12-02 W123) |
 
 운영 규칙:
@@ -118,16 +118,14 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 | Bronze raw bytes / Foundation | 기준은 원격 dev R2지만 출시 전 private 설정은 production R2 공유 | 보호된 live smoke는 전용 CI R2, credential-free smoke는 logging adapter | 전용 staging R2 bucket | 전용 production R2 bucket | 실행 중. `FOUNDATION_PLATFORM_RUNTIME_ENV`와 bucket guard가 강제 |
 | Bronze ledger / Foundation | PostgreSQL + SQLx | ephemeral PostgreSQL | staging PostgreSQL | production PostgreSQL | 실행 중. DB endpoint만 변경 |
 | outbox/event ledger / Foundation | PostgreSQL outbox + 웹훅/로그 전달기 | Postgres round-trip 계약 테스트 | 같은 전달기 | AWS 의 Dagster 자산 `outbox/catalog` 이 RDS 의 outbox 를 전함 | 브로커 없음. Kafka 전달기는 소비자가 없어 지웠다; 소비자가 생기면 관리형 표준으로 다시 연다 |
-| Silver handoff / Foundation | Spark/Python fixture·JSONL/Parquet | 결정론적 fixture 작업 | Spark batch runtime + R2/Iceberg 자격증명 필요 | 관리형 Spark 호환 runtime + R2/Iceberg | batch 코드는 있으나 실제 backend 종단 간 증거는 제한적 |
-| Gold projection / Foundation | 발행기 안의 DuckDB + 공통 판 드라이버(`kind_versions_build`) | 레인의 SQL fixture 시험(`cargo test`) | 같은 발행기 + R2/Iceberg 읽기 자격증명 | 같은 발행기 + R2/Iceberg 읽기 자격증명 | 판 표는 발행기가 짓는다; 남은 Spark Gold 작업은 엔진 장부(`lakehouse-engine.contract.json`)가 센다(dbt 는 지움) |
-| Iceberg/Trino query / Foundation | Trino shell; R2 catalog 속성을 주입하면 실제 조회 | 자격증명 없는 shell 또는 보호된 R2 | R2 catalog + staging 자격증명 | R2 catalog + production 자격증명 | Compose만으로 backend 연결은 증명되지 않음 |
-| 데이터 전달(edge) / Foundation | `wrangler dev --local` + local R2(각 게이트웨이 `verify:local`) | workerd 시험·생성 구성 drift 검사(`config:check`), `tofu test` 모의 프로바이더 | 미리보기 Worker·레인(`*-preview`) | Cloudflare Worker custom domain, 문 셋은 서울 CloudFront 앞문 뒤 | 실행 중 |
+| Silver 적재 / Foundation | 발행기 안의 DuckDB | 레인의 SQL fixture 시험(`cargo test`) | 같은 발행기 + R2/Iceberg 자격증명 | 같은 발행기 + R2/Iceberg 자격증명 | 실행 중. Spark 는 Iceberg 표 유지보수에만 남음 |
+| Gold projection / Foundation | 발행기 안의 DuckDB + 공통 판 드라이버(`kind_versions_build`) | 레인의 SQL fixture 시험(`cargo test`) | 같은 발행기 + R2/Iceberg 읽기 자격증명 | 같은 발행기 + R2/Iceberg 읽기 자격증명 | 판 표는 발행기가 짓는다 |
+| Iceberg 조회 / Foundation | 발행기의 `lakehouse-query`(DuckDB) | 작은 Iceberg 표 시험 | 카탈로그가 내주는 읽기 자격증명 | 같은 명령 + 카탈로그가 내주는 읽기 자격증명 | 실행 중. Dagster 자산 검사가 이 명령으로 읽음 |
+| 데이터 전달(edge) / Foundation | 각 게이트웨이의 `pnpm test`(Miniflare 의 workerd·R2) | workerd 시험·생성 구성 drift 검사(`config:check`), `tofu test` 모의 프로바이더 | 미리보기 Worker·레인(`*-preview`) | Cloudflare Worker custom domain, 문 셋은 서울 CloudFront 앞문 뒤 | 실행 중 |
 | Catalog publish / Foundation | 기준은 dev R2 + local Postgres지만 출시 전 private 설정은 production R2/catalog 공유 | logging/protected smoke | staging R2/Postgres | production R2/Postgres | code path 실행 중, production rollout gate 필요 |
-| normalization proposal / Intelligence | local PostgreSQL workflow + mock/provider gateway | mock or explicit protected LLM lane | LLM provider credentials 필요 | LLM provider/quotas/approval policy 필요 | proposal adapter/worker 존재, provider standard 미선정 |
 | normalization review/apply / Foundation | review/apply against local Postgres | fixture DB | staging approval gate | production approval gate | Foundation write authority; Intelligence write 권한 없음 |
 | Identity / Auth | Zitadel + PostgreSQL + Valkey Compose | mock/protected identity tests | Zitadel deployment/issuer 필요 | Zitadel deployment/issuer 필요 | local IdP 실행, production 배선 미완료 |
 | App cache/session / Gongzzang | Valkey; code env is `REDIS_URL` | test fixture or isolated cache | managed Valkey endpoint | managed Valkey endpoint | runtime version 통일, endpoint만 변경 |
-| Search | PostgreSQL 전문검색(`simple`) 신호 3종(형태소·원문·제목) + `lindera` `5.1` 한국어 형태소(mecab-ko-dic), RRF(k=60) 융합; Meilisearch ADR only | 인메모리·Postgres 공유 계약 테스트 | provider 미선정 | provider 미선정 | 비계 테넌트 한정. HTTP route 없음. 벡터·재순위 없음. 결과 조립은 출처별 상한 3 + 이웃 문맥 |
 | Embedding/LLM | developer-owned gateway/Ollama tools | mock/protected lane | provider credentials 필요 | provider/모델/비용 정책 미선정 | 계획·미연결 |
 
 ## 3. 제품·플랫폼 소유권
@@ -135,9 +133,9 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 | 소유자 | 애플리케이션 | canonical data/backend |
 |---|---|---|
 | Gongzzang | Rust/Axum API·worker, Next.js web | PostgreSQL/PostGIS, Valkey, listing R2 namespace |
-| Foundation | collection, Bronze, Catalog, normalization apply, lakehouse control | PostgreSQL/PostGIS ledger, R2 raw/object, Iceberg/Spark/Trino contracts |
+| Foundation | collection, Bronze, Catalog, normalization apply, lakehouse control | PostgreSQL/PostGIS ledger, R2 raw/object, Iceberg contracts |
 | Identity | identity-api, policy worker, provisioner/migrator | PostgreSQL identity schema, Zitadel issuer contract |
-| Intelligence | intelligence-api/worker, proposal normalization | PostgreSQL workflow state, Valkey-compatible rate-limit adapter, Foundation proposal contract |
+| Intelligence | 문서 글자·사실 뽑기 작업(Python), AI 노드 | Foundation 의 `intelligence.document_*` 표, 로컬 모델 런타임 |
 
 플랫폼 간 직접 DB/Cargo path 결합은 금지하고 published HTTP/event contract만 사용한다.
 

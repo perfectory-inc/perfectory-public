@@ -1,24 +1,5 @@
 use super::{kind_versions_build::KIND_BUILDS, parse_command, Command, KindVersions, Table};
 
-#[test]
-fn parses_check_r2_runtime_target_command() {
-    let command = parse_command(["foundation-outbox-publisher", "check-r2-runtime-target"])
-        .expect("R2 runtime target command should parse");
-
-    assert_eq!(command, Command::CheckR2RuntimeTarget);
-}
-
-#[test]
-fn parses_canonical_release_proof_command() {
-    let command = parse_command([
-        "foundation-outbox-publisher",
-        "write-canonical-release-proof",
-    ])
-    .expect("canonical release proof command should parse");
-
-    assert_eq!(command, Command::WriteCanonicalReleaseProof);
-}
-
 /// `describe-checks` answers for the lanes the driver builds: each is a command of this program, its
 /// name the registry's alone (SSOT item 35), and a name the registry lacks is clap's error.
 #[test]

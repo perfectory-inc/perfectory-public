@@ -1,41 +1,6 @@
 {
   "schema_version": 1,
-  "purpose": "Foundation-owned environment variables carry the Foundation owner namespace; external tool inputs retain the exact names consumed by those tools.",
-  "owned_namespaces": {
-    "foundation-platform": "FOUNDATION_PLATFORM_"
-  },
-  "external_tool_exceptions": [
-    {
-      "selector": "DATABASE_URL",
-      "selector_kind": "exact",
-      "consumer": "sqlx",
-      "reference": "https://github.com/launchbadge/sqlx/blob/main/sqlx-cli/README.md"
-    },
-    {
-      "selector": "SCCACHE_",
-      "selector_kind": "prefix",
-      "consumer": "sccache",
-      "reference": "https://github.com/mozilla/sccache/blob/main/docs/Configuration.md"
-    },
-    {
-      "selector": "AWS_",
-      "selector_kind": "prefix",
-      "consumer": "sccache",
-      "reference": "https://github.com/mozilla/sccache/blob/main/docs/S3.md"
-    },
-    {
-      "selector": "CLOUDFLARE_",
-      "selector_kind": "prefix",
-      "consumer": "wrangler",
-      "reference": "https://developers.cloudflare.com/workers/wrangler/system-environment-variables/"
-    },
-    {
-      "selector": "GH_TOKEN",
-      "selector_kind": "exact",
-      "consumer": "gh",
-      "reference": "https://cli.github.com/manual/gh_help_environment"
-    }
-  ],
+  "purpose": "The Foundation environment variable names more than one reader spells, and the names a credential was called by before.",
   "compatibility_migrations": {
     "foundation-vworld-credentials": {
       "status": "temporary",
@@ -131,7 +96,6 @@
       "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_CREDENTIAL_PROCESS",
       "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY",
       "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SESSION_TOKEN",
-      "FOUNDATION_PLATFORM_LEDGER_IMPORT_OBJECT",
       "FOUNDATION_PLATFORM_LEGAL_DONG_PAIRING_DIR",
       "FOUNDATION_PLATFORM_LEGAL_DONG_PAIRING_OFFICIAL_HISTORY",
       "FOUNDATION_PLATFORM_LEGAL_DONG_PAIRING_PHASE",
