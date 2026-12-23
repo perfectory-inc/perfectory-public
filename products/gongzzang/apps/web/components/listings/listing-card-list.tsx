@@ -46,11 +46,7 @@ export function ListingCardList() {
   const allListings = query.data?.pages.flatMap((p) => p.listings) ?? [];
 
   if (allListings.length === 0) {
-    return (
-      <div className="p-8 text-center text-[length:var(--text-body-sm)] text-[var(--color-muted)]">
-        {t("empty")}
-      </div>
-    );
+    return <div className="p-8 text-center text-body-sm text-muted">{t("empty")}</div>;
   }
 
   return (
@@ -60,9 +56,7 @@ export function ListingCardList() {
       ))}
       <div ref={sentinelRef} className="h-8" />
       {query.isFetchingNextPage && (
-        <div className="text-center text-[length:var(--text-caption)] text-[var(--color-muted)]">
-          {t("loading")}
-        </div>
+        <div className="text-center text-caption text-muted">{t("loading")}</div>
       )}
       {query.isFetchNextPageError && (
         <LoadFailed what={t("errors.moreFailed")} error={query.error} retry={query.fetchNextPage} />

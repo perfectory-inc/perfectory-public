@@ -48,7 +48,7 @@ export function IdentityRecordForm(): React.ReactElement {
     // This sign-in's logins now belong to the member who holds the verification; signing in again picks them up.
     return (
       <form action={API.auth.logout} method="POST" className="flex flex-col gap-3">
-        <p role="status" className="text-sm text-[var(--color-ink)]">
+        <p role="status" className="text-sm text-ink">
           {t("linked")}
         </p>
         <Button type="submit">{t("signInAgain")}</Button>
@@ -58,12 +58,12 @@ export function IdentityRecordForm(): React.ReactElement {
   return (
     <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
       {result?.kind === "leaving" && (
-        <p role="alert" className="text-sm text-[var(--color-error)]">
+        <p role="alert" className="text-sm text-error">
           {t("leaving")}
         </p>
       )}
       {(result?.kind === "refused" || record.isError) && (
-        <p role="alert" className="text-sm text-[var(--color-error)]">
+        <p role="alert" className="text-sm text-error">
           {(result?.kind === "refused" && result.message) || failure || t("error")}
         </p>
       )}

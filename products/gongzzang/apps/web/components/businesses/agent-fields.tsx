@@ -64,14 +64,7 @@ export function DocumentUpload({
         />
       </label>
       {note && (
-        <p
-          role="status"
-          className={
-            upload.isError
-              ? "text-sm text-[var(--color-error)]"
-              : "text-sm text-[var(--color-muted)]"
-          }
-        >
+        <p role="status" className={upload.isError ? "text-sm text-error" : "text-sm text-muted"}>
           {note}
         </p>
       )}
@@ -106,7 +99,7 @@ export function AgentFields({
       </label>
       {draft && (
         <>
-          <p className="text-sm text-[var(--color-muted)]">{t("help")}</p>
+          <p className="text-sm text-muted">{t("help")}</p>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="business-representative">{t("representativeName")}</Label>
             <Input

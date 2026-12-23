@@ -21,17 +21,17 @@ export function FullScreenStack({ stack }: { stack: PanelStack }) {
   const top = stack.entries[total - 1]!;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--color-canvas)]">
-      <div className="flex items-center gap-2 border-b border-[var(--color-hairline)] px-4 py-3">
+    <div className="fixed inset-0 z-50 flex flex-col bg-canvas">
+      <div className="flex items-center gap-2 border-b border-hairline px-4 py-3">
         <button
           type="button"
           onClick={pop}
           aria-label={t("back")}
-          className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-[var(--color-surface-cream-strong)]"
+          className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-surface-cream-strong"
         >
           <ChevronLeft className="h-5 w-5" />
         </button>
-        <span className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+        <span className="text-caption text-muted">
           {total} / {total}
         </span>
       </div>

@@ -8,24 +8,16 @@ import { cn } from "../lib/utils";
  * - coral: primary-active 배경, on-primary text, uppercase caption (12px / 500 / tracking 0)
  * - outline: hairline border, body text
  */
-const badgeVariants = cva(
-  "inline-flex items-center rounded-[var(--radius-pill)] px-3 py-1 transition-colors",
-  {
-    variants: {
-      variant: {
-        default:
-          "bg-[var(--color-surface-card)] text-[var(--color-ink)] text-[length:var(--text-caption)] font-medium",
-        coral:
-          "bg-[var(--color-primary-active)] text-[var(--color-on-primary)] text-[length:var(--text-caption-uppercase)] font-medium uppercase tracking-[var(--tracking-uppercase)]",
-        outline:
-          "border border-[var(--color-hairline)] bg-[var(--color-canvas)] text-[var(--color-body)] text-[length:var(--text-caption)] font-medium",
-        success:
-          "bg-[var(--color-success)]/15 text-[var(--color-success)] text-[length:var(--text-caption)] font-medium",
-      },
+const badgeVariants = cva("inline-flex items-center rounded-full px-3 py-1 transition-colors", {
+  variants: {
+    variant: {
+      default: "bg-surface-card text-ink text-caption font-medium",
+      coral: "bg-primary-active text-on-primary text-overline font-medium uppercase",
+      outline: "border border-hairline bg-canvas text-body text-caption font-medium",
     },
-    defaultVariants: { variant: "default" },
   },
-);
+  defaultVariants: { variant: "default" },
+});
 
 export interface BadgeProps
   extends React.HTMLAttributes<HTMLSpanElement>,

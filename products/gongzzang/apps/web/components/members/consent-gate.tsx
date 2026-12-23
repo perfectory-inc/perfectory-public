@@ -58,12 +58,10 @@ function ConsentDialog({
     <Dialog open onOpenChange={(open) => !open && onAnswer(false)}>
       <DialogContent closeLabel={t("close")}>
         <DialogTitle className="text-lg font-semibold">{t("title")}</DialogTitle>
-        <DialogDescription className="text-sm text-[var(--color-muted)]">
-          {t("description")}
-        </DialogDescription>
+        <DialogDescription className="text-sm text-muted">{t("description")}</DialogDescription>
         <TermsChoice terms={terms} chosen={chosen} onChange={setChosen} />
         {agree.isError && (
-          <p role="alert" className="text-sm text-[var(--color-error)]">
+          <p role="alert" className="text-sm text-error">
             {t("error")}
           </p>
         )}

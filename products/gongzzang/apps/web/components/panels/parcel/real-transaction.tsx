@@ -40,7 +40,7 @@ export function ParcelRealTransactionsCard({ data }: { data: RealTransaction }) 
   const t = useTranslations("panels.parcel.realTransaction");
   if (data.transactions.length === 0) {
     return (
-      <div className="flex flex-col gap-2 p-6 text-center text-[var(--color-muted)]">
+      <div className="flex flex-col gap-2 p-6 text-center text-muted">
         {t("none")}
         <CoverageNote t={t} data={data} />
       </div>
@@ -48,7 +48,7 @@ export function ParcelRealTransactionsCard({ data }: { data: RealTransaction }) 
   }
   return (
     <div className="flex flex-col gap-3 p-6">
-      <h2 className="text-[length:var(--text-title-md)] font-semibold">
+      <h2 className="text-title-md font-semibold">
         {t("ownTitle", { count: data.transactionTotal })}
       </h2>
       <ul className="flex flex-col gap-2">
@@ -70,12 +70,10 @@ export function ParcelRealTransactionsCard({ data }: { data: RealTransaction }) 
         ))}
       </ul>
       {data.transactions.some((deal) => deal.place_tier === CANDIDATE_TIER) && (
-        <p className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
-          {t("candidateNote")}
-        </p>
+        <p className="text-caption text-muted">{t("candidateNote")}</p>
       )}
       {data.transactions_omitted > 0 && (
-        <p className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+        <p className="text-caption text-muted">
           {t("omitted", { count: data.transactions_omitted })}
         </p>
       )}
@@ -89,7 +87,7 @@ function CoverageNote({ t, data }: { t: T; data: RealTransaction }) {
   const groups = coverageGroups(data);
   if (groups.length === 0) return null;
   return (
-    <ul className="flex flex-col gap-0.5 text-[length:var(--text-caption)] text-[var(--color-muted)]">
+    <ul className="flex flex-col gap-0.5 text-caption text-muted">
       {groups.map(({ fromMonth, datasets }) => {
         const names = datasets.map((slug) => t(`datasets.${slug}`)).join(", ");
         return (
@@ -111,12 +109,12 @@ export function ParcelComparablesCard({ data }: { data: RealTransaction }) {
   const median = region?.land_price_per_m2_10k_krw?.median;
   return (
     <div className="flex flex-col gap-3 p-6">
-      <h2 className="text-[length:var(--text-title-md)] font-semibold">{t("comparablesTitle")}</h2>
-      <p className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+      <h2 className="text-title-md font-semibold">{t("comparablesTitle")}</h2>
+      <p className="text-caption text-muted">
         {t("comparablesNote", { from: data.comparables_from.slice(0, 7) })}
       </p>
       {median != null && region && (
-        <p className="text-[length:var(--text-body-sm)] tabular-nums">
+        <p className="text-body-sm tabular-nums">
           {t("median", { price: formatManwon(Math.round(median)), count: region.deal_count })}
         </p>
       )}
@@ -164,24 +162,24 @@ function DealItem({
   badges: (string | null)[];
 }) {
   return (
-    <li className="rounded-md border border-[var(--color-hairline)] p-3 text-[length:var(--text-body-sm)]">
+    <li className="rounded-md border border-hairline p-3 text-body-sm">
       <div className="flex flex-wrap items-baseline gap-2">
-        <span className="font-semibold text-[var(--color-ink)]">{title}</span>
+        <span className="font-semibold text-ink">{title}</span>
         {badges
           .filter((badge): badge is string => badge !== null)
           .map((badge) => (
             <span
               key={badge}
-              className="rounded border border-[var(--color-hairline)] px-1.5 text-[length:var(--text-caption)] text-[var(--color-muted)]"
+              className="rounded border border-hairline px-1.5 text-caption text-muted"
             >
               {badge}
             </span>
           ))}
       </div>
-      <dl className="mt-2 grid grid-cols-[6em_1fr] gap-x-3 gap-y-1 text-[var(--color-ink)] tabular-nums">
+      <dl className="mt-2 grid grid-cols-[6em_1fr] gap-x-3 gap-y-1 text-ink tabular-nums">
         {rows.map(([label, value]) => (
           <div key={label} className="contents">
-            <dt className="text-[var(--color-muted)]">{label}</dt>
+            <dt className="text-muted">{label}</dt>
             <dd>{value}</dd>
           </div>
         ))}

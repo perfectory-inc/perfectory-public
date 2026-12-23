@@ -60,7 +60,7 @@ export function SignUpForm({
     // The new sign-in method now belongs to the existing member; signing in again picks that member up.
     return (
       <form action={API.auth.logout} method="POST" className="flex flex-col gap-3">
-        <p role="status" className="text-sm text-[var(--color-ink)]">
+        <p role="status" className="text-sm text-ink">
           {t("linked")}
         </p>
         <Button type="submit">{t("signInAgain")}</Button>
@@ -69,7 +69,7 @@ export function SignUpForm({
   }
   if (!terms.published) {
     return (
-      <p role="status" className="text-sm text-[var(--color-muted)]">
+      <p role="status" className="text-sm text-muted">
         {t("unpublished")}
       </p>
     );
@@ -78,17 +78,17 @@ export function SignUpForm({
     <form onSubmit={submit} className="flex flex-col gap-6" noValidate>
       <TermsChoice terms={terms} chosen={chosen} onChange={setChosen} />
       {result?.kind === "consentRequired" && (
-        <p role="alert" className="text-sm text-[var(--color-error)]">
+        <p role="alert" className="text-sm text-error">
           {t("termsChanged")}
         </p>
       )}
       {result?.kind === "leaving" && (
-        <p role="alert" className="text-sm text-[var(--color-error)]">
+        <p role="alert" className="text-sm text-error">
           {t("leaving")}
         </p>
       )}
       {(result?.kind === "refused" || join.isError) && (
-        <p role="alert" className="text-sm text-[var(--color-error)]">
+        <p role="alert" className="text-sm text-error">
           {(result?.kind === "refused" && result.message) || failure || t("error")}
         </p>
       )}

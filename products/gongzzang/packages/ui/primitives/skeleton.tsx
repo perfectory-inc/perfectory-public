@@ -8,10 +8,7 @@ export const Skeleton = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HT
   ({ className, ...props }, ref) => (
     <div
       ref={ref}
-      className={cn(
-        "animate-pulse rounded-[var(--radius-md)] bg-[var(--color-surface-soft)]",
-        className,
-      )}
+      className={cn("animate-pulse rounded-md bg-surface-soft", className)}
       {...props}
     />
   ),

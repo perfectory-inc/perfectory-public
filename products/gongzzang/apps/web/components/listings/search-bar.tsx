@@ -93,7 +93,7 @@ function DataApiSearch() {
       {showList ? (
         <div
           id={listId}
-          className="absolute inset-x-0 top-full z-40 mt-1 max-h-96 overflow-y-auto rounded-md border border-[var(--color-hairline)] bg-[var(--color-canvas)] py-1 shadow-lg"
+          className="absolute inset-x-0 top-full z-40 mt-1 max-h-96 overflow-y-auto rounded-md border border-hairline bg-canvas py-1 shadow-lg"
         >
           {results.isError ? <p className="px-3 py-2 text-sm">{t("failed")}</p> : null}
           {results.isPending ? <p className="px-3 py-2 text-sm">{t("loading")}</p> : null}
@@ -142,7 +142,7 @@ function DataApiSearch() {
 function ResultGroup({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section>
-      <h3 className="px-3 pt-2 text-xs text-[var(--color-muted)]">{title}</h3>
+      <h3 className="px-3 pt-2 text-xs text-muted">{title}</h3>
       <ul>{children}</ul>
     </section>
   );
@@ -154,7 +154,7 @@ function ResultButton({ label, onClick }: { label: string; onClick: () => void }
       <button
         type="button"
         onClick={onClick}
-        className="w-full px-3 py-2 text-left text-sm text-[var(--color-ink)] hover:bg-[var(--color-surface-soft)]"
+        className="w-full px-3 py-2 text-left text-sm text-ink hover:bg-surface-soft"
       >
         {label}
       </button>

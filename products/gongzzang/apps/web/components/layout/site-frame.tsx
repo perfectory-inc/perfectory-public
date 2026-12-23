@@ -53,23 +53,23 @@ export async function SiteFrame({
       {/* One viewport: the header and the page share it, so a page that fills its height (the maps) does
           not run a header's height past the screen and grow a second, page-level scrollbar. */}
       <div className="flex h-dvh flex-col">
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-5 border-b border-[var(--color-hairline)] px-4 py-2">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-5 border-b border-hairline px-4 py-2">
           <nav className="flex items-center gap-5" aria-label={t("nav.label")}>
-            <Link href={LISTINGS_ROUTE} className="text-sm font-medium text-[var(--color-ink)]">
+            <Link href={LISTINGS_ROUTE} className="text-sm font-medium text-ink">
               {t("brandName")}
             </Link>
-            <Link href={LISTINGS_ROUTE} className="text-sm text-[var(--color-muted)]">
+            <Link href={LISTINGS_ROUTE} className="text-sm text-muted">
               {t("nav.listings")}
             </Link>
-            <Link href={COMPLEXES_ROUTE} className="text-sm text-[var(--color-muted)]">
+            <Link href={COMPLEXES_ROUTE} className="text-sm text-muted">
               {t("nav.complexes")}
             </Link>
             {session ? (
               <>
-                <Link href={BOOKMARKS_ROUTE} className="text-sm text-[var(--color-muted)]">
+                <Link href={BOOKMARKS_ROUTE} className="text-sm text-muted">
                   {t("nav.bookmarks")}
                 </Link>
-                <Link href={MY_LISTINGS_ROUTE} className="text-sm text-[var(--color-muted)]">
+                <Link href={MY_LISTINGS_ROUTE} className="text-sm text-muted">
                   {t("nav.myListings")}
                 </Link>
               </>
@@ -78,17 +78,17 @@ export async function SiteFrame({
           {session ? (
             <div className="flex items-center gap-5">
               <NotificationBell />
-              <Link href={PROFILE_ROUTE} className="text-sm text-[var(--color-muted)]">
+              <Link href={PROFILE_ROUTE} className="text-sm text-muted">
                 {tProfile("title")}
               </Link>
               <form action={API.auth.logout} method="POST">
-                <button type="submit" className="text-sm text-[var(--color-muted)]">
+                <button type="submit" className="text-sm text-muted">
                   {tProfile("logoutButton")}
                 </button>
               </form>
             </div>
           ) : (
-            <Link href={LOGIN_ROUTE} className="text-sm font-medium text-[var(--color-ink)]">
+            <Link href={LOGIN_ROUTE} className="text-sm font-medium text-ink">
               {t("nav.login")}
             </Link>
           )}

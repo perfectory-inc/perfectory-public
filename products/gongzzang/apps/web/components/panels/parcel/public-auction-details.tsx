@@ -57,7 +57,7 @@ function Fields({ rows }: { rows: [string, ReactNode][] }) {
       {rows.map(([label, value], index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: two sources may share a label; the order is fixed.
         <div key={index} className="contents">
-          <dt className="text-[var(--color-muted)]">{label}</dt>
+          <dt className="text-muted">{label}</dt>
           <dd className="whitespace-pre-wrap break-words">{value}</dd>
         </div>
       ))}
@@ -81,11 +81,11 @@ function ListTable({
   if (!rows || rows.length === 0 || filled.length === 0) return null;
   return (
     <div className="mt-1 overflow-x-auto">
-      <table className="w-full text-left text-[length:var(--text-caption)]">
+      <table className="w-full text-left text-caption">
         <thead>
           <tr>
             {filled.map((key) => (
-              <th key={key} className="pr-2 font-normal text-[var(--color-muted)]">
+              <th key={key} className="pr-2 font-normal text-muted">
                 {t(`fields.${section}.${key}`)}
               </th>
             ))}
@@ -111,7 +111,7 @@ function ListTable({
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <details className="mt-2">
-      <summary className="cursor-pointer text-[var(--color-accent)]">{title}</summary>
+      <summary className="cursor-pointer text-primary-active">{title}</summary>
       <div className="mt-1">{children}</div>
     </details>
   );
@@ -428,7 +428,7 @@ function DetailSections({ t, item }: { t: Translate; item: PublicAuctionItem }) 
                     })}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-[var(--color-accent)]"
+                    className="text-primary-active"
                   >
                     {report.apsl_evl_org_nm ?? t("appraisalDocument")}
                   </a>
@@ -464,7 +464,7 @@ function AnnouncementSection({
         </Section>
       )}
       {announcement.anncm_al_cont_omitted && (
-        <p className="mt-1 text-[var(--color-muted)]">{t("announcementTextOmitted")}</p>
+        <p className="mt-1 text-muted">{t("announcementTextOmitted")}</p>
       )}
       {files.length > 0 && (
         <ul className="mt-1 flex flex-col gap-1" aria-label={t("sections.attachments")}>
@@ -477,7 +477,7 @@ function AnnouncementSection({
                 })}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[var(--color-accent)]"
+                className="text-primary-active"
               >
                 {file.btbd_atch_file_nm ?? t("sections.attachments")}
               </a>

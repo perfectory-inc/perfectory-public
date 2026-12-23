@@ -26,5 +26,5 @@ export function ParcelErrorCard({ error, retry }: { error: unknown; retry: () =>
 
 export function ParcelEmptyCard() {
   const t = useTranslations("panels.parcel");
-  return <div className="p-6 text-center text-[var(--color-muted)]">{t("empty")}</div>;
+  return <div className="p-6 text-center text-muted">{t("empty")}</div>;
 }

@@ -18,13 +18,13 @@ export function ParcelCourtAuctionCard({ data }: { data: CourtAuction }) {
   const t = useTranslations("panels.parcel.courtAuction");
   const results = data.sale_results ?? [];
   if (data.rounds.length === 0 && results.length === 0) {
-    return <div className="p-6 text-center text-[var(--color-muted)]">{t("none")}</div>;
+    return <div className="p-6 text-center text-muted">{t("none")}</div>;
   }
   return (
     <div className="flex flex-col gap-3 p-6">
       {data.rounds.length > 0 && (
         <section className="flex flex-col gap-3">
-          <h2 className="text-[length:var(--text-title-md)] font-semibold">
+          <h2 className="text-title-md font-semibold">
             {t("title", { count: data.rounds.length })}
           </h2>
           <ItemList
@@ -40,7 +40,7 @@ export function ParcelCourtAuctionCard({ data }: { data: CourtAuction }) {
       )}
       {results.length > 0 && (
         <section className="flex flex-col gap-3">
-          <h2 className="text-[length:var(--text-title-md)] font-semibold">
+          <h2 className="text-title-md font-semibold">
             {t("saleResults", { count: data.sale_result_total ?? results.length })}
           </h2>
           <ItemList t={t} items={results.map((r) => ({ named: r, rows: resultRows(t, r) }))} />
@@ -64,14 +64,14 @@ function ItemList({ t, items }: { t: Translate; items: Item[] }) {
         <li
           // biome-ignore lint/suspicious/noArrayIndexKey: a parcel's items carry no stable display id; their order is their identity.
           key={i}
-          className="rounded-md border border-[var(--color-hairline)] p-3 text-[length:var(--text-body-sm)]"
+          className="rounded-md border border-hairline p-3 text-body-sm"
         >
           <div className="flex items-baseline justify-between gap-2">
-            <span className="font-semibold text-[var(--color-ink)]">
+            <span className="font-semibold text-ink">
               {r.building_name ?? r.court_name ?? t("fallbackName")}
             </span>
             {(r.user_case_no ?? r.case_no) != null && (
-              <span className="whitespace-nowrap text-[length:var(--text-caption)] text-[var(--color-muted)]">
+              <span className="whitespace-nowrap text-caption text-muted">
                 {r.user_case_no ?? r.case_no}
               </span>
             )}
@@ -104,7 +104,7 @@ function CaseLookup({ t, named }: { t: Translate; named: Named }) {
   if (!named.court_name || !caseNo) return null;
   const text = `${named.court_name} ${caseNo}`;
   return (
-    <p className="mt-1 flex flex-wrap items-center gap-2 text-[length:var(--text-caption)] text-[var(--color-muted)]">
+    <p className="mt-1 flex flex-wrap items-center gap-2 text-caption text-muted">
       <button
         type="button"
         onClick={() => {
@@ -113,7 +113,7 @@ function CaseLookup({ t, named }: { t: Translate; named: Named }) {
             .then(() => setCopied(true))
             .catch(() => undefined);
         }}
-        className="rounded border border-[var(--color-hairline)] px-1.5 hover:bg-[var(--color-surface-cream-strong)]"
+        className="rounded border border-hairline px-1.5 hover:bg-surface-cream-strong"
       >
         {copied ? t("caseCopied") : t("copyCase")}
       </button>
@@ -121,7 +121,7 @@ function CaseLookup({ t, named }: { t: Translate; named: Named }) {
         href={COURT_AUCTION_SITE}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-[var(--color-accent)]"
+        className="text-primary-active"
       >
         {t("courtSite")}
       </a>
@@ -132,10 +132,10 @@ function CaseLookup({ t, named }: { t: Translate; named: Named }) {
 function Rows({ rows }: { rows: [string, string][] }) {
   if (rows.length === 0) return null;
   return (
-    <dl className="mt-2 grid grid-cols-[6em_1fr] gap-x-3 gap-y-1 text-[var(--color-ink)] tabular-nums">
+    <dl className="mt-2 grid grid-cols-[6em_1fr] gap-x-3 gap-y-1 text-ink tabular-nums">
       {rows.map(([label, value]) => (
         <div key={label} className="contents">
-          <dt className="text-[var(--color-muted)]">{label}</dt>
+          <dt className="text-muted">{label}</dt>
           <dd className="whitespace-pre-line">{value}</dd>
         </div>
       ))}
@@ -145,8 +145,8 @@ function Rows({ rows }: { rows: [string, string][] }) {
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="mt-3 border-t border-[var(--color-hairline)] pt-2">
-      <h3 className="font-semibold text-[var(--color-ink)]">{title}</h3>
+    <section className="mt-3 border-t border-hairline pt-2">
+      <h3 className="font-semibold text-ink">{title}</h3>
       {children}
     </section>
   );
@@ -205,7 +205,7 @@ function RoundDetail({ t, detail }: { t: Translate; detail: Detail }) {
       {detail.schedule.length > 0 && (
         <Section title={t("detail.schedule")}>
           <table className="mt-1 w-full text-left tabular-nums">
-            <thead className="text-[var(--color-muted)]">
+            <thead className="text-muted">
               <tr>
                 <th className="font-normal">{t("detail.scheduleDate")}</th>
                 <th className="font-normal">{t("detail.scheduleKind")}</th>
@@ -234,9 +234,7 @@ function RoundDetail({ t, detail }: { t: Translate; detail: Detail }) {
           <ul className="mt-1 flex flex-col gap-1">
             {detail.objects.map((o) => (
               <li key={o.object_seq} className="whitespace-pre-line">
-                <span className="text-[var(--color-muted)]">
-                  {t("detail.objectNumber", { n: o.object_seq })}
-                </span>{" "}
+                <span className="text-muted">{t("detail.objectNumber", { n: o.object_seq })}</span>{" "}
                 {[
                   o.list_kind_name,
                   o.realty_kind,
@@ -259,9 +257,7 @@ function RoundDetail({ t, detail }: { t: Translate; detail: Detail }) {
             {detail.annexes.map((a, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: the site's list order is the row's identity.
               <li key={i}>
-                <span className="text-[var(--color-muted)]">
-                  {t("detail.objectNumber", { n: a.object_seq })}
-                </span>{" "}
+                <span className="text-muted">{t("detail.objectNumber", { n: a.object_seq })}</span>{" "}
                 {[a.usage_raw, a.structure_raw, a.area_raw].filter(Boolean).join(" · ")}
               </li>
             ))}
@@ -305,7 +301,7 @@ function RoundDetail({ t, detail }: { t: Translate; detail: Detail }) {
               href={onbidMediaSrc(detail.appraisal.report)}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-1 inline-block text-[var(--color-accent)]"
+              className="mt-1 inline-block text-primary-active"
             >
               {t("detail.appraisalReport")}
             </a>
@@ -319,7 +315,7 @@ function RoundDetail({ t, detail }: { t: Translate; detail: Detail }) {
               p.content ? (
                 // biome-ignore lint/suspicious/noArrayIndexKey: the site's list order is the row's identity.
                 <li key={i} className="whitespace-pre-line">
-                  {p.item_name && <span className="text-[var(--color-muted)]">{p.item_name} </span>}
+                  {p.item_name && <span className="text-muted">{p.item_name} </span>}
                   {p.content}
                 </li>
               ) : null,
@@ -355,7 +351,7 @@ function FilingSections({ t, detail }: { t: Translate; detail: Detail }) {
             {detail.notice_changes?.map((c, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: the notice's list order is the row's identity.
               <li key={i}>
-                <span className="text-[var(--color-muted)]">
+                <span className="text-muted">
                   {t(
                     c.list === "correction"
                       ? "detail.noticeCorrection"
@@ -399,7 +395,7 @@ function DatedList({
 }) {
   return (
     <table className="mt-1 w-full text-left tabular-nums">
-      <thead className="text-[var(--color-muted)]">
+      <thead className="text-muted">
         <tr>
           {heads.map((h) => (
             <th key={h} className="font-normal">
@@ -445,9 +441,7 @@ function SurveySection({ t, survey }: { t: Translate; survey: Survey }) {
         <ul className="mt-1 flex flex-col gap-1">
           {survey.objects?.map((o) => (
             <li key={o.object_seq} className="whitespace-pre-line">
-              <span className="text-[var(--color-muted)]">
-                {t("detail.objectNumber", { n: o.object_seq })}
-              </span>{" "}
+              <span className="text-muted">{t("detail.objectNumber", { n: o.object_seq })}</span>{" "}
               {[
                 o.possession_text,
                 o.lease_count ? t("detail.leaseCount", { n: o.lease_count }) : null,
@@ -460,7 +454,7 @@ function SurveySection({ t, survey }: { t: Translate; survey: Survey }) {
       )}
       {(survey.tenants?.length ?? 0) > 0 && (
         <table className="mt-1 w-full text-left tabular-nums">
-          <thead className="text-[var(--color-muted)]">
+          <thead className="text-muted">
             <tr>
               <th className="font-normal">{t("detail.tenantPart")}</th>
               <th className="font-normal">{t("detail.tenantUsage")}</th>

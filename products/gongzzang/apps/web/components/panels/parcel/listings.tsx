@@ -14,12 +14,12 @@ export function ParcelListingsCard({
 }) {
   const t = useTranslations("panels.parcel.listings");
   if (data.listings.length === 0) {
-    return <div className="p-6 text-center text-[var(--color-muted)]">{t("none")}</div>;
+    return <div className="p-6 text-center text-muted">{t("none")}</div>;
   }
   return (
     <div className="flex flex-col gap-3 p-6">
       <header>
-        <h2 className="text-[length:var(--text-title-md)] font-semibold">
+        <h2 className="text-title-md font-semibold">
           {t("title", { count: data.number_matched })}
         </h2>
       </header>

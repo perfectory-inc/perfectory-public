@@ -68,13 +68,13 @@ function ScopeList({ scope }: { scope: MyListingsScope }): React.ReactElement {
     getNextPageParam: (page) => page.next_cursor,
   });
 
-  if (mine.isPending) return <p className="text-sm text-[var(--color-muted)]">{t("loading")}</p>;
+  if (mine.isPending) return <p className="text-sm text-muted">{t("loading")}</p>;
   if (mine.isLoadingError) {
     return <LoadFailed what={t("loadError")} error={mine.error} retry={mine.refetch} />;
   }
   const all = mine.data.pages.flatMap((page) => page.listings);
   if (all.length === 0) {
-    return <p className="text-sm text-[var(--color-muted)]">{t(`empty.${scope}`)}</p>;
+    return <p className="text-sm text-muted">{t(`empty.${scope}`)}</p>;
   }
   return (
     <div className="space-y-8">
@@ -83,26 +83,23 @@ function ScopeList({ scope }: { scope: MyListingsScope }): React.ReactElement {
         if (rows.length === 0) return null;
         return (
           <section key={status} aria-labelledby={`mine-${scope}-${status}`}>
-            <h2
-              id={`mine-${scope}-${status}`}
-              className="mb-3 text-base font-semibold text-[var(--color-ink)]"
-            >
+            <h2 id={`mine-${scope}-${status}`} className="mb-3 text-base font-semibold text-ink">
               {t("section", { status: tStatus(status), count: rows.length })}
             </h2>
             <ul className="space-y-3">
               {rows.map(({ listing, rejection_reason }) => (
                 <li
                   key={listing.listing_id}
-                  className="space-y-2 rounded-md border border-[var(--color-hairline)] px-4 py-3"
+                  className="space-y-2 rounded-md border border-hairline px-4 py-3"
                 >
-                  <p className="text-sm font-medium text-[var(--color-ink)]">
+                  <p className="text-sm font-medium text-ink">
                     {listing.category
                       ? tValue(`Category.${listing.category}`)
                       : tValue(`AssetType.${listing.asset_type}`)}{" "}
                     · {tValue(`DealType.${listing.deal_type}`)}
                   </p>
                   {descriptionText(listing.description) ? (
-                    <p className="line-clamp-1 text-sm text-[var(--color-muted)]">
+                    <p className="line-clamp-1 text-sm text-muted">
                       {descriptionText(listing.description)}
                     </p>
                   ) : null}

@@ -12,7 +12,7 @@ export default async function InvitePage({
 
   return (
     <main className="mx-auto max-w-xl px-4 py-8">
-      <h1 className="mb-6 text-2xl font-bold text-[var(--color-ink)]">{t("title")}</h1>
+      <h1 className="mb-6 text-2xl font-bold text-ink">{t("title")}</h1>
       <BrokerageJoin code={code} />
     </main>
   );

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { MAP_LAYER_COLORS } from "@gongzzang/ui/tokens.js";
+import { MAP_LAYER_COLORS } from "@gongzzang/ui/tokens/map";
 import { describe, expect, it, vi } from "vitest";
 import {
   FOUNDATION_VECTOR_FILL_STYLES,

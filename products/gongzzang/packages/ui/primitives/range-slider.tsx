@@ -5,7 +5,7 @@ import { cn } from "../lib/utils";
 /*
  * RangeSlider — Radix Slider 기반.
  * Claude spec 에 슬라이더 컴포넌트는 명시되지 않아 색만 시스템에 맞춤:
- * track=hairline, range=ink (강조는 색이 아니라 명도로), thumb=canvas + hairline.
+ * track=hairline, range=ink (강조는 색이 아니라 명도로), thumb=canvas + input.
  */
 interface RangeSliderProps {
   min: number;
@@ -40,19 +40,19 @@ export function RangeSlider({
         onValueChange={(v) => onValueChange([v[0], v[1]] as [number, number])}
         className="relative flex h-5 w-full touch-none select-none items-center"
       >
-        <SliderPrimitive.Track className="relative h-1 w-full grow overflow-hidden rounded-full bg-[var(--color-hairline)]">
-          <SliderPrimitive.Range className="absolute h-full bg-[var(--color-ink)]" />
+        <SliderPrimitive.Track className="relative h-1 w-full grow overflow-hidden rounded-full bg-hairline">
+          <SliderPrimitive.Range className="absolute h-full bg-ink" />
         </SliderPrimitive.Track>
         <SliderPrimitive.Thumb
-          className="block h-4 w-4 rounded-full border border-[var(--color-hairline)] bg-[var(--color-canvas)] shadow-[var(--shadow-soft)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/30"
+          className="block h-4 w-4 rounded-full border border-input bg-canvas shadow-soft focus:outline-none focus:ring-2 focus:ring-primary"
           aria-label={minAriaLabel}
         />
         <SliderPrimitive.Thumb
-          className="block h-4 w-4 rounded-full border border-[var(--color-hairline)] bg-[var(--color-canvas)] shadow-[var(--shadow-soft)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/30"
+          className="block h-4 w-4 rounded-full border border-input bg-canvas shadow-soft focus:outline-none focus:ring-2 focus:ring-primary"
           aria-label={maxAriaLabel}
         />
       </SliderPrimitive.Root>
-      <div className="flex justify-between text-[length:var(--text-caption-uppercase)] text-[var(--color-muted)]">
+      <div className="flex justify-between text-overline text-muted">
         <span>{formatValue ? formatValue(value[0]) : value[0]}</span>
         <span>{formatValue ? formatValue(value[1]) : value[1]}</span>
       </div>

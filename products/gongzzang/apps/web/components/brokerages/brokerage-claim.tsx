@@ -51,24 +51,24 @@ export function BrokerageClaim(): React.ReactElement {
   }
 
   if (brokerages.isLoading) {
-    return <p className="text-sm text-[var(--color-muted)]">{t("loading")}</p>;
+    return <p className="text-sm text-muted">{t("loading")}</p>;
   }
   if (!brokerages.data) {
-    return <p className="text-sm text-[var(--color-error)]">{t("loadError")}</p>;
+    return <p className="text-sm text-error">{t("loadError")}</p>;
   }
 
   return (
     <div className="flex flex-col gap-8">
       {brokerages.data.length > 0 && (
         <section aria-labelledby="brokerage-verified">
-          <h2 id="brokerage-verified" className="text-lg font-semibold text-[var(--color-ink)]">
+          <h2 id="brokerage-verified" className="text-lg font-semibold text-ink">
             {t("verified")}
           </h2>
           <ul className="mt-3 flex flex-col gap-2">
             {brokerages.data.map((membership) => (
               <li
                 key={membership.brokerage_id}
-                className="rounded-[var(--radius-md)] border border-[var(--color-hairline)] px-4 py-3 text-sm"
+                className="rounded-md border border-hairline px-4 py-3 text-sm"
               >
                 {t(`role.${membership.role}`)}
                 {membership.role === "representative" && (
@@ -84,7 +84,7 @@ export function BrokerageClaim(): React.ReactElement {
       )}
 
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-        <p className="text-sm text-[var(--color-muted)]">{t("claim.identity")}</p>
+        <p className="text-sm text-muted">{t("claim.identity")}</p>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="brokerage-registration">{t("claim.registration")}</Label>
           <Input
@@ -95,12 +95,12 @@ export function BrokerageClaim(): React.ReactElement {
           />
         </div>
         {refusal && (
-          <p role="alert" className="text-sm text-[var(--color-error)]">
+          <p role="alert" className="text-sm text-error">
             {refusal}
           </p>
         )}
         {claim.data && (
-          <p role="status" className="text-sm text-[var(--color-ink)]">
+          <p role="status" className="text-sm text-ink">
             {t("claim.done")}
           </p>
         )}
@@ -135,8 +135,8 @@ function OfficeInvite({
   const link = inviteLink(window.location.origin, invite.data.code);
   return (
     <section aria-label={t("invite.title")} className="mt-3 flex flex-col gap-2">
-      <h3 className="font-semibold text-[var(--color-ink)]">{t("invite.title")}</h3>
-      <p className="text-[var(--color-muted)]">{t("invite.description")}</p>
+      <h3 className="font-semibold text-ink">{t("invite.title")}</h3>
+      <p className="text-muted">{t("invite.description")}</p>
       <p className="break-all font-mono">{link}</p>
       <p>
         {t("invite.code")} <span className="font-mono font-semibold">{invite.data.code}</span>
@@ -170,7 +170,7 @@ function OfficeInvite({
         </Button>
       </span>
       {remake.isError && (
-        <p role="alert" className="text-[var(--color-error)]">
+        <p role="alert" className="text-error">
           {t("invite.error")}
         </p>
       )}
@@ -209,7 +209,7 @@ function OfficeMembers({
   if (staff.length === 0) return <ReadsFailed what={t("members.loadFailed")} reads={[members]} />;
   return (
     <section aria-label={t("members.title")} className="mt-3 flex flex-col gap-2">
-      <h3 className="font-semibold text-[var(--color-ink)]">{t("members.title")}</h3>
+      <h3 className="font-semibold text-ink">{t("members.title")}</h3>
       <ul className="flex flex-col gap-2">
         {staff.map((member) => (
           <li key={member.member_id} className="flex flex-wrap items-center justify-between gap-3">
@@ -225,7 +225,7 @@ function OfficeMembers({
                     role: event.target.value as (typeof STAFF_ROLES)[number],
                   })
                 }
-                className="rounded-[var(--radius-md)] border border-[var(--color-hairline)] px-2"
+                className="rounded-md border border-input px-2"
               >
                 {STAFF_ROLES.map((role) => (
                   <option key={role} value={role}>
@@ -246,7 +246,7 @@ function OfficeMembers({
         ))}
       </ul>
       {change.isError && (
-        <p role="alert" className="text-[var(--color-error)]">
+        <p role="alert" className="text-error">
           {t("members.error")}
         </p>
       )}

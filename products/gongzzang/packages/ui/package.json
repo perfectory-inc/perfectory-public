@@ -10,8 +10,8 @@
   },
   "exports": {
     ".": "./index.ts",
-    "./tokens": "./tokens/index.css",
-    "./tokens.js": "./tokens.ts",
+    "./tokens": "./tokens/theme.css",
+    "./tokens/map": "./tokens/map.ts",
     "./primitives": "./primitives/index.ts",
     "./lib/utils": "./lib/utils.ts"
   },

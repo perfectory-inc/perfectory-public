@@ -38,7 +38,7 @@ export function ConsentsForm({ terms }: { readonly terms: ConsentAction }): Reac
     <form onSubmit={submit} className="flex flex-col gap-6" noValidate>
       <TermsChoice terms={terms} chosen={chosen} onChange={setChosen} />
       {answer.isError && (
-        <p role="alert" className="text-sm text-[var(--color-error)]">
+        <p role="alert" className="text-sm text-error">
           {t("error")}
         </p>
       )}

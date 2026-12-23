@@ -38,10 +38,7 @@ export function ComplexPager({
       >
         {t("previous")}
       </Button>
-      <span
-        className="text-[length:var(--text-body-sm)] text-[var(--color-muted)]"
-        aria-live="polite"
-      >
+      <span className="text-body-sm text-muted" aria-live="polite">
         {t("position", { page: page + 1, pageCount })}
       </span>
       <Button

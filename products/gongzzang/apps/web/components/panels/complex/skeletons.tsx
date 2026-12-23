@@ -26,5 +26,5 @@ export function ComplexErrorCard({ error, retry }: { error: unknown; retry: () =
 
 export function ComplexEmptyCard() {
   const t = useTranslations("panels.complex");
-  return <div className="p-6 text-center text-[var(--color-muted)]">{t("empty")}</div>;
+  return <div className="p-6 text-center text-muted">{t("empty")}</div>;
 }

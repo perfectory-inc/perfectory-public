@@ -1,4 +1,4 @@
-import { LISTING_TYPE_COLOR_FALLBACK } from "@gongzzang/ui/tokens.js";
+import { LISTING_POINT_COLOR } from "@gongzzang/ui/tokens/map";
 
 /**
  * The map's listings: one GeoJSON source the list fills (`/v1/listings?f=geojson&bbox=…&filter=…`),
@@ -16,7 +16,7 @@ export const LISTING_POINT_LAYER = {
   type: "circle",
   source: LISTING_POINT_SOURCE_ID,
   paint: {
-    "circle-color": LISTING_TYPE_COLOR_FALLBACK,
+    "circle-color": LISTING_POINT_COLOR,
     "circle-opacity": 0.96,
     "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 4, 14, 6, 18, 9],
     "circle-stroke-color": "#ffffff",

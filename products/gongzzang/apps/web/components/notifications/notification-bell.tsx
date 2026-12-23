@@ -27,7 +27,7 @@ export function NotificationBell(): React.ReactElement {
       href={ROUTES.me.notifications as Route}
       aria-label={label}
       title={label}
-      className="relative inline-flex items-center justify-center rounded-md p-2 hover:bg-[var(--color-surface-cream-strong)]"
+      className="relative inline-flex items-center justify-center rounded-md p-2 hover:bg-surface-cream-strong"
     >
       <Bell className="h-5 w-5" aria-hidden="true" />
       {(failed || count > 0) && (

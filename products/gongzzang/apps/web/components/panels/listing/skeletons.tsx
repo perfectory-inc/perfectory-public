@@ -24,5 +24,5 @@ export function ListingErrorCard({ error, retry }: { error: unknown; retry: () =
 
 export function ListingEmptyCard() {
   const t = useTranslations("panels.listing");
-  return <div className="p-6 text-center text-[var(--color-muted)]">{t("notFound")}</div>;
+  return <div className="p-6 text-center text-muted">{t("notFound")}</div>;
 }

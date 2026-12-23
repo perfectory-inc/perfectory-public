@@ -40,18 +40,18 @@ export function BrokerageJoin({ code }: { readonly code: string }): React.ReactE
   });
 
   if (invited.isLoading) {
-    return <p className="text-sm text-[var(--color-muted)]">{t("loading")}</p>;
+    return <p className="text-sm text-muted">{t("loading")}</p>;
   }
   if (!invited.data) {
     return (
-      <p role="alert" className="text-sm text-[var(--color-error)]">
+      <p role="alert" className="text-sm text-error">
         {t("join.unknown")}
       </p>
     );
   }
   if (join.data) {
     return (
-      <p role="status" className="text-sm text-[var(--color-ink)]">
+      <p role="status" className="text-sm text-ink">
         {t("join.done", { role: t(`role.${join.data.role}`) })}{" "}
         <Link href={ROUTES.me.brokerage as Route} className="underline">
           {t("join.mine")}
@@ -61,12 +61,12 @@ export function BrokerageJoin({ code }: { readonly code: string }): React.ReactE
   }
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-[var(--color-ink)]">
+      <p className="text-ink">
         {t("join.office", { office: invited.data.office_name ?? t("join.noName") })}
       </p>
-      <p className="text-sm text-[var(--color-muted)]">{t("join.identity")}</p>
+      <p className="text-sm text-muted">{t("join.identity")}</p>
       {refusal && (
-        <p role="alert" className="text-sm text-[var(--color-error)]">
+        <p role="alert" className="text-sm text-error">
           {refusal}
         </p>
       )}

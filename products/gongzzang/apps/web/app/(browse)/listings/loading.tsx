@@ -4,7 +4,7 @@ export default async function ListingsLoading(): Promise<React.ReactElement> {
   const t = await getTranslations("listings");
   return (
     <main className="flex h-full items-center justify-center">
-      <div className="text-[var(--color-muted-fg)] text-sm">{t("loading")}</div>
+      <div className="text-muted text-sm">{t("loading")}</div>
     </main>
   );
 }

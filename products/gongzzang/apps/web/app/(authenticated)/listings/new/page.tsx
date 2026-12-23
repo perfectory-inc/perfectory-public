@@ -17,8 +17,8 @@ export default async function NewListingPage(): Promise<React.ReactElement> {
   return (
     <main className="mx-auto max-w-3xl px-4 py-10">
       <header className="mb-6">
-        <h1 className="text-2xl font-bold text-[var(--color-ink)]">{t("title")}</h1>
-        <p className="mt-2 text-sm text-[var(--color-muted)]">{t("description")}</p>
+        <h1 className="text-2xl font-bold text-ink">{t("title")}</h1>
+        <p className="mt-2 text-sm text-muted">{t("description")}</p>
         <Link href={ROUTES.me.brokerage as Route} className="mt-1 inline-block text-sm underline">
           {t("brokerageLink")}
         </Link>

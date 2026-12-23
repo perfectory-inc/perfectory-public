@@ -47,13 +47,11 @@ export function NotificationCard({ notification }: NotificationCardProps): React
   const inner = (
     <Card surface={isRead ? "default" : "cream-card"} className="transition-shadow">
       <CardContent className="flex gap-3 py-4">
-        <Icon className="h-5 w-5 shrink-0 text-[var(--color-primary)]" aria-hidden="true" />
+        <Icon className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
         <div className="flex-1">
-          <p className={isRead ? "text-sm text-[var(--color-muted)]" : "font-medium text-sm"}>
-            {title}
-          </p>
-          {description && <p className="mt-1 text-xs text-[var(--color-muted)]">{description}</p>}
-          <p className="mt-2 text-xs text-[var(--color-muted)]">
+          <p className={isRead ? "text-sm text-muted" : "font-medium text-sm"}>{title}</p>
+          {description && <p className="mt-1 text-xs text-muted">{description}</p>}
+          <p className="mt-2 text-xs text-muted">
             {new Date(notification.created_at).toLocaleString("ko-KR")}
           </p>
         </div>

@@ -65,7 +65,7 @@ export function PanelEntryView({
 
   if (!def || !viewDef) {
     return (
-      <div className="p-6 text-center text-[var(--color-error)]">
+      <div className="p-6 text-center text-error">
         Unknown panel kind/view: {entry.kind}.{entry.view}
       </div>
     );
@@ -93,9 +93,7 @@ export function PanelEntryView({
         },
       })}
       empty={createElement(def.emptyComponent, { entry: entry as never })}
-      authRequired={
-        <div className="p-6 text-center text-[var(--color-muted)]">{t("authRequired")}</div>
-      }
+      authRequired={<div className="p-6 text-center text-muted">{t("authRequired")}</div>}
     >
       <ErrorBoundary
         onError={setRenderError}

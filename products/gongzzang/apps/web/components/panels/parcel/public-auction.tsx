@@ -12,36 +12,32 @@ import { RoundDetails, shown } from "./public-auction-details";
 export function ParcelPublicAuctionCard({ rounds }: { rounds: PublicAuctionRound[] }) {
   const t = useTranslations("panels.parcel.publicAuction");
   if (rounds.length === 0) {
-    return <div className="p-6 text-center text-[var(--color-muted)]">{t("none")}</div>;
+    return <div className="p-6 text-center text-muted">{t("none")}</div>;
   }
   return (
     <div className="flex flex-col gap-3 p-6">
       <header>
-        <h2 className="text-[length:var(--text-title-md)] font-semibold">
-          {t("title", { count: rounds.length })}
-        </h2>
+        <h2 className="text-title-md font-semibold">{t("title", { count: rounds.length })}</h2>
       </header>
       <ul className="flex flex-col gap-2">
         {rounds.map((r, i) => (
           <li
             // biome-ignore lint/suspicious/noArrayIndexKey: a parcel's rounds carry no stable display id; their order is their identity.
             key={i}
-            className="rounded-md border border-[var(--color-hairline)] p-3 text-[length:var(--text-body-sm)]"
+            className="rounded-md border border-hairline p-3 text-body-sm"
           >
             <div className="flex items-baseline justify-between gap-2">
-              <span className="font-semibold text-[var(--color-ink)]">
-                {r.item_name ?? t("fallbackName")}
-              </span>
+              <span className="font-semibold text-ink">{r.item_name ?? t("fallbackName")}</span>
               {r.pbct_nsq != null && (
-                <span className="whitespace-nowrap text-[length:var(--text-caption)] text-[var(--color-muted)]">
+                <span className="whitespace-nowrap text-caption text-muted">
                   {t("round", { sequence: Number(r.pbct_nsq) })}
                 </span>
               )}
             </div>
-            <dl className="mt-2 grid grid-cols-[6em_1fr] gap-x-3 gap-y-1 text-[var(--color-ink)] tabular-nums">
+            <dl className="mt-2 grid grid-cols-[6em_1fr] gap-x-3 gap-y-1 text-ink tabular-nums">
               {rowsOf(t, r).map(([label, value]) => (
                 <div key={label} className="contents">
-                  <dt className="text-[var(--color-muted)]">{label}</dt>
+                  <dt className="text-muted">{label}</dt>
                   <dd>{value}</dd>
                 </div>
               ))}
@@ -87,7 +83,7 @@ function RoundMedia({ t, photos }: { t: Translate; photos: PublicAuctionRound["p
                 href={onbidMediaSrc(doc)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[var(--color-accent)]"
+                className="text-primary-active"
               >
                 {doc.title ?? t("appraisalDocument")}
               </a>
@@ -163,7 +159,7 @@ const FLAGS = [
 
 function Badge({ children }: { children: ReactNode }) {
   return (
-    <span className="inline-block rounded border border-[var(--color-hairline)] px-1.5 text-[length:var(--text-caption)] text-[var(--color-muted)]">
+    <span className="inline-block rounded border border-hairline px-1.5 text-caption text-muted">
       {children}
     </span>
   );

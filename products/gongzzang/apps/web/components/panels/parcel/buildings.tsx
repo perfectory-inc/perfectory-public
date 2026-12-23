@@ -35,27 +35,24 @@ export function ParcelBuildingsCard({
   };
 
   if (data.buildings.length === 0 && data.unlinked_units.length === 0) {
-    return <div className="p-6 text-center text-[var(--color-muted)]">{t("none")}</div>;
+    return <div className="p-6 text-center text-muted">{t("none")}</div>;
   }
   return (
     <div className="flex flex-col gap-3 p-6">
       <header className="flex items-baseline gap-2">
-        <h2 className="text-[length:var(--text-title-md)] font-semibold">{t("title")}</h2>
-        <span className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+        <h2 className="text-title-md font-semibold">{t("title")}</h2>
+        <span className="text-caption text-muted">
           {data.buildings.length} {t("count")}
         </span>
       </header>
       <ul className="flex flex-col gap-2">
         {data.buildings.map((b) => {
           return (
-            <li
-              key={b.id}
-              className="rounded-md border border-[var(--color-hairline)] p-3 text-[length:var(--text-body-sm)]"
-            >
-              <div className="font-semibold text-[var(--color-ink)]">
+            <li key={b.id} className="rounded-md border border-hairline p-3 text-body-sm">
+              <div className="font-semibold text-ink">
                 {b.name || floorText("buildingFallback")}
               </div>
-              <div className="text-[var(--color-muted)]">
+              <div className="text-muted">
                 {/* 대장이 말하지 않은 값은 "정보 없음" — 0 으로 지어내지 않는다. */}
                 {b.purpose ?? t("unknown")} ·{" "}
                 {b.total_area_m2 != null
@@ -64,7 +61,7 @@ export function ParcelBuildingsCard({
                 {b.approved_at && ` · ${b.approved_at}`}
               </div>
               <details className="group mt-2">
-                <summary className="cursor-pointer text-[length:var(--text-caption)] text-[var(--color-accent)]">
+                <summary className="cursor-pointer text-caption text-primary-active">
                   <span className="group-open:hidden">{t("units.show")}</span>
                   <span className="hidden group-open:inline">{t("units.hide")}</span>
                 </summary>
@@ -75,7 +72,7 @@ export function ParcelBuildingsCard({
         })}
       </ul>
       {data.unlinked_units.length > 0 && (
-        <section className="rounded-md border border-[var(--color-hairline)] p-3">
+        <section className="rounded-md border border-hairline p-3">
           <h3 className="font-semibold">
             {floorText("buildingFallback")} · {t("unknown")}
           </h3>
@@ -100,10 +97,10 @@ function UnitList({ units, price }: { units: BuildingUnit[]; price: PriceState }
     price.prices?.get(unit.id) ?? unit.official_price_history ?? [];
   const lost = price.failed && !units.some((unit) => historyOf(unit).length > 0);
   return (
-    <div className="mt-2 border-t border-[var(--color-hairline)] pt-2">
-      {units.length === 0 && <div className="text-[var(--color-muted)]">{t("units.none")}</div>}
+    <div className="mt-2 border-t border-hairline pt-2">
+      {units.length === 0 && <div className="text-muted">{t("units.none")}</div>}
       {lost && (
-        <div role="status" className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+        <div role="status" className="text-caption text-muted">
           {t("units.priceError")}
         </div>
       )}
@@ -112,18 +109,18 @@ function UnitList({ units, price }: { units: BuildingUnit[]; price: PriceState }
           const history = historyOf(unit);
           return (
             <li key={unit.id} className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="text-[var(--color-ink)]">
+              <span className="text-ink">
                 {unit.dong_name} {unit.ho_name}
               </span>
-              <span className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+              <span className="text-caption text-muted">
                 {unitFloorText(unit, floorText) ?? floorText("unknownFloor")}
                 {unit.exclusive_area_m2 != null &&
                   ` · ${unit.exclusive_area_m2.toLocaleString("ko-KR")} ㎡`}
                 {unit.usage_name && ` · ${unit.usage_name}`}
               </span>
               {history.length > 0 && (
-                <details className="w-full text-[length:var(--text-caption)]">
-                  <summary className="cursor-pointer text-[var(--color-accent)]">
+                <details className="w-full text-caption">
+                  <summary className="cursor-pointer text-primary-active">
                     {t("units.officialPriceHistory")}
                   </summary>
                   <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1">
@@ -147,10 +144,7 @@ function UnitList({ units, price }: { units: BuildingUnit[]; price: PriceState }
               )}
               {history.length === 0 && price.loading && (
                 // Holds the price row's height so the list does not move when the prices arrive.
-                <span
-                  aria-hidden="true"
-                  className="invisible w-full text-[length:var(--text-caption)]"
-                >
+                <span aria-hidden="true" className="invisible w-full text-caption">
                   {t("units.officialPriceHistory")}
                 </span>
               )}
@@ -161,7 +155,7 @@ function UnitList({ units, price }: { units: BuildingUnit[]; price: PriceState }
       {visibleCount < units.length && (
         <button
           type="button"
-          className="mt-2 text-[var(--color-accent)]"
+          className="mt-2 text-primary-active"
           onClick={() => setVisibleCount((count) => count + 100)}
         >
           {t("units.more")}

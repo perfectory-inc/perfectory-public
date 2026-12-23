@@ -40,8 +40,7 @@ export function FilterBar() {
   const filters = useListingsStore((s) => s.filters);
   const patch = useListingsStore((s) => s.patchFilters);
 
-  const labelClass =
-    "text-[length:var(--text-caption-uppercase)] font-medium tracking-[var(--tracking-uppercase)] uppercase text-[var(--color-muted)] whitespace-nowrap";
+  const labelClass = "text-overline font-medium uppercase text-muted whitespace-nowrap";
   const label = (key: string, fallback?: string) =>
     t.has(`filter.${key}`) ? t(`filter.${key}` as never) : (fallback ?? key);
   const valueLabel = (schema: string, value: string) =>
@@ -55,7 +54,7 @@ export function FilterBar() {
   );
 
   return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 bg-[var(--color-canvas)] px-6 py-3.5">
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 bg-canvas px-6 py-3.5">
       {CONTROLS.map((control) =>
         renderControl(control, filters, patch, { label, valueLabel, field, t }),
       )}

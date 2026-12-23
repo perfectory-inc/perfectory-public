@@ -9,11 +9,9 @@ export default async function ListingsPage() {
   const t = await getTranslations("listings.page");
 
   return (
-    <main className="flex h-full flex-col bg-[var(--color-canvas)]">
+    <main className="flex h-full flex-col bg-canvas">
       <header className="flex items-center justify-between gap-6 px-6 py-4">
-        <h1 className="whitespace-nowrap text-[length:var(--text-title-lg)] font-semibold tracking-[var(--tracking-display-sm)] text-[var(--color-ink)]">
-          {t("title")}
-        </h1>
+        <h1 className="whitespace-nowrap text-title-lg font-semibold text-ink">{t("title")}</h1>
         <div className="max-w-md flex-1">
           <SearchBar />
         </div>

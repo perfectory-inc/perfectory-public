@@ -37,11 +37,8 @@ export function TermsChoice({
   }
 
   const item = (version: ConsentTerms, required: boolean) => (
-    <li
-      key={version.terms_id}
-      className="rounded-[var(--radius-md)] border border-[var(--color-hairline)] px-4 py-3 text-sm"
-    >
-      <label className="flex items-center gap-2 text-[var(--color-ink)]">
+    <li key={version.terms_id} className="rounded-md border border-hairline px-4 py-3 text-sm">
+      <label className="flex items-center gap-2 text-ink">
         <input
           type="checkbox"
           checked={chosen.has(version.terms_id)}
@@ -52,7 +49,7 @@ export function TermsChoice({
         </span>
       </label>
       {version.recipients.length > 0 && (
-        <ul className="mt-2 flex flex-col gap-1 text-[var(--color-muted)]">
+        <ul className="mt-2 flex flex-col gap-1 text-muted">
           {version.recipients.map((recipient) => (
             <li key={recipient.recipient_id}>
               {t("recipient", {
@@ -66,13 +63,13 @@ export function TermsChoice({
         </ul>
       )}
       {!required && (
-        <p className="mt-2 text-[var(--color-muted)]">
+        <p className="mt-2 text-muted">
           {version.refusal_right} {version.refusal_consequence}
         </p>
       )}
       <details className="mt-2">
-        <summary className="cursor-pointer text-[var(--color-muted)]">{t("body")}</summary>
-        <div className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap text-[var(--color-ink)]">
+        <summary className="cursor-pointer text-muted">{t("body")}</summary>
+        <div className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap text-ink">
           {version.body}
         </div>
       </details>
@@ -83,7 +80,7 @@ export function TermsChoice({
     <div className="flex flex-col gap-6">
       {terms.required.length > 0 && (
         <section className="flex flex-col gap-3">
-          <label className="flex items-center gap-2 font-semibold text-[var(--color-ink)]">
+          <label className="flex items-center gap-2 font-semibold text-ink">
             <input
               type="checkbox"
               checked={allRequired}
@@ -98,7 +95,7 @@ export function TermsChoice({
       )}
       {terms.offered.length > 0 && (
         <section className="flex flex-col gap-3">
-          <h2 className="text-sm font-semibold text-[var(--color-ink)]">{t("offered")}</h2>
+          <h2 className="text-sm font-semibold text-ink">{t("offered")}</h2>
           <ul className="flex flex-col gap-3">
             {terms.offered.map((version) => item(version, false))}
           </ul>

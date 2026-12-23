@@ -119,7 +119,7 @@ function CloseListing({
         <DialogTitle className="text-lg font-semibold">
           {t(`confirmClose.${words}.title`)}
         </DialogTitle>
-        <DialogDescription className="text-sm text-[var(--color-muted)]">
+        <DialogDescription className="text-sm text-muted">
           {t(`confirmClose.${words}.description`)}
         </DialogDescription>
         <div className="flex justify-end gap-2">
@@ -186,7 +186,7 @@ function SubmitWithDeed({
       </Button>
       <DialogContent closeLabel={t("confirmSubmit.cancel")}>
         <DialogTitle className="text-lg font-semibold">{t("confirmSubmit.title")}</DialogTitle>
-        <DialogDescription className="text-sm text-[var(--color-muted)]">
+        <DialogDescription className="text-sm text-muted">
           {t("confirmSubmit.description")}
         </DialogDescription>
         <div className="flex flex-col gap-3">
@@ -259,11 +259,11 @@ export function ListingStatus({
   const t = useTranslations("listingForm.editPage");
   return (
     <div className="space-y-1">
-      <p className="text-sm text-[var(--color-muted)]">
+      <p className="text-sm text-muted">
         {t("status", { status: t(`statusValues.${listing.status}`), version: listing.version })}
       </p>
       {rejectionReason ? (
-        <p className="text-sm text-red-600">
+        <p className="text-sm text-error">
           {t(listing.status === "rejected" ? "rejectionReason" : "previousRejectionReason", {
             reason: rejectionReason,
           })}

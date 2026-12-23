@@ -38,7 +38,7 @@ export function PhotoGrid({
         <li
           // biome-ignore lint/suspicious/noArrayIndexKey: the same bytes may be shown twice; order is the identity.
           key={`${photo.sha256}-${index}`}
-          className="relative aspect-[4/3] w-full overflow-hidden rounded-md bg-[var(--color-surface-cream-strong)]"
+          className="relative aspect-[4/3] w-full overflow-hidden rounded-md bg-surface-cream-strong"
         >
           <PhotoTile
             store={store}
