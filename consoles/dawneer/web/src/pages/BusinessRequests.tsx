@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 
 import type {
 	BusinessRequest,
 	DawneerClient,
 	StaffBusinessCertificate,
 } from "../api/client";
+import { ApiError } from "../api/client";
+import { ConfirmAction } from "../components/ConfirmAction";
 
 /** Why a claim waits for staff. */
 const OUTCOME_LABEL: Record<BusinessRequest["outcome"], string> = {
@@ -187,6 +188,34 @@ function Documents({
 	);
 }
 
+const MEMO =
+	"근거 (필수, 사업자등록증·대표 신분 확인 메모 — 개인정보는 적지 마세요)";
+
+/** How a claim stands, as the decision dialog shows it. */
+function claimNow(r: BusinessRequest): [string, string][] {
+	return [
+		["사업자", `${businessNo(r.business_no)} ${r.trade_name}`],
+		["기다리는 까닭", OUTCOME_LABEL[r.outcome]],
+		["신청한 회원", r.member_id],
+		["지금 대표", r.representatives.join(", ") || "없음"],
+	];
+}
+
+/** What approving a claim does, as the member service does it: a claimant who is already a 대표 changes nothing. */
+function approvalEffects(r: BusinessRequest): string[] {
+	if (r.representatives.includes(r.member_id))
+		return [
+			"신청한 회원이 이미 이 사업자의 대표라 바뀌는 것이 없습니다. 신청만 끝납니다.",
+		];
+	return [
+		"신청한 회원이 이 사업자의 대표가 됩니다.",
+		r.representatives.length > 0
+			? `지금 대표 ${r.representatives.length}명이 바로 빠지고, 빠졌다는 알림을 받습니다.`
+			: "지금 대표가 없어 빠지는 회원은 없습니다.",
+		"되돌리려면 회원마다 다시 넣고 빼야 합니다.",
+	];
+}
+
 /**
  * The business claims left to staff: one the tax office confirmed for a business another member already represents, or
  * one whose address could not be checked while its trade name or the roster says broker, or a company agent's with a
@@ -205,29 +234,41 @@ export function BusinessRequests({
 	describe: (error: unknown) => string;
 }) {
 	const queries = useQueryClient();
-	const [memo, setMemo] = useState("");
 	const requests = useQuery({
 		queryKey: ["staff-business-requests"],
 		queryFn: () => client.staffBusinessRequests(),
 	});
 	const decide = useMutation({
-		mutationFn: ({ claimId, approve }: { claimId: string; approve: boolean }) =>
-			client.staffDecideBusinessRequest(claimId, {
+		mutationFn: ({
+			request,
+			approve,
+			evidence,
+		}: {
+			request: BusinessRequest;
+			approve: boolean;
+			evidence: string;
+		}) =>
+			client.staffDecideBusinessRequest(request.claim_id, {
 				approve,
-				evidence: memo.trim(),
+				evidence,
 			}),
-		onSuccess: (_, { approve }) => {
+		// An approval answers with the place the claimant now holds; a refusal with nothing.
+		onSuccess: (held, { request }) =>
 			onNotice(
-				approve
-					? "인증을 받아 사업자를 넘겼습니다(쥐고 있던 회원에게 알림)."
-					: "인증을 거절했습니다.",
-			);
-			setMemo("");
+				held
+					? `${businessNo(held.business_no)}: ${request.representatives.includes(request.member_id) ? "신청을 받았습니다. 신청한 회원은 전부터 대표라 바뀐 것은 없습니다." : "신청을 받았습니다. 신청한 회원이 대표가 됐습니다."}`
+					: `${businessNo(request.business_no)}: 신청을 거절했습니다.`,
+			),
+		onError: (e) =>
+			onNotice(
+				e instanceof ApiError && e.status === 404
+					? "기다리는 신청이 아닙니다. 다른 직원이 이미 처리했거나 신청한 회원이 탈퇴했습니다."
+					: describe(e),
+			),
+		onSettled: () =>
 			void queries.invalidateQueries({
 				queryKey: ["staff-business-requests"],
-			});
-		},
-		onError: (e) => onNotice(describe(e)),
+			}),
 	});
 
 	return (
@@ -301,45 +342,41 @@ export function BusinessRequests({
 									))}
 								</span>
 								<span className="flex gap-1">
-									<button
-										type="button"
-										disabled={decide.isPending || !memo.trim()}
-										onClick={() => {
+									<ConfirmAction
+										label="받기"
+										title={`${r.trade_name} 신청 받기`}
+										now={claimNow(r)}
+										effects={approvalEffects(r)}
+										memo={MEMO}
+										disabled={decide.isPending}
+										onConfirm={(evidence) => {
 											onNotice(null);
-											decide.mutate({ claimId: r.claim_id, approve: true });
+											decide.mutate({ request: r, approve: true, evidence });
 										}}
 										className="rounded bg-slate-900 px-2 py-0.5 text-white disabled:opacity-40"
-									>
-										받기
-									</button>
-									<button
-										type="button"
-										disabled={decide.isPending || !memo.trim()}
-										onClick={() => {
+									/>
+									<ConfirmAction
+										label="거절"
+										title={`${r.trade_name} 신청 거절`}
+										now={claimNow(r)}
+										effects={[
+											"이 신청이 끝나고 되돌릴 수 없습니다. 회원이 다시 신청할 수는 있습니다.",
+											"지금 대표는 그대로입니다.",
+											"신청한 회원에게 알림은 가지 않습니다.",
+										]}
+										memo={MEMO}
+										disabled={decide.isPending}
+										onConfirm={(evidence) => {
 											onNotice(null);
-											decide.mutate({ claimId: r.claim_id, approve: false });
+											decide.mutate({ request: r, approve: false, evidence });
 										}}
 										className="rounded border border-red-300 px-2 py-0.5 text-red-700 disabled:opacity-40"
-									>
-										거절
-									</button>
+									/>
 								</span>
 							</li>
 						))}
 					</ul>
 				))}
-			<label className="block text-sm">
-				<span className="text-slate-500">
-					근거 (필수, 사업자등록증·대표 신분 확인 메모 — 개인정보는 적지 마세요)
-				</span>
-				<textarea
-					className="mt-1 w-full rounded border border-slate-300 p-2"
-					rows={2}
-					maxLength={2000}
-					value={memo}
-					onChange={(e) => setMemo(e.target.value)}
-				/>
-			</label>
 		</div>
 	);
 }

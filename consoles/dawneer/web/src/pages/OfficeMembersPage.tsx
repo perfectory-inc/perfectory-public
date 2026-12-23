@@ -57,7 +57,6 @@ export function OfficeMembersPage({ client }: { client: DawneerClient }) {
 		role: "broker",
 		evidence: "",
 	});
-	const [removal, setRemoval] = useState("");
 	const [notice, setNotice] = useState<string | null>(null);
 
 	const lookup = useMutation({
@@ -94,14 +93,23 @@ export function OfficeMembersPage({ client }: { client: DawneerClient }) {
 		onError: (e) => setNotice(message(e)),
 	});
 	const remove = useMutation({
-		mutationFn: (brokerageId: string) =>
-			client.staffRemoveMember(memberId as string, brokerageId, removal.trim()),
+		mutationFn: ({
+			brokerageId,
+			evidence,
+		}: {
+			brokerageId: string;
+			evidence: string;
+		}) => client.staffRemoveMember(memberId as string, brokerageId, evidence),
 		onSuccess: () => {
 			setNotice("소속에서 뺐습니다.");
-			setRemoval("");
-			refresh();
 		},
-		onError: (e) => setNotice(message(e)),
+		onError: (e) =>
+			setNotice(
+				e instanceof ApiError && e.status === 404
+					? "지금 소속이 아닙니다. 이미 빠졌을 수 있습니다."
+					: message(e),
+			),
+		onSettled: refresh,
 	});
 	const busy = place.isPending || remove.isPending;
 	const placeable =
@@ -222,11 +230,28 @@ export function OfficeMembersPage({ client }: { client: DawneerClient }) {
 											<td className="py-1 text-right">
 												<ConfirmAction
 													label="빼기"
-													question={`이 회원을 사무소 ${b.sigungu_code} · ${b.registration_no} 에서 뺄까요? 그 사무소의 일을 바로 못 하게 됩니다.`}
-													disabled={busy || !removal.trim()}
-													onConfirm={() => {
+													title="사무소 소속에서 빼기"
+													now={[
+														["회원", memberId],
+														[
+															"사무소",
+															`${b.sigungu_code} · ${b.registration_no}`,
+														],
+														["역할", ROLE_LABEL[b.role]],
+													]}
+													effects={[
+														"이 사무소의 매물과 문의를 다루는 일을 바로 못 하게 됩니다.",
+														"이 회원이 올린 매물은 내려가지 않고 사무소에 남습니다.",
+														"회원에게 알림은 가지 않습니다. 되돌리려면 아래에서 서류를 확인하고 다시 넣습니다.",
+													]}
+													memo="근거 (필수, 확인한 서류와 이유 — 개인정보는 적지 마세요)"
+													disabled={busy || !b.active}
+													onConfirm={(evidence) => {
 														setNotice(null);
-														remove.mutate(b.brokerage_id);
+														remove.mutate({
+															brokerageId: b.brokerage_id,
+															evidence,
+														});
 													}}
 													className="rounded border border-red-300 px-2 py-0.5 text-red-700 disabled:opacity-40"
 												/>
@@ -236,18 +261,6 @@ export function OfficeMembersPage({ client }: { client: DawneerClient }) {
 								</tbody>
 							</table>
 						))}
-					<label className="block text-sm">
-						<span className="text-slate-500">
-							뺄 때 근거 (필수, 확인한 서류와 이유 — 개인정보는 적지 마세요)
-						</span>
-						<textarea
-							className="mt-1 w-full rounded border border-slate-300 p-2"
-							rows={2}
-							maxLength={2000}
-							value={removal}
-							onChange={(e) => setRemoval(e.target.value)}
-						/>
-					</label>
 
 					<h3 className="font-semibold">사무소에 넣기</h3>
 					<div className="grid grid-cols-3 gap-2 text-sm">

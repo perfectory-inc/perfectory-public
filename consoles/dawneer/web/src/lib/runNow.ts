@@ -1,6 +1,13 @@
 // The rule a run-now reason meets. The platform checks the same and decides who may;
 // this only spares a round trip.
 
+import sido from "./sido-lanes.json";
+
+/** How many runs one request of the lane starts: one a 시도 for the lanes cut into 시도, else one. */
+export function runsOf(laneId: string): number {
+  return sido.lanes.includes(laneId) ? sido.runs : 1;
+}
+
 export const MAX_REASON_CHARS = 300;
 
 /** Why the reason would be refused, or null when it would be taken. */
