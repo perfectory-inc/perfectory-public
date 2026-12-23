@@ -48,7 +48,7 @@ pub enum AuthError {
     /// 로그인했지만 아직 회원이 아님 — 가입(`POST /me/sign-up`)이 먼저.
     #[error("not a member")]
     NotAMember,
-    /// `JWKS` 페치 실패.
+    /// 발급자의 서명 키를 못 받음: 토큰이 틀렸다는 말이 아니라 503 이다.
     #[error("JWKS fetch failed: {0}")]
     JwksFetchFailed(String),
 }
@@ -68,7 +68,7 @@ impl AuthError {
             Self::InvalidFormat => "AUTH_INVALID_FORMAT",
             Self::MalformedToken => "AUTH_MALFORMED_TOKEN",
             Self::UnknownKey => "AUTH_UNKNOWN_KEY",
-            Self::InvalidSignature | Self::JwksFetchFailed(_) => "AUTH_INVALID_SIGNATURE",
+            Self::InvalidSignature => "AUTH_INVALID_SIGNATURE",
             Self::Expired => "AUTH_TOKEN_EXPIRED",
             Self::NotYetValid => "AUTH_TOKEN_NOT_YET_VALID",
             Self::InvalidIssuer => "AUTH_INVALID_ISSUER",
@@ -77,6 +77,7 @@ impl AuthError {
             Self::UserProvisioningFailed(_) => "AUTH_USER_PROVISION_FAILED",
             Self::InsufficientRole => "AUTH_INSUFFICIENT_ROLE",
             Self::NotAMember => "AUTH_NOT_A_MEMBER",
+            Self::JwksFetchFailed(_) => "AUTH_UNAVAILABLE",
         }
     }
 
@@ -88,7 +89,7 @@ impl AuthError {
             Self::InvalidFormat => "토큰 형식이 잘못됐어요",
             Self::MalformedToken => "토큰을 해석할 수 없어요",
             Self::UnknownKey => "토큰 서명 키를 찾을 수 없어요",
-            Self::InvalidSignature | Self::JwksFetchFailed(_) => "토큰이 유효하지 않아요",
+            Self::InvalidSignature => "토큰이 유효하지 않아요",
             Self::Expired => "토큰이 만료됐어요. 다시 로그인해 주세요",
             Self::NotYetValid => "토큰이 아직 사용할 수 없어요",
             Self::InvalidIssuer => "토큰 발급자가 일치하지 않아요",
@@ -99,6 +100,7 @@ impl AuthError {
             }
             Self::InsufficientRole => "이 작업을 수행할 권한이 부족해요",
             Self::NotAMember => "회원 가입이 필요해요",
+            Self::JwksFetchFailed(_) => "로그인을 확인하지 못했어요. 잠시 후 다시 시도해 주세요",
         }
     }
 
@@ -108,6 +110,7 @@ impl AuthError {
         match self {
             Self::InsufficientRole | Self::NotAMember => StatusCode::FORBIDDEN,
             Self::UserProvisioningFailed(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::JwksFetchFailed(_) => StatusCode::SERVICE_UNAVAILABLE,
             _ => StatusCode::UNAUTHORIZED,
         }
     }
@@ -118,6 +121,9 @@ impl IntoResponse for AuthError {
         // The reason alone, nothing of the token or its person; a call without a token is no refusal of one.
         if self.status() == StatusCode::UNAUTHORIZED && !matches!(self, Self::MissingToken) {
             tracing::warn!(reason = self.code(), "a token was refused");
+        }
+        if let Self::JwksFetchFailed(cause) = &self {
+            tracing::error!(cause, "the issuer's keys could not be read");
         }
         let body = ErrorBody {
             error_code: self.code(),
@@ -145,7 +151,7 @@ mod tests {
         );
         assert_eq!(
             AuthError::JwksFetchFailed("net".into()).code(),
-            "AUTH_INVALID_SIGNATURE"
+            "AUTH_UNAVAILABLE"
         );
     }
 
@@ -204,7 +210,7 @@ mod tests {
         assert_eq!(AuthError::InsufficientRole.code(), "AUTH_INSUFFICIENT_ROLE");
         assert_eq!(
             AuthError::JwksFetchFailed("y".into()).code(),
-            "AUTH_INVALID_SIGNATURE"
+            "AUTH_UNAVAILABLE"
         );
     }
 
@@ -254,7 +260,7 @@ mod tests {
         );
         assert_eq!(
             AuthError::JwksFetchFailed("net".into()).message(),
-            "토큰이 유효하지 않아요"
+            "로그인을 확인하지 못했어요. 잠시 후 다시 시도해 주세요"
         );
     }
 
@@ -279,7 +285,7 @@ mod tests {
         assert_eq!(AuthError::MissingSubject.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(
             AuthError::JwksFetchFailed("x".into()).status(),
-            StatusCode::UNAUTHORIZED
+            StatusCode::SERVICE_UNAVAILABLE
         );
         // 403
         assert_eq!(AuthError::InsufficientRole.status(), StatusCode::FORBIDDEN);
@@ -297,7 +303,7 @@ mod tests {
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 
         let resp = AuthError::JwksFetchFailed("network".into()).into_response();
-        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
 
         // 403
         let resp = AuthError::InsufficientRole.into_response();

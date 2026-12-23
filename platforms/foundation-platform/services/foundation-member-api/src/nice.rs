@@ -42,6 +42,15 @@ const FINISH_WITHIN_S: i64 = 10 * 60;
 /// A token is renewed this long before NICE's expiry, so no request goes out on one about to lapse.
 const RENEW_BEFORE_MS: i64 = 10 * 60 * 1000;
 
+/// The result codes that say something of the member's own window: no such verification (3029), not finished or past its
+/// time (3032), its result given already (3033). Any other is NICE's trouble or our set-up's, and no refusal of a person.
+const REFUSALS: [&str; 3] = ["3029", "3032", "3033"];
+
+/// The result codes of a token NICE no longer takes: the call is worth one more with a new one.
+const TOKEN_ENDED: [&str; 10] = [
+    "1003", "1004", "1012", "1013", "3041", "3042", "3043", "3044", "3045", "3046",
+];
+
 /// What a handle is sealed to, so no other sealed value of the service opens as one.
 const HANDLE_AAD: &[u8] = b"member identity verification handle v1";
 
@@ -224,14 +233,10 @@ impl Nice {
                     error.is_timeout()
                 ))
             })?;
+        // A result code comes with an error status too (1xxx).
         let status = response.status();
-        if !status.is_success() {
-            return Err(IdentityError::Unavailable(format!(
-                "NICE {operation} answered {status}"
-            )));
-        }
         let answer: Answer = response.json().await.map_err(|_| {
-            IdentityError::Unavailable(format!("NICE {operation} answered no JSON"))
+            IdentityError::Unavailable(format!("NICE {operation} answered {status} and no result"))
         })?;
         Ok(if answer.result_code == "0000" {
             Ok(answer)
@@ -240,27 +245,46 @@ impl Nice {
         })
     }
 
-    /// `ask`, where a result code other than 0000 means NICE is not set up for us.
-    async fn ask_set_up(
+    /// `ask` with a token, and once more with a new one when NICE no longer takes it: the answer and the token it is
+    /// for, or the result code.
+    async fn ask_with_token(
         &self,
         operation: &str,
-        authorization: String,
         body: serde_json::Value,
-    ) -> Result<Answer, IdentityError> {
-        self.ask(operation, authorization, body)
-            .await?
-            .map_err(|code| {
-                IdentityError::Unavailable(format!("NICE {operation} answered result code {code}"))
-            })
+    ) -> Result<Result<(Answer, Token), String>, IdentityError> {
+        let token = self.token(None).await?;
+        let first = self
+            .ask(operation, format!("Bearer {}", token.bearer), body.clone())
+            .await?;
+        match first {
+            Err(code) if TOKEN_ENDED.contains(&code.as_str()) => {
+                let token = self.token(Some(&token.bearer)).await?;
+                let again = self
+                    .ask(operation, format!("Bearer {}", token.bearer), body)
+                    .await?;
+                Ok(again.map(|answer| (answer, token)))
+            }
+            first => Ok(first.map(|answer| (answer, token))),
+        }
     }
 
-    /// A token good for the next request: the one held while it is, a new one past it (24 hours each).
-    async fn token(&self) -> Result<Token, IdentityError> {
+    /// A token good for the next request, waited for no longer than NICE's own answer: those behind one who waits for a
+    /// stalled NICE are not each made to wait it out in turn.
+    async fn token(&self, ended: Option<&str>) -> Result<Token, IdentityError> {
+        tokio::time::timeout(ANSWER_WITHIN, self.held_or_new_token(ended))
+            .await
+            .map_err(|_| {
+                IdentityError::Unavailable("NICE token was not answered in time".to_owned())
+            })?
+    }
+
+    /// The token held while it is good and not the `ended` one, a new one past it (24 hours each).
+    async fn held_or_new_token(&self, ended: Option<&str>) -> Result<Token, IdentityError> {
         let mut held = self.token.lock().await;
         let now = epoch_ms();
         if let Some(token) = held
             .as_ref()
-            .filter(|t| t.expires_in - RENEW_BEFORE_MS > now)
+            .filter(|t| t.expires_in - RENEW_BEFORE_MS > now && ended != Some(t.bearer.as_str()))
         {
             return Ok(token.clone());
         }
@@ -269,12 +293,13 @@ impl Nice {
             self.client.client_id, self.client.client_secret
         ));
         let answer = self
-            .ask_set_up(
+            .ask(
                 "token",
                 format!("Basic {basic}"),
                 json!({ "grant_type": "client_credentials", "request_no": request_no() }),
             )
-            .await?;
+            .await?
+            .map_err(|code| not_set_up("token", &code))?;
         let (Some(access_token), Some(expires_in), Some(ticket), Some(iterators)) = (
             answer.access_token,
             answer.expires_in,
@@ -305,12 +330,10 @@ impl IdentityVerifier for Nice {
         if !origin.is_ok_and(|origin| self.return_origins.contains(&origin)) {
             return Err(IdentityError::Refused);
         }
-        let token = self.token().await?;
         let request_no = request_no();
-        let answer = self
-            .ask_set_up(
+        let (answer, _) = self
+            .ask_with_token(
                 "url",
-                format!("Bearer {}", token.bearer),
                 // Phone verification alone (M), the 본인확인 bought; the window offers what svc_types names.
                 json!({
                     "request_no": request_no,
@@ -319,7 +342,8 @@ impl IdentityVerifier for Nice {
                     "method_type": "GET",
                 }),
             )
-            .await?;
+            .await?
+            .map_err(|code| not_set_up("url", &code))?;
         let (Some(auth_url), Some(transaction_id)) = (answer.auth_url, answer.transaction_id)
         else {
             return Err(IdentityError::Unavailable(
@@ -343,12 +367,10 @@ impl IdentityVerifier for Nice {
         if handle.subject != subject || !(0..=FINISH_WITHIN_S).contains(&age) {
             return Err(IdentityError::Refused);
         }
-        let access = self.token().await?;
         // NICE encrypts for the token of this request, so its ticket opens the answer.
-        let answer = self
-            .ask(
+        let (answer, access) = self
+            .ask_with_token(
                 "result",
-                format!("Bearer {}", access.bearer),
                 json!({
                     "web_transaction_id": web_transaction_id,
                     "transaction_id": handle.transaction_id,
@@ -357,9 +379,12 @@ impl IdentityVerifier for Nice {
             )
             .await?
             .map_err(|code| {
-                // Another result code for a window's id: NICE refuses it (forged, used or expired).
-                tracing::info!(code, "NICE refused a verification");
-                IdentityError::Refused
+                if REFUSALS.contains(&code.as_str()) {
+                    tracing::info!(code, "NICE refused a verification");
+                    IdentityError::Refused
+                } else {
+                    not_set_up("result", &code)
+                }
             })?;
         let (Some(enc_data), Some(integrity_value)) = (answer.enc_data, answer.integrity_value)
         else {
@@ -372,7 +397,9 @@ impl IdentityVerifier for Nice {
             &enc_data,
             &integrity_value,
         )
-        .ok_or(IdentityError::Refused)?;
+        .ok_or_else(|| {
+            IdentityError::Unavailable("NICE's result does not open with its key".to_owned())
+        })?;
         let person: Person = serde_json::from_slice(&plain).map_err(|_| {
             IdentityError::Unavailable("NICE's result names no CI or name".to_owned())
         })?;
@@ -381,6 +408,11 @@ impl IdentityVerifier for Nice {
             name: person.name,
         })
     }
+}
+
+/// NICE's `code` for `operation`, which is no answer about a person.
+fn not_set_up(operation: &str, code: &str) -> IdentityError {
+    IdentityError::Unavailable(format!("NICE {operation} answered result code {code}"))
 }
 
 /// A request number NICE echoes: 20 to 50 bytes, unique (32 hex digits).
@@ -555,10 +587,34 @@ mod tests {
             .and(path("/ido/intc/v1.0/auth/result"))
             .and(body_partial_json(json!({ "web_transaction_id": "w-used" })))
             .respond_with(
-                ResponseTemplate::new(200).set_body_json(json!({ "result_code": "E005" })),
+                ResponseTemplate::new(200).set_body_json(json!({ "result_code": "3033" })),
             )
             .mount(&server)
             .await;
+        // Not of the person: a parameter it does not take, an answer that is none, one its key does not open.
+        for (window, answer) in [
+            (
+                "w-setup",
+                ResponseTemplate::new(400).set_body_json(json!({ "result_code": "1002" })),
+            ),
+            (
+                "w-down",
+                ResponseTemplate::new(502).set_body_string("no gateway"),
+            ),
+            (
+                "w-changed",
+                ResponseTemplate::new(200).set_body_json(json!({
+                    "result_code": "0000", "enc_data": "AAAA", "integrity_value": "AAAA",
+                })),
+            ),
+        ] {
+            Mock::given(method("POST"))
+                .and(path("/ido/intc/v1.0/auth/result"))
+                .and(body_partial_json(json!({ "web_transaction_id": window })))
+                .respond_with(answer)
+                .mount(&server)
+                .await;
+        }
         Ok(server)
     }
 
@@ -591,6 +647,76 @@ mod tests {
             nice.verify("sub-1", "forged.w-1").await,
             Err(IdentityError::Refused)
         ));
+        for window in ["w-setup", "w-down", "w-changed"] {
+            let trouble = format!("{}.{window}", started.handle);
+            assert!(
+                matches!(
+                    nice.verify("sub-1", &trouble).await,
+                    Err(IdentityError::Unavailable(_))
+                ),
+                "{window}"
+            );
+        }
+        Ok(())
+    }
+
+    /// Answers a token: the `n`th is `token-n`.
+    fn tokens() -> impl Fn(&wiremock::Request) -> ResponseTemplate {
+        let given = std::sync::atomic::AtomicUsize::new(0);
+        move |_: &wiremock::Request| {
+            let n = given.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            ResponseTemplate::new(200).set_body_json(json!({
+                "result_code": "0000", "access_token": format!("token-{n}"),
+                "expires_in": epoch_ms() + 86_400_000, "ticket": "a-ticket", "iterators": 66,
+            }))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_token_nice_no_longer_takes_is_renewed_once() -> anyhow::Result<()> {
+        let server = MockServer::start().await;
+        Mock::given(path("/ido/intc/v1.0/auth/token"))
+            .respond_with(tokens())
+            .expect(2)
+            .mount(&server)
+            .await;
+        Mock::given(path("/ido/intc/v1.0/auth/url"))
+            .and(header("authorization", "Bearer token-1"))
+            .respond_with(
+                ResponseTemplate::new(400).set_body_json(json!({ "result_code": "1003" })),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(path("/ido/intc/v1.0/auth/url"))
+            .and(header("authorization", "Bearer token-2"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "result_code": "0000", "auth_url": "https://window.test/S1", "transaction_id": "a-transaction",
+            })))
+            .expect(2)
+            .mount(&server)
+            .await;
+        let nice = Nice::new(&server.uri(), client(), vec!["https://app.test".to_owned()])?;
+        for _ in 0..2 {
+            nice.start("sub-1", "https://app.test/").await?;
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn everyone_hears_of_a_stalled_agency_in_one_wait() -> anyhow::Result<()> {
+        let server = MockServer::start().await;
+        Mock::given(path("/ido/intc/v1.0/auth/token"))
+            .respond_with(ResponseTemplate::new(200).set_delay(ANSWER_WITHIN * 4))
+            .mount(&server)
+            .await;
+        let nice = Nice::new(&server.uri(), client(), vec!["https://app.test".to_owned()])?;
+        let asked = std::time::Instant::now();
+        let start = || nice.start("sub-1", "https://app.test/");
+        let all = tokio::join!(start(), start(), start());
+        for one in [all.0, all.1, all.2] {
+            assert!(matches!(one, Err(IdentityError::Unavailable(_))));
+        }
+        assert!(asked.elapsed() < ANSWER_WITHIN * 2);
         Ok(())
     }
 

@@ -25,9 +25,10 @@ pub struct VerifiedPerson {
 /// Why a verification token gave no person.
 #[derive(Debug)]
 pub enum IdentityError {
-    /// The agency refused the token: forged, used or expired.
+    /// The agency refused the token: forged, used or expired. It counts against the member's day.
     Refused,
-    /// The agency could not be asked.
+    /// The agency could not be asked, or answered what says nothing of the person: its trouble or our set-up's, never
+    /// the member's. It is answered 503, which one line of the log at ERROR says with its cause.
     Unavailable(String),
 }
 
