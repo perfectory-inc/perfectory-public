@@ -1327,15 +1327,42 @@ export interface components {
              */
             kind: "person" | "company";
         };
-        /** @description 회원에게 온 알림 하나. 무엇에 관한 것인지 id 와 종류만 싣고, 이름·연락처는 싣지 않는다. */
+        /** @description 회원에게 온 알림 하나. 무엇에 관한 것인지 id 와 종류, 무엇이 정해졌는지만 싣고, 이름·연락처는 싣지 않는다. */
         Notification: {
             /**
              * Format: date-time
              * @description 알림이 온 때.
              */
             created_at: string;
+            /** @description 알림의 글에 넣는 결정의 내용. 종류마다 아래에서 자기 것만 싣는다. 이 칸이 생기기 전의 알림은 null. */
+            detail: {
+                /**
+                 * @description 신고자가 듣는 결과: 매물을 내림, 이미 내려가 있었음, 문제를 찾지 못함, 올린 쪽에 조치함.
+                 * @enum {unknown}
+                 */
+                outcome?: "taken_down" | "already_down" | "no_problem" | "acted";
+                /** @description 내림·경고·게시 제한: 신고의 까닭(매물 계약 x-listing.report.reasons 의 code). 신고한 사람은 싣지 않는다. */
+                reason?: string;
+                /** @description 반려: 앞서 승인된 판이 지금도 공개되어 있나. 반려의 까닭은 매물의 고치는 화면이 보인다. */
+                still_shown?: boolean;
+                /**
+                 * Format: date-time
+                 * @description 게시 제한이 끝나는 때.
+                 */
+                until?: string;
+                /**
+                 * @description 사업자 이어받음: 국세청 확인(nts)인지 직원의 서류 확인(staff)인지.
+                 * @enum {unknown}
+                 */
+                verified_by?: "nts" | "staff";
+                /**
+                 * @description 승인: 승인된 매물을 누가 보나.
+                 * @enum {unknown}
+                 */
+                visibility?: "private" | "verified_business" | "public";
+            } | null;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청 확인으로 내 사업자의 대표가 되어 내가 빠짐(대상은 그 사업자).
+             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자).
              * @enum {unknown}
              */
             kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over";

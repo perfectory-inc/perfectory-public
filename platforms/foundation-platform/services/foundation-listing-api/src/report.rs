@@ -434,7 +434,15 @@ struct Decided {
 }
 
 /// A report under decision: its listing, reporter, owner and office, and whether it has its decision.
-type Reported = (Uuid, Uuid, Option<Uuid>, Option<Uuid>, bool);
+type Reported = (
+    Uuid,
+    Uuid,
+    Option<Uuid>,
+    Option<Uuid>,
+    Option<Uuid>,
+    String,
+    bool,
+);
 
 /// `POST /v1/review/reports/{report_id}:decide`: a reviewer's one decision on a report.
 ///
@@ -504,14 +512,15 @@ pub async fn decide(
             .execute(&mut *tx)
             .await?;
         let report: Option<Reported> = sqlx::query_as(
-            "SELECT r.listing_id, r.reporter_member_id, r.owner_member_id, r.brokerage_id, \
+            "SELECT r.listing_id, r.reporter_member_id, r.owner_member_id, r.brokerage_id, r.business_id, r.reason, \
                  EXISTS (SELECT FROM listing.listing_report_decision d WHERE d.report_id = r.report_id) \
              FROM listing.listing_report r WHERE r.report_id = $1",
         )
         .bind(report_id)
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((listing_id, reporter, owner, office, decided_before)) = report else {
+        let Some((listing_id, reporter, owner, office, business, reason, decided_before)) = report
+        else {
             return Ok::<_, anyhow::Error>(Err(StatusCode::NOT_FOUND));
         };
         if decided_before {
@@ -537,6 +546,7 @@ pub async fn decide(
         };
         let event = json!({ "report_id": report_id, "listing_id": listing_id, "decision": decision.decision,
                             "reporter_member_id": reporter, "owner_member_id": owner, "brokerage_id": office,
+                            "business_id": business, "reason": reason,
                             "restrict_until": until, "listing_closed": closed });
         emit(&mut tx, DECIDED, &event).await?;
         audit_object(

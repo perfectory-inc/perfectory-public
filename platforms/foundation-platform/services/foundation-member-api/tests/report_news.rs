@@ -1,10 +1,11 @@
-//! A report's decision, read from the report decision events in the member service's inbox alone, tells its reporter and, unless it
-//! dismisses, the listing's owner; never who reported, never one who left, and a second look adds none. A listing with
+//! What a member hears of listings. A review tells its owner. A report's decision, read from the report decision events in the member service's inbox alone, tells its reporter and, unless it
+//! dismisses, the listing's owner, each what came of it; never who reported, never one who left, and a second look adds none. A listing with
 //! no owner who is still a member tells its office's 대표, or with none its longest-standing 소속 공인중개사, never an
 //! 중개보조원.
 
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
-use foundation_member_api::tell_decided_reports;
+use foundation_member_api::{schema, tell_decided_reports, tell_reviewed_listings, Queries};
+use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -55,8 +56,10 @@ async fn report_decided(
 ) -> TestResult {
     sqlx::query(
         "INSERT INTO member.listing_report_event \
-         (event_id, report_id, listing_id, decision, reporter_member_id, owner_member_id, brokerage_id, listing_closed, occurred_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $4 = 'take_down', now())",
+         (event_id, report_id, listing_id, decision, reporter_member_id, owner_member_id, brokerage_id, listing_closed, \
+          reason, restrict_until, occurred_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $4 = 'take_down', 'wrong_price', \
+             CASE WHEN $4 = 'restrict' THEN '2099-01-01T00:00:00Z'::timestamptz END, now())",
     )
     .bind(Uuid::now_v7())
     .bind(Uuid::now_v7())
@@ -113,6 +116,27 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
             "never a dismissal, never who reported"
         );
         assert!(told(left).await?.is_empty());
+        // Each hears what came of it: the reporter the outcome, the owner why and until when.
+        let details = |member: Uuid| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, serde_json::Value>(
+                    "SELECT jsonb_object_agg(target_id, detail) FROM member.notification WHERE member_id = $1",
+                )
+                .bind(member)
+                .fetch_one(&pool)
+                .await
+            }
+        };
+        assert_eq!(
+            details(reporter).await?,
+            json!({"l-dismiss": {"outcome": "no_problem"}, "l-take_down": {"outcome": "taken_down"},
+                   "l-warn": {"outcome": "acted"}, "l-restrict": {"outcome": "acted"}})
+        );
+        let heard = details(owner).await?;
+        assert_eq!(heard["l-take_down"], json!({"reason": "wrong_price"}));
+        assert_eq!(heard["l-warn"], json!({"reason": "wrong_price"}));
+        assert!(heard["l-restrict"]["until"].as_str().is_some_and(|until| until.starts_with("2099-01-01")));
 
         // A take-down that found the listing closed already took nothing down: only its reporter hears of it.
         report_decided(&pool, "take_down", reporter, Some(owner), None).await?;
@@ -121,6 +145,10 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
             .await?;
         assert_eq!(tell_decided_reports(&pool).await?, 1);
         assert_eq!(told(owner).await?.len(), 3);
+        let already_down: i64 = sqlx::query_scalar("SELECT count(*) FROM member.notification WHERE detail->>'outcome' = 'already_down'")
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(already_down, 1);
         Ok(())
     })
     .await
@@ -182,8 +210,9 @@ async fn a_decision_on_a_listing_with_no_owner_tells_its_offices_representative_
             .await?;
         report_decided(&pool, "restrict", reporter, None, Some(rep_left)).await?;
 
-        // The reporter hears all four; three offices have someone to tell.
-        assert_eq!(tell_decided_reports(&pool).await?, 7);
+        // The reporter hears all four; a restriction holds the whole office, so its 중개보조원 hears that one too.
+        assert_eq!(tell_decided_reports(&pool).await?, 8);
+        assert_eq!(tell_decided_reports(&pool).await?, 0, "a second look adds none");
         let told: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT member_id, kind, target_id FROM member.notification WHERE member_id <> $1 ORDER BY target_id",
         )
@@ -193,11 +222,107 @@ async fn a_decision_on_a_listing_with_no_owner_tells_its_offices_representative_
         assert_eq!(
             told,
             vec![
+                (lone_assistant, "posting_restricted".to_owned(), "l-assistants-only".to_owned()),
                 (stayed, "posting_restricted".to_owned(), "l-restrict".to_owned()),
                 (first_broker, "listing_taken_down".to_owned(), "l-take_down".to_owned()),
                 (representative, "listing_warned".to_owned(), "l-warn".to_owned()),
             ]
         );
+        Ok(())
+    })
+    .await
+}
+
+/// One version event of the listing service, as the outbox relay delivers it to the member service's inbox.
+async fn listing_event(
+    pool: &PgPool,
+    listing_id: &str,
+    version: i32,
+    status: &str,
+    owner: Uuid,
+) -> TestResult {
+    sqlx::query(
+        "INSERT INTO member.listing_event (event_id, listing_id, version, status, owner_member_id, visibility, occurred_at) \
+         VALUES ($1, $2, $3, $4, $5, 'private', now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(listing_id)
+    .bind(version)
+    .bind(status)
+    .bind(owner)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listings_owner_hears_its_review_from_its_version_events_and_no_interest() -> TestResult {
+    run_in_disposable_database("member_listing_news", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        let owner = member(&pool, "synthetic-sub-owner", false).await?;
+        let fan = member(&pool, "synthetic-sub-fan", false).await?;
+        let left = member(&pool, "synthetic-sub-left", true).await?;
+        let (approved, rejected, edited, gone) = ("l-approved", "l-rejected", "l-edited", "l-gone");
+        for (listing, owner, last) in [
+            (approved, owner, "published"),
+            (rejected, owner, "rejected"),
+            (gone, left, "published"),
+        ] {
+            listing_event(&pool, listing, 1, "draft", owner).await?;
+            listing_event(&pool, listing, 2, "in_review", owner).await?;
+            listing_event(&pool, listing, 3, last, owner).await?;
+        }
+        // A published listing edited and rejected again: the version before stays shown.
+        for (version, status) in [(4, "draft"), (5, "in_review"), (6, "rejected")] {
+            listing_event(&pool, approved, version, status, owner).await?;
+        }
+        // Published, then closed by its owner: no review in between, nothing to tell of the closing.
+        listing_event(&pool, edited, 1, "published", owner).await?;
+        listing_event(&pool, edited, 2, "closed", owner).await?;
+
+        assert_eq!(tell_reviewed_listings(&pool).await?, 3);
+        assert_eq!(
+            tell_reviewed_listings(&pool).await?,
+            0,
+            "a second look adds none"
+        );
+        let told: Vec<(String, String, serde_json::Value)> = sqlx::query_as(
+            "SELECT kind, target_id, detail FROM member.notification WHERE member_id = $1 ORDER BY kind, target_id",
+        )
+        .bind(owner)
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(
+            told,
+            vec![
+                (
+                    "listing_approved".to_owned(),
+                    approved.to_owned(),
+                    json!({"visibility": "private"})
+                ),
+                (
+                    "listing_rejected".to_owned(),
+                    approved.to_owned(),
+                    json!({"still_shown": true})
+                ),
+                (
+                    "listing_rejected".to_owned(),
+                    rejected.to_owned(),
+                    json!({"still_shown": false})
+                )
+            ]
+        );
+
+        // An interest tells no one: who is interested, or how many, is never the owner's to hear (owner 2026-12-02).
+        queries
+            .take_interest(&pool, fan, "listing", approved)
+            .await?;
+        let notifications: i64 = sqlx::query_scalar("SELECT count(*) FROM member.notification")
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(notifications, 3);
         Ok(())
     })
     .await

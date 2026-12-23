@@ -805,12 +805,13 @@ pub(crate) async fn place(
         )
         .await?;
         sqlx::query(
-            "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-             VALUES ($1, $2, 'business_taken_over', 'business', $3)",
+            "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
+             VALUES ($1, $2, 'business_taken_over', 'business', $3, jsonb_build_object('verified_by', $4::text))",
         )
         .bind(Uuid::now_v7())
         .bind(other)
         .bind(business_id.to_string())
+        .bind(if staff.is_some() { "staff" } else { "nts" })
         .execute(&mut *tx)
         .await?;
     }
