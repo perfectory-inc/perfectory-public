@@ -1,22 +1,33 @@
 import type * as React from "react";
 import { cn } from "../lib/utils";
-import { buttonVariants } from "./button";
+import { type ButtonProps, buttonVariants } from "./button";
 
 export interface FileUploadProps {
   accept: string;
   multiple?: boolean;
   disabled?: boolean;
   onFiles: (files: File[]) => void;
+  variant?: ButtonProps["variant"];
+  className?: string;
   children: React.ReactNode;
 }
 
 /** A button that picks files: the browser's file input under a button's look, reached by keyboard as one. */
-export function FileUpload({ accept, multiple, disabled, onFiles, children }: FileUploadProps) {
+export function FileUpload({
+  accept,
+  multiple,
+  disabled,
+  onFiles,
+  variant = "secondary",
+  className,
+  children,
+}: FileUploadProps) {
   return (
     <label
       className={cn(
-        buttonVariants({ variant: "secondary" }),
+        buttonVariants({ variant }),
         "relative cursor-pointer self-start has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-canvas has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50",
+        className,
       )}
     >
       {children}
