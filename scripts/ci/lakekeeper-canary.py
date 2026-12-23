@@ -41,6 +41,7 @@ import r2_credentials  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
 CONTRACT = PLATFORM / "config" / "lakekeeper-canary.contract.json"
+PROD_CONTRACT = PLATFORM / "config" / "lakekeeper-prod.contract.json"
 PLATFORM_CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
 STACK = PLATFORM / "infra" / "aws-lakekeeper"
 RELEASE_IMAGES = ROOT / "scripts" / "deploy" / "aws-release-images.py"
@@ -54,6 +55,11 @@ ROLES = ("postgres", "authz", "issuer", "catalog")
 
 def contract() -> dict:
     return json.loads(CONTRACT.read_text(encoding="utf-8"))
+
+
+def prod_authz() -> dict:
+    """OpenFGA as prod runs it: its size and its request deadline."""
+    return json.loads(PROD_CONTRACT.read_text(encoding="utf-8"))["authz"]
 
 
 def fail(message: str) -> SystemExit:
@@ -193,6 +199,7 @@ def authz_settings(c: dict, s: dict) -> dict:
         "OPENFGA_DATASTORE_MAX_OPEN_CONNS": str(c["authz"]["max_open_connections"]),
         "OPENFGA_DATASTORE_MAX_IDLE_CONNS": str(c["authz"]["max_idle_connections"]),
         "OPENFGA_DATASTORE_MIN_OPEN_CONNS": str(c["authz"]["min_open_connections"]),
+        "OPENFGA_REQUEST_TIMEOUT": f"{prod_authz()['request_timeout_seconds']}s",
         "OPENFGA_CACHE_CONTROLLER_ENABLED": "true",
         "OPENFGA_CHECK_QUERY_CACHE_ENABLED": "true",
         "OPENFGA_CHECK_ITERATOR_CACHE_ENABLED": "true",
@@ -342,7 +349,9 @@ def up(commit: str, run: str) -> int:
 
     docker("run", "--rm", *network, *env_args(authz_datastore(s)), images["authz"], "migrate",
            env=with_env(authz_datastore(s)), quiet=True)
-    docker("run", "-d", "--name", n["authz"], *network, "--network-alias", "authz", *env_args(authz_settings(c, s)),
+    # At prod's size: a canary on the whole runner passes what prod's task refuses.
+    size = ["--cpus", str(prod_authz()["cpu"] / 1024), "--memory", f"{prod_authz()['memory']}m"]
+    docker("run", "-d", "--name", n["authz"], *network, "--network-alias", "authz", *size, *env_args(authz_settings(c, s)),
            images["authz"], "run", env=with_env(authz_settings(c, s)), quiet=True)
 
     issuer = {"JSON_CONFIG": json.dumps(issuer_config(c)), "SERVER_PORT": str(ISSUER_PORT)}
