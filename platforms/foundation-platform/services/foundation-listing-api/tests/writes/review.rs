@@ -44,18 +44,13 @@ async fn a_listing_closes_whatever_its_newest_version_waits_for() -> TestResult<
         moved["assets"][0]["pnu"] = json!("9999910100100020000");
 
         // Each waits with an older version still shown: in review again, rejected, and a draft after the rejection.
-        for waiting in ["in_review", "rejected", "draft"] {
+        for (waiting, steps) in [("in_review", 1), ("rejected", 2), ("draft", 3)] {
             let (_, _, draft) =
                 ask(&app, Method::POST, &format!("/v1/listings?business_id={firm}"), owner_t, None, Some(&fields())).await?;
             let one = format!("/v1/listings/{}", draft["listing_id"].as_str().ok_or("no id")?);
             assert_eq!(act(&one, "submit", owner_t, 1).await?.0, StatusCode::OK);
             assert_eq!(act(&one, "publish", reviewer_t, 2).await?.0, StatusCode::OK);
             let mut newest = json!({});
-            let steps = match waiting {
-                "in_review" => 1,
-                "rejected" => 2,
-                _ => 3,
-            };
             for step in 0..steps {
                 newest = match step {
                     1 => ask(&app, Method::POST, &format!("{one}:reject"), reviewer_t, Some("\"4\""), Some(&reject)).await?.2,
@@ -91,15 +86,10 @@ async fn a_listing_closes_whatever_its_newest_version_waits_for() -> TestResult<
         assert_eq!(told_from, [("fake_listing".to_owned(), firm.to_string())]);
 
         // Its owner gives up a draft, a listing waiting for its first review and a rejected one; none was ever shown.
-        for waiting in ["draft", "in_review", "rejected"] {
+        for (waiting, version) in [("draft", 1), ("in_review", 2), ("rejected", 3)] {
             let (_, _, draft) =
                 ask(&app, Method::POST, &format!("/v1/listings?business_id={firm}"), owner_t, None, Some(&fields())).await?;
             let one = format!("/v1/listings/{}", draft["listing_id"].as_str().ok_or("no id")?);
-            let version = match waiting {
-                "draft" => 1,
-                "in_review" => 2,
-                _ => 3,
-            };
             if version > 1 {
                 assert_eq!(act(&one, "submit", owner_t, 1).await?.0, StatusCode::OK);
             }

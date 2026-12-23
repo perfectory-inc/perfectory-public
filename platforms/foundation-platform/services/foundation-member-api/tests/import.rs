@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use catalog_application::verify_real_estate_broker::{BrokerRegister, BrokerRegisterError};
 use catalog_domain::real_estate_broker::{BrokerMatch, BrokerVerifyQuery};
 use chrono::{TimeZone, Utc};
-use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_disposable_database::{as_role, run_in_disposable_database, TestResult};
 use foundation_member_api::{
     business::{BusinessStatus, Registered},
     canary,
@@ -25,44 +25,11 @@ use foundation_member_api::{
     vault::{phone_digits, MemberKeys, Vault},
 };
 use serde_json::json;
-use sqlx::{postgres::PgPoolOptions, Executor, PgPool};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 const GRANTS: &str = include_str!("../../../infra/aws/foundation-runtime-grants-aws.sql");
-
-/// A pool whose one session is the import role, holding the grants the platform gives it and no more, so the triggers
-/// that read `session_user` hold it as they do in production.
-async fn as_import_role(pool: &PgPool) -> anyhow::Result<PgPool> {
-    sqlx::raw_sql(
-        "DO $$ BEGIN CREATE ROLE foundation_member_import; EXCEPTION WHEN duplicate_object THEN NULL; END $$",
-    )
-    .execute(pool)
-    .await?;
-    // Comments go first: one may hold a `;`.
-    let statements: String = GRANTS
-        .lines()
-        .map(|line| line.split("--").next().unwrap_or_default())
-        .collect::<Vec<_>>()
-        .join("\n");
-    for grant in statements
-        .split(';')
-        .filter(|statement| statement.contains("TO foundation_member_import"))
-    {
-        sqlx::raw_sql(grant).execute(pool).await?;
-    }
-    Ok(PgPoolOptions::new()
-        .max_connections(1)
-        .after_connect(|conn, _| {
-            Box::pin(async move {
-                conn.execute("SET SESSION AUTHORIZATION foundation_member_import")
-                    .await?;
-                Ok(())
-            })
-        })
-        .connect_with((*pool.connect_options()).clone())
-        .await?)
-}
 
 /// Seals by flipping bytes behind the column, contact and member; a CI's HMAC is its bytes folded into 32.
 struct TestVault;
@@ -271,7 +238,7 @@ async fn count(pool: &PgPool, query: &str) -> sqlx::Result<i64> {
 async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
     run_in_disposable_database("member_import", |pool| async move {
         MIGRATOR.run(&pool).await?;
-        let importer = as_import_role(&pool).await?;
+        let importer = as_role(&pool, "foundation_member_import", GRANTS).await?;
         let (vault, directory, ledger) = (TestVault, TestDirectory::default(), TestLedger::default());
         // The canary is in the store, as the service makes it at its start: the import neither counts nor touches it.
         canary::make(&pool, &vault).await?;
@@ -356,7 +323,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
 async fn an_old_office_follows_its_member_without_verifying_again() -> TestResult {
     run_in_disposable_database("member_import_offices", |pool| async move {
         MIGRATOR.run(&pool).await?;
-        let importer = as_import_role(&pool).await?;
+        let importer = as_role(&pool, "foundation_member_import", GRANTS).await?;
         let (vault, directory, ledger) = (TestVault, TestDirectory::default(), TestLedger::default());
         let members = [
             person(1, true, Some("one@example.com"), 1, 9),
@@ -451,7 +418,7 @@ async fn an_old_office_follows_its_member_without_verifying_again() -> TestResul
 async fn an_old_members_documents_are_kept_beside_their_key_once() -> TestResult {
     run_in_disposable_database("member_import_documents", |pool| async move {
         MIGRATOR.run(&pool).await?;
-        let importer = as_import_role(&pool).await?;
+        let importer = as_role(&pool, "foundation_member_import", GRANTS).await?;
         let members = [person(1, true, Some("one@example.com"), 1, 9)];
         import::import(&importer, &TestVault, &TestDirectory::default(), &TestLedger::default(), &members).await?;
         let folders = DocumentFolders {
@@ -534,7 +501,7 @@ async fn an_old_members_documents_are_kept_beside_their_key_once() -> TestResult
 async fn an_old_user_is_bound_only_to_a_member_the_import_makes() -> TestResult {
     run_in_disposable_database("member_import_bind", |pool| async move {
         MIGRATOR.run(&pool).await?;
-        let importer = as_import_role(&pool).await?;
+        let importer = as_role(&pool, "foundation_member_import", GRANTS).await?;
         // A member who signed up on the new service: a member and their first version.
         let signed_up = Uuid::now_v7();
         sqlx::query(
