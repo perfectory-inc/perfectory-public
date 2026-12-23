@@ -43,7 +43,7 @@ pub struct ListQuery {
     pub limit: Option<u32>,
 }
 
-/// 알림 하나. `payload` 에는 무엇에 관한 알림인지의 종류와 id 만 있어요.
+/// 알림 하나. `payload` 에는 무엇에 관한 알림인지의 종류와 id, 무엇이 정해졌는지(`detail`)만 있어요.
 #[derive(Debug, Serialize)]
 pub struct NotificationResponse {
     pub id: String,
@@ -58,6 +58,7 @@ impl From<MemberNotification> for NotificationResponse {
         let mut payload = serde_json::json!({
             "target_kind": n.target_kind,
             "target_id": n.target_id,
+            "detail": n.detail,
         });
         if n.target_kind == "listing" {
             payload["listing_id"] = serde_json::Value::String(n.target_id);

@@ -37,6 +37,8 @@ pub struct MemberNotification {
     pub target_kind: String,
     /// The id of what it is about.
     pub target_id: String,
+    /// What was decided (`Notification.detail`), or none.
+    pub detail: Option<serde_json::Value>,
     /// When it was read (RFC 3339), or none.
     pub read_at: Option<String>,
     /// When it came (RFC 3339).

@@ -1,0 +1,70 @@
+/**
+ * A notification says what was decided and leads where the member can act: only a listing everyone sees is opened as a
+ * visitor sees it, an owner's rejected or taken-down one where they edit it.
+ */
+
+import { render } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { describe, expect, it } from "vitest";
+
+import { NotificationCard } from "@/components/notifications/notification-card";
+import koMessages from "@/lib/i18n/ko.json";
+import listingMessages from "@/lib/i18n/messages/listings.ko.json";
+import { REPORT_REASONS } from "@/lib/listings/report";
+
+const DETAIL = "/listings/l-1";
+const EDIT = "/listings/l-1/edit";
+
+function show(kind: string, detail: unknown): { text: string; href: string | null } {
+  const { container } = render(
+    <NextIntlClientProvider locale="ko" messages={{ ...koMessages, ...listingMessages }}>
+      <NotificationCard
+        notification={{
+          id: "n-1",
+          kind,
+          payload: { target_kind: "listing", target_id: "l-1", listing_id: "l-1", detail },
+          read_at: null,
+          created_at: "2026-01-02T00:00:00Z",
+        }}
+      />
+    </NextIntlClientProvider>,
+  );
+  return {
+    text: container.textContent ?? "",
+    href: container.querySelector("a")?.getAttribute("href") ?? null,
+  };
+}
+
+describe("a notification", () => {
+  it.each([
+    ["listing_approved", { visibility: "public" }, "지금 공개 범위는 전체 공개예요", DETAIL],
+    ["listing_approved", { visibility: "private" }, "지금 공개 범위는 비공개예요", EDIT],
+    ["listing_rejected", { still_shown: false }, "고쳐서 다시 요청할 수 있어요", EDIT],
+    ["listing_rejected", { still_shown: true }, "지금 공개된 내용은 그대로예요", EDIT],
+    ["listing_report_decided", { outcome: "taken_down" }, "확인해서 매물을 내렸어요", null],
+    ["listing_report_decided", { outcome: "already_down" }, "이미 내려가 있어요", null],
+    ["listing_report_decided", { outcome: "no_problem" }, "문제를 찾지 못했어요", DETAIL],
+    ["listing_report_decided", { outcome: "acted" }, "필요한 조치를 했어요", DETAIL],
+    ["listing_taken_down", { reason: "wrong_price" }, "신고 사유: 가격이 달라요", EDIT],
+    ["listing_warned", { reason: "wrong_price" }, "금액을 확인해 주세요", EDIT],
+    ["posting_restricted", { until: "2099-01-01T00:00:00+00:00" }, "2099년 1월 1일까지", null],
+    ["business_taken_over", { verified_by: "nts" }, "국세청 확인으로", null],
+    ["business_taken_over", { verified_by: "staff" }, "직원이 그분의 서류를 확인했어요", null],
+  ])("%s %j", (kind, detail, words, href) => {
+    const shown = show(kind, detail);
+    expect(shown.text).toContain(words);
+    expect(shown.href).toBe(href);
+  });
+
+  it("from before it said what was decided claims nothing it does not know", () => {
+    expect(show("listing_approved", null).text).toContain("검토가 끝났어요.");
+    expect(show("business_taken_over", undefined).text).not.toContain("국세청");
+    expect(show("listing_warned", { reason: "a_new_reason" }).text).toContain("매물 내용을 확인");
+  });
+
+  it("has words for every reason a listing is reported for", () => {
+    for (const { code } of REPORT_REASONS) {
+      expect(koMessages.notifications.warned.reason).toHaveProperty(code);
+    }
+  });
+});
