@@ -14,7 +14,7 @@
 #   the task's own volume, and the last container stores them in `identity.secrets.tokens`; later runs find the
 #   instance there and write none;
 # - the identity migrate task: the identity ledger's access list, its migrations (the identity image's migrator), the
-#   runtime grants and the role check, the host's steps (platforms/identity-platform/docker-compose.yml);
+#   runtime grants and the role check;
 # - the service: one task of Zitadel (`zitadel start`, plain HTTP: TLS ends at Cloudflare), Login V2 and cloudflared,
 #   which runs the tunnel infra/identity-edge made and reads its token from that stack's secret. Only the public paths
 #   reach the task (identity-edge's ingress); staff administer Zitadel through ECS Exec port forwarding.
@@ -447,7 +447,7 @@ resource "aws_ecs_task_definition" "identity_setup" {
 }
 
 locals {
-  # The identity migrate task's steps in order, the host's (platforms/identity-platform/docker-compose.yml): the
+  # The identity migrate task's steps in order (e2e/run.sh takes the same): the
   # access list (as the master), the migrations and the runtime grants (as the migrator), the role check (as the
   # master). `migrate` is the identity image's migrator.
   identity_migrate_steps = [

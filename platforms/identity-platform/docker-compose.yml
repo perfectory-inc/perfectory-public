@@ -1,5 +1,6 @@
-# Every service names this cap: one uncapped json-file log filled the host disk
-# (guard every-container-has-a-memory-cap).
+# The builds of the identity images. identity-api's (with its migrator and its provisioner) is the one the AWS image build
+# (scripts/deploy/aws-images-build.py) reads; nothing starts one from here: e2e/compose.yml runs the image a release
+# ships, and platforms/foundation-platform/infra/aws/identity.tf is where it runs. No deployment has the policy worker.
 x-log-cap: &log-cap
   driver: json-file
   options:
@@ -7,152 +8,13 @@ x-log-cap: &log-cap
     max-file: "3"
 
 services:
-  identity-db:
-    logging: *log-cap
-    restart: unless-stopped
-    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
-    # Measured on ai-server 2026-11-07: cgroup memory.peak 54 MiB over 22 days (was 512m).
-    mem_limit: 128m
-    oom_score_adj: -900
-    environment:
-      POSTGRES_DB: identity
-      POSTGRES_USER: identity_admin
-      POSTGRES_PASSWORD: ${IDENTITY_ADMIN_PASSWORD:?set IDENTITY_ADMIN_PASSWORD}
-    ports:
-      - "127.0.0.1:${IDENTITY_DB_PORT:-5432}:5432"
-    volumes:
-      - identity-postgres-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U identity_admin -d identity"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  identity-bootstrap:
-    logging: *log-cap
-    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
-    mem_limit: 256m
-    restart: "no"
-    user: "70:70"
-    environment:
-      PGHOST: identity-db
-      PGDATABASE: identity
-      PGUSER: identity_admin
-      PGPASSWORD: ${IDENTITY_ADMIN_PASSWORD:?set IDENTITY_ADMIN_PASSWORD}
-      IDENTITY_MIGRATOR_PASSWORD: ${IDENTITY_MIGRATOR_PASSWORD:?set IDENTITY_MIGRATOR_PASSWORD}
-      IDENTITY_API_PASSWORD: ${IDENTITY_API_PASSWORD:?set IDENTITY_API_PASSWORD}
-      IDENTITY_POLICY_WORKER_PASSWORD: ${IDENTITY_POLICY_WORKER_PASSWORD:?set IDENTITY_POLICY_WORKER_PASSWORD}
-      IDENTITY_PROVISIONER_PASSWORD: ${IDENTITY_PROVISIONER_PASSWORD:?set IDENTITY_PROVISIONER_PASSWORD}
-    volumes:
-      - ./infra/compose/bootstrap-identity.sql:/workspace/bootstrap-identity.sql:ro
-      - ./infra/compose/normalize-identity-database-acl.sql:/workspace/normalize-identity-database-acl.sql:ro
-    command: ["psql", "-X", "--set=ON_ERROR_STOP=1", "--file=/workspace/bootstrap-identity.sql"]
-    depends_on:
-      identity-db:
-        condition: service_healthy
-
-  identity-database-migrator:
-    logging: *log-cap
-    image: identity-platform-runtime:local
-    mem_limit: 256m
-    pull_policy: never
-    restart: "no"
-    entrypoint: ["/usr/local/bin/identity-database-migrator"]
-    environment:
-      IDENTITY_MIGRATOR_DATABASE_URL: postgres://identity_migrator:${IDENTITY_MIGRATOR_PASSWORD:?set IDENTITY_MIGRATOR_PASSWORD}@identity-db:5432/identity
-    depends_on:
-      identity-bootstrap:
-        condition: service_completed_successfully
-
-  identity-runtime-grants:
-    logging: *log-cap
-    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
-    mem_limit: 256m
-    restart: "no"
-    user: "70:70"
-    environment:
-      PGHOST: identity-db
-      PGDATABASE: identity
-      PGUSER: identity_migrator
-      PGPASSWORD: ${IDENTITY_MIGRATOR_PASSWORD:?set IDENTITY_MIGRATOR_PASSWORD}
-    volumes:
-      - ./infra/compose/grant-identity-runtime-access.sql:/workspace/grant-identity-runtime-access.sql:ro
-    command:
-      - psql
-      - -X
-      - --set=ON_ERROR_STOP=1
-      - --set=identity_api_role=identity_api
-      - --set=identity_policy_worker_role=identity_policy_worker
-      - --set=identity_provisioner_role=identity_provisioner
-      - --file=/workspace/grant-identity-runtime-access.sql
-    depends_on:
-      identity-database-migrator:
-        condition: service_completed_successfully
-
-  identity-workload-provisioner:
-    logging: *log-cap
-    image: identity-platform-runtime:local
-    mem_limit: 256m
-    pull_policy: never
-    restart: "no"
-    entrypoint: ["/usr/local/bin/identity-service-provisioner"]
-    environment:
-      IDENTITY_PROVISIONER_DATABASE_URL: postgres://identity_provisioner:${IDENTITY_PROVISIONER_PASSWORD:?set IDENTITY_PROVISIONER_PASSWORD}@identity-db:5432/identity
-      IDENTITY_WORKLOAD_PRINCIPAL_BINDINGS: /run/identity/workload-principal-bindings.json
-    volumes:
-      - ${IDENTITY_WORKLOAD_PRINCIPAL_BINDINGS_FILE:-./config/workload-principal-bindings.example.v1.json}:/run/identity/workload-principal-bindings.json:ro
-    depends_on:
-      identity-runtime-grants:
-        condition: service_completed_successfully
-
-  identity-finalize:
-    logging: *log-cap
-    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
-    mem_limit: 256m
-    restart: "no"
-    user: "70:70"
-    environment:
-      PGHOST: identity-db
-      PGDATABASE: identity
-      PGUSER: identity_admin
-      PGPASSWORD: ${IDENTITY_ADMIN_PASSWORD:?set IDENTITY_ADMIN_PASSWORD}
-    volumes:
-      - ./infra/compose/finalize-identity.sql:/workspace/finalize-identity.sql:ro
-    command: ["psql", "-X", "--set=ON_ERROR_STOP=1", "--file=/workspace/finalize-identity.sql"]
-    depends_on:
-      identity-workload-provisioner:
-        condition: service_completed_successfully
-
   identity-api:
     logging: *log-cap
-    restart: unless-stopped
     image: identity-platform-runtime:local
     mem_limit: 256m
-    oom_score_adj: -900
     build:
       context: .
       dockerfile: services/identity-api/Dockerfile
-    environment:
-      IDENTITY_DATABASE_URL: postgres://identity_api:${IDENTITY_API_PASSWORD:?set IDENTITY_API_PASSWORD}@identity-db:5432/identity
-      IDENTITY_API_BIND_ADDR: 0.0.0.0:8080
-      IDENTITY_ZITADEL_ISSUER_URL: ${IDENTITY_ZITADEL_ISSUER_URL:-https://identity.example.test}
-      IDENTITY_API_AUDIENCE: ${IDENTITY_API_AUDIENCE:-identity-api}
-      IDENTITY_BOOTSTRAP_ADMIN_ZITADEL_SUBJECT:
-      IDENTITY_BOOTSTRAP_ADMIN_EMAIL:
-      IDENTITY_BOOTSTRAP_ADMIN_DISPLAY_NAME:
-      RUST_LOG: ${RUST_LOG:-info}
-    ports:
-      - "127.0.0.1:${IDENTITY_API_PORT:-8080}:8080"
-    depends_on:
-      identity-db:
-        condition: service_healthy
-      identity-finalize:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD", "/usr/local/bin/identity-api", "--healthcheck"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
 
   identity-policy-worker:
     logging: *log-cap
@@ -161,29 +23,3 @@ services:
     build:
       context: .
       dockerfile: services/identity-policy-worker/Dockerfile
-    # The worker stays behind a profile until its event endpoint has a real
-    # receiver; a compose file that cannot parse without a
-    # variable only one undeployed service needs holds every other service
-    # hostage. Started without the endpoint, the worker's own config check
-    # still refuses loudly.
-    profiles:
-      - policy-worker
-    environment:
-      IDENTITY_DATABASE_URL: postgres://identity_policy_worker:${IDENTITY_POLICY_WORKER_PASSWORD:?set IDENTITY_POLICY_WORKER_PASSWORD}@identity-db:5432/identity
-      IDENTITY_POLICY_EVENT_ENDPOINT: ${IDENTITY_POLICY_EVENT_ENDPOINT:-}
-      IDENTITY_POLICY_WORKER_ID: ${IDENTITY_POLICY_WORKER_ID:-identity-policy-worker-local}
-      RUST_LOG: ${RUST_LOG:-info}
-    depends_on:
-      identity-db:
-        condition: service_healthy
-      identity-finalize:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD", "/usr/local/bin/identity-policy-worker", "--healthcheck"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 5s
-
-volumes:
-  identity-postgres-data:

@@ -176,7 +176,7 @@ resource "aws_ecs_task_definition" "staff" {
       logConfiguration = local.staff_logs
     },
     {
-      # The host's foundation-api settings (docker-compose.yml), on the task's loopback: only the console calls it. Its
+      # foundation-api's settings, on the task's loopback: only the console calls it. Its
       # password reaches sqlx as PGPASSWORD (the URL names none). A run-now is its ledger row,
       # which the code location's sensor operator_run_now starts.
       name      = "api"

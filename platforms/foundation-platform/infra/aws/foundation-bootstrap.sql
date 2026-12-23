@@ -1,7 +1,7 @@
 -- The foundation database on RDS: the Bronze ledger's place, with the schema of the
 -- data host's `foundation`, made by the same sqlx migrations (the rollout's migrate task runs next).
--- The roles and schemas are the ones infra/compose/bootstrap-foundation.sql makes and the migrations and
--- infra/compose/grant-foundation-runtime.sql name, and the staff console's session role (staff.tf). SUPERUSER, REPLICATION and BYPASSRLS are left out: the RDS master may not name them, a role it
+-- The roles and schemas are the ones the migrations and infra/compose/grant-foundation-runtime.sql name, and the
+-- staff console's session role (staff.tf). SUPERUSER, REPLICATION and BYPASSRLS are left out: the RDS master may not name them, a role it
 -- creates never has them, and finalize-foundation.sql checks that. Run by the rollout's bootstrap task
 -- as the master user, connected to `postgres`, when its definition or a password's version changes
 -- (infra/aws/foundation-database.tf). CREATE for the migrator is granted before each migration by the
@@ -123,7 +123,7 @@ ALTER ROLE foundation_listing_holder WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROL
 SELECT pg_temp.set_password('foundation_listing_holder', $1) \bind :listing_holder_password \g
 
 -- The staff console's session login (contract staff.session_username, W130): it owns only its sessions' table below,
--- as on the data host (infra/compose/bootstrap-foundation.sql), so the console never migrates.
+-- so the console never migrates.
 SELECT 'CREATE ROLE dawneer_session'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'dawneer_session') \gexec
 ALTER ROLE dawneer_session WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;

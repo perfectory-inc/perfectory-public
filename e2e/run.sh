@@ -23,10 +23,14 @@ name_image() {
   docker tag "$2" "e2e-$1:local"
 }
 for name in runtime code-location identity identity-config console gongzzang-api gongzzang-web; do
-  name_image "$name" "$(image "$name")"
+  reference="$(image "$name")"
+  name_image "$name" "$reference"
 done
-name_image zitadel "$(pinned "$(contract '.images.mirrors[] | select(contains("/zitadel:"))')")"
-name_image zitadel-login "$(pinned "$(contract '.images.mirrors[] | select(contains("/zitadel-login:"))')")"
+for name in zitadel zitadel-login; do
+  mirrored="$(contract ".images.mirrors[] | select(contains(\"/$name:\"))")"
+  reference="$(pinned "$mirrored")"
+  name_image "$name" "$reference"
+done
 # What only the sign-in's configuration makes, until it has.
 export LOGIN_TOKEN=none MEMBER_LINK_TOKEN=none SIGN_IN_TOKEN=none CONSOLE_CLIENT_SECRET=none
 REGION="$(contract .region)"
@@ -68,20 +72,24 @@ cat "$aws"/{role-password,foundation-bootstrap}.sql | sql "$DB_ADMIN" postgres -
 cat "$aws"/{role-password,identity-bootstrap}.sql | sql "$DB_ADMIN" postgres
 cat "$aws"/{role-password,gongzzang-bootstrap}.sql | sql "$DB_ADMIN" postgres --set db_name="$GONGZZANG_DB"
 
-sql "$DB_ADMIN" foundation <"$aws/foundation-migrate-open.sql"
-once foundation-migrate
-cat "$platform/infra/compose/grant-foundation-runtime.sql" "$aws/foundation-runtime-grants-aws.sql" | sql foundation_migrator foundation
-sql "$DB_ADMIN" foundation <"$platform/infra/compose/finalize-foundation.sql"
+# The migrate tasks' steps, in their order. Twice: a release runs them over what the last one left.
+for _ in 1 2; do
+  sql "$DB_ADMIN" foundation <"$aws/foundation-migrate-open.sql"
+  once foundation-migrate
+  cat "$platform/infra/compose/grant-foundation-runtime.sql" "$aws/foundation-runtime-grants-aws.sql" | sql foundation_migrator foundation
+  sql "$DB_ADMIN" foundation <"$platform/infra/compose/finalize-foundation.sql"
 
-cat "$aws/identity-migrate-open.sql" "$identity/infra/compose/normalize-identity-database-acl.sql" | sql "$DB_ADMIN" identity
-once identity-migrate
-sql identity_migrator identity --set identity_api_role=identity_api --set identity_policy_worker_role=identity_policy_worker \
-  --set identity_provisioner_role=identity_provisioner <"$identity/infra/compose/grant-identity-runtime-access.sql"
-sql "$DB_ADMIN" identity <"$identity/infra/compose/finalize-identity.sql"
+  cat "$aws/identity-migrate-open.sql" "$identity/infra/compose/normalize-identity-database-acl.sql" | sql "$DB_ADMIN" identity
+  once identity-migrate
+  sql identity_migrator identity --set identity_api_role=identity_api --set identity_policy_worker_role=identity_policy_worker \
+    --set identity_provisioner_role=identity_provisioner <"$identity/infra/compose/grant-identity-runtime-access.sql"
+  sql "$DB_ADMIN" identity <"$identity/infra/compose/finalize-identity.sql"
 
-sql "$DB_ADMIN" "$GONGZZANG_DB" <<<'CREATE EXTENSION IF NOT EXISTS postgis; GRANT USAGE, CREATE ON SCHEMA public TO gongzzang_migrator;'
-once gongzzang-migrate
-sql gongzzang_migrator "$GONGZZANG_DB" --set audit_log_keep_days=1 <"$aws/gongzzang-grants-aws.sql"
+  sql "$DB_ADMIN" "$GONGZZANG_DB" <<<'CREATE EXTENSION IF NOT EXISTS postgis; GRANT USAGE, CREATE ON SCHEMA public TO gongzzang_migrator;'
+  once gongzzang-migrate
+  sql gongzzang_migrator "$GONGZZANG_DB" --set audit_log_keep_days=1 <"$aws/gongzzang-grants-aws.sql"
+done
+for database in foundation identity; do sql "$DB_ADMIN" "$database" <"$here/roles.sql"; done
 
 echo "== AWS stand-ins"
 compose exec -T aws python - <<PY

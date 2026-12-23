@@ -50,7 +50,7 @@ test_one_shot_job_needs_no_restart if {
 }
 
 test_inactive_profile_service_needs_no_restart if {
-	accepted(project({"smoke": object.remove(service({"profiles": ["compose-smoke"]}), ["restart"])}))
+	accepted(project({"smoke": object.remove(service({"profiles": ["smoke"]}), ["restart"])}))
 	refused(project({"batch": object.remove(service({"profiles": ["lakehouse-batch"]}), ["restart"])}))
 }
 

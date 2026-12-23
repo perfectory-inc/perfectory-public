@@ -29,7 +29,7 @@ VERIFY_DOCKERFILE = "tools/verify-image/Dockerfile"
 XTASK_MAIN = "tools/xtask/src/main.rs"
 SCCACHE_PINS = "tools/sccache.env"
 # Local, CI, staging and production may differ in endpoints and capacity, not in the database or cache version.
-CANONICAL_IMAGES = ("postgres:17-alpine@sha256:", "postgis/postgis:17-3.5", "valkey/valkey:8-alpine@sha256:")
+CANONICAL_IMAGES = ("postgres:17-alpine@sha256:", "postgis/postgis:17-3.5")
 DATABASE_IMAGE = re.compile(r"^\s*image: (postgres:|postgis/postgis:|redis:|valkey/valkey:).*$", re.M)
 PACKAGE_JSON_ROOTS = ("products/gongzzang/", "platforms/foundation-platform/", "consoles/")
 

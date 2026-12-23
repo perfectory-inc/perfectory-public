@@ -299,7 +299,7 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "foundation-release-build.yml").read_text(encoding="utf-8")
         self.assertIn("  aws-images:\n    needs: [scope]\n", workflow)
         # W136 2026-12-16: nor does the record, nor the RAON image, which builds its own amd64 publisher.
-        self.assertIn("  aws-record:\n    needs: [scope, aws-images, aws-raon]\n", workflow)
+        self.assertIn("  aws-record:\n    needs: [scope, aws-images, aws-raon, release-flow]\n", workflow)
         self.assertIn("  aws-raon:\n    needs: [scope]\n", workflow)
         self.assertIn("RELEASE_PUBLISHER: ${{ needs.aws-raon.outputs.publisher }}", workflow)
         self.assertNotIn("needs.build.outputs", workflow)

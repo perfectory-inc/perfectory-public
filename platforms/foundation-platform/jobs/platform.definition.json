@@ -800,11 +800,6 @@
             "why": "Started by hand with docker run (September 2026), in no compose file and no script, so this guard cannot see them: no memory cap, no log cap, restart no, host network listening on 0.0.0.0:3110 and 3111 with a healthcheck on port 3000 that has always failed. Measured 2026-10-29: 16.7MiB and 5.5MiB (peaks 57MiB and 56MiB over 13 days), no open connection; map tiles are served from R2 by the Worker. Removing them was decided with the owner's go at the time it is done. Not capped in place: capping means recreating a container nothing uses. Measured again 2026-11-18 (W83c): still no connection, and every unit of the current runtime manifest and every active release addressed to tiles.perfectory.io; the deploy step retire-hand-started-martin (scripts/ops/retire-hand-started-martin.sh) removes them, and the PR after it reports both gone removes this entry."
           },
           {
-            "what": "the identity signed-OIDC smoke's containers",
-            "script": "platforms/foundation-platform/scripts/smoke/identity-foundation-signed-oidc.sh",
-            "why": "A disposable cross-repository smoke an operator runs by hand (no unit, timer or workflow starts it); it removes every container it starts on exit. Its Zitadel, Postgres and relays are not measured in this shape, so they are not capped here; it must not run beside the Spark loads."
-          },
-          {
             "what": "strata.service (the perfectory login's user unit, tools/agent-memory/systemd)",
             "why": "The local model Open WebUI and the agent-memory project's Hindsight call (Qwen4 35B-A3B, measured peak 27.9 GB on 2026-12-20). Capped by its own unit (MemoryHigh 29G, MemoryMax 32G), not rendered from this file: systemd_units covers the platform's units only, and this is a developer tool. It replaced the hand-started strata launch of 2026-12-10, which had no cap."
           }
@@ -876,13 +871,13 @@
           "files": [
             "platforms/foundation-platform/docker-compose.yml"
           ],
-          "why": "Ran on ai-server until the host's data plane was retired (thread 1 turned it off 2026-12-17). Kept only as a local or CI stack until it is deleted; it still states caps."
+          "why": "Only builds its image, in CI; nothing starts it."
         },
         {
           "files": [
             "platforms/identity-platform/docker-compose.yml"
           ],
-          "why": "Ran on ai-server until the host's data plane was retired (thread 1 turned it off 2026-12-17). Kept only as a local or CI stack until it is deleted; it still states caps."
+          "why": "Only builds its image, in CI; nothing starts it."
         }
       ],
       "outside_scope": [
@@ -893,6 +888,10 @@
         {
           "path_prefix": "consoles/",
           "why": "A staff console's own compose file only builds its image, in CI, into the signed release; no console runs on the host since W130e (the AWS staff task runs it)."
+        },
+        {
+          "path_prefix": "e2e/",
+          "why": "The release images' one flow (e2e/run.sh): it runs in CI, on a runner of its own, and removes what it started."
         },
         {
           "path_prefix": "compose.verify-image.yml",

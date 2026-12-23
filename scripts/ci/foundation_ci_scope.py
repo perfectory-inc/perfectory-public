@@ -23,7 +23,6 @@ import declared_definitions  # noqa: E402
 
 
 GATES = (
-    "compose-smoke",
     "dagster-aws",
 )
 
@@ -85,13 +84,6 @@ SUPPLY_CHAIN_RULE = JOB_PATHS[SUPPLY_CHAIN_JOB]
 # category must retain at least one concrete path whose removal from RULES makes
 # validation fail before any CI decision is emitted.
 REQUIRED_WITNESSES = {
-    "compose-smoke": {
-        "compose definition": "platforms/foundation-platform/docker-compose.yml",
-        "build context": "platforms/foundation-platform/.dockerignore",
-        "bootstrap contract": "platforms/foundation-platform/infra/compose/bootstrap-foundation.sql",
-        "migration": "platforms/foundation-platform/migrations/20260719000001_foundation_platform_schema.sql",
-        "service image": "platforms/foundation-platform/services/foundation-api/Dockerfile",
-    },
     "dagster-aws": {
         "runner": "scripts/verify/foundation-dagster-aws.sh",
         "lock": "platforms/foundation-platform/orchestration/deploy/requirements-aws.txt",
