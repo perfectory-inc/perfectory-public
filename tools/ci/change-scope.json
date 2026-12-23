@@ -57,6 +57,7 @@
         ".github/workflows/gongzzang-*.yml",
         "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
         "platforms/foundation-platform/generated/openapi/catalog.v1.json",
+        "platforms/foundation-platform/generated/openapi/listing.v1.json",
         "platforms/foundation-platform/config/land-categories.contract.json"
       ]
     },
@@ -87,6 +88,7 @@
         "products/gongzzang/.markdownlint-cli2.jsonc",
         "products/gongzzang/.markdownlintignore",
         "platforms/foundation-platform/generated/openapi/catalog.v1.json",
+        "platforms/foundation-platform/generated/openapi/listing.v1.json",
         "platforms/foundation-platform/config/r2-connections.contract.json",
         "platforms/foundation-platform/contracts/lakehouse/pnu.contract.json",
         "platforms/foundation-platform/config/cdn-front-door.contract.json",
@@ -115,6 +117,7 @@
         "tools/xtask/**",
         "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
         "platforms/foundation-platform/generated/openapi/catalog.v1.json",
+        "platforms/foundation-platform/generated/openapi/listing.v1.json",
         "platforms/foundation-platform/config/land-categories.contract.json"
       ]
     },
@@ -135,6 +138,7 @@
         ".github/workflows/gongzzang-*.yml",
         "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
         "platforms/foundation-platform/generated/openapi/catalog.v1.json",
+        "platforms/foundation-platform/generated/openapi/listing.v1.json",
         "platforms/foundation-platform/config/land-categories.contract.json"
       ]
     },
