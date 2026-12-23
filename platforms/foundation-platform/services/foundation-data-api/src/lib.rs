@@ -214,7 +214,7 @@ impl AppState {
             .context("the search engine's address is not usable")?;
         let parcels_path = dir.join(&contract.serving_files.parcels);
         let copy_tables: Arc<[String]> = contract.copy_tables().map(str::to_owned).into();
-        let copy = copy::Copy::default();
+        let copy = copy::Copy::open()?;
         if parcels_path.exists() {
             copy.serve(&parcels_path, &contract.copy_tables())?;
         } else {

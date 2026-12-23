@@ -13,7 +13,7 @@ workspace = true
 [features]
 default = ["bundled-duckdb"]
 # The release image builds DuckDB from source, as the publisher beside it does.
-bundled-duckdb = ["duckdb/bundled"]
+bundled-duckdb = ["duckdb/bundled", "foundation-publisher-silver/bundled-duckdb"]
 
 [dependencies]
 anyhow = { workspace = true }
@@ -31,6 +31,7 @@ utoipa = { workspace = true }
 
 foundation-http-validators = { workspace = true }
 foundation-outbox = { workspace = true }
+foundation-publisher-silver = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 foundation-workspace-hack.workspace = true
 
