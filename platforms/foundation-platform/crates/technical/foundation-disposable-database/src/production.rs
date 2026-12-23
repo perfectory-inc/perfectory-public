@@ -195,17 +195,17 @@ fn psql(connection: &[&str], files: &[&str]) -> TestResult {
         .args(connection)
         .env("PGPASSWORD", PASSWORD)
         .current_dir(platform());
-    // Every login's password reaches the bootstrap in the variable it reads.
-    for line in std::fs::read_to_string(platform().join(BOOTSTRAP))?.lines() {
-        if let Some((_, variable)) = line
-            .strip_prefix("\\getenv ")
-            .and_then(|rest| rest.split_once(' '))
-        {
-            command.env(variable.trim(), PASSWORD);
-        }
-    }
     for file in files {
         command.args(["-f", file]);
+        // Every login's password reaches a bootstrap in the variable it reads.
+        for line in std::fs::read_to_string(platform().join(file))?.lines() {
+            if let Some((_, variable)) = line
+                .strip_prefix("\\getenv ")
+                .and_then(|rest| rest.split_once(' '))
+            {
+                command.env(variable.trim(), PASSWORD);
+            }
+        }
     }
     let output = command
         .output()
@@ -219,4 +219,62 @@ fn psql(connection: &[&str], files: &[&str]) -> TestResult {
 /// The platform's folder.
 fn platform() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::{postgres::PgConnectOptions, Connection, PgConnection};
+    use uuid::Uuid;
+
+    use super::{admin_options, locked_admin, psql, BOOTSTRAP, FILES, PASSWORD};
+    use crate::{database_url, drop_database, TestResult};
+
+    /// `None` when `role` reaches `database`, or the code the server refused it with.
+    async fn refusal(
+        options: &PgConnectOptions,
+        role: &str,
+        database: &str,
+    ) -> TestResult<Option<String>> {
+        let options = options.clone().username(role).password(PASSWORD);
+        match PgConnection::connect_with(&options.database(database)).await {
+            Ok(connection) => {
+                connection.close().await?;
+                Ok(None)
+            }
+            Err(sqlx::Error::Database(refused)) => Ok(refused.code().map(Into::into)),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create databases and roles, and psql"]
+    async fn the_sign_in_and_the_foundation_logins_reach_only_their_own_database() -> TestResult {
+        // Not a copy of the template: a copied database does not keep who may connect to it.
+        let foundation = format!("foundation_doors_{}", Uuid::new_v4().simple());
+        let master = database_url()?;
+        let admin = locked_admin().await?;
+        psql(
+            &["-d", &master, "-v", &format!("db_name={foundation}")],
+            &[FILES[0], BOOTSTRAP],
+        )?;
+        psql(
+            &["-d", &master],
+            &[FILES[0], "infra/aws/identity-bootstrap.sql"],
+        )?;
+        admin.close().await?;
+
+        let options = admin_options()?;
+        let answers = [
+            refusal(&options, "foundation_api", &foundation).await?,
+            refusal(&options, "zitadel", "zitadel").await?,
+            refusal(&options, "foundation_api", "zitadel").await?,
+            refusal(&options, "zitadel", &foundation).await?,
+        ];
+        drop_database(&options, &foundation).await?;
+
+        // 42501: the login is right and the database is not its own.
+        let refused = Some("42501".to_owned());
+        assert_eq!(answers, [None, None, refused.clone(), refused]);
+        Ok(())
+    }
 }
