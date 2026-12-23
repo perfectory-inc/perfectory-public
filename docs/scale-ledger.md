@@ -76,7 +76,7 @@ last_reviewed: 2026-12-22
 
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
-| S19 | NAT 인스턴스 한 대(c6g.medium, 한 구역). 상시 작업·run·DB 를 그 구역에 묶어 구역 간 전송비를 피한다 | 구역마다 NAT(안 B), 작업을 구역에 나눔 | 운영 시작(결정 2026-12-11 안 B). 한 벌 출시 결정(2026-12-19)과 같이 다시 확인. NAT 포화 경보면 크기부터 | +39 | `platforms/foundation-platform/infra/aws/nat.tf`, `platforms/foundation-platform/config/aws-platform.contract.json` (`network.egress`) |
+| S19 | NAT 인스턴스 한 대(t4g.nano, 한 구역. IPv6 주소가 있는 상대는 NAT 를 지나지 않는다). 상시 작업·run·DB 를 그 구역에 묶어 구역 간 전송비를 피한다 | 구역마다 NAT(안 B), 작업을 구역에 나눔 | 운영 시작(결정 2026-12-11 안 B). 한 벌 출시 결정(2026-12-19)과 같이 다시 확인. NAT 포화 경보면 크기부터 | +39 | `platforms/foundation-platform/infra/aws/nat.tf`, `platforms/foundation-platform/config/aws-platform.contract.json` (`network.egress`) |
 | S20 | 나가는 주소 하나를 제공자가 허용 목록에 둔다 | 주소 여럿(구역마다) | S19 를 바꿀 때 제공자마다 두 번째 주소 등록 | 0 | `platforms/foundation-platform/config/aws-platform.contract.json` (`network.egress.address`) |
 | S21 | 로드밸런서 없이 작업마다 Cloudflare Tunnel 사이드카 | ALB·NLB 와 AWS WAF, 요청 수 기준 확장 | 요청 수 기준 확장이나 AWS 쪽 WAF 가 필요할 때 | ALB 하나 약 20 | `platforms/foundation-platform/infra/aws/identity.tf` (cloudflared) |
 | S22 | Cloudflare 무료 플랜: 속도 제한 규칙 하나(IP 당), 태그 퍼지 분당 5회, 한국 통신사 경로가 느린 주소 대역 | Pro·Business, WAF 규칙 묶음, 봇 관리 | 낡은 답이 보이거나 경로 지연 불만이 쌓일 때 | Pro 약 20, Business 약 200 | `platforms/foundation-platform/infra/identity-edge/main.tf`, `platforms/foundation-platform/infra/identity-edge/api-edge.mjs` |
