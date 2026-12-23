@@ -691,7 +691,7 @@ jobs:
       - *pinned
       # Main fills and saves the cache every job that downloads a pinned release binary restores.
       # shortcut: [scale-ledger S81] a bumped tool's old version stays in aqua's root (`aqua install` does not
-      # refresh the last-use time `aqua vacuum` reads); the cache budget's max_mb flags the growth, then bump v1.
+      # refresh the last-use time `aqua vacuum` reads); when restoring it grows slow, bump v1.
       - name: Fill pinned release binaries
         if: ${{ github.ref == 'refs/heads/main' }}
         run: |
