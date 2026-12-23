@@ -9,8 +9,8 @@ last_reviewed: 2026-12-23
 
 직원(Staff)·서비스 신원의 인증과 policy decision API 를 담당하는 수평 플랫폼.
 Staff 로그인/세션, workload(service) identity 발급·검증, 그리고 다른 영역이
-소비하는 인가 정책 결정(policy decision)을 이 영역이 소유한다. 제품(예:
-Gongzzang)의 B2C 사용자 인증은 여기 소관이 아니다 — 각 제품이 소유한다.
+소비하는 인가 정책 결정(policy decision)을 이 영역이 소유한다. B2C 회원은
+여기 것이 아니다 — 플랫폼의 회원 API(`foundation-member-api`)가 가진다.
 
 구성: `services/identity-api` (세션·정책 결정 API), `services/identity-policy-worker`
 (Identity outbox 이벤트 발행 워커), `crates/{staff-identity, service-identity, authorization, ...}`,

@@ -6,7 +6,7 @@
 ## 영역
 
 ```text
-products/gongzzang/               B2C 제품: 매물·사용자·즐겨찾기·알림 (apps/web, services/gongzzang-api)
+products/gongzzang/               B2C 제품: 웹과 그 뒤의 API (apps/web, services/gongzzang-api)
 platforms/foundation-platform/    공공데이터 수집, 레이크하우스, 카탈로그·데이터 API, 지도·by-PNU 서빙
 platforms/identity-platform/      직원·서비스 신원의 인증과 정책 결정 (/identity/v1)
 platforms/intelligence-platform/  정규화 제안과 지식 검색. Foundation 에 제안만 낸다
@@ -46,8 +46,8 @@ scripts/ · tools/ · .github/      검증·가드·생성기·CI·버전 핀
 
 ## 제품과 콘솔
 
-- 공짱 웹(Next.js)은 공짱 API 와 플랫폼의 공개 API·엣지 경로만 부른다. 매물 검색·필터·지도 표시는 플랫폼
-  `/v1/listings` 가 하고, 공짱은 매물의 의미(등록·검수·노출)를 가진다.
+- 공짱 웹(Next.js)은 공짱 API 와 플랫폼의 공개 API·엣지 경로만 부른다. 매물의 등록·검수·노출과 검색·필터·지도 표시는
+  플랫폼 `/v1/listings` 가, 회원·관심 매물·알림은 회원 API 가 가진다.
 - 더니어는 직원 토큰을 자기 Rust 서버에 두고, 플랫폼 API 를 대신 부른다.
 - 직원·서비스 인증은 identity 플랫폼이 결정한다. 다른 영역은 인증 공급자를 직접 보지 않는다.
 
