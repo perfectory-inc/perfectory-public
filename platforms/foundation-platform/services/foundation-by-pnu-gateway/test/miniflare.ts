@@ -126,6 +126,8 @@ export interface GatewayOptions {
   /// Production bindings this test leaves out on purpose, by name: never by omission.
   without?: string[];
   cachePersist?: string;
+  /// What answers the Worker's own fetches (in production the network, and Cloudflare's image transformation).
+  outbound?: (url: string) => Promise<Response>;
 }
 
 /// The lane's Worker, bundled as `wrangler.<lane>.jsonc` bundles it, in a Miniflare that binds
@@ -162,5 +164,6 @@ export async function startGateway(lane: string, options: GatewayOptions = {}): 
     bindings: { ...bindings, ...options.bindings } as MiniflareOptions["bindings"],
     cache: true,
     ...(options.cachePersist === undefined ? {} : { cachePersist: options.cachePersist }),
+    ...(options.outbound === undefined ? {} : { outboundService: (request: Request) => options.outbound?.(request.url) }),
   });
 }

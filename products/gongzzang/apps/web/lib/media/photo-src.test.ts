@@ -9,7 +9,7 @@ describe("a media store names a file and its display sizes one way", () => {
     const store = { base: "https://edge.example", prefix: "media" };
     expect(mediaFileSrc(store, jpg)).toBe(`https://edge.example/media/display/sha256/${sha}.jpg`);
     expect(photoSrc(store, jpg)).toBe(
-      `https://edge.example/cdn-cgi/image/width=400,fit=scale-down,format=webp/media/display/sha256/${sha}.jpg`,
+      `https://edge.example/cdn-cgi/image/width=400,fit=scale-down,format=webp,metadata=none/media/display/sha256/${sha}.jpg`,
     );
   });
 
@@ -21,7 +21,7 @@ describe("a media store names a file and its display sizes one way", () => {
       [400, 960]
         .map(
           (w) =>
-            `https://media.example/cdn-cgi/image/width=${w},fit=scale-down,format=avif/media/display/sha256/${sha}.jpg ${w}w`,
+            `https://media.example/cdn-cgi/image/width=${w},fit=scale-down,format=avif,metadata=none/media/display/sha256/${sha}.jpg ${w}w`,
         )
         .join(", "),
     );
@@ -33,5 +33,21 @@ describe("a media store names a file and its display sizes one way", () => {
     const avif = { sha256: sha, media_format: "avif" };
     expect(photoSrcSet(store, avif, "webp")).toBeNull();
     expect(photoSrc(store, avif)).toBe(`https://media.example/media/display/sha256/${sha}.avif`);
+  });
+
+  it("shows a listing photo at its display sizes alone, the largest where a file would open", () => {
+    const store = { base: "https://edge.example", prefix: "media" };
+    const photo = { ...jpg, folder: "listing-photo" } as const;
+    const sized = (width: number) =>
+      `https://edge.example/media/sized/width=${width},fit=scale-down,format=webp,metadata=none/media/listing-photo/sha256/${sha}.jpg`;
+    expect(photoSrc(store, photo)).toBe(sized(400));
+    expect(photoSrcSet(store, photo, "webp")).toBe(
+      [400, 960, 1920].map((width) => `${sized(width)} ${width}w`).join(", "),
+    );
+    expect(mediaFileSrc(store, photo)).toBe(sized(1920));
+    // Its owner reads the file by the store's signed address.
+    expect(mediaFileSrc({ file: () => "https://signed.example/photo" }, photo)).toBe(
+      "https://signed.example/photo",
+    );
   });
 });

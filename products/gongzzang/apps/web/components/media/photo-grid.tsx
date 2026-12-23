@@ -55,7 +55,7 @@ export function PhotoGrid({
 /**
  * One photo at a display size the edge makes from it: AVIF, else WebP, the browser taking
  * the smallest width that fills the tile at its pixel density, loaded lazily. The tile links to the
- * stored file itself, so the original is fetched only when asked for. The stored file itself is shown
+ * stored file itself (a listing photo's largest size), so it is fetched only when asked for. The same is shown
  * when the edge makes no size of it (a private store, a format it does not read) or a size fails.
  */
 export function PhotoTile({

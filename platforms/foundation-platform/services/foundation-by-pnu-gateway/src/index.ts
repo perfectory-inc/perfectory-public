@@ -31,6 +31,20 @@ const pagesPolicy = packPolicy.read_path.request_cpu_budget.pages;
 const mediaPolicy = connectionContract.parcel_media;
 const mediaPath = new RegExp(`^/(?:${mediaPolicy.path_pattern})$`);
 const markedPath = new RegExp(`^/(?:${mediaPolicy.marked.path_pattern})$`);
+/// The display sizes a listing photo is served at, by the options its address names: each contract width in each format
+/// that reaches it, written as Cloudflare's own transformation URLs write them.
+const photoSizes = new Map<string, RequestInitCfPropertiesImage>(
+  mediaPolicy.display.formats.flatMap(({ format, max_width }) =>
+    mediaPolicy.display.widths
+      .filter((width) => width <= (max_width ?? width))
+      .map((width) => {
+        const { fit, metadata } = mediaPolicy.display;
+        const image = { width, fit, format, metadata } as RequestInitCfPropertiesImage;
+        return [`width=${width},fit=${fit},format=${format},metadata=${metadata}`, image] as const;
+      }),
+  ),
+);
+const sizedPath = new RegExp(`^/${mediaPolicy.marked.sized_prefix}([^/]+)(/${mediaPolicy.marked.path_pattern})$`);
 /// The manifest schemas this Worker resolves: the v2 envelope, 3, the
 /// `section_packs` block it can carry, and the block whose sections name a parts
 /// index. The publisher asks for this list at `request_path.capabilities`
@@ -446,8 +460,10 @@ function workerVersion(env: Env): string | null {
 /// not a media path (the request then falls through to the by-PNU lanes). Read only — never
 /// put/list/delete — so the Worker keeps its pack-only stance.
 async function serveMedia(request: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response | null> {
-  const marked = markedPath.test(url.pathname);
-  if (LANE !== mediaPolicy.lane || url.search !== "" || !(marked || mediaPath.test(url.pathname))) return null;
+  if (LANE !== mediaPolicy.lane) return null;
+  const sized = sizedPath.exec(url.pathname);
+  const marked = sized !== null || markedPath.test(url.pathname);
+  if (!marked && (url.search !== "" || !mediaPath.test(url.pathname))) return null;
   if (!["GET", "HEAD"].includes(request.method)) {
     return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
   }
@@ -455,23 +471,19 @@ async function serveMedia(request: Request, env: Env, ctx: ExecutionContext, url
   if (typeof bucket !== "object" || bucket === null || !("get" in bucket)) {
     return new Response(null, { status: 500 });
   }
+  if (sized !== null) return sizedPhoto(request, bucket, ctx, url, sized[1] ?? "", sized[2] ?? "");
+  if (marked) return photoFile(bucket, url);
   const key = url.pathname.slice(1);
   const cacheRequest = new Request(url.toString());
   if (request.method === "GET") {
     const cached = await caches.default.match(cacheRequest);
     if (cached !== undefined) return cached;
   }
-  // A customer's listing photo is served only while a published listing names it (its marker); asked only here, on
-  // a miss of the edge cache, so views add no R2 read.
-  if (marked) {
-    const marker = `${mediaPolicy.marked.marker_prefix}${key.slice(key.lastIndexOf("/") + 1)}`;
-    if ((await bucket.get(marker)) === null) return new Response(null, { status: 404 });
-  }
   const object = await bucket.get(key, { onlyIf: request.headers });
   if (object === null) return new Response(null, { status: 404 });
   const headers = new Headers();
   object.writeHttpMetadata(headers);
-  headers.set("Cache-Control", marked ? mediaPolicy.marked.cache_control : mediaPolicy.cache_control);
+  headers.set("Cache-Control", mediaPolicy.cache_control);
   headers.set("ETag", object.httpEtag);
   headers.set("X-Content-Type-Options", "nosniff");
   if (!("body" in object)) return new Response(null, { status: 304, headers });
@@ -479,6 +491,61 @@ async function serveMedia(request: Request, env: Env, ctx: ExecutionContext, url
   const response = new Response(object.body, { status: 200, headers });
   if (request.method === "GET") ctx.waitUntil(caches.default.put(cacheRequest, response.clone()));
   return response;
+}
+
+/// The version of a listing photo's marker, `null` while no published listing names the photo. R2 gives every write of an
+/// object its own random version, and only a reader of the bucket sees it.
+async function markerVersion(bucket: Pick<R2Bucket, "get">, pathname: string): Promise<string | null> {
+  const name = pathname.slice(pathname.lastIndexOf("/") + 1);
+  return (await bucket.get(`${mediaPolicy.marked.marker_prefix}${name}`))?.version ?? null;
+}
+
+/// A display size of a customer's listing photo (`/<sized_prefix><options>/<the photo's key>`), made at the edge from the
+/// stored file while a published listing names it. The store is asked on a miss of the edge cache alone, so views add
+/// no R2 read.
+async function sizedPhoto(
+  request: Request,
+  bucket: Pick<R2Bucket, "get">,
+  ctx: ExecutionContext,
+  url: URL,
+  options: string,
+  photo: string,
+): Promise<Response> {
+  const image = photoSizes.get(options);
+  if (image === undefined || url.search !== "") return new Response(null, { status: 404 });
+  const cacheRequest = new Request(url.toString());
+  const cached = await caches.default.match(cacheRequest);
+  if (cached !== undefined) return request.method === "HEAD" ? new Response(null, cached) : cached;
+  const version = await markerVersion(bucket, photo);
+  if (version === null) return new Response(null, { status: 404 });
+  const made = await fetch(new URL(`${photo}?version=${version}`, url), { cf: { image } });
+  const type = made.headers.get("Content-Type") ?? "";
+  if (!made.ok || !type.startsWith("image/")) {
+    console.error(JSON.stringify({ message: "a listing photo's size was not made", status: made.status, options }));
+    return new Response(null, { status: 502, headers: { "Cache-Control": "no-store" } });
+  }
+  // Its own headers alone: nothing the transformation or the stored file says travels with it.
+  const headers = new Headers({
+    "Content-Type": type,
+    "Cache-Control": mediaPolicy.marked.cache_control,
+    "X-Content-Type-Options": "nosniff",
+  });
+  const response = new Response(made.body, { status: 200, headers });
+  ctx.waitUntil(caches.default.put(cacheRequest, response.clone()));
+  return request.method === "HEAD" ? new Response(null, response) : response;
+}
+
+/// A listing photo's stored file, for the edge's own transformation alone: the address must name the marker's version.
+/// Everyone else has no such file.
+async function photoFile(bucket: Pick<R2Bucket, "get">, url: URL): Promise<Response> {
+  const version = await markerVersion(bucket, url.pathname);
+  const object =
+    version !== null && url.search === `?version=${version}` ? await bucket.get(url.pathname.slice(1)) : null;
+  if (object === null) return new Response(null, { status: 404 });
+  const headers = new Headers({ "Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff" });
+  headers.set("Content-Type", object.httpMetadata?.contentType ?? "application/octet-stream");
+  headers.set("Content-Length", object.size.toString());
+  return new Response(object.body, { status: 200, headers });
 }
 
 async function fetchByPnu(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
