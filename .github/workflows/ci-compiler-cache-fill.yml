@@ -25,13 +25,13 @@ defaults:
     working-directory: platforms/foundation-platform
 
 jobs:
-  # What Foundation CI ran for this push (foundation_ci_scope.py, the scope job's own question), or everything.
+  # What Foundation CI ran for this push (change_scope.py, the scope job's own question), or everything.
   select:
     name: Select what the push changed
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
-      skipped: ${{ steps.select.outputs.skipped }}
+      jobs: ${{ steps.select.outputs.jobs }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -48,15 +48,12 @@ jobs:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
           CHANGE_SCOPE_BASE: ${{ github.event.before }}
           CHANGE_SCOPE_HEAD: ${{ github.event.after || github.sha }}
-        run: |
-          python3 scripts/ci/foundation_ci_scope.py --skipped-jobs --affected true \
-            --event-name "$CHANGE_SCOPE_EVENT" --base "$CHANGE_SCOPE_BASE" --head "$CHANGE_SCOPE_HEAD" \
-            --github-output "$GITHUB_OUTPUT"
+        run: python3 scripts/ci/change_scope.py select --workflow foundation-ci.yml
 
-  # foundation-ci.yml rust-quality's compile, step for step.
+  # foundation-ci.yml foundation-rust's compile, step for step.
   rust:
     needs: [select]
-    if: ${{ !contains(fromJSON(needs.select.outputs.skipped), 'rust-quality') }}
+    if: ${{ contains(fromJSON(needs.select.outputs.jobs), 'foundation-rust') }}
     name: Fill the Rust job's objects
     runs-on: ubuntu-24.04
     timeout-minutes: 30

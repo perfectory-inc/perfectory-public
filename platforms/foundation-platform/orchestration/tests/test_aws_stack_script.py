@@ -828,7 +828,7 @@ class TheReleaseAnApplyRunApplies(unittest.TestCase):
         workflow = (ROOT / ".github" / "workflows" / "aws-apply.yml").read_text(encoding="utf-8")
         self.assertIn("aws-stack.py target --ref HEAD --workflow .github/workflows/aws-apply.yml", workflow)
         scope = json.loads((ROOT / "tools" / "ci" / "change-scope.json").read_text(encoding="utf-8"))
-        self.assertIn(".github/workflows/aws-apply.yml", scope["workflows"]["foundation-release-build.yml"]["paths"])
+        self.assertIn(".github/workflows/aws-apply.yml", scope["path_sets"]["release"])
 
 
 class ThePresubmitAndTheAlarm(unittest.TestCase):
@@ -1245,7 +1245,7 @@ class TheEdgeStacks(unittest.TestCase):
                              len(self.contract["ci"]["cloudflare"]["stacks"]) + (name == "CLOUDFLARE_ACCOUNT_ID"))
         self.assertEqual(workflow.count("CLOUDFLARE_API_TOKEN: ${{ secrets.PERFECTORY_CI_WORKERS_DEPLOY_TOKEN }}"), 1)
         scope = json.loads((ROOT / "tools" / "ci" / "change-scope.json").read_text(encoding="utf-8"))
-        self.assertIn(".github/workflows/cloudflare-apply.yml", scope["workflows"]["foundation-release-build.yml"]["paths"])
+        self.assertIn(".github/workflows/cloudflare-apply.yml", scope["path_sets"]["release"])
 
 
 class OnlyTheStacksAReleaseChanges(unittest.TestCase):

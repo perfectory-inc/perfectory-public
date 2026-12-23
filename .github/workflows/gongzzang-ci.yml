@@ -48,7 +48,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      affected: ${{ steps.select.outputs.affected }}
+      jobs: ${{ steps.select.outputs.jobs }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -67,9 +67,9 @@ jobs:
           CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
         run: python3 scripts/ci/change_scope.py select --workflow gongzzang-ci.yml
 
-  rust:
+  gongzzang-rust:
     needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' }}
+    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'gongzzang-rust') }}
     name: Rust (fmt, clippy, test, build)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -108,9 +108,9 @@ jobs:
 
   # cargo-deny and the traffic/auth policy drift share one runner.
   # As jobs of their own each held a runner for 5-23 s of work behind 40-65 s of the same setup.
-  policy:
+  gongzzang-policy:
     needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' }}
+    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'gongzzang-policy') }}
     name: Policy gates (cargo-deny, traffic/auth drift)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -187,7 +187,7 @@ jobs:
   # was not needed. A job the change scope skipped is skipped, not failed, so an untouched area is green.
   required:
     name: required/gongzzang-core
-    needs: [scope, rust, policy]
+    needs: [scope, gongzzang-rust, gongzzang-policy]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

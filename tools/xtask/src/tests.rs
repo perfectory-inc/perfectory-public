@@ -983,25 +983,13 @@ fn foundation_python_plan_preserves_provider_and_discovers_spark_tests() {
             "unittest",
             "discover",
             "-s",
-            "tests/static_release_toolchain",
-            "-p",
-            "test_*.py",
-        ],
-    );
-    assert_eq!(
-        plans[4].args,
-        &[
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
             "orchestration/tests",
             "-p",
             "test_*.py",
         ],
     );
     assert_eq!(
-        plans[5].args,
+        plans[4].args,
         &[
             "-m",
             "unittest",

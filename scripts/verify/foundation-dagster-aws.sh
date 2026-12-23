@@ -12,7 +12,7 @@
 #
 # DEFS_SAME=1 makes it the proof of a move (the repository layout overhaul, coordinator 2026-12-18): any definition,
 # code version or default status that differs from the base fails it, and so does a base that lists nothing. CI runs
-# this job on main only (a postsubmit job), so a move runs it before it lands, where Docker runs.
+# this job on main only (main_only), so a move runs it before it lands, where Docker runs.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
