@@ -3,6 +3,9 @@
 //! `build-parcel-register-masters-dataset-versions`: one 시도 of the 총괄표제부 built twice from the
 //! same input snapshots, by the stage that serves it and by its dataset folder, and the two results
 //! compared. Nothing is committed: it holds no committer.
+//!
+//! Both sides read each input's own rows at its pin, by the contract's current-rows rule, and not its current
+//! table: which rows are current is the same either way, and the current tables are first built by the national run.
 
 use std::{collections::BTreeMap, path::Path, time::Instant};
 
@@ -23,7 +26,7 @@ use serde_json::{json, Value};
 
 use crate::{
     gold_versions_commit as versions,
-    gold_versions_support::{contract, held, served_edition, write_summary},
+    gold_versions_support::{contract, served_edition, write_summary},
     kind_versions_build::{Spool, SUMMARY_ENV},
 };
 
@@ -49,22 +52,15 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         folder.inputs()
     );
     let catalog = CatalogSettings::reader_from_env()?.rest_catalog().await?;
+    // Before anything is read: an input that does not exist or holds no snapshot stops the run here, by its name.
     let planned =
         versions::planned_inputs(&catalog, TABLE, TABLE, &inputs, served_edition()?).await?;
-    let currents = match versions::current_pins(&catalog, &planned.pins).await? {
-        Ok(currents) => currents,
-        Err(why) => return held(&summary_path, JOB, TABLE, &why),
-    };
     let snapshot = planned
         .pins
         .get(PARCEL_SOURCE.as_str())
         .with_context(|| format!("{PARCEL_SOURCE} is not pinned"))?
         .to_string();
-    let pins = NearbyPins(planned.pins.clone().into_iter().chain(currents).collect());
-    let source = Source::Pinned {
-        catalog: LAKEHOUSE_CATALOG,
-        pins: &pins,
-    };
+    let pins = NearbyPins(planned.pins.clone());
     let work = Path::new(&summary_path)
         .parent()
         .context("the summary has no folder")?;
@@ -76,7 +72,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             &SideInput {
                 work,
                 read: &read,
-                source: &source,
+                pins: &pins,
                 served_edition: &planned.served_edition,
                 snapshot: &snapshot,
                 stamp: &stamp,
@@ -127,10 +123,29 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 struct SideInput<'a> {
     work: &'a Path,
     read: &'a LakehouseRead,
-    source: &'a Source<'a>,
+    pins: &'a NearbyPins,
     served_edition: &'a str,
     snapshot: &'a str,
     stamp: &'a str,
+}
+
+/// Names each pinned input as the stage's `Source::Local` reads it (`<namespace>_<table>`): read so, a table's current
+/// rows are its contract's rule over its rows at the pin.
+fn name_inputs(connection: &Connection, pins: &NearbyPins) -> anyhow::Result<()> {
+    let pinned = Source::Pinned {
+        catalog: LAKEHOUSE_CATALOG,
+        pins,
+    };
+    for table in pins.0.keys() {
+        connection
+            .execute_batch(&format!(
+                "CREATE VIEW {} AS FROM {};",
+                Source::Local.of(table)?,
+                pinned.of(table)?
+            ))
+            .with_context(|| format!("cannot read {table} at its pin"))?;
+    }
+    Ok(())
 }
 
 /// Builds the 시도 with `stage` into the file of `rows`, and what that took.
@@ -148,11 +163,12 @@ fn build_side(
     }
     let connection = duck.connection();
     connection.execute_batch(MEASURED_SQL)?;
+    name_inputs(connection, input.pins)?;
     let dir = Spool::new(input.work.join("spool"))?;
     let spooled = spool(
         stage,
         connection,
-        input.source,
+        &Source::Local,
         input.served_edition,
         "",
         dir.path(),
