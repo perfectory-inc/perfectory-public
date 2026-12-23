@@ -128,8 +128,10 @@ impl DisposableDatabaseUrl {
     }
 }
 
-/// Opens a pool whose one session is `role`, holding what `grants` (the platform's own grants file) gives that role
-/// alone and no more, so a test meets the permissions and the `session_user` triggers production has.
+/// Opens a pool whose one session is `role`, holding what `grants` gives that role alone and no more.
+///
+/// `grants` is the platform's own grants file, so a test meets the permissions and the `session_user` triggers
+/// production has.
 ///
 /// # Errors
 ///

@@ -1,5 +1,6 @@
-//! The listing outbox's relay: a background task of this always-running service polls `listing.outbox_event` and
-//! delivers each version event into the member service's inbox `member.listing_event` and each report decision event
+//! The listing outbox's relay, a background task of this always-running service.
+//!
+//! It polls `listing.outbox_event` and delivers each version event into the member service's inbox `member.listing_event` and each report decision event
 //! into `member.listing_report_event`, once by its event id, the fields the member service tells a member from and
 //! nothing of the listing or the report itself (scale-ledger S82). So an owner hears of a review, and a reporter and
 //! an owner of a report's decision, within the poll interval and the member service's own look, and neither service reads the other's schema.
