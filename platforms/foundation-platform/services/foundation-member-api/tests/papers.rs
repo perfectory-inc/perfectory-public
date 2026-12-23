@@ -6,7 +6,7 @@ mod shared;
 
 use std::{fmt::Write as _, sync::Arc, time::Duration};
 
-use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::{
     certificate::TextReader as _,
     erasure,
@@ -16,8 +16,6 @@ use foundation_member_api::{
 use shared::{papers, MemoryPapers, NoReader, Reads, Sheet};
 use sqlx::PgPool;
 use uuid::Uuid;
-
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 /// How long a synthetic paper may take to open.
 const SOON: Duration = Duration::from_secs(60);
@@ -311,13 +309,13 @@ async fn waiting(
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_paper_left_to_staff_goes_once_nobody_needs_it_painted() -> TestResult {
-    run_in_disposable_database("member_papers_waiting", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("member_papers_waiting", |admin| async move {
+        let eraser = login(&admin, "foundation_member_erase").await?;
         let (stays, left) = (Uuid::now_v7(), Uuid::now_v7());
         for (member_id, versions) in [(stays, vec![false]), (left, vec![false, true])] {
             sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $1::text)")
                 .bind(member_id)
-                .execute(&pool)
+                .execute(&admin)
                 .await?;
             for (version, gone) in (1..).zip(versions) {
                 sqlx::query(
@@ -327,7 +325,7 @@ async fn a_paper_left_to_staff_goes_once_nobody_needs_it_painted() -> TestResult
                 .bind(member_id)
                 .bind(version)
                 .bind(gone)
-                .execute(&pool)
+                .execute(&admin)
                 .await?;
             }
         }
@@ -342,17 +340,17 @@ async fn a_paper_left_to_staff_goes_once_nobody_needs_it_painted() -> TestResult
             .bind(listing)
             .bind(status)
             .bind(stays)
-            .execute(&pool)
+            .execute(&admin)
             .await?;
         }
         let mut needed = Vec::new();
         for (listing, days) in [(Some(shown), 2), (Some(closed), 2), (None, 2), (None, 0)] {
-            let document_id = waiting(&pool, &kept, stays, "title_deed", days).await?;
+            let document_id = waiting(&admin, &kept, stays, "title_deed", days).await?;
             if let Some(listing) = listing {
                 sqlx::query("INSERT INTO member.listing_document (document_id, listing_id) VALUES ($1, $2)")
                     .bind(document_id)
                     .bind(listing)
-                    .execute(&pool)
+                    .execute(&admin)
                     .await?;
             }
             if listing == Some(shown) || days == 0 {
@@ -360,11 +358,11 @@ async fn a_paper_left_to_staff_goes_once_nobody_needs_it_painted() -> TestResult
             }
         }
         // What an old member held is painted however long that takes; what a member who left held is not.
-        needed.push(waiting(&pool, &kept, stays, "license", 9).await?);
-        waiting(&pool, &kept, left, "license", 0).await?;
+        needed.push(waiting(&admin, &kept, stays, "license", 9).await?);
+        waiting(&admin, &kept, left, "license", 0).await?;
         let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30)]
             .map(|(kind, days)| (kind.to_owned(), days));
-        erasure::erase(&pool, &NoKeys, &kept, &[], &keep).await?;
+        erasure::erase(&eraser, &NoKeys, &kept, &[], &keep).await?;
         let mut want: Vec<(Uuid, String)> = needed
             .iter()
             .map(|document_id| (stays, format!("business-documents/{document_id}/1.jpg")))
