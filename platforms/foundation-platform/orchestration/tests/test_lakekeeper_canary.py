@@ -111,14 +111,35 @@ class TheIssuerAndTheSteps(unittest.TestCase):
         lanes = self.module.declaration(self.contract, "123-1")["lanes"]
         self.assertEqual(set(lanes), {f"oidc~{self.module.client_id(lane)}" for lane in self.contract["reconciler"]["lanes"]})
 
+    def test_down_removes_the_canary_prefix_with_a_short_key_to_that_prefix_alone(self) -> None:
+        import base64
+        import os
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as work:
+            env = {self.module.WORK_ENV: work, self.module.R2_ENV: "account:key:parent-secret:token"}
+            (pathlib.Path(work) / "state.json").write_text(json.dumps({"names": self.module.names("9-1"), "secrets": {}}), encoding="utf-8")
+            with mock.patch.dict(os.environ, env), mock.patch.object(self.module, "secret_values", lambda s: {}), \
+                    mock.patch.object(self.module.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+                self.assertEqual(self.module.down(), 0)
+        command, held = run.call_args.args[0], run.call_args.kwargs["env"]
+        bucket = self.contract["warehouse"]["bucket"]
+        self.assertIn(f"s3://{bucket}/canary/", command)
+        claims = base64.b64decode(held["AWS_SESSION_TOKEN"]).split(b".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(claims + b"=" * (-len(claims) % 4)))
+        self.assertEqual((claims["bucket"], claims["scope"], claims["paths"]["prefixPaths"], claims["exp"] - claims["iat"]),
+                         (bucket, "object-read-write", ["canary/"], 900))
+        self.assertNotEqual(held["AWS_SECRET_ACCESS_KEY"], "parent-secret")
+
     def test_the_r2_commands_run_with_no_aws_profile_and_remove_every_canary_prefix(self) -> None:
         # 2026-12-02 run 46815912407: AWS_PROFILE="" is a profile named "" to the CLI, and the run's prefix stayed.
         import os
         from unittest import mock
         with mock.patch.dict(os.environ, {"AWS_PROFILE": "x", "AWS_SESSION_TOKEN": "t", "AWS_DEFAULT_PROFILE": "y"}):
-            env = self.module.r2_environment("key", "secret")
-        self.assertFalse({"AWS_PROFILE", "AWS_SESSION_TOKEN", "AWS_DEFAULT_PROFILE"} & set(env))
-        self.assertEqual((env["AWS_ACCESS_KEY_ID"], env["AWS_SECRET_ACCESS_KEY"]), ("key", "secret"))
+            env = self.module.r2_environment({"access_key_id": "key", "secret_access_key": "secret", "session_token": "s"})
+        self.assertFalse({"AWS_PROFILE", "AWS_DEFAULT_PROFILE"} & set(env))
+        self.assertEqual([env[f"AWS_{name}"] for name in ("ACCESS_KEY_ID", "SECRET_ACCESS_KEY", "SESSION_TOKEN")],
+                         ["key", "secret", "s"])
         self.assertEqual(self.module.canary_root(self.contract), "canary")
         self.assertTrue(self.module.warehouse(self.contract, "9-1")["key_prefix"].startswith("canary/"))
 

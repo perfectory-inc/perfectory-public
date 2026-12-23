@@ -34,6 +34,10 @@ import urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/redaction"))
 from redact import redact  # noqa: E402
 
+# The one copy of the code that signs R2 temporary credentials (the AWS credential vendor's module).
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/infra/aws/r2-vend"))
+import r2_credentials  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
 CONTRACT = PLATFORM / "config" / "lakekeeper-canary.contract.json"
@@ -432,11 +436,14 @@ def down() -> int:
     account, key, secret = r2_parts()
     prefix = canary_root(c)
     # Every canary run's prefix: one canary runs at a time (aws-apply's job concurrency), so this is the run's own and
-    # any an earlier run could not remove. With the R2 keys in this command's environment and nowhere else.
+    # any an earlier run could not remove. With a short key to that prefix alone, signed as the vendor signs a lane's:
+    # R2's answer here is the proof of the signing code on every canary.
+    held = r2_credentials.sign(account, key, secret, c["warehouse"]["bucket"], "object-read-write", [f"{prefix}/"], 900)
+    mask([held["secret_access_key"], held["session_token"]])
     removed = subprocess.run(
         ["aws", "s3", "rm", f"s3://{c['warehouse']['bucket']}/{prefix}/", "--recursive", "--only-show-errors",
          "--endpoint-url", f"https://{account}.r2.cloudflarestorage.com", "--region", "auto"],
-        env=r2_environment(key, secret), check=False)
+        env=r2_environment(held), check=False)
     (work() / "state.json").unlink(missing_ok=True)
     print(f"lakekeeper-canary: removed the run's containers; s3://{c['warehouse']['bucket']}/{prefix}/ "
           f"{'removed' if removed.returncode == 0 else f'NOT removed (exit {removed.returncode})'}", flush=True)
@@ -451,12 +458,13 @@ def canary_root(c: dict) -> str:
     return root
 
 
-def r2_environment(key: str, secret: str) -> dict:
-    """The AWS CLI's environment for R2: the R2 keys and no AWS profile or session. An empty AWS_PROFILE is a profile
+def r2_environment(held: dict) -> dict:
+    """The AWS CLI's environment for R2: the R2 keys and no AWS profile or role. An empty AWS_PROFILE is a profile
     named "" to the CLI (2026-12-02 run 46815912407: "The config profile () could not be found", the prefix stayed)."""
     env = {name: value for name, value in os.environ.items()
-           if name not in ("AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_SESSION_TOKEN")}
-    return {**env, "AWS_ACCESS_KEY_ID": key, "AWS_SECRET_ACCESS_KEY": secret}
+           if name not in ("AWS_PROFILE", "AWS_DEFAULT_PROFILE")}
+    return {**env, "AWS_ACCESS_KEY_ID": held["access_key_id"], "AWS_SECRET_ACCESS_KEY": held["secret_access_key"],
+            "AWS_SESSION_TOKEN": held["session_token"]}
 
 
 def main(argv: list[str] | None = None) -> int:
