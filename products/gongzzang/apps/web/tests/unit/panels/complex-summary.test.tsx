@@ -47,12 +47,14 @@ function renderCard(data: ComplexInfo): void {
 
 describe("ComplexSummaryCard", () => {
   it("leads with what the complex is and where it is", () => {
-    renderCard(complexInfo({ address_text: "경기도 안산시 단원구", status: "operating" }));
+    renderCard(
+      complexInfo({ address_text: "경기도 안산시 단원구", development_stage: "site_completed" }),
+    );
 
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("반월특수지역");
     expect(screen.getByText("국가산업단지")).toBeTruthy();
     expect(screen.getByText("경기도 안산시 단원구")).toBeTruthy();
-    expect(screen.getByText("운영중")).toBeTruthy();
+    expect(screen.getByText("조성완료")).toBeTruthy();
   });
 
   it("omits the row entirely for a column the source did not state", () => {
@@ -79,11 +81,6 @@ describe("ComplexSummaryCard", () => {
 
     expect(screen.getByText("조성진행률")).toBeTruthy();
     expect(screen.getByText("0.00%")).toBeTruthy();
-  });
-
-  it("distinguishes a lifecycle this contract does not recognize from no lifecycle at all", () => {
-    renderCard(complexInfo({ status: "unknown" }));
-    expect(screen.getByText("원천 미분류")).toBeTruthy();
   });
 
   it("shows a wire value it has no Korean label for rather than a message key", () => {
@@ -202,7 +199,8 @@ describe("ComplexInfoSchema", () => {
   });
 
   it("accepts both spellings of an absent column", () => {
-    expect(ComplexInfoSchema.parse({ ...complexInfo(), status: null }).status).toBeNull();
-    expect(complexInfo().status).toBeUndefined();
+    const absent = ComplexInfoSchema.parse({ ...complexInfo(), development_stage: null });
+    expect(absent.development_stage).toBeNull();
+    expect(complexInfo().development_stage).toBeUndefined();
   });
 });

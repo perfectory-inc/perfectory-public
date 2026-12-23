@@ -40,9 +40,9 @@ export const CANDIDATE_TIER = "candidate";
 /** A scored deal whose band's two truths disagree: it carries no accuracy. */
 export const UNMEASURED = "unmeasured";
 
-/** The measured accuracy as a whole percent (0.9957 → 100, 0.4571 → 46), or null when the deal carries none. */
+/** The measured accuracy as a whole percent, never more than it is and never 100 (0.9957 → 99, 0.4571 → 45), or null when the deal carries none. */
 export function accuracyPercent(accuracy: number | null | undefined): number | null {
-  return accuracy == null ? null : Math.round(accuracy * 100);
+  return accuracy == null ? null : Math.min(Math.floor(accuracy * 100), 99);
 }
 
 /** A PNU's lot as a 지번: 산 flag, 본번 and 부번 (9999900000203000001 → "산 300-1"). */

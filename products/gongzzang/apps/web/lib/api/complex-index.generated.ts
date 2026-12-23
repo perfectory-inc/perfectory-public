@@ -15,7 +15,7 @@ export const IndustrialComplexIndexSchema = z.object({
     official_complex_code: z.string(),
     name: z.string(),
     kind: z.string(),
-    status: z.string(),
+    development_stage: z.string().nullish(),
     sido_code: z.string().nullish(),
     sido_name: z.string().nullish(),
     address_text: z.string().nullish(),
