@@ -310,7 +310,8 @@ resource "aws_cloudwatch_event_rule" "restore_completed" {
     "detail-type" = ["Restore Job State Change"]
     detail = {
       status                = ["COMPLETED"]
-      restoreTestingPlanArn = [aws_backup_restore_testing_plan.platform.arn]
+      # By the plan's name: AWS ends its ARN with an id of its own.
+      restoreTestingPlanArn = [{ wildcard = "arn:aws:backup:${local.contract.region}:${local.contract.account.id}:restore-testing-plan:${local.contract.backup.restore_test.plan}-*" }]
     }
   })
 }

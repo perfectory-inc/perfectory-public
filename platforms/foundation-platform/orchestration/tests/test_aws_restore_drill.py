@@ -162,7 +162,7 @@ class EveryDrillIsCheckedAndEveryFailureHeard(unittest.TestCase):
         rule = resources["aws_cloudwatch_event_rule"]["restore_completed"]["event_pattern"]
         # A restore job's event names its state status (AWS Backup's restore testing validation guide).
         for needed in ('"Restore Job State Change"', 'status', '"COMPLETED"', 'restoreTestingPlanArn',
-                       'aws_backup_restore_testing_plan.platform.arn'):
+                       'restore-testing-plan:${local.contract.backup.restore_test.plan}-*'):
             self.assertIn(needed, rule)
         target = resources["aws_cloudwatch_event_target"]["restore_completed"]
         self.assertEqual(target["arn"], "${aws_sfn_state_machine.restore_validation.arn}")
