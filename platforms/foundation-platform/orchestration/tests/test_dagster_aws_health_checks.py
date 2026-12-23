@@ -13,14 +13,21 @@ import tempfile
 import unittest
 from concurrent import futures
 
-import grpc
-from dagster._core.storage.runs.schema import DaemonHeartbeatsTable
-from dagster._daemon.controller import DEFAULT_DAEMON_HEARTBEAT_TOLERANCE_SECONDS
-from grpc_health.v1 import health, health_pb2, health_pb2_grpc
+try:
+    import dagster
+    import grpc
+    from dagster._core.storage.runs.schema import DaemonHeartbeatsTable
+    from dagster._daemon.controller import DEFAULT_DAEMON_HEARTBEAT_TOLERANCE_SECONDS
+    from grpc_health.v1 import health, health_pb2, health_pb2_grpc
+except ModuleNotFoundError as missing:
+    if missing.name not in ("dagster", "grpc"):
+        raise
+    dagster = None
 
 STACK = pathlib.Path(__file__).parents[2] / "infra" / "aws"
 
 
+@unittest.skipIf(dagster is None, "requires dagster (the AWS code location's lock)")
 class TheLightChecksAskWhatDagstersOwnDo(unittest.TestCase):
     """The containers' health checks in place of `dagster api grpc-health-check` and `dagster-daemon liveness-check`."""
 
