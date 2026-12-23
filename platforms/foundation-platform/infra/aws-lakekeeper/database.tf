@@ -6,8 +6,7 @@
 # written write-only: the state holds only the secrets' ARNs.
 #
 # They live on an instance of this stack's own, the contract's databases.instance: Single-AZ with automated backups and
-# point-in-time restore now, Multi-AZ at launch (owner 2026-11-27), which is that one contract value, done by RDS in
-# place with no data move.
+# point-in-time restore; Multi-AZ is that one contract value, done by RDS in place with no data move.
 
 locals {
   databases = local.env.databases
