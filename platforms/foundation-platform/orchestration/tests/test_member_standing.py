@@ -99,6 +99,15 @@ class TheHold(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "did not answer"):
             member_standing.hold_listings("l", "m", run=run)
 
+    def test_the_count_for_the_move_is_one_line_and_a_failed_one_fails_no_run(self):
+        def answers(code, out, err=""):
+            return lambda command, env, **_: subprocess.CompletedProcess(command, code, stdout=out, stderr=err)
+
+        self.assertEqual(member_standing.count_for_move("postgres://listing", run=answers(0, '{"cannot_move": 0}\n')),
+                         'listing count-for-move: {"cannot_move": 0}')
+        self.assertIn("gave no count: count-for-move exited 1: statement timeout",
+                      member_standing.count_for_move("postgres://listing", run=answers(1, "", "statement timeout")))
+
 
 class TheRole(unittest.TestCase):
     def test_the_run_reads_the_member_and_listing_hold_roles_and_the_key_and_no_other_secret(self):

@@ -9,7 +9,7 @@ use foundation_disposable_database::{login, run_in_production_database, TestResu
 use foundation_listing_api::{
     append_in,
     erase::{erase_owners, photos_past_retention, Erased, EXPIRES, REPORTS_EXPIRE},
-    hold::{hold, listers, Holding, Listers},
+    hold::{count_for_move, hold, listers, Holding, Listers},
     schema,
     write::Lifecycle,
     Contract,
@@ -183,6 +183,14 @@ async fn a_stopped_offices_listings_pause_and_show_again_when_it_opens() -> Test
                 businesses: vec![firm]
             },
             "a paused one too"
+        );
+
+        // What the move of the versions would find, as the hold's own login: a paused listing is published after.
+        assert_eq!(
+            count_for_move(&pool).await?,
+            json!({ "versions": 6, "cannot_move": 0, "published_now": 1, "paused_now": 1,
+                    "published_or_paused_after": 2, "published_without_organization_or_owner": 0,
+                    "published_without_organization_with_owner": 0 })
         );
 
         // Open again, it is published again.
