@@ -172,7 +172,7 @@ resource "aws_ecs_task_definition" "code_server" {
     readonlyRootFilesystem = false
     linuxParameters        = { initProcessEnabled = true }
     healthCheck = {
-      command     = ["CMD", "python", "-c", replace(local.code_server_check, "$PORT", tostring(each.value.port))]
+      command     = ["CMD", "python", "-c", file("${path.module}/code-server-check.py"), tostring(each.value.port)]
       interval    = 30
       timeout     = 10
       retries     = 3

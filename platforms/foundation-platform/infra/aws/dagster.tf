@@ -460,25 +460,6 @@ locals {
 }
 
 locals {
-  # Dagster's own two checks, asked without starting its command line, which took one to two seconds of CPU each time
-  # and was most of what an idle code server and daemon used (2026-12-23): `dagster api grpc-health-check` (its port is
-  # put in for $PORT) and `dagster-daemon liveness-check` (every daemon's heartbeat within Dagster's 30 minutes; a row a
-  # day old is a daemon this deployment no longer runs). test_aws_dagster_services.py runs both.
-  code_server_check = <<-PYTHON
-    import grpc
-    from grpc_health.v1.health_pb2 import HealthCheckRequest
-    from grpc_health.v1.health_pb2_grpc import HealthStub
-    found = HealthStub(grpc.insecure_channel("127.0.0.1:$PORT")).Check(HealthCheckRequest(service="DagsterApi"), timeout=5)
-    raise SystemExit(found.status != found.SERVING)
-  PYTHON
-  daemon_check      = <<-PYTHON
-    import os, psycopg2
-    at = {key: os.environ["DAGSTER_PG_" + name] for key, name in (("host", "HOST"), ("port", "PORT"), ("dbname", "DB"), ("user", "USERNAME"), ("password", "PASSWORD"))}
-    asked = psycopg2.connect(sslmode="require", connect_timeout=10, **at).cursor()
-    asked.execute("SELECT bool_and(timestamp > localtimestamp - interval '30 minutes') FROM daemon_heartbeats WHERE timestamp > localtimestamp - interval '1 day'")
-    raise SystemExit(asked.fetchone()[0] is not True)
-  PYTHON
-
   # What each always-on process runs and how its service deploys; the contract's dagster.services names each
   # one and its size, under the same key. Both run the same container settings (local.dagster_container) and
   # roles: the webserver too stops a run's task when an operator terminates it (EcsRunLauncher.terminate).
@@ -502,7 +483,7 @@ locals {
     daemon = {
       command = ["dagster-daemon", "run", "-w", local.dagster.workspace]
       healthCheck = {
-        command     = ["CMD", "python", "-c", local.daemon_check]
+        command     = ["CMD", "python", "-c", file("${path.module}/daemon-check.py")]
         interval    = 60
         timeout     = 30
         retries     = 3
