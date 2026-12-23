@@ -14,11 +14,8 @@ use sqlx::PgPool;
 use tokio::sync::Barrier;
 use uuid::Uuid;
 
-mod support;
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
 
-use support::{run_in_disposable_database, TestResult};
-
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations");
 const GOLD_EVENT_TYPE: &str = "catalog.industrial_complex.gold_pointer.published.v1";
 
 #[tokio::test]
@@ -26,17 +23,17 @@ const GOLD_EVENT_TYPE: &str = "catalog.industrial_complex.gold_pointer.published
 async fn outbox_failure_rolls_back_pointer_source_files_and_event() -> TestResult {
     let suffix = Uuid::now_v7().simple().to_string();
     let label = format!("lakehouse_gold_atomicity_{}", &suffix[..12]);
-    run_in_disposable_database(&label, move |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database(&label, move |admin| async move {
+        let pool = login(&admin, "foundation_api").await?;
         let complex_id = insert_complex(&pool, &suffix).await?;
         let command = publish_command(complex_id, &suffix, "gold-v1", None);
-        let trigger = OutboxFailureTrigger::install(&pool, &suffix).await?;
+        let trigger = OutboxFailureTrigger::install(&admin, &suffix).await?;
         let unit_of_work = PgLakehousePublicationUnitOfWork::new(pool.clone());
 
         let result = unit_of_work
             .publish_industrial_complex_gold_pointer(command.clone())
             .await;
-        trigger.remove(&pool).await?;
+        trigger.remove(&admin).await?;
 
         assert!(result.is_err(), "injected outbox failure must surface");
         assert_eq!(count_pointer(&pool, complex_id).await?, 0);
@@ -56,8 +53,8 @@ async fn outbox_failure_rolls_back_pointer_source_files_and_event() -> TestResul
 async fn concurrent_publish_with_same_expectation_allows_exactly_one_winner() -> TestResult {
     let suffix = Uuid::now_v7().simple().to_string();
     let label = format!("lakehouse_gold_concurrency_{}", &suffix[..12]);
-    run_in_disposable_database(&label, move |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database(&label, move |admin| async move {
+        let pool = login(&admin, "foundation_api").await?;
         let complex_id = insert_complex(&pool, &suffix).await?;
         let unit_of_work = Arc::new(PgLakehousePublicationUnitOfWork::new(pool.clone()));
         let barrier = Arc::new(Barrier::new(3));

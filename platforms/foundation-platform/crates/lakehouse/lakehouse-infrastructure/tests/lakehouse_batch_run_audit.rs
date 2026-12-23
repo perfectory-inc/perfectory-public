@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
+use foundation_disposable_database::{shared_login, TestResult};
 use foundation_shared_kernel::ids::StaffId;
 use lakehouse_application::ports::{
     LakehouseBatchRunAudit, LakehouseBatchRunAuditCommand, LakehouseBatchRunRepository,
@@ -19,15 +20,8 @@ const TEST_ADVISORY_LOCK_KEY: i64 = 0x6c61_6b65_686f_7573;
 const TEST_INPUT_PREFIX: &str = "/workspace/scripts/lakehouse/fixtures/bronze/%";
 const TEST_TARGET_PREFIX: &str = "/workspace/target/lakehouse/smoke/silver/%";
 
-/// Connection for this `#[ignore]`d live suite. A missing `DATABASE_URL` aborts
-/// the test instead of yielding `None`: these tests run only when a harness asked
-/// for them, so an absent database is a provisioning failure — not a reason to
-/// report success.
-async fn pool() -> Result<PgPool, sqlx::Error> {
-    let url =
-        std::env::var("DATABASE_URL").map_err(|error| sqlx::Error::Configuration(error.into()))?;
-
-    PgPool::connect(&url).await
+async fn pool() -> TestResult<PgPool> {
+    shared_login("foundation_api").await
 }
 
 async fn lock_lakehouse_batch_run_tests(
@@ -146,7 +140,7 @@ fn parquet_target_path(summary: &SparkRunSummary) -> &str {
 /// mismatched quality-metric set needs Postgres to detect, so this asserts it where an ordinary
 /// test run will see it.
 #[test]
-fn the_fixture_summary_satisfies_the_contract_it_names() -> Result<(), Box<dyn std::error::Error>> {
+fn the_fixture_summary_satisfies_the_contract_it_names() -> TestResult {
     summary("fixture", "2026-05-14T05:27:05Z")?
         .validate_for_contract(&SILVER_INDUSTRIAL_COMPLEXES)?;
     Ok(())
@@ -166,8 +160,7 @@ const fn audit_command(
 
 #[tokio::test]
 #[ignore = "live:postgres: requires local docker stack"]
-async fn records_validated_spark_run_summary_for_lakehouse_audit(
-) -> Result<(), Box<dyn std::error::Error>> {
+async fn records_validated_spark_run_summary_for_lakehouse_audit() -> TestResult {
     let pool = pool().await?;
     let _lock_tx = lock_lakehouse_batch_run_tests(&pool).await?;
     clear_test_lakehouse_batch_runs(&pool).await?;
@@ -224,8 +217,7 @@ async fn records_validated_spark_run_summary_for_lakehouse_audit(
 
 #[tokio::test]
 #[ignore = "live:postgres: requires local docker stack"]
-async fn loads_latest_promotion_candidate_from_validated_audit_rows(
-) -> Result<(), Box<dyn std::error::Error>> {
+async fn loads_latest_promotion_candidate_from_validated_audit_rows() -> TestResult {
     let pool = pool().await?;
     let _lock_tx = lock_lakehouse_batch_run_tests(&pool).await?;
     clear_test_lakehouse_batch_runs(&pool).await?;
@@ -277,8 +269,7 @@ async fn loads_latest_promotion_candidate_from_validated_audit_rows(
 
 #[tokio::test]
 #[ignore = "live:postgres: requires local docker stack"]
-async fn re_recording_an_older_batch_does_not_make_it_the_latest_candidate(
-) -> Result<(), Box<dyn std::error::Error>> {
+async fn re_recording_an_older_batch_does_not_make_it_the_latest_candidate() -> TestResult {
     let pool = pool().await?;
     let _lock_tx = lock_lakehouse_batch_run_tests(&pool).await?;
     clear_test_lakehouse_batch_runs(&pool).await?;

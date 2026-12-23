@@ -10,14 +10,16 @@
 //! at nothing.
 
 use foundation_api::{probe_schema, SchemaReadiness, MIGRATOR};
-use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_disposable_database::{
+    login, run_in_disposable_database, run_in_production_database, TestResult,
+};
 use sqlx::postgres::PgPoolOptions;
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_fully_migrated_database_is_ready() -> TestResult {
-    run_in_disposable_database("schema_probe_ready", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("schema_probe_ready", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
 
         let probe = probe_schema(&pool).await;
 
@@ -36,8 +38,8 @@ async fn a_fully_migrated_database_is_ready() -> TestResult {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_database_missing_one_migration_is_behind() -> TestResult {
-    run_in_disposable_database("schema_probe_behind", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("schema_probe_behind", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         // Plant the incident: the ledger says the newest migration never ran. This is exactly
         // what a deployment that skipped `foundation-migrate` looks like to the probe — rows
         // behind the binary. Deleting from the ledger only, not dropping objects, is enough:
@@ -46,7 +48,7 @@ async fn a_database_missing_one_migration_is_behind() -> TestResult {
             "DELETE FROM _sqlx_migrations
              WHERE version = (SELECT max(version) FROM _sqlx_migrations)",
         )
-        .execute(&pool)
+        .execute(&admin)
         .await?;
 
         let probe = probe_schema(&pool).await;

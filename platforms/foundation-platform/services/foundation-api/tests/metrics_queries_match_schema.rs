@@ -4,17 +4,17 @@
 //! `catalog.bronze_object.payload_size_bytes`; the column is `size_bytes`. `/metrics` turns a failed
 //! query into no rows, so from its first day no `foundation_platform_ingestion_run_*` series existed
 //! and the stale, failed and slow ingestion alerts could never fire (2026-11-07 readiness sweep).
-//! PostgreSQL resolves every column when it parses a query, so running each one on the empty migrated
-//! database is enough to refuse a wrong name in CI.
+//! PostgreSQL resolves every column when it parses a query, so running each one on the empty production
+//! database, as the role the API logs in as, is enough to refuse a wrong name or a missing grant in CI.
 
-use foundation_api::{METRICS_QUERIES, MIGRATOR};
-use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_api::METRICS_QUERIES;
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn every_metrics_query_runs_on_the_migrated_schema() -> TestResult {
-    run_in_disposable_database("metrics_queries_schema", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("metrics_queries_schema", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         for (name, sql) in METRICS_QUERIES {
             sqlx::query(sql).fetch_all(&pool).await.map_err(|error| {
                 format!("the {name} metrics query does not run on the migrated schema: {error}")
@@ -28,8 +28,8 @@ async fn every_metrics_query_runs_on_the_migrated_schema() -> TestResult {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn the_incidents_column_is_refused() -> TestResult {
-    run_in_disposable_database("metrics_queries_refuse", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("metrics_queries_refuse", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
         let (_, ingestion) = METRICS_QUERIES
             .into_iter()
             .find(|(name, _)| *name == "ingestion runs")

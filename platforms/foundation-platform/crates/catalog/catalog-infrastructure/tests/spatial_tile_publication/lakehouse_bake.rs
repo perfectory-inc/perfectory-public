@@ -41,9 +41,9 @@ async fn fallback(pool: &PgPool) -> TestResult<(Option<Uuid>, Option<Uuid>)> {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_lakehouse_bake_serves_a_new_revision_and_leaves_no_fallback() -> TestResult {
-    run_in_disposable_database("tile_lakehouse_bake", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let (_dynamic, original) = seed_static_release(&pool).await?;
+    run_in_production_database("tile_lakehouse_bake", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
+        let (_dynamic, original) = seed_static_release(&admin, &pool).await?;
         let input = published_unit(&original, "complex")?;
         assert!(
             fallback(&pool).await?.0.is_some(),
@@ -138,9 +138,9 @@ async fn a_lakehouse_bake_serves_a_new_revision_and_leaves_no_fallback() -> Test
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_lakehouse_bake_refuses_the_same_snapshot_a_stale_input_and_a_dynamic_input() -> TestResult
 {
-    run_in_disposable_database("tile_lakehouse_bake_refusals", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let (dynamic, original) = seed_static_release(&pool).await?;
+    run_in_production_database("tile_lakehouse_bake_refusals", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
+        let (dynamic, original) = seed_static_release(&admin, &pool).await?;
         let input = published_unit(&original, "complex")?;
         let lifecycle =
             VectorTileBuildLifecycle::new(Arc::new(PgCatalogUnitOfWork::new(pool.clone())));
@@ -177,9 +177,9 @@ async fn a_lakehouse_bake_refuses_the_same_snapshot_a_stale_input_and_a_dynamic_
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_lakehouse_bake_rebakes_the_served_snapshot_only_under_a_new_recipe() -> TestResult {
-    run_in_disposable_database("tile_lakehouse_bake_recipe", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let (_dynamic, original) = seed_static_release(&pool).await?;
+    run_in_production_database("tile_lakehouse_bake_recipe", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
+        let (_dynamic, original) = seed_static_release(&admin, &pool).await?;
         let input = published_unit(&original, "complex")?;
         let uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
         let lifecycle = VectorTileBuildLifecycle::new(uow.clone());
@@ -276,9 +276,9 @@ async fn a_lakehouse_bake_rebakes_the_served_snapshot_only_under_a_new_recipe() 
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn direct_sql_cannot_rebind_a_lakehouse_bake_to_another_source_or_change_its_inputs(
 ) -> TestResult {
-    run_in_disposable_database("tile_lakehouse_bake_schema", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let (_dynamic, original) = seed_static_release(&pool).await?;
+    run_in_production_database("tile_lakehouse_bake_schema", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
+        let (_dynamic, original) = seed_static_release(&admin, &pool).await?;
         let input = published_unit(&original, "complex")?;
         let lifecycle = VectorTileBuildLifecycle::new(Arc::new(PgCatalogUnitOfWork::new(pool.clone())));
         let build_job_id: VectorTileBuildJobId = lifecycle
@@ -361,9 +361,9 @@ fn silver_bake_command(
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_bake_of_a_silver_snapshot_anchors_its_revision_to_that_snapshot() -> TestResult {
-    run_in_disposable_database("tile_lakehouse_bake_silver", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let (_dynamic, original) = seed_static_release(&pool).await?;
+    run_in_production_database("tile_lakehouse_bake_silver", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
+        let (_dynamic, original) = seed_static_release(&admin, &pool).await?;
         let input = published_unit(&original, "complex")?;
         let input_row = release_json(&pool, input.active_release_id).await?;
         let uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
@@ -443,9 +443,9 @@ async fn a_bake_of_a_silver_snapshot_anchors_its_revision_to_that_snapshot() -> 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_silver_bake_without_its_record_or_over_the_inputs_source_is_refused() -> TestResult {
-    run_in_disposable_database("tile_lakehouse_bake_silver_refusals", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let (_dynamic, original) = seed_static_release(&pool).await?;
+    run_in_production_database("tile_lakehouse_bake_silver_refusals", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
+        let (_dynamic, original) = seed_static_release(&admin, &pool).await?;
         let input = published_unit(&original, "complex")?;
         let lifecycle =
             VectorTileBuildLifecycle::new(Arc::new(PgCatalogUnitOfWork::new(pool.clone())));
@@ -549,11 +549,11 @@ async fn a_silver_bake_without_its_record_or_over_the_inputs_source_is_refused()
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_parcels_bake_without_a_silver_snapshot_does_not_start() -> TestResult {
-    run_in_disposable_database(
+    run_in_production_database(
         "tile_lakehouse_bake_parcels_needs_silver",
-        |pool| async move {
-            MIGRATOR.run(&pool).await?;
-            let (_dynamic, original) = seed_static_release(&pool).await?;
+        |admin| async move {
+            let pool = login(&admin, PUBLISHER).await?;
+            let (_dynamic, original) = seed_static_release(&admin, &pool).await?;
             let input = published_unit(&original, "complex")?;
             // Nothing references unit_key, so the seeded unit can stand in for parcels.
             sqlx::query(

@@ -18,8 +18,8 @@ use super::*;
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_publication_unit_key_is_spelled_the_same_way_in_both_languages() -> TestResult {
-    run_in_disposable_database("unit_key_spelling", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("unit_key_spelling", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
 
         let long = "a".repeat(128);
         let too_long = "a".repeat(129);
@@ -108,8 +108,8 @@ fn admitted_values(constraint: &str, definition: &str) -> Vec<String> {
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_database_vocabulary_is_spelled_the_same_way_in_both_languages() -> TestResult {
-    run_in_disposable_database("database_vocabulary", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("database_vocabulary", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
 
         let vocabularies: [(&str, Vec<&str>); 5] = [
             (
@@ -190,8 +190,8 @@ async fn a_database_vocabulary_is_spelled_the_same_way_in_both_languages() -> Te
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_command_answers_with_a_manifest_in_both_languages_or_in_neither() -> TestResult {
-    run_in_disposable_database("manifest_outcome", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("manifest_outcome", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
 
         let manifest_id = Uuid::new_v4();
         sqlx::query(
