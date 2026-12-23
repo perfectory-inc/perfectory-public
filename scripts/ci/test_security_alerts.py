@@ -9,6 +9,7 @@ import io
 import os
 import pathlib
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 spec = importlib.util.spec_from_file_location("security_alerts", pathlib.Path(__file__).with_name("security_alerts.py"))
@@ -26,29 +27,16 @@ def scanning_alert(security: str | None, severity: str = "error") -> dict:
     return {"rule": {"security_severity_level": security, "severity": severity}}
 
 
-def run(run_id: int, created: str) -> dict:
-    return {"id": run_id, "created_at": created}
-
-
 class FakeGitHub:
     """Answers by path; a path it does not know is GitHub unreadable."""
 
-    def __init__(self, dependabot=(), scanning=(), schedule=(), dispatch=(), jobs=None, notes=None) -> None:
+    def __init__(self, dependabot=(), scanning=(), scanned_days_ago=1) -> None:
         self.answers = {
             f"repos/{REPO}/dependabot/alerts?state=open&per_page=100": list(dependabot),
             f"repos/{REPO}/code-scanning/alerts?state=open&ref=refs/heads/main&per_page=100": list(scanning),
+            f"repos/{REPO}/code-scanning/analyses?ref=refs/heads/main&tool_name=osv-scanner&per_page=1": [
+                {"created_at": f"{datetime.now(timezone.utc) - timedelta(days=scanned_days_ago):%Y-%m-%dT%H:%M:%SZ}"}],
         }
-        for event, runs in (("schedule", schedule), ("workflow_dispatch", dispatch)):
-            self.answers[f"repos/{REPO}/actions/workflows/dependency-advisories.yml/runs"
-                         f"?branch=main&event={event}&status=completed&per_page=3"] = {"workflow_runs": list(runs)}
-        for run_id, conclusion in (jobs or {}).items():
-            self.answers[f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100"] = {"jobs": [
-                {"id": run_id * 10, "name": "Cargo advisories", "conclusion": conclusion},
-                {"id": run_id * 10 + 1, "name": "OSV scan of main (code scanning)", "conclusion": "success"}]}
-        for run_id, messages in (notes or {}).items():
-            self.answers[f"repos/{REPO}/check-runs/{run_id * 10}/annotations?per_page=100"] = [
-                {"annotation_level": "failure", "title": "advisory", "message": message} for message in messages
-            ] + [{"annotation_level": "failure", "title": None, "message": "Process completed with exit code 1."}]
 
     def __call__(self, path: str, paginate: bool = False) -> object:
         if path not in self.answers:
@@ -66,44 +54,26 @@ def verdict(github: FakeGitHub) -> tuple[int, list[str]]:
 
 class SecurityAlertsTest(unittest.TestCase):
     def test_nothing_open_is_green(self) -> None:
-        self.assertEqual(verdict(FakeGitHub(schedule=[run(1, "2026-12-04T00:00:00Z")], jobs={1: "success"})), (0, []))
+        self.assertEqual(verdict(FakeGitHub()), (0, []))
 
     def test_open_alerts_are_counted_by_source_and_severity_in_severity_order(self) -> None:
         github = FakeGitHub(
             dependabot=[dependabot_alert("medium"), dependabot_alert("high"), dependabot_alert("high")],
-            scanning=[scanning_alert("high"), scanning_alert(None, "warning"), scanning_alert("critical")],
-            schedule=[run(1, "2026-12-04T00:00:00Z")], jobs={1: "success"})
+            scanning=[scanning_alert("high"), scanning_alert(None, "warning"), scanning_alert("critical")])
         self.assertEqual(verdict(github), (1, [
             "::error title=security-alert-count::2",
             "::error title=security-alert::dependabot: high 2, medium 1",
             "::error title=security-alert::code-scanning: critical 1, high 1, warning 1",
         ]))
 
-    def test_the_cargo_check_names_its_advisories_from_mains_newest_whole_tree_run(self) -> None:
-        # The manual run is newer than the nightly; a run's own annotations already name the advisories.
-        github = FakeGitHub(schedule=[run(1, "2026-12-03T21:41:00Z")], dispatch=[run(2, "2026-12-04T01:00:00Z")],
-                            jobs={1: "success", 2: "failure"},
-                            notes={2: ["RUSTSEC-2099-0002 cargo:b", "RUSTSEC-2099-0001 cargo:a"]})
-        self.assertEqual(verdict(github), (1, [
+    def test_an_osv_scan_that_stopped_is_a_finding(self) -> None:
+        self.assertEqual(verdict(FakeGitHub(scanned_days_ago=4)), (1, [
             "::error title=security-alert-count::1",
-            "::error title=security-alert::cargo-advisories: 2 (RUSTSEC-2099-0001 cargo:a, RUSTSEC-2099-0002 cargo:b)",
+            "::error title=security-alert::osv-scan: no scan of main in 3 days (dependency-advisories.yml)",
         ]))
 
-    def test_a_cargo_run_that_failed_before_the_check_spoke_leaves_the_one_before(self) -> None:
-        github = FakeGitHub(schedule=[run(1, "2026-12-03T21:41:00Z"), run(2, "2026-12-04T21:41:00Z")],
-                            jobs={1: "success", 2: "failure"}, notes={2: []})
-        self.assertEqual(verdict(github), (0, []))
-
-    def test_a_cargo_check_silent_for_every_run_read_is_a_finding(self) -> None:
-        runs = [run(n, f"2026-12-0{n}T21:41:00Z") for n in (1, 2, 3)]
-        github = FakeGitHub(schedule=runs, jobs={1: "cancelled", 2: "failure", 3: "skipped"}, notes={2: []})
-        code, lines = verdict(github)
-        self.assertEqual(code, 1)
-        self.assertIn("cargo-advisories: no verdict in main's last 3 nightly or manual runs", lines[1])
-
     def test_github_unreadable_fails_without_a_count_so_the_verdict_before_stands(self) -> None:
-        github = FakeGitHub(dependabot=[dependabot_alert("high")], schedule=[run(1, "2026-12-04T00:00:00Z")],
-                            jobs={1: "success"})
+        github = FakeGitHub(dependabot=[dependabot_alert("high")])
         del github.answers[f"repos/{REPO}/code-scanning/alerts?state=open&ref=refs/heads/main&per_page=100"]
         self.assertEqual(verdict(github), (1, []))
 

@@ -34,25 +34,7 @@ pub struct R2ReadRequestMetrics {
     get_requests: Arc<AtomicU64>,
 }
 
-impl R2ReadRequestMetrics {
-    /// Returns the actual number of S3 `HeadObject` requests attempted.
-    #[must_use]
-    pub fn head_request_count(&self) -> u64 {
-        self.head_requests.load(Ordering::Relaxed)
-    }
-
-    /// Returns the actual number of S3 ranged `GetObject` requests attempted, including retries.
-    #[must_use]
-    pub fn get_request_count(&self) -> u64 {
-        self.get_requests.load(Ordering::Relaxed)
-    }
-
-    /// Returns all R2 read requests attempted by the logical reader.
-    #[must_use]
-    pub fn total_request_count(&self) -> u64 {
-        self.head_request_count() + self.get_request_count()
-    }
-}
+impl R2ReadRequestMetrics {}
 
 /// A cloneable `Read + Seek` facade backed by bounded object byte ranges.
 ///
@@ -126,12 +108,6 @@ impl R2SeekableObjectReader {
     #[must_use]
     pub fn object_bytes(&self) -> u64 {
         self.backend.len()
-    }
-
-    /// Returns shared request counters for this reader and every clone derived from it.
-    #[must_use]
-    pub fn request_metrics(&self) -> R2ReadRequestMetrics {
-        self.metrics.clone()
     }
 
     const fn buffer_contains_position(&self) -> bool {

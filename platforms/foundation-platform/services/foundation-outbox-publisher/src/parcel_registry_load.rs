@@ -44,12 +44,6 @@ fn sido(text: &str) -> Vec<String> {
     text.split(',').map(str::to_owned).collect()
 }
 
-/// `command` with what the lane needs from its environment: the configurations [`open`] loads. For
-/// describing only (never parsed).
-pub(crate) fn settings(command: clap::Command) -> clap::Command {
-    LakehouseRead::settings(LakehouseDataCommitter::settings(command))
-}
-
 struct Opened {
     committer: LakehouseDataCommitter,
     catalog: IcebergRestCatalog,

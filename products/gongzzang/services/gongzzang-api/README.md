@@ -35,8 +35,6 @@ curl http://localhost:8080/healthz
 CI와 같은 명령은 모노레포 루트의 `cargo xtask verify gongzzang`이다(DB 없는 시험 묶음; 단계 정의 정본은
 `tools/xtask`). DB가 필요한 저장소 통합 시험은 `cargo xtask integration gongzzang postgres`.
 
-Docker 실행 틀(모노레포 루트): `bash scripts/verify/cargo-verify.sh products/gongzzang`
-
 ## 생성 산출물 경로
 
 - **트래픽/인증 정책**: `cargo run -p gongzzang-api --bin generate-traffic-auth-policy` —

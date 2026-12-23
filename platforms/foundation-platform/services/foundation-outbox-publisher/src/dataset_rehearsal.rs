@@ -327,7 +327,9 @@ fn measured(connection: &Connection) -> anyhow::Result<Measured> {
 fn built_file(work: &Path, rows: &str) -> anyhow::Result<String> {
     Ok(format!(
         "'{}'",
-        crate::gold_takeover_sides::sql_path(&work.join(format!("{rows}.parquet")))?
+        foundation_publisher_silver::duckdb_parquet_stage::sql_path(
+            &work.join(format!("{rows}.parquet"))
+        )?
     ))
 }
 

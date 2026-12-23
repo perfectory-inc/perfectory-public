@@ -15,9 +15,9 @@ spent the 5,000-an-hour API limit every thread shares; one read an empty run lis
 - the runs of exactly that SHA are watched one at a time, `gh run watch -i 60` (at most one API call a minute);
 - no run found, a GitHub error or the rate limit stops with exit 2: no answer is never a pass;
 - any run that did not succeed stops with exit 1 and names it;
-- `--land` then rebases onto origin/main, runs the few-second guards again on the rebased HEAD (a commit main took
-  while the branch's CI ran can break them: 2026-12-21 two branches each passed migration-naming and main got one
-  migration version twice) and pushes HEAD to main, three tries when another thread moved main first;
+- `--land` then rebases onto origin/main, refuses a change to a file a database or a served document already holds
+  (KEPT) and a migration version main took meanwhile (2026-12-21: two branches each passed and main got one version
+  twice), and pushes HEAD to main, three tries when another thread moved main first;
   once the launch gate is on (tools/github/main-launch-gate.json, read from main's live rules, not the file), it opens
   the branch's pull request instead, asks GitHub to merge it through the merge queue, and waits until it is merged;
 - `--pre-push` (the pre-push hook, the refs on stdin) refuses any other push to main: 2026-12-20 a commit pushed
@@ -29,10 +29,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
@@ -48,10 +48,11 @@ PASSING = frozenset({"success", "skipped", "neutral"})
 # What land() sets on its own push to main, which --pre-push lets through.
 LAND_ENV = "PERFECTORY_LAND"
 ROOT = Path(__file__).resolve().parents[2]
-# What land() runs again on the rebased HEAD: guards of a few seconds only, so a land stays as fast as its push.
-REBASED_GUARDS = ("scripts/guard/migration-naming.sh", "scripts/guard/migrations-go-forward-only.sh")
-# Found on PATH: Windows looks in System32 before PATH, where bash.exe is WSL's, not Git's.
-BASH = shutil.which("bash") or "bash"
+MIGRATIONS = ":(glob)**/migrations/*.sql"
+# What a branch may add to and never edit, rename or delete. A database that applied a migration refuses every deploy
+# once the file differs (sqlx VersionMismatch, VersionMissing: 2026-12-21, hours), and documents are served under the
+# recorded by-PNU version (#746 added fields without a new one).
+KEPT = (MIGRATIONS, "platforms/foundation-platform/contracts/by-pnu-documents")
 
 
 class NoAnswer(Exception):
@@ -62,8 +63,8 @@ class QueueRefused(Exception):
     """The merge queue dropped the pull request: a verdict, like a failed run."""
 
 
-class GuardFailed(Exception):
-    """A guard failed on HEAD rebased onto main: a verdict, like a failed run."""
+class Refused(Exception):
+    """HEAD rebased onto main breaks what main already holds: a verdict, like a failed run."""
 
 
 def run(*args: str, check: bool = True, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -107,16 +108,25 @@ def wait(branch: str, sha: str) -> list[dict]:
             run("gh", "run", "watch", str(r["databaseId"]), "-i", str(INTERVAL_SECONDS), check=False)
 
 
+def keep_what_main_holds() -> None:
+    edited = run("git", "diff", "--no-renames", "--diff-filter=a", "--name-only", "origin/main...HEAD", "--", *KEPT).stdout.split()
+    held = run("git", "ls-files", "--", MIGRATIONS).stdout.split()
+    # A folder with no migration left went with its service; the last one of a service that still runs breaks its image, which copies them.
+    folders = {path.rsplit("/", 1)[0] for path in held}
+    edited = [path for path in edited if not path.endswith(".sql") or path.rsplit("/", 1)[0] in folders]
+    if edited:
+        raise Refused(f"main already holds these; restore them and add a new file instead: {' '.join(edited)}")
+    versions = Counter((path.rsplit("/", 1)[0], path.rsplit("/", 1)[1].split("_")[0]) for path in held)
+    twice = [f"{folder}/{version}" for (folder, version), count in versions.items() if count > 1]
+    if twice:
+        raise Refused(f"two migrations hold one version, move this branch's to a new one: {' '.join(twice)}")
+
+
 def land() -> str:
     for _ in range(LAND_TRIES):
         run("git", "fetch", "-q", "origin", "main")
         run("git", "rebase", "origin/main")
-        for guard in REBASED_GUARDS:
-            env = {**os.environ, "CHANGE_SCOPE_BASE": "origin/main", "CHANGE_SCOPE_HEAD": "HEAD"}
-            checked = run(BASH, str(ROOT / guard), check=False, env=env)
-            if checked.returncode != 0:
-                raise GuardFailed(f"{guard} on HEAD rebased onto main, nothing pushed: "
-                                  f"{redact(checked.stderr or checked.stdout).strip()[-600:]}")
+        keep_what_main_holds()
         pushed = run("git", "push", "origin", "HEAD:main", check=False, env={**os.environ, LAND_ENV: "ci_wait"})
         if pushed.returncode == 0:
             return run("git", "rev-parse", "HEAD").stdout.strip()
@@ -195,7 +205,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.land:
             print(f"ci-wait: landed {(queue(branch) if gate_on() else land())[:10]} on main")
         return 0
-    except (QueueRefused, GuardFailed) as error:
+    except (QueueRefused, Refused) as error:
         print(f"ci-wait: FAIL {error}", file=sys.stderr)
         return 1
     except NoAnswer as error:

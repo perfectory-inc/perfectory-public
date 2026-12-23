@@ -213,7 +213,7 @@ mod tests {
     }
 
     fn record() -> Result<MapEditRecord, Box<dyn std::error::Error>> {
-        // The reserved synthetic coordinate namespace of scripts/guard/public-fixture-safety.py.
+        // The reserved synthetic coordinate namespace of tools/semgrep/rules/public-repository-safety.yml.
         let geometry = MapEditGeometry::parse(json!({"type": "Polygon", "coordinates": [[
             [127.123, 36.123], [127.1239, 36.123], [127.1239, 36.1239], [127.123, 36.1239], [127.123, 36.123]
         ]]}))?;

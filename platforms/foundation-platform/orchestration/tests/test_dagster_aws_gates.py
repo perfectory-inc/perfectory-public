@@ -88,7 +88,7 @@ class TheGatesAreChecksOfTheirTables(unittest.TestCase):
         self.assertEqual(set(specs), {(key, gate) for key, gate in named if key in tables and module.commanded(gate)})
         port = dagster.AssetKey(["iceberg", "silver", "port"])
         self.assertTrue(specs[(port, "data_go_kr_file_shrink")].blocking, "a gate that refuses blocks")
-        # Only the host's Trino check judges it: no run of the lane could give it a verdict (addendum 2026-12-11).
+        # Only the table health check judges it: no run of the lane could give it a verdict.
         real_transaction = dagster.AssetKey(["iceberg", "silver", "real_transaction"])
         self.assertIn(real_transaction, tables)
         self.assertNotIn((real_transaction, "parcel_source_resolution"), specs)

@@ -2,7 +2,7 @@
 //! (`foundation_shared_kernel::settings`).
 //!
 //! A command flattens the parts it uses ([`LakehouseBucket`] once, and the key pair it reads or writes with),
-//! so what it says it needs (`describe-requirements`) is what clap refuses it without. A caller its command
+//! so what it declares is what clap refuses it without. A caller its command
 //! does not give them to yet loads them from the environment with the same declaration
 //! (`R2ObjectStorageConfig::from_env`, [`LakehouseWriterSettings`]).
 

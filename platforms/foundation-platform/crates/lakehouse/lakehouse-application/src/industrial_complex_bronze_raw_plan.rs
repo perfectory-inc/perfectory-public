@@ -25,6 +25,7 @@ use serde_json::{Map as JsonMap, Value as JsonValue};
 use thiserror::Error;
 
 use crate::industrial_complex_hierarchy_plan::ComplexHierarchy;
+use crate::silver_quality::{optional_string_json, timestamp_json};
 
 /// Number of unresolved complex codes named in a [`IndustrialComplexBronzeRawPlanError`] message.
 const MISSING_ADDRESS_SAMPLE_LIMIT: usize = 5;
@@ -1074,10 +1075,6 @@ fn month_text(value: &str) -> Option<String> {
     (1..=12).contains(&month_number).then(|| value.to_owned())
 }
 
-fn optional_string_json(value: Option<&String>) -> JsonValue {
-    value.map_or(JsonValue::Null, |value| JsonValue::String(value.clone()))
-}
-
 fn optional_str_json(value: Option<&str>) -> JsonValue {
     value.map_or(JsonValue::Null, |value| JsonValue::String(value.to_owned()))
 }
@@ -1087,10 +1084,6 @@ fn optional_text(value: Option<&str>) -> Option<String> {
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
-}
-
-fn timestamp_json(value: DateTime<Utc>) -> String {
-    value.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 fn require_text(label: &str, value: &str) -> Result<String, IndustrialComplexBronzeRawPlanError> {

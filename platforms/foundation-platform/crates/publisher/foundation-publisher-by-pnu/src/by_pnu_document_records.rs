@@ -5,7 +5,7 @@
 //! version than the base holds. A document that gains, loses or renames a field under the same
 //! version is weighed as a patch of every PNU and stops at the mass-change brake (#746 did that).
 //! So a change of fields is a new version, and a version's record never changes
-//! (`scripts/guard/by-pnu-document-records-are-append-only.sh`).
+//! (`scripts/ci/ci_wait.py` refuses to land one).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -130,10 +130,9 @@ fn pack_shape(
     for (path, required) in shape_of::<Source<'static>>()? {
         shape.insert(format!("source.{path}"), required);
     }
-    // A kind line's latency baseline is its host.
     let host = hosts
-        .get(lane.latency_baseline_lane.as_str())
-        .with_context(|| format!("{name}: no host document {}", lane.latency_baseline_lane))?;
+        .get(lane.documents_follow_lane.as_str())
+        .with_context(|| format!("{name}: no host document {}", lane.documents_follow_lane))?;
     let mut held = Vec::new();
     for (field, column) in fields(lane) {
         let required = lane
@@ -154,7 +153,7 @@ fn pack_shape(
         ensure!(
             host.contains_key(field),
             "{name}: {column} is no section of the {} document; name the type that writes it",
-            lane.latency_baseline_lane
+            lane.documents_follow_lane
         );
         for (path, required) in host.iter().filter(|(path, _)| is_under(path, field)) {
             shape.insert(path.clone(), *required);

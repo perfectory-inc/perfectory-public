@@ -26,7 +26,7 @@ fn pnu(i: u32, j: u32) -> String {
 }
 
 /// The south-west corner of the drawing, the repository's reserved synthetic coordinates
-/// (scripts/guard/public-fixture-safety.py), and one drawing unit in degrees: the whole drawing is
+/// (tools/semgrep/rules/public-repository-safety.yml), and one drawing unit in degrees: the whole drawing is
 /// 45 by 50 units, inside the reserved 0.001 degree square. Membership is by share, so the scale
 /// does not change which zones a parcel lists.
 const ORIGIN: (f64, f64) = (127.123, 36.123);

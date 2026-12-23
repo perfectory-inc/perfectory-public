@@ -132,8 +132,9 @@ jobs:
       # Native replacements for the deleted graph-build frontend targets
       # (frontend_lint / frontend_typecheck / frontend_unit_test /
       #  frontend_build / frontend_bundle / frontend_e2e).
-      - name: Biome check
-        run: pnpm biome check .
+      # knip: no file, export or package nothing uses (knip.jsonc).
+      - name: Biome check and unused code
+        run: pnpm lint
 
       # The pre-commit hook lints staged files only; this lints them all.
       - name: Markdown lint
@@ -175,50 +176,20 @@ jobs:
       - name: Bundle size
         run: pnpm --filter=@gongzzang/web run test:bundle
 
-      # scripts/ci/apt-install.sh keeps the .deb files it had to download here; a hit installs this
-      # job's packages with no network (the 2026-11-11 Ubuntu mirror outage).
-      - name: Restore apt package cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/apt
-          key: apt-packages-v1-${{ runner.os }}-${{ github.job }}
-          restore-keys: apt-packages-v1-${{ runner.os }}-${{ github.job }}-
-      # Playwright names the system packages the browsers lack (`install-deps --dry-run` simulates the
-      # install against the image's own package lists, offline, and exits 1 when some are missing);
-      # scripts/ci/apt-install.sh installs them. `--with-deps` ran its own apt-get update, which the
-      # 2026-11-11 mirror outage failed. Measured before: nine font packages, 21.1 MB, every run.
-      - name: Install the browsers
+      # The browsers run in Playwright's own image, which holds what they load (WebKit wants 181 Debian packages); the
+      # tests and the web stay on the runner. The image is of the tests' version, by the digest of the version contract.
+      - name: Start the browsers
         shell: bash
         working-directory: e2e
         run: |
           set -euo pipefail
           pnpm install --frozen-lockfile
-          status=0
-          plan="$(pnpm exec playwright install-deps --dry-run chromium webkit 2>&1)" || status=$?
-          printf '%s\n' "$plan"
-          if grep -q 'All system dependencies are installed' <<<"$plan"; then
-            packages=""
-          elif [ "$status" -eq 1 ] && grep -q '^Missing system dependencies' <<<"$plan"; then
-            packages="$(sed -n 's/^  \([a-z0-9][a-z0-9.+-]*\)$/\1/p' <<<"$plan")"
-          else
-            echo "::error::playwright install-deps --dry-run gave no package list (exit $status)"
-            exit 1
-          fi
-          if [ -n "$packages" ]; then
-            # shellcheck disable=SC2086 # one package per word
-            bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" $packages
-          fi
-          pnpm exec playwright install chromium webkit
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
-      # Saved from main's runs only, and only when apt-install.sh downloaded a set the
-      # restored cache did not hold.
-      - name: Save apt package cache
-        if: ${{ always() && env.PERFECTORY_APT_CACHE_SAVE != '' && github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/perfectory/apt
-          key: apt-packages-v1-${{ runner.os }}-${{ github.job }}-${{ env.PERFECTORY_APT_CACHE_SAVE }}
+          image="mcr.microsoft.com/playwright:v$(jq -er '.devDependencies["@playwright/test"]' package.json)-noble"
+          digest="$(jq -er --arg image "$image" '.container_images[$image]' ../tools/technology-versions.contract.json)"
+          bash ../scripts/ci/docker-pull.sh "$image@$digest"
+          docker run --pull=never --detach --init --ipc=host --network=host --volume "$PWD:/e2e:ro" --workdir /e2e \
+            "$image@$digest" node_modules/.bin/playwright run-server --host 127.0.0.1 --port 3001
+          curl --silent --show-error --output /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:3001/
 
       # The build just made, started as the image starts it (apps/web/Dockerfile), in Chrome and in an iPhone's Safari.
       # What needs a service behind it runs on the release's images (e2e/run.sh).
@@ -232,7 +203,7 @@ jobs:
           sudo tee --append /etc/hosts >/dev/null <<<"127.0.0.1 db.gongzzang.invalid"
           pnpm --dir "$GITHUB_WORKSPACE/e2e" run test:screens
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
+          PW_TEST_CONNECT_WS_ENDPOINT: ws://127.0.0.1:3001/
           DATABASE_URL: postgres://gongzzang:gongzzang-ci@db.gongzzang.invalid:5432/gongzzang?sslmode=disable
 
       - name: Upload Playwright report (on failure)

@@ -1,11 +1,9 @@
-# Image pinning for one Dockerfile, as the pinned Conftest's Dockerfile parser (BuildKit's) reads
-# it: continuations joined, quotes removed, flags split (scripts/guard/check-container-runtime-policy.sh
-# runs it). The immutability rule is the Compose one (`compose.image_is_immutable`).
+# Image pinning for one Dockerfile, as Conftest's Dockerfile parser (BuildKit's) reads it: continuations joined, quotes
+# removed, flags split (lefthook.yml `checks`). The immutability rule is the Compose one (`compose.image_is_immutable`).
 #
-# Prevents: a moved image. A tag without a digest builds whatever the registry serves next, in a
-# FROM, a `COPY --from=<image>`, a `RUN --mount=...,from=<image>` or the `# syntax=` frontend.
-#
-# `data.context.syntax`: the `# syntax=` parser directive, which the parser does not return.
+# Prevents: a moved image. A tag without a digest builds whatever the registry serves next, in a FROM, a
+# `COPY --from=<image>` or a `RUN --mount=...,from=<image>`. The `# syntax=` frontend, which the parser does not return,
+# is the Semgrep rule dockerfile-frontend-is-pinned.
 package dockerfile
 
 import data.compose.image_is_immutable
@@ -57,11 +55,4 @@ deny contains msg if {
 	not earlier_stage(source, index)
 	not image_is_immutable(source)
 	msg := sprintf("%s --from %s: an external stage image needs tag@sha256", [upper(instruction.Cmd), source])
-}
-
-deny contains msg if {
-	syntax := data.context.syntax
-	is_string(syntax)
-	not image_is_immutable(syntax)
-	msg := sprintf("# syntax=%s: the frontend needs tag@sha256", [syntax])
 }

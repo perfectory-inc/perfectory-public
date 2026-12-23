@@ -1,7 +1,7 @@
-//! The building section pack lane end to end on a local store: bake, gate (가) and (나), the
+//! The building section pack lane end to end on a local store: bake, the
 //! first publish, a patch with a changed document and a tombstone (gate 다), a section re-baked
 //! alone and the patches after it, and a planted failure for every gate. PNUs and snapshot ids sit in the repository-reserved synthetic
-//! namespaces (`scripts/guard/public-fixture-safety.py`).
+//! namespaces (`tools/semgrep/rules/public-repository-safety.yml`).
 //!
 //! The same run writes the golden packs and documents the gateway Worker's tests read
 //! (`services/foundation-by-pnu-gateway/test/fixtures/section-packs/`), so the Rust writer and
@@ -20,12 +20,10 @@ use super::super::building_document::{
     self, GoldSnapshotProvenance, BUILDING_DOCUMENT_SCHEMA_VERSION,
 };
 use super::bake::{self, BakeConfig, PackExportSummary};
-use super::equality::{self, EqualityConfig};
-use super::gate::{self, LatencyEvidence, Timings};
-use super::latency::{self, LatencyConfig};
-use super::monitor::{served_sample, Target};
+use super::live;
 use super::publish::{self, ChangeSetPaths, PublishConfig};
 use super::read::{self, PackView, Resolved};
+use super::sample;
 use super::sections::{self, PackDocument, PackProvenance, Renderer, KNOWN_SECTIONS};
 use crate::building_link_evidence::ApprovedBuildingLinks;
 use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
@@ -273,167 +271,13 @@ impl Lane {
         Ok(dir)
     }
 
-    /// Gate (가) over the bake summaries in `summaries`, with the Gold row count stated.
-    fn equality(&self, summaries: &Path, expected: u64) -> anyhow::Result<PathBuf> {
-        let config = EqualityConfig {
-            lane: LANE,
-            summary_dir: summaries.to_path_buf(),
-            generation: 1,
-            expected_documents: expected,
-            evidence_path: self.work.join("equality.json"),
-        };
-        let evidence = equality::verify(&config)?;
-        equality::write_evidence(&config.evidence_path, &evidence)?;
-        Ok(config.evidence_path)
-    }
-
-    /// Live evidence as a probe of the equality evidence's sample would write it.
-    fn latency(
-        &self,
-        equality: &Path,
-        environment: &str,
-        increase_ms: f64,
-    ) -> anyhow::Result<PathBuf> {
-        let (drawn, _) = gate::read::<gate::EqualityEvidence>(equality)?;
-        let policy = section_pack_policy()?;
-        let live = Timings {
-            p50: 40.0,
-            p95: 90.0,
-            p99: 110.0,
-            mean: 45.0,
-            max: 120.0,
-        };
-        let pack = Timings {
-            p50: live.p50 + increase_ms,
-            p95: live.p95 + increase_ms,
-            p99: live.p99 + increase_ms,
-            mean: live.mean + increase_ms,
-            max: live.max + increase_ms,
-        };
-        let size = u64::try_from(policy.cutover_gate.latency_sample_size)?;
-        let increase = gate::Increase::between(&live, &pack);
-        let evidence = LatencyEvidence {
-            schema_version: policy.cutover_gate.evidence_schema_version.clone(),
-            kind: gate::LATENCY_KIND.to_owned(),
-            lane: LANE.unit().to_owned(),
-            pack_generation: 1,
-            live_base_url: "https://buildings.example.test".to_owned(),
-            preview_base_url: "https://preview.example.test".to_owned(),
-            environment: environment.to_owned(),
-            sample_size: size,
-            sample_sha256: drawn.sample_sha256,
-            answered: size,
-            mismatched: 0,
-            failed: 0,
-            increase_p50_ms: increase_ms,
-            increase_p95_ms: increase_ms,
-            live_ms: live,
-            pack_ms: pack,
-            bound_p50_ms: policy.cutover_gate.slo.latency_max_increase_ms.cold.p50,
-            bound_p95_ms: policy.cutover_gate.slo.latency_max_increase_ms.cold.p95,
-            examples: Vec::new(),
-            passed: true,
-            measured_at_utc: "2026-01-01T00:00:00Z".to_owned(),
-            concurrency: 8,
-            cold_answered: size,
-            warm_answered: 0,
-            live_warm_ms: Timings::default(),
-            pack_warm_ms: Timings::default(),
-            failures: std::collections::BTreeMap::new(),
-            server_timing: gate::ServerTimingSummary::default(),
-            worker_cpu: Some(gate::WorkerCpu {
-                script: "foundation-building-gateway-preview".to_owned(),
-                requests: size,
-                cpu_p50_ms: 1.0,
-                cpu_p99_ms: policy.cutover_gate.worker_cpu_p99_max_ms,
-                statuses: [("success".to_owned(), size)].into(),
-                ..gate::WorkerCpu::default()
-            }),
-            bound_cpu_p99_ms: policy.cutover_gate.worker_cpu_p99_max_ms,
-            availability: 1.0,
-            edge_colos: std::collections::BTreeMap::new(),
-            increase_cold_ms: increase,
-            increase_warm_ms: gate::Increase::default(),
-            load: Some(gate::LoadEvidence {
-                sent: size,
-                answered: size,
-                availability: 1.0,
-                worker_cpu: Some(gate::WorkerCpu {
-                    requests: size,
-                    cpu_p99_ms: policy.cutover_gate.worker_cpu_p99_max_ms,
-                    statuses: [("success".to_owned(), size)].into(),
-                    ..gate::WorkerCpu::default()
-                }),
-                ..gate::LoadEvidence::default()
-            }),
-            encodings: [
-                ("live:gzip".to_owned(), size),
-                ("pack:gzip".to_owned(), size),
-            ]
-            .into(),
-            no_gzip: Some(gate::NoGzipEvidence {
-                sent: 200,
-                answered: 200,
-                identity: 200,
-                ..gate::NoGzipEvidence::default()
-            }),
-            cold_read_paths: [(gate::COLD_PATH_R2.to_owned(), size)].into(),
-            cold_live_read_paths: [(gate::COLD_PATH_R2.to_owned(), size)].into(),
-            baseline_lane: None,
-            lane_documents: 0,
-        };
-        let path = self
-            .work
-            .join(format!("latency-{environment}-{increase_ms}.json"));
-        equality::write_evidence(&path, &evidence)?;
-        Ok(path)
-    }
-
-    /// Passing evidence but for where its cold reads came from: all but the bound's worth from
-    /// edge copies, one more than the contract admits.
-    fn latency_from_edge_copies(&self, equality: &Path) -> anyhow::Result<PathBuf> {
-        let passing = self.latency(equality, gate::PRODUCTION_ENVIRONMENT, 0.0)?;
-        let (mut evidence, _) = gate::read::<LatencyEvidence>(&passing)?;
-        let share = section_pack_policy()?
-            .cutover_gate
-            .slo
-            .cold_reads_not_from_r2_max_share;
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            clippy::cast_precision_loss
-        )]
-        let admitted = (evidence.cold_answered as f64 * share).floor() as u64;
-        let edge = admitted + 1;
-        evidence.cold_read_paths = [
-            (gate::COLD_PATH_R2.to_owned(), evidence.cold_answered - edge),
-            ("edge-copy".to_owned(), edge),
-        ]
-        .into();
-        let path = self.work.join("latency-edge-copies.json");
-        equality::write_evidence(&path, &evidence)?;
-        Ok(path)
-    }
-
-    /// Passing evidence but for its object side, which answered from edge copies (or named no
-    /// source, as the production route does): the comparison held R2 reads to cache hits.
-    fn latency_against_a_warm_object_side(&self, equality: &Path) -> anyhow::Result<PathBuf> {
-        let passing = self.latency(equality, gate::PRODUCTION_ENVIRONMENT, 0.0)?;
-        let (mut evidence, _) = gate::read::<LatencyEvidence>(&passing)?;
-        evidence.cold_live_read_paths = [("untimed".to_owned(), evidence.cold_answered)].into();
-        let path = self.work.join("latency-warm-object-side.json");
-        equality::write_evidence(&path, &evidence)?;
-        Ok(path)
-    }
-
     async fn publish(
         &self,
         summaries: PathBuf,
         snapshot: &str,
-        evidence: Option<(PathBuf, PathBuf)>,
         change_set: Option<ChangeSetPaths>,
     ) -> anyhow::Result<crate::by_pnu_section_pack_manifest::SectionPacksState> {
-        self.publish_with(Some(summaries), snapshot, 2, evidence, change_set)
+        self.publish_with(Some(summaries), snapshot, 2, change_set)
             .await
     }
 
@@ -443,7 +287,6 @@ impl Lane {
         summaries: Option<PathBuf>,
         snapshot: &str,
         gold_rows: u64,
-        evidence: Option<(PathBuf, PathBuf)>,
         change_set: Option<ChangeSetPaths>,
     ) -> anyhow::Result<crate::by_pnu_section_pack_manifest::SectionPacksState> {
         let config = PublishConfig {
@@ -453,22 +296,17 @@ impl Lane {
             expected_gold_snapshot: snapshot.to_owned(),
             gold_record_count: Some(gold_rows),
             installed_release: self.release.clone(),
-            equality_evidence: evidence.as_ref().map(|(equality, _)| equality.clone()),
-            latency_evidence: evidence.map(|(_, latency)| latency),
             change_set,
             numbers: None,
         };
         publish::publish(&config, &self.store, &self.gateway.uri()).await
     }
 
-    /// Bakes generation 1 of `rows` and publishes it through both gates: the cut-over.
+    /// Bakes generation 1 of `rows` and publishes it: the lane's first packs.
     async fn cut_over(&self, rows: &[JsonMap<String, JsonValue>]) -> anyhow::Result<()> {
         let base = self.bake(rows, SNAPSHOT, None).await?;
         let summaries = self.summaries("cut-over", &[&base])?;
-        let equality = self.equality(&summaries, 2)?;
-        let latency = self.latency(&equality, gate::PRODUCTION_ENVIRONMENT, 0.0)?;
-        self.publish(summaries, SNAPSHOT, Some((equality, latency)), None)
-            .await?;
+        self.publish(summaries, SNAPSHOT, None).await?;
         Ok(())
     }
 
@@ -545,7 +383,7 @@ fn joined(resolved: Resolved) -> anyhow::Result<Vec<u8>> {
     }
 }
 
-/// The whole cut-over on one lane: packs baked beside the objects, both gates, the first publish,
+/// A lane's first packs: baked beside the objects, published once the gateway and the bake are ready,
 /// then a patch with a changed document and a tombstone. Writes the Worker's golden fixtures.
 #[tokio::test]
 async fn the_building_lane_cuts_over_to_packs_and_patches_them() -> anyhow::Result<()> {
@@ -568,84 +406,20 @@ async fn the_building_lane_cuts_over_to_packs_and_patches_them() -> anyhow::Resu
         "a second snapshot mixed in"
     );
 
-    // Gate (가): the bake compared every document with its object rendering before writing.
+    // The bake compared every document with its object rendering before writing.
     assert_eq!((base.equality.compared, base.equality.equal), (2, 2));
     let summaries = lane.summaries("base", &[&base])?;
-    let equality = lane.equality(&summaries, 2)?;
-    let (evidence, _) = gate::read::<gate::EqualityEvidence>(&equality)?;
-    assert!(evidence.passed, "{evidence:?}");
-    assert_eq!(
-        (
-            evidence.compared,
-            evidence.gold_iceberg_snapshot_id.as_str()
-        ),
-        (2, SNAPSHOT)
-    );
-    // Stated with one more Gold row than was baked, the same summaries do not pass.
-    let short = lane.equality(&summaries, 3)?;
-    assert!(!gate::read::<gate::EqualityEvidence>(&short)?.0.passed);
-    let equality = lane.equality(&summaries, 2)?;
-    // No evidence, simulated latency, a slow pack route, a gateway that does not read the block:
-    // each refuses, and the manifest stays as it was.
+    // One more Gold row than was baked, a paused bake, a gateway that does not read the block: each
+    // refuses, and the manifest stays as it was.
     let before = lane.store.read_manifest().await?.0;
     assert!(lane
-        .publish(summaries.clone(), SNAPSHOT, None, None)
+        .publish_with(Some(summaries.clone()), SNAPSHOT, 3, None)
         .await
         .is_err());
-    let simulated = lane.latency(&equality, "local-simulation", 0.0)?;
-    assert!(lane
-        .publish(
-            summaries.clone(),
-            SNAPSHOT,
-            Some((equality.clone(), simulated)),
-            None
-        )
-        .await
-        .is_err());
-    let slow = lane.latency(&equality, gate::PRODUCTION_ENVIRONMENT, 80.0)?;
-    assert!(lane
-        .publish(
-            summaries.clone(),
-            SNAPSHOT,
-            Some((equality.clone(), slow)),
-            None
-        )
-        .await
-        .is_err());
-    // Fast, but its cold reads came from edge copies an earlier run had left: it measured a cache,
-    // not a first read (2026-10-07), and opens nothing.
-    let cached = lane.latency_from_edge_copies(&equality)?;
-    assert!(lane
-        .publish(
-            summaries.clone(),
-            SNAPSHOT,
-            Some((equality.clone(), cached)),
-            None
-        )
-        .await
-        .is_err());
-    // Fast, but held to an object side that did not read R2 (the production route, warmed by
-    // earlier probes, 2026-10-07): an unfair comparison opens nothing either.
-    let unfair = lane.latency_against_a_warm_object_side(&equality)?;
-    assert!(lane
-        .publish(
-            summaries.clone(),
-            SNAPSHOT,
-            Some((equality.clone(), unfair)),
-            None
-        )
-        .await
-        .is_err());
-    let fast = lane.latency(&equality, gate::PRODUCTION_ENVIRONMENT, 10.0)?;
     // The installed release's bake of this lane is paused (runbook 7절).
     write_installed_release(&lane.release, LANE, true)?;
     let refused = lane
-        .publish(
-            summaries.clone(),
-            SNAPSHOT,
-            Some((equality.clone(), fast.clone())),
-            None,
-        )
+        .publish(summaries.clone(), SNAPSHOT, None)
         .await
         .err()
         .context("a first pack publish over a paused bake was accepted")?;
@@ -653,12 +427,7 @@ async fn the_building_lane_cuts_over_to_packs_and_patches_them() -> anyhow::Resu
     write_installed_release(&lane.release, LANE, false)?;
     serve_capabilities(&lane.gateway, &[1, 2]).await;
     assert!(lane
-        .publish(
-            summaries.clone(),
-            SNAPSHOT,
-            Some((equality.clone(), fast.clone())),
-            None
-        )
+        .publish(summaries.clone(), SNAPSHOT, None)
         .await
         .is_err());
     assert_eq!(
@@ -668,10 +437,8 @@ async fn the_building_lane_cuts_over_to_packs_and_patches_them() -> anyhow::Resu
     );
     serve_capabilities(&lane.gateway, &[1, 2, 3]).await;
 
-    let state = lane
-        .publish(summaries, SNAPSHOT, Some((equality, fast)), None)
-        .await?;
-    assert!(state.cutover.is_some() && state.reflected_gold_snapshot_tag.is_some());
+    let state = lane.publish(summaries, SNAPSHOT, None).await?;
+    assert!(state.reflected_gold_snapshot_tag.is_some());
     let live = lane.live().await?;
     assert_eq!(
         (live.base_generation, live.object_count),
@@ -684,7 +451,7 @@ async fn the_building_lane_cuts_over_to_packs_and_patches_them() -> anyhow::Resu
         object(&rows[0], SNAPSHOT)?
     );
 
-    // Gate (다): patch 1 changes A and deletes B.
+    // Patch 1 changes A and deletes B.
     let changed = changed_row()?;
     let patch = lane
         .bake(
@@ -708,7 +475,6 @@ async fn the_building_lane_cuts_over_to_packs_and_patches_them() -> anyhow::Resu
             Some(patch_dir.clone()),
             NEXT_SNAPSHOT,
             2,
-            None,
             Some(change_set.clone()),
         )
         .await
@@ -726,7 +492,7 @@ async fn the_building_lane_cuts_over_to_packs_and_patches_them() -> anyhow::Resu
         .patches
         .is_empty());
     let state = lane
-        .publish_with(Some(patch_dir), NEXT_SNAPSHOT, 1, None, Some(change_set))
+        .publish_with(Some(patch_dir), NEXT_SNAPSHOT, 1, Some(change_set))
         .await?;
     assert_eq!(state.patches.len(), 1);
     assert_eq!(state.patches[0].units, vec![UNIT.to_owned()]);
@@ -782,7 +548,7 @@ fn write_worker_golden(
         }
     }
     // The served documents are kept as strings, exactly as the object lane served them; the
-    // marker names the fixture's namespace for scripts/guard/public-fixture-safety.py.
+    // marker names the fixture's namespace for tools/semgrep/rules/public-repository-safety.yml.
     let documents = json!({
         "namespace": "synthetic: reserved 99999 PNUs, written by the section pack tests",
         "base": {
@@ -829,16 +595,8 @@ async fn a_large_dong_is_one_pack_read_by_head_and_range() -> anyhow::Result<()>
     assert_eq!(base.packs[0].documents, u64::from(ROWS));
 
     let summaries = lane.summaries("one-pack", &[&base])?;
-    let equality = lane.equality(&summaries, u64::from(ROWS))?;
-    let latency = lane.latency(&equality, gate::PRODUCTION_ENVIRONMENT, 0.0)?;
     let state = lane
-        .publish_with(
-            Some(summaries),
-            SNAPSHOT,
-            u64::from(ROWS),
-            Some((equality, latency)),
-            None,
-        )
+        .publish_with(Some(summaries), SNAPSHOT, u64::from(ROWS), None)
         .await?;
     assert_eq!(
         state.schema_version,
@@ -896,16 +654,8 @@ async fn a_document_past_one_request_is_paged_and_the_lane_still_publishes() -> 
         vec![withheld_key.as_str()]
     );
     let summaries = lane.summaries("paged", &[&base])?;
-    let equality = lane.equality(&summaries, 3)?;
-    let latency = lane.latency(&equality, gate::PRODUCTION_ENVIRONMENT, 0.0)?;
-    lane.publish_with(
-        Some(summaries),
-        SNAPSHOT,
-        3,
-        Some((equality, latency)),
-        None,
-    )
-    .await?;
+    lane.publish_with(Some(summaries), SNAPSHOT, 3, None)
+        .await?;
 
     // The PNU's own path answers page 1; the pack's pages table holds the rest, and all of them
     // join back into the document the Gold row renders.
@@ -945,158 +695,28 @@ async fn a_document_past_one_request_is_paged_and_the_lane_still_publishes() -> 
     Ok(())
 }
 
-/// The sample is a seeded draw: the same PNU always ranks the same, about the contract's rate of
-/// PNUs are candidates, and the live check refuses a sample that is not the equality evidence's.
-#[tokio::test]
-async fn the_live_sample_is_seeded_and_shared_by_both_gates() -> anyhow::Result<()> {
-    let per_million = section_pack_policy()?
-        .cutover_gate
-        .sample_candidates_per_million;
+/// The gate sample is a seeded draw: the same PNU always ranks the same, and about the contract's rate
+/// of PNUs are candidates.
+#[test]
+fn the_gate_sample_is_seeded() -> anyhow::Result<()> {
+    let per_million = section_pack_policy()?.gate_sample.candidates_per_million;
     let mut candidates = 0_u64;
     for n in 0..200_000_u64 {
         let pnu = format!("99999{:010}1{:08}", n % 9_999_999_999, n);
-        assert_eq!(gate::sample_rank(&pnu)?, gate::sample_rank(&pnu)?);
-        candidates += u64::from(gate::is_sample_candidate_at(&pnu, per_million)?);
+        candidates += u64::from(sample::is_sample_candidate_at(&pnu, per_million)?);
     }
     let expected = 200_000 * per_million / 1_000_000;
     assert!(
         candidates > expected / 2 && candidates < expected * 2,
         "{candidates} candidates where about {expected} were expected"
     );
-
-    let rows = vec![spark_row()?, empty_row(PNU_B)];
-    let lane = Lane::serving_objects("sample", &rows).await?;
-    let base = lane.bake(&rows, SNAPSHOT, None).await?;
-    let equality = lane.equality(&lane.summaries("base", &[&base])?, 2)?;
-    let config = |path: &Path, generation: u64| LatencyConfig {
-        lane: LANE,
-        generation,
-        live_base_url: "https://live.example.test".to_owned(),
-        preview_base_url: "https://preview.example.test".to_owned(),
-        equality_evidence: path.to_path_buf(),
-        evidence_path: lane.work.join("latency.json"),
-        concurrency: 1,
-        analytics: None,
-        preview_script: "foundation-building-gateway-preview".to_owned(),
-        load: None,
-        no_gzip_sample_size: 0,
-        sample_units: Vec::new(),
-        lane_documents: 0,
-        baseline: None,
-        run: "r".to_owned(),
-    };
-    let (drawn, _) = gate::read::<gate::EqualityEvidence>(&equality)?;
-    assert_eq!(latency::sample(&config(&equality, 1))?, drawn.sample);
-    assert!(
-        latency::sample(&config(&equality, 2)).is_err(),
-        "another generation's sample"
-    );
-    let mut tampered: serde_json::Value = serde_json::from_slice(&std::fs::read(&equality)?)?;
-    tampered["sample"] = json!([PNU_B]);
-    let tampered_path = lane.work.join("tampered.json");
-    std::fs::write(&tampered_path, serde_json::to_vec(&tampered)?)?;
-    assert!(
-        latency::sample(&config(&tampered_path, 1)).is_err(),
-        "a sample off its digest"
-    );
-
-    // Live evidence of another sample does not open the publish.
-    let other = lane.latency(&equality, gate::PRODUCTION_ENVIRONMENT, 0.0)?;
-    let (mut live, _) = gate::read::<gate::LatencyEvidence>(&other)?;
-    assert!(gate::require_latency(LANE, &live, 1, &drawn).is_ok());
-    live.sample_sha256 = gate::sample_digest(&[PNU_B.to_owned()]);
-    assert!(
-        gate::require_latency(LANE, &live, 1, &drawn).is_err(),
-        "another sample opened the gate"
-    );
-
-    // A refused verdict opens the publish only through a contract waiver pinned to that very
-    // evidence file, and a waiver never accepts a content mismatch.
-    let waiver = section_pack_policy()?
-        .cutover_gate
-        .latency_waivers
-        .first()
-        .context("the contract holds no latency waiver to exercise")?;
-    let waived_lane =
-        ByPnuLane::from_unit(&waiver.lane).context("a waiver names an unknown lane")?;
-    let (mut refused, _) = gate::read::<gate::LatencyEvidence>(&other)?;
-    refused.lane = waived_lane.unit().to_owned();
-    refused.pack_generation = waiver.generation;
-    refused.passed = false;
-    let waive = |evidence: &gate::LatencyEvidence, sha256: &str| {
-        gate::require_latency_or_waiver(waived_lane, evidence, sha256, waiver.generation, &drawn)
-    };
-    assert!(gate::require_latency(waived_lane, &refused, waiver.generation, &drawn).is_err());
-    assert!(waive(&refused, &waiver.latency_evidence_sha256)?.is_some());
-    assert!(
-        waive(&refused, &"0".repeat(64)).is_err(),
-        "a waiver accepted another measurement"
-    );
-    let mut wrong_sample = refused.clone();
-    wrong_sample.sample_sha256 = gate::sample_digest(&[PNU_B.to_owned()]);
-    assert!(
-        waive(&wrong_sample, &waiver.latency_evidence_sha256).is_err(),
-        "a waiver accepted evidence of another sample"
-    );
-    refused.mismatched = 1;
-    assert!(
-        waive(&refused, &waiver.latency_evidence_sha256).is_err(),
-        "a waiver accepted a content mismatch"
-    );
-
-    // The preview Worker's CPU is part of the gate: unmeasured, cut off by the platform, or over
-    // the contract's p99 bound, the evidence does not pass.
-    let (passing, _) = gate::read::<gate::LatencyEvidence>(&other)?;
-    assert!(passing.verdict()?);
-    let mut unmeasured = passing.clone();
-    unmeasured.worker_cpu = None;
-    assert!(!unmeasured.verdict()?, "unmeasured CPU passed");
-    let mut cut_off = passing.clone();
-    if let Some(cpu) = cut_off.worker_cpu.as_mut() {
-        cpu.statuses.insert(gate::EXCEEDED_RESOURCES.to_owned(), 1);
-    }
-    assert!(
-        !cut_off.verdict()?,
-        "an exceededResources invocation passed"
-    );
-    let mut costly = passing;
-    if let Some(cpu) = costly.worker_cpu.as_mut() {
-        cpu.cpu_p99_ms += 0.1;
-    }
-    assert!(!costly.verdict()?, "CPU over the bound passed");
-    let (passing, _) = gate::read::<gate::LatencyEvidence>(&other)?;
-    let mut no_load = passing.clone();
-    no_load.load = None;
-    assert!(!no_load.verdict()?, "a probe without its load phase passed");
-    let mut unavailable = passing.clone();
-    let load = unavailable.load.as_mut().context("no load phase")?;
-    load.failures.insert("http-503".to_owned(), 10);
-    assert!(!unavailable.verdict()?, "a load phase's 503s passed");
-    // Client timeouts the Worker answered pass; a non-success invocation fails, and
-    // so does analytics covering under `analytics_min_coverage` of the reads.
-    let (n, lost) = (passing.sample_size, passing.sample_size / 50);
-    for (recorded, cut, passes) in [(n, 0, true), (n, lost, false), (n * 4 / 5, 0, false)] {
-        let mut read = passing.clone();
-        read.answered -= lost;
-        read.failures.insert("pack:request-timeout".into(), lost);
-        let cpu = read.worker_cpu.as_mut().context("no analytics")?;
-        cpu.requests = recorded;
-        cpu.statuses.insert("success".into(), recorded - cut);
-        assert_eq!(read.verdict()?, passes, "{recorded} {cut}");
-    }
-    let mut slow_tail = passing;
-    slow_tail.increase_cold_ms.p99 = section_pack_policy()?
-        .cutover_gate
-        .slo
-        .latency_max_increase_ms
-        .cold
-        .p99
-        + 1.0;
-    assert!(!slow_tail.verdict()?, "a cold p99 above the bound passed");
+    let ranked = sample::ranked_sample(vec![PNU_A.into(), PNU_B.into(), PNU_A.into()], 5)?;
+    let again = sample::ranked_sample(vec![PNU_B.into(), PNU_A.into()], 1)?;
+    assert_eq!((ranked.len(), &ranked[..1]), (2, &again[..]));
     Ok(())
 }
 
-/// Gate (다) refuses a patch that holds more or less than its change set, and a pack publish
+/// A publish refuses a patch that holds more or less than its change set, and a pack publish
 /// keeps every v2 field the object lane reads.
 #[tokio::test]
 async fn a_patch_must_hold_exactly_its_change_set() -> anyhow::Result<()> {
@@ -1104,10 +724,7 @@ async fn a_patch_must_hold_exactly_its_change_set() -> anyhow::Result<()> {
     let lane = Lane::serving_objects("patch-gate", &rows).await?;
     let base = lane.bake(&rows, SNAPSHOT, None).await?;
     let summaries = lane.summaries("base", &[&base])?;
-    let equality = lane.equality(&summaries, 2)?;
-    let latency = lane.latency(&equality, gate::PRODUCTION_ENVIRONMENT, 0.0)?;
-    lane.publish(summaries, SNAPSHOT, Some((equality, latency)), None)
-        .await?;
+    lane.publish(summaries, SNAPSHOT, None).await?;
     // The patch holds A, but the change set also deletes B: B's tombstone is missing.
     let patch = lane
         .bake(&[changed_row()?], NEXT_SNAPSHOT, Some((1, &[PNU_A], &[])))
@@ -1124,7 +741,6 @@ async fn a_patch_must_hold_exactly_its_change_set() -> anyhow::Result<()> {
         .publish(
             lane.summaries("patch", &[&patch])?,
             NEXT_SNAPSHOT,
-            None,
             Some(change_set)
         )
         .await
@@ -1148,7 +764,7 @@ async fn a_new_generation_is_served_and_patches_follow_it() -> anyhow::Result<()
     assert_eq!((rebaked.equality.compared, rebaked.equality.equal), (2, 2));
     assert_eq!(lane.pack_keys(sections::DOCUMENTS, 2, None).len(), 1);
     let state = lane
-        .publish(lane.summaries("rebake", &[&rebaked])?, SNAPSHOT, None, None)
+        .publish(lane.summaries("rebake", &[&rebaked])?, SNAPSHOT, None)
         .await?;
     let generations = state
         .sections
@@ -1184,7 +800,6 @@ async fn a_new_generation_is_served_and_patches_follow_it() -> anyhow::Result<()
         Some(lane.summaries("patch", &[&patch])?),
         NEXT_SNAPSHOT,
         1,
-        None,
         Some(change_set),
     )
     .await?;
@@ -1193,12 +808,6 @@ async fn a_new_generation_is_served_and_patches_follow_it() -> anyhow::Result<()
         object(&changed, NEXT_SNAPSHOT)?
     );
     assert!(matches!(lane.answer(PNU_B).await?, Resolved::Tombstone));
-    // The hourly monitor reads what the patch wrote though its gate sample has none of it: the
-    // patch's document, never its tombstone.
-    for sample in [vec![], vec![key_of(PNU_B)]] {
-        let chosen = served_sample(&lane.store, sample, 2, &Target::Served).await?;
-        assert_eq!(chosen, [key_of(PNU_A)]);
-    }
 
     // An empty change set: no summaries, only the reflected snapshot moves.
     let before = lane.live().await?.section_packs.context("packs")?;
@@ -1210,7 +819,7 @@ async fn a_new_generation_is_served_and_patches_follow_it() -> anyhow::Result<()
         &[],
     )?;
     let reflected = lane
-        .publish_with(None, LATER_SNAPSHOT, 1, None, Some(empty))
+        .publish_with(None, LATER_SNAPSHOT, 1, Some(empty))
         .await?;
     assert_eq!(reflected.reflected_gold_iceberg_snapshot_id, LATER_SNAPSHOT);
     assert_eq!(
@@ -1225,7 +834,7 @@ async fn a_new_generation_is_served_and_patches_follow_it() -> anyhow::Result<()
         &[],
     )?;
     assert!(
-        lane.publish_with(None, "999990000000000004", 1, None, Some(busy))
+        lane.publish_with(None, "999990000000000004", 1, Some(busy))
             .await
             .is_err(),
         "a change set with changes was reflected without a patch"
@@ -1233,115 +842,10 @@ async fn a_new_generation_is_served_and_patches_follow_it() -> anyhow::Result<()
     Ok(())
 }
 
-/// The first publish holds the Gold row count to the catalog: a stated count must agree.
-#[test]
-fn a_stated_gold_row_count_must_match_the_catalog() -> anyhow::Result<()> {
-    assert_eq!(gate::cross_check(LANE, 5, None, SNAPSHOT)?, 5);
-    assert_eq!(gate::cross_check(LANE, 5, Some(5), SNAPSHOT)?, 5);
-    assert!(gate::cross_check(LANE, 5, Some(6), SNAPSHOT).is_err());
-    Ok(())
-}
-
-/// Gate (나) measures, and refuses a slow or a different pack route. Both routes are local
-/// stand-ins here, so the evidence says `local-simulation` and could never open the gate.
-#[tokio::test]
-async fn the_latency_probe_measures_and_refuses_a_slow_route() -> anyhow::Result<()> {
-    let body = String::from_utf8(object(&spark_row()?, SNAPSHOT)?)?;
-    // The Worker's join prints integral floats as integers; that is the same content.
-    let joined = body.replace("50.0", "50");
-    assert_ne!(body, joined);
-    let prefix = LANE.policy()?.request_path.prefix.clone();
-    // Both stand-ins gzip for a client asking for it, as the edge and the pack Worker do.
-    let route = |delay_ms: u64, answer: String| async move {
-        let server = MockServer::start().await;
-        super::latency_tests::answer_on(&server, 200, delay_ms, answer.as_bytes(), None, true)
-            .await?;
-        anyhow::Ok(server)
-    };
-    // Twenty legal dongs, so every read is cold and the bound's percentiles have samples.
-    let pnus = (0..20)
-        .map(|dong| format!("9999900{dong:03}100000000"))
-        .collect::<Vec<_>>();
-    let work = std::env::temp_dir().join(format!(
-        "foundation-platform-latency-{}",
-        uuid::Uuid::now_v7()
-    ));
-    let config = |live: &MockServer, pack: &MockServer| LatencyConfig {
-        lane: LANE,
-        generation: 1,
-        live_base_url: live.uri(),
-        preview_base_url: pack.uri(),
-        equality_evidence: work.join("unused.json"),
-        evidence_path: work.join("latency.json"),
-        concurrency: 4,
-        analytics: None,
-        preview_script: "foundation-building-gateway-preview".to_owned(),
-        load: None,
-        no_gzip_sample_size: 0,
-        sample_units: Vec::new(),
-        lane_documents: 0,
-        baseline: None,
-        run: "r".to_owned(),
-    };
-    let live = route(5, body.clone()).await?;
-    let close = route(15, joined.clone()).await?;
-    let evidence = latency::probe(&config(&live, &close), &pnus).await?;
-    assert_eq!((evidence.answered, evidence.mismatched), (20, 0));
-    assert_eq!(evidence.environment, "local-simulation");
-    assert!(evidence.increase_p50_ms >= 5.0, "{evidence:?}");
-    let mut drawn_as_probed = gate::EqualityEvidence {
-        schema_version: String::new(),
-        kind: gate::EQUALITY_KIND.to_owned(),
-        lane: LANE.unit().to_owned(),
-        pack_generation: 1,
-        gold_iceberg_snapshot_id: SNAPSHOT.to_owned(),
-        sections: Vec::new(),
-        shards: 1,
-        expected_documents: 1,
-        compared: 1,
-        equal: 1,
-        sample_seed: String::new(),
-        sample: pnus.clone(),
-        sample_sha256: String::new(),
-        sample_units: Vec::new(),
-        passed: true,
-        written_at_utc: String::new(),
-    };
-    drawn_as_probed.sample_sha256 = gate::sample_digest(&pnus);
-    assert_eq!(evidence.sample_sha256, drawn_as_probed.sample_sha256);
-    assert!(
-        gate::require_latency(LANE, &evidence, 1, &drawn_as_probed).is_err(),
-        "a simulation opened the gate"
-    );
-
-    let slow = route(5 + 200, joined).await?;
-    let evidence = latency::probe(&config(&live, &slow), &pnus).await?;
-    assert!(evidence.increase_p95_ms > evidence.bound_p95_ms);
-    assert!(!evidence.verdict()?, "a slow pack route passed");
-
-    let different = route(5, body.replace("101호", "999호")).await?;
-    let evidence = latency::probe(&config(&live, &different), &pnus).await?;
-    assert_eq!(evidence.mismatched, 20);
-    assert!(!evidence.verdict()?, "a different answer passed");
-    assert!(prefix.starts_with('/'));
-    let _ = std::fs::remove_dir_all(work);
-    Ok(())
-}
-
-#[test]
-fn percentiles_are_nearest_rank() {
-    let mut samples = (1..=100).map(f64::from).collect::<Vec<_>>();
-    let timings = latency::timings(&mut samples);
-    assert_eq!((timings.p50, timings.p95, timings.max), (50.0, 95.0, 100.0));
-    let numbers = latency::normalized_digest(br#"{"a":50.0,"source":{"x":1}}"#).ok();
-    assert_eq!(numbers, latency::normalized_digest(br#"{"a":50}"#).ok());
-}
-
 /// Mounts each row's object document on a stand-in live hostname, `drift` applied to its body.
 async fn live_answering(
     rows: &[JsonMap<String, JsonValue>],
     status: u16,
-    delay_ms: u64,
     drift: impl Fn(String) -> String,
 ) -> anyhow::Result<MockServer> {
     let prefix = &LANE.policy()?.request_path.prefix;
@@ -1351,98 +855,47 @@ async fn live_answering(
         let body = drift(String::from_utf8(object(row, SNAPSHOT)?)?);
         Mock::given(method("GET"))
             .and(path(format!("{prefix}{pnu}")))
-            .respond_with(
-                ResponseTemplate::new(status)
-                    .set_body_bytes(body.into_bytes())
-                    .set_delay(std::time::Duration::from_millis(delay_ms)),
-            )
+            .respond_with(ResponseTemplate::new(status).set_body_bytes(body.into_bytes()))
             .mount(&server)
             .await;
     }
     Ok(server)
 }
 
-/// The hourly monitor holds the live hostname to what the lane serves, before and after the
-/// cut-over: a faithful hostname passes; a drifted document, a 5xx or a slow p95 each fail it.
+/// A faithful hostname holds; a drifted document and a 503 are each named, and the 404 of a key the
+/// packs hold no document for is an answer. The objects the packs replaced decide nothing.
 #[tokio::test]
-async fn the_monitor_holds_the_live_hostname_to_the_lane() -> anyhow::Result<()> {
+async fn a_live_hostname_is_held_to_the_packs_it_serves() -> anyhow::Result<()> {
     let rows = vec![spark_row()?, empty_row(PNU_B)];
-    let pnus = vec![PNU_A.to_owned(), PNU_B.to_owned()];
-    assert_eq!(rows[0]["pnu"].as_str(), Some(PNU_A));
-    let lane = Lane::serving_objects("monitor", &rows).await?;
-    let faithful = live_answering(&rows, 200, 0, |body| body).await?;
-    let drifted = live_answering(&rows, 200, 0, |body| body.replace("101호", "999호")).await?;
-    let failing = live_answering(&rows, 503, 0, |body| body).await?;
-    let slow = live_answering(&rows, 200, 300, |body| body).await?;
-    for phase in ["objects", "packs"] {
-        if phase == "packs" {
-            lane.cut_over(&rows).await?;
-            assert!(lane.live().await?.section_packs.is_some());
-        }
-        // Objects are read by PNU, packs by their pack keys.
-        let pnus = if phase == "packs" {
-            pnus.iter().map(|pnu| key_of(pnu)).collect()
-        } else {
-            pnus.clone()
-        };
-        let held = super::monitor::check_at(
-            &lane.store,
-            &faithful.uri(),
-            &pnus,
-            3_000.0,
-            &Target::Served,
-        )
-        .await?;
-        assert!(held.passed, "{phase}: {held:?}");
-        assert_eq!(held.answered, 2, "{phase}");
+    let keys = vec![key_of(PNU_A), key_of(PNU_B)];
+    let lane = Lane::serving_objects("live", &rows).await?;
+    lane.cut_over(&rows).await?;
+    std::fs::write(
+        lane.root.join(by_pnu::object_key(LANE, 1, PNU_A)?),
+        b"{\"stale\":true}\n",
+    )?;
 
-        let report =
-            super::monitor::check_at(&lane.store, &drifted.uri(), &pnus, 3_000.0, &Target::Served)
-                .await?;
-        assert!(!report.passed, "{phase}: a drifted document passed");
-        assert_eq!(report.drifted_from_served, vec![pnus[0].clone()], "{phase}");
-
-        let report =
-            super::monitor::check_at(&lane.store, &failing.uri(), &pnus, 3_000.0, &Target::Served)
-                .await?;
-        assert!(!report.passed, "{phase}: a 503 passed");
-        assert_eq!(report.failures.len(), 2, "{phase}: {report:?}");
-
-        let report =
-            super::monitor::check_at(&lane.store, &slow.uri(), &pnus, 100.0, &Target::Served)
-                .await?;
-        assert!(!report.passed, "{phase}: a p95 above the bound passed");
-        assert!(report.latency_ms.p95 > 100.0, "{phase}: {report:?}");
-    }
-
-    // 2026-10-17: the section-pack bake does not write objects, so after a pack bake an object holds
-    // an older document. A hostname faithful to the packs is not a breach because of it.
-    let served = lane.live().await?;
-    let object = lane.root.join(crate::r2_layout::by_pnu::object_key(
-        LANE,
-        served.base_generation,
-        PNU_A,
-    )?);
-    std::fs::remove_file(&object)?;
-    std::fs::write(&object, b"{\"stale\":true}\n")?;
-    let keys: Vec<String> = pnus.iter().map(|pnu| key_of(pnu)).collect();
-    let held = super::monitor::check_at(
-        &lane.store,
-        &faithful.uri(),
-        &keys,
-        3_000.0,
-        &Target::Served,
-    )
-    .await?;
+    let faithful = live_answering(&rows, 200, |body| body).await?;
+    let absent = [keys.clone(), vec![key_of(PNU_C)]].concat();
+    let held = live::hold(&lane.store, &faithful.uri(), &absent).await?;
+    assert_eq!(held.answered, 2, "{held:?}");
     assert!(
-        held.passed,
-        "an object the packs replaced failed the monitor: {held:?}"
+        held.drifted.is_empty() && held.failures.is_empty(),
+        "{held:?}"
     );
+
+    let drifted = live_answering(&rows, 200, |body| body.replace("101호", "999호")).await?;
+    let held = live::hold(&lane.store, &drifted.uri(), &keys).await?;
+    assert_eq!(held.drifted, vec![keys[0].clone()]);
+
+    let failing = live_answering(&rows, 503, |body| body).await?;
+    let held = live::hold(&lane.store, &failing.uri(), &keys).await?;
+    assert_eq!((held.answered, held.failures.len()), (0, 2), "{held:?}");
     Ok(())
 }
 
 mod bake_runs;
 mod document_schema_record;
-mod equality_gate;
 mod rollback;
+mod round_trip;
 mod takeover;

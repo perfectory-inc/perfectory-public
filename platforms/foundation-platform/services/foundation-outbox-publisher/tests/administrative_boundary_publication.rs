@@ -508,8 +508,7 @@ impl Fixture {
         let database = disposable_database_url(label).await?;
         // The system temp directory rather than the workspace `target/`. The command takes an
         // absolute path, so nothing here needs to live inside the repository, and resolving the
-        // crate's manifest directory at compile time would add a data dependency that
-        // `build-coupling-baseline` prices and a sandboxed build system would have to be told about.
+        // crate's manifest directory at compile time would add a data dependency.
         let root = env::temp_dir().join(format!("{label}-{}", Uuid::new_v4()));
         fs::create_dir_all(&root)?;
 
@@ -859,7 +858,7 @@ fn source_row(
 
 /// Corners as `(west, south, east, north)`, inside the reserved synthetic coordinate band.
 ///
-/// `scripts/guard/public-fixture-safety.py` reserves a narrow synthetic longitude band for fixtures
+/// `tools/semgrep/rules/public-repository-safety.yml` reserves a narrow synthetic longitude band for fixtures
 /// and rejects every other Korea-area value; `RESERVED_LONGITUDE` there is the one definition of it.
 /// These sit inside that band, one disjoint square per unit.
 ///

@@ -15,9 +15,8 @@ last_reviewed: 2026-11-05
 ## 명명 규칙
 
 `YYYYMMDDHHMMSS_<snake_case>.sql` 형식이에요 — 14자리 UTC 타임스탬프 버전에
-snake_case 의도 이름을 붙여요. 모노레포 공통 규칙이며,
-`scripts/guard/migration-naming.sh`와 repo-guard
-`migration-version-prefixes`가 강제해요. 추가 절차 정본은 `add-migration` skill
+snake_case 의도 이름을 붙여요. 모노레포 공통 규칙이에요. 착지
+명령(`scripts/ci/ci_wait.py`)이 같은 버전 두 개와 이미 main 에 있는 파일의 수정을 막아요. 추가 절차 정본은 `add-migration` skill
 (`.claude/skills/add-migration/SKILL.md`)이에요.
 
 새 마이그레이션은 `sqlx migrate add --timestamp <snake_case_이름>`으로 만들어요. `--timestamp`를
@@ -33,7 +32,6 @@ snake_case 의도 이름을 붙여요. 모노레포 공통 규칙이며,
 
 - **타임스탬프(UTC 14자리)** — sqlx-cli가 첫 번째 `_` 앞을 i64로 파싱해
   적용 순서를 정해요. 정수만 허용돼요
-- **파일 크기** — repo-guard `file-line-limit`(500줄 경고, 1500줄 실패) 안에서 작게 유지해요
 - **snake_case 이름** — *변경 의도*를 표현해요 (`add_listing_index`,
   `drop_legacy_column` 등). 테이블 이름이 아니라 "이 PR이 무엇을 하는가"를 적어요
 

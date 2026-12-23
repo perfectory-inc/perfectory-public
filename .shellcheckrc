@@ -1,4 +1,4 @@
-# ShellCheck's settings for every script in the tree (scripts/ci/lint_changed.py; editors read the
+# ShellCheck's settings for every script in the tree (lefthook.yml `checks`; editors read the
 # same file). SC2312: an exit code hidden inside a command substitution, the rule AGENTS.md states
 # in prose.
 enable=check-extra-masked-returns

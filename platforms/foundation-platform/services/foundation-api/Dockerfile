@@ -15,18 +15,11 @@ COPY Cargo.toml Cargo.lock /workspace/
 COPY crates /workspace/crates
 COPY services /workspace/services
 COPY migrations /workspace/migrations
-# lakehouse-domain derives each by-PNU data kind's Gold table from its line here.
-COPY config/r2-connections.contract.json /workspace/config/r2-connections.contract.json
-# collection-domain and lakehouse-domain read the provider ids and table-name rules from here.
-COPY config/naming.contract.json /workspace/config/naming.contract.json
-# The broker check's live VWorld register reads its credential names from here.
-COPY config/environment-variable-naming.contract.json /workspace/config/environment-variable-naming.contract.json
-# lakehouse-domain derives the HUB family lanes' Silver tables from their family files.
-COPY contracts/lakehouse/hub-lane-family-*.v1.json /workspace/contracts/lakehouse/
-# What a PNU is: foundation-shared-kernel compiles it in (SSOT item 3).
-COPY contracts/lakehouse/pnu.contract.json /workspace/contracts/lakehouse/pnu.contract.json
-# lakehouse-infrastructure snapshot_pin.rs compiles in the reader tags (SSOT program item 11).
-COPY contracts/lakehouse/lakehouse-maintenance.contract.json /workspace/contracts/lakehouse/lakehouse-maintenance.contract.json
+# Everything the crates compile in (include_str!, sqlx::migrate!) lives in these folders, copied whole: a file named one by
+# one here was forgotten when a crate began to read it, and every release build failed for 11 hours (2026-10-29).
+COPY config /workspace/config
+COPY contracts /workspace/contracts
+COPY datasets /workspace/datasets
 RUN --mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sccache \
     if [ -s /run/secrets/sccache ]; then . /run/secrets/sccache; "$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi \
     && cargo build --locked --release -p foundation-api --bin foundation-api --bin foundation-migrate \

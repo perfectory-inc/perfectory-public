@@ -14,7 +14,7 @@ const base = `${host}${policy.request_path.prefix}`;
 const featureA = "00000000-0000-5000-8000-000000000001";
 const featureB = "00000000-0000-5000-8000-000000000002";
 const releaseId = "00000000-0000-7000-8000-000000000001";
-// The reserved synthetic coordinate namespace of scripts/guard/public-fixture-safety.py.
+// The reserved synthetic coordinate namespace of tools/semgrep/rules/public-repository-safety.yml.
 const square = {
   type: "Polygon",
   coordinates: [[[127.123, 36.123], [127.1239, 36.123], [127.1239, 36.1239], [127.123, 36.1239], [127.123, 36.123]]],

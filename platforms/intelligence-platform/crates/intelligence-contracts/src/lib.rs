@@ -1,3 +1,0 @@
-pub mod trace_context;
-
-pub use trace_context::TraceContext;

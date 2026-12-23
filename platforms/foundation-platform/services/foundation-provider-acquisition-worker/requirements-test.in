@@ -1,0 +1,3 @@
+# The test runner of tests/, for CI (foundation-ci.yml "Python and Node suites"). Never in an image.
+#   uv pip compile requirements-test.in --universal --generate-hashes --python-version=3.12 --exclude-newer=P3D --output-file=requirements-test.txt
+pytest==9.2.0

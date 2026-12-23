@@ -393,7 +393,7 @@ class IdentityOnAws(unittest.TestCase):
 
     def test_only_the_service_takes_its_small_size(self) -> None:
         # A one-off starts a Zitadel of its own inside its health check's patience, so it does not shrink with the service.
-        for name in ("identity_setup", "identity_config", "member_import", "owner_password", "privacy_erase", "restore_sign_in"):
+        for name in ("identity_setup", "identity_config", "member_import", "privacy_erase", "restore_sign_in"):
             self.assertEqual(body(f"aws_ecs_task_definition.{name}")["cpu"], "${local.identity_service.one_off_size.cpu}", name)
         self.assertEqual(body("aws_ecs_task_definition.identity")["cpu"], "${local.identity_service.size.cpu}")
 
