@@ -132,10 +132,10 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/la
 platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_patch_tests.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/static_release_toolchain.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/tile_equivalence.rs:1
+platforms/foundation-platform/crates/technical/foundation-disposable-database/src/production.rs:2
 platforms/foundation-platform/services/foundation-api/build.rs:1
 platforms/foundation-platform/services/foundation-api/src/identity_http_client.rs:1
 platforms/foundation-platform/services/foundation-api/src/lib.rs:1
-platforms/foundation-platform/services/foundation-api/src/listing_relay.rs:1
 platforms/foundation-platform/services/foundation-api/src/routes/pipeline_graph.rs:2
 platforms/foundation-platform/services/foundation-api/src/routes/tests/cors_and_labels.rs:1
 platforms/foundation-platform/services/foundation-api/src/routes/tests/health_and_metrics.rs:1
@@ -149,7 +149,6 @@ platforms/foundation-platform/services/foundation-data-api/src/queryables.rs:1
 platforms/foundation-platform/services/foundation-listing-api/src/filter.rs:1
 platforms/foundation-platform/services/foundation-listing-api/src/lib.rs:1
 platforms/foundation-platform/services/foundation-listing-api/src/photo.rs:1
-platforms/foundation-platform/services/foundation-listing-api/tests/writes.rs:1
 platforms/foundation-platform/services/foundation-member-api/src/import.rs:1
 platforms/foundation-platform/services/foundation-member-api/src/lib.rs:1
 platforms/foundation-platform/services/foundation-member-api/tests/business.rs:1

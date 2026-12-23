@@ -80,46 +80,9 @@ pub async fn run(pool: PgPool, shutdown: watch::Receiver<bool>) -> Result<(), Pu
 mod tests {
     use foundation_outbox::{EventBroadcaster as _, EventEnvelope, OutboxScope};
     use serde_json::json;
-    use sqlx::{postgres::PgPoolOptions, PgPool};
     use uuid::Uuid;
 
     use super::MemberInbox;
-
-    const GRANTS: &str = include_str!("../../../infra/compose/grant-foundation-runtime.sql");
-
-    /// A pool whose one session is the runtime role with what the platform lets it do in the schema member.
-    async fn as_runtime_role(pool: &PgPool) -> anyhow::Result<PgPool> {
-        sqlx::raw_sql(
-            "DO $$ BEGIN CREATE ROLE foundation_api; EXCEPTION WHEN duplicate_object THEN NULL; END $$",
-        )
-        .execute(pool)
-        .await?;
-        // Comments go first: one may hold a `;`.
-        let statements: String = GRANTS
-            .lines()
-            .map(|line| line.split("--").next().unwrap_or_default())
-            .collect::<Vec<_>>()
-            .join("\n");
-        for grant in statements.split(';').filter(|statement| {
-            statement.trim_start().starts_with("GRANT")
-                && statement.contains("member")
-                && statement.split_whitespace().last() == Some("foundation_api")
-        }) {
-            sqlx::raw_sql(grant).execute(pool).await?;
-        }
-        Ok(PgPoolOptions::new()
-            .max_connections(1)
-            .after_connect(|connection, _| {
-                Box::pin(async move {
-                    sqlx::query("SET ROLE foundation_api")
-                        .execute(connection)
-                        .await?;
-                    Ok(())
-                })
-            })
-            .connect_with(pool.connect_options().as_ref().clone())
-            .await?)
-    }
 
     fn event(event_type: &str, payload: serde_json::Value) -> EventEnvelope {
         EventEnvelope {
@@ -137,9 +100,8 @@ mod tests {
     #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
     async fn a_listing_version_event_lands_in_the_member_inbox_once(
     ) -> foundation_disposable_database::TestResult {
-        foundation_disposable_database::run_in_disposable_database("member_inbox", |pool| async move {
-            crate::MIGRATOR.run(&pool).await?;
-            let inbox = MemberInbox { pool: as_runtime_role(&pool).await? };
+        foundation_disposable_database::run_in_production_database("member_inbox", |pool| async move {
+            let inbox = MemberInbox { pool: foundation_disposable_database::login(&pool, "foundation_staff").await? };
             let owner = Uuid::now_v7();
             let appended = foundation_outbox::LISTING_VERSION_APPENDED;
             let version = event(
