@@ -14,8 +14,12 @@ import {
   FOUNDATION_VECTOR_LAYER_REGISTRY,
   validateFoundationVectorManifest,
 } from "@/lib/map/foundation-vector-layer-registry";
-import { registerComplexClick, setupPolygonLayers } from "@/lib/map/listing-map-runtime";
-import { LISTING_POINT_LAYER_ID } from "@/lib/map/listing-points";
+import {
+  registerComplexClick,
+  registerParcelClick,
+  setupPolygonLayers,
+} from "@/lib/map/listing-map-runtime";
+import { LISTING_POINT_TOUCH_LAYER_ID } from "@/lib/map/listing-points";
 import {
   parseVectorTileRuntimeManifest,
   type VectorTileRuntimeManifest,
@@ -218,7 +222,7 @@ describe("Foundation vector fill layers", () => {
   });
 
   it("inserts the complex layers under the lowest layer that must stay above them", () => {
-    for (const above of [foundationVectorFillLayerId("parcels"), LISTING_POINT_LAYER_ID]) {
+    for (const above of [foundationVectorFillLayerId("parcels"), LISTING_POINT_TOUCH_LAYER_ID]) {
       const mb = fakeMapbox([above]);
       registerFoundationVectorRuntimeUnit(
         mb,
@@ -508,7 +512,7 @@ describe("industrial-complex boundary click", () => {
 
   it("yields the click to a listing marker drawn at the same point", () => {
     const opened: string[] = [];
-    const mb = clickableMapbox({ hitLayerIds: [LISTING_POINT_LAYER_ID] });
+    const mb = clickableMapbox({ hitLayerIds: [LISTING_POINT_TOUCH_LAYER_ID] });
     registerComplexClick(mb, (id) => opened.push(id));
 
     mb.handlers.get("complex-fill")?.({
@@ -517,6 +521,20 @@ describe("industrial-complex boundary click", () => {
     });
 
     expect(opened).toEqual([]);
+  });
+
+  it("opens the listing alone when a parcel lies under its dot", () => {
+    const opened: string[] = [];
+    const parcel = {
+      point: { x: 1, y: 2 },
+      features: [{ properties: { pnu: "9999900501107370000" } }],
+    };
+    for (const hitLayerIds of [[LISTING_POINT_TOUCH_LAYER_ID], []]) {
+      const mb = clickableMapbox({ hitLayerIds });
+      registerParcelClick(mb, (pnu) => opened.push(pnu));
+      mb.handlers.get("parcels-fill")?.(parcel);
+      expect(opened).toHaveLength(hitLayerIds.length === 0 ? 1 : 0);
+    }
   });
 
   it("still opens when only the nationwide admin tint is under the cursor", () => {

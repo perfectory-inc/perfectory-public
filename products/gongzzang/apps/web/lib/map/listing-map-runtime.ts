@@ -16,6 +16,9 @@ import {
   LISTING_POINT_LAYER_ID,
   LISTING_POINT_SOURCE,
   LISTING_POINT_SOURCE_ID,
+  LISTING_POINT_TOUCH_LAYER,
+  LISTING_POINT_TOUCH_LAYER_ID,
+  nearestListing,
 } from "@/lib/map/listing-points";
 import {
   applyMapEditOverlay,
@@ -39,6 +42,7 @@ export type MapboxGLLike = {
   on?: (event: string, layer: string, handler: (e: unknown) => void) => void;
   isStyleLoaded?: () => boolean;
   once?: (event: string, handler: () => void) => void;
+  project?: (at: unknown) => { x: number; y: number };
   setFilter?: (layerId: string, filter: unknown[] | null) => void;
   queryRenderedFeatures?: (
     point: unknown,
@@ -206,16 +210,18 @@ function setupParcelLayers(
       return;
     }
     const registered = registerFoundationVectorRuntimeUnit(mb, runtimeManifest, "parcels");
-    if (registered.length > 0) registerRuntimeParcelClick(mb, onParcelClick);
+    if (registered.length > 0) registerParcelClick(mb, onParcelClick);
   } catch (err) {
     logMapLayerFailure("parcels-fill", err, { kind: "core", source: "parcels" });
   }
 }
 
-function registerRuntimeParcelClick(mb: MapboxGLLike, onParcelClick: (pnu: string) => void): void {
+export function registerParcelClick(mb: MapboxGLLike, onParcelClick: (pnu: string) => void): void {
   if (typeof mb.on !== "function") return;
   const handler = (e: unknown) => {
-    const evt = e as { features?: Array<{ properties?: { pnu?: string } }> };
+    const evt = e as { point?: unknown; features?: Array<{ properties?: { pnu?: string } }> };
+    // A press on a listing's dot opens the listing, not the parcel under it as well.
+    if (anyDrawnAt(mb, evt.point, [LISTING_POINT_TOUCH_LAYER_ID])) return;
     const pnu = evt.features?.[0]?.properties?.pnu;
     if (typeof pnu === "string" && pnu.length > 0) onParcelClick(pnu);
   };
@@ -356,20 +362,24 @@ export function startMapEditOverlay(
 }
 
 function aMoreSpecificLayerOwnsTheClick(mb: MapboxGLLike, point: unknown): boolean {
-  // No query API means no way to tell. Opening the panel is the failure that leaves the feature
-  // working; staying silent is the one that looks like the layer is not clickable at all.
-  if (typeof mb.queryRenderedFeatures !== "function" || point === undefined) return false;
-  const present = [
+  return anyDrawnAt(mb, point, [
     ...COMPLEX_CLICK_YIELDS_TO_UNITS.flatMap((unit) =>
       foundationVectorUnitLayerIds(mb, unit, "fill"),
     ),
-    ...COMPLEX_CLICK_YIELDS_TO_LAYER_IDS.filter((layerId) => mb.getLayer?.(layerId)),
-  ];
+    ...COMPLEX_CLICK_YIELDS_TO_LAYER_IDS,
+  ]);
+}
+
+function anyDrawnAt(mb: MapboxGLLike, point: unknown, layerIds: readonly string[]): boolean {
+  // No query API means no way to tell. Opening the panel is the failure that leaves the feature
+  // working; staying silent is the one that looks like the layer is not clickable at all.
+  if (typeof mb.queryRenderedFeatures !== "function" || point === undefined) return false;
+  const present = layerIds.filter((layerId) => mb.getLayer?.(layerId));
   if (present.length === 0) return false;
   try {
     return mb.queryRenderedFeatures(point, { layers: present }).length > 0;
   } catch (err) {
-    logMapLayerFailure("complex-click-precedence", err, { kind: "optional", source: "complex" });
+    logMapLayerFailure("click-precedence", err, { kind: "optional", source: "map" });
     return false;
   }
 }
@@ -386,11 +396,15 @@ function setupListingPointLayer(
     // The listing map fills the source (components/listings/listing-map.tsx).
     if (!mb.getSource?.(LISTING_POINT_SOURCE_ID))
       mb.addSource(LISTING_POINT_SOURCE_ID, LISTING_POINT_SOURCE);
+    if (!mb.getLayer?.(LISTING_POINT_TOUCH_LAYER_ID)) mb.addLayer(LISTING_POINT_TOUCH_LAYER);
     if (!mb.getLayer?.(LISTING_POINT_LAYER_ID)) mb.addLayer(LISTING_POINT_LAYER);
-    mb.on?.("click", LISTING_POINT_LAYER_ID, (e: unknown) => {
-      const listingId = (e as { features?: Array<{ properties?: Record<string, unknown> }> })
-        .features?.[0]?.properties?.listing_id;
-      if (typeof listingId === "string" && listingId.length > 0) onListingClick(listingId);
+    mb.on?.("click", LISTING_POINT_TOUCH_LAYER_ID, (e: unknown) => {
+      const { features, point } = e as {
+        features?: Parameters<typeof nearestListing>[0];
+        point?: { x: number; y: number };
+      };
+      const listingId = nearestListing(features ?? [], point, mb.project?.bind(mb));
+      if (listingId) onListingClick(listingId);
     });
   } catch (err) {
     logMapLayerFailure("listing-points", err, { kind: "core", source: "listing" });

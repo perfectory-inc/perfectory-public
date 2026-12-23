@@ -23,16 +23,14 @@ export type ZoningFamilyKey = (typeof ZONING_FAMILIES)[number]["key"];
 
 /**
  * Layers a family names but the tiles do not carry yet: files over 500 MB that only the RAON lane
- * fetches, and that lane has not run. The screen says "일부 구역 수집 대기" for
- * them instead of leaving them out.
+ * fetches, and that lane has not run. A family with only such layers is not offered; the others say which one is
+ * not on the map yet.
  *
  * A cross-area guard compares this list with `pending_regions` in
  * `platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json`
  * (codes there are without the `D`), so keep it a literal array.
  */
 export const ZONING_PENDING_LAYER_CODES = ["D054", "D125"] as const;
-
-const PENDING: ReadonlySet<string> = new Set(ZONING_PENDING_LAYER_CODES);
 
 /** The family a feature's `layer_code` belongs to, or undefined for a layer no toggle owns. */
 export function zoningFamilyOf(layerCode: string): ZoningFamilyKey | undefined {
@@ -41,10 +39,17 @@ export function zoningFamilyOf(layerCode: string): ZoningFamilyKey | undefined {
   )?.key;
 }
 
+/** The family's layers the map does not carry yet. */
+export function zoningPendingLayers(key: ZoningFamilyKey) {
+  const codes: readonly string[] =
+    ZONING_FAMILIES.find((family) => family.key === key)?.layerCodes ?? [];
+  return ZONING_PENDING_LAYER_CODES.filter((code) => codes.includes(code));
+}
+
 /** How much of a family is still waiting for collection: none, some layers, or all of them. */
 export function zoningFamilyPending(key: ZoningFamilyKey): "none" | "partial" | "all" {
   const codes = ZONING_FAMILIES.find((family) => family.key === key)?.layerCodes ?? [];
-  const pending = codes.filter((code) => PENDING.has(code)).length;
+  const pending = zoningPendingLayers(key).length;
   if (pending === 0) return "none";
   return pending === codes.length ? "all" : "partial";
 }

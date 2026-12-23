@@ -11,7 +11,8 @@
       "complexes": "산업단지",
       "bookmarks": "관심 매물",
       "myListings": "내 매물",
-      "login": "로그인"
+      "login": "로그인",
+      "member": "내 메뉴"
     }
   },
   "queryState": {
@@ -56,7 +57,7 @@
   },
   "map": {
     "zoning": {
-      "legend": "규제 구역 지도 층",
+      "legend": "규제 구역",
       "families": {
         "greenbelt": "개발제한구역",
         "urbanPlanningFacility": "도시계획시설",
@@ -65,7 +66,7 @@
         "useDistrict": "용도지역",
         "forest": "산지"
       },
-      "pending": "일부 구역 수집 대기",
+      "notYet": "아직 준비 중인 구역: {layers}",
       "pendingLayers": {
         "D054": "보전·준보전산지",
         "D125": "관리지역"
@@ -117,9 +118,9 @@
     "editSuccess": "고친 내용을 저장했어요",
     "editPage": {
       "title": "매물 고치기",
-      "description": "사진 순서의 첫 장이 대표 사진이에요. 저장하면 새 판이 만들어져요. 공개된 직거래 매물은 바로 바뀌고, 위치(필지·장소·건축물대장)를 바꾸면 다시 검토를 받아요.",
+      "description": "사진 순서의 첫 장이 대표 사진이에요. 공개된 직거래 매물은 바로 바뀌고, 위치(필지·장소·건축물대장)를 바꾸면 다시 검토를 받아요.",
       "loadError": "매물을 불러오지 못했어요",
-      "status": "상태 {status} · {version}번째 판",
+      "status": "상태 {status}",
       "rejectionReason": "반려 사유: {reason}",
       "previousRejectionReason": "직전 반려 사유: {reason}",
       "statusValues": {
@@ -555,8 +556,9 @@
           "mapZonesAsOf": "기준일 {date}",
           "mapZonesMore": "외 {count}개 구역",
           "otherFamily": "기타",
-          "pendingNote": "일부 구역 수집 대기: {layers}"
+          "pendingNote": "아직 준비 중인 구역: {layers}"
         },
+        "parcelNumber": "필지 고유번호 {pnu}",
         "copy": "복사",
         "copied": "복사됨",
         "notice": "법적 효력이 없는 참고 정보예요",
@@ -620,7 +622,7 @@
         "ownTitle": "이 필지의 실거래 ({count})",
         "none": "이 필지로 이어진 실거래가 없어요",
         "comparablesTitle": "같은 동 참고 거래 (이 필지 거래 아님)",
-        "comparablesNote": "이 필지와 같은 법정동의 공장·창고 등 매매예요. {from} 이후 해제되지 않은 거래, 새 순 20건. 지번은 원천의 표기 그대로예요",
+        "comparablesNote": "이 필지와 같은 법정동의 공장·창고 등 매매예요. {from} 이후 해제되지 않은 거래, 새 순 20건. 지번은 공개된 표기 그대로예요",
         "median": "법정동 대지 ㎡당 중앙값 {price} (최근 12개월 {count}건)",
         "lot": "지번 {jibun}",
         "cancelled": "해제 {date}",
