@@ -622,13 +622,19 @@ impl AppState {
 
     #[cfg(test)]
     pub fn bootstrap_for_test() -> anyhow::Result<Self> {
-        let pool = sqlx::PgPool::connect_lazy(&test_database_url())?;
-        Ok(Self::from_pool(
+        Ok(Self::for_test_on(sqlx::PgPool::connect_lazy(
+            &test_database_url(),
+        )?))
+    }
+
+    #[cfg(test)]
+    pub fn for_test_on(pool: sqlx::PgPool) -> Self {
+        Self::from_pool(
             pool,
             DatabaseBudgetConfig::default().max_connections,
             Arc::new(RejectingIdentityAuthorization),
         )
-        .with_audit_event_store(Arc::new(MemoryAuditStore::default())))
+        .with_audit_event_store(Arc::new(MemoryAuditStore::default()))
     }
 
     #[cfg(test)]

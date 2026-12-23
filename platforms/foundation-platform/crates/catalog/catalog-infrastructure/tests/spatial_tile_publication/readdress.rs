@@ -11,9 +11,9 @@ const ARTIFACT_SIZE: u64 = 321_987;
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn readdress_preserves_data_bytes_and_fallback_and_retries_write_nothing() -> TestResult {
-    run_in_disposable_database("tile_readdress_publication", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let (dynamic, original) = seed_static_release(&pool).await?;
+    run_in_production_database("tile_readdress_publication", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
+        let (dynamic, original) = seed_static_release(&admin, &pool).await?;
         let input = published_unit(&original, "complex")?;
         let original_row = release_json(&pool, input.active_release_id).await?;
         let uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
@@ -171,9 +171,9 @@ async fn readdress_preserves_data_bytes_and_fallback_and_retries_write_nothing()
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn readdress_refuses_wrong_input_unit_destination_and_changed_bytes() -> TestResult {
-    run_in_disposable_database("tile_readdress_refusals", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let (dynamic, original) = seed_static_release(&pool).await?;
+    run_in_production_database("tile_readdress_refusals", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
+        let (dynamic, original) = seed_static_release(&admin, &pool).await?;
         let input = published_unit(&original, "complex")?;
         let lifecycle =
             VectorTileBuildLifecycle::new(Arc::new(PgCatalogUnitOfWork::new(pool.clone())));
@@ -257,9 +257,9 @@ async fn readdress_refuses_wrong_input_unit_destination_and_changed_bytes() -> T
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_readdress_build_cannot_promote_after_the_active_revision_changes() -> TestResult {
-    run_in_disposable_database("tile_readdress_stale_revision", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let (_, original) = seed_static_release(&pool).await?;
+    run_in_production_database("tile_readdress_stale_revision", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
+        let (_, original) = seed_static_release(&admin, &pool).await?;
         let input = published_unit(&original, "complex")?;
         let uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
         let lifecycle = VectorTileBuildLifecycle::new(uow.clone());
@@ -274,7 +274,7 @@ async fn a_readdress_build_cannot_promote_after_the_active_revision_changes() ->
             .await?;
         let source_record_id = input.lineage.source_record_id.as_uuid();
         let next_revision =
-            seed_data_revision(&pool, "complex", NEXT_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "complex", NEXT_SNAPSHOT, source_record_id).await?;
         let current = use_case(&pool, RuntimeManifestPublicationCapability::disabled())
             .execute(activation_command(
                 "complex",
@@ -320,9 +320,9 @@ async fn a_readdress_build_cannot_promote_after_the_active_revision_changes() ->
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn reactivating_the_same_release_cannot_replace_a_builds_captured_generation() -> TestResult {
-    run_in_disposable_database("tile_readdress_reactivation", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let (_, original) = seed_static_release(&pool).await?;
+    run_in_production_database("tile_readdress_reactivation", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
+        let (_, original) = seed_static_release(&admin, &pool).await?;
         let input = published_unit(&original, "complex")?;
         let uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
         let lifecycle = VectorTileBuildLifecycle::new(uow.clone());
@@ -376,9 +376,9 @@ async fn reactivating_the_same_release_cannot_replace_a_builds_captured_generati
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn the_schema_preserves_bake_uniqueness_and_allows_multiple_readdress_destinations(
 ) -> TestResult {
-    run_in_disposable_database("tile_readdress_uniqueness", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let (_, original) = seed_static_release(&pool).await?;
+    run_in_production_database("tile_readdress_uniqueness", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
+        let (_, original) = seed_static_release(&admin, &pool).await?;
         let input = published_unit(&original, "complex")?.active_release_id;
         let error = clone_release(&pool, input, None, "https://duplicate.example.test", json!({})).await
             .expect_err("a second ordinary static release of this revision remains forbidden");
@@ -401,9 +401,9 @@ async fn the_schema_preserves_bake_uniqueness_and_allows_multiple_readdress_dest
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn direct_sql_cannot_readdress_a_wrong_source_or_change_its_bytes_lineage_or_selection(
 ) -> TestResult {
-    run_in_disposable_database("tile_readdress_schema_binding", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let (dynamic, original) = seed_static_release(&pool).await?;
+    run_in_production_database("tile_readdress_schema_binding", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
+        let (dynamic, original) = seed_static_release(&admin, &pool).await?;
         let input = published_unit(&original, "complex")?;
         let dynamic_id = published_unit(&dynamic, "complex")?.active_release_id;
         for patch in [
@@ -428,10 +428,10 @@ async fn direct_sql_cannot_readdress_a_wrong_source_or_change_its_bytes_lineage_
 
         let source_record_id = input.lineage.source_record_id.as_uuid();
         let revision =
-            seed_data_revision(&pool, "complex", NEXT_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "complex", NEXT_SNAPSHOT, source_record_id).await?;
         let other_unit = seed_publication_unit(&pool, "other").await?;
         let other_revision =
-            seed_data_revision(&pool, "other", FOURTH_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "other", FOURTH_SNAPSHOT, source_record_id).await?;
         for patch in [
             json!({"data_revision": revision, "canonical_iceberg_snapshot_id": NEXT_SNAPSHOT}),
             json!({"publication_unit_id": other_unit, "data_revision": other_revision,
@@ -504,9 +504,9 @@ async fn direct_sql_cannot_readdress_a_wrong_source_or_change_its_bytes_lineage_
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_readdress_build_freezes_its_source_selection_and_destination_in_the_database(
 ) -> TestResult {
-    run_in_disposable_database("tile_readdress_build_binding", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let (_, original) = seed_static_release(&pool).await?;
+    run_in_production_database("tile_readdress_build_binding", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
+        let (_, original) = seed_static_release(&admin, &pool).await?;
         let input = published_unit(&original, "complex")?;
         let lifecycle =
             VectorTileBuildLifecycle::new(Arc::new(PgCatalogUnitOfWork::new(pool.clone())));
@@ -561,11 +561,12 @@ async fn a_readdress_build_freezes_its_source_selection_and_destination_in_the_d
 
 /// Creates S1 through the production bake path; the existing fixture owns revision/projection facts.
 pub async fn seed_static_release(
+    admin: &PgPool,
     pool: &PgPool,
 ) -> TestResult<(VectorTileRuntimeManifest, VectorTileRuntimeManifest)> {
     let source_record_id = seed_source_record(pool).await?;
     seed_publication_unit(pool, "complex").await?;
-    let revision = seed_data_revision(pool, "complex", COMPLEX_SNAPSHOT, source_record_id).await?;
+    let revision = seed_data_revision(admin, "complex", COMPLEX_SNAPSHOT, source_record_id).await?;
     let dynamic = use_case(pool, RuntimeManifestPublicationCapability::disabled())
         .execute(activation_command(
             "complex",

@@ -8,6 +8,7 @@ use axum::http::{HeaderMap, HeaderValue};
 use catalog_domain::{IndustrialComplex, IndustrialComplexKind};
 use chrono::Utc;
 use foundation_contracts::catalog::ManufacturerResponse;
+use foundation_disposable_database::shared_login;
 use foundation_shared_kernel::ids::{
     ComplexId, FileAssetId, ManufacturerId, ParcelId, SourceRecordId,
 };
@@ -17,15 +18,10 @@ use sqlx::PgPool;
 use std::{collections::HashMap, sync::Arc};
 use uuid::Uuid;
 
-/// Connection for the two `#[ignore]`d live tests in this module. Both failure
-/// modes abort the test: a configured-but-unreachable database must not silently
-/// downgrade a contract test into a no-op that still reports success.
 async fn pool() -> PgPool {
-    let url = std::env::var("DATABASE_URL")
-        .expect("DATABASE_URL must be set; run `cargo xtask integration foundation`");
-    PgPool::connect(&url)
+    shared_login("foundation_staff")
         .await
-        .expect("connect to the database in DATABASE_URL")
+        .expect("log in to the shared production copy")
 }
 
 #[test]
@@ -259,7 +255,7 @@ fn manufacturer_response_omits_sensitive_business_number() {
 }
 
 #[tokio::test]
-#[ignore = "live:postgres: requires the migrated database of DATABASE_URL"]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn list_complex_blueprints_returns_catalog_dto() {
     let pool = pool().await;
     let file_asset_id = Uuid::now_v7();
@@ -313,7 +309,7 @@ async fn list_complex_blueprints_returns_catalog_dto() {
     .await
     .expect("insert blueprint");
 
-    let state = Arc::new(AppState::bootstrap_for_test().expect("bootstrap app state"));
+    let state = Arc::new(AppState::for_test_on(pool.clone()));
     let response = list_complex_blueprints(State(state), Path(complex_id))
         .await
         .expect("blueprints response");

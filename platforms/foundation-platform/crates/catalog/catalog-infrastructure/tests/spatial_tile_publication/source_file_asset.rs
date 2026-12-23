@@ -7,12 +7,12 @@ use super::*;
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_release_cannot_name_a_file_asset_that_does_not_exist() -> TestResult {
-    run_in_disposable_database("tile_release_missing_asset", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_release_missing_asset", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
         seed_publication_unit(&pool, "parcels").await?;
         let revision =
-            seed_data_revision(&pool, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
         let mut command = activation_command(
             "parcels",
             revision,
@@ -44,12 +44,12 @@ async fn a_release_cannot_name_a_file_asset_that_does_not_exist() -> TestResult 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_file_asset_a_release_names_cannot_be_deleted() -> TestResult {
-    run_in_disposable_database("tile_release_asset_delete", |pool| async move {
-        MIGRATOR.run(&pool).await?;
+    run_in_production_database("tile_release_asset_delete", |admin| async move {
+        let pool = login(&admin, PUBLISHER).await?;
         let source_record_id = seed_source_record(&pool).await?;
         seed_publication_unit(&pool, "parcels").await?;
         let revision =
-            seed_data_revision(&pool, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&admin, "parcels", PARCELS_SNAPSHOT, source_record_id).await?;
         use_case(&pool, RuntimeManifestPublicationCapability::enabled())
             .execute(activation_command(
                 "parcels",
