@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      affected: ${{ steps.select.outputs.affected }}
+      jobs: ${{ steps.select.outputs.jobs }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -62,9 +62,9 @@ jobs:
           CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
         run: python3 scripts/ci/change_scope.py select --workflow identity-ci.yml
 
-  rust-quality:
+  identity-rust:
     needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' }}
+    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'identity-rust') }}
     name: Identity Rust quality
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -113,9 +113,9 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: cargo xtask ci cargo-deny platforms/identity-platform --locked
 
-  live-contracts:
+  identity-db:
     needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' }}
+    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'identity-db') }}
     name: Identity live database contracts
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -184,7 +184,7 @@ jobs:
   # was not needed. A job the change scope skipped is skipped, not failed, so an untouched area is green.
   required:
     name: required/identity
-    needs: [scope, rust-quality, live-contracts]
+    needs: [scope, identity-rust, identity-db]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

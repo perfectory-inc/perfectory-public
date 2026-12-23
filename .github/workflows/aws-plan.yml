@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      affected: ${{ steps.select.outputs.affected }}
+      jobs: ${{ steps.select.outputs.jobs }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -55,9 +55,9 @@ jobs:
           CHANGE_SCOPE_HEAD: ${{ github.event.merge_group.head_sha || github.event.after || github.sha }}
         run: python3 scripts/ci/change_scope.py select --workflow aws-plan.yml
 
-  plan:
+  infra-plan:
     needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' }}
+    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'infra-plan') }}
     name: Plan and validate the AWS stacks
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -96,7 +96,7 @@ jobs:
   # was not needed. A job the change scope skipped is skipped, not failed, so an untouched area is green.
   required:
     name: required/aws
-    needs: [scope, plan]
+    needs: [scope, infra-plan]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,7 +25,7 @@ SCOPE_JOB = """\
     name: Change scope
     runs-on: ubuntu-24.04
     outputs:
-      affected: ${{ steps.select.outputs.affected }}
+      jobs: ${{ steps.select.outputs.jobs }}
     steps:
       - name: Select
         id: select
@@ -31,7 +34,7 @@ SCOPE_JOB = """\
 BUILD_JOB = """\
   build:
     needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' }}
+    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'build') }}
     runs-on: ubuntu-24.04
     steps:
       - run: cargo xtask verify example
@@ -41,22 +44,16 @@ ON_BLOCK = "name: example\non:\n  pull_request:\n    branches: [main]\n  schedul
 
 
 class Fixture:
-    """A synthetic repository: one area, one scoped workflow, one contract."""
+    """A synthetic repository: one area, one job, one contract."""
 
     def __init__(self, test: unittest.TestCase) -> None:
         self.root = Path(tempfile.mkdtemp())
         test.addCleanup(shutil.rmtree, self.root)
         self.contract = {
-            "workflows": {
-                "example-ci.yml": {
-                    "paths": [
-                        "platforms/example/**",
-                        "tools/xtask/**",
-                        ".cargo/config.toml",
-                        "rust-toolchain.toml",
-                    ],
-                }
+            "path_sets": {
+                "example": ["platforms/example/**", "tools/xtask/**", ".cargo/config.toml", "rust-toolchain.toml"],
             },
+            "jobs": {"build": {"workflow": "example-ci.yml", "paths": ["@example"]}},
             "unscoped": {"guard.yml": {"reason": "reads everything", "owns": ["docs/**"]}},
             "crates": {"run_all": ["rust-toolchain.toml"], "run_all_in_workspace": [".cargo/config.toml"]},
         }
@@ -88,25 +85,27 @@ class Fixture:
         root = self.write()
         return cs.check(root, tracked=list(self.files) + [cs.CONTRACT])
 
-    def decide(self, event: str, changed: set[str] | None) -> bool:
+    def jobs(self, event: str, changed: set[str] | None) -> set[str]:
         root = self.write()
-        return cs.decide(self.contract, "example-ci.yml", event, changed, root)[0]
+        return set(cs.select_jobs(cs.load_contract(root), "example-ci.yml", event, changed, root=root))
+
+    def decide(self, event: str, changed: set[str] | None) -> bool:
+        return "build" in self.jobs(event, changed)
 
 
 class ReferenceTest(unittest.TestCase):
-    def test_a_reference_stands_for_the_named_entrys_paths(self) -> None:
+    def test_a_reference_stands_for_the_path_set(self) -> None:
         contract = {
-            "workflows": {"a.yml": {"paths": ["x/**", "y/**"]}, "b.yml": {"paths": ["@a.yml", "z/**", "x/**"]}},
+            "path_sets": {"$comment": "c", "a": ["x/**", "y/**"], "b": ["@a", "w/**"]},
+            "jobs": {"j": {"workflow": "a.yml", "paths": ["@b", "z/**", "x/**"]}},
         }
         cs.expand_references(contract)
-        self.assertEqual(contract["workflows"]["b.yml"]["paths"], ["x/**", "y/**", "z/**"])
+        self.assertEqual(contract["jobs"]["j"]["paths"], ["x/**", "y/**", "w/**", "z/**"])
 
-    def test_an_unknown_or_chained_reference_is_refused(self) -> None:
-        for paths in (["@nope"], ["@b.yml"]):
-            contract = {"workflows": {"a.yml": {"paths": ["x/**"]}, "b.yml": {"paths": ["@a.yml"]},
-                                      "d.yml": {"paths": paths}}}
+    def test_an_unknown_or_circular_reference_is_refused(self) -> None:
+        for sets, paths in (({}, ["@nope"]), ({"a": ["@b"], "b": ["@a"]}, ["@a"])):
             with self.subTest(paths=paths), self.assertRaises(ValueError):
-                cs.expand_references(contract)
+                cs.expand_references({"path_sets": sets, "jobs": {"j": {"workflow": "a.yml", "paths": paths}}})
 
 
 class GlobTest(unittest.TestCase):
@@ -129,11 +128,11 @@ class GlobTest(unittest.TestCase):
 
 
 class DecideTest(unittest.TestCase):
-    def test_an_area_no_workflow_watches_or_owns_is_refused(self) -> None:
+    def test_an_area_no_job_watches_and_no_workflow_owns_is_refused(self) -> None:
         fixture = Fixture(self)
         self.assertEqual(fixture.errors(), [])
         fixture.files["tools/areas.contract.json"] = json.dumps({"areas": [{"dir": "platforms/example"}, {"dir": "platforms/other"}]})
-        self.assertEqual(fixture.errors(), ["no workflow watches or owns area platforms/other/**"])
+        self.assertEqual(fixture.errors(), ["no job watches and no workflow owns area platforms/other/**"])
 
     def test_a_declared_crate_read_must_name_a_file_or_directory(self) -> None:
         fixture = Fixture(self)
@@ -170,13 +169,33 @@ class DecideTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(fixture.decide("pull_request", {path}))
 
+    def test_a_named_file_runs_only_the_jobs_that_name_it(self) -> None:
+        fixture = Fixture(self)
+        fixture.files["scripts/ci/other.sh"] = ""
+        fixture.contract["jobs"]["other"] = {"workflow": "example-ci.yml", "paths": ["rust-toolchain.toml"]}
+        fixture.workflow(fixture.files[".github/workflows/example-ci.yml"] + "  # scripts/ci/example-setup.sh is build's\n"
+                         + BUILD_JOB.replace("build", "other").replace("example-setup.sh", "other.sh"))
+        self.assertEqual(fixture.jobs("pull_request", {"scripts/ci/example-setup.sh"}), {"build"})
+        self.assertEqual(fixture.jobs("pull_request", {"scripts/ci/other.sh"}), {"other"})
+        self.assertEqual(fixture.jobs("pull_request", {".github/workflows/example-ci.yml"}), {"build", "other"})
+
+    def test_a_job_that_reaches_a_workspace_runs_only_when_something_of_it_is_selected(self) -> None:
+        fixture = Fixture(self)
+        fixture.contract["jobs"]["build"]["reaches"] = {"crates": "platforms/example"}
+        root = fixture.write()
+        contract = cs.load_contract(root)
+        for answer in (True, False):
+            found = cs.select_jobs(contract, "example-ci.yml", "pull_request", {"platforms/example/src/lib.rs"},
+                                   reaches=lambda _kind, _workspace, answer=answer: answer, root=root)
+            self.assertEqual("build" in found, answer)
+
     def test_named_file_relative_to_the_default_working_directory(self) -> None:
         fixture = Fixture(self)
         fixture.files["platforms/example/scripts/e2e.sh"] = ""
-        fixture.contract["workflows"]["example-ci.yml"]["paths"] = ["rust-toolchain.toml"]
+        fixture.contract["jobs"]["build"]["paths"] = ["rust-toolchain.toml"]
         fixture.workflow(
             ON_BLOCK + "defaults:\n  run:\n    working-directory: platforms/example\njobs:\n"
-            "  e2e:\n    steps:\n      - run: bash scripts/e2e.sh\n"
+            "  build:\n    steps:\n      - run: bash scripts/e2e.sh\n"
         )
         self.assertTrue(fixture.decide("pull_request", {"platforms/example/scripts/e2e.sh"}))
 
@@ -188,15 +207,15 @@ class DecideTest(unittest.TestCase):
             with self.subTest(spelling=spelling):
                 fixture = Fixture(self)
                 fixture.files["scripts/ci/tool.sh"] = ""
-                fixture.contract["workflows"]["example-ci.yml"]["paths"] = ["rust-toolchain.toml"]
-                fixture.workflow(ON_BLOCK + f"jobs:\n  e2e:\n    steps:\n      - run: bash {spelling}\n")
+                fixture.contract["jobs"]["build"]["paths"] = ["rust-toolchain.toml"]
+                fixture.workflow(ON_BLOCK + f"jobs:\n  build:\n    steps:\n      - run: bash {spelling}\n")
                 self.assertTrue(fixture.decide("pull_request", {"scripts/ci/tool.sh"}))
         # A path under some other directory is still not this repository's file.
         fixture = Fixture(self)
         fixture.files["scripts/ci/tool.sh"] = ""
-        fixture.contract["workflows"]["example-ci.yml"]["paths"] = ["rust-toolchain.toml"]
+        fixture.contract["jobs"]["build"]["paths"] = ["rust-toolchain.toml"]
         fixture.contract["unscoped"]["guard.yml"]["owns"].append("scripts/**")
-        fixture.workflow(ON_BLOCK + "jobs:\n  e2e:\n    steps:\n      - run: bash /opt/scripts/ci/tool.sh\n")
+        fixture.workflow(ON_BLOCK + "jobs:\n  build:\n    steps:\n      - run: bash /opt/scripts/ci/tool.sh\n")
         self.assertFalse(fixture.decide("pull_request", {"scripts/ci/tool.sh"}))
 
     def test_unknown_comparison_and_manual_events_run(self) -> None:
@@ -205,18 +224,29 @@ class DecideTest(unittest.TestCase):
         self.assertTrue(fixture.decide("workflow_dispatch", set()))
         self.assertTrue(fixture.decide("schedule", set()))
 
-    def test_a_pull_request_narrows(self) -> None:
-        """a pull request compares its head with its base, not everything every time."""
-        fixture = Fixture(self)
-        self.assertFalse(fixture.decide("pull_request", {"docs/guide.md"}))
-        self.assertTrue(fixture.decide("pull_request", {"platforms/example/src/lib.rs"}))
-        self.assertTrue(fixture.decide("pull_request", None))
-
 
 class ChangedPathsTest(unittest.TestCase):
     def test_all_zero_base_is_unknown(self) -> None:
         self.assertIsNone(cs.git_changed_paths(cs.ROOT, "0" * 40, "abc"))
         self.assertIsNone(cs.git_changed_paths(cs.ROOT, "", "abc"))
+
+
+    def test_both_sides_of_a_rename_are_changed(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+
+        def git(*args: str) -> str:
+            return subprocess.run(["git", "-C", str(root), "-c", "user.email=ci@example.invalid", "-c", "user.name=ci", *args],
+                                  check=True, capture_output=True, text=True).stdout.strip()
+
+        git("init", "-q")
+        (root / "old.sh").write_text("same\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "old")
+        base = git("rev-parse", "HEAD")
+        git("mv", "old.sh", "new.sh")
+        git("commit", "-q", "-m", "rename")
+        self.assertEqual(cs.git_changed_paths(root, base, git("rev-parse", "HEAD")), {"old.sh", "new.sh"})
 
 
 class PresubmitTest(unittest.TestCase):
@@ -298,7 +328,7 @@ class CheckTest(unittest.TestCase):
     def test_new_unscoped_pull_request_workflow_is_refused(self) -> None:
         fixture = Fixture(self)
         fixture.workflow(ON_BLOCK + "jobs:\n  x:\n    runs-on: ubuntu-24.04\n", "new.yml")
-        self.assertRejected(fixture, "new.yml: a pull-request workflow must be scoped")
+        self.assertRejected(fixture, "new.yml: a pull-request workflow's jobs must be named")
 
     def test_a_pull_request_workflow_without_a_schedule_is_refused(self) -> None:
         fixture = Fixture(self)
@@ -314,14 +344,18 @@ class CheckTest(unittest.TestCase):
     def test_paths_filter_is_refused(self) -> None:
         fixture = Fixture(self)
         text = fixture.files[".github/workflows/example-ci.yml"].replace(
-            "  schedule:\n", '  push:\n    branches: [main]\n    paths:\n      - "x/**"\n  schedule:\n'
+            "  schedule:\n", '  push:\n    branches: ["w/**", main]\n    paths:\n      - "x/**"\n  schedule:\n'
         )
         fixture.workflow(text)
-        self.assertRejected(fixture, "keeps no `paths:` filter")
+        self.assertRejected(fixture, "no `paths:` filter")
 
     def test_job_not_gated_by_scope_is_refused(self) -> None:
         fixture = Fixture(self)
-        fixture.workflow(fixture.files[".github/workflows/example-ci.yml"].replace("    if: ${{ needs.scope.outputs.affected == 'true' }}\n", ""))
+        text = fixture.files[".github/workflows/example-ci.yml"]
+        fixture.workflow(text.replace(f"    if: {cs.job_if('build')}\n", ""))
+        self.assertRejected(fixture, "job `build` must run only")
+        # Another job's name in the condition does not gate this one.
+        fixture.workflow(text.replace("'build') }}", "'other') }}"))
         self.assertRejected(fixture, "job `build` must run only")
 
     def test_job_not_needing_scope_is_refused(self) -> None:
@@ -337,7 +371,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(fixture.errors(), [])
         fixture.workflow(text.rstrip("\n") + "\n" + gate.replace("[scope, build]", "[scope]"))
         self.assertRejected(fixture, "job `required` must need every other job")
-        fixture.workflow(text.rstrip("\n") + "\n" + gate.replace("${{ always() }}", "${{ needs.scope.outputs.affected == 'true' }}"))
+        fixture.workflow(text.rstrip("\n") + "\n" + gate.replace("${{ always() }}", cs.job_if("build")))
         self.assertRejected(fixture, "job `required` must run `if: ${{ always() }}`")
 
     def test_missing_scope_job_is_refused(self) -> None:
@@ -350,30 +384,22 @@ class CheckTest(unittest.TestCase):
         fixture.workflow(fixture.files[".github/workflows/example-ci.yml"].replace("--workflow example-ci.yml", "--workflow other.yml"))
         self.assertRejected(fixture, "job `scope` must run")
 
-    def test_a_scope_job_listing_skipped_jobs_gates_each_job_on_it(self) -> None:
+    def test_a_job_the_contract_or_the_workflow_does_not_have_is_refused(self) -> None:
         fixture = Fixture(self)
-        listing = (
-            fixture.files[".github/workflows/example-ci.yml"]
-            .replace("      affected: ${{ steps.select.outputs.affected }}\n",
-                     "      affected: ${{ steps.select.outputs.affected }}\n      " + cs.SKIPPED_OUTPUT + "\n")
-        )
-        fixture.workflow(listing)
-        self.assertRejected(fixture, "job `build` must run only `if: " + cs.job_if("build"))
-        gated = listing.replace(cs.SCOPE_IF, cs.job_if("build"))
-        fixture.workflow(gated)
-        self.assertEqual(fixture.errors(), [])
-        # Another job's name in the condition does not gate this one.
-        fixture.workflow(gated.replace("'build') }}", "'other') }}"))
-        self.assertRejected(fixture, "job `build` must run only")
+        fixture.workflow(fixture.files[".github/workflows/example-ci.yml"] + BUILD_JOB.replace("build", "extra"))
+        self.assertRejected(fixture, "job `extra` is not named in")
+        fixture = Fixture(self)
+        fixture.contract["jobs"]["gone"] = {"workflow": "example-ci.yml", "paths": ["rust-toolchain.toml"]}
+        self.assertRejected(fixture, "names job `gone`, which the workflow does not have")
 
     def test_stale_glob_is_refused(self) -> None:
         fixture = Fixture(self)
-        fixture.contract["workflows"]["example-ci.yml"]["paths"].append("platforms/gone/**")
+        fixture.contract["path_sets"]["example"].append("platforms/gone/**")
         self.assertRejected(fixture, "`platforms/gone/**` names no tracked file")
 
-    def test_xtask_workflow_must_take_xtask_inputs(self) -> None:
+    def test_an_xtask_job_must_take_xtask_inputs(self) -> None:
         fixture = Fixture(self)
-        fixture.contract["workflows"]["example-ci.yml"]["paths"].remove("tools/xtask/**")
+        fixture.contract["path_sets"]["example"].remove("tools/xtask/**")
         self.assertRejected(fixture, "does not take `tools/xtask/**`")
 
     def test_listed_but_missing_workflow_is_refused(self) -> None:
@@ -389,75 +415,88 @@ class CheckTest(unittest.TestCase):
     def test_stale_owned_glob_is_refused(self) -> None:
         fixture = Fixture(self)
         fixture.contract["unscoped"]["guard.yml"]["owns"].append("gone/**")
-        self.assertRejected(fixture, "owned glob `gone/**` names no tracked file")
+        self.assertRejected(fixture, "guard.yml: `gone/**` names no tracked file")
 
 
-class PostsubmitTest(unittest.TestCase):
-    """one list says which jobs only a push to main runs."""
+class MainOnlyTest(unittest.TestCase):
+    """One place says which jobs a worker branch leaves to main."""
 
-    def fixture(self, branches: str, jobs: list[str] | None) -> Fixture:
+    def fixture(self, branches: str, main_only: bool) -> Fixture:
         fixture = Fixture(self)
         text = fixture.files[".github/workflows/example-ci.yml"]
         fixture.workflow(text.replace("  schedule:\n", f"  push:\n    branches: {branches}\n  schedule:\n"))
-        if jobs is not None:
-            fixture.contract["postsubmit"] = {"$comment": "c", "example-ci.yml": jobs}
+        fixture.contract["jobs"]["build"]["main_only"] = main_only
         return fixture
 
-    def test_the_accessor_reads_the_list(self) -> None:
-        contract = {"postsubmit": {"a.yml": ["x", "y"]}}
-        self.assertEqual(cs.postsubmit_jobs(contract, "a.yml"), {"x", "y"})
-        self.assertEqual(cs.postsubmit_jobs(contract, "b.yml"), frozenset())
-        self.assertEqual(cs.postsubmit_jobs({}, "a.yml"), frozenset())
+    def test_a_workflow_runs_where_its_jobs_do(self) -> None:
+        self.assertEqual(self.fixture('["w/**", main]', False).errors(), [])
+        self.assertEqual(self.fixture("[main]", True).errors(), [])
+        self.assertTrue(any("every job is main_only" in e for e in self.fixture('["w/**", main]', True).errors()))
+        self.assertTrue(any("runs on push but not on `w/**`" in e for e in self.fixture("[main]", False).errors()))
 
-    def test_listed_jobs_of_a_worker_branch_workflow_pass(self) -> None:
-        self.assertEqual(self.fixture('["w/**", main]', ["build"]).errors(), [])
+    def test_only_a_worker_branch_and_a_pull_request_leave_them_to_main(self) -> None:
+        self.assertTrue(cs.on_worker_branch("push", "refs/heads/w/topic"))
+        self.assertTrue(cs.on_worker_branch("pull_request", "refs/pull/1/merge"))
+        for event, ref in (("push", "refs/heads/main"), ("schedule", "refs/heads/main"),
+                           ("workflow_dispatch", "refs/heads/w/topic"), ("merge_group", "refs/heads/gh-readonly-queue/main/x")):
+            with self.subTest(event=event):
+                self.assertFalse(cs.on_worker_branch(event, ref))
 
-    def test_a_whole_workflow_runs_on_main_only(self) -> None:
-        self.assertEqual(self.fixture("[main]", ["*"]).errors(), [])
-        self.assertTrue(any("listed whole in postsubmit" in e for e in self.fixture('["w/**", main]', ["*"]).errors()))
+    def test_the_run_drops_them_and_says_so(self) -> None:
+        # foundation-db alone stays on a branch, when the change reaches a database test.
+        branch, main = "refs/heads/w/x", "refs/heads/main"
+        for ref, database_tests, left in ((branch, False, {"foundation-dagster", "foundation-db"}),
+                                          (branch, True, {"foundation-dagster"}), (main, False, set())):
+            found = {"foundation-rust": "why", "foundation-dagster": "why", "foundation-db": "why"}
+            with self.subTest(ref=ref, database_tests=database_tests), tempfile.TemporaryDirectory() as directory, \
+                    mock.patch.dict(os.environ, {"CHANGE_SCOPE_EVENT": "push", "GITHUB_REF": ref,
+                                                 "GITHUB_OUTPUT": f"{directory}/out"}), \
+                    mock.patch.object(cs, "select_jobs", return_value=dict(found)), \
+                    mock.patch.object(cs, "reaches_database_tests", return_value=database_tests), \
+                    mock.patch.object(cs, "scope_env", return_value=("pull_request", "b", "h")), \
+                    mock.patch.object(cs, "git_changed_paths", return_value=set()), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                cs.select_main("foundation-ci.yml")
+                self.assertEqual(json.loads(Path(f"{directory}/out").read_text(encoding="utf-8").removeprefix("jobs=")),
+                                 sorted(set(found) - left))
+                self.assertEqual({job for job in found if f"::warning title={job} runs on main::" in out.getvalue()}, left)
 
-    def test_a_push_workflow_not_listed_whole_keeps_worker_branches(self) -> None:
-        errors = self.fixture("[main]", None).errors()
-        self.assertTrue(any("runs on push but not on `w/**`" in e for e in errors), errors)
+    def test_a_branch_runs_the_database_tests_its_rust_or_sql_reaches(self) -> None:
+        area = "platforms/foundation-platform"
+        reached = (
+            f"{area}/migrations/20260719000001_foundation_platform_schema.sql",
+            f"{area}/infra/aws-base/foundation-runtime-grants-aws.sql",
+            # A crate with a database test, one such a crate is built from, and the test frame itself.
+            f"{area}/crates/foundation-outbox/src/lib.rs",
+            f"{area}/crates/foundation-shared-kernel/src/lib.rs",
+            f"{area}/crates/technical/foundation-disposable-database/src/production.rs",
+        )
+        for path in reached:
+            with self.subTest(path=path):
+                self.assertTrue((cs.ROOT / path).is_file(), "the example names a file that exists")
+                self.assertTrue(cs.reaches_database_tests(area, [path]))
+        self.assertTrue(cs.reaches_database_tests(area, None), "unknown paths run")
+        self.assertFalse(cs.reaches_database_tests(area, [
+            f"{area}/README.md", f"{area}/Cargo.lock", f"{area}/config/aws-platform.contract.json",
+            f"{area}/infra/aws-base/foundation-database.tf", "products/gongzzang/apps/web/page.tsx",
+        ]))
 
-    def test_an_unknown_job_or_workflow_is_refused(self) -> None:
-        errors = self.fixture('["w/**", main]', ["gone", "*"]).errors()
-        self.assertTrue(any("names `gone`, which is no job" in e for e in errors), errors)
-        self.assertTrue(any("`*` stands alone" in e for e in errors), errors)
-        fixture = self.fixture('["w/**", main]', ["build"])
-        fixture.contract["postsubmit"]["guard.yml"] = ["guard"]
-        self.assertTrue(any("guard.yml: listed in postsubmit but no scoped workflow" in e for e in fixture.errors()))
+    def test_a_job_started_by_hand_runs_on_no_other_event(self) -> None:
+        contract = cs.load_contract()
+        for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                found = cs.select_jobs(contract, "foundation-ci.yml", event, None)
+                self.assertEqual("aws-images-check" in found, event == "workflow_dispatch")
 
 
-class JobsTest(unittest.TestCase):
-    """SSOT 34: which path calls for which job lives beside the workflow's inputs and stays inside them."""
-
-    def test_the_accessor_skips_comments(self) -> None:
-        contract = {"jobs": {"a.yml": {"$comment": "c", "x": ["p/**"]}}}
-        self.assertEqual(cs.job_paths(contract, "a.yml"), {"x": ["p/**"]})
-        self.assertEqual(cs.job_paths(contract, "b.yml"), {})
-
-    def test_a_job_glob_inside_the_inputs_passes(self) -> None:
-        fixture = Fixture(self)
-        fixture.contract["jobs"] = {"example-ci.yml": {"$comment": "c", "build": ["platforms/example/src/**"]}}
-        self.assertEqual(fixture.errors(), [])
-
-    def test_a_job_glob_outside_the_inputs_or_stale_is_refused(self) -> None:
-        fixture = Fixture(self)
-        fixture.contract["jobs"] = {"example-ci.yml": {"build": ["platforms/other/**", "gone/**"]},
-                                    "guard.yml": {"guard": ["docs/**"]}}
-        errors = fixture.errors()
-        self.assertTrue(any("reaches `platforms/other/src/lib.rs`, which is no input" in e for e in errors), errors)
-        self.assertTrue(any("glob `gone/**` names no tracked file" in e for e in errors), errors)
-        self.assertTrue(any("guard.yml: listed in jobs but no scoped workflow" in e for e in errors), errors)
-
+class LocalActionTest(unittest.TestCase):
     def test_a_local_action_the_workflow_uses_is_an_input(self) -> None:
         fixture = Fixture(self)
         fixture.files[".github/actions/setup/action.yml"] = "runs:\n  using: composite\n"
         text = fixture.files[".github/workflows/example-ci.yml"]
         fixture.workflow(text + "      - uses: ./.github/actions/setup  # one setup\n")
         root = fixture.write()
-        inputs = cs.workflow_inputs(root, "example-ci.yml", [])
+        inputs = cs.job_inputs(root, "build", {"workflow": "example-ci.yml", "paths": []})
         self.assertTrue(cs.matches(".github/actions/setup/action.yml", inputs))
 
 
@@ -484,7 +523,7 @@ class ReadScanTest(unittest.TestCase):
         self.assertTrue(any("reads `docs/guide.md`" in e for e in self.scan(source, text)))
         fixture = Fixture(self)
         fixture.files[source] = text
-        fixture.contract["workflows"]["example-ci.yml"]["paths"].append("docs/guide.md")
+        fixture.contract["path_sets"]["example"].append("docs/guide.md")
         self.assertEqual(fixture.errors(), [])
 
     def test_directory_is_narrowed_by_the_names_joined_onto_it(self) -> None:
@@ -764,12 +803,47 @@ class RepositoryTest(unittest.TestCase):
         # aws-apply applies only a commit with a release: such a change alone waited for the next one (2026-12-18).
         contract = cs.load_contract()
         path = "platforms/identity-platform/config/staff-login-policy.v1.json"
-        contract["workflows"][cs.RELEASED]["paths"].remove(path)
+        contract["jobs"][cs.RELEASED_JOB]["paths"].remove(path)
         with mock.patch.object(cs, "load_contract", return_value=contract):
             errors = cs.check()
         self.assertEqual([e for e in errors if path in e],
-                         [f"{cs.RELEASED}: `{path}` is an input of {cs.PLANNED}, so it is applied, but no release input: "
+                         [f"`{path}` is an input of {cs.PLANNED_JOB}, so it is applied, but no input of {cs.RELEASED_JOB}: "
                           "it would wait for the next release"])
+
+    def test_the_heavy_jobs_take_what_they_are_built_from(self) -> None:
+        area = "platforms/foundation-platform"
+        witnesses = {
+            "foundation-dagster": ("scripts/verify/foundation-dagster-aws.sh", f"{area}/orchestration/deploy/Dockerfile.aws",
+                                   f"{area}/orchestration/deploy/requirements-aws.txt", f"{area}/orchestration/jobs.v1.json",
+                                   f"{area}/orchestration/tests/test_dagster_aws_pipes.py"),
+            "foundation-supply-chain": ("deny.toml", f"{area}/Cargo.lock", f"{area}/crates/foundation-contracts/Cargo.toml", "aqua.yaml"),
+        }
+        contract = cs.load_contract()
+        self.assertTrue(contract["jobs"]["foundation-dagster"]["main_only"])
+        for job, paths in witnesses.items():
+            for path in paths:
+                with self.subTest(job=job, path=path):
+                    self.assertIn(job, cs.select_jobs(contract, "foundation-ci.yml", "pull_request", {path}))
+            with self.subTest(job=job, path="a document"):
+                self.assertNotIn(job, cs.select_jobs(contract, "foundation-ci.yml", "pull_request", {f"{area}/README.md"}))
+
+    def test_the_aws_images_check_run_holds_no_write_and_publishes_nothing(self) -> None:
+        text = (cs.ROOT / cs.WORKFLOWS / "foundation-ci.yml").read_text(encoding="utf-8")
+        block = cs._jobs(text)["aws-images-check"]
+        self.assertIn("scripts/deploy/aws-images-build.py --check-only", block)
+        work = "\n".join(line for line in block.splitlines() if "name:" not in line)
+        for forbidden in ("permissions:", "attest", "--publish-record", "docker login", "upload-artifact", "secrets."):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, work)
+
+    def test_only_a_job_that_runs_pnpm_caches_pnpm(self) -> None:
+        # A job that created no store fails main's save step with "Path(s) specified ... do(es) not exist".
+        runs = re.compile(r"(?m)(^\s+(run: )?pnpm |--part suites\b|cargo xtask verify (foundation|dawneer)\b(?!.*--part))|run: pnpm install")
+        for path in sorted((cs.ROOT / cs.WORKFLOWS).glob("*.yml")):
+            for job, block in cs._jobs(path.read_text(encoding="utf-8")).items():
+                if re.search(r"(?m)^\s+(cache: pnpm|- name: (Restore|Save) pnpm store)\s*$", block):
+                    with self.subTest(workflow=path.name, job=job):
+                        self.assertRegex(block, runs)
 
 
 if __name__ == "__main__":
