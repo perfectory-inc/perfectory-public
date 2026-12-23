@@ -100,11 +100,37 @@ struct Issuer {
     lifetime: Mutex<u64>,
     /// The refresh token that works now; each works once.
     refresh: Mutex<String>,
+    /// The access token that stands now; a refresh replaces it.
+    access: Mutex<String>,
+    /// The project roles the account holds now.
+    roles: Mutex<Vec<&'static str>>,
+    /// Whether the account was turned off.
+    off: Mutex<bool>,
     /// What a refresh answers instead, when set.
     refresh_error: Mutex<Option<(StatusCode, &'static str)>>,
 }
 
+const ROLES: &str = "urn:zitadel:iam:org:project:roles";
+
+fn role_claim(roles: &[&str]) -> Value {
+    roles
+        .iter()
+        .map(|role| ((*role).to_owned(), json!({ ORG: "staff.example.test" })))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
 impl Issuer {
+    /// Issues the access token `name`, a JWT naming the account's roles, in the last one's place.
+    async fn access_token(&self, name: &str) -> String {
+        use base64::Engine as _;
+        let claims = json!({ ROLES: role_claim(&self.roles.lock().await) }).to_string();
+        let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims);
+        let token = format!("{name}.{claims}.signature");
+        self.access.lock().await.clone_from(&token);
+        token
+    }
+
     async fn id_token(&self, access_token: &str) -> Result<Option<String>, String> {
         let kind = *self.kind.lock().await;
         if kind == IdTokenKind::Missing {
@@ -163,6 +189,7 @@ async fn discovery(State(issuer): State<Arc<Issuer>>) -> Json<Value> {
         "token_endpoint": format!("{base}/oauth/v2/token"),
         "userinfo_endpoint": format!("{base}/oidc/v1/userinfo"),
         "end_session_endpoint": format!("{base}/oidc/v1/end_session"),
+        "introspection_endpoint": format!("{base}/oauth/v2/introspect"),
         "jwks_uri": format!("{base}/oauth/v2/keys"),
         "response_types_supported": ["code"],
         "subject_types_supported": ["public"],
@@ -218,14 +245,15 @@ async fn token(
             Json(json!({"error": "invalid_grant"})),
         );
     }
+    let access = issuer.access_token("access-1").await;
     let mut body = json!({
-        "access_token": "access-1",
+        "access_token": access,
         "token_type": "Bearer",
         "refresh_token": "refresh-1",
         "expires_in": *issuer.lifetime.lock().await,
     });
     "refresh-1".clone_into(&mut *issuer.refresh.lock().await);
-    match issuer.id_token("access-1").await {
+    match issuer.id_token(&access).await {
         Ok(Some(id_token)) => body["id_token"] = json!(id_token),
         Ok(None) => {}
         Err(error) => {
@@ -244,7 +272,7 @@ async fn refresh(issuer: &Issuer, presented: Option<&String>) -> (StatusCode, Js
         return (status, Json(json!({ "error": error })));
     }
     let mut live = issuer.refresh.lock().await;
-    if presented != Some(&*live) {
+    if *issuer.off.lock().await || presented != Some(&*live) {
         return (
             StatusCode::BAD_REQUEST,
             Json(json!({"error": "invalid_request"})),
@@ -255,7 +283,7 @@ async fn refresh(issuer: &Issuer, presented: Option<&String>) -> (StatusCode, Js
     (
         StatusCode::OK,
         Json(json!({
-            "access_token": "access-2",
+            "access_token": issuer.access_token("access-2").await,
             "token_type": "Bearer",
             "refresh_token": "refresh-2",
             "expires_in": 3600,
@@ -263,11 +291,23 @@ async fn refresh(issuer: &Issuer, presented: Option<&String>) -> (StatusCode, Js
     )
 }
 
+/// What a token stands for now, as Zitadel answers it: a replaced token and an account turned off are
+/// no longer active, and the roles are the account's, not the token's.
+async fn introspect(
+    State(issuer): State<Arc<Issuer>>,
+    Form(form): Form<std::collections::HashMap<String, String>>,
+) -> Json<Value> {
+    if *issuer.off.lock().await || form.get("token") != Some(&*issuer.access.lock().await) {
+        return Json(json!({ "active": false }));
+    }
+    Json(json!({ "active": true, ROLES: role_claim(&issuer.roles.lock().await) }))
+}
+
 async fn userinfo(headers: HeaderMap) -> (StatusCode, Json<Value>) {
     if headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        == Some("Bearer access-1")
+        .is_some_and(|bearer| bearer.starts_with("Bearer access-1"))
     {
         (
             StatusCode::OK,
@@ -317,6 +357,7 @@ async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> 
         Router::new()
             .route("/.well-known/openid-configuration", get(discovery))
             .route("/oauth/v2/token", post(token))
+            .route("/oauth/v2/introspect", post(introspect))
             .route("/oauth/v2/keys", get(keys))
             .route("/oidc/v1/userinfo", get(userinfo))
             .with_state(issuer.clone()),
@@ -324,6 +365,7 @@ async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> 
     .await?;
     *issuer.base.lock().await = issuer_base.clone();
     *issuer.lifetime.lock().await = 3600;
+    *issuer.roles.lock().await = vec!["Admin"];
     let foundation_base =
         serve(Router::new().route("/catalog/v1/{*path}", any(foundation))).await?;
     let listing_base = serve(Router::new().route("/v1/{*path}", any(foundation))).await?;
@@ -337,6 +379,7 @@ async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> 
         bind: SocketAddr::from(([127, 0, 0, 1], 3120)),
         public_base: Url::parse("http://127.0.0.1:3120")?,
         issuer: Url::parse(&issuer_base)?,
+        issuer_internal: None,
         project_id: PROJECT.to_owned(),
         org_id: ORG.to_owned(),
         client_id: CLIENT_ID.to_owned(),
@@ -581,8 +624,8 @@ async fn a_signed_in_steward_reaches_only_the_listed_routes_with_their_token() -
         .await?;
     assert_eq!(list.status(), StatusCode::OK);
     let echoed = body_json(list).await?;
-    assert_eq!(
-        echoed["authorization"], "Bearer access-1",
+    assert!(
+        carries(&echoed["authorization"], "access-1"),
         "the server attaches the session's token"
     );
 
@@ -635,6 +678,14 @@ async fn a_signed_in_steward_reaches_only_the_listed_routes_with_their_token() -
     Ok(())
 }
 
+/// Whether the `authorization` that reached a service is the access token `name`.
+fn carries(authorization: &Value, name: &str) -> bool {
+    authorization
+        .as_str()
+        .and_then(|sent| sent.strip_prefix("Bearer "))
+        .is_some_and(|token| token.split('.').next() == Some(name))
+}
+
 /// Relays one read with the session's cookie; the status and the token that reached Foundation.
 async fn read_with(
     h: &Harness,
@@ -669,7 +720,8 @@ async fn requests_at_once_refresh_an_ended_token_once() -> TestResult {
         read_with(&h, &cookie)
     );
     for answer in [a?, b?, c?] {
-        assert_eq!(answer, (StatusCode::OK, json!("Bearer access-2")));
+        assert_eq!(answer.0, StatusCode::OK);
+        assert!(carries(&answer.1, "access-2"));
     }
     Ok(())
 }
@@ -691,7 +743,43 @@ async fn an_issuer_that_cannot_answer_ends_no_session() -> TestResult {
     Ok(())
 }
 
-/// A locked or removed account: Zitadel refuses its refresh token.
+/// The account is turned off while its token has an hour left.
+#[tokio::test]
+async fn an_account_turned_off_is_out_at_its_next_request() -> TestResult {
+    let h = harness().await?;
+    let (cookie, _) = sign_in(&h).await?;
+    assert_eq!(read_with(&h, &cookie).await?.0, StatusCode::OK);
+    *h.issuer.off.lock().await = true;
+    assert_eq!(read_with(&h, &cookie).await?.0, StatusCode::UNAUTHORIZED);
+    // Gone, not only refused once.
+    *h.issuer.off.lock().await = false;
+    assert_eq!(read_with(&h, &cookie).await?.0, StatusCode::UNAUTHORIZED);
+    Ok(())
+}
+
+/// The services go by the roles a token names, so the next request carries one without it.
+#[tokio::test]
+async fn a_role_taken_away_is_gone_from_the_next_request() -> TestResult {
+    let h = harness().await?;
+    *h.issuer.roles.lock().await = vec!["Admin", "Operator"];
+    let (cookie, _) = sign_in(&h).await?;
+    let relayed_roles = |token: Value| {
+        dawneer_server::oidc::issued_roles(token.as_str().unwrap_or_default())
+            .into_iter()
+            .collect::<Vec<_>>()
+    };
+    let before = read_with(&h, &cookie).await?.1;
+    assert_eq!(relayed_roles(before), ["Admin", "Operator"]);
+    *h.issuer.roles.lock().await = vec!["Operator"];
+    let after = read_with(&h, &cookie).await?.1;
+    assert_eq!(relayed_roles(after), ["Operator"]);
+    // With none left nothing is relayed, and the person stays signed in.
+    h.issuer.roles.lock().await.clear();
+    assert_eq!(read_with(&h, &cookie).await?.0, StatusCode::FORBIDDEN);
+    Ok(())
+}
+
+/// Zitadel refuses the refresh token of an account that may not sign in.
 #[tokio::test]
 async fn a_refused_refresh_ends_the_session() -> TestResult {
     let h = harness().await?;
@@ -729,7 +817,7 @@ async fn a_reviewer_publishes_a_listing_at_the_version_they_read() -> TestResult
         echoed["if_match"], "\"3\"",
         "the version reaches the listing API"
     );
-    assert_eq!(echoed["authorization"], "Bearer access-1");
+    assert!(carries(&echoed["authorization"], "access-1"));
 
     let submit = h
         .app

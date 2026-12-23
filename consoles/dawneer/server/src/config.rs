@@ -20,6 +20,9 @@ pub struct Config {
     /// The Zitadel issuer on the loopback; the server's own calls go here, the browser never
     /// does.
     pub issuer: Url,
+    /// Zitadel by its private name, for the question every relayed request asks (the public way in
+    /// counts requests by address); the issuer itself when it is not given.
+    pub issuer_internal: Option<Url>,
     /// The Zitadel project id; tokens must carry it as audience for Foundation to accept them.
     pub project_id: String,
     /// The staff organization's id: the sign-in asks for it, so the login looks a user up there alone.
@@ -53,6 +56,8 @@ struct Settings {
     public_base: Url,
     #[arg(long = "zitadel-issuer-url", env = "DAWNEER_ZITADEL_ISSUER_URL")]
     issuer: Url,
+    #[arg(long = "zitadel-internal-url", env = "DAWNEER_ZITADEL_INTERNAL_URL")]
+    issuer_internal: Option<Url>,
     #[arg(long = "zitadel-project-id", env = "DAWNEER_ZITADEL_PROJECT_ID")]
     project_id: String,
     #[arg(long = "zitadel-org-id", env = "DAWNEER_ZITADEL_ORG_ID")]
@@ -95,6 +100,7 @@ impl Config {
             bind: given.bind,
             public_base: given.public_base,
             issuer: given.issuer,
+            issuer_internal: given.issuer_internal,
             project_id: given.project_id,
             org_id: given.org_id,
             client_id: given.client_id,

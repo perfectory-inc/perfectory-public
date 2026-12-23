@@ -207,9 +207,11 @@ class IdentityOnAws(unittest.TestCase):
 
     def test_zitadel_inside_the_vpc_answers_the_contract_s_callers_alone(self) -> None:
         # Coordinator 2026-12-20 option A: a Cloud Map name, no Service Connect; the callers one list in the contract,
-        # every rule made from it; the member API alone.
+        # every rule made from it; the member API, and the console, which asks what each request's token stands for.
         internal = aws_stack.contract()["identity"]["internal"]
-        self.assertEqual(internal["callers"], ["member_api"])
+        self.assertEqual(internal["callers"], ["member_api", "staff"])
+        console = body("aws_ecs_task_definition.staff")["container_definitions"]
+        self.assertIn("DAWNEER_ZITADEL_INTERNAL_URL", console)
         self.assertEqual(body("aws_service_discovery_service.zitadel")["name"], "${local.identity_internal.name}")
         self.assertEqual(body("aws_ecs_service.identity")["service_registries"], [{"registry_arn": "${aws_service_discovery_service.zitadel.arn}"}])
         self.assertFalse([address for address, value in blocks() if "service_connect_configuration" in json.dumps(value)])
@@ -219,7 +221,7 @@ class IdentityOnAws(unittest.TestCase):
             self.assertEqual((rule["from_port"], rule["to_port"]), ("${local.identity_service.zitadel_port}",) * 2)
         self.assertEqual(body("aws_vpc_security_group_ingress_rule.identity_internal")["referenced_security_group_id"],
                          "${local.identity_caller_groups[each.key]}")
-        self.assertEqual(body("local.identity_caller_groups"), {"member_api": "${aws_security_group.member_api.id}"})
+        self.assertEqual(body("local.identity_caller_groups"), {"member_api": "${aws_security_group.member_api.id}", "staff": "${aws_security_group.staff.id}"})
         # The token: written by the configuration, read by the member API's execution role and refused to the rest.
         only = statements("data.aws_iam_policy_document.identity_member_link")["OnlyTheMemberApiReads"]
         self.assertEqual((only["effect"], only["actions"]), ("Deny", ["secretsmanager:GetSecretValue"]))

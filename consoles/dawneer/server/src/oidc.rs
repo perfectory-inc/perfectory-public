@@ -11,10 +11,14 @@
 //!   audience unless told, so the project id, and nothing else, is trusted.
 //! - The signing keys are read at every sign-in, so a key Zitadel rotated in is used at once.
 //! - The access token's hash (`at_hash`) is checked when the ID token carries one.
+//! - Every relayed request asks the issuer what its token still stands for (RFC 7662): an account
+//!   turned off or a role taken away holds from the next request, not from the token's end.
 //! - Userinfo must name the same `sub` as the verified ID token (OIDC Core 1.0 §5.3.2).
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
+use base64::Engine as _;
 use openidconnect::core::{
     CoreAuthDisplay, CoreAuthenticationFlow, CoreClaimName, CoreClaimType, CoreClient,
     CoreClientAuthMethod, CoreGrantType, CoreIdTokenVerifier, CoreJsonWebKey, CoreJsonWebKeySet,
@@ -33,11 +37,13 @@ use url::Url;
 
 use crate::config::Config;
 
-/// The one discovery field the crate's core metadata leaves out: where the browser signs out.
+/// The discovery fields the crate's core metadata leaves out.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct EndSessionMetadata {
     /// RP-initiated logout endpoint.
     pub end_session_endpoint: Option<Url>,
+    /// Token introspection endpoint.
+    pub introspection_endpoint: Option<Url>,
 }
 impl AdditionalProviderMetadata for EndSessionMetadata {}
 
@@ -70,6 +76,9 @@ pub struct Provider {
     metadata: Metadata,
     client: Client,
     client_id: ClientId,
+    client_secret: String,
+    /// Where a token is asked about, and the issuer's host when that is Zitadel's private name.
+    introspection: (Url, Option<String>),
     project_id: String,
     org_id: String,
     /// Where the browser goes to sign out, on the console's origin.
@@ -149,9 +158,66 @@ pub enum OidcError {
     /// The access token is not the one the ID token was issued with.
     #[error("the access token does not match the ID token's at_hash")]
     AccessTokenMismatch,
+    /// The issuer could not say what a token stands for.
+    #[error("introspection failed: {0}")]
+    Introspection(String),
     /// Userinfo failed or names another subject.
     #[error("userinfo failed: {0}")]
     UserInfo(String),
+}
+
+/// The project roles an access token or its introspection names, each with the organizations that
+/// gave it.
+#[derive(Default, Deserialize)]
+struct RoleClaims {
+    #[serde(rename = "urn:zitadel:iam:org:project:roles", default)]
+    roles: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+impl RoleClaims {
+    fn roles(self) -> BTreeSet<String> {
+        self.roles.into_keys().collect()
+    }
+}
+
+/// An introspection's answer (RFC 7662 §2.2).
+#[derive(Deserialize)]
+struct Standing {
+    active: bool,
+    #[serde(flatten)]
+    claims: RoleClaims,
+}
+
+/// The project roles `access_token` was issued with: what the services it is relayed to go by. Read
+/// without its signature, which they verify; a token that is no JWT names none.
+#[must_use]
+pub fn issued_roles(access_token: &str) -> BTreeSet<String> {
+    access_token
+        .split('.')
+        .nth(1)
+        .and_then(|claims| {
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(claims)
+                .ok()
+        })
+        .and_then(|claims| serde_json::from_slice::<RoleClaims>(&claims).ok())
+        .unwrap_or_default()
+        .roles()
+}
+
+/// Where a token is asked about: the issuer's own `endpoint`, or its path at Zitadel's private name
+/// with the issuer's host beside it.
+fn introspection(
+    endpoint: Option<Url>,
+    config: &Config,
+) -> Result<(Url, Option<String>), OidcError> {
+    let endpoint = endpoint
+        .ok_or_else(|| OidcError::Discovery("it names no introspection endpoint".to_owned()))?;
+    let Some(mut internal) = config.issuer_internal.clone() else {
+        return Ok((endpoint, None));
+    };
+    internal.set_path(endpoint.path());
+    Ok((internal, config.issuer.host_str().map(ToOwned::to_owned)))
 }
 
 /// The scopes Dawneer asks for besides `openid`. The project audience scope is what makes
@@ -185,6 +251,13 @@ impl Provider {
             .await
             .map_err(|error| OidcError::Discovery(error.to_string()))?;
         let end_session_endpoint = metadata.additional_metadata().end_session_endpoint.clone();
+        let introspection = introspection(
+            metadata
+                .additional_metadata()
+                .introspection_endpoint
+                .clone(),
+            config,
+        )?;
         let redirect = config
             .redirect_uri()
             .map_err(|error| OidcError::Configuration(error.to_string()))?;
@@ -199,6 +272,8 @@ impl Provider {
             metadata,
             client,
             client_id,
+            client_secret: config.client_secret.clone(),
+            introspection,
             project_id: config.project_id.clone(),
             org_id: config.org_id.clone(),
             end_session_endpoint,
@@ -340,6 +415,40 @@ impl Provider {
                 _ => OidcError::Token(error.to_string()),
             })?;
         Ok(Tokens::from_response(&response))
+    }
+
+    /// The project roles `access_token`'s account holds now, or `None` when the token no longer
+    /// stands: the account was turned off, or a renewal replaced it.
+    ///
+    /// # Errors
+    /// Returns [`OidcError::Introspection`] when the issuer could not answer.
+    pub async fn standing(
+        &self,
+        http: &reqwest::Client,
+        access_token: &str,
+    ) -> Result<Option<BTreeSet<String>>, OidcError> {
+        let failed = |error: reqwest::Error| OidcError::Introspection(error.to_string());
+        let (url, issuer_host) = &self.introspection;
+        let mut request = http
+            .post(url.clone())
+            .timeout(Duration::from_secs(5))
+            .basic_auth(self.client_id.as_str(), Some(&self.client_secret))
+            .form(&[("token", access_token)]);
+        if let Some(host) = issuer_host {
+            // Zitadel answers by the host its issuer has, and TLS ends before it.
+            request = request
+                .header(reqwest::header::HOST, host)
+                .header("X-Forwarded-Proto", "https");
+        }
+        let said: Standing = request
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(failed)?
+            .json()
+            .await
+            .map_err(failed)?;
+        Ok(said.active.then(|| said.claims.roles()))
     }
 
     /// The client id, for the sign-out request.

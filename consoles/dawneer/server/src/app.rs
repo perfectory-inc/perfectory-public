@@ -327,32 +327,58 @@ async fn session(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Resp
 enum NoToken {
     /// The session is over: sign in again.
     Ended,
+    /// The account holds no role of the platform's project: what every relayed route asks for.
+    NoRole,
     /// The issuer could not answer; the session stays and the request may be tried again.
     Unavailable,
 }
 
-/// The session's access token, refreshed first if it is about to expire.
+/// The session's access token as its account stands now: refreshed first when it is about to
+/// expire, no longer stands, or names other roles than the account holds.
 async fn access_token(
     state: &Arc<AppState>,
     id: &str,
     session: &Session,
 ) -> Result<String, NoToken> {
-    if session.access_remaining() > REFRESH_MARGIN {
-        return Ok(session.access_token.clone());
+    let token = if session.access_remaining() > REFRESH_MARGIN {
+        session.access_token.clone()
+    } else {
+        refresh(state, id, None).await?
+    };
+    match state.provider.standing(&state.http, &token).await {
+        Ok(Some(roles)) if roles.is_empty() => Err(NoToken::NoRole),
+        Ok(Some(roles)) if roles == oidc::issued_roles(&token) => Ok(token),
+        // An account turned off has its refresh refused, which ends the session; a token another
+        // request's refresh replaced finds the new one.
+        Ok(_) => refresh(state, id, Some(token)).await,
+        Err(error) => {
+            tracing::warn!(%error, "the issuer did not say what a token stands for");
+            Err(NoToken::Unavailable)
+        }
     }
-    // In a task of its own: a browser that leaves mid-refresh drops this future, and with it the
-    // new refresh token the issuer has already put in the old one's place.
+}
+
+/// Refreshes in a task of its own: a browser that leaves mid-refresh drops its request, and with it
+/// the new refresh token the issuer has already put in the old one's place.
+async fn refresh(
+    state: &Arc<AppState>,
+    id: &str,
+    rejected: Option<String>,
+) -> Result<String, NoToken> {
     let (state, id) = (state.clone(), id.to_owned());
-    tokio::spawn(async move { refreshed(&state, &id).await })
+    tokio::spawn(async move { refreshed(&state, &id, rejected.as_deref()).await })
         .await
         .unwrap_or(Err(NoToken::Unavailable))
 }
 
-/// Refreshes the session, one request at a time: a refresh token works once.
-async fn refreshed(state: &AppState, id: &str) -> Result<String, NoToken> {
+/// Refreshes the session, one request at a time: a refresh token works once. A token that is not
+/// `rejected` and has time left is used as it is.
+async fn refreshed(state: &AppState, id: &str, rejected: Option<&str>) -> Result<String, NoToken> {
     let _turn = state.refreshing.lock().await;
     let session = state.sessions.get(id).await.ok_or(NoToken::Ended)?;
-    if session.access_remaining() > REFRESH_MARGIN {
+    if rejected != Some(session.access_token.as_str())
+        && session.access_remaining() > REFRESH_MARGIN
+    {
         return Ok(session.access_token);
     }
     let refresh_token = session.refresh_token.as_deref().ok_or(NoToken::Ended)?;
@@ -383,11 +409,7 @@ async fn refreshed(state: &AppState, id: &str) -> Result<String, NoToken> {
         }
         Err(error) => {
             tracing::warn!(%error, "refresh failed; the session stays");
-            if session.access_remaining().is_zero() {
-                Err(NoToken::Unavailable)
-            } else {
-                Ok(session.access_token)
-            }
+            Err(NoToken::Unavailable)
         }
     }
 }
@@ -520,6 +542,9 @@ async fn relay(
         Ok(token) => token,
         Err(NoToken::Ended) => {
             return plain(StatusCode::UNAUTHORIZED, "session expired; sign in again");
+        }
+        Err(NoToken::NoRole) => {
+            return plain(StatusCode::FORBIDDEN, "this account holds no role here");
         }
         Err(NoToken::Unavailable) => {
             return plain(

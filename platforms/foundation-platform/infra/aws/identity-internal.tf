@@ -7,6 +7,8 @@ locals {
   # the plan, so no group is opened by hand.
   identity_caller_groups = {
     member_api = aws_security_group.member_api.id
+    # Dawneer asks what each relayed request's token still stands for.
+    staff = aws_security_group.staff.id
   }
   identity_internal_url = "http://${local.identity_internal.name}.${local.dagster.namespace}:${local.identity_service.zitadel_port}"
 }
