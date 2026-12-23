@@ -10,48 +10,16 @@
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
-use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_disposable_database::{as_role, run_in_disposable_database, TestResult};
 use foundation_member_api::business::{BusinessStatus, Registered};
 use foundation_member_api::standing::{ask_now, check, lister_standing, StandingReport};
 use foundation_member_api::{schema, Queries};
-use sqlx::{postgres::PgPoolOptions, Executor, PgPool};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 const GRANTS: &str = include_str!("../../../infra/aws/foundation-runtime-grants-aws.sql");
 const SIGUNGU: &str = "99999";
-
-/// A pool whose one session is the member service's role, holding the grants the platform gives it and no more.
-async fn as_member_role(pool: &PgPool) -> anyhow::Result<PgPool> {
-    sqlx::raw_sql(
-        "DO $$ BEGIN CREATE ROLE foundation_member; EXCEPTION WHEN duplicate_object THEN NULL; END $$",
-    )
-    .execute(pool)
-    .await?;
-    // Comments go first: one may hold a `;`.
-    let statements: String = GRANTS
-        .lines()
-        .map(|line| line.split("--").next().unwrap_or_default())
-        .collect::<Vec<_>>()
-        .join("\n");
-    for grant in statements.split(';').filter(|statement| {
-        statement.trim_start().starts_with("GRANT")
-            && statement.split_whitespace().last() == Some("foundation_member")
-    }) {
-        sqlx::raw_sql(grant).execute(pool).await?;
-    }
-    Ok(PgPoolOptions::new()
-        .max_connections(1)
-        .after_connect(|conn, _| {
-            Box::pin(async move {
-                conn.execute("SET SESSION AUTHORIZATION foundation_member")
-                    .await?;
-                Ok(())
-            })
-        })
-        .connect_with((*pool.connect_options()).clone())
-        .await?)
-}
 
 /// The tax office: 9999900001 open, 9999900002 suspended, 9999900003 closed, every other number unknown.
 struct TestTaxOffice;
@@ -262,7 +230,7 @@ async fn count(pool: &PgPool, query: &str) -> sqlx::Result<i64> {
 async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_out() -> TestResult {
     run_in_disposable_database("member_standing", |pool| async move {
         MIGRATOR.run(&pool).await?;
-        let runner = as_member_role(&pool).await?;
+        let runner = as_role(&pool, "foundation_member", GRANTS).await?;
         let first = load(&pool).await?;
         for (office, status) in [
             ("99999-2026-00001", "영업중"),
@@ -399,7 +367,7 @@ async fn a_listing_asks_the_tax_office_now_and_goes_on_the_last_standing_when_it
 ) -> TestResult {
     run_in_disposable_database("member_standing_now", |pool| async move {
         MIGRATOR.run(&pool).await?;
-        let runner = as_member_role(&pool).await?;
+        let runner = as_role(&pool, "foundation_member", GRANTS).await?;
         let owner = member(&pool).await?;
         let open = business_member(&pool, "9999900001", owner, "nts").await?;
         let closed = business_member(&pool, "9999900003", owner, "nts").await?;
@@ -467,7 +435,7 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
 ) -> TestResult {
     run_in_disposable_database("member_lister_standing", |pool| async move {
         MIGRATOR.run(&pool).await?;
-        let runner = as_member_role(&pool).await?;
+        let runner = as_role(&pool, "foundation_member", GRANTS).await?;
         let first = load(&pool).await?;
         for (office, status) in [
             ("99999-2026-00001", "영업중"),

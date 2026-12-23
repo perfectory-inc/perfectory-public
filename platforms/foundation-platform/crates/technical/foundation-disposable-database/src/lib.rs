@@ -128,6 +128,47 @@ impl DisposableDatabaseUrl {
     }
 }
 
+/// Opens a pool whose one session is `role`, holding what `grants` (the platform's own grants file) gives that role
+/// alone and no more, so a test meets the permissions and the `session_user` triggers production has.
+///
+/// # Errors
+///
+/// Returns an error when the role cannot be made, a grant is refused, or the database cannot be connected to.
+pub async fn as_role(pool: &PgPool, role: &'static str, grants: &str) -> TestResult<PgPool> {
+    pool.execute(
+        format!(
+            "DO $$ BEGIN CREATE ROLE {role}; \
+             EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$"
+        )
+        .as_str(),
+    )
+    .await?;
+    // Comments go first: one may hold a `;`.
+    let statements: String = grants
+        .lines()
+        .map(|line| line.split("--").next().unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for grant in statements.split(';').filter(|statement| {
+        statement.trim_start().starts_with("GRANT")
+            && statement.split_whitespace().last() == Some(role)
+    }) {
+        pool.execute(grant).await?;
+    }
+    Ok(PgPoolOptions::new()
+        .max_connections(1)
+        .after_connect(move |connection, _| {
+            Box::pin(async move {
+                connection
+                    .execute(format!("SET SESSION AUTHORIZATION {role}").as_str())
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect_with((*pool.connect_options()).clone())
+        .await?)
+}
+
 struct DisposableDatabase {
     admin_options: PgConnectOptions,
     name: String,
