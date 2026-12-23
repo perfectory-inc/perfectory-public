@@ -194,6 +194,8 @@ resource "aws_ssm_document" "ai_node_converge" {
 # policy of this layer (iam.tf NeverDetachTheFixedLayersPolicies); every other CI role touches no CI role
 # (the ceiling's NeverTheCiRolesThemselves) and no policy of this layer (NeverTheRoot).
 data "aws_iam_policy_document" "ai_node_guard" {
+  # What no merged change deletes for good (keep.tf).
+  source_policy_documents = [data.aws_iam_policy_document.keep.json]
   # The account's trail and its bucket (trail.tf): no CI role stops, changes or deletes the trail, or writes or deletes
   # in its bucket or its settings; CloudTrail writes the log files as itself. Here and not in a guard of its own: the
   # apply role holds IAM's 10 managed policies (2026-12-15). The policy's description keeps its first words: IAM makes a

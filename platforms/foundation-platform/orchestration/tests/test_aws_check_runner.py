@@ -87,13 +87,15 @@ class TheRunner(unittest.TestCase):
         for prefix in ("codeconnections", "codestar-connections"):
             for call in ("CreateConnection", "UseConnection", "PassConnection", "GetConnectionToken", "UpdateConnectionInstallation"):
                 self.assertTrue(any(fnmatch.fnmatchcase(f"{prefix}:{call}", action) for action in writes), f"{prefix}:{call}")
-        # And every other workload role, whose policies a CI stack writes: the same lists, all but the runner's own role.
+        # And every other workload role, whose policies a CI stack writes, all but the runner's own: nothing of the services
+        # (no workload reads them), and the same of its log.
         boundary = statements("data.aws_iam_policy_document.workload_boundary", ROOT_STACK)
         for sid, held in (("NeverTheCheckRunner", runner), ("NeverTheCheckRunnersLog", log)):
-            self.assertEqual({key: boundary[sid][key] for key in ("effect", "actions", "resources")},
-                             {key: held[key] for key in ("effect", "actions", "resources")}, sid)
+            self.assertEqual((boundary[sid]["effect"], boundary[sid]["resources"]), (held["effect"], held["resources"]), sid)
             self.assertEqual(boundary[sid]["condition"], [{"test": "ArnNotEquals", "variable": "aws:PrincipalArn",
                                                            "values": ["arn:aws:iam::${local.account}:role${local.ci.root.path}${local.runner.role}"]}], sid)
+        self.assertEqual(boundary["NeverTheCheckRunner"]["actions"], sorted({f"{action.split(':')[0]}:*" for action in writes}))
+        self.assertEqual(boundary["NeverTheCheckRunnersLog"]["actions"], log["actions"])
         for call in ("logs:DeleteLogGroup", "logs:PutRetentionPolicy", "logs:PutLogEvents", "logs:CreateLogStream"):
             self.assertTrue(any(fnmatch.fnmatchcase(call, action) for action in body("local.check_runner_log_writes", ROOT_STACK)), call)
 

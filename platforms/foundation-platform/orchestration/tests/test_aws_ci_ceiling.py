@@ -18,7 +18,7 @@ import fnmatch
 import re
 import unittest
 
-from aws_stack import stack, statements
+from aws_stack import body, stack, statements
 from test_aws_ci_identity import CI_STACK, ROOT_STACK, ceiling, ci, contract, resolve
 
 ACCOUNT = contract()["account"]["id"]
@@ -64,10 +64,10 @@ def _identity_writes() -> list[str]:
     return stack(ROOT_STACK)["locals"]["identity_writes"]
 
 
-def normalized() -> list[dict]:
-    """The ceiling's Deny statements from its source, in IAM's terms."""
+def normalized(document: str = "ceiling") -> list[dict]:
+    """A policy document's Deny statements from its source, in IAM's terms."""
     found = []
-    for statement in ceiling().values():
+    for statement in statements(f"data.aws_iam_policy_document.{document}", ROOT_STACK).values():
         if statement.get("effect", "Allow") != "Deny":
             continue
         found.append({
@@ -75,7 +75,7 @@ def normalized() -> list[dict]:
             "NotAction": values(statement["not_actions"]) if "not_actions" in statement else None,
             "Resource": values(statement["resources"]) if "resources" in statement else None,
             "NotResource": values(statement["not_resources"]) if "not_resources" in statement else None,
-            "Condition": [(each["test"], each["variable"], values(each["values"])) for each in statement.get("condition", [])],
+            "Condition": [(each["test"], values(each["variable"])[0], values(each["values"])) for each in statement.get("condition", [])],
         })
     return found
 
@@ -104,7 +104,8 @@ def _condition(test: str, variable: str, wanted: list[str], context: dict[str, s
         # Negated operators and ...IfExists are true on a missing key; the rest are false.
         return test.endswith("IfExists") or test.startswith(("StringNot", "ArnNot"))
     actual = context[variable]
-    operator = test.removesuffix("IfExists")
+    # A request of one value: ForAnyValue asks what the plain operator does.
+    operator = test.removesuffix("IfExists").removeprefix("ForAnyValue:")
     if operator in ("ArnEquals", "ArnLike", "StringLike"):
         return _matches(actual, wanted, True)
     if operator in ("ArnNotEquals", "ArnNotLike", "StringNotLike"):
@@ -227,6 +228,48 @@ class TheCeilingsDecisions(unittest.TestCase):
             self.assertEqual(cancelled(grants, denies), [], name)
         self.assertEqual(cancelled({"Read": {"actions": ["ssm:GetParametersByPath", "ssm:GetParameter"]}}, denies),
                          ["Read: ssm:GetParametersByPath"])
+
+    def test_no_merged_change_deletes_for_good_what_the_data_lives_in(self) -> None:
+        # keep.tf: `keep` in the guard every CI role carries, `keep_workloads` in the boundary every role of the stacks
+        # carries, so a role a change makes for the deleting is refused as the pipeline is.
+        for whole, part in (("ai_node_guard", "keep"), ("workload_boundary", "keep_workloads")):
+            self.assertEqual(body(f"data.aws_iam_policy_document.{whole}", ROOT_STACK)["source_policy_documents"],
+                             [f"${{data.aws_iam_policy_document.{part}.json}}"])
+        project, tag = contract()["tags"]["project"], f"aws:ResourceTag/{ci()['root']['keep_tag']}"
+        database = arn("rds", f"db:{contract()['database']['identifier']}", REGION)
+        renamed, copied = arn("rds", f"db:{project}-restored-x", REGION), arn("rds", "snapshot:synthetic", REGION)
+        before_an_apply = arn("rds", "snapshot:synthetic-pre-apply-0123456789ab-209901010000", REGION)
+        key, secret = arn("kms", "key/00000000-0000-0000-0000-000000000099", REGION), arn("secretsmanager", "secret:synthetic-AbCdEf", REGION)
+        masterkey = arn("secretsmanager", f"secret:{contract()['identity']['secrets']['masterkey']}-AbCdEf", REGION)
+        buckets = [f"arn:aws:s3:::{contract()['member_api']['contact_keys']['bucket']}", f"arn:aws:s3:::{contract()['customer_photos']['copy_bucket']}"]
+        kept, forced = {tag: "true"}, {"secretsmanager:ForceDeleteWithoutRecovery": "true"}
+        backup = arn("iam", f"role/{project}-backup")
+        pipeline = [
+            ("rds:DeleteDBInstance", database, kept, True), ("rds:DeleteDBInstance", renamed, {}, True),
+            ("rds:DeleteDBInstanceAutomatedBackup", arn("rds", "auto-backup:ab-synthetic", REGION), {}, True),
+            ("rds:DeleteDBSnapshot", copied, {}, True), ("rds:DeleteDBSnapshot", before_an_apply, kept, False),
+            ("rds:RemoveTagsFromResource", database, {**kept, "aws:TagKeys": ci()["root"]["keep_tag"]}, True),
+            ("rds:AddTagsToResource", database, {**kept, "aws:TagKeys": ci()["root"]["keep_tag"]}, True),
+            # The first tagging, another tag, a change of size and a parameter group stay the pipeline's.
+            ("rds:AddTagsToResource", database, {"aws:TagKeys": ci()["root"]["keep_tag"]}, False),
+            ("rds:AddTagsToResource", database, {**kept, "aws:TagKeys": "deployer"}, False),
+            ("rds:ModifyDBInstance", database, kept, False), ("rds:DeleteDBParameterGroup", arn("rds", "pg:synthetic", REGION), {}, False),
+            ("iam:DeleteRole", backup, {}, True), ("secretsmanager:PutSecretValue", masterkey, {}, True),
+        ]
+        workload = [
+            ("rds:DeleteDBInstance", database, kept, True), ("rds:DeleteDBInstance", renamed, kept, True), ("rds:DeleteDBInstance", renamed, {}, False),
+            ("rds:ModifyDBInstance", database, kept, True), ("rds:RemoveTagsFromResource", database, kept, True), ("rds:DeleteDBSnapshot", copied, kept, True),
+            ("rds:DeleteDBInstance", renamed, {**kept, "aws:PrincipalArn": backup}, False),
+            # The erasure run ends a member's key; its old version goes by the bucket's own rule.
+            ("s3:DeleteObject", f"{buckets[0]}/synthetic", {}, False), ("s3:DeleteObjectVersion", f"{buckets[0]}/synthetic", {}, True),
+        ]
+        both = [("kms:ScheduleKeyDeletion", key, {}, True), ("secretsmanager:DeleteSecret", secret, forced, True), ("secretsmanager:DeleteSecret", secret, {}, False),
+                *((action, bucket, {}, True) for bucket in buckets for action in ("s3:PutLifecycleConfiguration", "s3:PutBucketVersioning", "s3:DeleteBucket"))]
+        for document, rows in (("keep", pipeline + both), ("keep_workloads", workload + both)):
+            denied = normalized(document)
+            for action, resource, context, expected in rows:
+                with self.subTest(document=document, action=action, resource=resource, context=context):
+                    self.assertEqual(refused(denied, action, [resource], context), expected)
 
 
 if __name__ == "__main__":

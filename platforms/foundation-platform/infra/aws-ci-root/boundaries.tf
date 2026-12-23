@@ -214,6 +214,8 @@ resource "aws_iam_policy" "ceiling" {
 }
 
 data "aws_iam_policy_document" "workload_boundary" {
+  # What no merged change deletes for good (keep.tf).
+  source_policy_documents = [data.aws_iam_policy_document.keep_workloads.json]
   statement {
     sid       = "TheRolesOwnPoliciesDecide"
     actions   = ["*"]
@@ -246,12 +248,13 @@ data "aws_iam_policy_document" "workload_boundary" {
     resources = [local.trail_arn, local.trail_bucket, "${local.trail_bucket}/*"]
   }
   # The production checks' runner (check-runner.tf): a workload role's policy is a CI stack's, so a merged change could
-  # grant one a write to it; the guard holds the CI roles the same way (ai-node.tf). The runner's own role carries this
-  # boundary and uses its connection and writes its log, so it alone is let through.
+  # grant one a write to it; the guard holds the CI roles the same way (ai-node.tf), whose plan reads them, and no role
+  # of the stacks does, so here the services are refused whole. The runner's own role carries this boundary and uses its
+  # connection and writes its log, so it alone is let through.
   statement {
     sid       = "NeverTheCheckRunner"
     effect    = "Deny"
-    actions   = local.check_runner_writes
+    actions   = ["codebuild:*", "codeconnections:*", "codestar-connections:*"]
     resources = ["*"]
     condition {
       test     = "ArnNotEquals"
@@ -342,32 +345,22 @@ data "aws_iam_policy_document" "workload_boundary" {
   }
   # The AI node: a role the stacks make gets no shell by Systems Manager, writes no document, makes no
   # association or activation and never holds the node's role, so none steps around the guard the CI roles carry
-  # (ai-node.tf ai_node_guard). The node's own role carries this boundary too and needs none of it.
+  # (ai-node.tf ai_node_guard). The node's own role carries this boundary too and needs none of it. By wildcard, for the
+  # policy's size: RegisterTa* is a maintenance window's target and task.
   statement {
     sid    = "NoSystemsManagerShellOrNodeChange"
     effect = "Deny"
     actions = [
-      "ssm:CreateActivation",
-      "ssm:CreateAssociation",
-      "ssm:CreateAssociationBatch",
-      "ssm:CreateDocument",
-      "ssm:CreateMaintenanceWindow",
+      "ssm:Create*",
       "ssm:DeleteDocument",
       "ssm:ModifyDocumentPermission",
-      "ssm:RegisterTargetWithMaintenanceWindow",
-      "ssm:RegisterTaskWithMaintenanceWindow",
+      "ssm:RegisterTa*",
       "ssm:ResumeSession",
       "ssm:SendCommand",
-      "ssm:StartAutomationExecution",
-      "ssm:StartChangeRequestExecution",
-      "ssm:StartSession",
+      "ssm:Start*",
       "ssm:UpdateAssociation",
-      "ssm:UpdateDocument",
-      "ssm:UpdateDocumentDefaultVersion",
-      "ssm:UpdateDocumentMetadata",
-      "ssm:UpdateMaintenanceWindow",
-      "ssm:UpdateMaintenanceWindowTarget",
-      "ssm:UpdateMaintenanceWindowTask",
+      "ssm:UpdateDocument*",
+      "ssm:UpdateMaintenanceWindow*",
     ]
     resources = ["*"]
   }

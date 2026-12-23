@@ -23,7 +23,7 @@ locals {
   # GitHub accepted the connection (the owner's one console handshake).
   runner_connected = aws_codeconnections_connection.check_runner.connection_status == "AVAILABLE"
 
-  # What no CI role (ai-node.tf NeverTheCheckRunner) and no other workload role (boundaries.tf) may do to the runner:
+  # What no CI role (ai-node.tf NeverTheCheckRunner) may do to the runner (another workload role nothing, boundaries.tf):
   # make, change, start or delete a project, a webhook or a connection (by both of its prefixes), or take its token,
   # and write the runner's log group. Reads stay, for the fixed layer's plan.
   check_runner_writes = [

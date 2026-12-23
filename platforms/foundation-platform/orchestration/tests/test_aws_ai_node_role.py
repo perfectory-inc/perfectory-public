@@ -141,8 +141,11 @@ class TheAiNode(unittest.TestCase):
         shell = boundary["NoSystemsManagerShellOrNodeChange"]
         self.assertEqual((shell["effect"], shell["resources"]), ("Deny", ["*"]))
         guard = statements("data.aws_iam_policy_document.ai_node_guard", ROOT_STACK)
-        self.assertLessEqual(set(guard["NoShellAndNoDocumentWrites"]["actions"]), set(shell["actions"]))
-        self.assertLessEqual(set(guard["AnAssociationRunsOnlyTheAiNodesDocument"]["actions"]) | {"ssm:CreateActivation"}, set(shell["actions"]))
+        for call in [*guard["NoShellAndNoDocumentWrites"]["actions"], *guard["AnAssociationRunsOnlyTheAiNodesDocument"]["actions"], "ssm:CreateActivation"]:
+            self.assertTrue(any(fnmatch.fnmatchcase(call, refused) for refused in shell["actions"]), call)
+        # What the node's own role calls as an agent stays open to it.
+        for call in statements("data.aws_iam_policy_document.ai_node", ROOT_STACK)["RunItsAssociations"]["actions"]:
+            self.assertFalse(any(fnmatch.fnmatchcase(call, refused) for refused in shell["actions"]), call)
         role = boundary["NoAiNodeRole"]
         self.assertEqual((role["effect"], role["actions"], role["resources"]), ("Deny", ["iam:PassRole"], ["${local.ai_node_role}"]))
 
