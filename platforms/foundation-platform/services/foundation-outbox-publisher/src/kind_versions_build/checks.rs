@@ -55,7 +55,7 @@ pub(crate) fn declared(kind: &KindBuild) -> anyhow::Result<Vec<DeclaredCheck>> {
         });
     }
     if kind
-        .sido_stage()
+        .sido_stage()?
         .is_some_and(|stage| stage.same_rows_as().is_some())
     {
         found.push(DeclaredCheck {
@@ -63,11 +63,11 @@ pub(crate) fn declared(kind: &KindBuild) -> anyhow::Result<Vec<DeclaredCheck>> {
             blocking: true,
         });
     }
-    found.extend(kind.result_checks().iter().map(|check| DeclaredCheck {
+    found.extend(kind.result_checks()?.iter().map(|check| DeclaredCheck {
         name: check.name,
         blocking: check.blocking,
     }));
-    found.extend(kind.national_checks().iter().map(|check| DeclaredCheck {
+    found.extend(kind.national_checks()?.iter().map(|check| DeclaredCheck {
         name: check.name,
         blocking: check.blocking,
     }));

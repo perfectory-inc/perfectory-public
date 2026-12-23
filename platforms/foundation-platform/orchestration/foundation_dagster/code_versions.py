@@ -10,8 +10,9 @@ binary whose crate graph is the whole workspace, so a digest of that graph chang
 
 - its ENTRY: the Rust modules its command resolves to, with their child modules and the files they include_str!. A
   lane that names a build in its BUILD setting (run-gold-versions) resolves to the build's stage in the build
-  registry (kind_versions_build/kinds.rs: the KindBuild whose job is the build, its stage's module); another command
-  resolves to the modules its dispatch arm in main.rs calls;
+  registry (kind_versions_build/kinds.rs: the KindBuild whose job is the build, its stage's module); a build the
+  registry gives a dataset folder has that folder's dataset.yaml and SQL files for its entry, and no Rust; another
+  command resolves to the modules its dispatch arm in main.rs calls;
 - the declared CODE_VERSION of every module its entry reaches (`pub const CODE_VERSION: &str = "<n>";`): a shared
   module that can change rows (the legal-dong code change views, place-id rules, shared SQL) declares one and its
   author raises it, as a Gold's author declares its version; the SQL and data files such a module
@@ -52,6 +53,12 @@ ENTRY_CRATE = "services/foundation-outbox-publisher"
 KIND_REGISTRY = "services/foundation-outbox-publisher/src/kind_versions_build/kinds.rs"
 # The registry's parent module, whose use lines name its stages (kinds.rs has `use super::*`).
 KIND_REGISTRY_PARENT = ("kind_versions_build",)
+# Where the registry's dataset folders lie, and the module that builds one: a folder lane's version counts it by its
+# declaration, so a plumbing change there builds no lane again.
+DATASETS = "datasets"
+DATASET_ENGINE = ("crates/publisher/foundation-publisher-silver", ("dataset_stage",))
+# The list of every folder: what names it (the build registry, and all that reaches it) runs none of them by that.
+DATASET_LIST = ("crates/publisher/foundation-publisher-silver", ("dataset_folders",))
 # Where the release image bakes every lane's version (the image carries no Rust sources to compute it from).
 BAKED = HERE / "code-versions.json"
 SELECTOR = "BUILD"
@@ -242,7 +249,7 @@ def reach(platform: pathlib.Path, entry_modules: set[tuple]) -> set[str]:
     files, seen, todo = set(), set(), list(entry_modules)
     while todo:
         crate, path = todo.pop()
-        if (crate, path) in seen:
+        if (crate, path) in seen or (crate, path) == DATASET_LIST:
             continue
         seen.add((crate, path))
         own = _module_file(platform, crate, path)
@@ -312,12 +319,28 @@ def _definitions(platform: pathlib.Path) -> dict[str, tuple]:
 
 def _defining_module(platform: pathlib.Path, name: str) -> tuple | None:
     """The (crate, module) whose file defines the const or static `name`: the one the registry's use lines import it
-    from, since a bare name may be defined twice (FACTORIES is factory_kind_stage's stage and search_name_stage's table
-    name); else the first module that defines its last path segment."""
+    from, since a bare name may be defined twice (a stage's and another module's table name); else the first module that defines its last path segment."""
     head, *rest = name.split("::")
     imported = _aliases(platform, ENTRY_CRATE, KIND_REGISTRY_PARENT).get(head)
     found = _targets(platform, ENTRY_CRATE, KIND_REGISTRY_PARENT, "::".join(imported + rest)) if imported else set()
     return next(iter(found)) if len(found) == 1 else _definitions(platform).get(name.split("::")[-1])
+
+
+@functools.cache
+def _kind_folders(platform: pathlib.Path) -> dict[str, str]:
+    """{build command: the path under datasets/ of the folder it is built from} from the same registry."""
+    return dict(re.findall(r'\bjob:\s*"([^"]+)"[^}]*?\bPartitioning::Folder\(\s*"([^"]+)"\s*\)',
+                           _code(platform, KIND_REGISTRY), flags=re.S))
+
+
+def _folder_files(platform: pathlib.Path, lane: dict) -> set[str]:
+    """The definition and SQL files of `lane`'s dataset folder; none for a lane built by a stage."""
+    folder = _kind_folders(platform).get(lane.get("environment", {}).get(SELECTOR))
+    if folder is None:
+        return set()
+    directory = f"{DATASETS}/{folder}"
+    return {f"{directory}/dataset.yaml",
+            *(path.relative_to(platform).as_posix() for path in (platform / directory).glob("*.sql"))}
 
 
 def _with_stages(platform: pathlib.Path, modules: set[tuple]) -> set[tuple]:
@@ -337,6 +360,8 @@ def entry(platform: pathlib.Path, lane: dict) -> set[tuple]:
     """The modules a lane resolves to: its BUILD's stage in the build registry, else its commands' dispatch arms with
     the stage modules they name (_with_stages)."""
     build = lane.get("environment", {}).get(SELECTOR)
+    if build in _kind_folders(platform):
+        return {DATASET_ENGINE}
     if build:
         stage = _kind_stages(platform).get(build)
         defining = _defining_module(platform, stage) if stage else None
@@ -368,8 +393,8 @@ def parts(platform: pathlib.Path, lane: dict) -> dict:
 def _parts(platform: pathlib.Path, spec: str) -> dict:
     lane = json.loads(spec)
     modules = entry(platform, lane)
-    entry_files = set()
-    for crate, path in modules:
+    entry_files = _folder_files(platform, lane)
+    for crate, path in [] if entry_files else modules:
         own = _module_file(platform, crate, path)
         # A shared runner (not a stage) that declares its version (run-silver-refresh's, 34 lanes) counts by it, not by
         # every byte; a stage's bytes are its lanes' rows.

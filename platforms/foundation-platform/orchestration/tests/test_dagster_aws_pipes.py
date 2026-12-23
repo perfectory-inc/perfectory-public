@@ -243,20 +243,6 @@ class UnderPipes(unittest.TestCase):
         self.assertNotIn("checks", facts, "a check's samples stay out of the log")
         self.assertEqual((facts["peak_rss_mib"], facts["cpu_seconds"]), (2, 9.5))
 
-    def test_a_lane_with_a_dataset_folder_compares_its_stage_with_it(self):
-        for lane, command in (
-            ("gold_parcel_register_masters_versions_build", "build-parcel-register-masters-dataset-versions"),
-            ("gold_parcel_demolitions_versions_build", "build-parcel-demolitions-dataset-versions"),
-            ("gold_parcel_energy_versions_build", "build-parcel-energy-dataset-versions"),
-            ("gold_parcel_factories_versions_build", "build-parcel-factories-dataset-versions"),
-            ("gold_parcel_ownership_versions_build", "build-parcel-ownership-dataset-versions"),
-            ("gold_parcel_panel_versions_build", "build-parcel-land-dataset-versions"),
-        ):
-            with self.subTest(lane):
-                result = self.rehearse("rehearsed", lane)
-                (output,) = [event for event in result.all_events if event.event_type_value == "STEP_OUTPUT"]
-                self.assertEqual(output.event_specific_data.metadata["rehearsal"].value["compared"], command)
-
     def test_a_rehearsal_whose_build_was_held_fails(self):
         self.assertFalse(self.rehearse("held").success)
 

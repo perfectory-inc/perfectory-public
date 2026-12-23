@@ -163,13 +163,20 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
 
 class EveryLaneHasItsVersion(unittest.TestCase):
     def test_every_lane_resolves_to_an_entry_and_a_build_to_its_stage(self):
-        stages = code_versions._kind_stages(PLATFORM)
+        stages, folders = code_versions._kind_stages(PLATFORM), code_versions._kind_folders(PLATFORM)
+        self.assertTrue(folders)
         for name, lane in LANES.items():
             with self.subTest(lane=name):
                 found = code_versions.parts(PLATFORM, lane)
                 self.assertTrue(found["entry"], f"{name} resolves to no Rust module")
                 build = lane.get("environment", {}).get(code_versions.SELECTOR)
-                if build in stages:
+                if build in folders:
+                    # Its own folder and nothing of another's: an edit of one builds no other again.
+                    self.assertEqual({str(pathlib.PurePosixPath(path).parent) for path in found["entry"]
+                                      if path.startswith("datasets/")}, {f"datasets/{folders[build]}"})
+                    self.assertIn(f"datasets/{folders[build]}/document.sql", found["entry"])
+                    self.assertIn("crates/publisher/foundation-publisher-silver/src/dataset_stage.rs", found["declared"])
+                elif build in stages:
                     self.assertTrue(any(path.endswith("_stage.rs") for path in found["entry"]), found["entry"])
 
     def test_two_builds_of_different_stages_have_different_versions(self):

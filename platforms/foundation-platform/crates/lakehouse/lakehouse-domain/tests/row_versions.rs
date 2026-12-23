@@ -217,7 +217,7 @@ fn a_load_of_the_parcel_number_history_that_appends_a_few_rows_hides_none_of_the
 
 /// The SQL twin of the newest edition exists exactly for the tables read by
 /// their newest edition, and chooses the edition before the caller's filter (the factories read
-/// it in `DuckDB`; `factory_kind_stage` holds it to `newest_edition_rows` on rows).
+/// it in `DuckDB`; `dataset_stage`'s tests hold it to `newest_edition_rows` on rows).
 #[test]
 fn the_newest_edition_sql_is_rendered_only_for_editions_read_newest_first() {
     for contract in industrial_complex_lakehouse_contracts() {

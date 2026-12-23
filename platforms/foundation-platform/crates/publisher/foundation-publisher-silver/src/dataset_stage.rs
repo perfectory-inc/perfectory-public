@@ -9,11 +9,13 @@ use std::{collections::BTreeMap, time::Instant};
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
+use foundation_publisher_core::{acceptance_gates, pipes};
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseRowVersions,
     LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
 };
 use serde::Deserialize;
+use serde_json::json;
 
 use crate::{
     duckdb_parquet_stage::{duckdb_type, with_contract_columns},
@@ -44,6 +46,10 @@ const LEGAL_DONG_KEY: &str = "legal_dong_code";
 /// The parcels whose latest official number is another one, each with that number's 법정동.
 const RELABELLED: &str = "relabelled";
 
+/// The acceptance gate of the served parcels a build leaves without a current 법정동 name: a code change the bridge
+/// does not carry yet, said where the document is built and not by a person whose screen showed a raw code.
+const CURRENT_NAME_GATE: &str = "served_parcel_current_name";
+
 /// The most rows a lookup holds: it is one table for the nation, in memory.
 // acceptance-gates: what a prepared table may hold in memory, not a bound on data.
 const LOOKUP_BOUND: i64 = 100_000;
@@ -71,6 +77,14 @@ struct Definition {
     reads: BTreeMap<String, Read>,
     /// The file of the statement that returns the table's own columns.
     sql: String,
+    /// The document's fields the provider issues again when a 동 is renumbered
+    /// ([`KindVersionsStage::renumbering_reissues`]).
+    #[serde(default)]
+    renumbering_reissues: Vec<String>,
+    /// Tables the SQL does not read: the lane's bake does, at the snapshot this table's commit pins, so that what it
+    /// bakes together is of one release.
+    #[serde(default)]
+    pins: Vec<String>,
 }
 
 /// The cuts a run knows.
@@ -123,100 +137,8 @@ pub struct DatasetStage {
     reads: Vec<RowSet>,
     lookups: Vec<Lookup>,
     sql: &'static str,
-}
-
-/// The land part of each served parcel's document (`datasets/by-pnu/parcel-land`).
-///
-/// # Errors
-/// The folder's definition is refused ([`DatasetStage::of`]).
-pub fn parcel_land() -> anyhow::Result<DatasetStage> {
-    DatasetStage::of(
-        include_str!("../../../../datasets/by-pnu/parcel-land/dataset.yaml"),
-        &[
-            (
-                "document.sql",
-                include_str!("../../../../datasets/by-pnu/parcel-land/document.sql"),
-            ),
-            (
-                "legal_dongs.sql",
-                include_str!("../../../../datasets/by-pnu/parcel-land/legal_dongs.sql"),
-            ),
-            (
-                "zone_anchors.sql",
-                include_str!("../../../../datasets/by-pnu/parcel-land/zone_anchors.sql"),
-            ),
-        ],
-    )
-}
-
-/// The 총괄표제부 of each parcel (`datasets/by-pnu/register-masters`).
-///
-/// # Errors
-/// The folder's definition is refused ([`DatasetStage::of`]).
-pub fn register_masters() -> anyhow::Result<DatasetStage> {
-    DatasetStage::of(
-        include_str!("../../../../datasets/by-pnu/register-masters/dataset.yaml"),
-        &[(
-            "document.sql",
-            include_str!("../../../../datasets/by-pnu/register-masters/document.sql"),
-        )],
-    )
-}
-
-/// The 멸실신고 of each parcel (`datasets/by-pnu/demolitions`).
-///
-/// # Errors
-/// The folder's definition is refused ([`DatasetStage::of`]).
-pub fn demolitions() -> anyhow::Result<DatasetStage> {
-    DatasetStage::of(
-        include_str!("../../../../datasets/by-pnu/demolitions/dataset.yaml"),
-        &[(
-            "document.sql",
-            include_str!("../../../../datasets/by-pnu/demolitions/document.sql"),
-        )],
-    )
-}
-
-/// The 건물 에너지 of each parcel (`datasets/by-pnu/energy`).
-///
-/// # Errors
-/// The folder's definition is refused ([`DatasetStage::of`]).
-pub fn energy() -> anyhow::Result<DatasetStage> {
-    DatasetStage::of(
-        include_str!("../../../../datasets/by-pnu/energy/dataset.yaml"),
-        &[(
-            "document.sql",
-            include_str!("../../../../datasets/by-pnu/energy/document.sql"),
-        )],
-    )
-}
-
-/// The 등록공장 of each parcel (`datasets/by-pnu/factories`).
-///
-/// # Errors
-/// The folder's definition is refused ([`DatasetStage::of`]).
-pub fn factories() -> anyhow::Result<DatasetStage> {
-    DatasetStage::of(
-        include_str!("../../../../datasets/by-pnu/factories/dataset.yaml"),
-        &[(
-            "document.sql",
-            include_str!("../../../../datasets/by-pnu/factories/document.sql"),
-        )],
-    )
-}
-
-/// The 토지소유 of each parcel (`datasets/by-pnu/ownership`).
-///
-/// # Errors
-/// The folder's definition is refused ([`DatasetStage::of`]).
-pub fn ownership() -> anyhow::Result<DatasetStage> {
-    DatasetStage::of(
-        include_str!("../../../../datasets/by-pnu/ownership/dataset.yaml"),
-        &[(
-            "document.sql",
-            include_str!("../../../../datasets/by-pnu/ownership/document.sql"),
-        )],
-    )
+    renumbering_reissues: Vec<&'static str>,
+    pins: Vec<&'static str>,
 }
 
 fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
@@ -238,6 +160,8 @@ impl DatasetStage {
             split: Split::Sido,
             reads,
             sql,
+            renumbering_reissues,
+            pins,
         } = serde_saphyr::from_str(definition).context("dataset.yaml")?;
         let contract = contract(&table)?;
         let own_key = contract.current_row_latest().map(|latest| latest.key);
@@ -309,6 +233,11 @@ impl DatasetStage {
             reads: rows,
             lookups,
             sql,
+            renumbering_reissues: renumbering_reissues.into_iter().map(kept).collect(),
+            pins: pins
+                .iter()
+                .map(|table| Ok(self::contract(table)?.table_name.as_str()))
+                .collect::<anyhow::Result<_>>()?,
         })
     }
 
@@ -365,10 +294,15 @@ fn lookup_rows(
     current_rows_query(connection, source, table, columns, "TRUE")
 }
 
+/// `name` for as long as the process lives: the driver names tables and fields by `&'static str`, and a
+/// folder's definition is read once a process (`dataset_folders`).
+fn kept(name: String) -> &'static str {
+    Box::leak(name.into_boxed_str())
+}
+
 fn row_set(name: String, source: &'static str, columns: Vec<&'static str>) -> RowSet {
     RowSet {
-        // The driver names tables by `&'static str`; a definition is read once a process.
-        name: Box::leak(name.into_boxed_str()),
+        name: kept(name),
         source,
         pnu: "pnu",
         columns: columns
@@ -387,11 +321,16 @@ impl KindVersionsStage for DatasetStage {
         self.section
     }
 
+    fn renumbering_reissues(&self) -> &[&'static str] {
+        &self.renumbering_reissues
+    }
+
     fn inputs(&self) -> Vec<&'static str> {
         let mut inputs = vec![PLACES_SOURCE.as_str()];
         inputs.extend(self.reads.iter().map(|read| read.source));
         inputs.extend(self.lookups.iter().map(|lookup| lookup.source));
         inputs.extend([CODE_CHANGE_SOURCE.as_str(), BRIDGE_SOURCE.as_str()]);
+        inputs.extend(&self.pins);
         inputs
     }
 
@@ -581,8 +520,60 @@ impl KindVersionsStage for DatasetStage {
                     ("sql", self.sql),
                 ],
             ))
-            .with_context(|| format!("the SQL of {}", self.contract.table_name))
+            .with_context(|| format!("the SQL of {}", self.contract.table_name))?;
+        self.lookups
+            .iter()
+            .find(|lookup| lookup.key == LEGAL_DONG_KEY)
+            .map_or(Ok(()), |names| {
+                judge_current_names(connection, self.contract.table_name.as_str(), &names.name)
+            })
     }
+}
+
+/// Reports per 시도 how many served parcels the build leaves without a current 법정동 name
+/// ([`CURRENT_NAME_GATE`]).
+///
+/// It counts every served parcel of the 시도, not only those a partial run builds again; the documents
+/// serve as built.
+#[allow(clippy::cast_precision_loss)] // parcel counts far below 2^52
+fn judge_current_names(connection: &Connection, table: &str, names: &str) -> anyhow::Result<()> {
+    let bound = acceptance_gates::threshold(CURRENT_NAME_GATE, "unnamed_parcels")?;
+    for (sido, served, relabelled, unnamed) in current_names(connection, names)? {
+        pipes::gate_verdict(
+            CURRENT_NAME_GATE,
+            table,
+            bound.admits(unnamed as f64),
+            [
+                ("sido".to_owned(), json!(sido)),
+                ("served".to_owned(), json!(served)),
+                ("relabelled".to_owned(), json!(relabelled)),
+                ("unnamed".to_owned(), json!(unnamed)),
+                ("bound".to_owned(), json!(bound.to_string())),
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+/// Per 시도 of the loaded served parcels: how many, how many are shown under another official number, and how
+/// many find no name in `names`, the lookup keyed by the 법정동.
+fn current_names(
+    connection: &Connection,
+    names: &str,
+) -> anyhow::Result<Vec<(String, i64, i64, i64)>> {
+    Ok(connection
+        .prepare(&format!(
+            "SELECT substr(pnu, 1, 2), count(*), count({RELABELLED}.{LEGAL_DONG_KEY}), \
+               count(*) FILTER (WHERE names.{LEGAL_DONG_KEY} IS NULL) \
+             FROM (SELECT DISTINCT pnu FROM served) LEFT JOIN {RELABELLED} USING (pnu) \
+             LEFT JOIN (SELECT DISTINCT {LEGAL_DONG_KEY} FROM {names}) names \
+               ON names.{LEGAL_DONG_KEY} = coalesce({RELABELLED}.{LEGAL_DONG_KEY}, substr(pnu, 1, 10)) \
+             GROUP BY 1 ORDER BY 1"
+        ))?
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<Result<_, _>>()?)
 }
 
 #[cfg(test)]

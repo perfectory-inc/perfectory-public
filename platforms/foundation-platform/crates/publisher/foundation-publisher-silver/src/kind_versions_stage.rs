@@ -332,7 +332,7 @@ pub trait KindVersionsStage: Sync {
     /// renumbered 동·리 code whose document differs in these alone, and in no other content column,
     /// does not count against the bound on changed keys; any other difference does. None by
     /// default.
-    fn renumbering_reissues(&self) -> &'static [&'static str] {
+    fn renumbering_reissues(&self) -> &[&'static str] {
         &[]
     }
     /// Every input, in the order the summary names them.

@@ -36,3 +36,5 @@ reads:
     columns:
       [right_serial_no, building_name, dong_name, floor_name, ho_name, room_name, right_ratio, closure_kind_name, closure_kind_code]
 sql: document.sql
+# SQL 은 읽지 않는다. 필지 묶음의 번호 목록을 문서와 같은 발행에서 굽도록 커밋에 스냅숏만 적어 둔다.
+pins: [gold.place_number]

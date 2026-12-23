@@ -60,7 +60,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/record_kind_stage.rs",
+        "platforms/foundation-platform/datasets/by-pnu/demolitions/document.sql",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
@@ -86,7 +86,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/record_kind_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/demolitions/document.sql"
       ],
       "description": "현재 철거·멸실 신고 행을 서빙 법정동 코드로 다시 매겨 지금 서 있는 필지의 PNU 에 접는다(DuckDB). 행이 바뀐 PNU 만 다시 짓는다."
     },
@@ -106,7 +106,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/record_kind_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/demolitions/document.sql"
       ],
       "description": "재편으로 바뀐 코드의 행을 서빙 코드로 읽는다. 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
     },
@@ -158,7 +158,7 @@
       "versions_table": true,
       "versions_twin": "gold.parcel_demolition",
       "gold_table": "gold.parcel_demolition",
-      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/record_kind_stage/tests.rs"
+      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/dataset_stage/tests/registers.rs"
     }
   },
   "published_schemas": [
@@ -169,7 +169,7 @@
       "major": 1,
       "owner": {
         "lane": "parcel-demolitions",
-        "producer": "crates/publisher/foundation-publisher-silver/src/record_kind_stage.rs"
+        "producer": "datasets/by-pnu/demolitions/document.sql"
       },
       "revision": {
         "major": 1,
