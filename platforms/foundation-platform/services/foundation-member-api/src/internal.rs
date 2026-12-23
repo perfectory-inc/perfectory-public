@@ -1,8 +1,8 @@
 //! The routes our own services ask inside the VPC (contract `member_api.internal`), beside the public ones.
 //!
-//! The listing service asks who holds a place where, and a business's standing, before it writes a listing. They ask
-//! no token: the listener they are on takes the contract's callers alone (infra/aws `member-internal.tf`), so
-//! they are in no public document.
+//! The listing service asks who holds a place where, a business's standing and whether staff opened a listing's title
+//! deed, before it writes a listing. They ask no token: the listener they are on takes the contract's callers alone
+//! (infra/aws `member-internal.tf`), so they are in no public document.
 
 use axum::{
     extract::{Path, State},
@@ -12,7 +12,7 @@ use axum::{
 };
 use uuid::Uuid;
 
-use crate::{business, found, standing, AppState};
+use crate::{business, found, standing, title_deed, AppState};
 
 /// Every route a caller inside asks: the public ones (a member's own, with their token) and the internal.
 pub fn router(state: AppState) -> Router {
@@ -32,6 +32,10 @@ fn routes() -> Router<AppState> {
         .route(
             "/v1/businesses/{business_id}/standing",
             get(standing::business_standing),
+        )
+        .route(
+            "/v1/listings/{listing_id}/ownership/opened",
+            get(title_deed::opened),
         )
 }
 

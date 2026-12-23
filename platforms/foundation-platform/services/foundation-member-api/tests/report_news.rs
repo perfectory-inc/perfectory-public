@@ -55,8 +55,8 @@ async fn report_decided(
 ) -> TestResult {
     sqlx::query(
         "INSERT INTO member.listing_report_event \
-         (event_id, report_id, listing_id, decision, reporter_member_id, owner_member_id, brokerage_id, occurred_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, now())",
+         (event_id, report_id, listing_id, decision, reporter_member_id, owner_member_id, brokerage_id, listing_closed, occurred_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $4 = 'take_down', now())",
     )
     .bind(Uuid::now_v7())
     .bind(Uuid::now_v7())
@@ -113,6 +113,14 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
             "never a dismissal, never who reported"
         );
         assert!(told(left).await?.is_empty());
+
+        // A take-down that found the listing closed already took nothing down: only its reporter hears of it.
+        report_decided(&pool, "take_down", reporter, Some(owner), None).await?;
+        sqlx::query("UPDATE member.listing_report_event SET listing_closed = false WHERE event_id = (SELECT max(event_id::text)::uuid FROM member.listing_report_event)")
+            .execute(&pool)
+            .await?;
+        assert_eq!(tell_decided_reports(&pool).await?, 1);
+        assert_eq!(told(owner).await?.len(), 3);
         Ok(())
     })
     .await

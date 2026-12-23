@@ -47,6 +47,10 @@ describe("listing review labels", () => {
   it("explains a moved version and a missing role, and passes anything else through", () => {
     expect(refusalMessage(412, "x")).toContain("새 판");
     expect(refusalMessage(403, "x")).toContain("검토자");
+    const restricted = refusalMessage(403, "x", "posting_restricted", "2026-12-30T00:00:00Z");
+    expect(restricted).toContain("게시 제한");
+    expect(restricted).toContain("2026");
+    expect(refusalMessage(403, "x", "business_suspended")).toContain("휴업");
     expect(refusalMessage(500, "the server said so")).toBe("the server said so");
   });
 });

@@ -15,7 +15,7 @@ import { OwnershipEvidence } from "./OwnershipEvidence";
 
 const message = (error: unknown) =>
 	error instanceof ApiError
-		? refusalMessage(error.status, error.message)
+		? refusalMessage(error.status, error.message, error.reason, error.until)
 		: String((error as Error)?.message ?? error);
 
 /** One listing's newest version: what the seller wrote, and publish or reject at exactly that version. */
