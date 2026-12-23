@@ -9,8 +9,12 @@ the dev bucket, the one the job removes; and no secret goes on a command line.
 
 import importlib.util
 import json
+import os
 import pathlib
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[4]
@@ -147,6 +151,22 @@ class TheIssuerAndTheSteps(unittest.TestCase):
         principals = set(self.contract["identity"]["principals"]) | {"rust", "logscan"}
         for step in self.contract["upgrade_canary"]["steps"]:
             self.assertIn(step["run"][0], principals, step)
+
+    def test_a_step_that_goes_wrong_says_why_by_its_own_judgement_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as made:
+            probe = pathlib.Path(made, "probe.sh")
+            probe.write_text("""echo 'a raw line'
+echo '{"actual": 503, "check": "health", "health": {"services": {}}, "ok": false}'
+echo '{"check": "another", "ok": true}'
+[ "$2" != health ]
+""", encoding="utf-8", newline="\n")
+            ran = subprocess.run([shutil.which("bash"), (STACK / "canary.sh").as_posix()], capture_output=True, text=True, encoding="utf-8",
+                                 env={**os.environ, "PROBE_RUNNER": f"bash {probe.as_posix()}"}, check=False)
+        self.assertNotEqual(ran.returncode, 0)
+        self.assertGreater(ran.stdout.count('"verdict": "WRONG"'), 0, ran.stderr)
+        self.assertEqual(ran.stdout.count('"actual": 503'), ran.stdout.count('"verdict": "WRONG"'), ran.stdout)
+        self.assertNotIn("a raw line", ran.stdout)
+        self.assertNotIn('"check": "another"', ran.stdout)
 
     def test_the_canary_inputs_name_the_reconciler_and_files_that_exist(self) -> None:
         """W126h: the canary runs only when terraform_data.canary_inputs changes, so a pattern that names nothing

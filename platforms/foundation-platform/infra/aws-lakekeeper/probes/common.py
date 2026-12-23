@@ -90,16 +90,19 @@ def call(method, path, jwt=None, body=None, project=None, headers=None):
             raw = response.read()
             return response.status, None, (json.loads(raw) if raw else None)
     except urllib.error.HTTPError as error:
-        raw = error.read()
+        raw, said = error.read(), None
         try:
-            detail = json.loads(raw).get("error", {})
+            body = json.loads(raw)
+            detail = body.get("error", {})
+            # An unhealthy /health answers 503 with which service it is, not with an error object.
+            said = None if detail else body
             kind = detail.get("type")
             if os.environ.get("SHOW_ERROR_MESSAGES") == "true":
                 kind = f"{kind}: {detail.get('message')}"
         except (ValueError, AttributeError):
             # Not Lakekeeper's error object (a request the server could not read): its text, when asked for.
             kind = raw.decode("utf-8", "replace")[:300] if os.environ.get("SHOW_ERROR_MESSAGES") == "true" else None
-        return error.code, kind, None
+        return error.code, kind, said
     except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
         return None, type(error).__name__, None
 

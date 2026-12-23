@@ -32,6 +32,8 @@ for line in "${steps[@]}"; do
   [ "$got" = "$expected" ] || { verdict=WRONG; wrong=$((wrong + 1)); }
   printf '{"test": "%s", "run": "%s", "expected": "%s", "got": "%s", "verdict": "%s", "log": "%s"}\n' \
     "$test" "${run[*]}" "$expected" "$got" "$verdict" "$log"
+  # Why, before the runner and its logs are gone: the probe's own judgements that failed, never a raw line.
+  [ "$verdict" = ok ] || grep '^{.*"ok": *false' "$log" || true
 done
 result=fail
 [ "$wrong" != 0 ] || result=pass
