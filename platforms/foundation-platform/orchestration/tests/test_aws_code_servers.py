@@ -32,6 +32,7 @@ class EveryLocationIsItsOwnCodeServer(unittest.TestCase):
                          ["aws_service_discovery_service.code_location"])
         self.assertEqual((service["deployment_minimum_healthy_percent"], service["deployment_maximum_percent"]), (0, 100),
                          "two servers under one name: the webserver reads the old one's code as the new one's")
+        self.assertEqual(service["availability_zone_rebalancing"], "DISABLED", "ECS refuses a maximum of 100 with it on")
         rule = body("aws_vpc_security_group_ingress_rule.code_servers")
         self.assertEqual(rule["referenced_security_group_id"], "${aws_security_group.tasks.id}", "nothing from outside the group")
 

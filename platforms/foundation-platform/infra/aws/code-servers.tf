@@ -206,6 +206,8 @@ resource "aws_ecs_service" "code_server" {
   # a code server (EcsRunLauncher); a sensor or schedule asks again.
   deployment_minimum_healthy_percent = 0
   deployment_maximum_percent         = 100
+  # ECS refuses a maximum of 100 while it moves tasks between zones, which it turned on when it made this service.
+  availability_zone_rebalancing = "DISABLED"
   deployment_circuit_breaker {
     enable   = local.deployment_circuit_breaker.enable
     rollback = local.deployment_circuit_breaker.rollback
