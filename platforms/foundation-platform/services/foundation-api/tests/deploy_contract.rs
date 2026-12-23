@@ -9,13 +9,8 @@ use sha2::{Digest, Sha256};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The Foundation CI workflow moved from the workspace-local
-/// `.github/workflows/ci.yml` to the monorepo root as
-/// `.github/workflows/foundation-ci.yml`, so it is reached by climbing out of
-/// the workspace root that [`read_area_file`] resolves against. (Secret
-/// scanning moved to the root `secret-scan.yml` workflow; the ported
-/// Foundation workflow carries no gitleaks steps.)
-const FOUNDATION_CI_WORKFLOW: &str = "../../.github/workflows/foundation-ci.yml";
+/// The repository's one check workflow, outside the workspace root that [`read_area_file`] resolves against.
+const CI_WORKFLOW: &str = "../../.github/workflows/ci.yml";
 
 // These files are the immutable launch baseline. Later schema changes are
 // append-only SQLx migrations and must not make this historical hash change.
@@ -231,7 +226,7 @@ fn compose_smoke_requires_terminal_zero_exit_before_postconditions() -> TestResu
     assert!(!smoke.contains("state=retained postcondition=PASS"));
     assert!(!smoke.contains("run -d --no-deps"));
 
-    let ci = read_area_file(FOUNDATION_CI_WORKFLOW)?;
+    let ci = read_area_file(CI_WORKFLOW)?;
     assert!(ci.contains("scripts/compose-smoke.sh -- start-api"));
     assert!(ci.contains("scripts/compose-smoke.sh -- rerun-api"));
     Ok(())
@@ -246,7 +241,7 @@ fn api_health_probes_use_the_native_command_and_bind_aware_listener() -> TestRes
     let runtime = read_area_file("services/foundation-api/src/lib.rs")?;
     assert!(runtime.contains("healthcheck_address(bind_addr_from_env()?)"));
     assert!(runtime.contains("address.is_unspecified()"));
-    for path in ["scripts/compose-smoke.sh", FOUNDATION_CI_WORKFLOW] {
+    for path in ["scripts/compose-smoke.sh", CI_WORKFLOW] {
         let contents = read_area_file(path)?;
         assert!(
             contents.contains("State.Health.Status"),
@@ -284,7 +279,7 @@ fn compose_smoke_provisions_a_bounded_oidc_verifier_fixture() -> TestResult {
     let smoke = read_area_file("scripts/compose-smoke.sh")?;
     assert!(smoke.contains("wait_oidc_fixture"));
     assert!(smoke.contains("oidc_fixture_issuer=\"http://127.0.0.1:18081\""));
-    let ci = read_area_file(FOUNDATION_CI_WORKFLOW)?;
+    let ci = read_area_file(CI_WORKFLOW)?;
     assert!(ci.contains("ZITADEL_ISSUER_URL: http://127.0.0.1:18081"));
     Ok(())
 }
@@ -352,7 +347,7 @@ fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
         );
     }
 
-    let ci = read_area_file(FOUNDATION_CI_WORKFLOW)?;
+    let ci = read_area_file(CI_WORKFLOW)?;
     // The Node and pnpm versions CI must install come from the pin contract;
     // restating the numbers here is how this test once pinned CI to a node the repository had
     // already left behind.

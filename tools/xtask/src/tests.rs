@@ -420,7 +420,7 @@ fn only_a_missing_library_excuses_the_doctest_run() {
     assert!(!no_doctest_targets(
         "error: no library targets found in package `a`\nerror: could not compile `b`\n"
     ));
-    // What CI prints under CARGO_TERM_COLOR=always (the required/repository failure).
+    // What CI prints under CARGO_TERM_COLOR=always (a repository check's failure).
     assert!(no_doctest_targets(
             "\u{1b}[1m\u{1b}[91merror\u{1b}[0m\u{1b}[1m:\u{1b}[0m no library targets found in package `xtask`\n"
         ));
@@ -455,10 +455,6 @@ fn every_workflow_that_splits_verify_runs_both_halves() {
     for entry in std::fs::read_dir(&workflows).expect("workflow directory") {
         let path = entry.expect("workflow entry").path();
         let text = std::fs::read_to_string(&path).expect("workflow text");
-        if !gates_a_change(&text) {
-            // The compiler cache fill builds what the gate's cargo half builds and verifies nothing (W126f).
-            continue;
-        }
         assert_eq!(
             unpaired_verify_parts(&text),
             Vec::<String>::new(),
@@ -475,24 +471,6 @@ fn every_workflow_that_splits_verify_runs_both_halves() {
         unpaired_verify_parts("run: cargo xtask verify foundation --part cargo\n"),
         ["foundation --part suites"]
     );
-    assert!(gates_a_change("on:\n  pull_request:\njobs:\n"));
-    assert!(gates_a_change("on: [push, pull_request]\n"));
-    assert!(!gates_a_change(
-        "on:\n  push:\n    branches: [main]\n  schedule:\n    - cron: \"0 0 * * *\"\njobs:\n  pull_request:\n"
-    ));
-}
-
-/// Whether a workflow gates a change: its triggers (the `on:` block, or `on: [...]`) name `pull_request`. Only
-/// such a run can let a change through on half a verification.
-fn gates_a_change(workflow: &str) -> bool {
-    let mut lines = workflow.lines().skip_while(|line| !line.starts_with("on:"));
-    let Some(first) = lines.next() else {
-        return false;
-    };
-    let block = lines.take_while(|line| line.is_empty() || line.starts_with(' '));
-    std::iter::once(first.trim_start_matches("on:"))
-        .chain(block)
-        .any(|line| line.contains("pull_request"))
 }
 
 fn unpaired_verify_parts(workflow: &str) -> Vec<String> {
@@ -893,8 +871,8 @@ fn executed_test_count_reads_what_libtest_actually_ran() {
         ),
         3
     );
-    // (c) `CARGO_TERM_COLOR: always` is set in gongzzang-ci.yml and
-    // foundation-ci.yml, so in CI the verdict arrives wrapped in SGR escapes
+    // (c) `CARGO_TERM_COLOR: always` is set for every job of
+    // ci.yml, so in CI the verdict arrives wrapped in SGR escapes
     // — the exact environment where a miscount would be most expensive. The
     // colour lands on `ok`/`FAILED`, never on the digits, which is why
     // reading the token before `passed` survives it.

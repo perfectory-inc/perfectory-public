@@ -407,11 +407,6 @@ const AREAS: &[Area] = &[
         python_tests: &[],
         node_tests: &[],
 
-        // identity-ci.yml runs these two through a raw `cargo test --ignored`
-        // written straight into the workflow, so they exist in CI but cannot be
-        // reproduced by any local xtask command. Naming them here is the first
-        // half of removing that raw invocation.
-        //
         // One variable per target, each the one that target actually reads. The
         // first table required IDENTITY_TEST_DATABASE_URL — which no test in the
         // repository has ever read — and omitted the provisioner URL that
@@ -738,7 +733,7 @@ fn integration_lane(area: &Area, lane_name: &str, affected: bool, log: &mut Fail
     );
 }
 
-/// The caller of the bare form, `.github/workflows/foundation-ci.yml`, provisions a
+/// The caller of the bare form, `.github/workflows/ci.yml` job `foundation-db`, provisions a
 /// Postgres and nothing else, so the bare form means the Postgres lane.
 ///
 /// It used to mean `--workspace --all-features -- --ignored`, which also ran the

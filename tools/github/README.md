@@ -25,7 +25,7 @@ bash scripts/github/configure-public-repository.sh verify     # 실제 설정이
 bash scripts/github/configure-public-repository.sh protect    # main 정책을 다시 적용한다
 ```
 
-`protect`는 브랜치·태그 방화벽과 고정된 GitHub Actions App의 모든 `required/*` 결과를 확인한 뒤 `main`
+`protect`는 브랜치·태그 방화벽과 고정된 GitHub Actions App의 `required` 결과를 확인한 뒤 `main`
 정책을 적용하고 다시 읽는다. `environments`와 `selected-actions` 단계는 배포 환경과 Actions 허용 목록을
 적용한다. 매일 도는 저장소 설정 드리프트 검사도 `verify`를 부른다.
 
@@ -57,9 +57,9 @@ rebase 해서 main 에 push 한다. main push 도 그 push 가 옮긴 범위의 
 ## 출시 날 스위치 (launch gate)
 
 `main-launch-gate.json` 은 두 번째 main 규칙이다: PR(승인 0, squash)·필수 검사·머지 큐(ALLGREEN). 지금은
-`"enforcement": "disabled"` 이고, 이 한 단어가 스위치다. 필수 검사 목록은 손으로 고르지 않는다: main-health 가
-지켜보는 워크플로(`tools/ci/change-scope.json`) 중 PR 이 도는 것마다 `required/*` 끝 잡 하나이고,
-워크플로 정책(`tools/conftest/workflow`)이 파일과 워크플로가 같은지 본다. 켜는 날:
+`"enforcement": "disabled"` 이고, 이 한 단어가 스위치다. 필수 검사는 `ci.yml` 의 끝 작업 `required` 하나다: 그
+변경이 고른 작업이 모두 통과해야 초록이고, 워크플로 정책(`tools/conftest/workflow`)이 이 파일과 워크플로가
+같은지 본다. 켜는 날:
 
 ```bash
 # 1. main-launch-gate.json 의 enforcement 를 active 로 바꾼 가지를 지금 방식으로 착지

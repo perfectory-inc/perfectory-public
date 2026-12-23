@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Revert on main the commits main_health.py is certain turned it red, and check the revert.
 
-  revert_culprit.py --sha "FULL_SHA [FULL_SHA ...]" --workflows '["foundation-ci.yml"]' [--branch w/<topic>]
+  revert_culprit.py --sha "FULL_SHA [FULL_SHA ...]" --jobs '{"ci.yml": ["foundation-rust"]}' [--branch w/<topic>]
 
 The SHAs, oldest first, are one push's commits (or one commit); one revert commit undoes them all and names each in a
 "This reverts commit <sha>." line, so the once-only check finds every one.
@@ -16,8 +16,8 @@ main-health.yml's `revert` job runs this with the workflow token (contents: writ
 - a revert that conflicts (aborted): the branch's thread fixes forward instead;
 - a push main refuses twice (once more after a rebase when another push moved main first) or for another reason.
 
-A push made with the workflow token starts no `push` workflow, so each red workflow is then dispatched on main
-(workflow_dispatch runs every job, change_scope.py ALWAYS_RUN_EVENTS) and the next main-health run reads those runs.
+A push made with the workflow token starts no `push` workflow, so the red jobs are then dispatched on main (ci.yml
+takes the jobs to run; another workflow runs whole) and the next main-health run reads those runs.
 Writes reverted=<the revert's SHA, empty when nothing was pushed> and note=<the alert's line> to $GITHUB_OUTPUT.
 """
 
@@ -36,6 +36,10 @@ from main_health import annotate, redact  # noqa: E402  (redact: the shared orch
 
 
 MIGRATION = re.compile(r"(^|/)migrations/[^/]+\.sql$")  # every area's and service's sqlx migrations
+
+CI = "ci.yml"
+# Every dispatched run has these two anyway; neither is a job to ask for.
+UNASKED = frozenset({"plan", "required"})
 
 
 class Refused(Exception):
@@ -57,7 +61,7 @@ def subject(sha: str) -> str:
     return run("git", "log", "-1", "--format=%s", sha).stdout.strip()
 
 
-def revert(shas: list[str], workflows: list[str], line: str) -> str:
+def revert(shas: list[str], jobs: dict[str, list[str]], line: str) -> str:
     """The pushed revert's SHA; Refused names why nothing was pushed."""
     run("git", "fetch", "-q", "origin", "main")
     for sha in shas:
@@ -89,9 +93,11 @@ def revert(shas: list[str], workflows: list[str], line: str) -> str:
             run("git", "rebase", "--abort", check=False)
             raise Refused("main moved and the revert no longer applies on it")
     reverted = run("git", "rev-parse", "HEAD").stdout.strip()
-    for workflow in workflows:
-        dispatched = run("gh", "workflow", "run", workflow, "--ref", "main", check=False)
-        if dispatched.returncode != 0:  # docs.yml, secret-scan.yml, monorepo-guard.yml have no workflow_dispatch
+    for workflow, red in jobs.items():
+        asked = [job for job in red if job not in UNASKED]
+        only = ["-f", f"jobs={' '.join(asked)}"] if workflow == CI and asked else []
+        dispatched = run("gh", "workflow", "run", workflow, "--ref", "main", *only, check=False)
+        if dispatched.returncode != 0:
             warn(f"{workflow} was not run on the revert: {redact(dispatched.stderr).strip()[:300]}")
     return reverted
 
@@ -99,16 +105,16 @@ def revert(shas: list[str], workflows: list[str], line: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--sha", required=True, help="the culprit commits' full SHAs, oldest first, space separated")
-    parser.add_argument("--workflows", required=True, help="JSON list of the red workflow files")
+    parser.add_argument("--jobs", required=True, help="JSON object: red workflow file -> its red jobs")
     parser.add_argument("--branch", default="", help="the culprit's worker branch, when known")
     args = parser.parse_args(argv)
-    workflows = json.loads(args.workflows)
+    jobs = json.loads(args.jobs)
     shas = args.sha.split()
     run_url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{os.environ.get('GITHUB_REPOSITORY', '')}" \
               f"/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}"
-    line = f"main-health 자동 되돌림: 빨간 워크플로 {', '.join(workflows)}, {run_url}"
+    line = f"main-health 자동 되돌림: 빨간 작업 {', '.join(job for red in jobs.values() for job in red)}, {run_url}"
     try:
-        reverted = revert(shas, workflows, line)
+        reverted = revert(shas, jobs, line)
         culprit = shas[0][:10] if len(shas) == 1 else f"{shas[0][:10]}..{shas[-1][:10]} ({len(shas)}개)"
         note = f"자동 되돌림: {culprit} {subject(shas[-1])} (작업 가지 {args.branch or '모름'}) → {reverted[:10]}"
         print(f"revert-culprit: {note}")

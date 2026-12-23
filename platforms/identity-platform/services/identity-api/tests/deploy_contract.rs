@@ -6,12 +6,8 @@ use std::path::PathBuf;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The Identity CI workflow moved from the workspace-local
-/// `.github/workflows/ci.yml` to the monorepo root as
-/// `.github/workflows/identity-ci.yml`, so it is reached by climbing out of
-/// the workspace root that [`read_area_file`] resolves against. (Secret
-/// scanning moved to the root `secret-scan.yml` workflow.)
-const IDENTITY_CI_WORKFLOW: &str = "../../.github/workflows/identity-ci.yml";
+/// The repository's one check workflow, outside the workspace root that [`read_area_file`] resolves against.
+const CI_WORKFLOW: &str = "../../.github/workflows/ci.yml";
 
 #[test]
 fn compose_exposes_only_independent_least_privilege_identity_runtimes() -> TestResult {
@@ -125,7 +121,7 @@ fn compose_smoke_requires_terminal_zero_exit_before_postconditions() -> TestResu
     assert!(!smoke.contains("state=retained postcondition=PASS"));
     assert!(!smoke.contains("run -d --no-deps"));
 
-    let ci = read_area_file(IDENTITY_CI_WORKFLOW)?;
+    let ci = read_area_file(CI_WORKFLOW)?;
     assert!(ci.contains("timeout-minutes: 30"));
     assert!(ci.contains("scripts/compose-smoke.sh -- start-all"));
     assert!(ci.contains("scripts/compose-smoke.sh -- rerun-all"));
@@ -152,7 +148,7 @@ fn api_health_probes_use_the_native_command_and_bind_aware_listener() -> TestRes
     let main = read_area_file("services/identity-api/src/main.rs")?;
     assert!(main.contains("healthcheck_address(bind_address()?)"));
     assert!(main.contains("address.is_unspecified()"));
-    for path in ["scripts/compose-smoke.sh", IDENTITY_CI_WORKFLOW] {
+    for path in ["scripts/compose-smoke.sh", CI_WORKFLOW] {
         let contents = read_area_file(path)?;
         assert!(
             contents.contains("State.Health.Status"),
@@ -179,7 +175,7 @@ fn worker_healthcheck_validates_config_and_read_only_database_readiness() -> Tes
     }
     assert!(!main.contains("if Cli::parse().healthcheck {\n        return Ok(());"));
 
-    let ci = read_area_file(IDENTITY_CI_WORKFLOW)?;
+    let ci = read_area_file(CI_WORKFLOW)?;
     for required in [
         "Verify worker healthcheck rejects missing configuration",
         "Verify worker healthcheck rejects unreachable database",
@@ -212,7 +208,7 @@ fn examples_and_ci_cover_independent_bootstrap_migration_and_compose() -> TestRe
         );
     }
 
-    let ci = read_area_file(IDENTITY_CI_WORKFLOW)?;
+    let ci = read_area_file(CI_WORKFLOW)?;
     for required in [
         // Full-workspace fmt/clippy/test verification is owned by the
         // single SSOT command (replaces the standalone build/fmt/clippy/test jobs);

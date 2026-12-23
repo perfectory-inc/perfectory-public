@@ -16,9 +16,6 @@ This reads the runs GitHub already made and decides, per job, from what last hap
 - a later success of the same job on main (push, nightly, manual) clears it. A skipped job says
   nothing.
 
-A workflow of WARN_WORKFLOWS gates nothing but should still be seen: its job that would be red is a warning
-annotation (`main-warn`) and leaves the run green.
-
 The verdict is the run itself: green when no job is red; failed, with a `main-red-count` annotation
 and one `main-red` annotation per job, when some are. When the verdict changes, the workflow's
 `alert` job tells Slack #alerts through the platform's alarm topic (scripts/ci/ci_alert.py, W123; until
@@ -28,7 +25,7 @@ off in this repository, so from 11-14 the red nightly jobs reached no one.
 Each red job that failed on main itself also carries its `blame` (owner 2026-12-17, option B: main's own
 push runs are checked, no required status check): the commits between the job's last success on main and
 its first failure there, each with the worker branch (`w/<topic>`) whose history has the same subject, and
-whether the change-scope selector would have run that workflow for it (`in_scope`). When exactly one
+whether the change-scope selector would have run that job for it (`in_scope`). When exactly one
 suspect was in scope it is the `culprit`; when none was, the selection missed it or the cause is outside
 the tree. Each suspect also carries the `push` that brought it to main (GitHub's repository activity): a worker lands
 its branch in one push, and main's push runs judge each push, so a push is the unit that broke main. When the red jobs
@@ -59,10 +56,6 @@ ROOT = Path(__file__).resolve().parents[2]
 COUNT_TITLE = "main-red-count"
 JOB_TITLE = "main-red"
 RED_ANNOTATIONS = 9
-WARN_TITLE = "main-warn"
-# The compiler cache's one writer gates nothing, so a failure there slows the next pull
-# requests but breaks none of them.
-WARN_WORKFLOWS = frozenset({"ci-compiler-cache-fill.yml"})
 # Runs that speak for main's own tree. They count past one nightly.
 MAIN_EVENTS = frozenset({"push", "schedule", "workflow_dispatch"})
 MAIN_HOURS = 26
@@ -160,11 +153,11 @@ def render(found: dict[tuple[str, str], list[dict]], blamed: dict[tuple[str, str
 
 
 def gating_workflows(root: Path = ROOT) -> frozenset[str]:
-    """The workflow files that gate a pull request (tools/ci/change-scope.json lists every one). A
+    """The workflow files whose jobs a change runs (tools/ci/change-scope.json names every one). A
     schedule-only report (the cache budget, the advisories) speaks about the repository at that hour
     on its own."""
     contract = json.loads((root / "tools/ci/change-scope.json").read_text(encoding="utf-8"))
-    return frozenset(job["workflow"] for job in contract["jobs"].values()) | frozenset(contract["unscoped"])
+    return frozenset(job["workflow"] for job in contract["jobs"].values())
 
 
 def gh(*args: str) -> str:
@@ -240,19 +233,20 @@ def main_runs(repo: str, workflow_id: int, created: str):
             return
 
 
-def selector_answer(file: str, changed: set[str], root: Path = ROOT) -> bool | None:
-    """Whether the change-scope selector runs `file` for a change of `changed`; None when the selector is not in
-    this checkout. An unscoped workflow runs for every change."""
+def selector_answer(file: str, name: str, changed: set[str], root: Path = ROOT) -> bool | None:
+    """Whether the change-scope selector runs `file`'s job shown as `name` for a change of `changed`; None when the
+    selector is not in this checkout, or the job is the plan or the one that reads the others' results."""
     try:
         import change_scope as cs  # noqa: PLC0415 (absent from a sparse checkout)
         contract = cs.load_contract(root)
+        blocks = cs._jobs((root / cs.WORKFLOWS / file).read_text(encoding="utf-8"))
     except (ImportError, OSError, ValueError):
         return None
-    if file in contract.get("unscoped", {}):
-        return True
-    if file not in cs.scoped_workflows(contract):
+    shown = {named.group(1) if (named := re.search(r"^    name: (.+)$", block, re.MULTILINE)) else job: job
+             for job, block in blocks.items()}
+    if (job := shown.get(name)) not in contract["jobs"]:
         return None
-    return bool(cs.select_jobs(contract, file, "pull_request", changed, root=root))
+    return job in cs.select_jobs(contract, file, "pull_request", changed, root=root)
 
 
 def branch_subjects(repo: str) -> dict[str, str]:
@@ -311,7 +305,7 @@ def blame(repo: str, job: str, streak: list[dict], branches: Callable[[], dict[s
         subject = commit["commit"]["message"].splitlines()[0]
         changed = {f["filename"] for f in api(f"repos/{repo}/commits/{commit['sha']}").get("files", [])}
         suspects.append({"sha": commit["sha"][:10], "full_sha": commit["sha"], "subject": subject[:120],
-                         "branch": branches().get(subject), "in_scope": selector_answer(first["file"], changed, root),
+                         "branch": branches().get(subject), "in_scope": selector_answer(first["file"], job, changed, root),
                          "push": push})
     in_scope = [s for s in suspects if s["in_scope"]]
     found["suspects"] = suspects
@@ -383,12 +377,15 @@ def reverted_already(repo: str, shas: list[str]) -> bool:
 
 def revert_outputs(target: list[dict] | None, found: dict[tuple[str, str], list[dict]]) -> dict[str, str]:
     """What the `revert` job reads: the full SHAs, oldest first, space separated (empty: no revert) and the red
-    workflow files it runs again on main."""
-    files = sorted({o["file"] for streak in found.values() for o in streak if o.get("file")})
+    jobs it runs again on main, by workflow file."""
+    files: dict[str, list[str]] = {}
+    for (_, job), streak in sorted(found.items()):
+        for file in {o["file"] for o in streak if o.get("file")}:
+            files.setdefault(file, []).append(job)
     target = target or []
     subject = target[-1]["subject"] + (f" 외 {len(target) - 1}개" if len(target) > 1 else "") if target else ""
     return {"revert": " ".join(s["full_sha"] for s in target), "revert_subject": subject,
-            "revert_branch": next((s["branch"] for s in target if s.get("branch")), ""), "red_workflows": json.dumps(files)}
+            "revert_branch": next((s["branch"] for s in target if s.get("branch")), ""), "red_jobs": json.dumps(files)}
 
 
 def job_limit_minutes(path: str, root: Path = ROOT) -> int:
@@ -434,7 +431,7 @@ def main(argv: list[str] | None = None) -> int:
     now = datetime.fromisoformat(args.as_of.replace("Z", "+00:00")) if args.as_of else datetime.now(timezone.utc)
     try:
         gating = gating_workflows()
-        observed = observe(repo, now, bool(args.as_of), gating | WARN_WORKFLOWS)
+        observed = observe(repo, now, bool(args.as_of), gating)
         stalled = {} if args.as_of else stuck(repo, now, gating)
     except GitHubUnreadable as error:
         # A 502 or a spent rate limit is not a verdict on main. The run fails with no main-red-count,
@@ -442,11 +439,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::warning title=main-health-unreadable::{annotate(str(error))}")
         return 0 if args.dry_run or args.as_of else 1
     found = {key: streak for key, observations in observed.items() if (streak := red(observations))}
-    warned = {key: streak for key, streak in found.items() if streak[-1].get("file") in WARN_WORKFLOWS}
-    for (workflow, job), streak in sorted(warned.items()):
-        print(f"main-health: WARN {workflow} / {job}: {', '.join(o['source'] for o in streak)}")
-        print(f"::warning title={WARN_TITLE}::{annotate(json.dumps({'workflow': workflow, 'job': job}, ensure_ascii=False))}")
-    found = {key: streak for key, streak in found.items() if key not in warned} | stalled
+    found |= stalled
     for (workflow, job), streak in sorted(found.items()):
         print(f"main-health: RED {workflow} / {job}: {', '.join(o['source'] for o in streak)}")
     print(f"main-health: {len(found)} red job(s) as of {now.strftime(STAMP)}")

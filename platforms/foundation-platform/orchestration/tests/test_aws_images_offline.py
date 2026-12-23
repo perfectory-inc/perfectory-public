@@ -290,17 +290,17 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         newest.assert_called_once_with("b" * 40, Path("."), True)
 
     def test_the_workflow_passes_the_pull_request_s_base(self) -> None:
-        workflow = (ROOT / ".github" / "workflows" / "foundation-ci.yml").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("BASE: ${{ github.event.pull_request.base.sha }}", workflow)
         self.assertIn('aws-images-build.py --check-only --base "$BASE"', workflow)
 
     def test_the_release_s_arm64_build_does_not_wait_for_the_release(self) -> None:
         """2026-12-03: aws-images needed the release job and started ~50 minutes after it; only the join waits."""
         workflow = (ROOT / ".github" / "workflows" / "foundation-release-build.yml").read_text(encoding="utf-8")
-        self.assertIn("  aws-images:\n    needs: [scope]\n", workflow)
+        self.assertIn("  aws-images:\n    needs: [plan]\n", workflow)
         # W136 2026-12-16: nor does the record, nor the RAON image, which builds its own amd64 publisher.
-        self.assertIn("  aws-record:\n    needs: [scope, aws-images, aws-raon]\n", workflow)
-        self.assertIn("  aws-raon:\n    needs: [scope]\n", workflow)
+        self.assertIn("  aws-record:\n    needs: [plan, aws-images, aws-raon]\n", workflow)
+        self.assertIn("  aws-raon:\n    needs: [plan]\n", workflow)
         self.assertIn("RELEASE_PUBLISHER: ${{ needs.aws-raon.outputs.publisher }}", workflow)
         self.assertNotIn("needs.build.outputs", workflow)
         self.assertIn("aws-images-record.py --join", workflow)

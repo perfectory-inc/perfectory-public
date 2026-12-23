@@ -1,9 +1,9 @@
 {
-  "$comment": "Which changed paths make each CI job run. The ONE place a job's inputs are written: workflows carry no `paths:` filter. A workflow's `scope` job runs scripts/ci/change_scope.py `select`, which names the workflow's jobs that have work, and every other job runs only when it is named. `paths` are globs; `@<name>` stands for a `path_sets` list. Implicit inputs, never listed here: the workflow file, every repository file the job's own steps name, and the selector and this file (those two run everything). Every repository file an area's sources name in quotes must be in the set that holds the area (checked). `reaches`: the job also needs a crate (or a Python or Node suite) of that workspace to be selected. `main_only`: a worker branch leaves the job to the push to main; a manual run and the nightly run have it. `unscoped` workflows always run in full, each with the reason and the paths it owns; a changed path that no job and no owner claims runs every job.",
+  "$comment": "Which changed paths make each CI job run. The ONE place a job's inputs are written: workflows carry no `paths:` filter. A workflow's `plan` job runs scripts/ci/change_scope.py `select`, which names the workflow's jobs that have work, and every other job runs only when it is named. `paths` are globs; `@<name>` stands for a `path_sets` list. Implicit inputs, never listed here: the workflow file, every repository file the job's own steps name, and the selector and this file (those two run everything). Every repository file an area's sources name in quotes must be in the set that holds the area (checked). `reaches`: the job also needs a crate (or a Python or Node suite) of that workspace to be selected. `main_only`: a worker branch leaves the job to the push to main; a manual run and the nightly run have it. `branch_only`: a push to main leaves the job to the worker branch. `always`: every change runs the job, for the reason given, and it `owns` the paths no other job needs; a changed path that no job takes or owns runs every job.",
   "path_sets": {
     "$comment": {
       "infra": "the AWS plan. Its inputs are the AWS stacks (the CI identity's two layers among them), the edge stacks it validates (infra/cdn, infra/shape-ledger, infra/lakehouse-bucket, infra/identity-edge and the front door, lifecycle and identity endpoint contracts they read), and every file they read with file() (the contracts, the SQL the platform runs once, the Lakekeeper declaration), the version contract whose OpenTofu it installs, the repository identity the CI roles' subject is built from, the release-image check its script runs, and the apply workflow whose plan it is. A code change that only changes the images is not one: a pull request plans with main's newest release.",
-      "release": "the release the host installs, and so whether there is one to install. Its inputs are the Foundation Platform tree and every repository-root file the host's control checkout runs or reads to admit, install and run a release (scripts/deploy, the transport and identity, the pinned verifier, the contracts under tools/), and every repository file a Foundation source names (checked). The AWS apply workflow too: it runs a release's own scripts, so a release older than it applies nothing, and the commit that changes it needs a release of its own. foundation-autodeploy.sh asks the same question of the commits after the release it runs, so a commit outside this scope is neither built nor deployed. Every input of aws-plan.yml but that workflow itself is an input here (checked, coordinator 2026-12-18): aws-apply applies only a commit whose release is whole, so a stack input outside this scope waited for the next release (the identity configs the platform stack reads).",
+      "release": "the release the host installs, and so whether there is one to install. Its inputs are the Foundation Platform tree and every repository-root file the host's control checkout runs or reads to admit, install and run a release (scripts/deploy, the transport and identity, the pinned verifier, the contracts under tools/), and every repository file a Foundation source names (checked). The AWS apply workflow too: it runs a release's own scripts, so a release older than it applies nothing, and the commit that changes it needs a release of its own. foundation-autodeploy.sh asks the same question of the commits after the release it runs, so a commit outside this scope is neither built nor deployed. Every input of infra-plan but ci.yml itself is an input here (checked): aws-apply applies only a commit whose release is whole, so a stack input outside this scope waited for the next release (the identity configs the platform stack reads).",
       "foundation-base": "A lock, the toolchain or how Foundation CI is wired: any of its jobs may read these."
     },
     "identity": [
@@ -39,7 +39,6 @@
       "platforms/foundation-platform/crates/foundation-contracts/src/building_panel.rs",
       "platforms/foundation-platform/contracts/schema-registry/registry.json",
       "platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json",
-      ".github/workflows/gongzzang-*.yml",
       "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
       "platforms/foundation-platform/generated/openapi/catalog.v1.json",
       "platforms/foundation-platform/config/land-categories.contract.json"
@@ -73,7 +72,6 @@
       "platforms/foundation-platform/contracts/schema-registry/registry.json",
       "platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json",
       "platforms/foundation-platform/contracts/schema-registry/**",
-      ".github/workflows/gongzzang-*.yml",
       "tools/xtask/**",
       "tools/biome/**"
     ],
@@ -149,7 +147,7 @@
       "tools/github/**",
       "tools/sigstore/**",
       "rust-toolchain.toml",
-      ".github/workflows/foundation-ci.yml",
+      ".github/workflows/ci.yml",
       "scripts/catalog/declared_definitions.py",
       "scripts/catalog/definition.v1.schema.json",
       "scripts/ci/aws-role.py",
@@ -176,7 +174,6 @@
       ".cargo/config.toml",
       ".github/actions/pinned-cache/action.yml",
       ".github/actions/rust-setup/action.yml",
-      ".github/workflows/foundation-ci.yml",
       "platforms/foundation-platform/Cargo.toml",
       "rust-toolchain.toml",
       "**/Cargo.lock",
@@ -185,7 +182,7 @@
   },
   "jobs": {
     "foundation-rust": {
-      "workflow": "foundation-ci.yml",
+      "workflow": "ci.yml",
       "paths": [
         "@foundation"
       ],
@@ -194,7 +191,7 @@
       }
     },
     "foundation-suites": {
-      "workflow": "foundation-ci.yml",
+      "workflow": "ci.yml",
       "paths": [
         "@foundation"
       ],
@@ -203,7 +200,7 @@
       }
     },
     "foundation-supply-chain": {
-      "workflow": "foundation-ci.yml",
+      "workflow": "ci.yml",
       "paths": [
         "@foundation-base",
         "deny.toml",
@@ -222,7 +219,7 @@
       ]
     },
     "foundation-db": {
-      "workflow": "foundation-ci.yml",
+      "workflow": "ci.yml",
       "paths": [
         "@foundation"
       ],
@@ -232,7 +229,7 @@
       "main_only": true
     },
     "foundation-compose": {
-      "workflow": "foundation-ci.yml",
+      "workflow": "ci.yml",
       "paths": [
         "@foundation-base",
         "platforms/foundation-platform/.dockerignore",
@@ -251,7 +248,7 @@
       "main_only": true
     },
     "foundation-dagster": {
-      "workflow": "foundation-ci.yml",
+      "workflow": "ci.yml",
       "paths": [
         "@foundation-base",
         "platforms/foundation-platform/config/r2-connections.contract.json",
@@ -270,7 +267,7 @@
       "main_only": true
     },
     "aws-images-check": {
-      "workflow": "foundation-ci.yml",
+      "workflow": "ci.yml",
       "paths": [
         "@foundation-base",
         "scripts/deploy/aws-images-build.py",
@@ -291,73 +288,64 @@
       ],
       "main_only": true
     },
-    "gongzzang-rust": {
-      "workflow": "gongzzang-ci.yml",
-      "paths": [
-        "@gongzzang"
-      ]
-    },
-    "gongzzang-policy": {
-      "workflow": "gongzzang-ci.yml",
+    "gongzzang": {
+      "workflow": "ci.yml",
       "paths": [
         "@gongzzang"
       ]
     },
     "gongzzang-web": {
-      "workflow": "gongzzang-frontend.yml",
+      "workflow": "ci.yml",
       "paths": [
         "@gongzzang-web"
       ]
     },
     "gongzzang-db": {
-      "workflow": "gongzzang-db-migrations.yml",
+      "workflow": "ci.yml",
       "paths": [
         "@gongzzang"
       ],
       "main_only": true
     },
-    "gongzzang-sqlx": {
-      "workflow": "gongzzang-sqlx-prepare.yml",
-      "paths": [
-        "@gongzzang"
-      ],
-      "main_only": true
-    },
-    "gongzzang-skeleton": {
-      "workflow": "gongzzang-walking-skeleton.yml",
-      "paths": [
-        "@gongzzang"
-      ],
-      "main_only": true
-    },
-    "identity-rust": {
-      "workflow": "identity-ci.yml",
-      "paths": [
-        "@identity"
-      ]
-    },
-    "identity-db": {
-      "workflow": "identity-ci.yml",
+    "identity": {
+      "workflow": "ci.yml",
       "paths": [
         "@identity"
       ]
     },
     "identity-compose": {
-      "workflow": "identity-ci.yml",
+      "workflow": "ci.yml",
       "paths": [
         "@identity"
       ]
     },
-    "dawneer-rust": {
-      "workflow": "dawneer-ci.yml",
+    "dawneer": {
+      "workflow": "ci.yml",
       "paths": [
         "@dawneer"
       ]
     },
     "infra-plan": {
-      "workflow": "aws-plan.yml",
+      "workflow": "ci.yml",
       "paths": [
         "@infra"
+      ],
+      "branch_only": true
+    },
+    "repo": {
+      "workflow": "ci.yml",
+      "always": "Its checks read every area: a link in one area breaks when a file of another moves, a secret can arrive in any path, and layout, versions, workflow policy and generated files are the whole repository's.",
+      "owns": [
+        "docs/**",
+        "**/*.md",
+        "lychee.toml",
+        ".gitleaks.toml",
+        "scripts/github/**",
+        "tools/github/**",
+        "lefthook.yml",
+        "REUSE.toml",
+        "LICENSES/**",
+        "platforms/intelligence-platform/**"
       ]
     },
     "aws-raon": {
@@ -380,33 +368,6 @@
         "@release"
       ],
       "main_only": true
-    }
-  },
-  "unscoped": {
-    "docs.yml": {
-      "reason": "A link fix in one area can break a link in another, and the generated documents read every area; the whole job takes about two minutes.",
-      "owns": [
-        "docs/**",
-        "**/*.md",
-        "lychee.toml"
-      ]
-    },
-    "secret-scan.yml": {
-      "reason": "A secret can arrive in any path; scanning every change is the point of the check.",
-      "owns": [
-        ".gitleaks.toml"
-      ]
-    },
-    "monorepo-guard.yml": {
-      "reason": "Repository-wide invariants (layout, versions, workflow policy, supply chain) read every area.",
-      "owns": [
-        "scripts/github/**",
-        "tools/github/**",
-        "lefthook.yml",
-        "REUSE.toml",
-        "LICENSES/**",
-        "platforms/intelligence-platform/**"
-      ]
     }
   },
   "crates": {
