@@ -173,6 +173,11 @@ resource "cloudflare_r2_bucket_lock" "lakehouse" {
       }
     }
   ]
+
+  # A changed rule is one PUT of the whole list; a replaced resource could leave Bronze unlocked in between.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 output "lifecycle_rule_ids" {

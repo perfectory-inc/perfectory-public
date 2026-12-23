@@ -7,6 +7,14 @@
       "condition": {
         "type": "Indefinite"
       }
+    },
+    {
+      "id": "old-catalog-tables-forever",
+      "enabled": true,
+      "prefix": "control/evidence/old-catalog/",
+      "condition": {
+        "type": "Indefinite"
+      }
     }
   ]
 }
