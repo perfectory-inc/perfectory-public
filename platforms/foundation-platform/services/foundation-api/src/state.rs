@@ -4,20 +4,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use catalog_application::{
-    ports::MapEditStore, AppendMapEdit, ArchiveIndustrialComplex, RecordOperatorAction,
-    RegisterIndustrialComplex, RuntimeManifestReleases, UpdateIndustrialComplex,
+    ports::MapEditStore, AppendMapEdit, RecordOperatorAction, RuntimeManifestReleases,
 };
-use catalog_infrastructure::{
-    PgAuditEventStore, PgCatalogRepository, PgCatalogUnitOfWork, PgOperatorActionLedger,
-};
+use catalog_infrastructure::{PgAuditEventStore, PgCatalogRepository, PgOperatorActionLedger};
 use foundation_normalization_application::{
     ApplyNormalizationProposal, NormalizationUnitOfWork, ReviewNormalizationProposal,
     RollbackNormalizationApplication, SubmitNormalizationProposal,
 };
 use foundation_normalization_infrastructure::PgNormalizationUnitOfWork;
 use lakehouse_application::ports::IndustrialComplexGoldPointerReader;
-use lakehouse_application::RecordLakehouseBatchRun;
-use lakehouse_infrastructure::{PgIndustrialComplexGoldPointerReader, PgLakehouseBatchRunAudit};
+use lakehouse_infrastructure::PgIndustrialComplexGoldPointerReader;
 use sqlx::migrate::Migrate;
 use sqlx::postgres::PgPoolOptions;
 use stewardship_application::LineageStewardshipStore;
@@ -306,11 +302,7 @@ pub struct AppState {
     database_pool: sqlx::PgPool,
     pub catalog_repo: Arc<PgCatalogRepository>,
     pub industrial_complex_gold_pointer_reader: Arc<dyn IndustrialComplexGoldPointerReader>,
-    pub register_complex: RegisterIndustrialComplex,
-    pub update_complex: UpdateIndustrialComplex,
-    pub archive_complex: ArchiveIndustrialComplex,
     pub append_map_edit: AppendMapEdit,
-    pub record_lakehouse_batch_run: RecordLakehouseBatchRun,
     pub submit_normalization_proposal: SubmitNormalizationProposal,
     pub review_normalization_proposal: ReviewNormalizationProposal,
     pub apply_normalization_proposal: ApplyNormalizationProposal,
@@ -509,15 +501,11 @@ impl AppState {
 
     #[cfg(test)]
     pub fn bootstrap_for_test() -> anyhow::Result<Self> {
-        Ok(Self::for_test_on(sqlx::PgPool::connect_lazy(
-            &test_database_url(),
-        )?))
-    }
-
-    #[cfg(test)]
-    pub fn for_test_on(pool: sqlx::PgPool) -> Self {
-        Self::from_pool(pool, Arc::new(RejectingIdentityAuthorization))
-            .with_audit_event_store(Arc::new(MemoryAuditStore::default()))
+        let pool = sqlx::PgPool::connect_lazy(&test_database_url())?;
+        Ok(
+            Self::from_pool(pool, Arc::new(RejectingIdentityAuthorization))
+                .with_audit_event_store(Arc::new(MemoryAuditStore::default())),
+        )
     }
 
     #[cfg(test)]
@@ -634,7 +622,6 @@ impl AppState {
         normalization_uow: Arc<dyn NormalizationUnitOfWork>,
         identity_authorization: Arc<dyn IdentityAuthorization>,
     ) -> Self {
-        // Catalog mutations and matching outbox writes share one transaction boundary.
         let catalog_repo = Arc::new(PgCatalogRepository::new(pool.clone()));
         // Fail closed: without a configured store an edit is refused,
         // never silently dropped. An edit is pinned to the release the runtime manifest names
@@ -645,12 +632,6 @@ impl AppState {
         );
         let industrial_complex_gold_pointer_reader =
             Arc::new(PgIndustrialComplexGoldPointerReader::new(pool.clone()));
-        let catalog_uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
-        let register_complex = RegisterIndustrialComplex::new(catalog_uow.clone());
-        let update_complex = UpdateIndustrialComplex::new(catalog_uow.clone());
-        let archive_complex = ArchiveIndustrialComplex::new(catalog_uow);
-        let lakehouse_batch_audit = Arc::new(PgLakehouseBatchRunAudit::new(pool.clone()));
-        let record_lakehouse_batch_run = RecordLakehouseBatchRun::new(lakehouse_batch_audit);
         let submit_normalization_proposal =
             SubmitNormalizationProposal::new(normalization_uow.clone());
         let review_normalization_proposal =
@@ -669,11 +650,7 @@ impl AppState {
             database_pool: pool,
             catalog_repo,
             industrial_complex_gold_pointer_reader,
-            register_complex,
-            update_complex,
-            archive_complex,
             append_map_edit,
-            record_lakehouse_batch_run,
             submit_normalization_proposal,
             review_normalization_proposal,
             apply_normalization_proposal,
@@ -903,23 +880,6 @@ mod tests {
             .iter()
             .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
             .collect()
-    }
-
-    /// The variables `AppConfig::from_vars` refuses to run without. Tests that are about one
-    /// optional switch should not restate them, or the switch under test gets lost in the noise.
-    fn required_config_vars() -> Vec<(&'static str, &'static str)> {
-        vec![
-            (
-                "DATABASE_URL",
-                "postgres://foundation_platform:secret@localhost:15434/foundation_platform",
-            ),
-            ("IDENTITY_API_BASE_URL", "https://identity.example.test"),
-            ("ZITADEL_ISSUER_URL", "https://issuer.example.test"),
-            (
-                foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE,
-                "foundation-api",
-            ),
-        ]
     }
 
     #[test]

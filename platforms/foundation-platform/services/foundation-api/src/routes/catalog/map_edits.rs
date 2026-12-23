@@ -5,7 +5,8 @@
 //! request cannot be recorded is not sent. The store's folded rows are deleted later; the audit
 //! chain keeps who asked for what.
 
-use super::{ApiError, AppState, AuthorizedPrincipal};
+use super::{ApiError, AppState};
+use crate::identity_authorization::AuthorizedPrincipal;
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
 use axum::Json;

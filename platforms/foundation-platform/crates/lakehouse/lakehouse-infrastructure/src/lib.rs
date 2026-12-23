@@ -14,9 +14,6 @@ pub mod current_first_fill;
 /// Provider-neutral Iceberg REST catalog adapter.
 pub mod iceberg_rest_catalog;
 
-/// PostgreSQL Lakehouse batch audit adapters.
-pub mod lakehouse_batch_audit;
-
 /// Lakehouse catalog runtime configuration.
 pub mod lakehouse_config;
 
@@ -35,12 +32,11 @@ pub use gold_publication::{
     PgIndustrialComplexGoldPointerReader, PgLakehousePublicationUnitOfWork,
 };
 pub use iceberg_rest_catalog::{
-    data_head, same_rows, AllowedTables, AllowedTablesSetting, IcebergColumn,
-    IcebergRegisteredSnapshot, IcebergRestCatalog, IcebergSnapshotManifestList, IcebergSnapshotRef,
-    IcebergSnapshotRefs, IcebergSnapshotRegistry, IcebergSnapshotSummary, IngestCommitLog,
-    TableMetadataSource, ALLOWED_TABLES_ENV, COMPACTION_OPERATION, NO_TABLES,
+    data_head, same_rows, AllowedTables, AllowedTablesSetting, IcebergRegisteredSnapshot,
+    IcebergRestCatalog, IcebergSnapshotManifestList, IcebergSnapshotRef, IcebergSnapshotRefs,
+    IcebergSnapshotRegistry, IcebergSnapshotSummary, IngestCommitLog, TableMetadataSource,
+    ALLOWED_TABLES_ENV, COMPACTION_OPERATION, NO_TABLES,
 };
-pub use lakehouse_batch_audit::{PgLakehouseBatchRunAudit, PgLakehouseBatchRunRepository};
 pub use lakehouse_config::{
     live_lakehouse_smoke_enabled, validate_lakehouse_smoke_table_name, CatalogClientSettings,
     CatalogLocation, CatalogReaderToken, CatalogWriterToken, LakehouseCatalogClient,

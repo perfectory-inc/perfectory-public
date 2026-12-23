@@ -67,15 +67,6 @@ id_newtype!(IngestionRunId, "Catalog Bronze ingestion run identifier.");
 id_newtype!(BronzeObjectId, "Catalog Bronze object metadata identifier.");
 id_newtype!(SchemaProfileId, "Catalog Bronze schema profile identifier.");
 id_newtype!(FileAssetId, "Catalog file asset identifier.");
-id_newtype!(NoticeId, "Catalog notice identifier.");
-id_newtype!(BlueprintId, "Catalog blueprint identifier.");
-id_newtype!(SpatialLayerId, "Catalog spatial layer identifier.");
-id_newtype!(DigitalTwinAssetId, "Catalog digital twin asset identifier.");
-id_newtype!(IndustryGroupId, "Catalog industry group identifier.");
-id_newtype!(
-    IndustryAssignmentId,
-    "Catalog parcel industry assignment identifier."
-);
 id_newtype!(
     VectorTileManifestId,
     "Catalog vector tile manifest identifier."

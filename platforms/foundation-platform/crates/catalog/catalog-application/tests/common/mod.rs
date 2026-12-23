@@ -1,6 +1,6 @@
 //! Shared Catalog unit-of-work doubles for application use-case tests.
 //!
-//! `CatalogUnitOfWork` has eight required methods, so a per-file double meant writing the same eight
+//! `CatalogUnitOfWork` has several required methods, so a per-file double meant writing the same
 //! stubs in every test binary. One definition lives here instead, and it grows with the trait rather
 //! than once per test file.
 //!
@@ -23,13 +23,13 @@ use catalog_application::ports::{
 };
 use catalog_domain::{
     static_release_martin_source_id, static_release_pmtiles_object_key, ActiveTileSource,
-    CatalogError, ComplexMutation, DynamicPostgisSource, FeatureIdProperty, IndustrialComplex,
-    ManifestGeneration, PublicationUnit, RuntimeTileLayer, RuntimeTileLineage, ServingGeneration,
-    StaticPmtilesSource, VectorTileRuntimeManifest,
+    CatalogError, DynamicPostgisSource, FeatureIdProperty, ManifestGeneration, PublicationUnit,
+    RuntimeTileLayer, RuntimeTileLineage, ServingGeneration, StaticPmtilesSource,
+    VectorTileRuntimeManifest,
 };
 use foundation_shared_kernel::ids::{
-    ComplexId, FileAssetId, SourceRecordId, StaffId, VectorTileBuildJobId,
-    VectorTileDataRevisionId, VectorTileReleaseId, VectorTileRuntimeManifestId,
+    FileAssetId, SourceRecordId, VectorTileBuildJobId, VectorTileDataRevisionId,
+    VectorTileReleaseId, VectorTileRuntimeManifestId,
 };
 use uuid::Uuid;
 
@@ -194,10 +194,6 @@ macro_rules! catalog_unit_of_work_double {
     ($double:ty { $($overrides:tt)* }) => {
 #[async_trait]
 impl CatalogUnitOfWork for $double {
-        async fn create_complex(&self, _complex: &IndustrialComplex) -> Result<(), CatalogError> {
-            Err(unused("create_complex"))
-        }
-
         async fn upsert_complexes_by_official_code(
             &self,
             _commands: &[UpsertIndustrialComplexCommand],
@@ -206,27 +202,6 @@ impl CatalogUnitOfWork for $double {
             CatalogError,
         > {
             Err(unused("upsert_complexes_by_official_code"))
-        }
-
-        async fn update_complex(
-            &self,
-            _id: ComplexId,
-            _expected_version: i64,
-            _mutate: ComplexMutation,
-            _applied_by: StaffId,
-        ) -> Result<IndustrialComplex, CatalogError> {
-            Err(unused("update_complex"))
-        }
-
-        async fn archive_complex(
-            &self,
-            _id: ComplexId,
-            _expected_version: i64,
-            _operator_staff_id: StaffId,
-            _reason: Option<String>,
-            _request_id: Option<String>,
-        ) -> Result<IndustrialComplex, CatalogError> {
-            Err(unused("archive_complex"))
         }
 
 

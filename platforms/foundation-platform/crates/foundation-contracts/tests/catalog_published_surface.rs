@@ -4,7 +4,7 @@ const CATALOG_OPENAPI: &str = include_str!("../../../generated/openapi/catalog.v
 
 #[test]
 fn published_catalog_contract_contains_the_live_cross_repo_surface() {
-    let path = "/catalog/v1/lakehouse/batch-runs";
+    let path = "/catalog/v1/complexes";
     assert!(
         CATALOG_OPENAPI.contains(path),
         "published Catalog contract is missing live route {path}"

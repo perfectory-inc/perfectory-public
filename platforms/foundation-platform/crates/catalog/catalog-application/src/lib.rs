@@ -9,9 +9,6 @@
 /// Use case for saving an administrator's polygon edit before the next bake.
 pub mod append_map_edit;
 
-/// Use case for archiving an industrial complex without hard deletion.
-pub mod archive_complex;
-
 /// Query shape and bounds for the paged industrial-complex search.
 pub mod complex_search;
 
@@ -36,17 +33,11 @@ pub mod promote_tile_layer_static;
 /// Recording an operator's run_now of an AWS lane.
 pub mod record_operator_action;
 
-/// Use case for registering an industrial complex.
-pub mod register_complex;
-
 /// Use case for returning one publication unit to its preserved dynamic release.
 pub mod rollback_tile_layer_source;
 
 /// Use case for checking one person against the 부동산중개업 roster.
 pub mod verify_real_estate_broker;
-
-/// Use case for updating an industrial complex.
-pub mod update_complex;
 
 /// Use cases for the static vector tile build lifecycle.
 pub mod vector_tile_build_lifecycle;
@@ -54,7 +45,6 @@ pub mod vector_tile_build_lifecycle;
 pub use append_map_edit::{
     AppendMapEdit, AppendMapEditError, AppendMapEditInput, RuntimeManifestReleases,
 };
-pub use archive_complex::{ArchiveIndustrialComplex, ArchiveIndustrialComplexInput};
 pub use complex_search::{
     ComplexSearchPaging, ComplexSearchQuery, ComplexSearchQueryError, ComplexSearchResult,
     ComplexSearchSort, ComplexSearchText, SidoCodeFilter,
@@ -64,9 +54,7 @@ pub use promote_tile_layer_static::PromoteTileLayerStatic;
 pub use record_operator_action::{
     RecordOperatorAction, RecordOperatorActionError, RecordOperatorActionInput,
 };
-pub use register_complex::{RegisterIndustrialComplex, RegisterIndustrialComplexInput};
 pub use rollback_tile_layer_source::RollbackTileLayerSource;
-pub use update_complex::{UpdateIndustrialComplex, UpdateIndustrialComplexInput};
 pub use upsert_industrial_complex_catalog_rows::{
     IndustrialComplexCatalogRow, UpsertIndustrialComplexCatalogRows,
     UpsertIndustrialComplexCatalogRowsInput, UpsertIndustrialComplexCatalogRowsReport,
