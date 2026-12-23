@@ -440,8 +440,9 @@ async fn end_business(tx: &mut PgConnection, business_id: Uuid) -> anyhow::Resul
 
 /// `GET /v1/businesses/{business_id}/standing`: the tax office's standing of the business now ([`ask_now`]).
 ///
-/// The listing service asks it before a business lists or submits for review: `{"standing": …}`, `404` when there is
-/// no such business. A GET that keeps what it heard, as the daily run would: asking twice keeps nothing twice.
+/// The listing service asks it before a business lists or submits for review: `{"standing": …}`, one of `open`,
+/// `suspended`, `closed`, `unregistered` and `unknown` (no answer now and none kept), `404` when there is no such
+/// business. A GET that keeps what it heard, as the daily run would: asking twice keeps nothing twice.
 pub async fn business_standing(
     axum::extract::State(state): axum::extract::State<crate::AppState>,
     axum::extract::Path(business_id): axum::extract::Path<Uuid>,
@@ -458,27 +459,6 @@ pub async fn business_standing(
             axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
-}
-
-/// The standing route's `OpenAPI` paths.
-#[must_use]
-pub fn openapi_paths() -> serde_json::Map<String, Value> {
-    let Value::Object(paths) = json!({
-        "/v1/businesses/{business_id}/standing": {
-            "get": {
-                "operationId": "businessStanding",
-                "summary": "그 사업자의 지금 상태를 국세청에 묻고(상태조회) 매일 확인처럼 남긴다. 매물 서비스가 사업자 매물을 올리거나 검토를 맡기기 전에 묻는다.",
-                "parameters": [crate::uuid_parameter("business_id")],
-                "responses": {
-                    "200": crate::answer("지금 상태.", "BusinessStanding"),
-                    "404": { "description": "그런 사업자가 없다." }
-                }
-            }
-        }
-    }) else {
-        unreachable!("a JSON object literal")
-    };
-    paths
 }
 
 /// The run's audit event of source `member` on `member_id`: a system's change, no person's.

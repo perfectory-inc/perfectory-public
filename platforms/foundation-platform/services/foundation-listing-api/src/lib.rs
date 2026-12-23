@@ -790,6 +790,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                 "get": {
                     "operationId": "listingQueryables",
                     "summary": "목록 필터가 말할 수 있는 속성 (OGC API Features Part 3 queryables).",
+                    "security": [{}],
                     "responses": {
                         "200": {
                             "description": "속성마다 하나씩, JSON Schema 객체.",
@@ -895,15 +896,9 @@ pub struct ListingApiSettings {
     /// member's write, the staff one for a reviewer's).
     #[arg(long = "oidc-audience", env = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", value_parser = non_blank)]
     pub oidc_audience: Option<String>,
-    /// The member service's origin (`https://member-api.…`).
+    /// The member service's origin inside the VPC (contract `member_api.internal`).
     #[arg(long = "member-api-url", env = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value_parser = non_blank)]
     pub member_api_url: Option<String>,
-    /// The Access service token's client id the member service's hostname admits this service by.
-    #[arg(long = "member-api-access-client-id", env = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_ID", value_parser = non_blank)]
-    pub member_api_access_client_id: Option<String>,
-    /// That token's secret.
-    #[arg(long = "member-api-access-client-secret", env = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_SECRET", value_parser = non_blank)]
-    pub member_api_access_client_secret: Option<String>,
     /// The data API's origin as the products read it (the API edge, `https://api.…`): its place lookup places each
     /// listing's PNUs. Without it every new place waits (`pending`).
     #[arg(long = "data-api-url", env = "FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL", value_parser = non_blank)]
@@ -943,10 +938,6 @@ impl ListingApiSettings {
         else {
             return Ok(None);
         };
-        let access = self
-            .member_api_access_client_id
-            .clone()
-            .zip(self.member_api_access_client_secret.clone());
         Ok(Some(write::Writes {
             contract: Contract::load()?,
             lifecycle: write::Lifecycle::from_contract(&schema()?)?,
@@ -957,7 +948,7 @@ impl ListingApiSettings {
                 std::time::Duration::from_secs(5),
             )
             .map_err(|error| anyhow!("the sign-in token issuer {issuer}: {error}"))?,
-            members: write::Members::new(members, access)?,
+            members: write::Members::new(members)?,
             lookup: self
                 .data_api_url
                 .as_deref()

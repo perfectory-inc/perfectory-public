@@ -231,7 +231,7 @@ fn app(pool: PgPool, issuer: &MockServer, members: &MockServer) -> TestResult<Ro
                 std::time::Duration::from_secs(5),
             )
             .map_err(|error| error.to_string())?,
-            members: Members::new(&members.uri(), None)?,
+            members: Members::new(&members.uri())?,
             // The data API's place lookup is mocked on the member service's server: an unmounted PNU is 404.
             lookup: Some(Lookup::new(&members.uri())?),
         })),

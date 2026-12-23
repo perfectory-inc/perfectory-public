@@ -145,6 +145,7 @@ fn padded(prefix: &str) -> String {
 #[utoipa::path(
     get,
     path = "/v1/regions",
+    security(()),
     params(RegionParams),
     responses(
         (status = 200, description = "The children of the parent, by code", body = RegionsResponse),

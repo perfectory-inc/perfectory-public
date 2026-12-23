@@ -788,6 +788,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
             "get": {
                 "operationId": "consentTerms",
                 "summary": "지금의 약관·동의서 판, 종류마다 하나. 전문, 받는 자·목적·항목·보유 기간과 거부할 권리·불이익.",
+                "security": [{}],
                 "responses": { "200": list("지금의 판들.", "ConsentTerms") }
             }
         },
@@ -795,6 +796,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
             "get": {
                 "operationId": "consentTermsVersions",
                 "summary": "낸 판 전부, 시행일이 늦은 것부터: 지난 판, 지금의 판, 시행일 전에 공지한 판.",
+                "security": [{}],
                 "responses": { "200": list("낸 판들.", "ConsentTerms") }
             }
         },
@@ -864,6 +866,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
             "get": {
                 "operationId": "actionConsentTerms",
                 "summary": "한 행동(x-member.consents: membership 가입, deal_request 매수·매도 의뢰)의 지금 판: 필수 판과 같이 묻는 선택 판. 가입 화면이 읽는다.",
+                "security": [{}],
                 "parameters": [action_parameter()],
                 "responses": {
                     "200": answer("행동의 판.", "ConsentAction"),

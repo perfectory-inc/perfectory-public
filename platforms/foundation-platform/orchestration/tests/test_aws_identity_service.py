@@ -240,6 +240,24 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("identity_member_link.arn}:token::", api)
         self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_URL", api)
 
+    def test_the_member_api_s_internal_port_answers_the_contract_s_callers_alone(self) -> None:
+        internal = aws_stack.contract()["member_api"]["internal"]
+        self.assertEqual(internal["callers"], ["listing_api"])
+        ingress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
+                   and value["security_group_id"] == "${aws_security_group.member_api.id}"]
+        self.assertEqual(ingress, ["aws_vpc_security_group_ingress_rule.member_internal"])
+        rule = body(ingress[0])
+        self.assertEqual((rule["for_each"], rule["referenced_security_group_id"]),
+                         ("${toset(local.member_internal.callers)}", "${local.member_caller_groups[each.key]}"))
+        self.assertEqual((rule["from_port"], rule["to_port"]), ("${local.member_internal.port}",) * 2)
+        self.assertEqual(body("local.member_caller_groups"), {"listing_api": "${aws_security_group.listing_api.id}"})
+        self.assertEqual(body("aws_ecs_service.member_api")["service_registries"], [{"registry_arn": "${aws_service_discovery_service.member_api.arn}"}])
+        # The tunnel's port stays on the loopback, and the listing task asks by the private name.
+        api = body("aws_ecs_task_definition.member_api")["container_definitions"]
+        self.assertIn("127.0.0.1:${local.member_api_service.api_port}", api)
+        self.assertIn("0.0.0.0:${local.member_internal.port}", api)
+        self.assertIn("local.member_internal_url", body("aws_ecs_task_definition.listing_api")["container_definitions"])
+
     def test_the_member_link_user_manages_the_members_organization_alone(self) -> None:
         # Condition 3 and 4: the members' organization's user manager, nothing more, so the staff's is out of its reach
         # (Zitadel scopes an org member's writes to its organization; link.rs refuses another organization's user too).

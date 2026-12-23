@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 use crate::{
     answer, body, business, business_document, business_review, certificate, consent, identity,
-    inbox, inquiry, office, schema, staff, standing, title_deed, uuid_parameter,
+    inbox, inquiry, office, schema, staff, title_deed, uuid_parameter,
 };
 
 /// The member API's `OpenAPI` 3.1 document (`generated/openapi/member.v1.json`): the contract's
@@ -78,21 +78,11 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                 "get": {
                     "operationId": "brokerage",
                     "summary": "중개사무소 하나와 지금 소속된 회원. 상호와 영업 상태는 중개사 명부의 것.",
+                    "security": [{}],
                     "parameters": [uuid_parameter("brokerage_id")],
                     "responses": {
                         "200": answer("중개사무소.", "Brokerage"),
                         "404": { "description": "그런 중개사무소가 없다." }
-                    }
-                }
-            },
-            "/v1/brokerages/{brokerage_id}/members/{member_id}": {
-                "get": {
-                    "operationId": "brokerageMembership",
-                    "summary": "회원이 지금 이 중개사무소에 속해 있나. 매물 쓰기가 중개사의 소속을 묻는 곳.",
-                    "parameters": [uuid_parameter("brokerage_id"), uuid_parameter("member_id")],
-                    "responses": {
-                        "200": answer("지금의 소속.", "BrokerageMembership"),
-                        "404": { "description": "지금 속해 있지 않다." }
                     }
                 }
             }
@@ -114,7 +104,6 @@ pub fn openapi_document() -> anyhow::Result<Value> {
         paths.extend(inquiry::openapi_paths());
         paths.extend(business::openapi_paths());
         paths.extend(business_review::openapi_paths());
-        paths.extend(standing::openapi_paths());
         paths.extend(certificate::openapi_paths());
         paths.extend(business_document::openapi_paths());
         paths.extend(title_deed::openapi_paths());

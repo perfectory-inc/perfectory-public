@@ -1308,17 +1308,6 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
                     "503": staff_unavailable
                 }
             }
-        },
-        "/v1/businesses/{business_id}/members/{member_id}": {
-            "get": {
-                "operationId": "businessMembership",
-                "summary": "그 회원이 지금 그 사업자의 대표로 인증돼 있으면 그 소속(매물 서비스가 직거래 매물을 쓸 수 있는지 본다).",
-                "parameters": [uuid_parameter("business_id"), uuid_parameter("member_id")],
-                "responses": {
-                    "200": answer("지금의 사업자 소속.", "BusinessMembership"),
-                    "404": { "description": "그 사업자의 대표가 아니다." }
-                }
-            }
         }
     }) else {
         unreachable!("a JSON object literal")

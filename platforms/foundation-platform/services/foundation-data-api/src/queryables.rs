@@ -56,6 +56,7 @@ pub fn document() -> anyhow::Result<Arc<[u8]>> {
 #[utoipa::path(
     get,
     path = "/v1/queryables",
+    security(()),
     responses(
         (status = 200, description = "A JSON Schema object, one property per CQL2 attribute", content_type = "application/schema+json", body = Object)
     )

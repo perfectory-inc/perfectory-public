@@ -1,12 +1,13 @@
 # The domain-3 member API (contract member_api): one always-on task of two containers, after
 # the listing API's shape (listing-api.tf):
-#   api          foundation-member-api on the loopback (api_port), from the release's code-location image. It reads the
+#   api          foundation-member-api on the loopback (api_port) and, for our own services, on its internal port
+#                (member-internal.tf), from the release's code-location image. It reads the
 #                store as its own database role, the only role on the schema member, and verifies a member's token with
 #                the public issuer's published keys for the platform project (its audience, identity.secrets.results).
 #                A contact's columns are sealed with their member's data key, which one KMS key wraps and member-keys.tf
 #                keeps, and a phone found by the HMAC of another (keys).
 #   cloudflared  the tunnel infra/identity-edge makes, healthy only while connected.
-# Nothing comes in to the task: the tunnel is its one way in. It reads no lakehouse table, so it has no catalog client.
+# The tunnel is the public's one way in; the contract's internal callers reach the internal port. It reads no lakehouse table, so it has no catalog client.
 
 locals {
   member_api         = local.contract.member_api
@@ -384,7 +385,7 @@ resource "aws_kms_alias" "member_lookup" {
   target_key_id = aws_kms_key.member_lookup.key_id
 }
 
-# No way in; out, cloudflared's edge port (QUIC on UDP, HTTP/2 on TCP). The tasks' group gives it HTTPS out (the
+# In, the internal callers' alone (member-internal.tf); out, cloudflared's edge port (QUIC on UDP, HTTP/2 on TCP). The tasks' group gives it HTTPS out (the
 # issuer's keys) and the database's port.
 resource "aws_security_group" "member_api" {
   name        = local.member_api.task.security_group
@@ -422,6 +423,7 @@ resource "aws_ecs_task_definition" "member_api" {
       # The password reaches sqlx as PGPASSWORD (the URL names none), as the listing task's (listing-api.tf).
       environment = [
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LISTEN", value = "127.0.0.1:${local.member_api_service.api_port}" },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_INTERNAL_LISTEN", value = "0.0.0.0:${local.member_internal.port}" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL", value = "postgres://${local.foundation.member_username}@${aws_db_instance.platform.address}:${aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-member-api" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
@@ -491,6 +493,10 @@ resource "aws_ecs_service" "member_api" {
     subnets          = local.egress_subnets
     security_groups  = [aws_security_group.tasks.id, aws_security_group.member_api.id]
     assign_public_ip = false
+  }
+  # The internal callers' private name for it (member-internal.tf).
+  service_registries {
+    registry_arn = aws_service_discovery_service.member_api.arn
   }
   wait_for_steady_state = true
   # A new configuration's secrets (a renewed member link token) reach the task at its next start, as identity's.

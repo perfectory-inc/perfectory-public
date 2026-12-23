@@ -6,7 +6,7 @@
 //! read joins the roster's current row of the office's key, whose tables the contract
 //! names (`x-member.roster`).
 
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{future::IntoFuture as _, net::SocketAddr, sync::Arc, time::Duration};
 
 use anyhow::{bail, ensure, Context};
 use axum::{
@@ -38,6 +38,7 @@ pub mod import;
 pub mod import_documents;
 mod inbox;
 pub mod inquiry;
+mod internal;
 pub mod link;
 pub mod nice;
 mod office;
@@ -806,7 +807,7 @@ pub struct AppState {
     pub mailbox: Option<Arc<dyn inquiry::Mailbox>>,
 }
 
-/// The routes.
+/// The public routes.
 // One route table: splitting it would only scatter the routes.
 #[allow(clippy::too_many_lines)]
 pub fn router(state: AppState) -> Router {
@@ -935,18 +936,6 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/staff/inquiries", get(inquiry::staff_list))
         .route("/v1/staff/inquiries/{inquiry_id}", get(inquiry::staff_read))
         .route("/v1/brokerages/{brokerage_id}", get(brokerage))
-        .route(
-            "/v1/brokerages/{brokerage_id}/members/{member_id}",
-            get(membership),
-        )
-        .route(
-            "/v1/businesses/{business_id}/members/{member_id}",
-            get(business::membership),
-        )
-        .route(
-            "/v1/businesses/{business_id}/standing",
-            get(standing::business_standing),
-        )
         .route("/v1/sign-in/options", post(sign_in::options))
         .route("/v1/sign-in/password", post(sign_in::password))
         .route("/v1/sign-in/idp", post(sign_in::start))
@@ -1137,21 +1126,6 @@ async fn brokerage(State(state): State<AppState>, Path(brokerage_id): Path<Uuid>
     )
 }
 
-/// `GET /v1/brokerages/{brokerage_id}/members/{member_id}`: `200` when the member holds a place in
-/// the office now, `404` when not.
-async fn membership(
-    State(state): State<AppState>,
-    Path((brokerage_id, member_id)): Path<(Uuid, Uuid)>,
-) -> Response {
-    found(
-        state
-            .queries
-            .membership(&state.pool, brokerage_id, member_id)
-            .await,
-        "membership",
-    )
-}
-
 /// A path parameter that is a UUID.
 fn uuid_parameter(name: &str) -> Value {
     json!({ "name": name, "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } })
@@ -1179,6 +1153,9 @@ pub struct MemberApiSettings {
     /// Where the service listens.
     #[arg(long = "listen", env = "FOUNDATION_PLATFORM_MEMBER_API_LISTEN", value_parser = non_blank, default_value = "127.0.0.1:8080")]
     pub listen: String,
+    /// Where it listens for our own services (contract `member_api.internal`): the public routes and [`internal`]'s.
+    #[arg(long = "internal-listen", env = "FOUNDATION_PLATFORM_MEMBER_API_INTERNAL_LISTEN", value_parser = non_blank, default_value = "127.0.0.1:8081")]
+    pub internal_listen: String,
     /// The `foundation` database, whose `member` schema is the store.
     #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::MEMBER_API_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
@@ -1388,10 +1365,15 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         Duration::from_secs(5),
     )
     .map_err(|error| anyhow::anyhow!("the token verifier: {error}"))?;
-    let address: SocketAddr = settings
-        .listen
-        .parse()
-        .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
+    let address = |listen: &str| -> anyhow::Result<SocketAddr> {
+        listen
+            .parse()
+            .with_context(|| format!("{listen} is not an address to listen on"))
+    };
+    let (address, internal_address) = (
+        address(&settings.listen)?,
+        address(&settings.internal_listen)?,
+    );
     let contract = schema()?;
     let queries = Arc::new(Queries::from_contract(&contract)?);
     let staff = staff(settings, &contract)?;
@@ -1423,30 +1405,33 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     tokio::spawn(inbox::tell_listing_news(pool.clone()));
     tokio::spawn(business::decide_claims(pool.clone(), queries.clone()));
     let listener = tokio::net::TcpListener::bind(address).await?;
-    tracing::info!(%address, "the member API listens");
-    axum::serve(
-        listener,
-        router(AppState {
-            pool,
-            queries,
-            verifier: Arc::new(verifier),
-            broker,
-            identity: agency,
-            registry,
-            standing,
-            logins,
-            vault,
-            ledger: Arc::new(erasure::S3Ledger::new(&settings.erasure_ledger).await?),
-            staff,
-            reader: Arc::new(certificate::Textract::new().await),
-            files: Arc::new(vault::S3MemberKeys::new(&settings.contact_keys).await?),
-            synthetic: Arc::new(synthetic::kinds(settings.synthetic.as_deref())?),
-            sign_in: members_sign_in(settings)?,
-            mailbox: inquiry::mailbox(settings.inquiries.as_deref()).await?,
-        }),
-    )
-    .with_graceful_shutdown(foundation_shared_kernel::stop::stopped())
-    .await?;
+    let internal_listener = tokio::net::TcpListener::bind(internal_address).await?;
+    tracing::info!(%address, %internal_address, "the member API listens");
+    let state = AppState {
+        pool,
+        queries,
+        verifier: Arc::new(verifier),
+        broker,
+        identity: agency,
+        registry,
+        standing,
+        logins,
+        vault,
+        ledger: Arc::new(erasure::S3Ledger::new(&settings.erasure_ledger).await?),
+        staff,
+        reader: Arc::new(certificate::Textract::new().await),
+        files: Arc::new(vault::S3MemberKeys::new(&settings.contact_keys).await?),
+        synthetic: Arc::new(synthetic::kinds(settings.synthetic.as_deref())?),
+        sign_in: members_sign_in(settings)?,
+        mailbox: inquiry::mailbox(settings.inquiries.as_deref()).await?,
+    };
+    // The tunnel's listener still answers a listing task of the release before, which asks through it; the next
+    // release's serves `router` alone.
+    let public = axum::serve(listener, internal::router(state.clone()))
+        .with_graceful_shutdown(foundation_shared_kernel::stop::stopped());
+    let inside = axum::serve(internal_listener, internal::router(state))
+        .with_graceful_shutdown(foundation_shared_kernel::stop::stopped());
+    tokio::try_join!(public.into_future(), inside.into_future())?;
     Ok(())
 }
 

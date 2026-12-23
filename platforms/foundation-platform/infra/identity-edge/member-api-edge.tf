@@ -4,15 +4,16 @@
 #
 # Access admits staff (the console's policy), the API edge Worker (api-edge.tf, its service token) and the listing service
 # (listing-api-edge.tf, its own service token, server to server): the public reach
-# the hostname only through the Worker, which forwards a member's sign-in token and never keeps an answer to one. Every
-# route but GET /v1/brokerages/{id} still asks the service for a member's or a service's token.
+# the hostname only through the Worker, on the routes the OpenAPI document declares, which forwards a member's sign-in
+# token and never keeps an answer to one. Each route's security in that document says who may ask it, `{}` anyone.
 
 locals {
   member_api        = local.platform.member_api
   member_api_origin = "http://127.0.0.1:${local.member_api.service.api_port}"
   # The routes are the OpenAPI document's (one definition, generated from the service): each path's
   # first segment after /v1/. Every other path is 404.
-  member_api_routes = distinct([for path in keys(jsondecode(file("${path.module}/../../generated/openapi/member.v1.json")).paths) : regex("^/v1/([a-z-]+)", path)[0]])
+  # businesses: a listing task of the release before asks it here until its own rollout; the next release takes it out.
+  member_api_routes = distinct(concat(["businesses"], [for path in keys(jsondecode(file("${path.module}/../../generated/openapi/member.v1.json")).paths) : regex("^/v1/([a-z-]+)", path)[0]]))
   member_api_path   = "^/v1/(${join("|", local.member_api_routes)})([/:].*)?$"
 }
 

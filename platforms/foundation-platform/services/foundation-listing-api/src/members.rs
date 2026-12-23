@@ -19,8 +19,6 @@ pub enum MemberError {
 pub struct Members {
     client: reqwest::Client,
     origin: reqwest::Url,
-    /// The Access service token its hostname admits this service by (`client id`, `client secret`).
-    access: Option<(String, String)>,
 }
 
 impl Members {
@@ -28,7 +26,7 @@ impl Members {
     ///
     /// # Errors
     /// `origin` is not a URL, or the client cannot be built.
-    pub fn new(origin: &str, access: Option<(String, String)>) -> anyhow::Result<Self> {
+    pub fn new(origin: &str) -> anyhow::Result<Self> {
         Ok(Self {
             client: reqwest::Client::builder()
                 .connect_timeout(std::time::Duration::from_secs(2))
@@ -36,7 +34,6 @@ impl Members {
                 .build()?,
             origin: reqwest::Url::parse(origin)
                 .with_context(|| format!("{origin} is not the member service's URL"))?,
-            access,
         })
     }
 
@@ -50,11 +47,6 @@ impl Members {
             .join(path)
             .map_err(|_| MemberError::Unavailable)?;
         let mut request = self.client.get(url);
-        if let Some((id, secret)) = &self.access {
-            request = request
-                .header("cf-access-client-id", id)
-                .header("cf-access-client-secret", secret);
-        }
         if let Some(bearer) = bearer {
             request = request.bearer_auth(bearer);
         }

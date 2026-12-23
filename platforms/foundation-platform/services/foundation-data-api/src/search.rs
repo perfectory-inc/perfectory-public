@@ -188,6 +188,7 @@ impl IntoResponse for Refusal {
 #[utoipa::path(
     get,
     path = "/v1/search",
+    security(()),
     params(SearchParams),
     responses(
         (status = 200, description = "Names by kind and the parcels of a lot number", body = SearchResponse),

@@ -104,6 +104,16 @@ class EveryApiPathPassesItsTunnel(unittest.TestCase):
             for path in paths:
                 self.assertTrue(tunnel.match(path), (edge, path))
 
+    def test_each_operation_the_api_edge_answers_says_who_may_ask_it(self) -> None:
+        # The edge takes its routes from these documents, so an operation that names no security would answer anyone
+        # unseen: `[{}]` says anyone may (OpenAPI 3.1, security requirement object).
+        for service, document in json.loads(CONTRACT.read_text(encoding="utf-8"))["api_edge"]["apis"].items():
+            described = json.loads((PLATFORM / document).read_text(encoding="utf-8"))
+            for path, operations in described["paths"].items():
+                for method, operation in operations.items():
+                    if method in ("get", "put", "post", "delete", "patch"):
+                        self.assertTrue(operation.get("security", described.get("security")), (service, method, path))
+
 
 class TheConsoleEdgeIsAdoptedByImport(unittest.TestCase):
     """W130c: the console's edge leaves the host's apply for this stack by import,

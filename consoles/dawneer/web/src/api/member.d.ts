@@ -55,57 +55,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/brokerages/{brokerage_id}/members/{member_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 회원이 지금 이 중개사무소에 속해 있나. 매물 쓰기가 중개사의 소속을 묻는 곳. */
-        get: operations["brokerageMembership"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/businesses/{business_id}/members/{member_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 그 회원이 지금 그 사업자의 대표로 인증돼 있으면 그 소속(매물 서비스가 직거래 매물을 쓸 수 있는지 본다). */
-        get: operations["businessMembership"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/businesses/{business_id}/standing": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 그 사업자의 지금 상태를 국세청에 묻고(상태조회) 매일 확인처럼 남긴다. 매물 서비스가 사업자 매물을 올리거나 검토를 맡기기 전에 묻는다. */
-        get: operations["businessStanding"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/consents/actions/{action}": {
         parameters: {
             query?: never;
@@ -919,7 +868,7 @@ export interface components {
             member_id: string;
             /**
              * Format: uuid
-             * @description 사무소의 대표 회원 id, 없으면 null: 중개보조원이 올린 매물의 담당자는 대표다. 소속 하나를 묻는 답(GET /v1/brokerages/{brokerage_id}/members/{member_id})에만 싣는다.
+             * @description 사무소의 대표 회원 id, 없으면 null: 중개보조원이 올린 매물의 담당자는 대표다. 매물 서비스가 소속 하나를 묻는 답에만 싣는다.
              */
             representative_member_id?: string | null;
             /**
@@ -932,7 +881,7 @@ export interface components {
              * @description 이 소속이 지금 모습이 된 때.
              */
             since: string;
-            /** @description 명부가 사무소를 휴업·휴업연장으로 둔다: 새 매물을 올리지 못한다. 소속 하나를 묻는 답(GET /v1/brokerages/{brokerage_id}/members/{member_id})에만 싣는다. */
+            /** @description 명부가 사무소를 휴업·휴업연장으로 둔다: 새 매물을 올리지 못한다. 매물 서비스가 소속 하나를 묻는 답에만 싣는다. */
             suspended?: boolean;
         };
         /** @description 대표가 소속 인원의 직위를 정한다. 명부와 달라도 막지 않는다. */
@@ -1068,7 +1017,7 @@ export interface components {
              * @description 이 소속이 지금 모습이 된 때.
              */
             since: string;
-            /** @description 국세청이 마지막으로 휴업이라 했다: 새 매물을 올리지 못한다. 소속 하나를 묻는 답(GET /v1/businesses/{business_id}/members/{member_id})에만 싣는다. */
+            /** @description 국세청이 마지막으로 휴업이라 했다: 새 매물을 올리지 못한다. 매물 서비스가 소속 하나를 묻는 답에만 싣는다. */
             suspended?: boolean;
             /**
              * @description 확인한 곳: nts 국세청 진위확인, staff 직원이 서류 확인, gongzzang-import 옛 공짱에서 옮김(국세청 상태조회와 옛 대표 이름).
@@ -1127,14 +1076,6 @@ export interface components {
             } | null;
             /** @description 국세청이 맞다고 한 상호. */
             trade_name: string;
-        };
-        /** @description 사업자 하나의 지금 상태(국세청 상태조회). 사업자가 매물을 올리거나 검토를 맡길 때 매물 서비스가 묻는다. */
-        BusinessStanding: {
-            /**
-             * @description 국세청이 말한 상태: open 계속사업자, suspended 휴업(새 매물·검토 맡기기를 막는다), closed 폐업(막고, 그 사업자의 소속은 끝난다), unregistered 국세청에 없는 번호, unknown 국세청이 제때 답하지 않았고 전에 확인한 적도 없다. 국세청이 1.5초 안에 답하지 않거나 오류면 매일 확인이 마지막으로 남긴 상태.
-             * @enum {unknown}
-             */
-            standing: "open" | "suspended" | "closed" | "unregistered" | "unknown";
         };
         /** @description 등록증 사진에서 칸 하나를 읽은 자리: 읽은 값과, 그 값을 읽은 Textract LINE 의 상자(쪽 너비·높이에 대한 비율, 왼쪽 위가 0,0)와 신뢰도. 대표자·생년월일과 등록증의 다른 글은 남기지 않는다. */
         CertificateEvidence: {
@@ -1928,95 +1869,6 @@ export interface operations {
                 };
             };
             /** @description 그런 중개사무소가 없다. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    brokerageMembership: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                brokerage_id: string;
-                member_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 지금의 소속. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BrokerageMembership"];
-                };
-            };
-            /** @description 지금 속해 있지 않다. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    businessMembership: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                business_id: string;
-                member_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 지금의 사업자 소속. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BusinessMembership"];
-                };
-            };
-            /** @description 그 사업자의 대표가 아니다. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    businessStanding: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                business_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 지금 상태. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BusinessStanding"];
-                };
-            };
-            /** @description 그런 사업자가 없다. */
             404: {
                 headers: {
                     [name: string]: unknown;

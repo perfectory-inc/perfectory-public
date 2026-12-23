@@ -98,7 +98,7 @@ resource "aws_cloudwatch_log_group" "listing_api" {
 }
 
 # Execution: pull, write its log, inject its database password, the tunnel token, its catalog client, the platform
-# project's id (the audience of a member's token), its Access token to the member API and the photo purge token.
+# project's id (the audience of a member's token) and the photo purge token.
 resource "aws_iam_role" "listing_api_execution" {
   name                 = local.contract.listing_api.task.execution_role
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -208,7 +208,7 @@ resource "aws_ecs_task_definition" "listing_api" {
           # Writes: a member's token is verified against the public issuer, and the member API answers who they are and
           # which offices they hold, as the member task verifies (member-api.tf).
           { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
-          { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value = "https://${local.member_api.hostname}" },
+          { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value = local.member_internal_url },
           # Places: each listing's PNUs asked of the data API's place lookup through the API edge, as the products read it.
           { name = "FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL", value = "https://${local.contract.api_edge.hostname}" },
           # Photo uploads: the vendor's keys through the task's own alias.
@@ -227,8 +227,6 @@ resource "aws_ecs_task_definition" "listing_api" {
         [for name, parameter in local.listing_api_catalog : { name = name, valueFrom = parameter }],
         [
           { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:listing_api_audience::" },
-          { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_ID", valueFrom = "${data.aws_secretsmanager_secret.listing_api_edge.arn}:client_id::" },
-          { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_ACCESS_CLIENT_SECRET", valueFrom = "${data.aws_secretsmanager_secret.listing_api_edge.arn}:client_secret::" },
           { name = "FOUNDATION_PLATFORM_EDGE_CACHE_WRITER_TOKEN", valueFrom = data.aws_secretsmanager_secret.listing_photo_purge.arn },
         ],
       )
@@ -273,8 +271,10 @@ resource "aws_ecs_service" "listing_api" {
     assign_public_ip = false
   }
   wait_for_steady_state = true
-  # The identity configuration writes the results' <service>_audience its task reads; it runs first.
-  depends_on = [aws_iam_role_policy.listing_api_execution, aws_iam_role_policy.listing_api, terraform_data.database_bootstrap, terraform_data.identity_config]
+  # The identity configuration writes the results' <service>_audience its task reads; it runs first. The member API's
+  # service and rules: a task that asks by the private name finds it answering.
+  depends_on = [aws_iam_role_policy.listing_api_execution, aws_iam_role_policy.listing_api, terraform_data.database_bootstrap, terraform_data.identity_config,
+  aws_ecs_service.member_api, aws_vpc_security_group_ingress_rule.member_internal, aws_vpc_security_group_egress_rule.member_internal]
   # Application Auto Scaling owns the count (autoscaling.tf).
   lifecycle {
     ignore_changes = [desired_count]

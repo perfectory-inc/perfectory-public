@@ -80,6 +80,7 @@ pub struct LookupParams {
 #[utoipa::path(
     get,
     path = "/v1/places/{place_id}",
+    security(()),
     params(("place_id" = String, Path, description = "The place's id")),
     responses(
         (status = 200, description = "The place now and every version of it", body = Place),
@@ -110,6 +111,7 @@ pub async fn place(
 #[utoipa::path(
     get,
     path = "/v1/places:lookup",
+    security(()),
     params(LookupParams),
     responses(
         (status = 303, description = "The place whose code the PNU is or was (Location)"),
