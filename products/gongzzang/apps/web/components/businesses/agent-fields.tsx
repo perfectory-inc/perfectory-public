@@ -1,6 +1,6 @@
 "use client";
 
-import { Input, Label } from "@gongzzang/ui";
+import { Checkbox, Field, FileUpload, Input } from "@gongzzang/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import type { Dispatch, SetStateAction } from "react";
@@ -49,20 +49,13 @@ export function DocumentUpload({
   const note = upload.isError ? t("error") : uploaded ? t("uploaded") : null;
   return (
     <div className="flex flex-col gap-1">
-      <label className="inline-block cursor-pointer text-sm underline">
+      <FileUpload
+        accept={CERTIFICATE_ACCEPT}
+        disabled={upload.isPending}
+        onFiles={([file]) => file && upload.mutate(file)}
+      >
         {upload.isPending ? t("uploading") : label}
-        <input
-          type="file"
-          accept={CERTIFICATE_ACCEPT}
-          className="sr-only"
-          disabled={upload.isPending}
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) upload.mutate(file);
-            event.target.value = "";
-          }}
-        />
-      </label>
+      </FileUpload>
       {note && (
         <p role="status" className={upload.isError ? "text-sm text-error" : "text-sm text-muted"}>
           {note}
@@ -83,34 +76,33 @@ export function AgentFields({
   const t = useTranslations("business.agent");
   return (
     <fieldset className="flex flex-col gap-3">
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={draft !== null}
-          onChange={(event) =>
-            onChange(
-              event.target.checked
-                ? { representativeName: "", powerOfAttorney: null, sealCertificate: null }
-                : null,
-            )
-          }
-        />
+      <Checkbox
+        checked={draft !== null}
+        onChange={(event) =>
+          onChange(
+            event.target.checked
+              ? { representativeName: "", powerOfAttorney: null, sealCertificate: null }
+              : null,
+          )
+        }
+      >
         {t("toggle")}
-      </label>
+      </Checkbox>
       {draft && (
         <>
           <p className="text-sm text-muted">{t("help")}</p>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="business-representative">{t("representativeName")}</Label>
-            <Input
-              id="business-representative"
-              required
-              maxLength={50}
-              autoComplete="off"
-              value={draft.representativeName}
-              onChange={(event) => onChange({ ...draft, representativeName: event.target.value })}
-            />
-          </div>
+          <Field id="business-representative" label={t("representativeName")}>
+            {(control) => (
+              <Input
+                {...control}
+                required
+                maxLength={50}
+                autoComplete="off"
+                value={draft.representativeName}
+                onChange={(event) => onChange({ ...draft, representativeName: event.target.value })}
+              />
+            )}
+          </Field>
           <DocumentUpload
             kind="power_of_attorney"
             label={t("powerOfAttorney")}

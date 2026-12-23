@@ -5,6 +5,7 @@
 // base URL; there is no server hop and no projection database in the path. Every value the panel
 // shows is the source's own: names and words as the source gives them, never
 // a code translated here.
+import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { env } from "@/lib/env";
 import { edgeDocument } from "./edge-document";
@@ -74,6 +75,12 @@ export function jibunOf(pnu: string, mountain: string): string {
   return pnu[10] === "2" ? `${mountain} ${lot}` : lot;
 }
 
+/** A parcel's address by its lot number: its legal dong's name, when read, and the lot. */
+export function parcelAddress(pnu: string, dong: string | undefined, mountain: string): string {
+  const jibun = jibunOf(pnu, mountain);
+  return dong ? `${dong} ${jibun}` : jibun;
+}
+
 /** Raised when the current serving generation holds no document for this parcel. */
 export class ParcelNotServedError extends Error {
   constructor(pnu: string) {
@@ -88,3 +95,11 @@ export async function fetchParcel(pnu: string, signal?: AbortSignal): Promise<Pa
   if (body === undefined) throw new ParcelNotServedError(pnu);
   return parseParcelDocument(body);
 }
+
+/** The parcel panel's summary read, under its key: one fetch for every screen that shows the parcel. */
+export const parcelQuery = (pnu: string) =>
+  queryOptions({
+    queryKey: ["panel", "parcel", "summary", pnu],
+    queryFn: ({ signal }) => fetchParcel(pnu, signal),
+    staleTime: 5 * 60_000,
+  });

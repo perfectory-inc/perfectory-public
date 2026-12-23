@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Input, Label, QueryState } from "@gongzzang/ui";
+import { Button, FileUpload, Input, Label, QueryState } from "@gongzzang/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
@@ -165,20 +165,13 @@ export function BusinessClaim(): React.ReactElement {
         <p className="text-sm text-muted">{t("claim.identity")}</p>
         <p className="text-sm text-muted">{t("claim.asWritten")}</p>
         <div className="flex flex-col gap-1.5">
-          <label className="inline-block cursor-pointer text-sm underline">
+          <FileUpload
+            accept={CERTIFICATE_ACCEPT}
+            disabled={read.isPending}
+            onFiles={([file]) => file && read.mutate(file)}
+          >
             {read.isPending ? t("certificate.reading") : t("certificate.upload")}
-            <input
-              type="file"
-              accept={CERTIFICATE_ACCEPT}
-              className="sr-only"
-              disabled={read.isPending}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) read.mutate(file);
-                event.target.value = "";
-              }}
-            />
-          </label>
+          </FileUpload>
           {certificateNote && (
             <p role="status" className="text-sm text-muted">
               {certificateNote}

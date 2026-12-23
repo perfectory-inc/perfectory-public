@@ -5,10 +5,10 @@
  * service, in the listing contract's fields and with its photos.
  *
  * react-hook-form + zod (`createListingSchema`) give quick feedback, the deal's amounts included; the platform is the
- * judge, and its refusal (`{ detail }`) shows as a toast.
+ * judge, and what it refused stays written by the button.
  */
 
-import { Button, Input, Label, ReadsFailed } from "@gongzzang/ui";
+import { Button, Checkbox, Field, NativeSelect, ReadsFailed, Textarea } from "@gongzzang/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isHTTPError } from "ky";
@@ -16,9 +16,12 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
-import { type UseFormRegister, useForm } from "react-hook-form";
+import { Controller, type UseFormRegister, useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { AmountInput } from "@/components/listings/amount-input";
+import { ParcelsField } from "@/components/listings/parcels-field";
 import { type ListingPhoto, PhotoManager } from "@/components/listings/photo-manager";
+import { formatPriceKrw } from "@/lib/listings/format";
 import {
   createListing,
   editListing,
@@ -27,7 +30,6 @@ import {
   newestListingKey,
 } from "@/lib/listings/mutations";
 import {
-  ASSET_TYPES,
   CATEGORIES,
   type CreateListingFormValues,
   createListingSchema,
@@ -43,12 +45,6 @@ import {
   formatBusinessNo,
 } from "@/lib/members/businesses";
 import { ROUTES } from "@/lib/routes";
-
-const SELECT_CLASS = "flex h-10 w-full rounded-md border border-input bg-canvas px-3.5";
-
-function nullableNumber(value: unknown): number | null {
-  return value === "" || value === null || Number.isNaN(value) ? null : Number(value);
-}
 
 function stringProperty(
   body: unknown,
@@ -69,33 +65,30 @@ const REFUSED = [
 ] as const;
 const UNTIL_DAY = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: "Asia/Seoul" });
 
-export async function showCreateListingHttpError(
+/** Why the platform refused a listing's write, in our words; `fallback` for any reason we have none for. */
+export async function listingRefusal(
   error: unknown,
-  fallbackTitle: string,
+  fallback: string,
   refused: ReturnType<typeof useTranslations<"listingForm.refused">>,
-): Promise<void> {
-  if (!isHTTPError(error)) {
-    toast.error(fallbackTitle);
-    return;
-  }
+): Promise<string> {
+  if (!isHTTPError(error)) return fallback;
   try {
     const body: unknown = await error.response.json();
     const said = stringProperty(body, "reason");
     const reason = REFUSED.find((known) => known === said);
     if (reason) {
       const until = stringProperty(body, "until");
-      toast.error(refused(reason, { until: until ? UNTIL_DAY.format(new Date(until)) : "" }));
-      return;
+      return refused(reason, { until: until ? UNTIL_DAY.format(new Date(until)) : "" });
     }
   } catch {
     // Not an answer of ours: the fallback says it.
   }
   // Any other reason is written for us, in English.
-  toast.error(fallbackTitle);
+  return fallback;
 }
 
 interface SelectFieldProps {
-  name: "category" | "asset_type" | "deal_type" | "visibility";
+  name: "category" | "deal_type" | "visibility";
   label: string;
   options: readonly string[];
   optionLabel: (value: string) => string;
@@ -114,18 +107,18 @@ function SelectField({
   error,
 }: SelectFieldProps) {
   return (
-    <div className="space-y-2">
-      <Label htmlFor={name}>{label}</Label>
-      <select id={name} className={SELECT_CLASS} {...register(name)}>
-        <option value="">{placeholder}</option>
-        {options.map((value) => (
-          <option key={value} value={value}>
-            {optionLabel(value)}
-          </option>
-        ))}
-      </select>
-      {error ? <p className="text-sm text-error">{error}</p> : null}
-    </div>
+    <Field id={name} label={label} error={error}>
+      {(control) => (
+        <NativeSelect {...control} {...register(name)}>
+          <option value="">{placeholder}</option>
+          {options.map((value) => (
+            <option key={value} value={value}>
+              {optionLabel(value)}
+            </option>
+          ))}
+        </NativeSelect>
+      )}
+    </Field>
   );
 }
 
@@ -150,21 +143,21 @@ function ListerField({
     ) : null;
   }
   return (
-    <div className="space-y-2">
-      <Label htmlFor="lister">{t("lister.label")}</Label>
-      <select
-        id="lister"
-        className={SELECT_CLASS}
-        value={listerKey}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {listers.map(({ lister: option, label }) => (
-          <option key={`${option.kind}:${option.id}`} value={`${option.kind}:${option.id}`}>
-            {label}
-          </option>
-        ))}
-      </select>
-    </div>
+    <Field id="lister" label={t("lister.label")}>
+      {(control) => (
+        <NativeSelect
+          {...control}
+          value={listerKey}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          {listers.map(({ lister: option, label }) => (
+            <option key={`${option.kind}:${option.id}`} value={`${option.kind}:${option.id}`}>
+              {label}
+            </option>
+          ))}
+        </NativeSelect>
+      )}
+    </Field>
   );
 }
 
@@ -221,6 +214,7 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
     message ? tRoot(message) : undefined;
 
   const {
+    control: form,
     register,
     handleSubmit,
     watch,
@@ -230,6 +224,8 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
     defaultValues: held
       ? listingFormValues(held.listing)
       : {
+          pnus: [],
+          unit_only: false,
           sale_price_krw: null,
           deposit_krw: null,
           monthly_rent_krw: null,
@@ -243,9 +239,11 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
     () => held?.photos.map(({ key, url }) => ({ key, src: url })) ?? [],
   );
   const [uploading, setUploading] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
   // A new draft names who lists it; an edit keeps the listing's.
   const { listers, listerKey, setListerKey, lister, loaded, reads } = useListers(!held);
 
+  const category = watch("category");
   const dealType = watch("deal_type");
   const amounts: readonly ("sale_price_krw" | "deposit_krw" | "monthly_rent_krw")[] = dealType
     ? DEAL_AMOUNTS[dealType]
@@ -260,19 +258,25 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
       return createListing(values, keys, lister);
     },
     onSuccess(data) {
-      toast.success(held ? t("editSuccess") : t("submitSuccess", { id: data.listing_id }));
+      toast.success(t(held ? "editSuccess" : "submitSuccess"));
       // The edit page reads the newest version again, its photos' signed addresses fresh.
       void queryClient.invalidateQueries({ queryKey: newestListingKey(data.listing_id) });
       router.push(ROUTES.listings.edit(data.listing_id) as Route);
     },
-    onError(error) {
-      void showCreateListingHttpError(error, t("submitErrorFallback"), refused);
+    onMutate: () => setRefusal(null),
+    async onError(error) {
+      setRefusal(await listingRefusal(error, t("submitErrorFallback"), refused));
     },
   });
 
   return (
     <form
-      onSubmit={handleSubmit((values) => mutation.mutate(values))}
+      onSubmit={handleSubmit(
+        (values) => mutation.mutate(values),
+        // The field moved to is at the page's edge, its label cut off: Safari leaves it no margin.
+        () =>
+          requestAnimationFrame(() => document.activeElement?.scrollIntoView({ block: "center" })),
+      )}
       className="space-y-6"
       noValidate
     >
@@ -286,37 +290,34 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
         />
       )}
 
-      <div className="space-y-2">
-        <Label htmlFor="pnu">{t("labels.pnu")}</Label>
-        <Input
-          id="pnu"
-          inputMode="numeric"
-          maxLength={19}
-          placeholder="9999900101100010000"
-          {...register("pnu")}
-        />
-        {errors.pnu ? <p className="text-sm text-error">{tErr(errors.pnu.message)}</p> : null}
-      </div>
+      <Controller
+        control={form}
+        name="pnus"
+        render={({ field }) => (
+          <ParcelsField
+            value={field.value}
+            onChange={field.onChange}
+            error={tErr(errors.pnus?.message)}
+            inputRef={field.ref}
+          />
+        )}
+      />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <SelectField
-          name="category"
-          label={tField("category")}
-          options={CATEGORIES}
-          optionLabel={(value) => tValue(`Category.${value}`)}
-          placeholder={t("labels.selectPlaceholder")}
-          register={register}
-          error={tErr(errors.category?.message)}
-        />
-        <SelectField
-          name="asset_type"
-          label={tField("asset_type")}
-          options={ASSET_TYPES}
-          optionLabel={(value) => tValue(`AssetType.${value}`)}
-          placeholder={t("labels.selectPlaceholder")}
-          register={register}
-          error={tErr(errors.asset_type?.message)}
-        />
+      <div className="grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2">
+        <div className="flex flex-col gap-2">
+          <SelectField
+            name="category"
+            label={tField("category")}
+            options={CATEGORIES}
+            optionLabel={(value) => tValue(`Category.${value}`)}
+            placeholder={t("labels.selectPlaceholder")}
+            register={register}
+            error={tErr(errors.category?.message)}
+          />
+          {category === "factory" || category === "warehouse" ? (
+            <Checkbox {...register("unit_only")}>{t("labels.unitOnly")}</Checkbox>
+          ) : null}
+        </div>
         <SelectField
           name="deal_type"
           label={tField("deal_type")}
@@ -326,26 +327,34 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
           register={register}
           error={tErr(errors.deal_type?.message)}
         />
+        {amounts.map((name) => (
+          <Controller
+            key={name}
+            control={form}
+            name={name}
+            render={({ field }) => (
+              <Field
+                id={name}
+                label={t("labels.amount", { field: tField(name) })}
+                hint={field.value ? formatPriceKrw(field.value) : undefined}
+                error={tErr(errors[name]?.message)}
+              >
+                {(control) => (
+                  <AmountInput
+                    control={control}
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    inputRef={field.ref}
+                  />
+                )}
+              </Field>
+            )}
+          />
+        ))}
       </div>
 
-      {amounts.length > 0 ? (
-        <div className="grid grid-cols-2 gap-4">
-          {amounts.map((field) => (
-            <div key={field} className="space-y-2">
-              <Label htmlFor={field}>{t("labels.amount", { field: tField(field) })}</Label>
-              <Input
-                id={field}
-                type="number"
-                inputMode="numeric"
-                {...register(field, { setValueAs: nullableNumber })}
-              />
-              {errors[field] ? (
-                <p className="text-sm text-error">{tErr(errors[field]?.message)}</p>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      ) : null}
+      <Checkbox {...register("price_negotiable")}>{t("labels.negotiable")}</Checkbox>
 
       <SelectField
         name="visibility"
@@ -357,23 +366,17 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
         error={tErr(errors.visibility?.message)}
       />
 
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" {...register("price_negotiable")} />
-        {tValue("PriceNegotiable.true")}
-      </label>
-
-      <div className="space-y-2">
-        <Label htmlFor="description">{t("labels.description")}</Label>
-        <textarea
-          id="description"
-          rows={6}
-          className="flex w-full rounded-md border border-input bg-canvas p-3.5"
-          {...register("description")}
-        />
-      </div>
+      <Field id="description" label={t("labels.description")}>
+        {(control) => <Textarea {...control} rows={6} {...register("description")} />}
+      </Field>
 
       <PhotoManager photos={photos} onChange={setPhotos} onBusyChange={setUploading} />
 
+      {refusal ? (
+        <p role="alert" className="text-body-sm text-error">
+          {refusal}
+        </p>
+      ) : null}
       <Button
         type="submit"
         disabled={uploading || isSubmitting || mutation.isPending || (!held && !lister)}

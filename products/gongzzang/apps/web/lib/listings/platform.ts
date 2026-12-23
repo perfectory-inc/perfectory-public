@@ -106,6 +106,14 @@ export async function fetchListing(id: string, signal?: AbortSignal): Promise<Li
   return (await response.json()) as Listing;
 }
 
+/** Whether a factory's or warehouse's listing names no building or unit: said on it as a fact, its land being all it names. */
+export function lacksBuilding({ category, assets }: Pick<Listing, "category" | "assets">): boolean {
+  return (
+    (category === "factory" || category === "warehouse") &&
+    !assets.some(({ asset_type }) => asset_type !== "land")
+  );
+}
+
 type ProseNode = { text?: unknown; content?: unknown };
 
 /** The description's text (a ProseMirror document), its blocks joined by spaces: the card's one line. */
