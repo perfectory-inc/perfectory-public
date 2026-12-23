@@ -138,7 +138,7 @@ after_deploy_trigger(document) if {
 # the Workers' deploy (perfectory-ci-cloudflare, environment cloudflare-prod, main only), and the
 # CI-health workflows' alert jobs (W123): they assume perfectory-ci-alarm (environment ci-alarm, main only), which may
 # only publish to the platform's alarm topic.
-aws_oidc_jobs(path) := {"plan"} if {
+aws_oidc_jobs(path) := {"infra-plan"} if {
 	file_name(path) == "aws-plan.yml"
 } else := {"platform", "lakekeeper-canary", "lakekeeper-prod", "ci", "ci-check", "ci-rollback", "ci-root"} if {
 	file_name(path) == "aws-apply.yml"

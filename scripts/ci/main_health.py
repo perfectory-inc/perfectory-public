@@ -164,7 +164,7 @@ def gating_workflows(root: Path = ROOT) -> frozenset[str]:
     schedule-only report (the cache budget, the advisories) speaks about the repository at that hour
     on its own."""
     contract = json.loads((root / "tools/ci/change-scope.json").read_text(encoding="utf-8"))
-    return frozenset(contract["workflows"]) | frozenset(contract["unscoped"])
+    return frozenset(job["workflow"] for job in contract["jobs"].values()) | frozenset(contract["unscoped"])
 
 
 def gh(*args: str) -> str:
@@ -250,9 +250,9 @@ def selector_answer(file: str, changed: set[str], root: Path = ROOT) -> bool | N
         return None
     if file in contract.get("unscoped", {}):
         return True
-    if file not in contract.get("workflows", {}):
+    if file not in cs.scoped_workflows(contract):
         return None
-    return cs.decide(contract, file, "pull_request", changed, root)[0]
+    return bool(cs.select_jobs(contract, file, "pull_request", changed, root=root))
 
 
 def branch_subjects(repo: str) -> dict[str, str]:

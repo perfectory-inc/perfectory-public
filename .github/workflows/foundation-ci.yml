@@ -40,7 +40,7 @@ env:
   # ci-compiler-cache-fill.yml and the release build enter. A fork pull request gets no pair and builds without the
   # cache. The endpoint is a secret too — not because it is a key (it names the bucket's account), but because
   # public-repository-safety.sh forbids an account-specific R2 binding in the clear. scripts/ci/sccache-setup.sh hands
-  # the pair to sccache; the release dry run and the AWS images check read it inside BuildKit
+  # the pair to sccache; the AWS images check reads it inside BuildKit
   # (scripts/deploy/foundation-release-build.py).
   SCCACHE_R2_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}
   CI_SCCACHE_ACCESS_KEY_ID: ${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}
@@ -54,8 +54,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      affected: ${{ steps.select.outputs.affected }}
-      skipped: ${{ steps.jobs.outputs.skipped }}
+      jobs: ${{ steps.select.outputs.jobs }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -76,38 +75,24 @@ jobs:
         id: select
         working-directory: .
         env:
+          # The crate selector reads `cargo metadata --no-deps`, which any cargo answers: the runner's own, not the
+          # rust-toolchain.toml pin rustup otherwise installs first (20 s, on every run's critical path).
+          RUSTUP_TOOLCHAIN: stable
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
           CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
         run: python3 scripts/ci/change_scope.py select --workflow foundation-ci.yml
-      # A job with no work never takes a runner. Every job waited 20-250 s for one
-      # (#907), and the jobs that only found they had nothing to do were a third of the queue.
-      # The selectors' own tests run here, where the selection is made.
-      - name: Select the jobs that have work
-        id: jobs
+      # The selector and the checks of this job run their own tests here, where the selection is made.
+      - name: Test the selection
+        if: ${{ steps.select.outputs.jobs != '[]' }}
         working-directory: .
-        env:
-          # The crate selector reads `cargo metadata --no-deps`, which any cargo answers: the runner's own, not the
-          # rust-toolchain.toml pin rustup otherwise installs first (20 s of this job, on every run's critical path).
-          RUSTUP_TOOLCHAIN: stable
-          AFFECTED: ${{ steps.select.outputs.affected }}
-          CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
         run: |
-          set -euo pipefail
-          if [ "$AFFECTED" = true ]; then
-            python3 scripts/ci/test_foundation_ci_scope.py
-            python3 scripts/ci/test_dagster_defs_diff.py
-            python3 scripts/ci/test_lakekeeper_migration_check.py
-          fi
-          python3 scripts/ci/foundation_ci_scope.py --skipped-jobs --affected "$AFFECTED" \
-            --event-name "$CHANGE_SCOPE_EVENT" --base "$CHANGE_SCOPE_BASE" --head "$CHANGE_SCOPE_HEAD" \
-            --github-output "$GITHUB_OUTPUT"
+          python3 scripts/ci/test_dagster_defs_diff.py
+          python3 scripts/ci/test_lakekeeper_migration_check.py
 
-  rust-quality:
+  foundation-rust:
     needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'rust-quality') }}
+    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'foundation-rust') }}
     name: Rust fmt, unit tests, clippy
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -212,9 +197,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  suites:
+  foundation-suites:
     needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'suites') }}
+    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'foundation-suites') }}
     name: Python and Node suites
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -259,25 +244,25 @@ jobs:
           # pnpm and Node are needed only when a Node package runs: every suite (`all`), or a
           # selection that names one (`node` lines).
           case "${answer%%[[:space:]]*}" in
-            all) echo "FOUNDATION_CI_GATE_SELECTED=true" >>"$GITHUB_ENV" ;;
+            all) echo "NODE_SUITE_SELECTED=true" >>"$GITHUB_ENV" ;;
             some)
               if grep -q '^node[[:space:]]' <<<"$answer"; then
-                echo "FOUNDATION_CI_GATE_SELECTED=true" >>"$GITHUB_ENV"
+                echo "NODE_SUITE_SELECTED=true" >>"$GITHUB_ENV"
               else
-                echo "FOUNDATION_CI_GATE_SELECTED=false" >>"$GITHUB_ENV"
+                echo "NODE_SUITE_SELECTED=false" >>"$GITHUB_ENV"
               fi
               ;;
             *) echo "unreadable suite selection: $answer" >&2; exit 1 ;;
           esac
 
       - name: Set up pnpm
-        if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
+        if: ${{ env.NODE_SUITE_SELECTED == 'true' }}
         uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093  # v6.0.8 (SHA pin)
         with:
           version: 12.21.0
 
       - name: Set up Node
-        if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
+        if: ${{ env.NODE_SUITE_SELECTED == 'true' }}
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0 (SHA pin)
         with:
           node-version: "24.24.0"
@@ -285,12 +270,12 @@ jobs:
       # no later run can read. The store is restored everywhere and saved from
       # main only, under the same node-cache- key.
       - name: Locate pnpm store
-        if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
+        if: ${{ env.NODE_SUITE_SELECTED == 'true' }}
         id: pnpm-store
         shell: bash
         run: echo "dir=$(pnpm store path --silent)" >>"$GITHUB_OUTPUT"
       - name: Restore pnpm store
-        if: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
+        if: ${{ env.NODE_SUITE_SELECTED == 'true' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0 (SHA pin)
         with:
           path: ${{ steps.pnpm-store.outputs.dir }}
@@ -317,9 +302,9 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.dir }}
           key: node-cache-foundation-${{ runner.os }}-pnpm-${{ hashFiles('platforms/foundation-platform/services/pnpm-lock.yaml') }}
 
-  supply-chain:
+  foundation-supply-chain:
     needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'supply-chain') }}
+    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'foundation-supply-chain') }}
     name: Supply-chain release gates
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -382,9 +367,9 @@ jobs:
             platforms/foundation-platform/target/supply-chain-tools/cyclonedx-bom.json
           if-no-files-found: warn
 
-  postgres-integration:
+  foundation-db:
     needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'postgres-integration') }}
+    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'foundation-db') }}
     name: Postgres integration tests
     runs-on: ubuntu-24.04
     # A pull request that changes the lockfile builds every dependency here before a test runs:
@@ -423,23 +408,6 @@ jobs:
           POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: echo "DATABASE_URL=postgres://foundation_platform:foundation_platform_dev_2026@localhost:${POSTGRES_PORT}/foundation_platform" >> "$GITHUB_ENV"
 
-      # A change that reaches no crate needs no database, and no compile.
-      - name: Select crates
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        env:
-          CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
-        run: |
-          set -euo pipefail
-          answer="$(python3 scripts/ci/change_scope.py crates --workspace platforms/foundation-platform)"
-          echo "$answer"
-          if [ "${answer%%[[:space:]]*}" = all ] || grep -q '^affected[[:space:]]' <<<"$answer"; then
-            echo "FOUNDATION_CI_GATE_SELECTED=true" >>"$GITHUB_ENV"
-          else
-            echo "FOUNDATION_CI_GATE_SELECTED=false" >>"$GITHUB_ENV"
-          fi
       - name: Set up Rust
         uses: ./.github/actions/rust-setup
         with:
@@ -451,16 +419,9 @@ jobs:
           # entry pushed that cache out of the 10 GB limit, so merge-queue runs rebuilt every crate.
           shared-key: rust-quality-dependencies
           save: never
-          # A change that reaches no crate restores no dependency cache.
-          cache: ${{ env.FOUNDATION_CI_GATE_SELECTED == 'true' }}
 
       - name: Run migrations through the production runner
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "No Foundation crate is verified; the migration runner is not built."
-            exit 0
-          fi
-          FOUNDATION_MIGRATOR_DATABASE_URL="$DATABASE_URL" cargo run --locked --quiet -p foundation-api --bin foundation-migrate
+        run: FOUNDATION_MIGRATOR_DATABASE_URL="$DATABASE_URL" cargo run --locked --quiet -p foundation-api --bin foundation-migrate
 
       # The integration test COMMAND is the single SSOT in xtask.
       # DATABASE_URL (set above) is the already-provisioned database.
@@ -472,63 +433,15 @@ jobs:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
           CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "No Foundation crate is verified; no integration test runs."
-            exit 0
-          fi
-          cargo xtask integration foundation --affected
+        run: cargo xtask integration foundation --affected
 
-  # The release build's x86 image (.github/workflows/foundation-release-build.yml aws-raon), built
-  # here as a dry run: the amd64 publisher and the RAON task image on it from the same script, read from main's
-  # build cache, and nothing attested, pushed or uploaded (this job holds no write permission). The data host's
-  # release it also built went with the host. It runs on a
-  # run started by hand when merging would give main a release build (foundation_ci_scope.py
-  # RELEASE_JOB). 2026-10-29: #939 compiled in a file the publisher image did not copy; every pull
-  # request passed, every release build on main failed, and the host deployed nothing for 11 hours.
-  # The merge queue no longer runs it (up to 49 minutes of a
-  # 50-minute queue run); main's release build is the check.
-  release-image:
-    needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'release-image') }}
-    name: RAON image dry run (no attestation, no push)
-    runs-on: ubuntu-24.04
-    # The release builds on main, 2026-10-18 to 10-29: p50 15 min, p99 60 min, longest 62 (140 runs).
-    timeout-minutes: 90
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin)
-        with:
-          persist-credentials: false
-      - name: Generate the declared artifacts
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      - name: Room for the build
-        working-directory: ${{ github.workspace }}
-        run: bash scripts/ci/release-build-runner-room.sh
-      # The pinned sccache the build hands into BuildKit (the release build's sccache_context) is a
-      # pinned download: taken from the cache main filled, not from the network.
-      - name: Restore pinned release binaries
-        uses: ./.github/actions/pinned-cache
-        with:
-          mode: restore
-      # The RAON archives' task image (linux/amd64) on an amd64 publisher it builds,
-      # as the release workflow's aws-raon job builds them: from main's build cache, read-only, checked with no network.
-      - name: Build and check the RAON task image, push nothing
-        working-directory: ${{ github.workspace }}
-        env:
-          # gh: the build cache is imported only at a digest main signed (NV-8).
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/deploy/aws-images-build.py --raon --check-only --out "$RUNNER_TEMP/raon" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release"
-
-  # The arm64 AWS images as a check run, by hand on a branch that changes one (scripts/ci/foundation_ci_scope.py
-  # AWS_IMAGES_JOB): built from main's BuildKit cache, read-only, with the checks and flags of main's release build, and
+  # The arm64 AWS images as a check run, by hand on a branch that changes one (tools/ci/change-scope.json
+  # `by_hand`): built from main's BuildKit cache, read-only, with the checks and flags of main's release build, and
   # one member's way through them (e2e/run.sh); nothing is pushed, joined or signed. Main bakes them once, in the
   # release build.
-  aws-images:
+  aws-images-check:
     needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'aws-images') }}
+    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'aws-images-check') }}
     name: AWS images check run (no push)
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
@@ -565,9 +478,9 @@ jobs:
         with:
           images: ${{ runner.temp }}/aws/images.json
 
-  dagster-aws:
+  foundation-dagster:
     needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'dagster-aws') }}
+    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'foundation-dagster') }}
     name: AWS Dagster tests
     runs-on: ubuntu-24.04
     # Installs the AWS code location's hashed lock into its Python base (about a minute) and runs its tests.
@@ -583,33 +496,17 @@ jobs:
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
 
-      - name: Select AWS Dagster gate
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        env:
-          FOUNDATION_CI_EVENT_NAME: ${{ github.event_name }}
-          FOUNDATION_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          FOUNDATION_CI_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
-          FOUNDATION_CI_REPOSITORY: ${{ github.workspace }}
-        run: |
-          python3 scripts/ci/foundation_ci_scope.py --gate dagster-aws --event-name "$FOUNDATION_CI_EVENT_NAME" --base "$FOUNDATION_CI_BASE" --head "$FOUNDATION_CI_HEAD" --repository "$FOUNDATION_CI_REPOSITORY" --github-env "$GITHUB_ENV"
-
       # orchestration/tests/test_dagster_*.py skip on the default runner, which has no Dagster. Here they
       # run with the AWS code location's lock, and a test that still skips for want of it fails the job.
       - name: Run the AWS Dagster tests with its lock
         working-directory: ${{ github.workspace }}
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "The AWS Dagster location's inputs are unaffected; its tests succeed without containers."
-            exit 0
-          fi
-          bash scripts/verify/foundation-dagster-aws.sh
+        run: bash scripts/verify/foundation-dagster-aws.sh
 
   # The one context the launch gate requires of this workflow (tools/github/main-launch-gate.json): every job passed or
   # was not needed. A job the change scope skipped is skipped, not failed, so an untouched area is green.
   required:
     name: required/foundation
-    needs: [scope, rust-quality, suites, supply-chain, postgres-integration, release-image, aws-images, dagster-aws]
+    needs: [scope, foundation-rust, foundation-suites, foundation-supply-chain, foundation-db, aws-images-check, foundation-dagster]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

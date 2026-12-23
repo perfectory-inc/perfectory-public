@@ -1047,11 +1047,11 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
 
     def test_the_plan_job_assumes_the_plan_role_and_nothing_else_does(self) -> None:
         jobs = workflow("aws-plan.yml")["jobs"]
-        [plan] = assumed(jobs["plan"])
+        [plan] = assumed(jobs["infra-plan"])
         self.assertEqual((plan["role-to-assume"], plan["aws-region"]), (role_arn("plan"), contract()["region"]))
         self.assertLessEqual(int(plan["role-duration-seconds"]), ci()["plan"]["session_minutes"] * 60)
-        self.assertLess(jobs["plan"]["timeout-minutes"], ci()["plan"]["session_minutes"])
-        self.assertEqual([job_id for job_id, job in jobs.items() if job_id != "plan" and assumed(job)], [])
+        self.assertLess(jobs["infra-plan"]["timeout-minutes"], ci()["plan"]["session_minutes"])
+        self.assertEqual([job_id for job_id, job in jobs.items() if job_id != "infra-plan" and assumed(job)], [])
 
     def test_the_nightly_read_only_access_check_and_its_alert_assume_the_alarm_role(self) -> None:
         # Its own scheduled workflow, not aws-plan.yml, whose terminal job gates pull requests (W133).

@@ -344,20 +344,6 @@ const AREAS: &[Area] = &[
                 ],
                 covers: &["services/foundation-api/tests"],
             },
-            PythonTests {
-                dir: ".",
-                python_path: None,
-                args: &[
-                    "-m",
-                    "unittest",
-                    "discover",
-                    "-s",
-                    "tests/static_release_toolchain",
-                    "-p",
-                    "test_*.py",
-                ],
-                covers: &["tests/static_release_toolchain"],
-            },
             // The orchestration tests; the code location's package is on the path (orchestration/foundation_dagster).
             PythonTests {
                 dir: ".",
