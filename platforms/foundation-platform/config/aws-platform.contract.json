@@ -1305,6 +1305,8 @@
         "command": "run-gold-versions",
         "size": "xlarge",
         "handover": "none",
+        "paused": true,
+        "paused_reason": "One deal of a 시군구 rebuilds every parcel of it, 5 to 7 hours and 1.1 to 1.5 USD a run every day (measured 2026-12-16), so it waits for its new shape: a parcel's document holds its own deals alone, each 법정동's figures are one file, and a deal's parcel is stored (coordinator 2026-12-23). The commit that brings the shape unpauses it.",
         "state": "table",
         "secrets": [],
         "environment": {
@@ -1749,6 +1751,8 @@
         "command": "run-gold-versions",
         "size": "xlarge",
         "handover": "none",
+        "paused": true,
+        "paused_reason": "No screen, API, lane or export reads gold.place_link, only its own quality checks, and a run reads every row of a source that moved: three runs on 2026-12-16 took 36 to 108 minutes, 0.81 USD, and wrote nothing (coordinator 2026-12-23).",
         "state": "table",
         "platform_files": {
           "METHODS_CONTRACT": "contracts/lakehouse/parcel-lineage.contract.json"
