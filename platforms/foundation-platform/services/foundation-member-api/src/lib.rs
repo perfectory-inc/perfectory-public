@@ -1090,7 +1090,10 @@ fn logins(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<dyn link::L
 /// # Errors
 /// The token comes without the Zitadel URL's organization or the member apps, the issuer has no host, or the HTTP
 /// client cannot be built.
-fn members_sign_in(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<sign_in::SignIn>>> {
+fn members_sign_in(
+    settings: &MemberApiSettings,
+    pool: &PgPool,
+) -> anyhow::Result<Option<Arc<sign_in::SignIn>>> {
     let (Some(token), Some(url)) = (&settings.sign_in_token, &settings.zitadel_url) else {
         return Ok(None);
     };
@@ -1109,6 +1112,7 @@ fn members_sign_in(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<si
     let api = zitadel::Api::new(url.clone(), issuer_host, token.clone())?;
     Ok(Some(Arc::new(sign_in::SignIn::new(
         Arc::new(sign_in::ZitadelDirectory::new(api)),
+        Arc::new(pool.clone()),
         organization,
         clients,
         listed(settings.identity_return_origins.as_deref()),
@@ -1187,6 +1191,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     let broker =
         VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
     let agency = identity(settings)?;
+    let sign_in = members_sign_in(settings, &pool)?;
     tokio::spawn(inbox::tell_listing_news(pool.clone()));
     tokio::spawn(business::decide_claims(pool.clone(), queries.clone()));
     let state = AppState {
@@ -1202,7 +1207,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         reader: Arc::new(certificate::Textract::new().await),
         files: Arc::new(vault::S3MemberKeys::new(&settings.contact_keys).await?),
         synthetic: Arc::new(synthetic::kinds(settings.synthetic.as_deref())?),
-        sign_in: members_sign_in(settings)?,
+        sign_in,
         mailbox: inquiry::mailbox(settings.inquiries.as_deref()).await?,
     };
     service_shell::serve(&settings.at.listen, router(&state, identities)?).await
