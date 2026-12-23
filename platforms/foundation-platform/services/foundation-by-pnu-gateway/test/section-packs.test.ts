@@ -183,7 +183,7 @@ describe("foundation building gateway section packs", () => {
     for (const pnu of [UNKNOWN_IN_DONG, OTHER_DONG]) {
       const response = await get(pnu);
       expect(response.status, pnu).toBe(404);
-      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("cache-control")).toBe("public, max-age=60");
     }
   });
 
