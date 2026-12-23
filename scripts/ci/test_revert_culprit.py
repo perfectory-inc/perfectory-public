@@ -56,18 +56,21 @@ class Fake:
         return answer()
 
 
-def main(fake: Fake, workflows: str = '["foundation-ci.yml", "docs.yml"]', shas: str = SHA) -> tuple[str, str]:
+RED = '{"ci.yml": ["foundation-db", "repo", "required"], "foundation-release-build.yml": ["Build the AWS images"]}'
+
+
+def main(fake: Fake, jobs: str = RED, shas: str = SHA) -> tuple[str, str]:
     output = Path(tempfile.mkdtemp()) / "output"
     out = io.StringIO()
     with mock.patch.object(revert_culprit.subprocess, "run", fake), \
             mock.patch.dict(revert_culprit.os.environ, {"GITHUB_OUTPUT": str(output)}), contextlib.redirect_stdout(out):
-        code = revert_culprit.main(["--sha", shas, "--workflows", workflows, "--branch", "w/t4-ssot5"])
+        code = revert_culprit.main(["--sha", shas, "--jobs", jobs, "--branch", "w/t4-ssot5"])
     assert code == 0
     return output.read_text(encoding="utf-8"), out.getvalue()
 
 
 class RevertTest(unittest.TestCase):
-    def test_a_certain_culprit_is_reverted_pushed_and_its_red_workflows_run_on_main(self) -> None:
+    def test_a_certain_culprit_is_reverted_pushed_and_its_red_jobs_run_on_main(self) -> None:
         fake = Fake()
         output, _ = main(fake)
         self.assertEqual(output, f"reverted={REVERT}\nnote=자동 되돌림: {SHA[:10]} feat: b (작업 가지 w/t4-ssot5) → {REVERT[:10]}\n")
@@ -76,8 +79,14 @@ class RevertTest(unittest.TestCase):
         self.assertEqual(commit[3:6], ["-m", 'Revert "feat: b"', "-m"])
         self.assertEqual(commit[6], f"This reverts commit {SHA}.")
         self.assertIn("git push origin HEAD:main", fake.ran)
-        self.assertEqual([r for r in fake.ran if r.startswith("gh workflow run")],
-                         ["gh workflow run foundation-ci.yml", "gh workflow run docs.yml"])
+        self.assertEqual([args[3:] for args in fake.full if args[:3] == ["gh", "workflow", "run"]],
+                         [["ci.yml", "--ref", "main", "-f", "jobs=foundation-db repo"],
+                          ["foundation-release-build.yml", "--ref", "main"]])
+
+    def test_when_only_the_plan_or_the_result_was_red_every_job_runs(self) -> None:
+        fake = Fake()
+        main(fake, jobs='{"ci.yml": ["plan", "required"]}')
+        self.assertIn(["gh", "workflow", "run", "ci.yml", "--ref", "main"], fake.full)
 
     def test_a_push_s_commits_are_reverted_newest_first_in_one_commit_naming_each(self) -> None:
         older = "a" * 40

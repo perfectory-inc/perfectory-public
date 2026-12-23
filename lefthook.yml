@@ -78,7 +78,7 @@ pre-commit:
 # claim. To add a check: put it in CI first, then optionally mirror it here.
 #
 # Moved to CI only: the Foundation ownership boundary scan (65 s locally; one perl
-# process per Rust file) — gongzzang-ci.yml `Policy gates` (job `policy`).
+# process per Rust file) — ci.yml's gongzzang job.
 pre-push:
   parallel: true
   commands:
@@ -93,7 +93,7 @@ pre-push:
         - merge
         - rebase
         - run: "! command -v python3 >/dev/null 2>&1"
-    # required/docs' link check, the same pinned native binary (about five seconds; W126f item 9).
+    # ci.yml's repo job's link check, the same pinned native binary (about five seconds; W126f item 9).
     docs-links:
       run: bash scripts/ci/lychee-docs.sh
       skip:
@@ -119,7 +119,7 @@ post-rewrite:
     declared-artifacts: *declared-artifacts
 
 # Every repository-wide check: the tools aqua.yaml pins, each with its rules, over the whole tree. CI's
-# required/repository runs this same list, and so does `lefthook run checks` before a push (about a minute). A new
+# repo job runs this same list, and so does `lefthook run checks` before a push (about a minute). A new
 # rule is a line in a tool's rule file, never a program here.
 checks:
   parallel: true
