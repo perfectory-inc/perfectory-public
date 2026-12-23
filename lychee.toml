@@ -7,7 +7,7 @@
 # relocated docs) cannot rot undetected outside gongzzang.
 #
 # Consumed by:
-#   - .github/workflows/docs.yml (authoritative CI gate, lychee-action)
+#   - .github/workflows/ci.yml's repo job (authoritative CI gate)
 #   - cargo xtask docs           (local run via the official lychee Docker image)
 #
 # Design: OFFLINE mode. We only validate that local file paths resolve; http/https

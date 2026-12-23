@@ -6,12 +6,8 @@ use std::path::PathBuf;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The Identity CI workflow moved from the workspace-local
-/// `.github/workflows/ci.yml` to the monorepo root as
-/// `.github/workflows/identity-ci.yml`, so it is reached by climbing out of
-/// the workspace root that [`read_area_file`] resolves against. (Secret
-/// scanning moved to the root `secret-scan.yml` workflow.)
-const IDENTITY_CI_WORKFLOW: &str = "../../.github/workflows/identity-ci.yml";
+/// The repository's one check workflow, outside the workspace root that [`read_area_file`] resolves against.
+const CI_WORKFLOW: &str = "../../.github/workflows/ci.yml";
 
 #[test]
 fn runtime_images_are_locked_non_root_and_health_checked() -> TestResult {
@@ -65,7 +61,7 @@ fn worker_healthcheck_validates_config_and_read_only_database_readiness() -> Tes
 
 #[test]
 fn ci_verifies_the_area_and_its_live_database_contracts() -> TestResult {
-    let ci = read_area_file(IDENTITY_CI_WORKFLOW)?;
+    let ci = read_area_file(CI_WORKFLOW)?;
     for required in [
         // Full-workspace fmt/clippy/test verification is owned by the
         // single SSOT command (replaces the standalone build/fmt/clippy/test jobs);

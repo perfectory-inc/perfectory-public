@@ -24,7 +24,7 @@ valid := {
 			object.union(checkout, {"name": "Checkout"}),
 			{"name": "Tool", "uses": "example/tool@1111111111111111111111111111111111111111"},
 		]},
-		"test": {"name": "Test", "runs-on": "windows-2022", "timeout-minutes": 5, "steps": [{"run": "echo synthetic"}]},
+		"test": {"name": "Test", "runs-on": "ubuntu-24.04-arm", "timeout-minutes": 5, "steps": [{"run": "echo synthetic"}]},
 	},
 }
 
@@ -160,39 +160,26 @@ test_oidc_channel_is_refused if {
 
 test_the_compiler_cache_endpoint_is_admitted_only_in_its_workflows if {
 	step := [{"env": {"KEY": "${{ secrets.SCCACHE_R2_ENDPOINT }}"}, "run": "echo"}]
-	accepted(named("foundation-ci.yml", with_job("test", "steps", step)))
+	accepted(named("ci.yml", with_job("test", "steps", step)))
 	refused(named("other.yml", with_job("test", "steps", step)))
 }
 
 # The retired perfectory-sccache pair is no longer admitted anywhere.
 test_the_retired_compiler_cache_pair_is_refused if {
 	step := [{"env": {"KEY": "${{ secrets.SCCACHE_R2_ACCESS_KEY_ID }}"}, "run": "echo"}]
-	refused(named("foundation-ci.yml", with_job("test", "steps", step)))
-}
-
-fill := {
-	"true": {"push": {"branches": ["main"]}, "schedule": [{"cron": "0 0 * * *"}]},
-	"permissions": {"contents": "read"},
-	"jobs": {"rust": {"name": "Fill", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "environment": "ci-cache-write", "steps": [{"env": {"KEY": "${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}"}, "run": "echo"}]}},
-}
-
-# The fill workflow gates no pull request: push to main and the schedule, by its own name only.
-test_the_compiler_cache_fill_runs_after_main_and_nightly_only if {
-	accepted(array.concat(one(valid), named("ci-compiler-cache-fill.yml", fill)))
-	refused(array.concat(one(valid), named("other.yml", fill)))
-	refused(array.concat(one(valid), named("ci-compiler-cache-fill.yml", object.union(fill, {"true": {"push": {"branches": ["feature"]}}}))))
+	refused(named("ci.yml", with_job("test", "steps", step)))
 }
 
 test_the_compiler_cache_store_s_pair_is_admitted_in_ci_and_the_release_build_only if {
 	step := [{"env": {"KEY": "${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}", "SECRET": "${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}"}, "run": "echo"}]
-	accepted(named("foundation-ci.yml", with_job("test", "steps", step)))
+	accepted(named("ci.yml", with_job("test", "steps", step)))
 	accepted(named("foundation-release-build.yml", with_job("test", "steps", step)))
 	refused(named("other.yml", with_job("test", "steps", step)))
 }
 
-test_another_secret_in_foundation_ci_is_refused if {
+test_another_secret_in_ci_is_refused if {
 	step := [{"env": {"KEY": "${{ secrets.CI_SCCACHE_ACCESS_KEY_ID || secrets.OTHER }}"}, "run": "echo"}]
-	refused(named("foundation-ci.yml", with_job("test", "steps", step)))
+	refused(named("ci.yml", with_job("test", "steps", step)))
 }
 
 # The edge environment's secrets, only in the edge workflow, only in a job that enters cloudflare-prod.
@@ -458,11 +445,11 @@ aws_plan := object.union(valid, {"true": object.union(valid["true"], {"push": {"
 }})})
 
 test_the_aws_plan_takes_a_token_only_in_its_plan_job if {
-	accepted(named("aws-plan.yml", aws_plan))
+	accepted(named("ci.yml", aws_plan))
 	refused(named("other.yml", aws_plan))
-	refused(named("aws-plan.yml", json.patch(aws_plan, [{"op": "add", "path": "/jobs/build/permissions", "value": {"contents": "read", "id-token": "write"}}])))
-	refused(named("aws-plan.yml", json.patch(aws_plan, [{"op": "add", "path": "/jobs/infra-plan/permissions/attestations", "value": "write"}])))
-	refused(named("aws-plan.yml", json.patch(aws_plan, [{"op": "add", "path": "/jobs/infra-plan/permissions/pull-requests", "value": "write"}])))
+	refused(named("ci.yml", json.patch(aws_plan, [{"op": "add", "path": "/jobs/build/permissions", "value": {"contents": "read", "id-token": "write"}}])))
+	refused(named("ci.yml", json.patch(aws_plan, [{"op": "add", "path": "/jobs/infra-plan/permissions/attestations", "value": "write"}])))
+	refused(named("ci.yml", json.patch(aws_plan, [{"op": "add", "path": "/jobs/infra-plan/permissions/pull-requests", "value": "write"}])))
 }
 
 aws_apply := {
@@ -546,8 +533,8 @@ test_cancelling_a_run_on_main_is_refused if {
 }
 
 test_the_launch_gate_asks_for_exactly_what_the_workflows_report if {
-	reported := one(with_job("test", "name", "required/example"))
+	reported := one(json.patch(valid, [{"op": "add", "path": "/jobs/required", "value": object.remove(valid.jobs.test, ["name"])}]))
 	refused(reported)
-	count(deny) == 0 with input as reported with data.areas as areas with data.patterns_allowed as admitted with data.rules as gate(["required/example"])
-	count(deny) > 0 with input as one(valid) with data.areas as areas with data.patterns_allowed as admitted with data.rules as gate(["required/gone"])
+	count(deny) == 0 with input as reported with data.areas as areas with data.patterns_allowed as admitted with data.rules as gate(["required"])
+	count(deny) > 0 with input as one(valid) with data.areas as areas with data.patterns_allowed as admitted with data.rules as gate(["gone"])
 }
