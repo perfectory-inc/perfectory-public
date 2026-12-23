@@ -1,0 +1,36 @@
+# One member's way through the images a release ships (e2e/run.sh), where they were just built (foundation-ci.yml) and
+# where the release's own were pushed, before its record is written (foundation-release-build.yml).
+name: Release flow
+description: Signs in, lists with a photo, approves and shows it, on the images named, and keeps what explains a failure.
+inputs:
+  images:
+    description: "The JSON file naming each image: its name in the release record -> its reference."
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093  # v6.0.8 (SHA pin)
+      with:
+        version: 12.21.0
+    - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0 (SHA pin)
+      with:
+        node-version: "24.24.0"
+    - name: Go through the images as a member, a staff member and a visitor do
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        IMAGES: ${{ inputs.images }}
+      run: bash e2e/run.sh "$IMAGES"
+    - name: The services' last words
+      if: failure()
+      shell: bash
+      run: |
+        docker ps --all --format '{{.Names}} {{.Status}}'
+        for name in $(docker ps --all --format '{{.Names}}'); do echo "=== $name"; docker logs --tail 60 "$name" 2>&1 | cut -c1-600; done
+    - name: What the browser saw
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin)
+      with:
+        name: release-flow
+        path: e2e/test-results
+        retention-days: 7

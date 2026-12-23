@@ -1,0 +1,98 @@
+# The public host names in front of the services, as Cloudflare and AWS answer them in production.
+{
+	auto_https off
+	admin off
+}
+(tls) {
+	tls /e2e/edge.pem /e2e/edge.key
+}
+
+https://{$ISSUER_HOST} {
+	import tls
+	handle /ui/v2/login* {
+		reverse_proxy login:3000
+	}
+	handle {
+		reverse_proxy zitadel:8080
+	}
+}
+
+https://{$WEB_HOST} {
+	import tls
+	reverse_proxy gongzzang-web:3000 {
+		header_up CF-Connecting-IP {remote_host}
+	}
+}
+
+https://{$CONSOLE_HOST} {
+	import tls
+	reverse_proxy identity-api:3120
+}
+
+https://{$API_HOST} {
+	import tls
+	# The front door's CORS (infra/identity-edge api-edge.mjs) for the browser's reads of the public list.
+	header Access-Control-Allow-Origin https://{$WEB_HOST}
+	handle /v1/listings* {
+		reverse_proxy listing-api:8080
+	}
+	handle /v1/review* {
+		reverse_proxy listing-api:8080
+	}
+	# The data API's one lookup a listing asks: every parcel is one place.
+	handle /v1/places:lookup {
+		header Location /v1/places/e2e-place
+		respond 303
+	}
+	@member path /v1/members* /v1/brokerages* /v1/brokerage-invites* /v1/consents* /v1/sign-in* /v1/staff*
+	handle @member {
+		reverse_proxy member-api:8080
+	}
+	# shortcut: the parcel gateway's display size is the stored file as it is, until the Worker itself runs here.
+	handle /media/sized/* {
+		@photo path_regexp photo ^/media/sized/[^/]+/(.+)$
+		rewrite @photo /{$R2_BUCKET}/{re.photo.1}
+		reverse_proxy aws:5000 {
+			header_up Host s3.amazonaws.com
+		}
+	}
+	handle {
+		respond 404
+	}
+}
+
+# R2, path-style: the photo store.
+https://e2e.r2.cloudflarestorage.com {
+	import tls
+	@preflight method OPTIONS
+	handle @preflight {
+		header Access-Control-Allow-Origin https://{$WEB_HOST}
+		header Access-Control-Allow-Methods "GET, PUT"
+		header Access-Control-Allow-Headers {http.request.header.Access-Control-Request-Headers}
+		respond 204
+	}
+	handle {
+		reverse_proxy aws:5000 {
+			header_up Host s3.amazonaws.com
+			header_down Access-Control-Allow-Origin https://{$WEB_HOST}
+		}
+	}
+}
+
+# The R2 credential vendor (a Lambda): the listing API's photo keys.
+https://lambda.{$REGION}.amazonaws.com {
+	import tls
+	respond `{"account_id":"e2e","bucket":"{$R2_BUCKET}","writer":{"access_key_id":"e2e","secret_access_key":"e2e","session_token":"e2e","expiration":"2099-01-01T00:00:00Z"}}`
+}
+
+https://kms.{$REGION}.amazonaws.com, https://sqs.{$REGION}.amazonaws.com, https://textract.{$REGION}.amazonaws.com, https://s3.{$REGION}.amazonaws.com, https://{$MEMBER_KEYS_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$LEDGER_BUCKET}.s3.{$REGION}.amazonaws.com {
+	import tls
+	reverse_proxy aws:5000
+}
+
+# The tax office's 상태조회: the business is open.
+https://api.odcloud.kr {
+	import tls
+	header Content-Type application/json
+	respond `{"status_code":"OK","data":[{"b_no":"0000000000","b_stt_cd":"01"}]}`
+}

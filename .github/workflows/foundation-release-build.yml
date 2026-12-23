@@ -225,12 +225,39 @@ jobs:
         with:
           mode: save
 
+  # The images as AWS will run them, by the digests just pushed: what a member cannot do on them is not recorded, so not
+  # deployed. A job of its own: the packages it installs never meet the token that writes the images.
+  release-flow:
+    needs: [scope, aws-images]
+    if: ${{ needs.scope.outputs.affected == 'true' }}
+    name: One member's way through the AWS images
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin)
+        with:
+          persist-credentials: false
+      - name: Generate the declared artifacts
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: The images by digest
+        env:
+          BUILT: ${{ needs.aws-images.outputs.built }}
+        run: |
+          jq --arg repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release" \
+            '.images | map_values($repository + "@" + .["linux/arm64"])' <<<"$BUILT" >"$RUNNER_TEMP/images.json"
+      - uses: ./.github/actions/release-flow
+        with:
+          images: ${{ runner.temp }}/images.json
+
   # The AWS images' record, once both builds are done: aws-raon's amd64 publisher
   # joined with the arm64 one aws-images built into <commit>-aws-publisher, the record of every image, and one
   # attestation over the images this commit signs and the record. The last signing job, so the record is
   # still the last thing a release build publishes (job scope reads it as "this release is whole").
   aws-record:
-    needs: [scope, aws-images, aws-raon]
+    needs: [scope, aws-images, aws-raon, release-flow]
     if: ${{ needs.scope.outputs.affected == 'true' }}
     name: Join, attest and publish the AWS image record
     runs-on: ubuntu-24.04-arm

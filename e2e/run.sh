@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# One member's way through the images a release ships: sign in, list with a photo, staff approve, the public sees it.
+#   e2e/run.sh <images.json>     name -> image reference of runtime, code-location, identity, identity-config, console,
+#                                gongzzang-api and gongzzang-web (scripts/deploy/aws-images-build.py writes it)
+# Every setting's value comes from the contract AWS runs on. Leaves the stack up when a step fails, for its logs.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"; root="$(dirname "$here")"
+platform="$root/platforms/foundation-platform"; identity="$root/platforms/identity-platform"; aws="$platform/infra/aws"
+contract() { jq -er "$1" "$platform/config/aws-platform.contract.json"; }
+image() { jq -er --arg name "$1" '.[$name]' "$images"; }
+pinned() { jq -er --arg ref "$1" '.container_images[$ref] | "\($ref)@\(.)"' "$root/tools/technology-versions.contract.json"; }
+images="$1"
+tries=0
+
+RUN="$(mktemp -d)"; export RUN
+mkdir -m 777 "$RUN/tokens" "$RUN/results"
+SECRET="$(openssl rand -hex 16)"; export SECRET
+PASSWORD="E2e-$(openssl rand -hex 12)!"; export PASSWORD STAFF_LOGIN=staff@example.test
+LONG_SECRET="$SECRET$SECRET"; export LONG_SECRET
+# compose.yml's names for the images: what the release ships, and the ones it takes as they are, by the digest AWS runs.
+name_image() {
+  [[ "$2" != *@* ]] || bash "$root/scripts/ci/docker-pull.sh" "$2"
+  docker tag "$2" "e2e-$1:local"
+}
+for name in runtime code-location identity identity-config console gongzzang-api gongzzang-web; do
+  name_image "$name" "$(image "$name")"
+done
+name_image zitadel "$(pinned "$(contract '.images.mirrors[] | select(contains("/zitadel:"))')")"
+name_image zitadel-login "$(pinned "$(contract '.images.mirrors[] | select(contains("/zitadel-login:"))')")"
+# What only the sign-in's configuration makes, until it has.
+export LOGIN_TOKEN=none MEMBER_LINK_TOKEN=none SIGN_IN_TOKEN=none CONSOLE_CLIENT_SECRET=none
+REGION="$(contract .region)"
+MEMBER_KEYS_BUCKET="$(contract .member_api.contact_keys.bucket)"
+API_HOST="$(contract .api_edge.hostname)"
+CONSOLE_HOST="$(contract '.staff.public_base_url | ltrimstr("https://")')"
+DB_ADMIN="$(contract .database.master_username)"
+GONGZZANG_DB="$(contract .database.gongzzang_app.name)"
+ISSUER_HOST="$(jq -er .public_issuer.host "$identity/config/identity-runtime-endpoints.contract.json")"
+WEB_HOST="$(jq -er '.applications[0].login_base_uri | ltrimstr("https://")' "$identity/config/member-applications.v1.json")"
+export REGION MEMBER_KEYS_BUCKET API_HOST CONSOLE_HOST DB_ADMIN GONGZZANG_DB ISSUER_HOST WEB_HOST
+export R2_BUCKET=e2e-photos LEDGER_BUCKET=e2e-ledger CONTACT_KEY LOOKUP_KEY
+CONTACT_KEY="$(contract .member_api.keys.contact)"
+LOOKUP_KEY="$(contract .member_api.keys.lookup)"
+
+compose() { docker compose --progress quiet --project-name e2e --file "$here/compose.yml" "$@"; }
+once() { compose run --rm "$@"; }
+# sql <login> <database> <psql flags...>: the statements on stdin, in the database container, which holds the passwords.
+sql() { compose exec -T db psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 -U "$1" -d "$2" "${@:3}" >/dev/null; }
+
+echo "== certificates"
+names="DNS:$ISSUER_HOST,DNS:$API_HOST,DNS:$WEB_HOST,DNS:$CONSOLE_HOST,DNS:*.r2.cloudflarestorage.com,DNS:api.odcloud.kr"
+names+=",DNS:*.$REGION.amazonaws.com,DNS:*.s3.$REGION.amazonaws.com"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=e2e -keyout "$RUN/ca.key" -out "$RUN/ca.pem" 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj /CN=edge -keyout "$RUN/edge.key" -out "$RUN/edge.csr" 2>/dev/null
+openssl x509 -req -in "$RUN/edge.csr" -CA "$RUN/ca.pem" -CAkey "$RUN/ca.key" -CAcreateserial -days 2 \
+  -extfile <(printf 'subjectAltName=%s' "$names") -out "$RUN/edge.pem" 2>/dev/null
+chmod 644 "$RUN"/*.pem "$RUN/edge.key"; chmod 755 "$RUN"
+
+echo "== databases"
+# Every login's password, under the names the bootstraps read.
+cat "$aws"/{foundation,identity,gongzzang}-bootstrap.sql | sed -n 's/^\\getenv [a-z_]* \([A-Z_]*\)$/\1/p' | sort -u |
+  sed "s/\$/=$SECRET/" >"$RUN/passwords.env"
+bash "$root/scripts/ci/docker-pull.sh" --compose --project-name e2e --file "$here/compose.yml" --profile once
+until compose build db; do ((++tries < 4)); sleep 10; done  # its packages come from the network
+compose up --detach --wait db
+compose up --detach aws edge
+cat "$aws"/{role-password,foundation-bootstrap}.sql | sql "$DB_ADMIN" postgres --set db_name=foundation
+cat "$aws"/{role-password,identity-bootstrap}.sql | sql "$DB_ADMIN" postgres
+cat "$aws"/{role-password,gongzzang-bootstrap}.sql | sql "$DB_ADMIN" postgres --set db_name="$GONGZZANG_DB"
+
+sql "$DB_ADMIN" foundation <"$aws/foundation-migrate-open.sql"
+once foundation-migrate
+cat "$platform/infra/compose/grant-foundation-runtime.sql" "$aws/foundation-runtime-grants-aws.sql" | sql foundation_migrator foundation
+sql "$DB_ADMIN" foundation <"$platform/infra/compose/finalize-foundation.sql"
+
+cat "$aws/identity-migrate-open.sql" "$identity/infra/compose/normalize-identity-database-acl.sql" | sql "$DB_ADMIN" identity
+once identity-migrate
+sql identity_migrator identity --set identity_api_role=identity_api --set identity_policy_worker_role=identity_policy_worker \
+  --set identity_provisioner_role=identity_provisioner <"$identity/infra/compose/grant-identity-runtime-access.sql"
+sql "$DB_ADMIN" identity <"$identity/infra/compose/finalize-identity.sql"
+
+sql "$DB_ADMIN" "$GONGZZANG_DB" <<<'CREATE EXTENSION IF NOT EXISTS postgis; GRANT USAGE, CREATE ON SCHEMA public TO gongzzang_migrator;'
+once gongzzang-migrate
+sql gongzzang_migrator "$GONGZZANG_DB" --set audit_log_keep_days=1 <"$aws/gongzzang-grants-aws.sql"
+
+echo "== AWS stand-ins"
+compose exec -T aws python - <<PY
+import boto3
+at = {"endpoint_url": "http://127.0.0.1:5000", "region_name": "$REGION", "aws_access_key_id": "e2e", "aws_secret_access_key": "e2e"}
+for bucket in ("$MEMBER_KEYS_BUCKET", "$LEDGER_BUCKET", "$R2_BUCKET"):
+    boto3.client("s3", **at).create_bucket(Bucket=bucket, CreateBucketConfiguration={"LocationConstraint": "$REGION"})
+# The gateway reads the photo store by its binding, not by a signed request.
+boto3.client("s3", **at).put_bucket_policy(Bucket="$R2_BUCKET", Policy='{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::$R2_BUCKET/*"}]}')
+kms = boto3.client("kms", **at)
+for alias, spec, usage in (("$CONTACT_KEY", "SYMMETRIC_DEFAULT", "ENCRYPT_DECRYPT"), ("$LOOKUP_KEY", "HMAC_256", "GENERATE_VERIFY_MAC")):
+    kms.create_alias(AliasName=alias, TargetKeyId=kms.create_key(KeySpec=spec, KeyUsage=usage)["KeyMetadata"]["KeyId"])
+PY
+
+echo "== sign-in"
+once zitadel-init
+once zitadel-setup
+sudo chmod -R a+r "$RUN/tokens"
+LOGIN_TOKEN="$(tr -d '\n' <"$RUN/tokens/login")"; export LOGIN_TOKEN
+compose up --detach --wait zitadel
+config="$identity/config"
+export TF_VAR_zitadel_host=zitadel TF_VAR_zitadel_port=8080 TF_VAR_issuer_host="$ISSUER_HOST" \
+  PG_CONN_STR="postgres://zitadel_config:$SECRET@db:5432/zitadel_config?sslmode=require" \
+  TF_VAR_state_passphrase="$SECRET" TF_VAR_smtp_user=e2e TF_VAR_smtp_password=e2e TF_VAR_member_idps='{}' \
+  TF_VAR_staff_owner="{\"email\":\"$STAFF_LOGIN\"}" TF_VAR_break_glass_credentials="{\"password\":\"$PASSWORD\",\"totp_secret\":\"JBSWY3DPEHPK3PXP\"}" \
+  TF_VAR_load_members_credentials="{\"password\":\"$PASSWORD\"}" TF_VAR_owner_trial_credentials="{\"password\":\"$PASSWORD\"}"
+TF_VAR_admin_token="$(tr -d '\n' <"$RUN/tokens/admin")"
+# Read below by their prefix.
+# shellcheck disable=SC2034
+{
+  TF_VAR_org_name="$(contract .identity.zitadel.org)"
+  TF_VAR_project_name="$(contract .identity.zitadel.project)"
+  TF_VAR_owner_username="$(contract .identity.zitadel.owner_username)"
+  TF_VAR_member_org_name="$(contract .identity.zitadel.member_org)"
+  TF_VAR_member_project_name="$(contract .identity.zitadel.member_project)"
+  TF_VAR_member_link="$(contract '.identity.zitadel | {username: .member_link_username, token_expires: .member_link_token_expires} | tojson')"
+  TF_VAR_member_import="$(contract '.member_import.active | tostring')"
+  TF_VAR_access="$(contract '.staff.access | tojson')"
+  TF_VAR_smtp="$(contract '.identity.smtp | tojson')"
+  TF_VAR_load_test="$(contract '.identity.load_test | tojson')"
+  TF_VAR_audiences="$(contract '.identity.audiences | tojson')"
+  TF_VAR_break_glass="$(contract '.identity.break_glass | {username, generation} | tojson')"
+  TF_VAR_synthetic_members="$(contract '.identity.synthetic_members | tojson')"
+  TF_VAR_console_applications="$(<"$config/staff-console-applications.v1.json")"
+  TF_VAR_member_applications="$(<"$config/member-applications.v1.json")"
+  TF_VAR_login_policy="$(<"$config/staff-login-policy.v1.json")"
+  TF_VAR_member_login_policy="$(<"$config/member-login-policy.v1.json")"
+  TF_VAR_principal_policy="$(<"$config/workload-principal-policy.v1.json")"
+  TF_VAR_principal_kind_action="$(<"$identity/infra/zitadel/actions/principal-kind.js")"
+}
+passed=(--env PG_CONN_STR)
+for name in $(compgen -v TF_VAR_); do export "${name?}"; passed+=(--env "$name"); done
+once "${passed[@]}" identity-config
+sudo chmod -R a+r "$RUN/results"
+result() { jq -er ".$1" "$RUN/results/results.json"; }
+link() { jq -er ".$1" "$RUN/results/member_link.json"; }
+PROJECT_ID="$(result project_id)"
+OWNER_SUBJECT="$(result owner_subject)"
+STAFF_ORG_ID="$(result staff_org_id)"
+MEMBER_ORG_ID="$(result member_org_id)"
+MEMBER_API_AUDIENCE="$(result member_api_audience)"
+LISTING_API_AUDIENCE="$(result listing_api_audience)"
+GONGZZANG_AUDIENCE="$(result gongzzang_app_audience)"
+CONSOLE_CLIENT_ID="$(result dawneer_client_id)"
+CONSOLE_CLIENT_SECRET="$(result dawneer_client_secret)"
+GONGZZANG_CLIENT_ID="$(result gongzzang_client_id)"
+MEMBER_LINK_TOKEN="$(link token)"
+SIGN_IN_TOKEN="$(link sign_in_token)"
+SIGN_IN_CLIENTS="$(link sign_in_clients)"
+SYNTHETIC="$(link synthetic)"
+export PROJECT_ID OWNER_SUBJECT STAFF_ORG_ID MEMBER_ORG_ID MEMBER_API_AUDIENCE LISTING_API_AUDIENCE GONGZZANG_AUDIENCE \
+  CONSOLE_CLIENT_ID CONSOLE_CLIENT_SECRET GONGZZANG_CLIENT_ID MEMBER_LINK_TOKEN SIGN_IN_TOKEN SIGN_IN_CLIENTS SYNTHETIC
+
+echo "== services"
+MEMBER_LOGIN="$(contract .identity.synthetic_members.load.username_prefix)1"; export MEMBER_LOGIN
+at() { curl --silent --show-error --fail --cacert "$RUN/ca.pem" --resolve "$1:443:127.0.0.1" --max-time 10 "${@:3}" "https://$1$2"; }
+subject="$(at "$ISSUER_HOST" /v2/users --header "Authorization: Bearer $TF_VAR_admin_token" --json \
+  "{\"queries\":[{\"userNameQuery\":{\"userName\":\"$MEMBER_LOGIN\"}}]}" | jq -er '.result | if length == 1 then .[0].userId else error end')"
+sql "$DB_ADMIN" foundation --set subject="$subject" <"$here/seed.sql"
+compose up --detach login identity-api foundation-api console member-api listing-api gongzzang-api gongzzang-web
+while read -r host path; do
+  at "$host" "$path" --output /dev/null --retry 30 --retry-delay 2 --retry-all-errors
+  echo "up: https://$host$path"
+done <<EOF
+$ISSUER_HOST /.well-known/openid-configuration
+$ISSUER_HOST /ui/v2/login/ready
+$API_HOST /v1/consents/terms
+$API_HOST /v1/listings/queryables
+$WEB_HOST /login
+$CONSOLE_HOST /
+EOF
+
+echo "== the flow"
+(cd "$here" && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium && pnpm test)
+compose down --volumes --timeout 1
