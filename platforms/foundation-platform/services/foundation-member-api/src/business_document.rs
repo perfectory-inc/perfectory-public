@@ -25,7 +25,7 @@ use service_shell::{Bytes, Caller, Json, Member, Path, Query, Staff};
 use utoipa::IntoParams;
 use uuid::Uuid;
 
-use crate::certificate::photo_type;
+use crate::certificate::{give_an_upload_back, photo_type, take_an_upload};
 use crate::staff::is_member;
 use crate::{audit, contract, refusal::Reason, Answer, AppState};
 
@@ -109,8 +109,11 @@ pub(crate) async fn upload(
 }
 
 /// Keeps `photo` as `member_id`'s document of `kind`, for `listing` if one: its id and kind, those of the same file kept
-/// before, or `None` past `x-member.business_documents.per_day` uploads in the last day (one member's uploads at a
-/// time). A new title deed's reading starts: its Textract job comes back, to be followed.
+/// before, or `None` past `x-member.business_documents.per_day` uploads in the last day. A new title deed's reading
+/// starts: its Textract job comes back, to be followed.
+///
+/// No transaction waits for the photo's keeping or for Textract: the upload is counted before them, its rows are
+/// written after them.
 async fn keep(
     state: &AppState,
     member_id: Uuid,
@@ -119,25 +122,6 @@ async fn keep(
     photo: axum::body::Bytes,
     listing: Option<Uuid>,
 ) -> anyhow::Result<Option<(Uuid, String, Option<String>)>> {
-    let mut tx = state.pool.begin().await?;
-    sqlx::query(
-        "SELECT pg_advisory_xact_lock(hashtextextended('business_document:' || $1::text, 0))",
-    )
-    .bind(member_id)
-    .execute(&mut *tx)
-    .await?;
-    let today: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM member.broker_document \
-         WHERE member_id = $1 AND document_type = ANY ($2) AND recorded_at > now() - interval '1 day'",
-    )
-    .bind(member_id)
-    .bind(KINDS)
-    .fetch_one(&mut *tx)
-    .await?;
-    if today >= state.queries.business_documents_per_day {
-        return Ok(None);
-    }
-    let document_id = Uuid::now_v7();
     let sha256 = digest(&SHA256, &photo)
         .as_ref()
         .iter()
@@ -145,36 +129,47 @@ async fn keep(
             let _ = write!(hex, "{byte:02x}");
             hex
         });
-    // A file kept before is that document: one row a file (UNIQUE member_id, sha256).
-    let before: Option<(Uuid, String)> = sqlx::query_as(
-        "SELECT document_id, document_type FROM member.broker_document WHERE member_id = $1 AND sha256 = $2",
-    )
-    .bind(member_id)
-    .bind(&sha256)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let bytes = i32::try_from(photo.len()).context("a photo past i32")?;
+    let document_id = Uuid::now_v7();
+    let object = format!("business-documents/{document_id}");
+    let mut tx = state.pool.begin().await?;
+    let before = kept_before(&mut tx, member_id, &sha256, listing).await?;
+    let per_day = state.queries.business_documents_per_day;
+    if before.is_none() && !take_an_upload(&mut tx, member_id, Some(&object), per_day).await? {
+        return Ok(None);
+    }
+    tx.commit().await?;
     if let Some((document_id, kind)) = before {
-        if let Some(listing_id) = listing {
-            // The same file for another listing is that document there too, read once.
-            sqlx::query(
-                "INSERT INTO member.listing_document (document_id, listing_id, textract_job) \
-                 SELECT $1, $2, (SELECT textract_job FROM member.listing_document WHERE document_id = $1 \
-                                 AND textract_job IS NOT NULL LIMIT 1) \
-                 ON CONFLICT DO NOTHING",
-            )
-            .bind(document_id)
-            .bind(listing_id)
-            .execute(&mut *tx)
-            .await?;
-            tx.commit().await?;
-        }
         return Ok(Some((document_id, kind, None)));
     }
-    let object = format!("business-documents/{document_id}");
-    sqlx::query(
+
+    // The photo first: a photo not kept leaves no row. One whose row is then not written goes with the next day's
+    // erasure run, which finds it by the attempt.
+    let deed = listing.is_some() && kind == crate::title_deed::KIND;
+    let sent = async {
+        state
+            .files
+            .keep(member_id, &object, photo.into(), media_type)
+            .await?;
+        if !deed {
+            return Ok(None);
+        }
+        let (bucket, key) = state.files.location(member_id, &object)?;
+        state.reader.start(&bucket, &key).await
+    };
+    let job = match sent.await {
+        Ok(job) => job,
+        Err(error) => {
+            give_an_upload_back(&state.pool, member_id, "document").await;
+            return Err(error);
+        }
+    };
+
+    let mut tx = state.pool.begin().await?;
+    let new = sqlx::query(
         "INSERT INTO member.broker_document \
          (document_id, member_id, document_type, object_key, sha256, media_type, bytes) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (member_id, sha256) DO NOTHING",
     )
     .bind(document_id)
     .bind(member_id)
@@ -182,9 +177,32 @@ async fn keep(
     .bind(&object)
     .bind(&sha256)
     .bind(media_type)
-    .bind(i32::try_from(photo.len()).context("a photo past i32")?)
+    .bind(bytes)
     .execute(&mut *tx)
     .await?;
+    if new.rows_affected() == 0 {
+        // The same file sent at the same moment was kept first: it is that document.
+        let (document_id, kind) = kept_before(&mut tx, member_id, &sha256, listing)
+            .await?
+            .context("a document in the way of its own file is not there")?;
+        tx.commit().await?;
+        return Ok(Some((document_id, kind, None)));
+    }
+    if let Some(listing_id) = listing {
+        sqlx::query("INSERT INTO member.listing_document (document_id, listing_id, textract_job) VALUES ($1, $2, $3)")
+            .bind(document_id)
+            .bind(listing_id)
+            .bind(&job)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if deed && job.is_none() {
+        // Textract refused it: an unread reading.
+        sqlx::query("INSERT INTO member.title_deed_reading (document_id, unread_reason) VALUES ($1, 'refused')")
+            .bind(document_id)
+            .execute(&mut *tx)
+            .await?;
+    }
     audit(
         &mut tx,
         "business.document",
@@ -193,58 +211,38 @@ async fn keep(
         &json!({ "document_id": document_id, "kind": kind }),
     )
     .await?;
-    // The row waits for the photo: a photo not kept leaves no row.
-    state
-        .files
-        .keep(member_id, &object, photo.into(), media_type)
-        .await?;
-    let job = match listing {
-        Some(listing_id) => {
-            attach(
-                state,
-                &mut tx,
-                (member_id, document_id),
-                kind,
-                &object,
-                listing_id,
-            )
-            .await?
-        }
-        None => None,
-    };
     tx.commit().await?;
     Ok(Some((document_id, kind.to_owned(), job)))
 }
 
-/// Puts the new document `document_id` of `member_id` on their listing `listing_id`; a title deed's reading starts
-/// (its Textract job, or none when Textract refused it: an unread reading).
-async fn attach(
-    state: &AppState,
+/// The document `member_id` kept of the file `sha256`, its id and kind: one row a file (unique by member and hash).
+/// For another `listing` it is that document there too, read once.
+async fn kept_before(
     tx: &mut sqlx::PgConnection,
-    (member_id, document_id): (Uuid, Uuid),
-    kind: &str,
-    object: &str,
-    listing_id: Uuid,
-) -> anyhow::Result<Option<String>> {
-    let job = if kind == crate::title_deed::KIND {
-        let (bucket, key) = state.files.location(member_id, object)?;
-        state.reader.start(&bucket, &key).await?
-    } else {
-        None
-    };
-    sqlx::query("INSERT INTO member.listing_document (document_id, listing_id, textract_job) VALUES ($1, $2, $3)")
+    member_id: Uuid,
+    sha256: &str,
+    listing: Option<Uuid>,
+) -> sqlx::Result<Option<(Uuid, String)>> {
+    let before: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT document_id, document_type FROM member.broker_document WHERE member_id = $1 AND sha256 = $2",
+    )
+    .bind(member_id)
+    .bind(sha256)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let (Some((document_id, _)), Some(listing_id)) = (&before, listing) {
+        sqlx::query(
+            "INSERT INTO member.listing_document (document_id, listing_id, textract_job) \
+             SELECT $1, $2, (SELECT textract_job FROM member.listing_document WHERE document_id = $1 \
+                             AND textract_job IS NOT NULL LIMIT 1) \
+             ON CONFLICT DO NOTHING",
+        )
         .bind(document_id)
         .bind(listing_id)
-        .bind(&job)
         .execute(&mut *tx)
         .await?;
-    if kind == crate::title_deed::KIND && job.is_none() {
-        sqlx::query("INSERT INTO member.title_deed_reading (document_id, unread_reason) VALUES ($1, 'refused')")
-            .bind(document_id)
-            .execute(&mut *tx)
-            .await?;
     }
-    Ok(job)
+    Ok(before)
 }
 
 /// 직원이 회원의 서류(올린 위임장·인감증명서, 옛 공짱에서 가져온 서류)를 본다: 최신 20장, 각 사진을 5분 동안 여는 서명 링크. 볼 때마다 감사한다.
@@ -272,8 +270,8 @@ async fn staff_documents(
     staff: &str,
     member_id: Uuid,
 ) -> anyhow::Result<Option<Vec<Value>>> {
-    let mut tx = state.pool.begin().await?;
-    if !is_member(&mut tx, member_id).await? {
+    let mut reads = state.pool.acquire().await?;
+    if !is_member(&mut reads, member_id).await? {
         return Ok(None);
     }
     let rows: Vec<(String, Value)> = sqlx::query_as(
@@ -282,8 +280,10 @@ async fn staff_documents(
          ORDER BY recorded_at DESC, document_id DESC LIMIT 20",
     )
     .bind(member_id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut *reads)
     .await?;
+    // Signing a link may wait for our credentials: no connection waits with it.
+    drop(reads);
     let lasts = std::time::Duration::from_secs(VIEW_SECONDS);
     let expires_at = chrono::Utc::now() + lasts;
     let mut documents = Vec::with_capacity(rows.len());
@@ -293,6 +293,7 @@ async fn staff_documents(
         documents.push(document);
     }
     let shown: Vec<&Value> = documents.iter().map(|d| &d["document_id"]).collect();
+    let mut tx = state.pool.begin().await?;
     audit(
         &mut tx,
         "staff.document_view",

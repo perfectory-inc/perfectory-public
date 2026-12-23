@@ -4,6 +4,7 @@
 
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
+use anyhow::Context as _;
 use async_trait::async_trait;
 use axum::{
     body::{to_bytes, Body},
@@ -26,11 +27,11 @@ use foundation_member_api::{
     sign_in::{SignIn, ZitadelDirectory},
     vault::{MemberKeys, Vault},
     zitadel::Api,
-    ActingMembers, AppState, Queries, GONGZZANG, LISTING,
+    ActingMembers, AppState, MemberKind, NewContact, NewMember, Queries, GONGZZANG, LISTING,
 };
 use serde_json::{json, Value};
 use service_shell::Identities;
-use sqlx::PgPool;
+use sqlx::{postgres::PgPoolOptions, PgPool};
 use tower::ServiceExt as _;
 use uuid::Uuid;
 use wiremock::{
@@ -113,8 +114,79 @@ impl TextReader for Unused {
     }
 }
 
+/// What the service asks beyond its store (S3, KMS, Textract), each finding the pool's connection free: a request that
+/// holds it while it waits for them keeps every other from the store.
+struct Beyond(PgPool);
+
+/// The photo they fail on.
+const FAILS: &[u8] = b"synthetic failure";
+
+impl Beyond {
+    async fn asked(&self) -> anyhow::Result<()> {
+        tokio::time::timeout(Duration::from_secs(5), self.0.acquire())
+            .await
+            .context("the store's connection is held while others are waited for")??;
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl Vault for Beyond {
+    async fn seal(&self, _: Uuid, _: &str, _: Uuid, value: &str) -> anyhow::Result<Vec<u8>> {
+        self.asked().await?;
+        Ok(value.as_bytes().to_vec())
+    }
+    async fn open(&self, _: Uuid, _: &str, _: Uuid, sealed: &[u8]) -> anyhow::Result<String> {
+        self.asked().await?;
+        Ok(String::from_utf8(sealed.to_vec())?)
+    }
+    async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>> {
+        self.asked().await?;
+        Ok(phone.as_bytes().to_vec())
+    }
+    async fn identity(&self, _: &str) -> anyhow::Result<Vec<u8>> {
+        anyhow::bail!("unused")
+    }
+}
+
+#[async_trait]
+impl MemberKeys for Beyond {
+    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
+        anyhow::bail!("unused")
+    }
+    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
+        anyhow::bail!("unused")
+    }
+    async fn shred(&self, _: Uuid, _: Option<&str>) -> anyhow::Result<()> {
+        anyhow::bail!("unused")
+    }
+    async fn keep(&self, _: Uuid, _: &str, photo: Vec<u8>, _: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(photo != FAILS, "synthetic");
+        self.asked().await
+    }
+    async fn view_url(&self, _: Uuid, name: &str, _: Duration) -> anyhow::Result<String> {
+        self.asked().await?;
+        Ok(format!("https://example.invalid/{name}"))
+    }
+}
+
+#[async_trait]
+impl TextReader for Beyond {
+    async fn lines(&self, photo: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
+        anyhow::ensure!(photo != FAILS, "synthetic");
+        self.asked().await?;
+        Ok(Some(Vec::new()))
+    }
+}
+
 /// The service on `pool`: its tokens are `issuer`'s, its sign-in directory `zitadel`.
 fn service(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<Router> {
+    let (state, identities) = parts(pool, issuer, zitadel)?;
+    Ok(router(&state, identities)?)
+}
+
+/// What [`service`] is made of.
+fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState, Identities)> {
     let verifier = |audience: &str| {
         IdentityTokenVerifier::new(
             issuer,
@@ -167,7 +239,7 @@ fn service(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<Router> {
         ))),
         mailbox: None,
     };
-    Ok(router(&state, identities)?)
+    Ok((state, identities))
 }
 
 /// The paths `router` serves, read from the router itself: a route added is in here with no list to keep.
@@ -442,6 +514,122 @@ async fn a_suspended_member_and_a_staff_member_without_the_role_are_refused_at_t
         let actions: Vec<&str> = audited.iter().map(|(action, _, _)| action.as_str()).collect();
         assert_eq!(actions, ["member.staff_suspend", "member.staff_restore"]);
         assert!(audited.iter().all(|(_, actor, after)| actor == "staff:staff-sub" && !after.contains("합성")));
+        Ok(())
+    })
+    .await
+}
+
+/// `token`'s holder sends `photo` to `path`.
+async fn send(
+    app: &Router,
+    path: &str,
+    token: &str,
+    photo: String,
+) -> TestResult<(StatusCode, Value)> {
+    let request = Request::post(path)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "image/png")
+        .body(Body::from(photo))?;
+    let answer = app.clone().oneshot(request).await?;
+    let status = answer.status();
+    let body = to_bytes(answer.into_body(), 1 << 20).await?;
+    Ok((status, serde_json::from_slice(&body).unwrap_or(Value::Null)))
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> TestResult {
+    run_in_disposable_database("member_waits", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)")
+            .execute(&pool)
+            .await?;
+        // One connection: `Beyond` finds it free, or the request fails.
+        let one = PgPoolOptions::new()
+            .max_connections(1)
+            .connect_with((*pool.connect_options()).clone())
+            .await?;
+        let issuer = issuer().await;
+        let (mut state, identities) = parts(one.clone(), &issuer.uri(), &issuer.uri())?;
+        state.vault = Arc::new(Beyond(one.clone()));
+        state.files = Arc::new(Beyond(one.clone()));
+        state.reader = Arc::new(Beyond(one.clone()));
+        let app = router(&state, identities)?;
+        let theirs = token(&issuer.uri(), MEMBERS, "member-sub", &[])?;
+        let staff = token(&issuer.uri(), STAFF, "staff-sub", &["BrokerVerifier"])?;
+
+        let contact = NewContact {
+            name: Some("합성 회원".to_owned()),
+            email: Some("member@example.invalid".to_owned()),
+            phone: Some("01000000000".to_owned()),
+        };
+        let new = NewMember {
+            kind: MemberKind::Person,
+            contact,
+            identity_token: String::new(),
+            consents: Vec::new(),
+        };
+        let joined = state
+            .queries
+            .sign_up(&one, state.vault.as_ref(), "member-sub", &new, None)
+            .await?
+            .ok_or("no member")?;
+        let member_id = joined["member_id"].as_str().ok_or("no member id")?.to_owned();
+        assert_eq!(joined["contact"]["phone"], "01000000000");
+        let (status, me) = ask(&app, Method::GET, "/v1/members/me", &theirs, None).await?;
+        assert_eq!((status, &me["contact"]["phone"]), (StatusCode::OK, &json!("01000000000")));
+
+        let office = Uuid::now_v7();
+        sqlx::query("INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) VALUES ($1, '99999', '99999-2099-00001')")
+            .bind(office)
+            .execute(&pool)
+            .await?;
+        sqlx::query(
+            "INSERT INTO member.brokerage_membership_version (brokerage_id, member_id, version, role, active) \
+             VALUES ($1, $2::uuid, 1, 'representative', true)",
+        )
+        .bind(office)
+        .bind(&member_id)
+        .execute(&pool)
+        .await?;
+        let people = format!("/v1/members/me/brokerages/{office}/members");
+        let (status, people) = ask(&app, Method::GET, &people, &theirs, None).await?;
+        assert_eq!((status, people.as_array().map(Vec::len)), (StatusCode::OK, Some(1)), "{people}");
+
+        let certificates = "/v1/members/me/business-certificates";
+        let (status, told) = send(&app, certificates, &theirs, "synthetic".to_owned()).await?;
+        assert_eq!(status, StatusCode::CREATED, "{told}");
+        // The day's documents are counted apart from certificates, and one file is one document however often sent.
+        let documents = "/v1/members/me/business-documents?kind=power_of_attorney";
+        let per_day = schema()?["x-member"]["business_documents"]["per_day"]
+            .as_u64()
+            .ok_or("no daily limit")?;
+        // A failure that is not the member's takes nothing from their day.
+        let failing = String::from_utf8(FAILS.to_vec())?;
+        for _ in 0..per_day {
+            for photos in [certificates, documents] {
+                let (status, told) = send(&app, photos, &theirs, failing.clone()).await?;
+                assert!(status.is_server_error(), "{status} {told}");
+            }
+        }
+        let mut kept = Vec::new();
+        for photo in 0..per_day {
+            let (status, told) = send(&app, documents, &theirs, format!("synthetic {photo}")).await?;
+            assert_eq!(status, StatusCode::CREATED, "{told}");
+            kept.push(told);
+        }
+        let (status, told) = send(&app, documents, &theirs, "one more".to_owned()).await?;
+        assert_eq!((status, &told["code"]), (StatusCode::TOO_MANY_REQUESTS, &json!("too_many_uploads")));
+        let again = send(&app, documents, &theirs, "synthetic 0".to_owned()).await?;
+        assert_eq!(again, (StatusCode::CREATED, kept[0].clone()));
+
+        let (status, told) = send(&app, certificates, &theirs, "synthetic".to_owned()).await?;
+        assert_eq!(status, StatusCode::CREATED, "{told}");
+        for (list, len) in [("business-certificates", 2), ("business-documents", kept.len())] {
+            let list = format!("/v1/staff/members/{member_id}/{list}");
+            let (status, seen) = ask(&app, Method::GET, &list, &staff, None).await?;
+            assert_eq!((status, seen.as_array().map(Vec::len)), (StatusCode::OK, Some(len)), "{list} {seen}");
+        }
         Ok(())
     })
     .await
