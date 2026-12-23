@@ -260,7 +260,10 @@ pub fn sign_webhook_body(
 }
 
 /// RFC 2104 HMAC-SHA256 over the concatenated `message` parts, from the `RustCrypto` `hmac` crate.
-fn hmac_sha256(
+///
+/// # Errors
+/// The key is not usable: HMAC takes any length, so never.
+pub fn hmac_sha256(
     key: &[u8],
     message: &[&[u8]],
 ) -> Result<hmac::digest::Output<Sha256>, hmac::digest::InvalidLength> {

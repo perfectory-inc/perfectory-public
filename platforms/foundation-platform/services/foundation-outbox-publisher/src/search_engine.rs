@@ -18,6 +18,7 @@ use crate::{
         finished, index_contract, search_key, settings_saying, ENGINE_IMAGE_ENV,
     },
     search_said_names::SaidNames,
+    search_serving_init::search_only_key,
 };
 
 /// The engine's program in the code location image.
@@ -154,12 +155,14 @@ pub async fn verify() -> anyhow::Result<()> {
         )
         .await?;
     finished(&client, task, "a name").await?;
-    let key = search_key(&client, &contract).await?;
+    search_key(&client, &contract).await?;
     finished(&client, client.create_snapshot().await?, "the snapshot").await?;
     let snapshot = engine.snapshot()?;
     engine.stop().await?;
     let (engine, client) =
         OwnEngine::start(&engine_image, master_key, &second, Some(&snapshot)).await?;
+    // As the data API asks: with the key its init works out, not the one this engine answered.
+    let key = search_only_key(master_key, &contract.search_only_uid)?;
     let reader = Client::new(client.get_host(), Some(key))?;
     let found = reader
         .index(&contract.index)

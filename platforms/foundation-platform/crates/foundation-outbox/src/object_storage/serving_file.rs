@@ -24,8 +24,11 @@ pub const PARCEL_COPY: ServingFileKind = ServingFileKind {
     extension: "duckdb",
 };
 
+/// What the record of a names snapshot starts with, before its engine's release.
+const NAMES: &str = "names-";
+
 /// The search engine's snapshot of the names, taken by `engine_image` (`…:v1.2.3`): an engine imports only its own
-/// release's, so the release is in the name and a task never takes another's.
+/// release's or an older one's, so the release is in the name.
 ///
 /// # Errors
 /// `engine_image` has no tag.
@@ -35,7 +38,7 @@ pub fn names_snapshot(engine_image: &str) -> Result<ServingFileKind, PublishErro
         .filter(|(_, release)| !release.is_empty())
         .ok_or_else(|| refused(format!("{engine_image:?} names no engine release")))?;
     Ok(ServingFileKind {
-        name: format!("names-{release}").into(),
+        name: format!("{NAMES}{release}").into(),
         extension: "snapshot",
     })
 }
@@ -118,11 +121,27 @@ impl<T: DeserializeOwned + Serialize + Send + Sync> ServingFileStore<T> {
         }
         let request = R2InventoryRequest::new(Some(&self.root), None)?;
         let objects = self.storage.inventory_audit(request).await?;
-        let Some(key) = newest_record_key(objects.objects(), &self.kind) else {
+        let own = format!("{}.json", self.kind.name);
+        let Some(key) = newest_record_key(objects.objects(), |name| name == own) else {
             return Ok(None);
         };
         tracing::warn!(scope = %self.prefix, taken = %key, "no file of this scope yet: another scope's is served until the lane writes it");
         self.record_at(&key).await
+    }
+
+    /// The record of the names snapshot written last by any engine release under any scope: what a task of a new
+    /// engine release starts from until the lane has written that release's own. The engine moves an older release's
+    /// snapshot to its own as it imports it, and refuses a newer one's.
+    ///
+    /// # Errors
+    /// The store refuses, or the record does not read.
+    pub async fn newest_names(&self) -> Result<Option<ServingFile<T>>, PublishError> {
+        let request = R2InventoryRequest::new(Some(&self.root), None)?;
+        let objects = self.storage.inventory_audit(request).await?;
+        match newest_record_key(objects.objects(), |name| name.starts_with(NAMES)) {
+            Some(key) => self.record_at(&key).await,
+            None => Ok(None),
+        }
     }
 
     async fn record_at(&self, key: &str) -> Result<Option<ServingFile<T>>, PublishError> {
@@ -224,12 +243,17 @@ const fn refused(why: String) -> PublishError {
     PublishError::Infrastructure(why)
 }
 
-/// The key of the record of `kind` written last among `objects`.
-fn newest_record_key(objects: &[R2InventoryObject], kind: &ServingFileKind) -> Option<String> {
-    let name = format!("/{}.json", kind.name);
+/// The key of the record written last among `objects`, of those whose file name `is_kind`.
+fn newest_record_key(
+    objects: &[R2InventoryObject],
+    is_kind: impl Fn(&str) -> bool,
+) -> Option<String> {
     objects
         .iter()
-        .filter(|object| object.key.ends_with(&name))
+        .filter(|object| {
+            let name = object.key.rsplit('/').next().unwrap_or_default();
+            name.strip_suffix(".json").is_some() && is_kind(name)
+        })
         .max_by(|a, b| a.last_modified.cmp(&b.last_modified))
         .map(|object| object.key.clone())
 }
@@ -288,14 +312,24 @@ mod tests {
         let held = [
             object("copies/98/parcels.json", "2099-01-02T00:00:00Z"),
             object("copies/99/parcels.json", "2099-01-03T00:00:00Z"),
-            object("copies/99/names.json", "2099-01-04T00:00:00Z"),
+            object("copies/98/names-v9.9.8.json", "2099-01-03T00:00:00Z"),
+            object("copies/99/names-v9.9.9.json", "2099-01-04T00:00:00Z"),
+            object("copies/99/names-v9.9.9-ab.snapshot", "2099-01-05T00:00:00Z"),
             object("copies/99/parcels-ab.duckdb", "2099-01-05T00:00:00Z"),
         ];
         assert_eq!(
-            newest_record_key(&held, &PARCEL_COPY).as_deref(),
+            newest_record_key(&held, |name| name == "parcels.json").as_deref(),
             Some("copies/99/parcels.json")
         );
-        assert_eq!(newest_record_key(&held[2..], &PARCEL_COPY), None);
+        assert_eq!(
+            newest_record_key(&held[2..], |name| name == "parcels.json"),
+            None
+        );
+        assert_eq!(
+            newest_record_key(&held, |name| name.starts_with(NAMES)).as_deref(),
+            Some("copies/99/names-v9.9.9.json"),
+            "any release's, never the snapshot itself"
+        );
     }
 
     #[test]
