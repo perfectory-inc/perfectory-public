@@ -280,6 +280,7 @@ type DocumentRow = (Uuid, Uuid, String, String, Option<String>, Value);
 /// The documents uploaded for `listing_id` as `staff` see them, the newest first, each with a link that opens it for
 /// [`VIEW_SECONDS`]; each look audited.
 ///
+/// Those of a member who left are no one's to see while they wait for the erasure.
 /// A deed with what was read in it: its location placed, its owners compared with the lister's verified name and
 /// `business_id`'s 대표 and 법인등록번호 as the tax office confirmed them. Staff decide.
 ///
@@ -297,6 +298,7 @@ pub async fn ownership(
          jsonb_build_object('document_id', d.document_id, 'kind', d.document_type, 'media_type', d.media_type, \
                             'recorded_at', d.recorded_at) \
          FROM member.listing_document l JOIN member.broker_document d USING (document_id) \
+         JOIN member.member_current v ON v.member_id = d.member_id AND v.left_at IS NULL \
          WHERE l.listing_id = $1 ORDER BY d.recorded_at DESC, d.document_id DESC LIMIT 20",
     )
     .bind(listing_id)

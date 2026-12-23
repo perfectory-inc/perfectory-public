@@ -2,9 +2,11 @@
 //!
 //! `DELETE /v1/members/me` writes the request to the erasure ledger first (outside every database backup, written once
 //! and never changed), then appends the leaving: from then on every read takes the member for gone. The daily erasure
-//! run reads the ledger, the record of who left, and runs `erase <member_id…>` as `foundation_member_erase`: it takes
-//! every id as left (appending the leaving a restored database took back), deletes the member's contacts, interests,
-//! notifications and memberships, and prints one JSON line a member. A second run deletes nothing more.
+//! run reads the ledger, the record of who left, and runs `erase <member_id…>` as `foundation_member_erase` once the
+//! contract's `after_leave_days` have passed since the request: it takes every id as left (appending the leaving a
+//! restored database took back), deletes the member's contacts, interests, notifications and memberships, and prints one
+//! JSON line a member. A second run deletes nothing more. A member still inside those days is given as `--waiting`: only
+//! the leaving is held to, nothing deleted.
 
 use std::collections::BTreeSet;
 
@@ -193,7 +195,11 @@ pub struct EraseSettings {
     /// (`on_leave: keep`), which the erasure run passes: each must be one of [`EXPIRIES`], and every one of them given.
     #[arg(long = "keep", value_parser = kept)]
     pub keep: Vec<(String, u16)>,
-    /// The members who left, by the erasure ledger; none on a day with no leaving, when the run only ends the kept
+    /// A member who left and whose days before the erasure are not over: their leaving is appended again if a restore
+    /// took it back, and nothing of theirs is deleted.
+    #[arg(long = "waiting")]
+    pub waiting: Vec<Uuid>,
+    /// The members who left and whose days are over, by the erasure ledger; none on a day with no leaving, when the run only ends the kept
     /// kinds past their period.
     pub members: Vec<Uuid>,
 }
@@ -336,6 +342,58 @@ const ERASED: [(&str, &str); 21] = [
           (SELECT contact_id FROM member.member_version WHERE member_id = $1 AND contact_id IS NOT NULL)"),
 ];
 
+/// Appends `member_id`'s leaving a restore took back, with its audit event of source `erasure`. Whether it appended one.
+async fn restore_leaving(tx: &mut PgConnection, member_id: Uuid) -> sqlx::Result<bool> {
+    let Some(version) = append_leaving(tx, member_id).await? else {
+        return Ok(false);
+    };
+    let event_id = Uuid::now_v7();
+    sqlx::query(
+        "SELECT member.audit($1, now(), 'erasure', $2, 'member.leave', 'modify', 'system', NULL, 'erase', \
+         NULL, false, NULL, 'member', $3, NULL, $4, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
+    )
+    .bind(event_id)
+    .bind(event_id.to_string())
+    .bind(member_id.to_string())
+    .bind(json!({ "version": version, "left_at_restored": true }))
+    .execute(&mut *tx)
+    .await?;
+    Ok(true)
+}
+
+/// Holds each of `waiting` as left and deletes nothing.
+///
+/// One line a member, `waiting` with `left_at_restored` when a restore had taken the
+/// leaving back, or `skipped` as [`erase`]'s.
+///
+/// # Errors
+/// The store refuses a read or a write.
+pub async fn hold_left(pool: &PgPool, waiting: &[Uuid]) -> anyhow::Result<Vec<Value>> {
+    let canary = crate::canary::id(pool).await?;
+    let mut lines = Vec::new();
+    for &member_id in waiting {
+        if member_id == canary {
+            lines.push(json!({ "member_id": member_id, "skipped": "canary" }));
+            continue;
+        }
+        let mut tx = pool.begin().await?;
+        let known: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT FROM member.member WHERE member_id = $1)")
+                .bind(member_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if !known {
+            lines.push(json!({ "member_id": member_id, "skipped": "unknown" }));
+            continue;
+        }
+        let restored = restore_leaving(&mut tx, member_id).await?;
+        tx.commit().await?;
+        lines
+            .push(json!({ "member_id": member_id, "waiting": true, "left_at_restored": restored }));
+    }
+    Ok(lines)
+}
+
 /// Erases each of `members` and deletes each one's data key, then ends each kept kind past its days in `keep`.
 ///
 /// One line a member in the order given: what it deleted, `skipped: unknown` for an id the store never had, or
@@ -372,20 +430,7 @@ pub async fn erase(
             lines.push(json!({ "member_id": member_id, "skipped": "unknown" }));
             continue;
         };
-        let restored = append_leaving(&mut tx, member_id).await?;
-        if let Some(version) = restored {
-            let event_id = Uuid::now_v7();
-            sqlx::query(
-                "SELECT member.audit($1, now(), 'erasure', $2, 'member.leave', 'modify', 'system', NULL, 'erase', \
-                 NULL, false, NULL, 'member', $3, NULL, $4, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
-            )
-            .bind(event_id)
-            .bind(event_id.to_string())
-            .bind(member_id.to_string())
-            .bind(json!({ "version": version, "left_at_restored": true }))
-            .execute(&mut *tx)
-            .await?;
-        }
+        let restored = restore_leaving(&mut tx, member_id).await?;
         // The CI's HMAC stays apart for the rejoin check (rejoin_check) before its verification goes.
         sqlx::query(
             "INSERT INTO member.left_identity (member_id, ci_hmac, left_at) \
@@ -411,7 +456,7 @@ pub async fn erase(
         keys.shred(member_id, None).await?;
         let mut line =
             json!({ "member_id": member_id, "zitadel_sub": subject, "deleted": deleted });
-        if restored.is_some() {
+        if restored {
             line["left_at_restored"] = json!(true);
         }
         lines.push(line);
@@ -433,10 +478,10 @@ pub async fn erase(
     Ok(lines)
 }
 
-/// Runs `erase`: connects as the erasure role and erases the members.
+/// Runs `erase`: connects as the erasure role, holds the waiting members as left and erases the others.
 ///
 /// # Errors
-/// The store does not connect, or [`erase`] fails.
+/// The store does not connect, or [`hold_left`] or [`erase`] fails.
 pub async fn run(settings: &EraseSettings) -> anyhow::Result<Vec<Value>> {
     let pool = PgPoolOptions::new()
         // One member's transaction at a time, inside a run's share of the connection budget.
@@ -445,7 +490,9 @@ pub async fn run(settings: &EraseSettings) -> anyhow::Result<Vec<Value>> {
         .await
         .context("the member store does not connect")?;
     let keys = S3MemberKeys::new(&settings.contact_keys).await?;
-    erase(&pool, &keys, &settings.members, &settings.keep).await
+    let mut lines = hold_left(&pool, &settings.waiting).await?;
+    lines.extend(erase(&pool, &keys, &settings.members, &settings.keep).await?);
+    Ok(lines)
 }
 
 #[cfg(test)]

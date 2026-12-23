@@ -475,14 +475,19 @@ impl Queries {
         new: &NewMember,
         (ci_hmac, name_hash): (&[u8], &[u8]),
     ) -> Result<SignUp, PersonalReadError> {
-        let signed_up: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT FROM member.member WHERE zitadel_sub = $1)")
-                .bind(zitadel_sub)
-                .fetch_one(pool)
-                .await
-                .map_err(PersonalReadError::Store)?;
-        if signed_up {
-            return Ok(SignUp::AlreadyMember);
+        // The sign-in of a member who left stays until the erasure run deletes it, and is no member's till then.
+        let left: Option<bool> = sqlx::query_scalar(
+            "SELECT c.left_at IS NOT NULL FROM member.member m \
+             JOIN member.member_current c USING (member_id) WHERE m.zitadel_sub = $1",
+        )
+        .bind(zitadel_sub)
+        .fetch_optional(pool)
+        .await
+        .map_err(PersonalReadError::Store)?;
+        match left {
+            Some(true) => return Ok(SignUp::Leaving),
+            Some(false) => return Ok(SignUp::AlreadyMember),
+            None => {}
         }
         // The verification of a member who left stays until the erasure run takes it (left_identity keeps its HMAC).
         let holder: Option<(Uuid, String, bool)> = sqlx::query_as(
@@ -633,7 +638,8 @@ pub enum SignUp {
     AlreadyMember,
     /// A member holds the verification: the sign-in's logins are theirs now, and it signs in again as them.
     Linked,
-    /// The member who holds the verification left and the erasure run has not taken it yet: a day later.
+    /// The member who holds the sign-in or the verification left and the erasure run has not taken it yet: once their
+    /// days (`after_leave_days`) are over.
     Leaving,
 }
 

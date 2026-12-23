@@ -170,7 +170,7 @@ export interface paths {
         put?: never;
         /** 가입: 로그인 토큰의 사람을 본인인증(필수)으로 회원으로 만든다. 한 사람은 한 회원. */
         post: operations["signUp"];
-        /** 탈퇴: 삭제 원장에 요청을 남기고 탈퇴 판을 쌓는다. 이때부터 회원은 없는 사람이다. 연락처·관심·알림·사무소 소속은 매일 삭제 run 이 지운다. */
+        /** 탈퇴: 삭제 원장에 요청을 남기고 탈퇴 판을 쌓는다. 이때부터 회원은 없는 사람이다. 연락처·관심·알림·사무소 소속은 정해 둔 기간(privacy-retention 계약의 after_leave_days) 동안 누구에게도 보이지 않게 두었다가 매일 도는 삭제 run 이 지운다. */
         delete: operations["leave"];
         options?: never;
         head?: never;
@@ -2315,7 +2315,7 @@ export interface operations {
                     "application/json": components["schemas"]["ConsentAction"];
                 };
             };
-            /** @description 이 로그인의 회원이 이미 있다. 한 사람은 한 회원: result linked 는 그 본인인증의 회원이 이미 있어 이 로그인 수단을 그 회원에 붙였다(다시 로그인하면 그 회원), result leaving 은 그 회원이 탈퇴해 지우는 중(다음 날 가입). */
+            /** @description 이 로그인의 회원이 이미 있다. 한 사람은 한 회원: result linked 는 그 본인인증의 회원이 이미 있어 이 로그인 수단을 그 회원에 붙였다(다시 로그인하면 그 회원), result leaving 은 그 로그인이나 본인인증의 회원이 탈퇴해 지우기를 기다리는 중(정해 둔 기간이 지나 지운 뒤에 가입). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2347,7 +2347,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 탈퇴를 받았다. 지우기는 다음 삭제 run 에서 끝난다. */
+            /** @description 탈퇴를 받았다. 지우기는 정해 둔 기간이 지난 뒤의 삭제 run 에서 끝난다. */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -3260,7 +3260,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description result linked: 다른 회원이 이 본인인증을 가져 이 로그인 수단을 그 회원에 붙였고 이 회원은 탈퇴했다(다시 로그인하면 그 회원). result leaving: 그 회원이 탈퇴해 지우는 중(다음 날). */
+            /** @description result linked: 다른 회원이 이 본인인증을 가져 이 로그인 수단을 그 회원에 붙였고 이 회원은 탈퇴했다(다시 로그인하면 그 회원). result leaving: 그 회원이 탈퇴해 지우기를 기다리는 중(정해 둔 기간이 지나 지운 뒤에 된다). */
             409: {
                 headers: {
                     [name: string]: unknown;

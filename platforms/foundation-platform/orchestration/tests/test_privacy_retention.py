@@ -115,13 +115,14 @@ class RetentionContract(unittest.TestCase):
         self.assertEqual(tables - classified, set(), "a member or listing table with no retention kind")
 
     def test_each_kind_says_what_leaving_does(self):
+        # Every kind a leaving erases waits the one period; none states days of its own.
+        self.assertIsInstance(self.contract["after_leave_days"], int)
+        self.assertGreater(self.contract["after_leave_days"], 0)
         for kind in self.contract["kinds"]:
             with self.subTest(kind=kind["kind"]):
                 self.assertIn(kind["on_leave"], {"erase", "keep", "id_only"})
                 self.assertTrue(kind["basis"].strip())
-                if kind["on_leave"] == "erase":
-                    self.assertEqual(kind["days"], 0)
-                elif kind["on_leave"] == "keep":
+                if kind["on_leave"] == "keep":
                     self.assertIsInstance(kind["days"], int)
                     self.assertGreater(kind["days"], 0)
                 else:
@@ -161,7 +162,9 @@ class RetentionContract(unittest.TestCase):
                       backup["notice"])
 
     def test_the_privacy_policy_states_each_kinds_period_and_the_backup_sentence(self):
-        """Each kind's row in the draft (marked <!-- kind -->) says this list's period; the backup sentence is verbatim."""
+        """Each kind's row in the draft (marked <!-- kind -->) says this list's period; the backup sentence is verbatim.
+        The draft's rows of the kinds a leaving erases still say 지체 없이, not after_leave_days: the rewritten policy
+        states it, and this test then reads it."""
         policy = "\n".join(text(path) for path in PRIVACY_POLICY_DRAFT)
 
         def period(days):
@@ -172,9 +175,7 @@ class RetentionContract(unittest.TestCase):
         for kind in self.contract["kinds"]:
             rows = [line for line in policy.splitlines() if f"<!-- {kind['kind']} -->" in line]
             self.assertEqual(len(rows), 1, f"the privacy policy marks {kind['kind']} once")
-            if kind["on_leave"] == "erase":
-                self.assertIn("지체 없이", rows[0], kind["kind"])
-            elif kind["on_leave"] == "keep":
+            if kind["on_leave"] == "keep":
                 self.assertIn(period(kind["days"]), rows[0], kind["kind"])
             if "days_after_close" in kind:
                 self.assertIn(period(kind["days_after_close"]), rows[0], kind["kind"])
