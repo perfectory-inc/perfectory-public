@@ -6,11 +6,10 @@ use lakehouse_domain::{
     industrial_complex_lakehouse_contracts, LakehouseColumn, LakehouseCurrentRowLatest,
     LakehouseLayer, LakehousePhysicalFormat, LakehouseServingRole, LakehouseTableContract,
     LakehouseWriteDistribution, TableName, GOLD_COMPLEX_CATALOG, GOLD_COMPLEX_DOCUMENT_FACTS,
-    GOLD_COMPLEX_SPATIAL_LOCATOR, SILVER_BUILDING_PERMIT_BASIS_OUTLINE,
-    SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS, SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT,
-    SILVER_BUILDING_REGISTER_FLOORS, SILVER_BUILDING_REGISTER_MASTER,
-    SILVER_BUILDING_REGISTER_TITLES, SILVER_BUILDING_REGISTER_UNITS,
-    SILVER_BUILDING_REGISTER_UNIT_AREAS, SILVER_COURT_AUCTION_ITEM,
+    SILVER_BUILDING_PERMIT_BASIS_OUTLINE, SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS,
+    SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT, SILVER_BUILDING_REGISTER_FLOORS,
+    SILVER_BUILDING_REGISTER_MASTER, SILVER_BUILDING_REGISTER_TITLES,
+    SILVER_BUILDING_REGISTER_UNITS, SILVER_BUILDING_REGISTER_UNIT_AREAS, SILVER_COURT_AUCTION_ITEM,
     SILVER_COURT_AUCTION_ITEM_DETAIL, SILVER_COURT_AUCTION_ITEM_PHOTO,
     SILVER_COURT_AUCTION_SALE_RESULT, SILVER_INDUSTRIAL_COMPLEXES,
     SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES, SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT,
@@ -530,17 +529,6 @@ fn building_register_unit_dong_name_raw_is_optional_source_evidence() {
         column_required(&contract, "building_link_method"),
         Some(true)
     );
-}
-
-#[test]
-fn gold_spatial_locator_points_back_to_iceberg_artifacts() {
-    let contract = GOLD_COMPLEX_SPATIAL_LOCATOR;
-
-    assert_eq!(contract.layer, LakehouseLayer::Gold);
-    assert_eq!(contract.serving_role, LakehouseServingRole::SpatialLocator);
-    assert!(has_column(&contract, "object_key"));
-    assert!(has_column(&contract, "iceberg_snapshot_id"));
-    assert!(has_column(&contract, "geometry_checksum_sha256"));
 }
 
 #[test]

@@ -2,9 +2,9 @@
 //! `lakehouse.rs` unchanged.
 
 use super::building_and_gold_columns::{
-    GOLD_COMPLEX_CATALOG_COLUMNS, GOLD_COMPLEX_SPATIAL_LOCATOR_COLUMNS,
-    SILVER_BUILDING_REGISTER_FLOORS_COLUMNS, SILVER_BUILDING_REGISTER_TITLES_COLUMNS,
-    SILVER_BUILDING_REGISTER_UNITS_COLUMNS, SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS,
+    GOLD_COMPLEX_CATALOG_COLUMNS, SILVER_BUILDING_REGISTER_FLOORS_COLUMNS,
+    SILVER_BUILDING_REGISTER_TITLES_COLUMNS, SILVER_BUILDING_REGISTER_UNITS_COLUMNS,
+    SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS,
 };
 use super::{
     LakehouseCurrentRowLatest, LakehouseEditionRead, LakehouseLayer, LakehouseLoadUnit,
@@ -453,29 +453,5 @@ pub const GOLD_COMPLEX_CATALOG: LakehouseTableContract = LakehouseTableContract 
         "published_at_utc is present",
     ],
     // silver.industrial_complex 에서 파생. 생산자가 overwrite 로 돌아 덮어쓴다.
-    load: LakehouseLoadUnit::Derived,
-};
-
-/// Gold spatial locator for bbox, tile, or H3 based pruning.
-pub const GOLD_COMPLEX_SPATIAL_LOCATOR: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("gold.complex_spatial_locator"),
-    layer: LakehouseLayer::Gold,
-    physical_format: LakehousePhysicalFormat::Parquet,
-    serving_role: LakehouseServingRole::SpatialLocator,
-    current_row_predicate: None,
-    row_versions: LakehouseRowVersions::Unwritten {
-        reason: "planned: the complex spatial pruning locator; no production writer yet",
-    },
-    columns: GOLD_COMPLEX_SPATIAL_LOCATOR_COLUMNS,
-    partition_spec: &["spatial_key_prefix"],
-    sort_order: &["spatial_key", "complex_id"],
-    write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &[
-        "spatial_key is stable",
-        "bbox min/max ordering is valid",
-        "object_key points to a source GeoParquet artifact",
-        "iceberg_snapshot_id is present",
-    ],
-    // 파생 표이고 계보 칸 자체가 없다.
     load: LakehouseLoadUnit::Derived,
 };
