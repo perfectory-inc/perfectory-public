@@ -24,6 +24,7 @@ use foundation_member_api::{
     erasure::ErasureLedger,
     import::{self, Directory, OldBroker, OldBusiness, OldMember, OldOffices, Report},
     import_documents::{self, DocumentFolders, OldDocument, OldFiles},
+    import_listings::{import_listings, read_listings, OldListing, Owners},
     vault::{phone_digits, MemberKeys, Vault},
 };
 use serde_json::json;
@@ -143,6 +144,13 @@ const fn counted(imported: u64, changed: u64, unchanged: u64, left: u64, compare
             valid: 0,
             verified: 0,
             not_verified: BTreeMap::new(),
+        },
+        listings: Owners {
+            linked: 0,
+            with_office: 0,
+            office_not_here: 0,
+            not_linked: BTreeMap::new(),
+            other_manager: 0,
         },
     }
 }
@@ -269,6 +277,15 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         .fetch_one(&admin)
         .await?;
         assert_eq!(sub, "1");
+        let merged = "SELECT count(*) FROM member.gongzzang_import a JOIN member.gongzzang_import b USING (member_id) \
+                      WHERE a.merged AND a.gongzzang_user_id = '00000000-0000-0000-0000-000000000006' \
+                        AND NOT b.merged AND b.gongzzang_user_id = '00000000-0000-0000-0000-000000000001'";
+        assert_eq!(count(&admin, merged).await?, 1, "the other account of member 1 is kept as theirs");
+        // Their other account closing at the old service is not their leaving.
+        members[5].active = false;
+        let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
+        assert_eq!(report, Report { merged: 0, ..counted(0, 0, 4, 0, 4) });
+        members[5].active = true;
 
         let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
         assert_eq!(report, counted(0, 0, 4, 0, 4), "a second run finds them as they were");
@@ -279,12 +296,16 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         assert_eq!(report, counted(0, 1, 3, 0, 4));
         assert_eq!(count(&admin, "SELECT count(*) FROM member.contact_version").await?, 6, "a new version for one, beside the canary's");
 
-        // Member 1 leaves; their CI is still held, so member 6 is not made in their place.
+        // The account member 1 was made for closes and their other one stays: they stay, and no one is made again.
         members[0].active = false;
         let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
-        assert_eq!(report, counted(0, 0, 3, 1, 3));
+        assert_eq!(report, counted(0, 0, 3, 0, 3));
+        // With both closed they leave.
+        members[5].active = false;
         let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
-        assert_eq!(report, counted(0, 0, 3, 0, 3), "a leaving is recorded once");
+        assert_eq!(report, Report { merged: 0, ..counted(0, 0, 3, 1, 3) });
+        let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
+        assert_eq!(report, Report { merged: 0, ..counted(0, 0, 3, 0, 3) }, "a leaving is recorded once");
         let member_id: Uuid = sqlx::query_scalar("SELECT member_id FROM member.member_current WHERE left_at IS NOT NULL")
             .fetch_one(&admin)
             .await?;
@@ -299,6 +320,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
 
         // Once they left, nothing of them is written again, though the copy holds them active and changed.
         members[0].active = true;
+        members[5].active = true;
         members[0].email = Some("again@example.com".to_owned());
         let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
         let mut skipped_left = counted(0, 0, 3, 0, 3);
@@ -630,6 +652,177 @@ async fn the_copy_is_read_as_the_contract_says_or_not_at_all() -> TestResult {
                 ("license", "l.jpg"),
             ],
             "a blank key is no file; a type the old service left blank is unnamed; a shared office's papers go to no one"
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+#[allow(clippy::too_many_lines)]
+async fn an_old_listing_becomes_its_authors_by_the_old_ids_alone() -> TestResult {
+    run_in_production_database("member_import_listings", |pool| async move {
+        let importer = login(&pool, "foundation_member_import").await?;
+        let members = [
+            person(1, true, Some("one@example.com"), 1, 9),
+            person(2, true, Some("two@example.com"), 2, 9),
+            person(3, true, Some("three@example.com"), 3, 9),
+            person(4, false, Some("four@example.com"), 4, 9),
+            // Member 1's other account.
+            person(6, true, Some("other@example.com"), 1, 1),
+        ];
+        import::import(&importer, &TestVault, &TestDirectory::default(), &TestLedger::default(), &members).await?;
+        let offices = OldOffices {
+            brokers: vec![OldBroker {
+                user_id: Uuid::from_u128(1),
+                registration_no: Some("99999-0000-00001".to_owned()),
+                verified_name: Some("홍길동".to_owned()),
+            }],
+            businesses: vec![OldBusiness {
+                user_id: Uuid::from_u128(2),
+                business_no: Some("9999900001".to_owned()),
+                representative_name: Some("홍길동".to_owned()),
+                verified_name: Some("홍길동".to_owned()),
+                held: true,
+            }],
+        };
+        import::import_offices(&importer, &TestRoster, &TestTaxOffice::default(), &offices, &mut Report::default()).await?;
+        // The roster holds member 1's office open and another here closed.
+        sqlx::raw_sql(
+            "INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) \
+                 VALUES (gen_random_uuid(), '99999', '99999-0000-00002'); \
+             WITH load AS (INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id, \
+                     office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load) \
+                 VALUES (1, 1, '2099-01-01 00:00:00', '2099-01-01 00:00:00', 2, 2, 0, true) RETURNING id) \
+             INSERT INTO member.real_estate_broker_office (sigungu_code, registration_no, registration_key, \
+                 office_name, status_code, status_name, loaded_by_load_id) \
+             SELECT '99999', o.no, replace(o.no, '-', ''), '합성 중개사무소', '1', o.status, load.id \
+             FROM load, (VALUES ('99999-0000-00001', '영업중'), ('99999-0000-00002', '폐업')) AS o (no, status)",
+        )
+        .execute(&pool)
+        .await?;
+
+        let old = |n: u128, author: Option<u128>, registration_no: Option<&str>, business_no: Option<&str>| OldListing {
+            listing_id: Uuid::from_u128(100 + n),
+            author: author.map(Uuid::from_u128),
+            // Listing 1 alone is managed by another than its author.
+            manager: if n == 1 { Some(Uuid::from_u128(2)) } else { author.map(Uuid::from_u128) },
+            office: registration_no.or(business_no).is_some(),
+            registration_no: registration_no.map(str::to_owned),
+            business_no: business_no.map(str::to_owned),
+        };
+        let listings = [
+            old(1, Some(1), Some("99999-0000-00001"), None),
+            old(2, Some(6), None, None),
+            old(3, Some(2), None, Some("999-99-00001")),
+            old(4, Some(3), Some("99999-0000-00009"), None),
+            old(5, Some(1), Some("99999-0000-00002"), None),
+            old(6, Some(4), None, None),
+            old(7, None, None, None),
+            old(8, Some(9), None, None),
+            // The store does not hold it.
+            old(9, Some(1), None, None),
+        ];
+        for listing in &listings[..8] {
+            sqlx::query(
+                "INSERT INTO listing.listing_version \
+                     (listing_id, version, status, published_at, updated_at, contract, attributes) \
+                 VALUES ($1, 1, 'published', now(), now(), 'c', '{\"visibility\": \"public\"}')",
+            )
+            .bind(listing.listing_id)
+            .execute(&pool)
+            .await?;
+        }
+        let why = |counts: &[(&str, u64)]| counts.iter().map(|(why, n)| ((*why).to_owned(), *n)).collect();
+        let owners = import_listings(&importer, &members, &listings).await?;
+        assert_eq!(
+            owners,
+            Owners {
+                linked: 4,
+                with_office: 2,
+                office_not_here: 1,
+                not_linked: why(&[
+                    ("author_not_a_member", 1),
+                    ("author_not_active", 1),
+                    ("no_author", 1),
+                    ("not_held", 1),
+                    ("office_stopped", 1),
+                ]),
+                other_manager: 1,
+            }
+        );
+        let owned: Vec<(Uuid, Uuid, bool, bool)> = sqlx::query_as(
+            "SELECT c.listing_id, g.gongzzang_user_id, c.brokerage_id IS NOT NULL, c.business_id IS NOT NULL \
+             FROM listing.listing_current c \
+             JOIN member.gongzzang_import g ON g.member_id = c.owner_member_id AND NOT g.merged ORDER BY 1",
+        )
+        .fetch_all(&pool)
+        .await?;
+        let theirs = |n: u128, member: u128, office: bool, business: bool| {
+            (Uuid::from_u128(100 + n), Uuid::from_u128(member), office, business)
+        };
+        assert_eq!(
+            owned,
+            [theirs(1, 1, true, false), theirs(2, 1, false, false), theirs(3, 2, false, true), theirs(4, 3, false, false)]
+        );
+
+        let again = import_listings(&importer, &members, &listings).await?;
+        assert_eq!((again.linked, again.not_linked.get("already_owned")), (0, Some(&4)), "a second run finds them owned");
+
+        // An account merged into a member gives the import no right to write that member.
+        sqlx::query("UPDATE member.gongzzang_import SET merged = true WHERE member_id = \
+                     (SELECT member_id FROM member.gongzzang_import WHERE gongzzang_user_id = $1)")
+            .bind(Uuid::from_u128(3))
+            .execute(&pool)
+            .await?;
+        let refused = sqlx::query(
+            "INSERT INTO member.member_version (member_id, version, kind) \
+             SELECT member_id, 2, 'person' FROM member.gongzzang_import WHERE gongzzang_user_id = $1",
+        )
+        .bind(Uuid::from_u128(3))
+        .execute(&importer)
+        .await;
+        assert!(refused.is_err(), "the import role writes only the members it made");
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_old_listing_is_read_with_its_offices_number() -> TestResult {
+    run_in_disposable_database("member_import_listing_copy", |pool| async move {
+        sqlx::raw_sql(
+            "CREATE SCHEMA gz_core;
+             CREATE TABLE gz_core.broker_office (id uuid, broker_registration_number text);
+             CREATE TABLE gz_core.business_office (id uuid, business_registration_number text);
+             CREATE TABLE gz_core.sale_property (id uuid, author_user_id uuid, manager_user_id uuid, office_id uuid);
+             INSERT INTO gz_core.broker_office VALUES ('00000000-0000-0000-0000-0000000000b1', '99999-0000-00001');
+             INSERT INTO gz_core.business_office VALUES ('00000000-0000-0000-0000-0000000000c1', '9999900001');
+             INSERT INTO gz_core.sale_property VALUES
+                 ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000a1',
+                  '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000b1'),
+                 ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-0000000000a1', NULL,
+                  '00000000-0000-0000-0000-0000000000c1'),
+                 ('00000000-0000-0000-0000-000000000003', NULL, NULL, NULL);",
+        )
+        .execute(&pool)
+        .await?;
+        let read: Vec<_> = read_listings(&pool)
+            .await?
+            .into_iter()
+            .map(|old| {
+                (old.author.is_some(), old.manager.is_some(), old.office, old.registration_no, old.business_no)
+            })
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (true, true, true, Some("99999-0000-00001".to_owned()), None),
+                (true, false, true, None, Some("9999900001".to_owned())),
+                (false, false, false, None, None),
+            ]
         );
         Ok(())
     })

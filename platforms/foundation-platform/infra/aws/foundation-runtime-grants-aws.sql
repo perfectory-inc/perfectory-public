@@ -111,7 +111,7 @@ GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, m
     member.listing_report_event, member.business_claim, member.business_claim_place,
     member.business_claim_decision, member.business_claim_review, member.business_certificate,
     member.business_certificate_attempt, member.broker_document, member.listing_document, member.title_deed_reading,
-    member.title_deed_place, member.member_suspension TO foundation_member_erase;
+    member.title_deed_place, member.member_suspension, member.gongzzang_import TO foundation_member_erase;
 -- Before it deletes a verification it keeps the HMAC apart for the rejoin check (rejoin_check).
 GRANT SELECT, INSERT, DELETE ON TABLE member.left_identity TO foundation_member_erase;
 -- A leaving member's consents go once the leaving is older than consent_record's days.
@@ -138,6 +138,11 @@ GRANT SELECT, INSERT ON TABLE member.brokerage, member.business, member.brokerag
     member.business_membership_version TO foundation_member_import;
 -- With them, their old document photos (owner 2026-12-21), kept beside their key; the same trigger holds it to them.
 GRANT SELECT, INSERT ON TABLE member.business_certificate, member.broker_document TO foundation_member_import;
+-- With them, the old listings' owners: whether an office or business stopped is read as the daily hold reads it, and
+-- the one function writes the owner of a listing no one holds. It reads and writes no listing table.
+GRANT SELECT ON TABLE member.business_standing_current TO foundation_member_import;
+GRANT USAGE ON SCHEMA listing TO foundation_member_import;
+GRANT EXECUTE ON FUNCTION listing.old_listing_gets_its_owner(uuid, uuid, uuid, uuid) TO foundation_member_import;
 GRANT EXECUTE ON FUNCTION
     member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)

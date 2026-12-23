@@ -6,9 +6,10 @@
 //! Each active old member becomes a Zitadel user whose id is the old user id's digits (so a second run finds the same
 //! user, and the erasure run takes it as a subject), with no password and an unverified e-mail whose code is not sent:
 //! the first sign-in verifies it. In the store they become a person with a sealed contact and the HMAC of their CI.
-//! One person (one CI) is one member; an e-mail is one member's, and another who gave it goes without (see [`settle`]).
+//! One person (one CI) is one member, their other accounts kept as merged into it; an e-mail is one member's, and another who gave it goes without (see [`settle`]).
 //! Consents are not moved: the sign-up asks again. Their offices follow without verifying again (see
-//! [`import_offices`]), and their document photos (see [`crate::import_documents`]). A later run appends what changed, and records a leaving
+//! [`import_offices`]), the old listings they wrote become theirs (see [`crate::import_listings`]), and their document
+//! photos come too (see [`crate::import_documents`]). A later run appends what changed, and records a leaving
 //! (in the erasure ledger first, as `DELETE /v1/members/me` does) for a member the old service no longer holds as
 //! active. Then every member is read back and compared with the copy. Only counts leave the command.
 
@@ -210,6 +211,8 @@ pub struct Report {
     pub documents: u64,
     /// What reading the imported business certificates came to.
     pub certificates: crate::certificate::ImportedReading,
+    /// What giving the old listings their owners came to.
+    pub listings: crate::import_listings::Owners,
 }
 
 /// The import's settings.
@@ -638,18 +641,7 @@ pub async fn import(
     members: &[OldMember],
 ) -> anyhow::Result<Report> {
     let mut report = Report::default();
-    let made: BTreeMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
-        "SELECT gongzzang_user_id, member_id FROM member.gongzzang_import",
-    )
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .collect();
-    let active: BTreeSet<Uuid> = members
-        .iter()
-        .filter(|member| member.active)
-        .map(|member| member.user_id)
-        .collect();
+    let made = made_members(pool).await?;
     let left = left_members(pool).await?;
     let (kept, merged, mut emailless) = settle(members, &made);
     report.merged = merged;
@@ -708,8 +700,10 @@ pub async fn import(
         tx.commit().await?;
         tracing::debug!(changed, "an old member imported");
     }
-    for (user_id, &member_id) in &made {
-        if active.contains(user_id) {
+    keep_merged(pool, vault, members).await?;
+    let staying = staying_members(pool, members).await?;
+    for &member_id in made.values() {
+        if staying.contains(&member_id) {
             continue;
         }
         let mut tx = pool.begin().await?;
@@ -738,11 +732,65 @@ pub async fn import(
     Ok(report)
 }
 
+/// Keeps each active account the run did not make, of a person who is a member by their CI, as merged into them.
+async fn keep_merged(
+    pool: &PgPool,
+    vault: &dyn Vault,
+    members: &[OldMember],
+) -> anyhow::Result<()> {
+    let made = made_members(pool).await?;
+    for member in members {
+        let Some((ci, _)) = &member.ci else { continue };
+        if !member.active || made.contains_key(&member.user_id) {
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO member.gongzzang_import (gongzzang_user_id, member_id, merged) \
+             SELECT $1, v.member_id, true FROM member.identity_verification v \
+             JOIN member.member_current c USING (member_id) WHERE v.ci_hmac = $2 AND c.left_at IS NULL \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(member.user_id)
+        .bind(vault.identity(ci).await?)
+        .execute(pool)
+        .await?;
+    }
+    Ok(())
+}
+
+/// The members of whose old accounts, merged ones too, the old service holds one as active: the others leave.
+async fn staying_members(pool: &PgPool, members: &[OldMember]) -> sqlx::Result<BTreeSet<Uuid>> {
+    let active: Vec<Uuid> = members
+        .iter()
+        .filter(|member| member.active)
+        .map(|member| member.user_id)
+        .collect();
+    Ok(sqlx::query_scalar(
+        "SELECT member_id FROM member.gongzzang_import WHERE gongzzang_user_id = ANY($1)",
+    )
+    .bind(active)
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .collect())
+}
+
+/// The members the import made, by the old user id each was made for.
+pub(crate) async fn made_members(pool: &PgPool) -> sqlx::Result<BTreeMap<Uuid, Uuid>> {
+    Ok(sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT gongzzang_user_id, member_id FROM member.gongzzang_import WHERE NOT merged",
+    )
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .collect())
+}
+
 /// The old user ids of the members the import made who left since.
 pub(crate) async fn left_members(pool: &PgPool) -> sqlx::Result<BTreeSet<Uuid>> {
     Ok(sqlx::query_scalar(
         "SELECT g.gongzzang_user_id FROM member.gongzzang_import g \
-         JOIN member.member_current c USING (member_id) WHERE c.left_at IS NOT NULL",
+         JOIN member.member_current c USING (member_id) WHERE NOT g.merged AND c.left_at IS NOT NULL",
     )
     .fetch_all(pool)
     .await?
@@ -757,13 +805,7 @@ async fn compare(
     vault: &dyn Vault,
     members: &[OldMember],
 ) -> anyhow::Result<(u64, u64, u64)> {
-    let made: BTreeMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
-        "SELECT gongzzang_user_id, member_id FROM member.gongzzang_import",
-    )
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .collect();
+    let made = made_members(pool).await?;
     let left = left_members(pool).await?;
     let (mut compared, mut emailless, mut no_ci) = (0, 0, 0);
     let mut conn = pool.acquire().await?;
@@ -906,7 +948,7 @@ pub async fn read_offices(source: &PgPool) -> anyhow::Result<OldOffices> {
 }
 
 /// A business registration number's ten digits, or `None` when it has not ten.
-fn business_digits(number: &str) -> Option<String> {
+pub(crate) fn business_digits(number: &str) -> Option<String> {
     let digits: String = number.chars().filter(char::is_ascii_digit).collect();
     (digits.len() == 10
         && number
@@ -937,13 +979,7 @@ pub async fn import_offices(
     offices: &OldOffices,
     report: &mut Report,
 ) -> anyhow::Result<()> {
-    let made: BTreeMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
-        "SELECT gongzzang_user_id, member_id FROM member.gongzzang_import",
-    )
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .collect();
+    let made = made_members(pool).await?;
     let left = left_members(pool).await?;
     // Who was both a broker and a business owner is left to staff: which place is theirs is a judgement.
     let brokers: BTreeSet<Uuid> = offices
@@ -1157,6 +1193,7 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     let members = read_members(&source, &contract).await?;
     let offices = read_offices(&source).await?;
     let documents = crate::import_documents::read_documents(&source).await?;
+    let listings = crate::import_listings::read_listings(&source).await?;
     source.close().await;
     let pool = PgPoolOptions::new()
         // A one-off task's share of the connection budget (database.connection_budget one_off).
@@ -1185,6 +1222,7 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     let roster = PgRealEstateBrokerRoster::new(pool.clone());
     let registry = NtsRegistry::new(NTS_VALIDATE_URL, settings.data_go_kr_service_key.clone())?;
     import_offices(&pool, &roster, &registry, &offices, &mut report).await?;
+    report.listings = crate::import_listings::import_listings(&pool, &members, &listings).await?;
     let folders = crate::import_documents::DocumentFolders::of(&contract)?;
     let files = crate::vault::S3MemberKeys::new(&settings.contact_keys).await?;
     crate::import_documents::import_documents(

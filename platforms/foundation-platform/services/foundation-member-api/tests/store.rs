@@ -1137,6 +1137,7 @@ async fn a_rejoin_check_ends_after_its_period() -> TestResult {
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+#[allow(clippy::too_many_lines)]
 async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -> TestResult {
     run_in_disposable_database("member_erasure", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -1185,6 +1186,18 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .execute(&pool)
         .await?;
 
+        // The old account each was made for, before their first version, and one more merged into the leaving one.
+        sqlx::raw_sql("ALTER TABLE member.gongzzang_import DISABLE TRIGGER USER").execute(&pool).await?;
+        sqlx::query(
+            "INSERT INTO member.gongzzang_import (gongzzang_user_id, member_id, merged) VALUES \
+             (gen_random_uuid(), $1, false), (gen_random_uuid(), $1, true), (gen_random_uuid(), $1, true), \
+             (gen_random_uuid(), $2, false), (gen_random_uuid(), $2, true)",
+        )
+        .bind(leaving)
+        .bind(staying)
+        .execute(&pool)
+        .await?;
+
         erasure::left(&pool, leaving).await?;
         erasure::left(&pool, leaving).await?;
         let versions: Vec<(i32, bool)> = sqlx::query_as(
@@ -1204,11 +1217,18 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "deleted": {
                     "notification_read": 2, "notification": 2, "interest_version": 1,
                     "listing_event": 0, "listing_report_event": 0, "brokerage_membership_version": 1, "brokerage_claim_failure": 0,
-                    "identity_verification": 1, "business_claim_place": 0, "business_claim_decision": 0, "business_claim_review": 0, "business_claim": 0, "business_certificate": 0, "business_certificate_attempt": 0, "title_deed_place": 0, "title_deed_reading": 0, "listing_document": 0, "broker_document": 0, "member_suspension": 0, "business_membership_version": 0, "contact_version": 1 } }),
+                    "identity_verification": 1, "business_claim_place": 0, "business_claim_decision": 0, "business_claim_review": 0, "business_claim": 0, "business_certificate": 0, "business_certificate_attempt": 0, "title_deed_place": 0, "title_deed_reading": 0, "listing_document": 0, "broker_document": 0, "member_suspension": 0, "business_membership_version": 0, "gongzzang_import": 2, "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
                 serde_json::json!({ "member_id": the_canary, "skipped": "canary" }),
             ]
         );
+        let accounts: Vec<(bool, i64)> = sqlx::query_as(
+            "SELECT member_id = $1, count(*) FROM member.gongzzang_import GROUP BY 1 ORDER BY 1",
+        )
+        .bind(leaving)
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(accounts, [(false, 2), (true, 1)], "every account merged into who left goes, the staying one's stay");
         let left: i64 = sqlx::query_scalar(
             "SELECT (SELECT count(*) FROM member.contact_version) + (SELECT count(*) FROM member.interest_version)
                   + (SELECT count(*) FROM member.identity_verification)",
