@@ -94,7 +94,8 @@ pub fn step(
         | Step::Discard
         | Step::Close(_)
         | Step::TakeDown
-        | Step::Erase => false,
+        | Step::Erase
+        | Step::WindUp => false,
     };
     if goes_out {
         may_be_public(facts)?;
@@ -109,7 +110,7 @@ const fn theirs(by: By, step: Step) -> bool {
         }
         Step::Approve | Step::Reject | Step::TakeDown => matches!(by, By::Reviewer),
         Step::Close(_) => matches!(by, By::Lister | By::Reviewer),
-        Step::Erase => matches!(by, By::Program),
+        Step::Erase | Step::WindUp => matches!(by, By::Program),
     }
 }
 
@@ -126,7 +127,7 @@ mod tests {
         lister_suspended: false,
         restricted_until: None,
     };
-    const STEPS: [Step; 12] = [
+    const STEPS: [Step; 13] = [
         Step::Edit {
             reviewed_fields: false,
         },
@@ -143,6 +144,7 @@ mod tests {
         Step::Close(Ending::Withdrawn),
         Step::TakeDown,
         Step::Erase,
+        Step::WindUp,
     ];
     const PUBLICATIONS: [Publication; 4] = [
         Publication::Unpublished,
@@ -178,7 +180,7 @@ mod tests {
     const fn taker(step: Step) -> By {
         match step {
             Step::Approve | Step::Reject | Step::TakeDown => By::Reviewer,
-            Step::Erase => By::Program,
+            Step::Erase | Step::WindUp => By::Program,
             _ => By::Lister,
         }
     }
@@ -218,6 +220,7 @@ mod tests {
                 Step::Close(Ending::Withdrawn),
                 Step::TakeDown,
                 Step::Erase,
+                Step::WindUp,
             ] {
                 let from = (Publication::Published, Revision::InReview);
                 assert!(super::step(from, Way::Direct, taker(step), step, &facts).is_ok());
@@ -239,7 +242,13 @@ mod tests {
     #[test]
     fn a_lister_approves_nothing_and_a_reviewer_writes_nothing() {
         let review = (Publication::Unpublished, Revision::InReview);
-        for step in [Step::Approve, Step::Reject, Step::TakeDown, Step::Erase] {
+        for step in [
+            Step::Approve,
+            Step::Reject,
+            Step::TakeDown,
+            Step::Erase,
+            Step::WindUp,
+        ] {
             assert_eq!(
                 super::step(review, Way::Direct, By::Lister, step, &OPEN),
                 Err(Refusal::NotTheirs)
