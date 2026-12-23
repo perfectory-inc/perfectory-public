@@ -5,6 +5,7 @@
  * The form is keyed by the version, so a saved edit starts from the version it made.
  */
 
+import { QueryState } from "@gongzzang/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 
@@ -19,18 +20,17 @@ export function EditListing({ id }: { id: string }): React.ReactElement {
     queryFn: () => fetchNewestListing(id),
   });
 
-  if (newest.isPending) return <p className="text-sm">{t("loading")}</p>;
-  if (newest.isLoadingError) return <p className="text-sm text-error">{t("loadError")}</p>;
   return (
-    <>
-      <div className="mb-4 flex items-start justify-between gap-4">
-        <ListingStatus
-          listing={newest.data.listing}
-          rejectionReason={newest.data.rejection_reason}
-        />
-        <ListingActions listing={newest.data.listing} />
-      </div>
-      <ListingForm key={newest.data.listing.version} held={newest.data} />
-    </>
+    <QueryState read={newest} failed={t("loadError")} empty={t("notFound")}>
+      {(held) => (
+        <>
+          <div className="mb-4 flex items-start justify-between gap-4">
+            <ListingStatus listing={held.listing} rejectionReason={held.rejection_reason} />
+            <ListingActions listing={held.listing} />
+          </div>
+          <ListingForm key={held.listing.version} held={held} />
+        </>
+      )}
+    </QueryState>
   );
 }

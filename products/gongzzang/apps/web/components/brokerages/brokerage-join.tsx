@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@gongzzang/ui";
+import { Button, QueryState } from "@gongzzang/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import Link from "next/link";
@@ -39,16 +39,6 @@ export function BrokerageJoin({ code }: { readonly code: string }): React.ReactE
     },
   });
 
-  if (invited.isLoading) {
-    return <p className="text-sm text-muted">{t("loading")}</p>;
-  }
-  if (!invited.data) {
-    return (
-      <p role="alert" className="text-sm text-error">
-        {t("join.unknown")}
-      </p>
-    );
-  }
   if (join.data) {
     return (
       <p role="status" className="text-sm text-ink">
@@ -60,24 +50,28 @@ export function BrokerageJoin({ code }: { readonly code: string }): React.ReactE
     );
   }
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-ink">
-        {t("join.office", { office: invited.data.office_name ?? t("join.noName") })}
-      </p>
-      <p className="text-sm text-muted">{t("join.identity")}</p>
-      {refusal && (
-        <p role="alert" className="text-sm text-error">
-          {refusal}
-        </p>
+    <QueryState read={invited} failed={t("join.loadFailed")} empty={t("join.unknown")}>
+      {(office) => (
+        <div className="flex flex-col gap-4">
+          <p className="text-ink">
+            {t("join.office", { office: office.office_name ?? t("join.noName") })}
+          </p>
+          <p className="text-sm text-muted">{t("join.identity")}</p>
+          {refusal && (
+            <p role="alert" className="text-sm text-error">
+              {refusal}
+            </p>
+          )}
+          <Button
+            type="button"
+            disabled={join.isPending}
+            // The verification window opens in the click itself, or the browser blocks it.
+            onClick={() => join.mutate(verifyIdentity())}
+          >
+            {t("join.submit")}
+          </Button>
+        </div>
       )}
-      <Button
-        type="button"
-        disabled={join.isPending}
-        // The verification window opens in the click itself, or the browser blocks it.
-        onClick={() => join.mutate(verifyIdentity())}
-      >
-        {t("join.submit")}
-      </Button>
-    </div>
+    </QueryState>
   );
 }

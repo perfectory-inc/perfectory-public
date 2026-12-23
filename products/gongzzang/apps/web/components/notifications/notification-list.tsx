@@ -7,12 +7,11 @@
  * 단순 list — virtualization 은 FU (수십 건 수준 가정).
  */
 
-import { Button } from "@gongzzang/ui";
+import { Button, QueryState } from "@gongzzang/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
-import { LoadFailed } from "@/components/load-failed";
 import { NotificationCard } from "@/components/notifications/notification-card";
 import {
   fetchNotifications,
@@ -43,7 +42,7 @@ export function NotificationList(): React.ReactElement {
     }
   };
 
-  const { data, error, isLoading, refetch } = useQuery({
+  const notifications = useQuery({
     queryKey: ["notifications", "list"],
     queryFn: () => fetchNotifications({ limit: 100 }),
   });
@@ -59,50 +58,40 @@ export function NotificationList(): React.ReactElement {
     },
   });
 
-  if (isLoading) {
-    return <p className="text-sm text-muted">{t("loading")}</p>;
-  }
-
-  if (!data) {
-    return <LoadFailed what={t("loadError")} error={error} retry={refetch} />;
-  }
-
-  if (data.length === 0) {
-    return <p className="text-sm text-muted">{t("empty")}</p>;
-  }
-
-  const grouped = groupByKind(data);
-
   return (
-    <div className="space-y-6">
-      {Object.entries(grouped).map(([kind, items]) => (
-        <section key={kind} aria-labelledby={`heading-${kind}`} className="space-y-3">
-          <header className="flex items-center justify-between">
-            <h2 id={`heading-${kind}`} className="text-sm font-medium text-ink">
-              {t("groupHeader", {
-                label: labelForKind(kind as NotificationKind),
-                count: items.length,
-              })}
-            </h2>
-            {items.some((n) => n.read_at == null) && (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => markAll.mutate(kind as NotificationKind)}
-                disabled={markAll.isPending}
-              >
-                {t("markAll")}
-              </Button>
-            )}
-          </header>
-          <div className="space-y-2">
-            {items.map((n) => (
-              <NotificationCard key={n.id} notification={n} />
-            ))}
-          </div>
-        </section>
-      ))}
-    </div>
+    <QueryState read={notifications} failed={t("loadError")} empty={t("empty")}>
+      {(all) => (
+        <div className="space-y-6">
+          {Object.entries(groupByKind(all)).map(([kind, items]) => (
+            <section key={kind} aria-labelledby={`heading-${kind}`} className="space-y-3">
+              <header className="flex items-center justify-between">
+                <h2 id={`heading-${kind}`} className="text-sm font-medium text-ink">
+                  {t("groupHeader", {
+                    label: labelForKind(kind as NotificationKind),
+                    count: items.length,
+                  })}
+                </h2>
+                {items.some((n) => n.read_at == null) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => markAll.mutate(kind as NotificationKind)}
+                    disabled={markAll.isPending}
+                  >
+                    {t("markAll")}
+                  </Button>
+                )}
+              </header>
+              <div className="space-y-2">
+                {items.map((n) => (
+                  <NotificationCard key={n.id} notification={n} />
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+    </QueryState>
   );
 }
 

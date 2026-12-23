@@ -1,8 +1,8 @@
 "use client";
+import { LoadFailed } from "@gongzzang/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
-import { LoadFailed } from "@/components/load-failed";
 import { toCql2 } from "@/lib/listings/filters";
 import { fetchListingFeatures } from "@/lib/listings/platform";
 import { foundationVectorFillLayerId } from "@/lib/map/foundation-vector-fill-layers";

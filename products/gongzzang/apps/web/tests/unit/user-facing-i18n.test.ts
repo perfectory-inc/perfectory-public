@@ -11,6 +11,7 @@ const SCAN_ROOTS = [
   join(WEB_ROOT, "app"),
   join(WEB_ROOT, "components"),
   join(WEB_ROOT, "lib", "panel"),
+  join(REPO_ROOT, "packages", "ui", "patterns"),
   join(REPO_ROOT, "packages", "ui", "primitives"),
 ];
 const HANGUL = /[가-힣]/;

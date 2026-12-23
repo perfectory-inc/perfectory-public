@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@gongzzang/ui";
+import { Button, QueryState } from "@gongzzang/ui";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -34,45 +34,41 @@ export function BookmarkList(): React.ReactElement {
     },
   });
 
-  if (bookmarks.isLoading) {
-    return <p className="text-sm text-muted">{tList("loading")}</p>;
-  }
-  if (!bookmarks.data) {
-    return <p className="text-sm text-error">{tList("loadError")}</p>;
-  }
-  if (bookmarks.data.length === 0) {
-    return <p className="text-sm text-muted">{tList("empty")}</p>;
-  }
-
   return (
-    <ul className="space-y-3">
-      {bookmarks.data.map((b, i) => {
-        const listing = listings[i];
-        return (
-          <li key={b.listing_id}>
-            {listing?.isLoading ? (
-              <p className="text-sm text-muted">{tList("loading")}</p>
-            ) : listing?.data ? (
-              <ListingCard data={listing.data} />
-            ) : (
-              <div className="flex items-center justify-between rounded-md border border-hairline px-4 py-3">
-                <span className="text-sm text-muted">
-                  {listing?.isError ? tList("loadError") : tList("gone")}
-                </span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate(b.listing_id)}
-                >
-                  {tList("remove")}
-                </Button>
-              </div>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+    <QueryState read={bookmarks} failed={tList("loadError")} empty={tList("empty")}>
+      {(kept) => (
+        <ul className="space-y-3">
+          {kept.map((b, i) => {
+            const listing = listings[i];
+            return (
+              <li key={b.listing_id}>
+                {listing && (
+                  <QueryState
+                    read={listing}
+                    failed={tList("listingFailed")}
+                    empty={
+                      <div className="flex items-center justify-between rounded-md border border-hairline px-4 py-3">
+                        <span className="text-sm text-muted">{tList("gone")}</span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={remove.isPending}
+                          onClick={() => remove.mutate(b.listing_id)}
+                        >
+                          {tList("remove")}
+                        </Button>
+                      </div>
+                    }
+                  >
+                    {(shown) => <ListingCard data={shown} />}
+                  </QueryState>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </QueryState>
   );
 }

@@ -6,7 +6,6 @@
 import { type ComplexInfo, fetchComplex } from "@/lib/api/complexes";
 import { LAKEHOUSE_COMPLEX_ID_PATTERN } from "@/lib/identity/patterns";
 import { defineKind, defineView } from "@/lib/panel/registry";
-import { ComplexEmptyCard, ComplexErrorCard, ComplexLoadingSkeleton } from "./skeletons";
 import { ComplexSummaryCard } from "./summary";
 
 defineKind({
@@ -25,9 +24,6 @@ defineKind({
       links: [],
     }),
   },
-  loadingComponent: ComplexLoadingSkeleton,
-  errorComponent: ComplexErrorCard,
-  emptyComponent: ComplexEmptyCard,
   // The backing route is `authenticated_user` in the traffic/auth registry, and the only entry
   // point — the /listings map — is auth-gated, so an unauthenticated open would fetch a 401.
   authGate: { required: true },

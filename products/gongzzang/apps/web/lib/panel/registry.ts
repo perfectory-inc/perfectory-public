@@ -38,13 +38,6 @@ export interface PanelKindDefinition<K extends PanelKind> {
   kind: K;
   idPattern: RegExp;
   views: { [V in PanelView<K>]: PanelViewDefinition<K> };
-  loadingComponent: ComponentType<{ entry: Extract<PanelStackEntry, { kind: K }> }>;
-  errorComponent: ComponentType<{
-    entry: Extract<PanelStackEntry, { kind: K }>;
-    error: unknown;
-    retry: () => void;
-  }>;
-  emptyComponent: ComponentType<{ entry: Extract<PanelStackEntry, { kind: K }> }>;
   /** auth: required=true → 미인증 시 AuthGate 카드. */
   authGate: { required: boolean };
   i18nNamespace: string;

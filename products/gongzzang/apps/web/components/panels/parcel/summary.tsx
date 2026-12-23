@@ -1,10 +1,10 @@
 // apps/web/components/panels/parcel/summary.tsx
 "use client";
+import { type Read, ReadsFailed } from "@gongzzang/ui";
 import { useQuery } from "@tanstack/react-query";
 import { groupBy } from "es-toolkit";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { type Read, ReadsFailed } from "@/components/load-failed";
 import {
   type BuildingPermits,
   hasPermitContent,

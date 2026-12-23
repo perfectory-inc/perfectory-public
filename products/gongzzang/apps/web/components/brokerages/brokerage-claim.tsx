@@ -1,11 +1,10 @@
 "use client";
 
-import { Button, Input, Label } from "@gongzzang/ui";
+import { Button, Input, Label, QueryState } from "@gongzzang/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 
-import { ReadsFailed } from "@/components/load-failed";
 import {
   BROKERAGES_QUERY_KEY,
   type BrokerageMembership,
@@ -50,38 +49,35 @@ export function BrokerageClaim(): React.ReactElement {
     claim.mutate(verifyIdentity());
   }
 
-  if (brokerages.isLoading) {
-    return <p className="text-sm text-muted">{t("loading")}</p>;
-  }
-  if (!brokerages.data) {
-    return <p className="text-sm text-error">{t("loadError")}</p>;
-  }
-
   return (
     <div className="flex flex-col gap-8">
-      {brokerages.data.length > 0 && (
-        <section aria-labelledby="brokerage-verified">
-          <h2 id="brokerage-verified" className="text-lg font-semibold text-ink">
-            {t("verified")}
-          </h2>
-          <ul className="mt-3 flex flex-col gap-2">
-            {brokerages.data.map((membership) => (
-              <li
-                key={membership.brokerage_id}
-                className="rounded-md border border-hairline px-4 py-3 text-sm"
-              >
-                {t(`role.${membership.role}`)}
-                {membership.role === "representative" && (
-                  <>
-                    <OfficeInvite membership={membership} />
-                    <OfficeMembers membership={membership} />
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <QueryState read={brokerages} failed={t("loadError")} empty={null}>
+        {(memberships) =>
+          memberships.length > 0 && (
+            <section aria-labelledby="brokerage-verified">
+              <h2 id="brokerage-verified" className="text-lg font-semibold text-ink">
+                {t("verified")}
+              </h2>
+              <ul className="mt-3 flex flex-col gap-2">
+                {memberships.map((membership) => (
+                  <li
+                    key={membership.brokerage_id}
+                    className="rounded-md border border-hairline px-4 py-3 text-sm"
+                  >
+                    {t(`role.${membership.role}`)}
+                    {membership.role === "representative" && (
+                      <>
+                        <OfficeInvite membership={membership} />
+                        <OfficeMembers membership={membership} />
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )
+        }
+      </QueryState>
 
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
         <p className="text-sm text-muted">{t("claim.identity")}</p>
@@ -117,7 +113,7 @@ function OfficeInvite({
   membership,
 }: {
   readonly membership: BrokerageMembership;
-}): React.ReactElement | null {
+}): React.ReactElement {
   const t = useTranslations("brokerage");
   const queryClient = useQueryClient();
   const queryKey = [...BROKERAGES_QUERY_KEY, membership.brokerage_id, "invite"];
@@ -131,49 +127,56 @@ function OfficeInvite({
   });
   const [copied, setCopied] = useState(false);
 
-  if (!invite.data) return <ReadsFailed what={t("invite.loadFailed")} reads={[invite]} />;
-  const link = inviteLink(window.location.origin, invite.data.code);
   return (
     <section aria-label={t("invite.title")} className="mt-3 flex flex-col gap-2">
       <h3 className="font-semibold text-ink">{t("invite.title")}</h3>
-      <p className="text-muted">{t("invite.description")}</p>
-      <p className="break-all font-mono">{link}</p>
-      <p>
-        {t("invite.code")} <span className="font-mono font-semibold">{invite.data.code}</span>
-        {" · "}
-        {t("invite.expires", {
-          at: new Date(invite.data.expires_at).toLocaleDateString("ko-KR"),
-        })}
-      </p>
-      <span className="flex gap-2">
-        <Button
-          type="button"
-          onClick={() =>
-            navigator.clipboard.writeText(link).then(
-              () => setCopied(true),
-              () => setCopied(false),
-            )
-          }
-        >
-          {copied ? t("invite.copied") : t("invite.copy")}
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={remake.isPending}
-          onClick={() => {
-            setCopied(false);
-            remake.mutate();
-          }}
-        >
-          {t("invite.remake")}
-        </Button>
-      </span>
-      {remake.isError && (
-        <p role="alert" className="text-error">
-          {t("invite.error")}
-        </p>
-      )}
+      <QueryState read={invite} failed={t("invite.loadFailed")} empty={null}>
+        {({ code, expires_at }) => {
+          const link = inviteLink(window.location.origin, code);
+          return (
+            <>
+              <p className="text-muted">{t("invite.description")}</p>
+              <p className="break-all font-mono">{link}</p>
+              <p>
+                {t("invite.code")} <span className="font-mono font-semibold">{code}</span>
+                {" · "}
+                {t("invite.expires", {
+                  at: new Date(expires_at).toLocaleDateString("ko-KR"),
+                })}
+              </p>
+              <span className="flex gap-2">
+                <Button
+                  type="button"
+                  onClick={() =>
+                    navigator.clipboard.writeText(link).then(
+                      () => setCopied(true),
+                      () => setCopied(false),
+                    )
+                  }
+                >
+                  {copied ? t("invite.copied") : t("invite.copy")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={remake.isPending}
+                  onClick={() => {
+                    setCopied(false);
+                    remake.mutate();
+                  }}
+                >
+                  {t("invite.remake")}
+                </Button>
+              </span>
+              {remake.isError && (
+                <p role="alert" className="text-error">
+                  {t("invite.error")}
+                </p>
+              )}
+            </>
+          );
+        }}
+      </QueryState>
     </section>
   );
 }
@@ -183,13 +186,14 @@ function OfficeMembers({
   membership,
 }: {
   readonly membership: BrokerageMembership;
-}): React.ReactElement | null {
+}): React.ReactElement {
   const t = useTranslations("brokerage");
   const queryClient = useQueryClient();
   const queryKey = [...BROKERAGES_QUERY_KEY, membership.brokerage_id, "members"];
   const members = useQuery({
     queryKey,
     queryFn: () => fetchOfficeMembers(membership.brokerage_id),
+    select: (all) => all.filter((member) => member.role !== "representative"),
   });
   const change = useMutation({
     mutationFn: ({
@@ -205,46 +209,51 @@ function OfficeMembers({
     onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
 
-  const staff = members.data?.filter((member) => member.role !== "representative") ?? [];
-  if (staff.length === 0) return <ReadsFailed what={t("members.loadFailed")} reads={[members]} />;
   return (
     <section aria-label={t("members.title")} className="mt-3 flex flex-col gap-2">
       <h3 className="font-semibold text-ink">{t("members.title")}</h3>
-      <ul className="flex flex-col gap-2">
-        {staff.map((member) => (
-          <li key={member.member_id} className="flex flex-wrap items-center justify-between gap-3">
-            <span>{member.contact_hint ?? t("members.unknown")}</span>
-            <span className="flex gap-2">
-              <select
-                aria-label={t("members.role")}
-                value={member.role}
-                disabled={change.isPending}
-                onChange={(event) =>
-                  change.mutate({
-                    memberId: member.member_id,
-                    role: event.target.value as (typeof STAFF_ROLES)[number],
-                  })
-                }
-                className="rounded-md border border-input px-2"
+      <QueryState read={members} failed={t("members.loadFailed")} empty={t("members.empty")}>
+        {(staff) => (
+          <ul className="flex flex-col gap-2">
+            {staff.map((member) => (
+              <li
+                key={member.member_id}
+                className="flex flex-wrap items-center justify-between gap-3"
               >
-                {STAFF_ROLES.map((role) => (
-                  <option key={role} value={role}>
-                    {t(`role.${role}`)}
-                  </option>
-                ))}
-              </select>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={change.isPending}
-                onClick={() => change.mutate({ memberId: member.member_id, role: null })}
-              >
-                {t("members.remove")}
-              </Button>
-            </span>
-          </li>
-        ))}
-      </ul>
+                <span>{member.contact_hint ?? t("members.unknown")}</span>
+                <span className="flex gap-2">
+                  <select
+                    aria-label={t("members.role")}
+                    value={member.role}
+                    disabled={change.isPending}
+                    onChange={(event) =>
+                      change.mutate({
+                        memberId: member.member_id,
+                        role: event.target.value as (typeof STAFF_ROLES)[number],
+                      })
+                    }
+                    className="rounded-md border border-input px-2"
+                  >
+                    {STAFF_ROLES.map((role) => (
+                      <option key={role} value={role}>
+                        {t(`role.${role}`)}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={change.isPending}
+                    onClick={() => change.mutate({ memberId: member.member_id, role: null })}
+                  >
+                    {t("members.remove")}
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </QueryState>
       {change.isError && (
         <p role="alert" className="text-error">
           {t("members.error")}

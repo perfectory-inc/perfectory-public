@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Input, Label } from "@gongzzang/ui";
+import { Button, Input, Label, QueryState } from "@gongzzang/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
@@ -124,43 +124,42 @@ export function BusinessClaim(): React.ReactElement {
     claim.mutate(verifyIdentity());
   }
 
-  if (standing.isLoading) {
-    return <p className="text-sm text-muted">{t("loading")}</p>;
-  }
-  if (!standing.data) {
-    return <p className="text-sm text-error">{t("loadError")}</p>;
-  }
-  const { businesses, claims } = standing.data;
-  const latest = claims[0];
-
   return (
     <div className="flex flex-col gap-8">
-      {businesses.length > 0 && (
-        <section aria-labelledby="business-verified">
-          <h3 id="business-verified" className="font-semibold text-ink">
-            {t("verified")}
-          </h3>
-          <ul className="mt-3 flex flex-col gap-2">
-            {businesses.map((membership) => (
-              <li
-                key={membership.business_id}
-                className="rounded-md border border-hairline px-4 py-3 text-sm"
-              >
-                {formatBusinessNo(membership.business_no)}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <QueryState read={standing} failed={t("loadError")} empty={null}>
+        {({ businesses, claims: [latest] }) => (
+          <>
+            {businesses.length > 0 && (
+              <section aria-labelledby="business-verified">
+                <h3 id="business-verified" className="font-semibold text-ink">
+                  {t("verified")}
+                </h3>
+                <ul className="mt-3 flex flex-col gap-2">
+                  {businesses.map((membership) => (
+                    <li
+                      key={membership.business_id}
+                      className="rounded-md border border-hairline px-4 py-3 text-sm"
+                    >
+                      {formatBusinessNo(membership.business_no)}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
-      {latest && (
-        <p
-          role="status"
-          className={latest.state === "broker_office" ? "text-sm text-error" : "text-sm text-ink"}
-        >
-          {t(`state.${STATE_KEY[latest.state]}`, { tradeName: latest.trade_name })}
-        </p>
-      )}
+            {latest && (
+              <p
+                role="status"
+                className={
+                  latest.state === "broker_office" ? "text-sm text-error" : "text-sm text-ink"
+                }
+              >
+                {t(`state.${STATE_KEY[latest.state]}`, { tradeName: latest.trade_name })}
+              </p>
+            )}
+          </>
+        )}
+      </QueryState>
 
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
         <p className="text-sm text-muted">{t("claim.identity")}</p>

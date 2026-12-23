@@ -14,6 +14,14 @@
       "login": "로그인"
     }
   },
+  "queryState": {
+    "loading": "불러오는 중이에요",
+    "network": "네트워크 연결을 확인해 주세요",
+    "server": "서버에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요",
+    "signedOut": "로그인이 끝났어요. 다시 로그인해 주세요",
+    "forbidden": "이 내용을 볼 권한이 없어요",
+    "again": "다시 시도"
+  },
   "notFoundPage": {
     "title": "페이지를 찾을 수 없어요",
     "description": "주소가 맞는지 다시 한번 확인해 주세요.",
@@ -24,16 +32,10 @@
     "description": "잠시 후 다시 시도해 주세요. 문제가 계속되면 관리자에게 문의해 주세요.",
     "retry": "다시 시도"
   },
-  "errors": {
-    "network": "네트워크 연결을 확인해 주세요",
-    "server": "서버에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요",
-    "signedOut": "로그인이 끝났어요. 다시 로그인해 주세요",
-    "again": "다시 시도"
-  },
   "panel": {
     "back": "이전",
     "breadcrumb": "경로",
-    "authRequired": "로그인이 필요해요",
+    "unknown": "열 수 없는 화면이에요",
     "labels": {
       "parcel": {
         "summary": "필지",
@@ -113,8 +115,7 @@
     "editPage": {
       "title": "매물 고치기",
       "description": "사진 순서의 첫 장이 대표 사진이에요. 저장하면 새 판이 만들어져요. 공개된 직거래 매물은 바로 바뀌고, 위치(필지·장소·건축물대장)를 바꾸면 다시 검토를 받아요.",
-      "loading": "불러오는 중...",
-      "loadError": "매물을 불러오지 못했어요. 내 매물이 맞는지 확인해 주세요.",
+      "loadError": "매물을 불러오지 못했어요",
       "status": "상태 {status} · {version}번째 판",
       "rejectionReason": "반려 사유: {reason}",
       "previousRejectionReason": "직전 반려 사유: {reason}",
@@ -125,14 +126,14 @@
         "published": "게시",
         "paused": "멈춤(사무소·사업자가 멈춘 동안)",
         "closed": "내림"
-      }
+      },
+      "notFound": "매물을 찾을 수 없어요. 내 매물이 맞는지 확인해 주세요."
     },
     "myListings": {
       "title": "내 매물",
       "description": "내가 올린 매물이에요. 중개사무소 매물은 바로 올리고, 직거래 매물은 검토를 요청해요. 반려된 매물은 고친 뒤 다시 요청해요.",
       "new": "매물 올리기",
-      "loading": "불러오는 중...",
-      "loadError": "내 매물을 불러오지 못했어요.",
+      "loadError": "내 매물을 불러오지 못했어요",
       "tabsLabel": "매물 범위",
       "tabs": {
         "own": "내 매물",
@@ -212,11 +213,11 @@
       "description": "담아 둔 매물이에요."
     },
     "list": {
-      "loading": "불러오는 중...",
-      "loadError": "관심 매물을 불러오지 못했어요.",
+      "loadError": "관심 매물을 불러오지 못했어요",
       "empty": "담아 둔 매물이 없어요.",
       "gone": "더 이상 볼 수 없는 매물이에요.",
-      "remove": "빼기"
+      "remove": "빼기",
+      "listingFailed": "이 매물을 불러오지 못했어요"
     },
     "ariaLoadFailed": "관심 매물인지 불러오지 못했어요. 다시 시도"
   },
@@ -321,8 +322,7 @@
       "markReadError": "읽음 처리 중 오류가 발생했어요",
       "markReadSuccess": "{count}건 읽음 처리 ({label})",
       "markAll": "모두 읽음",
-      "loading": "불러오는 중...",
-      "loadError": "알림을 불러오지 못했어요.",
+      "loadError": "알림을 불러오지 못했어요",
       "empty": "알림이 없어요.",
       "groupHeader": "{label} ({count})",
       "kind": {
@@ -1061,10 +1061,10 @@
       }
     },
     "listing": {
-      "notFound": "매물을 찾을 수 없어요",
       "errors": {
         "loadFailed": "매물 정보를 불러오지 못했어요"
-      }
+      },
+      "empty": "매물을 찾을 수 없어요"
     }
   },
   "complexValues": {
@@ -1116,7 +1116,7 @@
       "position": "{page} / {pageCount} 쪽"
     },
     "errors": {
-      "fetchFailed": "산업단지 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
+      "fetchFailed": "산업단지 목록을 불러오지 못했어요"
     }
   },
   "brokerage": {
@@ -1126,8 +1126,7 @@
       "businessTitle": "사업자 인증 (직거래)",
       "businessDescription": "중개사가 아니어도 사업자 대표면 자기 매물을 직접 올릴 수 있어요. 국세청에 사업자번호·개업일·상호·사업장 주소·대표자 이름(본인인증한 이름)을 확인하고, 계속사업자만 인증돼요. 중개사무소는 위의 중개사 인증으로 해 주세요."
     },
-    "loading": "불러오는 중...",
-    "loadError": "중개사무소 소속을 불러오지 못했어요.",
+    "loadError": "중개사무소 소속을 불러오지 못했어요",
     "verified": "인증된 중개사무소",
     "role": {
       "representative": "대표 공인중개사",
@@ -1158,7 +1157,8 @@
       "role": "직위",
       "remove": "내보내기",
       "error": "처리하지 못했어요. 잠시 후 다시 해 주세요.",
-      "loadFailed": "소속 인원을 불러오지 못했어요"
+      "loadFailed": "소속 인원을 불러오지 못했어요",
+      "empty": "아직 함께하는 직원이 없어요. 초대 링크로 부를 수 있어요."
     },
     "join": {
       "title": "중개사무소 합류",
@@ -1169,7 +1169,8 @@
       "done": "{role}(으)로 합류했어요.",
       "mine": "내 중개사무소 보기",
       "unknown": "쓸 수 없는 초대 링크예요. 대표에게 새 링크를 받아 주세요.",
-      "error": "합류하지 못했어요. 잠시 후 다시 해 주세요."
+      "error": "합류하지 못했어요. 잠시 후 다시 해 주세요.",
+      "loadFailed": "초대를 확인하지 못했어요"
     }
   },
   "identity": {
@@ -1187,8 +1188,7 @@
     }
   },
   "business": {
-    "loading": "불러오는 중...",
-    "loadError": "사업자 인증을 불러오지 못했어요.",
+    "loadError": "사업자 인증을 불러오지 못했어요",
     "verified": "인증된 사업자",
     "claim": {
       "identity": "본인인증한 이름이 국세청의 대표자 이름과 같고, 아래 값이 국세청 기록과 모두 맞는 계속사업자면 신청이 받아져요. 휴업·폐업 사업자는 인증되지 않아요.",
@@ -1255,8 +1255,7 @@
       "title": "동의 관리",
       "description": "약관마다 지금 동의했는지 보여요. 선택 항목은 언제든 켜고 끌 수 있어요.",
       "leaveOnly": "동의함 · 탈퇴로만 철회",
-      "loading": "불러오는 중이에요",
-      "error": "동의 내역을 불러오지 못했어요. 잠시 후 다시 해 주세요.",
+      "error": "동의 내역을 불러오지 못했어요",
       "saveError": "바꾸지 못했어요. 잠시 후 다시 해 주세요."
     },
     "gate": {

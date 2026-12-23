@@ -86,9 +86,14 @@ export function inviteLink(origin: string, code: string): string {
   return `${origin}${ROUTES.invite(code)}`;
 }
 
-/** `GET /me/brokerage-invites/{code}` — 코드가 부르는 사무소. */
-export async function fetchInvitedBrokerage(code: string): Promise<InvitedBrokerage> {
-  return InvitedSchema.parse(await apiProxyClient.invitedBrokerage.getJson<unknown>({ code }));
+/** `GET /me/brokerage-invites/{code}` — 코드가 부르는 사무소. 모르거나 끝난 코드(422)는 `null`. */
+export async function fetchInvitedBrokerage(code: string): Promise<InvitedBrokerage | null> {
+  try {
+    return InvitedSchema.parse(await apiProxyClient.invitedBrokerage.getJson<unknown>({ code }));
+  } catch (error) {
+    if (isHTTPError(error) && error.response.status === 422) return null;
+    throw error;
+  }
 }
 
 /** `POST /me/brokerage-invites/{code}/join` — 본인인증 결과 토큰으로 합류해요. 이미 소속이면 그대로. */

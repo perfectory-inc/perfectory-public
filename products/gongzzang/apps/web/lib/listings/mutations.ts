@@ -3,6 +3,7 @@
  * with the member's own sign-in token; a refusal comes back as ky's `HTTPError` with the platform's `{ detail }` body.
  */
 
+import { isHTTPError } from "ky";
 import { apiProxyClient } from "@/lib/api/api-proxy-client.generated";
 import type { paths } from "@/lib/api/foundation-listing.generated";
 import type { Listing } from "@/lib/listings/platform";
@@ -78,8 +79,13 @@ export async function createListing(
 export const newestListingKey = (id: string) => ["listing-newest", id] as const;
 
 /** A listing's newest version, whatever its status (`GET /listings/{id}/newest`): its owner's and office's alone. */
-export function fetchNewestListing(id: string): Promise<NewestListing> {
-  return apiProxyClient.listingNewest.getJson<NewestListing>({ id });
+export async function fetchNewestListing(id: string): Promise<NewestListing | null> {
+  try {
+    return await apiProxyClient.listingNewest.getJson<NewestListing>({ id });
+  } catch (error) {
+    if (isHTTPError(error) && error.response.status === 404) return null;
+    throw error;
+  }
 }
 
 /** An edit (`PUT /listings/{id}`) of the version `listing` is; another version since is `412`. */
