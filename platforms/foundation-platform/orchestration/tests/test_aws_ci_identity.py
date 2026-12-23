@@ -61,6 +61,7 @@ SERVICES = {
     "aws_appautoscaling_": "application-autoscaling",
     "aws_autoscaling_": "autoscaling",
     "aws_accessanalyzer_": "access-analyzer",
+    "aws_ami": "ec2",
     "aws_backup_": "backup",
     "aws_budgets_": "budgets",
     "aws_chatbot_": "chatbot",
