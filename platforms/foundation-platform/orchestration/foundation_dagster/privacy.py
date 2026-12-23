@@ -27,6 +27,8 @@ follows the restore (the restore's runbook runs it before traffic comes back):
    starts a one-off task beside its own Zitadel with its command fixed (infra/aws privacy.tf);
 4. a result per member under the ledger's results prefix when anything was deleted or none was written yet.
 
+While the contract's `privacy.erase.delete` is false a run counts what it would erase and changes nothing.
+
 A request with no result older than the deadline (request_deadline_days) fails the run, which tells Slack, and so
 does an id the member store does not know: the ledger, not the database, says who left.
 """
@@ -170,6 +172,11 @@ def photo_prefixes(platform):
     return platform["collect"]["lanes"][platform["customer_photos"]["lane"]]["read_prefixes"]
 
 
+def customer_photos(platform, keys):
+    """The `keys` under a photo prefix."""
+    return [key for key in keys if key.startswith(tuple(photo_prefixes(platform)))]
+
+
 def delete_photos(session, platform, keys, run_id):
     """Deletes `keys` (each under a photo prefix) from R2, with the vendor's credentials of the run's own alias, and
     from the copy bucket."""
@@ -211,14 +218,17 @@ def stale_markers(store, bucket, prefix, photo_prefix, shown):
     return [key for key in listed if f"{photo_prefix}{key[len(prefix):]}" not in named]
 
 
-def delete_stale_markers(session, platform, shown, run_id, sqs):
+def delete_stale_markers(session, platform, shown, run_id, sqs, delete=True):
     """Deletes the marker of every photo no shown version names (`shown()`), with the run's own alias of the vendor,
-    after sending those photos to be purged (a failed send leaves the markers for the next run): their count."""
+    after sending those photos to be purged (a failed send leaves the markers for the next run): their count. Counts
+    them alone unless `delete`."""
     credentials = collect_lane.vended(session.client("lambda"), collect_lane.vendor_function(platform),
                                       platform["privacy"]["erase"]["vend_alias"], run_id)
     store = collect_lane.object_store(credentials)
     [photo_prefix] = photo_prefixes(platform)
     stale = stale_markers(store, credentials["bucket"], marker_prefix(), photo_prefix, shown)
+    if not delete:
+        return len(stale)
     purge(sqs, platform, [f"{photo_prefix}{key[len(marker_prefix()):]}" for key in stale])
     delete_objects(store, credentials["bucket"], stale)
     return len(stale)
@@ -322,6 +332,13 @@ def delete_subjects(zitadel_url, issuer_host, token, subjects, urlopen=urllib.re
 # ---------------------------------------------------------------- the asset
 
 
+def count(requests, results, photos, markers):
+    """What a run would erase, counted while the contract's `delete` is false. Of what goes by age alone it counts the
+    photos (the contract's delete_reason says from when the rest can go)."""
+    return {"requests": len(requests), "members_to_erase": len(set(requests) - results),
+            "photos_to_delete": len(photos), "markers_to_delete": markers}
+
+
 def run_tags(platform):
     erase = platform["privacy"]["erase"]
     size = platform["collect"]["size_classes"][erase["size"]]
@@ -356,15 +373,25 @@ def definitions(platform=None, terms=None):
         s3 = session.client("s3")
         now = datetime.datetime.now(datetime.timezone.utc)
         requests, results = ledger(s3, bucket, entries)
+        listing_url = database_url(session.client("secretsmanager"), platform, "listing_eraser")
+        listing_days = kept(terms, "listing")
+        sqs = session.client("sqs")
+        if not platform["privacy"]["erase"]["delete"]:
+            found = count(requests, results, customer_photos(platform, listing_photos(listing_url, listing_days)),
+                          delete_stale_markers(session, platform, lambda: shown_photos(listing_url), context.run_id, sqs,
+                                               delete=False))
+            context.log.info(f"privacy/erasure counted alone: {json.dumps(found)}")
+            late = overdue(requests, results, set(), now, terms["request_deadline_days"])
+            if late:
+                raise RuntimeError(f"{len(late)} leaving(s) past the {terms['request_deadline_days']}-day deadline wait "
+                                   "for privacy.erase.delete")
+            return MaterializeResult(metadata=found)
         lines = erase_members(sorted(requests), database_url(session.client("secretsmanager"), platform),
                               kept(terms, "member"), contact_keys(platform))
         erased = {member for member, line in lines.items() if "skipped" not in line}
-        listing_url = database_url(session.client("secretsmanager"), platform, "listing_eraser")
-        listing_days = kept(terms, "listing")
         photos = listing_photos(listing_url, listing_days)
         # A key under no photo prefix is no customer photo of this store (an old import's shared key): left, counted.
-        ours = [key for key in photos if key.startswith(tuple(photo_prefixes(platform)))]
-        sqs = session.client("sqs")
+        ours = customer_photos(platform, photos)
         purge(sqs, platform, ours)
         delete_photos(session, platform, ours, context.run_id)
         closed = erase_owners(sorted(erased), listing_url, listing_days)
@@ -388,7 +415,7 @@ def definitions(platform=None, terms=None):
 
     sensor = AutomationConditionSensorDefinition(
         "privacy_erasure_automation", target=[key], run_tags=run_tags(platform),
-        default_status=instigators.default_status(platform),
+        default_status=instigators.job_status(platform["privacy"]["erase"]),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description="Starts privacy/erasure on its cron with its run's role and size.")
     return Definitions(assets=[privacy_erasure], sensors=[sensor])

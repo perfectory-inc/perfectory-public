@@ -1,6 +1,8 @@
-"""December's pause is one contract flag (dagster.automation.paused, aws/instigators.py): each schedule and each sensor
-with a target, starts STOPPED while it holds and RUNNING once it is lowered; an alarm, an observer or a sweep starts no
-run and runs either way. foundation_dagster/lanes.py loaded as test_dagster_aws_collectors loads it; skips without Dagster."""
+"""The pause is one contract flag (dagster.automation.paused, instigators.py) of what collects or builds data: each
+schedule and each sensor with a target starts STOPPED while it holds and RUNNING once it is lowered. A job that keeps the
+platform itself (JOB_SENSORS) starts either way unless its own `paused` holds it; an alarm, an observer or a sweep starts
+no run and runs either way. What failing this prevents: the audit chain and the members' erasure stopped with the lanes
+for as long as the national run has no date (2026-12-23). foundation_dagster/lanes.py loaded as test_dagster_aws_collectors loads it; skips without Dagster."""
 
 import unittest
 
@@ -20,12 +22,17 @@ class ThePauseIsOneFlag(unittest.TestCase):
                 for lane in collectors.switched(collect_lane, platform["collect"]["lanes"]).values():
                     lane.pop("paused", None)
                 platform["dagster"]["automation"]["paused"] = paused
+                platform["member_api"]["standing"]["paused"] = paused
                 return platform
 
             repository = collectors.load(contract=flagged)[0].defs.get_repository_def()
             starts = [*repository.schedule_defs,
                       *(each for each in repository.sensor_defs if each.targets or each.asset_selection is not None)]
             others = [each for each in repository.sensor_defs if each not in starts]
+            jobs = {each.name: each.default_status.value for each in starts if each.name in collectors.JOB_SENSORS}
+            self.assertEqual(jobs, {name: status if name == "member_standing_automation" else "RUNNING"
+                                    for name in collectors.JOB_SENSORS})
+            starts = [each for each in starts if each.name not in jobs]
             self.assertTrue(starts and others)
             self.assertEqual({each.default_status.value for each in starts}, {status}, paused)
             self.assertEqual({each.default_status.value for each in others}, {"RUNNING"}, paused)

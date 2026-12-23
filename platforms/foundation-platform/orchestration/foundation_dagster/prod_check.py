@@ -64,7 +64,7 @@ artifact, where a worker reads them with gh.
   list of names: every schedule, and every sensor with a target (a job or an asset selection: the automation sensors).
   A sensor with none (the alarms, an observer, a sweep) starts no run and is never touched. `action` list (the
   default) reads each one's state and its code default; stop stops each one running; start starts each one stopped;
-  reset hands each one's state back to its code (dagster.automation.paused: STOPPED while December's pause holds), so
+  reset hands each one's state back to its code (instigators.py: what builds data is STOPPED while dagster.automation.paused holds), so
   the commit that lowers the flag alone restarts them all. With `name` the action takes that one alone (owner 2026-12-21:
   a lane the pause holds runs once by its own automation, as a lane by edition must: its editions, each edition's
   export and the commit are three steps its sensors order). Its mutations (INSTIGATOR_MUTATIONS) are those six alone;

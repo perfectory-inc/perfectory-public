@@ -110,11 +110,11 @@ class TheCleanup(unittest.TestCase):
 
 @unittest.skipIf(dagster is None, "needs dagster")
 class TheDefinitions(unittest.TestCase):
-    def test_the_job_launch_run_names_has_run_tags_and_the_sensor_is_paused_with_the_rest(self):
+    def test_the_job_launch_run_names_has_run_tags_and_the_sensor_starts_while_the_lanes_are_paused(self):
         platform = json.loads(json.dumps(PLATFORM))
         platform["dagster"]["automation"]["paused"] = True
         defs = event_log_cleanup.definitions(platform)
         [job], [sensor] = defs.jobs, defs.sensors
         self.assertEqual(job.name, "event_log_cleanup_job")
         self.assertEqual(sensor.run_tags, event_log_cleanup.run_tags(platform))
-        self.assertEqual(sensor.default_status, dagster.DefaultSensorStatus.STOPPED)
+        self.assertEqual(sensor.default_status, dagster.DefaultSensorStatus.RUNNING)

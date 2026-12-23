@@ -2,7 +2,7 @@
 by default, and nobody saw it until the data API that reads it was raised): each lane of the contract that has never
 succeeded (no asset of its job was ever materialized, or Dagster holds no asset of it) or whose sensors that start it
 (LANE_SENSORS) are not all running, with their states and code defaults (dagster.automation.paused sets every default
-while December's pause holds), then the lists of both. It reads; no arguments. Its own module because prod_check.py
+of a lane while it holds), then the lists of both. It reads; no arguments. Its own module because prod_check.py
 is at the file line limit; prod_check hands it its GraphQL and instigator readers."""
 
 # Each lane's materializations, newest first: the one query lanes-unproven reads.
