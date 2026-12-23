@@ -5,8 +5,8 @@ import {
 } from "@/lib/map/vector-tile-manifest";
 
 /**
- * The cross-origin hosts the browser reads map and panel data from directly. proxy.ts's CSP
- * `connect-src` and the root layout's preconnect hints both read this one list, so a hint can
+ * The cross-origin hosts the browser reads map data, panel data and photos from directly. proxy.ts's CSP
+ * (`connect-src`, `img-src`) and the root layout's preconnect hints read this one list, so a hint can
  * never name an origin the page is not allowed to fetch.
  */
 export function browserDataOrigins() {
@@ -15,7 +15,7 @@ export function browserDataOrigins() {
     tiles: resolveVectorTileAllowedOrigins(),
     // The admin edit overlay is read alongside the tiles.
     mapEdits: new URL(env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL).origin,
-    // The panels' by-PNU edges, each its own lane.
+    // The panels' by-PNU edges, each its own lane; every photo is served beside the parcels (parcelMediaStore).
     parcels: new URL(env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL).origin,
     buildings: new URL(env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL).origin,
     unitPrices: new URL(env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL).origin,
@@ -25,8 +25,8 @@ export function browserDataOrigins() {
   };
 }
 
-/** Every data origin, for `connect-src`, each once: the gateways share one front door. */
-export function connectSrcDataOrigins(): string[] {
+/** Every data origin, for `connect-src` and `img-src`, each once: the gateways share one front door. */
+export function readDataOrigins(): string[] {
   const o = browserDataOrigins();
   return [
     ...new Set([

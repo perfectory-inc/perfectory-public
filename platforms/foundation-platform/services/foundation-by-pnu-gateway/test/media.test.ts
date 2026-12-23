@@ -156,31 +156,105 @@ it("the building lane does not serve media (only the parcel edge does)", async (
 	}
 });
 
-// A customer's listing photo is public only while a published listing names it: the listing service puts its marker
-// at a publish and deletes it at a close, and the edge serves the photo only while the marker is there, for a short
-// time (no purge), checking the marker on a miss of its cache alone.
-it("serves a listing photo only while its marker is there, kept a short time", async () => {
-	const runtime = await startGateway("parcel");
-	try {
+// A customer's listing photo is public only while a published listing names it (its marker, which the listing service puts
+// at a publish and deletes at a close), and only at the contract's display sizes. The file as it was put is never served:
+// its address answers 404 to everyone but the edge's own transformation, whose request names the marker's version.
+describe("a listing photo", () => {
+	const PHOTO = `media/listing-photo/sha256/${HASH}.jpg`;
+	const MARKER = `${MEDIA.marked.marker_prefix}${HASH}.jpg`;
+	const { widths, fit, formats, metadata } = MEDIA.display;
+	const options = (width: number, format = "webp") => `width=${width},fit=${fit},format=${format},metadata=${metadata}`;
+	const sized = (named: string) => `${MEDIA.marked.sized_prefix}${named}/${PHOTO}`;
+	const SMALL = new Uint8Array([0x52, 0x49, 0x46, 0x46]);
+
+	let runtime: Miniflare | undefined;
+	let asked: string[] = [];
+	let answer: () => Response;
+
+	beforeEach(async () => {
+		asked = [];
+		answer = () => new Response(SMALL, { headers: { "Content-Type": "image/webp", "X-Source": "said" } });
+		// Stands for Cloudflare's transformation: it reads the source from this Worker, then answers a size of it.
+		runtime = await startGateway("parcel", {
+			outbound: async (url) => {
+				asked.push(url);
+				const source = await runtime?.dispatchFetch(url);
+				if (source?.status !== 200) return new Response(null, { status: 404 });
+				expect(new Uint8Array(await source.arrayBuffer())).toEqual(BYTES);
+				return answer();
+			},
+		});
 		const bucket = await runtime.getR2Bucket(BINDING);
-		const photo = `media/listing-photo/sha256/${HASH}.jpg`;
-		const marker = `${MEDIA.marked.marker_prefix}${HASH}.jpg`;
-		await bucket.put(photo, BYTES, { httpMetadata: { contentType: "image/jpeg" } });
-		const get = () => runtime.dispatchFetch(`https://catalog.example.test/${photo}`);
+		await bucket.put(PHOTO, BYTES, { httpMetadata: { contentType: "image/jpeg" } });
+	});
 
-		expect((await get()).status).toBe(404);
+	afterEach(async () => {
+		await runtime?.dispose();
+	});
 
-		await bucket.put(marker, new Uint8Array());
-		const shown = await get();
-		expect(shown.status).toBe(200);
-		expect(shown.headers.get("cache-control")).toBe(MEDIA.marked.cache_control);
-		expect(new Uint8Array(await shown.arrayBuffer())).toEqual(BYTES);
-
-		// The pending upload and the marker itself are never served.
-		for (const key of ["media/listing-photo/pending/u_1", marker]) {
-			expect((await runtime.dispatchFetch(`https://catalog.example.test/${key}`)).status, key).toBe(404);
-		}
-	} finally {
-		await runtime.dispose();
+	async function get(path: string, init?: Parameters<Miniflare["dispatchFetch"]>[1]) {
+		if (runtime === undefined) throw new Error("Miniflare did not start");
+		return runtime.dispatchFetch(`https://catalog.example.test/${path}`, init);
 	}
+
+	it("is served at a contract size while its marker is there, and made once", async () => {
+		expect((await get(sized(options(400)))).status).toBe(404);
+		expect(asked).toEqual([]);
+
+		await (await runtime?.getR2Bucket(BINDING))?.put(MARKER, new Uint8Array());
+		for (const pass of ["made", "kept"]) {
+			const shown = await get(sized(options(400)));
+			expect(shown.status, pass).toBe(200);
+			expect(shown.headers.get("content-type"), pass).toBe("image/webp");
+			expect(shown.headers.get("cache-control"), pass).toBe(MEDIA.marked.cache_control);
+			expect(shown.headers.get("x-source"), pass).toBeNull();
+			expect(new Uint8Array(await shown.arrayBuffer()), pass).toEqual(SMALL);
+		}
+		expect(asked).toHaveLength(1);
+		for (const format of formats) {
+			for (const width of widths.filter((each) => each <= (format.max_width ?? each))) {
+				expect((await get(sized(options(width, format.format)))).status, `${format.format} ${width}`).toBe(200);
+			}
+		}
+	});
+
+	it("never serves its file, whatever the request says it is", async () => {
+		const bucket = await runtime?.getR2Bucket(BINDING);
+		await bucket?.put(MARKER, new Uint8Array());
+		const etag = (await bucket?.head(PHOTO))?.httpEtag ?? "";
+		for (const [path, headers] of [
+			[PHOTO, {}],
+			[PHOTO, { Via: "1.1 image-resizing-proxy", "User-Agent": "Cloudflare-Image-Resizing" }],
+			[PHOTO, { "If-None-Match": etag }],
+			[`${PHOTO}?version=`, {}],
+			[`${PHOTO}?version=null`, {}],
+			[`${PHOTO}?version=undefined`, {}],
+			[MARKER, {}],
+			["media/listing-photo/pending/u_1", {}],
+		] as const) {
+			expect((await get(path, { headers })).status, path).toBe(404);
+			expect((await get(path, { headers, method: "HEAD" })).status, path).toBe(404);
+		}
+		// A size nobody may ask for: another width, another option, the metadata kept, a query.
+		for (const named of [
+			options(401),
+			options(1920, "avif"),
+			options(400).replace(",metadata=none", ""),
+			options(400).replace("metadata=none", "metadata=keep"),
+			options(400).replace("webp", "jpeg"),
+		]) {
+			expect((await get(sized(named))).status, named).toBe(404);
+		}
+		expect((await get(`${sized(options(400))}?x=1`)).status).toBe(404);
+		expect(asked).toEqual([]);
+	});
+
+	it("answers 502 and keeps nothing when the size was not made", async () => {
+		await (await runtime?.getR2Bucket(BINDING))?.put(MARKER, new Uint8Array());
+		answer = () => new Response("quota", { status: 429 });
+		const failed = await get(sized(options(400)));
+		expect([failed.status, failed.headers.get("cache-control")]).toEqual([502, "no-store"]);
+		answer = () => new Response(SMALL, { headers: { "Content-Type": "image/webp" } });
+		expect((await get(sized(options(400)))).status).toBe(200);
+	});
 });
