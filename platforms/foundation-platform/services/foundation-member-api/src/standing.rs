@@ -9,7 +9,8 @@
 //! - Every business a member represents is asked of the tax office (상태조회) in batches; a change of its standing is
 //!   kept (`member.business_standing`), and a closed one's memberships end. A suspended one stays: its membership
 //!   answer says `suspended` and the listing service takes no new listing for it, as for an office the roster holds
-//!   as 휴업. A number the tax office does not know is only counted.
+//!   as 휴업. A number the tax office does not know, or leaves out, is only counted: the standing last kept stands, so
+//!   a suspended business does not open again on it.
 //! - A business a member joined on the tax office's word is decided again by its trade name: when its claim's place and
 //!   동·층·호 are an open roster office's today and its trade name holds a broker office's word, the membership ends (a
 //!   broker office joins as an office). Who the roster's 대표 is was not kept, and staff's decisions stand.
@@ -290,12 +291,13 @@ async fn check_offices(pool: &PgPool, report: &mut StandingReport) -> anyhow::Re
     Ok(())
 }
 
-const fn standing_name(standing: &Registered) -> &'static str {
+/// The standing kept of what the tax office said; none when it does not know the number, which says nothing of it.
+const fn standing_name(standing: &Registered) -> Option<&'static str> {
     match standing {
-        Registered::Open => "open",
-        Registered::Suspended => "suspended",
-        Registered::Closed => "closed",
-        Registered::NoMatch => "unregistered",
+        Registered::Open => Some("open"),
+        Registered::Suspended => Some("suspended"),
+        Registered::Closed => Some("closed"),
+        Registered::NoMatch => None,
     }
 }
 
@@ -335,19 +337,22 @@ async fn check_businesses(
 }
 
 /// Keeps what the tax office said of `business_id` when it changed, and ends a closed business's memberships: whether
-/// it changed (0 or 1) and how many memberships ended. The daily run and a listing's own ask ([`ask_now`]) both keep
-/// through it.
+/// it changed (0 or 1) and how many memberships ended. A number it does not know keeps nothing. The daily run and a
+/// listing's own ask ([`ask_now`]) both keep through it.
 async fn keep(
     tx: &mut PgConnection,
     business_id: Uuid,
     standing: &Registered,
 ) -> anyhow::Result<(u64, u64)> {
+    let Some(name) = standing_name(standing) else {
+        return Ok((0, 0));
+    };
     let kept = sqlx::query(
         "INSERT INTO member.business_standing (business_id, standing) SELECT $1, $2 \
          WHERE $2 IS DISTINCT FROM (SELECT standing FROM member.business_standing_current WHERE business_id = $1)",
     )
     .bind(business_id)
-    .bind(standing_name(standing))
+    .bind(name)
     .execute(&mut *tx)
     .await?;
     let ended = if matches!(standing, Registered::Closed) {
@@ -360,8 +365,9 @@ async fn keep(
 
 /// The standing of `business_id` as the tax office says it now, asked when a member lists for it.
 ///
-/// It is kept as the daily run keeps it (a closed one's memberships end). When the tax office does not answer in time
-/// or fails, the standing the daily run last kept (`unknown` when none was): the member waits no longer than the ask.
+/// It is kept as the daily run keeps it (a closed one's memberships end). When the tax office does not know the number,
+/// does not answer in time or fails, the standing last kept (`unknown` when none was): the member waits no longer than
+/// the ask.
 /// `None` when there is no such business.
 ///
 /// # Errors
@@ -386,7 +392,9 @@ pub async fn ask_now(
                 let mut tx = pool.begin().await?;
                 keep(&mut tx, business_id, &standing).await?;
                 tx.commit().await?;
-                return Ok(Some(standing_name(&standing)));
+                if let Some(name) = standing_name(&standing) {
+                    return Ok(Some(name));
+                }
             }
             // The registry's errors name no key (business.rs ask).
             Err(error) => {
@@ -404,7 +412,6 @@ pub async fn ask_now(
         Some("open") => "open",
         Some("suspended") => "suspended",
         Some("closed") => "closed",
-        Some("unregistered") => "unregistered",
         _ => "unknown",
     }))
 }
@@ -441,8 +448,7 @@ async fn end_business(tx: &mut PgConnection, business_id: Uuid) -> anyhow::Resul
 /// `GET /v1/businesses/{business_id}/standing`: the tax office's standing of the business now ([`ask_now`]).
 ///
 /// The listing service asks it before a business lists or submits for review: `{"standing": …}`, one of `open`,
-/// `suspended`, `closed`, `unregistered` and `unknown` (no answer now and none kept), `404` when there is no such
-/// business. A GET that keeps what it heard, as the daily run would: asking twice keeps nothing twice.
+/// `suspended`, `closed` and `unknown` (nothing known now and nothing kept), `404` when there is no such business. A GET that keeps what it heard, as the daily run would: asking twice keeps nothing twice.
 pub async fn business_standing(
     axum::extract::State(state): axum::extract::State<crate::AppState>,
     axum::extract::Path(business_id): axum::extract::Path<Uuid>,

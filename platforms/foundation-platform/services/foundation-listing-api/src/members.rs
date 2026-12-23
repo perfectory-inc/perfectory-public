@@ -152,8 +152,7 @@ impl Members {
     }
 
     /// What the tax office says of the business `business` now (`GET /v1/businesses/{b}/standing`, which asks it and
-    /// answers the standing last kept when it does not answer in time): `open`, `suspended`, `closed`, `unregistered`
-    /// or `unknown`; `None` when the member service gave no such answer, and the listing goes on the membership's own
+    /// answers the standing last kept when it says nothing of the number): `open`, `suspended`, `closed` or `unknown`; `None` when the member service gave no such answer, and the listing goes on the membership's own
     /// word, as before this ask.
     pub async fn standing(&self, business: Uuid) -> Option<String> {
         let response = self
