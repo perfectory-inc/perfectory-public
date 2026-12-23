@@ -23,6 +23,11 @@ class IdentityOnAws(unittest.TestCase):
     def test_every_kind_of_stored_password_opens(self) -> None:
         source = (aws_stack.STACK / "identity.tf").read_text(encoding="utf-8")
         self.assertIn('{ name = "ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_VERIFIERS", value = "bcrypt,argon2" }', source)
+        made = dict(re.findall(r'"ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_HASHER_(\w+)", value = "(\w+)"', source))
+        self.assertEqual(made["ALGORITHM"], "argon2id")
+        # OWASP's least for argon2id.
+        self.assertGreaterEqual(int(made["MEMORY"]), 19456)
+        self.assertGreaterEqual(int(made["TIME"]), 2)
 
     def test_no_apply_can_make_a_second_master_key(self) -> None:
         made = [address for address in dict(aws_stack.blocks()) if "identity_masterkey" in address]
