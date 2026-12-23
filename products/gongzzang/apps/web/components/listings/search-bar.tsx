@@ -63,7 +63,7 @@ function DataApiSearch() {
   const showList = open && query !== "";
 
   return (
-    <div className="relative w-full max-w-md">
+    <div className="relative w-full">
       <Input
         type="search"
         role="combobox"
@@ -167,7 +167,7 @@ function ResultButton({ label, onClick }: { label: string; onClick: () => void }
       <button
         type="button"
         onClick={onClick}
-        className="w-full px-3 py-2 text-left text-sm text-ink hover:bg-surface-soft"
+        className="min-h-11 w-full px-3 py-2 text-left text-body-sm text-ink hover:bg-surface-soft"
       >
         {label}
       </button>

@@ -6,6 +6,7 @@ import { ComplexFilterBar } from "@/components/complexes/complex-filter-bar";
 import { ComplexPager } from "@/components/complexes/complex-pager";
 import { ComplexRow } from "@/components/complexes/complex-row";
 import { ComplexSearchBar } from "@/components/complexes/complex-search-bar";
+import { BrowseHeader } from "@/components/layout/browse-header";
 import { COMPLEX_PAGE_SIZE, type ComplexesResponse } from "@/lib/complexes/api";
 import { useComplexFilters } from "@/lib/complexes/use-complex-filters";
 import { useComplexesQuery } from "@/lib/complexes/use-complexes-query";
@@ -29,15 +30,9 @@ export function ComplexList() {
 
   return (
     <div className="flex h-full flex-col bg-canvas">
-      <header className="flex items-center justify-between gap-6 px-6 py-4">
-        <h1 className="whitespace-nowrap text-title-lg font-semibold text-ink">
-          {t("page.title")}
-        </h1>
-        <div className="max-w-md flex-1">
-          <ComplexSearchBar value={filters.q} onSearch={setSearch} />
-        </div>
-      </header>
-      <Separator />
+      <BrowseHeader title={t("page.title")}>
+        <ComplexSearchBar value={filters.q} onSearch={setSearch} />
+      </BrowseHeader>
       <ComplexFilterBar
         filters={filters}
         total={page?.total}

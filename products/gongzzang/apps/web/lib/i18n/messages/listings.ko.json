@@ -37,6 +37,10 @@
       "price_per_m2": "공시지가",
       "has_building": "건물",
       "any": "전체",
+      "count": "매물 {count, number}건",
+      "clear": "모두 지우기",
+      "show": "매물 보기",
+      "showCount": "매물 {count, number}건 보기",
       "minValueAria": "최소값",
       "maxValueAria": "최대값"
     },

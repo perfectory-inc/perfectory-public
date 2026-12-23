@@ -2,6 +2,7 @@ import type { Route } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import { MemberMenu } from "@/components/layout/member-menu";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { fetchServerMembership } from "@/lib/members/membership-server";
 import { API, ROUTES } from "@/lib/routes";
@@ -18,6 +19,10 @@ const BOOKMARKS_ROUTE = ROUTES.me.bookmarks as Route;
 const MY_LISTINGS_ROUTE = ROUTES.me.listings as Route;
 const PROFILE_ROUTE = ROUTES.profile as Route;
 const LOGIN_ROUTE = ROUTES.login as Route;
+
+/** A link is as tall as the header, so all of it can be pressed. */
+const LINK = "flex h-11 min-w-11 items-center text-body-sm";
+const MENU_LINK = `${LINK} text-muted max-md:w-full max-md:px-4`;
 
 /**
  * The site's frame: its header and one viewport. A signed-in visitor (`session`) is guided to finish joining and sees
@@ -53,42 +58,40 @@ export async function SiteFrame({
       {/* One viewport: the header and the page share it, so a page that fills its height (the maps) does
           not run a header's height past the screen and grow a second, page-level scrollbar. */}
       <div className="flex h-dvh flex-col">
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-5 border-b border-hairline px-4 py-2">
+        <header className="flex shrink-0 items-center justify-between gap-x-5 border-b border-hairline px-4">
           <nav className="flex items-center gap-5" aria-label={t("nav.label")}>
-            <Link href={LISTINGS_ROUTE} className="text-sm font-medium text-ink">
+            <Link href={LISTINGS_ROUTE} className={`${LINK} font-medium text-ink`}>
               {t("brandName")}
             </Link>
-            <Link href={LISTINGS_ROUTE} className="text-sm text-muted">
+            <Link href={LISTINGS_ROUTE} className={`${LINK} text-muted`}>
               {t("nav.listings")}
             </Link>
-            <Link href={COMPLEXES_ROUTE} className="text-sm text-muted">
+            <Link href={COMPLEXES_ROUTE} className={`${LINK} text-muted`}>
               {t("nav.complexes")}
             </Link>
-            {session ? (
-              <>
-                <Link href={BOOKMARKS_ROUTE} className="text-sm text-muted">
-                  {t("nav.bookmarks")}
-                </Link>
-                <Link href={MY_LISTINGS_ROUTE} className="text-sm text-muted">
-                  {t("nav.myListings")}
-                </Link>
-              </>
-            ) : null}
           </nav>
           {session ? (
-            <div className="flex items-center gap-5">
+            <div className="flex items-center md:gap-3">
               <NotificationBell />
-              <Link href={PROFILE_ROUTE} className="text-sm text-muted">
-                {tProfile("title")}
-              </Link>
-              <form action={API.auth.logout} method="POST">
-                <button type="submit" className="text-sm text-muted">
-                  {tProfile("logoutButton")}
-                </button>
-              </form>
+              <MemberMenu>
+                <Link href={BOOKMARKS_ROUTE} className={MENU_LINK}>
+                  {t("nav.bookmarks")}
+                </Link>
+                <Link href={MY_LISTINGS_ROUTE} className={MENU_LINK}>
+                  {t("nav.myListings")}
+                </Link>
+                <Link href={PROFILE_ROUTE} className={MENU_LINK}>
+                  {tProfile("title")}
+                </Link>
+                <form action={API.auth.logout} method="POST">
+                  <button type="submit" className={MENU_LINK}>
+                    {tProfile("logoutButton")}
+                  </button>
+                </form>
+              </MemberMenu>
             </div>
           ) : (
-            <Link href={LOGIN_ROUTE} className="text-sm font-medium text-ink">
+            <Link href={LOGIN_ROUTE} className={`${LINK} font-medium text-ink`}>
               {t("nav.login")}
             </Link>
           )}

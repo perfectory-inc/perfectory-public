@@ -5,6 +5,8 @@ import { useState } from "react";
 import { FilterBar } from "@/components/listings/filter-bar";
 import { ListingCardList } from "@/components/listings/listing-card-list";
 import { ListingMap } from "@/components/listings/listing-map";
+import { useListingCount } from "@/lib/listings/use-listings-query";
+import { useListingsStore } from "@/stores/listings";
 
 const VIEWS = ["map", "list", "filters"] as const;
 
@@ -15,6 +17,9 @@ const VIEWS = ["map", "list", "filters"] as const;
 export function ListingsBrowse({ naverMapsClientId }: { naverMapsClientId: string }) {
   const t = useTranslations("listings.page.views");
   const [view, setView] = useState<(typeof VIEWS)[number]>("map");
+  const listed = useListingCount();
+  const filtered = useListingsStore((state) => Object.keys(state.filters).length);
+  const counts = { map: undefined, list: listed, filters: filtered || undefined };
   const over = (name: (typeof VIEWS)[number]) =>
     `overflow-y-auto bg-canvas max-md:z-10 max-md:[grid-area:1/1] ${view === name ? "" : "max-md:hidden"}`;
   return (
@@ -24,7 +29,7 @@ export function ListingsBrowse({ naverMapsClientId }: { naverMapsClientId: strin
           aria-label={t("filters")}
           className={`border-b border-hairline md:col-span-2 ${over("filters")}`}
         >
-          <FilterBar />
+          <FilterBar onShow={() => setView("list")} />
         </section>
         <section aria-label={t("map")} className="relative min-h-0 max-md:[grid-area:1/1]">
           <ListingMap naverMapsClientId={naverMapsClientId} />
@@ -48,6 +53,7 @@ export function ListingsBrowse({ naverMapsClientId }: { naverMapsClientId: strin
             }`}
           >
             {t(name)}
+            {counts[name] !== undefined && ` ${counts[name].toLocaleString("ko-KR")}`}
           </button>
         ))}
       </nav>

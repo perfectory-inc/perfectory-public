@@ -199,7 +199,7 @@ describe("parcel panel sections", () => {
     expect(screen.getByRole("heading", { level: 4, name: "기타" })).toBeTruthy();
     expect(screen.getByText("시험층/공장설립제한지역")).toBeTruthy();
     expect(screen.getByText("외 2개 구역")).toBeTruthy();
-    expect(screen.getByText("일부 구역 수집 대기: 보전·준보전산지·관리지역")).toBeTruthy();
+    expect(screen.getByText("아직 준비 중인 구역: 보전·준보전산지·관리지역")).toBeTruthy();
   });
 
   it("leaves the map zones out when the lane has no document for the parcel", async () => {
