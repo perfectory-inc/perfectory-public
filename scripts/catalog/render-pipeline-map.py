@@ -131,7 +131,7 @@ def render(graph: dict, catalog: dict) -> str:
     lines += ['- '+md(note) for note in graph['migration_notes']]
     lines += ['', '## 갱신 방법', '',
               '원천 카탈로그·레이크하우스 계약·마이그레이션을 변경하면 그래프도 함께 갱신합니다.',
-              '`pipeline-graph-covers-every-dataset.sh`가 세 집합과 중복·엣지 끝점을 대조하고,',
+              '`scripts/catalog/pipeline_graph.py`가 세 집합과 중복·엣지 끝점을 대조하고,',
               '`render-pipeline-map.py --check`가 이 문서와 API 예제가 정본에서 생성된 바이트인지 확인합니다.', '']
     return '\n'.join(line.rstrip() for line in lines)
 

@@ -40,13 +40,9 @@ pub mod building_hub_bulk_collection_plan;
 pub mod building_hub_bulk_ingest;
 pub mod bulk_streaming_bronze;
 pub mod content_spool;
-pub mod ingestion_run_recovery;
-pub mod national_data_collection_rollout_approval_check;
 pub mod page_collector;
 pub mod provider_acquisition_import;
 pub mod provider_acquisition_plan;
-pub mod public_data_bronze_lane_orchestrator;
-pub mod public_data_bronze_lane_registry;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod recording_ledger;
 pub mod rt_molit_real_transaction_collect;

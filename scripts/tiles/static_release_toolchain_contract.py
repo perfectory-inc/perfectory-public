@@ -177,10 +177,6 @@ def current_platform_key() -> str:
     return f"{system}-{machine}"
 
 
-def expected_banner(tool: Mapping[str, Any]) -> str:
-    return f'{tool["banner_prefix"]}{tool["version"]}{tool["banner_suffix"]}'
-
-
 def image_ref(contract: Mapping[str, Any], distribution_name: str) -> str:
     distributions = _mapping(contract["distributions"], "distributions")
     distribution = _mapping(distributions[distribution_name], distribution_name)

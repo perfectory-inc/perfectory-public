@@ -16,7 +16,7 @@ const REVIEWER_TOKEN: &str = "synthetic-reviewer-token";
 const ADJUDICATOR_TOKEN: &str = "synthetic-adjudicator-token";
 const ITEM: &str = "00000000-0000-5000-8000-000000000001";
 const PNU: &str = "9999930100100010000";
-// Synthetic 법정동 codes in the repository-reserved 99999 namespace (public-fixture-safety).
+// Synthetic 법정동 codes in the repository-reserved 99999 namespace (public-repository-safety).
 const OLD_DONG: &str = "9999910100";
 const NEW_DONG: &str = "9999930100";
 
@@ -384,7 +384,6 @@ async fn store_refusals_answer_with_their_own_status() -> Result<(), Box<dyn Err
             StatusCode::CONFLICT,
         ),
         (StewardshipError::ItemNotFound, StatusCode::NOT_FOUND),
-        (StewardshipError::ReadOnly, StatusCode::CONFLICT),
         (
             StewardshipError::Persistence("db down".to_owned()),
             StatusCode::INTERNAL_SERVER_ERROR,

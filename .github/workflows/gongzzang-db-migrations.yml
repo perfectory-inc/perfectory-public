@@ -121,11 +121,10 @@ jobs:
             ~/.cargo/bin/cargo-sqlx
           key: sqlx-cli-0.8.6-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
 
-      - name: Install sqlx-cli + postgres client
+      - name: Install sqlx-cli
         env:
           SQLX_CLI_CACHED: ${{ steps.sqlx-cli.outputs.cache-hit }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" postgresql-client
           if [ "${SQLX_CLI_CACHED}" != true ]; then
             cargo install sqlx-cli --version 0.8.6 --locked --no-default-features --features postgres,rustls
           fi

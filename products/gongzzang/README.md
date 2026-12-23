@@ -46,13 +46,11 @@ cargo run -p gongzzang-api    # API 서버 — API_LISTEN_ADDR, 기본 0.0.0.0:8
 pnpm dev                      # 프론트엔드 — turbo run dev → apps/web `next dev`
 ```
 
-CI 와 같은 Rust 검증(형식 + clippy + 2단계 시험, Docker 필요) — 모노레포 루트에서:
+CI 와 같은 Rust 검증(형식 + clippy + 2단계 시험) — 모노레포 루트에서:
 
 ```bash
-bash scripts/verify/cargo-verify.sh products/gongzzang
+cargo xtask verify gongzzang
 ```
-
-(이 디렉터리에서는 `bash ../../scripts/verify/cargo-verify.sh products/gongzzang`.)
 
 ## 워크스페이스 구조
 
@@ -64,7 +62,7 @@ Cargo 워크스페이스 멤버의 정본은 [`Cargo.toml`](./Cargo.toml) `[work
   운영(감사 기록·아웃박스 이벤트·관리자 조치·사업자 확인·매물 검토·
   매물 신고·추천 콘텐츠·시스템 경보)
 - 지원 크레이트 — `gongzzang-persistence`·`gongzzang-outbox`·`foundation-platform-client`·
-  `product-identity-infrastructure`·`circuit-breaker`·`repo-guard`
+  `product-identity-infrastructure`·`circuit-breaker`
   (+ hakari `gongzzang-workspace-hack`)
 - `services/` — [`gongzzang-api`](./services/gongzzang-api/README.md)(HTTP API)
 

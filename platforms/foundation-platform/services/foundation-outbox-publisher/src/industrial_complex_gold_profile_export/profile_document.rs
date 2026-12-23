@@ -154,7 +154,7 @@ mod tests {
     use super::{build, build_with_facts, DocumentFacts, GoldSnapshotProvenance};
 
     // Snapshot ids here sit in the repository-reserved synthetic namespace
-    // (`scripts/guard/public-fixture-safety.py`), not the production values: a real Iceberg
+    // (`tools/semgrep/rules/public-repository-safety.yml`), not the production values: a real Iceberg
     // snapshot id is a 19-digit integer and is indistinguishable by shape from a parcel number.
     fn provenance() -> GoldSnapshotProvenance {
         GoldSnapshotProvenance {

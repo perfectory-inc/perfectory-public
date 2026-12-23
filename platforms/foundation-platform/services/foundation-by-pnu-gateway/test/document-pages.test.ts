@@ -21,7 +21,7 @@ import {
 // entry's own member and answers the PNU's path; page n follows it in the body, found by the pack
 // header's pages table, and answers `<pnu>/<n>`. The 2026-10-28 stop it ends: one building
 // document of 268,404 compressed bytes refused the whole building lane. PNUs sit in the
-// repository-reserved synthetic namespace (scripts/guard/public-fixture-safety.py).
+// repository-reserved synthetic namespace (tools/semgrep/rules/public-repository-safety.yml).
 const UNIT = "9999900000";
 const PAGED = "9999900000100010000";
 const WHOLE = "9999900000100000000";

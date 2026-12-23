@@ -1,22 +1,21 @@
 //! The hourly digest of the audit record and its public witness.
 //!
-//! The unit runs three steps; the middle one is root's, because the witness key is root's. They
-//! share the unit's `RUNTIME_DIRECTORY` (`<dir>` below), which systemd makes for the run.
+//! The Dagster asset `audit/digest` (audit.py) runs three steps. They share `RUNTIME_DIRECTORY` (`<dir>`
+//! below), a scratch directory it makes for the run.
 //!
-//! 1. `prepare-audit-digest` (this binary, as the service user): keeps the next digest
+//! 1. `prepare-audit-digest` (this binary): keeps the next digest
 //!    (`audit.make_digest`; its trigger checks it against the rows), then writes the bytes of every
 //!    digest not yet witnessed, oldest first, to `<dir>/pending/<digest_no>.txt` — normally the one
 //!    just made, or also one whose upload failed an hour before. On the weekly check it first runs
 //!    `audit.verify_all` and writes every witnessed digest and its bundle under `<dir>/verify/`.
-//! 2. `audit-witness.sh <dir>` (root, from the control checkout): signs each pending digest with the
-//!    witness key using the pinned cosign, which puts the entry in the public Rekor log and answers
-//!    the bundle, `<dir>/pending/<digest_no>.bundle.json`; on the weekly check it verifies every
+//! 2. audit.py signs each pending digest with the witness key using the pinned cosign, which puts the
+//!    entry in the public Rekor log and answers the bundle, `<dir>/pending/<digest_no>.bundle.json`; on the weekly check it verifies every
 //!    bundle under `verify/` against Rekor.
 //! 3. `record-audit-digest` (this binary): keeps each bundle as its digest's witness
 //!    (`audit.witness_digest`, which refuses a bundle for another hash).
 //!
 //! The digest is kept before it is uploaded, so a failed upload is retried with the same digest; one
-//! range never has two. Only the digest's hash leaves the host: no name, no row, no object id.
+//! range never has two. Only the digest's hash goes public: no name, no row, no object id.
 
 use std::path::{Path, PathBuf};
 
@@ -34,7 +33,7 @@ fn run_directory() -> anyhow::Result<PathBuf> {
     match settings::one("RUNTIME_DIRECTORY")? {
         // systemd may name several, separated by colons; the unit names one.
         Some(dirs) => Ok(PathBuf::from(dirs.split(':').next().unwrap_or(&dirs))),
-        None => bail!("RUNTIME_DIRECTORY is not set: the digest steps run inside foundation-audit-digest.service"),
+        None => bail!("RUNTIME_DIRECTORY is not set: the Dagster asset audit/digest sets it"),
     }
 }
 

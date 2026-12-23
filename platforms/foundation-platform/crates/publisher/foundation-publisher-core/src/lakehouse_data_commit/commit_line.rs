@@ -12,9 +12,7 @@ const CURRENT_RECORDS: &str = "current_records";
 /// The materialization metadata entries of what the last commit wrote: the share
 /// of the table's bytes it added and, when it says how many keys it changed, the share of the table's
 /// rows those are. Shown on every commit, not judged: a write that rewrites far more than it changed
-/// shows as the first far above the second. They replace a bound no one measured (the acceptance
-/// gate `write_amplification`, at most 10 times the key share, read by a host job that no longer
-/// runs; 2026-12-18).
+/// shows as the first far above the second.
 const ADDED_BYTES_SHARE: &str = "added_bytes_share";
 const KEYS_CHANGED_SHARE: &str = "keys_changed_share";
 

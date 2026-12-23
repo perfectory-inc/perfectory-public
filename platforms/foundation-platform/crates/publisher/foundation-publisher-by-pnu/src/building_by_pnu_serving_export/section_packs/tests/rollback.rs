@@ -7,15 +7,14 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{
-    changed_row, empty_row, joined, key_of, live_answering, object, pack_provenance, spark_row,
-    write_change_set, Lane, NEXT_SNAPSHOT, PNU_A, PNU_B, SNAPSHOT,
+    changed_row, empty_row, joined, key_of, object, pack_provenance, spark_row, write_change_set,
+    Lane, NEXT_SNAPSHOT, PNU_A, PNU_B, SNAPSHOT,
 };
 use crate::building_by_pnu_serving_export::section_packs::bake::{self, BakeConfig};
-use crate::building_by_pnu_serving_export::section_packs::equality::{self, EqualityConfig};
-use crate::building_by_pnu_serving_export::section_packs::pack_lane_tests::{latency, Work};
+use crate::building_by_pnu_serving_export::section_packs::pack_lane_tests::Work;
 use crate::building_by_pnu_serving_export::section_packs::publish::{self, PublishConfig};
 use crate::building_by_pnu_serving_export::section_packs::sections::{PackProvenance, Renderer};
-use crate::building_by_pnu_serving_export::section_packs::{inspect, monitor, sections};
+use crate::building_by_pnu_serving_export::section_packs::{inspect, sections};
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_serving_manifest_publish::previous_generation::PREVIOUS_PACK_STATE;
 use crate::by_pnu_serving_manifest_publish::{
@@ -38,7 +37,7 @@ fn generations(
 }
 
 /// Generation 1 cut over, generation 2 published over it; then the lane steps back to 1, which a
-/// preview reads whole first, a dry run names without writing, and the retention window bounds.
+/// dry run names without writing and the retention window bounds.
 #[tokio::test]
 async fn a_rollback_serves_the_previous_pack_generation_while_it_is_kept() -> anyhow::Result<()> {
     let rows = vec![spark_row()?, empty_row(PNU_B)];
@@ -49,7 +48,7 @@ async fn a_rollback_serves_the_previous_pack_generation_while_it_is_kept() -> an
     let rebaked = lane
         .bake_sections(&changed, SNAPSHOT, None, &documents, 2)
         .await?;
-    lane.publish(lane.summaries("rebake", &[&rebaked])?, SNAPSHOT, None, None)
+    lane.publish(lane.summaries("rebake", &[&rebaked])?, SNAPSHOT, None)
         .await?;
     assert_eq!(
         generations(lane.live().await?.section_packs.as_ref()),
@@ -59,30 +58,6 @@ async fn a_rollback_serves_the_previous_pack_generation_while_it_is_kept() -> an
         joined(lane.answer(PNU_A).await?)?,
         object(&changed[0], SNAPSHOT)?
     );
-
-    // The rehearsal's read: a preview serving generation 1 is held to generation 1's packs, not to
-    // what the lane serves now.
-    // A pack lane is read by its pack keys.
-    let pnus = vec![key_of(PNU_A), key_of(PNU_B)];
-    let previous = live_answering(&rows, 200, 0, |body| body).await?;
-    let held = monitor::check_at(
-        &lane.store,
-        &previous.uri(),
-        &pnus,
-        3_000.0,
-        &monitor::Target::Generation(1),
-    )
-    .await?;
-    assert!(held.passed, "{held:?}");
-    let against_live = monitor::check_at(
-        &lane.store,
-        &previous.uri(),
-        &pnus,
-        3_000.0,
-        &monitor::Target::Served,
-    )
-    .await?;
-    assert_eq!(against_live.drifted_from_served, vec![key_of(PNU_A)]);
 
     let config = |dry_run| RollbackConfig {
         output: lane.output(),
@@ -148,7 +123,7 @@ async fn a_rollback_over_a_pack_format_change_asks_the_gateway_first() -> anyhow
     let rebaked = lane
         .bake_sections(&rows, SNAPSHOT, None, &documents, 2)
         .await?;
-    lane.publish(lane.summaries("rebake", &[&rebaked])?, SNAPSHOT, None, None)
+    lane.publish(lane.summaries("rebake", &[&rebaked])?, SNAPSHOT, None)
         .await?;
     let contract = crate::by_pnu_gateway_contract::section_pack_policy()?.format_version;
     let earlier = contract - 1;
@@ -210,7 +185,7 @@ async fn a_rollback_over_a_pack_format_change_asks_the_gateway_first() -> anyhow
 }
 
 /// A lane that has only ever had one pack generation (the building lane, 2026-10-18): its previous
-/// pack state is that generation without its newest patch, which the preview serves as the base.
+/// pack state is that generation without its newest patch.
 #[tokio::test]
 async fn a_lane_of_one_generation_rolls_back_its_newest_pack_patch() -> anyhow::Result<()> {
     let rows = vec![spark_row()?, empty_row(PNU_B)];
@@ -235,7 +210,6 @@ async fn a_lane_of_one_generation_rolls_back_its_newest_pack_patch() -> anyhow::
         Some(lane.summaries("patch", &[&patch])?),
         NEXT_SNAPSHOT,
         2,
-        None,
         Some(change_set),
     )
     .await?;
@@ -245,20 +219,6 @@ async fn a_lane_of_one_generation_rolls_back_its_newest_pack_patch() -> anyhow::
         joined(lane.answer(PNU_A).await?)?,
         object(&changed, NEXT_SNAPSHOT)?
     );
-
-    // The preview serves generation 1's base, which is the state the rollback returns to.
-    // A pack lane is read by its pack keys.
-    let pnus = vec![key_of(PNU_A), key_of(PNU_B)];
-    let base = live_answering(&rows, 200, 0, |body| body).await?;
-    let held = monitor::check_at(
-        &lane.store,
-        &base.uri(),
-        &pnus,
-        3_000.0,
-        &monitor::Target::Generation(1),
-    )
-    .await?;
-    assert!(held.passed, "{held:?}");
 
     let config = |dry_run| RollbackConfig {
         output: lane.output(),
@@ -293,11 +253,9 @@ async fn a_lane_of_one_generation_rolls_back_its_newest_pack_patch() -> anyhow::
 }
 
 /// The parcel lane's shape (2026-10-18): generation 1 carried a pack patch when generation 2
-/// replaced it, so the previous pack state is generation 1 with that patch. The preview serves that
-/// recorded state exactly (`?packs=h<name>`) and the rehearsal holds it to the state's own packs.
+/// replaced it, so the previous pack state is generation 1 with that patch.
 #[tokio::test]
-async fn the_preview_read_is_held_to_the_recorded_state_with_its_pack_patch() -> anyhow::Result<()>
-{
+async fn a_generation_replaced_with_a_patch_on_it_rolls_back_to_both() -> anyhow::Result<()> {
     let rows = vec![spark_row()?, empty_row(PNU_B)];
     let lane = Lane::serving_objects("rollback-recorded", &rows).await?;
     lane.cut_over(&rows).await?;
@@ -320,7 +278,6 @@ async fn the_preview_read_is_held_to_the_recorded_state_with_its_pack_patch() ->
         Some(lane.summaries("patch", &[&patch])?),
         NEXT_SNAPSHOT,
         2,
-        None,
         Some(change_set),
     )
     .await?;
@@ -329,13 +286,8 @@ async fn the_preview_read_is_held_to_the_recorded_state_with_its_pack_patch() ->
     let rebaked = lane
         .bake_sections(&current, NEXT_SNAPSHOT, None, &documents, 2)
         .await?;
-    lane.publish(
-        lane.summaries("rebake", &[&rebaked])?,
-        NEXT_SNAPSHOT,
-        None,
-        None,
-    )
-    .await?;
+    lane.publish(lane.summaries("rebake", &[&rebaked])?, NEXT_SNAPSHOT, None)
+        .await?;
 
     let config = |dry_run| RollbackConfig {
         output: lane.output(),
@@ -343,40 +295,9 @@ async fn the_preview_read_is_held_to_the_recorded_state_with_its_pack_patch() ->
         dry_run,
         gateway_base_url: lane.gateway.uri(),
     };
-    let (key, manifest) = check_rollback(&config(true), &lane.store).await?;
+    let (_, manifest) = check_rollback(&config(true), &lane.store).await?;
     let back = manifest.section_packs.context("packs")?;
     assert_eq!((generations(Some(&back)), back.patches.len()), (vec![1], 1));
-    let name = key
-        .rsplit('/')
-        .next()
-        .and_then(|file| file.strip_suffix(".json"))
-        .context("a history file name")?
-        .to_owned();
-
-    // A preview answering the recorded state, and only when asked for it by name.
-    let base_b = object(&rows[1], SNAPSHOT)?;
-    // A pack lane is read by its pack keys.
-    let pnus = vec![key_of(PNU_A), key_of(PNU_B)];
-    let target = monitor::Target::recorded(&lane.store, &name).await?;
-    let faithful = recorded_preview(
-        &name,
-        &[
-            (PNU_A, object(&changed, NEXT_SNAPSHOT)?),
-            (PNU_B, base_b.clone()),
-        ],
-    )
-    .await?;
-    let held = monitor::check_at(&lane.store, &faithful.uri(), &pnus, 3_000.0, &target).await?;
-    assert!(held.passed, "{held:?}");
-    // Generation 1's base alone is not the recorded state: the patched PNU drifts.
-    let base_only = recorded_preview(
-        &name,
-        &[(PNU_A, object(&rows[0], SNAPSHOT)?), (PNU_B, base_b)],
-    )
-    .await?;
-    let drifted = monitor::check_at(&lane.store, &base_only.uri(), &pnus, 3_000.0, &target).await?;
-    assert_eq!(drifted.drifted_from_served, vec![key_of(PNU_A)]);
-
     roll_back(&config(false), &lane.store).await?;
     let served = lane.live().await?.section_packs.context("packs")?;
     assert_eq!(
@@ -494,24 +415,6 @@ async fn the_parcel_lane_rolls_back_to_the_generation_its_publish_replaced() -> 
         let summaries = dirs.work.join(format!("g{generation}"));
         std::fs::create_dir_all(&summaries)?;
         std::fs::write(summaries.join("0.json"), serde_json::to_vec(&summary)?)?;
-        // Only the first publish is the cut-over, so only it shows the gates' evidence.
-        let evidence = if generation == 1 {
-            let equality = dirs.work.join("equality.json");
-            equality::write_evidence(
-                &equality,
-                &equality::verify(&EqualityConfig {
-                    lane,
-                    summary_dir: summaries.clone(),
-                    generation,
-                    expected_documents: 2,
-                    evidence_path: equality.clone(),
-                })?,
-            )?;
-            let latency = latency(lane, &equality, None, &dirs.work.join("latency.json"))?;
-            Some((equality, latency))
-        } else {
-            None
-        };
         publish::publish(
             &PublishConfig {
                 lane,
@@ -520,8 +423,6 @@ async fn the_parcel_lane_rolls_back_to_the_generation_its_publish_replaced() -> 
                 expected_gold_snapshot: snapshot.to_owned(),
                 gold_record_count: Some(2),
                 installed_release: release.clone(),
-                equality_evidence: evidence.as_ref().map(|(equality, _)| equality.clone()),
-                latency_evidence: evidence.map(|(_, latency)| latency),
                 change_set: None,
             },
             &store,
@@ -598,24 +499,4 @@ async fn a_pack_only_lane_never_rolls_back_to_its_objects() -> anyhow::Result<()
         vec![1]
     );
     Ok(())
-}
-
-/// A preview that answers `answers` only to a request for the recorded state `name`.
-async fn recorded_preview(
-    name: &str,
-    answers: &[(&str, Vec<u8>)],
-) -> anyhow::Result<wiremock::MockServer> {
-    use wiremock::matchers::query_param;
-
-    let prefix = &super::LANE.policy()?.request_path.prefix;
-    let server = MockServer::start().await;
-    for (pnu, body) in answers {
-        Mock::given(method("GET"))
-            .and(path(format!("{prefix}{pnu}")))
-            .and(query_param("packs", format!("h{name}")))
-            .respond_with(ResponseTemplate::new(200).set_body_bytes(body.clone()))
-            .mount(&server)
-            .await;
-    }
-    Ok(server)
 }

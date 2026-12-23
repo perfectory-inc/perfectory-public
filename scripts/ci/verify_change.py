@@ -7,7 +7,7 @@
 1. generated: every generator writes its files; a tracked file that changes is one the branch forgot to
    regenerate. The files are now rewritten in place: commit them. All of them run every time (about seven
    seconds), so no list maps a changed path to its generators.
-2. lint: scripts/ci/lint_changed.py over the changed shell and Python files, as CI runs it.
+2. checks: every repository-wide tool with its rules (lefthook.yml `checks`), the list CI runs.
 3. clippy (scale-ledger S74): the crate the branch changes, one `cargo clippy -p`, with xtask's flags. The crate comes from the
    one change scope (scripts/ci/change_scope.py crates, which xtask asks in CI). A laptop lints one crate, with
    4 GB free (owner 2026-12-17); when the branch changes more than one, it lints none and the worker branch's
@@ -157,7 +157,7 @@ def main(argv: list[str]) -> int:
     changed = git("diff", "--name-only", "--no-renames", f"{base}...HEAD").split()
     print(f"verify-change: {len(changed)} files changed since {base[:10]}")
     env = {**os.environ, "CHANGE_SCOPE_EVENT": "pull_request", "CHANGE_SCOPE_BASE": base, "CHANGE_SCOPE_HEAD": "HEAD"}
-    results = {"generated": generated(), "lint": run([PYTHON, "scripts/ci/lint_changed.py", "check"], env)}
+    results = {"generated": generated(), "checks": run([PYTHON, "scripts/ci/aqua.py", "exec", "--", "lefthook", "run", "checks"])}
     results["clippy"] = clippy([(w, c) for w in workspaces(changed) for c in changed_crates(w, env)])
     tests = named_tests(changed)
     if tests:

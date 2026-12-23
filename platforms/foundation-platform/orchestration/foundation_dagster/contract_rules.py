@@ -1,8 +1,7 @@
 """Which checks a data contract's machine rules make: the one reading of the contract files.
 
-Plain Python and YAML, so the three that read the rules share it: the host code location's check declarations
-(contract_checks.py), the quality job that runs them there (scripts/ops/data-quality-check.py), and the AWS code
-location, whose load lanes run them after each materialization of a table of the Lakekeeper catalog (aws/).
+The load lanes declare their checks from it (lanes.contract_definitions) and judge them by it after each
+materialization of a table (contract_judge.py).
 
 - `contract_columns_present`, when a contract names columns: every column it names is in the physical table;
 - `contract_allowed_values_<column>`, one per `invalidValues` rule: every present value of the column is one of its
@@ -35,7 +34,7 @@ def allowed_values_check(column):
 
 
 def is_allowed_values(rule):
-    """An `invalidValues` rule with its validValues: the one rule kind the quality job runs."""
+    """An `invalidValues` rule with its validValues: the one column rule a lane judges."""
     return rule.get("metric") == "invalidValues" and "validValues" in (rule.get("arguments") or {})
 
 

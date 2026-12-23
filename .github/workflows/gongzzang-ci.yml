@@ -106,12 +106,12 @@ jobs:
       # Release artifact build stays in the area (not part of `verify`).
       - run: cargo build --release
 
-  # cargo-deny, the repo guardrails and the traffic/auth policy drift share one runner.
-  # As three jobs each held a runner for 5-23 s of work behind 40-65 s of the same setup.
+  # cargo-deny and the traffic/auth policy drift share one runner.
+  # As jobs of their own each held a runner for 5-23 s of work behind 40-65 s of the same setup.
   policy:
     needs: [scope]
     if: ${{ needs.scope.outputs.affected == 'true' }}
-    name: Policy gates (cargo-deny, repo guardrails, traffic/auth drift)
+    name: Policy gates (cargo-deny, traffic/auth drift)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # The drift step regenerates the five committed policy artifacts from the single registry
@@ -146,12 +146,6 @@ jobs:
       - name: cargo-deny
         working-directory: ${{ github.workspace }}
         run: cargo xtask ci cargo-deny products/gongzzang --locked
-      - name: File size limit (repo-guard)
-        run: cargo run -p repo-guard -- file-line-limit
-      - name: Migration version prefixes (repo-guard)
-        run: cargo run -p repo-guard -- migration-version-prefixes
-      - name: Capability-first crate layout (repo-guard)
-        run: cargo run -p repo-guard -- capability-layout
       - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093  # v6.0.8 (SHA pin)
         with:
           version: 12.21.0

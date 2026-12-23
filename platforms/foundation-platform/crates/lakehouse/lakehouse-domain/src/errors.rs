@@ -9,10 +9,6 @@ pub enum LakehouseError {
     #[error("invalid lakehouse contract: {0}")]
     InvalidContract(String),
 
-    /// A Registry command failed validation.
-    #[error("invalid lakehouse registry input: {0}")]
-    InvalidLakehouseRegistryInput(String),
-
     /// The active Gold version differed from the caller expectation.
     #[error(
         "industrial-complex gold pointer version mismatch (expected_current_version={expected:?}, current={current:?})"

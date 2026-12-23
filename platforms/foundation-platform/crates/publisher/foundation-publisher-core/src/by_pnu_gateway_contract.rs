@@ -142,9 +142,8 @@ impl ByPnuLane {
 
     /// The hostname that reaches the lane's Worker itself: the origin hostname of the front
     /// door whose gateway is that Worker, keyed by Worker because every door shares one public
-    /// hostname (a kind lane is its host's Worker). A read that judges a version (a pinned
-    /// canary read, a publish's capabilities check) goes here, because CloudFront answers the
-    /// public name from its cache and passes no version pin.
+    /// hostname (a kind lane is its host's Worker). A publish's capabilities check goes
+    /// here, because CloudFront answers the public name from its cache.
     ///
     /// # Errors
     /// Returns an error when a contract cannot be read or no door fronts the lane's Worker.
@@ -185,9 +184,7 @@ pub const LANE_HOSTS: [&str; 2] = ["parcel_by_pnu_gateway", "building_by_pnu_gat
 
 /// The only fields a lane with a `host` writes by hand: the kind line. A kind
 /// built from its own Silver names its Spark `producer`; the bake serves it alike.
-/// A lane whose first cut-over waits for a recent history names it: the cut-over
-/// reads it (by-pnu-lane-cutover.sh, serving_history_readiness.py), the bake does not.
-const DERIVED_LANE_HAND_FIELDS: [&str; 16] = [
+const DERIVED_LANE_HAND_FIELDS: [&str; 14] = [
     "decision",
     "host",
     "kind",
@@ -198,8 +195,6 @@ const DERIVED_LANE_HAND_FIELDS: [&str; 16] = [
     "documents_follow_lane",
     "documents_follow_lane_reason",
     "spark_held_test",
-    "first_publish_waits_for_history",
-    "first_publish_waits_for_history_reason",
     // The Gold join columns: the lakehouse contract's, not the gateway's.
     "place_identity",
     // The kind has a table of appended row versions beside the replaced one
@@ -307,9 +302,6 @@ pub fn resolve_lane_entry(
         .cloned()
         .ok_or_else(|| format!("the contract has no {host}"))?;
     let host_lane = host.trim_end_matches("_by_pnu_gateway");
-    let rule = contract
-        .get("by_pnu_lane_rule")
-        .ok_or("the contract has no by_pnu_lane_rule")?;
     for (pointer, segment) in [
         ("/request_path/prefix", "by-pnu"),
         ("/request_path/capabilities", "by-pnu"),
@@ -351,14 +343,7 @@ pub fn resolve_lane_entry(
         "gold_table".to_owned(),
         json!(kind_lane_gold_table(name, fields)?),
     );
-    derived.insert("latency_baseline_lane".to_owned(), json!(host_lane));
     derived.insert("documents_follow_lane".to_owned(), json!(host_lane));
-    derived.insert(
-        "latency_p95_max_ms".to_owned(),
-        rule.get("latency_p95_max_ms")
-            .cloned()
-            .ok_or("by_pnu_lane_rule names no latency_p95_max_ms")?,
-    );
     if let Some(Value::Object(request_path)) = derived.get_mut("request_path") {
         request_path.insert("accepted_queries".to_owned(), json!([]));
         request_path.remove("accepted_queries_reason");
@@ -436,8 +421,7 @@ fn lane_grammar(name: &str) -> bool {
 /// building lanes', and what makes it a lane of its own Gold panel.
 #[derive(Debug, Deserialize)]
 struct PackLaneEntry {
-    /// Always true: a contract lane has no object lane, so its first publish is the pack-only
-    /// cut-over gate.
+    /// Always true: a contract lane has no object lane.
     pack_only: bool,
     gold_table: String,
     /// From the lane's subject in the schema registry, never from the line.
@@ -450,12 +434,8 @@ struct PackLaneEntry {
     /// The `schema_revision` a registered subject's documents carry.
     #[serde(default)]
     document_schema_revision: Option<u32>,
-    /// The live lane whose preview serves the same PNUs: the pack-only gate (나) measures this
-    /// lane's preview against it.
-    latency_baseline_lane: String,
-    /// Gate (나)'s absolute bound on this lane's own cold and warm p95: the baseline's documents
-    /// are not this lane's, so the increase over them alone is not the bound.
-    latency_p95_max_ms: f64,
+    /// The host whose document carries this lane's sections.
+    documents_follow_lane: String,
     /// A lane whose document is narrower than a PNU: the Gold column whose value
     /// follows the PNU in the document key.
     #[serde(default)]
@@ -508,8 +488,7 @@ pub struct PackLane {
     /// The `schema_revision` the lane's documents carry: its registered subject's current revision,
     /// once the registry made one; `None` for every other lane.
     pub document_schema_revision: Option<u32>,
-    pub latency_baseline_lane: String,
-    pub latency_p95_max_ms: f64,
+    pub documents_follow_lane: String,
     /// The document key's suffix, for a lane keyed narrower than a PNU.
     pub key_suffix: Option<KeySuffix>,
     /// The Spark test that holds a Spark-written document's content to its record, when a Spark job
@@ -583,15 +562,10 @@ fn pack_lane(name: &str, entry: PackLaneEntry) -> Result<PackLane, String> {
             "by_pnu_lanes.{name} must be pack_only: it has no object lane"
         ));
     }
-    if !["parcel", "building"].contains(&entry.latency_baseline_lane.as_str()) {
+    if !["parcel", "building"].contains(&entry.documents_follow_lane.as_str()) {
         return Err(format!(
-            "by_pnu_lanes.{name}.latency_baseline_lane must be a lane with a live preview, not {:?}",
-            entry.latency_baseline_lane
-        ));
-    }
-    if !(entry.latency_p95_max_ms.is_finite() && entry.latency_p95_max_ms > 0.0) {
-        return Err(format!(
-            "by_pnu_lanes.{name}.latency_p95_max_ms must be a positive bound"
+            "by_pnu_lanes.{name}.documents_follow_lane must be parcel or building, not {:?}",
+            entry.documents_follow_lane
         ));
     }
     let gold = industrial_complex_lakehouse_contract_by_table_name(&entry.gold_table).ok_or_else(
@@ -670,8 +644,7 @@ fn pack_lane(name: &str, entry: PackLaneEntry) -> Result<PackLane, String> {
         document_schema_version: entry.document_schema_version,
         document_schema_expands: entry.document_schema_expands,
         document_schema_revision: entry.document_schema_revision,
-        latency_baseline_lane: entry.latency_baseline_lane,
-        latency_p95_max_ms: entry.latency_p95_max_ms,
+        documents_follow_lane: entry.documents_follow_lane,
         key_suffix,
         spark_held_test: entry.spark_held_test,
         gateway: entry.gateway,
@@ -680,7 +653,7 @@ fn pack_lane(name: &str, entry: PackLaneEntry) -> Result<PackLane, String> {
 
 #[derive(Debug, Deserialize)]
 pub struct ByPnuGatewayPolicy {
-    /// The live Worker's script name, which a canary step asks Workers analytics about.
+    /// The live Worker's script name.
     pub worker_name: String,
     pub public_hostname: String,
     pub object_key: ByPnuObjectKeyPolicy,
@@ -688,10 +661,6 @@ pub struct ByPnuGatewayPolicy {
     pub content_type: String,
     pub cache_control: String,
     pub manifest_cache_control: String,
-    /// The response header in which the lane's Worker names the version that produced each
-    /// answer; a lane with a canary must name one.
-    #[serde(default)]
-    pub version_header: Option<String>,
     /// The lane's section packs; only the lanes that serve from packs name one.
     #[serde(default)]
     pub section_packs: Option<LaneSectionPacks>,
@@ -714,12 +683,6 @@ pub struct LaneSectionPacks {
     /// The parcel lane's [`PLACES_SECTION`], the alias door every lane's Worker reads first.
     #[serde(default)]
     pub index_sections: Vec<String>,
-    /// The cut-over gate's preview Worker: its own name and hostname, never a live route.
-    pub preview_worker: Option<PreviewWorker>,
-    /// The live Worker's gradual rollout of the pack path.
-    pub canary: Option<CanaryPolicy>,
-    /// The scheduled check of the live hostname after the cut-over.
-    pub monitor: Option<MonitorPolicy>,
 }
 
 /// The parcel lane's index section: each served PNU's `{place_id, place_unit}`.
@@ -739,39 +702,7 @@ impl LaneSectionPacks {
     }
 }
 
-/// One gradual deployment step's hold before its health is judged, and the traffic it needs. The
-/// step percentages are read by `scripts/ops/by-pnu-gateway-canary.sh`.
-#[derive(Debug, Deserialize)]
-pub struct CanaryPolicy {
-    pub hold_seconds: u64,
-    pub min_requests_per_step: u64,
-    /// The least share of the new version's pinned answers Workers analytics must have counted
-    /// before its CPU, cut-offs and errors are judged: analytics is sampled and
-    /// late, so it never decides whether the reads reached the version.
-    pub analytics_min_coverage: f64,
-    /// The reads a step sends to each of its two versions (pinned by version override), so a step
-    /// is judged on enough requests whatever the live traffic is.
-    pub synthetic_load: LoadTestPolicy,
-}
-
-/// The hourly synthetic read of the live hostname.
-#[derive(Debug, Deserialize)]
-pub struct MonitorPolicy {
-    pub pnus: usize,
-    pub latency_p95_max_ms: f64,
-}
-
-/// The Worker the latency probe reads the unpublished generation through.
-#[derive(Debug, Deserialize)]
-pub struct PreviewWorker {
-    /// The Workers script name, which the probe asks Workers analytics about.
-    pub worker_name: String,
-    /// Its hostname: a pack-only lane's probe reads its baseline lane's preview there.
-    #[serde(default)]
-    pub public_hostname: Option<String>,
-}
-
-/// The pack format and the cut-over gate shared by every lane.
+/// The pack format shared by every lane.
 #[derive(Debug, Deserialize)]
 pub struct SectionPackPolicy {
     pub magic: String,
@@ -798,13 +729,7 @@ pub struct SectionPackPolicy {
     pub max_index_entries: usize,
     /// Days a superseded generation is kept after its successor went live.
     pub superseded_generation_keep_days: i64,
-    /// The oldest a lane's served manifest may be (its `published_at_utc`) before the hourly
-    /// monitor fails: what users get, not what a job reported.
-    pub freshness_budget_hours: f64,
-    pub preview_query_parameter: String,
-    /// Where the gate's Cloudflare analytics credentials come from.
-    pub cloudflare_analytics: CloudflareAnalyticsPolicy,
-    pub cutover_gate: CutoverGatePolicy,
+    pub gate_sample: GateSamplePolicy,
 }
 
 /// Parts of a large dong.
@@ -860,96 +785,14 @@ pub struct DocumentPagesPolicy {
     pub max_pages: u32,
 }
 
-/// The environment variables that carry the analytics account and its read-only token, set in the
-/// run's environment (no host environment file holds them since the data host retired).
+/// The documents a whole generation names for the checks of its live hostname.
 #[derive(Debug, Deserialize)]
-pub struct CloudflareAnalyticsPolicy {
-    pub token_scope: String,
-    pub account_id_env: String,
-    pub api_token_env: String,
-    /// The zone of the live hostname, whose client responses a canary step counts.
-    pub zone_id_env: String,
-}
-
-/// What the first publish of section packs must be shown.
-#[derive(Debug, Deserialize)]
-pub struct CutoverGatePolicy {
-    pub evidence_schema_version: String,
-    pub latency_sample_size: usize,
-    /// Seeds the sample the live check and the latency probe share, so it is the same every run.
-    pub sample_seed: String,
-    /// How many PNUs per million a bake records as sample candidates; above the sample size.
-    pub sample_candidates_per_million: u64,
-    /// How many PNUs the latency probe reads at once; each read is still timed on its own.
-    pub probe_concurrency: usize,
-    /// The most CPU the Worker may spend on a request at p99, from Workers analytics for the probe
-    /// window or the canary step; the Worker's own `cpu_limit_ms` is above it.
-    pub worker_cpu_p99_max_ms: f64,
-    /// The most a canary step's new version may add to the old version's CPU p99.
-    pub worker_cpu_p99_max_increase_ms: f64,
-    /// How many sample PNUs the probe also reads from the preview without gzip (the Worker's
-    /// decompressing path); every one must answer 200, uncompressed, with the same content.
-    pub no_gzip_sample_size: usize,
-    /// What the pack path must keep, asserted on the probe and the load phase alike.
-    pub slo: ServingSlo,
-    /// The load phase the probe runs against the preview after the paired reads.
-    pub load_test: LoadTestPolicy,
-    /// Owner decisions that accept one refused latency verdict, each pinned to its evidence
-    /// file.
-    #[serde(default)]
-    pub latency_waivers: Vec<LatencyWaiver>,
-}
-
-/// An owner's acceptance of one measured latency verdict the gate refused.
-#[derive(Debug, Deserialize)]
-pub struct LatencyWaiver {
-    /// The lane's unit (`parcel-by-pnu`, `building-by-pnu`).
-    pub lane: String,
-    pub generation: u64,
-    /// The sha256 of the latency evidence file the decision was made on; another measurement,
-    /// even of the same generation, is not waived.
-    pub latency_evidence_sha256: String,
-    pub decided_on: String,
-    pub reason: String,
-}
-
-/// The pack path's service level objectives against the object path it replaces.
-#[derive(Debug, Deserialize)]
-pub struct ServingSlo {
-    /// The least share of reads the server answered: what reached the client as 200 and what
-    /// Workers analytics recorded as success, the lesser.
-    pub availability_min: f64,
-    /// The least share of the preview reads sent that Workers analytics must have recorded, so the
-    /// server's availability is judged on enough of them.
-    pub analytics_min_coverage: f64,
-    pub latency_max_increase_ms: ColdAndWarm,
-    /// The most of the cold reads the preview may have answered without reading R2 (its edge copy,
-    /// isolate memory, or no `Server-Timing` at all): above it the cold bound measured a cache.
-    pub cold_reads_not_from_r2_max_share: f64,
-}
-
-/// A bound for the cold reads (first of their legal dong) and one for the warm reads.
-#[derive(Debug, Deserialize)]
-pub struct ColdAndWarm {
-    pub cold: LatencyBound,
-    pub warm: LatencyBound,
-}
-
-/// The most the pack path may add to the object path, per percentile.
-#[derive(Debug, Deserialize)]
-pub struct LatencyBound {
-    pub p50: f64,
-    pub p95: f64,
-    pub p99: f64,
-}
-
-/// A paced load against the preview: this many requests a second, this long, at most this many
-/// in flight.
-#[derive(Debug, Deserialize)]
-pub struct LoadTestPolicy {
-    pub requests_per_second: u32,
-    pub duration_seconds: u64,
-    pub max_in_flight: usize,
+pub struct GateSamplePolicy {
+    pub size: usize,
+    /// Seeds the draw, so every shard and every run draws alike.
+    pub seed: String,
+    /// How many documents per million a bake records as candidates; above the sample size.
+    pub candidates_per_million: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1134,33 +977,16 @@ fn front_door_origins() -> anyhow::Result<&'static BTreeMap<String, String>> {
 /// value either side cannot honour is a contract error, not a runtime surprise.
 fn check_section_packs(contract: &R2ConnectionContract) -> Result<(), String> {
     let packs = &contract.by_pnu_section_packs;
-    let gate = &packs.cutover_gate;
+    let sample = &packs.gate_sample;
     if packs.magic.len() != 8
         || packs.format_version == 0
         || !(20..=255).contains(&packs.max_key_bytes)
         || packs.compression != "gzip"
         || !(1..=19).contains(&packs.unit_prefix_length)
         || packs.max_index_entries == 0
-        || gate.latency_sample_size == 0
-        || gate.sample_seed.is_empty()
-        || !(1..=1_000_000).contains(&gate.sample_candidates_per_million)
-        || gate.probe_concurrency == 0
-        || gate.worker_cpu_p99_max_ms.is_nan()
-        || gate.worker_cpu_p99_max_ms <= 0.0
-        || gate.worker_cpu_p99_max_increase_ms.is_nan()
-        || gate.worker_cpu_p99_max_increase_ms < 0.0
-        || !(gate.slo.availability_min > 0.0 && gate.slo.availability_min <= 1.0)
-        || !(0.0..1.0).contains(&gate.slo.cold_reads_not_from_r2_max_share)
-        || !(gate.slo.analytics_min_coverage > 0.0 && gate.slo.analytics_min_coverage <= 1.0)
-        || [
-            &gate.slo.latency_max_increase_ms.cold,
-            &gate.slo.latency_max_increase_ms.warm,
-        ]
-        .iter()
-        .any(|bound| !(bound.p50 >= 0.0 && bound.p95 >= 0.0 && bound.p99 >= 0.0))
-        || gate.load_test.requests_per_second == 0
-        || gate.load_test.duration_seconds == 0
-        || gate.load_test.max_in_flight == 0
+        || sample.size == 0
+        || sample.seed.is_empty()
+        || !(1..=1_000_000).contains(&sample.candidates_per_million)
     {
         return Err("by_pnu_section_packs holds values the pack format cannot honour".to_owned());
     }
@@ -1211,26 +1037,7 @@ fn check_section_packs(contract: &R2ConnectionContract) -> Result<(), String> {
                     .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
                 && seen.insert(section.as_str())
         });
-        let synthetic_starved = lane.canary.as_ref().is_some_and(|canary| {
-            let load = &canary.synthetic_load;
-            load.requests_per_second == 0
-                || load.duration_seconds == 0
-                || load.max_in_flight == 0
-                // The pinned reads alone must reach the step's minimum on the new version.
-                || u64::from(load.requests_per_second) * load.duration_seconds
-                    < canary.min_requests_per_step
-                || canary.hold_seconds < load.duration_seconds
-                || !(canary.analytics_min_coverage > 0.0 && canary.analytics_min_coverage <= 1.0)
-        });
-        // A step counts its pinned reads by the version each answer names.
-        if lane.canary.is_some() && gateway.version_header.as_deref().is_none_or(str::is_empty) {
-            return Err(format!(
-                "{} has a canary and names no version_header its answers carry",
-                gateway.worker_name
-            ));
-        }
         if !named
-            || synthetic_starved
             || !seen.contains(lane.anchor_section.as_str())
             || lane.is_index(&lane.anchor_section)
             || lane
@@ -1248,7 +1055,7 @@ fn check_section_packs(contract: &R2ConnectionContract) -> Result<(), String> {
     Ok(())
 }
 
-/// The pack format and cut-over gate.
+/// The pack format every lane shares.
 pub fn section_pack_policy() -> anyhow::Result<&'static SectionPackPolicy> {
     Ok(&contract()?.by_pnu_section_packs)
 }

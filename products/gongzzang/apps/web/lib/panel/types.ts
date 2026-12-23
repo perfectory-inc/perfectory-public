@@ -26,4 +26,3 @@ export const EMPTY_STACK: PanelStack = { v: 1, entries: [] };
 
 /** depth 8 hard limit (spec § 14). */
 export const PANEL_DEPTH_MAX = 8;
-export const PANEL_DEPTH_WARN = 6;

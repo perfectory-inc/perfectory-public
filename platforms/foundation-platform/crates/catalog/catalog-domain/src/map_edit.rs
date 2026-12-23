@@ -175,7 +175,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    // The reserved synthetic coordinate namespace of scripts/guard/public-fixture-safety.py.
+    // The reserved synthetic coordinate namespace of tools/semgrep/rules/public-repository-safety.yml.
     // The range is half-open, so every corner stays strictly inside it.
     const LO_X: f64 = 127.1231;
     const HI_X: f64 = 127.1234;

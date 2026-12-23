@@ -28,7 +28,7 @@ sys.modules["schema_registry"] = registry_tool
 spec.loader.exec_module(registry_tool)
 
 SUBJECT = "foundation-platform.parcel_public_auction_by_pnu"
-# A git hook binds git to the real repository through these (scripts/guard/lib/fixture-repo.sh); the
+# A git hook binds git to the real repository through these; the
 # fixtures below are repositories of their own, and so is every git call the checker makes on them.
 for variable in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
                  "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES",

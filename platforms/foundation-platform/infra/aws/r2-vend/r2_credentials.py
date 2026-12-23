@@ -1,6 +1,6 @@
 """R2 temporary credentials signed here from an API token (Cloudflare "Temporary credentials", local signing): the one
 copy of the mint code. The AWS credential vendor (vend.py) mints a lane's credentials with
-it; the host's shape-ledger key (scripts/ops/shape-ledger-writer-key.py) imports it.
+it.
 
 A temporary credential is narrower than its parent token: one object permission, on the prefixes asked, for
 the lifetime asked. Its parent access key is the token's own id, read from Cloudflare's verify endpoint (the

@@ -1,8 +1,7 @@
 //! hub.go.kr bulk TXT source-row parsing for building-register floor Silver normalization.
 
-use super::{
-    validate_lineage_part, BuildingRegisterFloorSilverPlanError, BuildingRegisterFloorSourceRow,
-};
+use super::{BuildingRegisterFloorSilverPlanError, BuildingRegisterFloorSourceRow};
+use crate::silver_quality::validate_lineage_part;
 
 const MGM_BLDRGST_PK_INDEX: usize = 0;
 const FLOOR_TYPE_CODE_INDEX: usize = 18;
@@ -27,7 +26,8 @@ pub fn parse_building_register_floor_source_row_from_hub_bulk_text_line(
     bronze_object_key: &str,
     one_based_line_number: u64,
 ) -> Result<BuildingRegisterFloorSourceRow, BuildingRegisterFloorSilverPlanError> {
-    validate_lineage_part("bronze_object_key", bronze_object_key)?;
+    validate_lineage_part("bronze_object_key", bronze_object_key)
+        .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
     if one_based_line_number == 0 {
         return Err(BuildingRegisterFloorSilverPlanError::InvalidInput(
             "source line number must be 1-based".to_owned(),

@@ -1,0 +1,32 @@
+# Each area verifies the identity platform's JWTs in one place, on jsonwebtoken's `JwkSet` (Rust) or jose's
+# `createRemoteJWKSet` (TypeScript): a key set is used for 300 s, a `kid` it lacks fetches it again at most once in 30 s,
+# and concurrent requests wait for one fetch. Areas share no crate, so each holds one copy.
+#
+# Prevents: a second key set cache. One of four fetched the issuer's keys for every unknown `kid` with no minimum
+# interval, so any caller could make the API call the identity provider on every request.
+rules:
+  - id: one-jwks-verifier
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This fetches or models a JWKS itself. Use the area's one verifier, which bounds how often the issuer is asked.
+    paths:
+      include:
+        - /**/*.rs
+        - /**/*.ts
+        - /**/*.tsx
+        - /**/*.js
+        - /**/*.mjs
+      exclude:
+        # The verifiers.
+        - /**/crates/technical/foundation-identity-token/src/lib.rs
+        - /**/crates/identity-oidc-keys/src/lib.rs
+        - /**/crates/product-identity-infrastructure/src/jwks_cache.rs
+        - /**/apps/web/lib/oidc.ts
+        # The staff console's sign-in: openidconnect fetches the key set once per sign-in, never per request.
+        - /**/dawneer/server/src/oidc.rs
+        - "**/tests/**"
+        - "**/*_tests.rs"
+        - "**/*.test.ts"
+        - "**/*.test.tsx"
+    pattern-regex: json::<\s*JwkSet\s*>|from_rsa_components\(|createRemoteJWKSet\(|JsonWebKeySet::fetch_async\(|\bstruct\s+Jwks?\s*[{<]|\bjwks_uri\s*:\s*(?:String|Url)\b

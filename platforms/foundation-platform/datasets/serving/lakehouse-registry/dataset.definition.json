@@ -17,16 +17,5 @@
         "catalog.lakehouse_object_artifact"
       ]
     }
-  ],
-  "dependencies": [
-    {
-      "from": "lakehouse-object-registry",
-      "to": "serving-lakehouse-registry",
-      "relation": "registers",
-      "status": "implemented",
-      "via": [
-        "seed-lakehouse-registry"
-      ]
-    }
   ]
 }

@@ -34,6 +34,7 @@ from unittest import mock
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import contract_judge  # noqa: E402
 from foundation_dagster import job_code_version  # noqa: E402
 from foundation_dagster import service_redeploy  # noqa: E402
 
@@ -834,7 +835,7 @@ answers.close()
 
 
 class AContractCheckedLoad(unittest.TestCase):
-    """W109f: a load lane's switched tables are judged by the quality job's own evaluation, through the lane's catalog
+    """W109f: a load lane's switched tables are judged against their data contracts (contract_judge.py), through the lane's catalog
     client and the publisher's `lakehouse-query`, enforced (ERROR) from the first run."""
 
     TABLE = "silver.industrial_land_sale_notice_fetch_attempt"
@@ -842,7 +843,7 @@ class AContractCheckedLoad(unittest.TestCase):
 
     def judge(self, columns):
         import os
-        contract = collect_lane.quality().contract_of(collect_lane.CONTRACTS / f"{self.TABLE}.odcs.yaml")[1]
+        contract = contract_judge.contract_of(collect_lane.CONTRACTS / f"{self.TABLE}.odcs.yaml")[1]
         names = [prop["name"] for prop in contract["properties"]]
         with tempfile.TemporaryDirectory() as scratch:
             fake, seen = pathlib.Path(scratch) / "query.py", pathlib.Path(scratch) / "seen.jsonl"
@@ -881,8 +882,7 @@ class AContractCheckedLoad(unittest.TestCase):
 
     def test_the_region_rule_waits_for_the_code_tables_on_the_catalog(self):
         self.assertFalse(collect_lane.region_rule_here({"tables": ["silver.t"]}))
-        module = collect_lane.quality()
-        self.assertTrue(collect_lane.region_rule_here({"tables": [module.CODE_SNAPSHOT_TABLE, module.CODE_CHANGE_TABLE]}))
+        self.assertTrue(collect_lane.region_rule_here({"tables": ["silver.legal_dong_code", "silver.legal_dong_code_change"]}))
 
 
 class TheRunsListOfTables(unittest.TestCase):

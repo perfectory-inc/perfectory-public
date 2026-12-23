@@ -12,7 +12,6 @@ export const RegisterMastersDocumentSchema = Generated.extend({ pnu: PnuSchema }
 export type RegisterMasters = z.infer<typeof RegisterMastersDocumentSchema>["register_masters"] & {
   total: number;
 };
-export type RegisterMasterRecord = RegisterMasters["records"][number];
 
 /** A parcel the lane has no document for (not published yet, or no site): null, not a failure. */
 export async function fetchRegisterMasters(

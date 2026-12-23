@@ -64,8 +64,7 @@ COPY Cargo.toml Cargo.lock /src/
 COPY crates /src/crates
 COPY config /src/config
 COPY services /src/services
-# contracts/ holds what the publisher compiles in (include_str!): the schema registry and the
-# lakehouse contracts.
+# Everything the crates compile in (include_str!) lives in these folders, copied whole.
 COPY contracts /src/contracts
 COPY datasets /src/datasets
 

@@ -1,9 +1,0 @@
-{
-  "$comment": "Files allowed past the line limit, read by scripts/guard/file-line-limit.sh. `lines` is a ceiling the file may only shrink under; delete the entry once the file is back under `limit`. A new entry needs a reason a reviewer can accept: the guard exists because files grew past the rule one commit at a time. `generated` files are not counted: their size belongs to their source.",
-  "limit": 1500,
-  "generated": [
-    "*.generated.ts",
-    "*.d.ts"
-  ],
-  "exceptions": {}
-}

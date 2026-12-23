@@ -1,9 +1,8 @@
 """The local model, reached only through its OpenAI-compatible chat endpoint.
 
 The engine (Ollama today, Strata later) is whatever MODEL_RUNTIME_BASE_URL points at; the
-names are those of config/local-ollama.env.example and the Rust client
-(crates/normalization/intelligence-normalization-infrastructure/src/openai_compatible.rs), so
-swapping engines changes no code here. Standard library only.
+names are those of config/local-ollama.env.example, so swapping engines changes no code here.
+Standard library only.
 """
 
 from __future__ import annotations

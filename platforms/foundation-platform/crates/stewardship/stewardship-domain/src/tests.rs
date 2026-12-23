@@ -6,7 +6,7 @@ use super::{
     DecisionDraft, ItemKind, Outcome, ReasonCode, ReviewItem, ReviewStatus, StewardshipError,
 };
 
-// Synthetic parcels in the repository-reserved 99999 namespace (public-fixture-safety).
+// Synthetic parcels in the repository-reserved 99999 namespace (public-repository-safety).
 const NEW: &str = "9999930100100010000";
 const OLD: &str = "9999910100100010000";
 const OTHER: &str = "9999910100100020000";
@@ -299,7 +299,7 @@ fn only_lineage_decisions_on_a_listed_candidate_fold() {
     assert!(super::fold::lineage_row(&foldable(Outcome::Link, Some(OTHER))).is_err());
 }
 
-// Synthetic 법정동 codes in the repository-reserved 99999 namespace (public-fixture-safety).
+// Synthetic 법정동 codes in the repository-reserved 99999 namespace (public-repository-safety).
 const OLD_DONG: &str = "9999910100";
 const NEW_DONG: &str = "9999930100";
 const OTHER_DONG: &str = "9999930200";

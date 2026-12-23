@@ -1,10 +1,8 @@
 # A setting the environment gives is a clap argument (`#[arg(long = "…", env = NAME, value_parser = non_blank)]`,
 # foundation_shared_kernel::settings), not a read of the process environment.
 #
-# Prevents: what a command reads and what it says it needs drifting apart. 2026-11-21..24 the parcel registry's steps
-# read the lakehouse writer keys through a loader nothing described, while its unit loaded no file that holds them,
-# and every run failed. A clap declaration is the one place: clap refuses the run without it, `describe-requirements`
-# answers from it, and `check-settings` holds the host's files to it before a deploy switches.
+# Prevents: a setting nobody declared, so a unit that lacks it fails only when the code reads it. Clap refuses the run
+# at its start, by name.
 #
 # Scope: every Rust file under platforms/, products/ and consoles/ (tools/xtask is a dev tool and outside them).
 # Until its conversion lands, a path that still reads by hand is excluded below, one line each, and the line goes
@@ -13,7 +11,7 @@
 # `settings::setting` and `settings::load_args`, or, for builders fed a lookup, one `environment.rs` that declares
 # every name the program reads and is its only lookup. Test files (`tests.rs`, `tests/`, `*_tests.rs`) are left
 # out as a class; an inline `#[cfg(test)]` module is held to the rule (the engine cannot exclude it), so a test that
-# reads the environment lives in its sibling test file. The scope names no area (scripts/guard/area-registry.sh).
+# reads the environment lives in its sibling test file.
 
 rules:
   - id: settings-go-through-clap
@@ -52,4 +50,4 @@ rules:
           - pattern: $HELPER(...)
           - metavariable-regex:
               metavariable: $HELPER
-              regex: ^(required_env_value|optional_env_value|env_path|required_env|optional_env)$
+              regex: ^(required_env_value|optional_env_value|required_env|optional_env)$
