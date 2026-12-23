@@ -34,7 +34,7 @@ use foundation_member_api::{
 };
 use serde_json::{json, Value};
 use service_shell::Identities;
-use shared::{MemoryPapers, NoReader, Sheet};
+use shared::{MemoryPapers, NoReader, Reads, Sheet};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -561,6 +561,48 @@ async fn waiting_paper(
         .put(Area::Waiting, member_id, &format!("{object}/1.jpg"), page)
         .await?;
     Ok(document_id)
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn the_synthetic_papers_go_a_members_way_and_are_looked_at_again() -> TestResult {
+    run_in_disposable_database("member_paper_check", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query(
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
+        )
+        .execute(&pool)
+        .await?;
+        let issuer = issuer().await;
+        let (mut state, _) = parts(pool.clone(), &issuer.uri(), &issuer.uri())?;
+        state.papers = Arc::new(shared::papers(
+            Arc::new(MemoryPapers::default()),
+            // It refuses every page, so each paper waits for staff at once.
+            Arc::new(Reads(Vec::new())),
+        ));
+        state.synthetic = Arc::new([("load-sub".to_owned(), "load".to_owned())].into());
+        let painting = tokio::spawn(foundation_member_api::papers::mask_arrived(state.clone()));
+        let reports = foundation_member_api::paper_check::check(&state).await?;
+        painting.abort();
+        let seen: Vec<_> = reports
+            .iter()
+            .map(|one| {
+                (
+                    one.pages,
+                    one.waits_for.as_deref(),
+                    one.pages_read_again,
+                    one.original_left,
+                )
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            [(1, Some("unread"), 0, false), (3, Some("unread"), 0, false)],
+            "{reports:?}"
+        );
+        Ok(())
+    })
+    .await
 }
 
 #[tokio::test]

@@ -445,6 +445,8 @@ resource "aws_ecs_task_definition" "member_api" {
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS", value = local.contact_keys_url },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_PAPERS", value = local.papers_url },
+        # One-off (paper_check.rs): goes with it once the log says what came of the synthetic papers.
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_CHECK_PAPERS", value = "true" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value = aws_kms_alias.member_lookup.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER", value = "s3://${aws_s3_bucket.audit.id}/${local.erasure_ledger.requests_prefix}" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_INQUIRIES", value = "s3://${aws_s3_bucket.inquiries.id}/${local.inquiry.prefix}" },

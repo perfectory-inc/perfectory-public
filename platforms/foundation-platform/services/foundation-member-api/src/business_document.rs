@@ -105,7 +105,7 @@ pub(crate) async fn upload(
 ///
 /// No transaction waits for the photo's opening or keeping: the upload is counted before them, its rows are written after
 /// them.
-async fn keep(
+pub(crate) async fn keep(
     state: &AppState,
     member_id: Uuid,
     kind: &str,

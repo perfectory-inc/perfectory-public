@@ -38,6 +38,7 @@ pub mod inquiry;
 pub mod link;
 pub mod nice;
 mod office;
+pub mod paper_check;
 mod paper_review;
 pub mod papers;
 mod refusal;
@@ -1017,6 +1018,12 @@ pub struct MemberApiSettings {
     /// The synthetic members' sign-ins, a JSON object of subject to kind (the member link secret's `synthetic`).
     #[arg(long = "synthetic", env = "FOUNDATION_PLATFORM_MEMBER_API_SYNTHETIC", value_parser = non_blank)]
     pub synthetic: Option<String>,
+    /// Whether the start checks two synthetic papers ([`paper_check`], one-off).
+    #[arg(
+        long = "check-papers",
+        env = "FOUNDATION_PLATFORM_MEMBER_API_CHECK_PAPERS"
+    )]
+    pub check_papers: bool,
     /// The login client's token (`IAM_LOGIN_CLIENT`), for members to sign in on the product's own screens; with none
     /// those routes answer `503`. Only this service holds it.
     #[arg(long = "sign-in-token", env = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_TOKEN", hide_env_values = true, value_parser = non_blank, requires = "zitadel_url")]
@@ -1223,5 +1230,8 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         mailbox: inquiry::mailbox(settings.inquiries.as_deref()).await?,
     };
     tokio::spawn(papers::mask_arrived(state.clone()));
+    if settings.check_papers {
+        tokio::spawn(paper_check::run(state.clone()));
+    }
     service_shell::serve(&settings.at.listen, router(&state, identities)?).await
 }
