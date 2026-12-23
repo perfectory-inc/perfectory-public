@@ -15,6 +15,7 @@ locals {
   # The members' data keys and the customers' photo copy, each named below with what it holds (the policy's size).
   keep_keys   = "arn:aws:s3:::${local.contract.member_api.contact_keys.bucket}"
   keep_photos = "arn:aws:s3:::${local.contract.customer_photos.copy_bucket}"
+  keep_papers = "arn:aws:s3:::${local.contract.member_api.papers.bucket}"
   # AWS Backup's role (infra/aws-base backup.tf) ends its own copies: a restore test's instance, a monthly snapshot past its
   # life. Only AWS Backup assumes it: no CI role changes a trust (the ceiling) or remakes this role (below).
   backup_role = "arn:aws:iam::${local.account}:role/${local.contract.tags.project}-backup"
@@ -76,6 +77,14 @@ data "aws_iam_policy_document" "keep" {
     actions   = ["s3:Delete*", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration"]
     resources = ["${local.keep_keys}*", "${local.keep_photos}*"]
   }
+  # The members' papers: made here (tls-only.tf), closed to the public, without versions, so what was painted over is
+  # nowhere. The member service and the erasure run delete a paper.
+  statement {
+    sid       = "ThePapersBucketStaysAsMade"
+    effect    = "Deny"
+    actions   = ["s3:DeleteBucket*", "s3:PutBucketPublicAccessBlock", "s3:PutBucketVersioning"]
+    resources = [local.keep_papers]
+  }
 }
 
 data "aws_iam_policy_document" "keep_workloads" {
@@ -113,10 +122,11 @@ data "aws_iam_policy_document" "keep_workloads" {
     }
   }
   # The erasure run deletes a member's key and may delete a photo (member-keys-guard.tf says who); no role ends an old version.
+  # The papers' bucket alone, not its objects: a painted or erased paper goes.
   statement {
     sid       = "KeptVersionsStay"
     effect    = "Deny"
-    actions   = ["s3:DeleteBucket*", "s3:DeleteObjectVersion", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration"]
-    resources = ["${local.keep_keys}*", "${local.keep_photos}*"]
+    actions   = ["s3:DeleteBucket*", "s3:DeleteObjectVersion", "s3:PutBucketPublicAccessBlock", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration"]
+    resources = ["${local.keep_keys}*", "${local.keep_photos}*", local.keep_papers]
   }
 }
