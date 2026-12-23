@@ -73,6 +73,7 @@ data "cloudflare_zero_trust_tunnel_cloudflared_token" "listing_api" {
 }
 
 # Out of use, and off the member hostname's application (member-api-edge.tf) in this change; the next one deletes both.
+# The state keeps its secret: the Cloudflare provider has no write-only field for it (contract secrets.in_state).
 resource "cloudflare_zero_trust_access_service_token" "listing_api_members" {
   account_id = var.account_id
   name       = "${local.listing_api.tunnel}-members"
