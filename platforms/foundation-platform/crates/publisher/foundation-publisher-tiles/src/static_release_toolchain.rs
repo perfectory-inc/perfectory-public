@@ -381,7 +381,6 @@ mod tests {
     async fn version_execution_is_bounded() -> anyhow::Result<()> {
         let current_executable = env::current_exe()?;
         let arguments = [
-            "--ignored".to_owned(),
             "--exact".to_owned(),
             "static_release_toolchain::tests::version_command_stall_helper".to_owned(),
         ];
@@ -443,9 +442,9 @@ mod tests {
         Ok(())
     }
 
+    /// What the bounded version-command test spawns: ten times its limit.
     #[test]
-    #[ignore = "spawned by the bounded version-command test"]
     fn version_command_stall_helper() {
-        std::thread::sleep(Duration::from_secs(5));
+        std::thread::sleep(Duration::from_secs(1));
     }
 }
