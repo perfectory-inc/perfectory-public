@@ -68,7 +68,7 @@ pub fn operations(document: &mut Value, lifecycle: &Lifecycle) {
             "parameters": [id, version],
             "responses": refused(json!({
                 "200": { "description": "새 판. ETag 가 그 판이다.", "content": listing },
-                "403": { "description": "부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·business_suspended·business_closed." },
+                "403": { "description": "부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·business_suspended·business_closed·taken_down(신고 결정으로 내린 매물)." },
                 "404": { "description": "그런 매물이 없거나 부른 이의 매물이 아니다." },
                 "409": { "description": "지금 상태에서는 이 전이가 없다." },
                 "412": { "description": "If-Match 의 판이 가장 새 판이 아니다." },

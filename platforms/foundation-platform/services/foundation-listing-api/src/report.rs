@@ -117,6 +117,31 @@ pub async fn restricted(
     .await?)
 }
 
+/// Whether a report's decision took `listing_id` down, be it closed before the decision or by it.
+///
+/// # Errors
+/// The store refuses the read.
+pub async fn taken_down(
+    pool: &PgPool,
+    report: &Reporting,
+    listing_id: Uuid,
+) -> anyhow::Result<bool> {
+    let closing: Vec<&str> = report
+        .decisions
+        .iter()
+        .filter(|decision| decision.effect == Effect::Close)
+        .map(|decision| decision.decision.as_str())
+        .collect();
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM listing.listing_report r JOIN listing.listing_report_decision d USING (report_id) \
+         WHERE r.listing_id = $1 AND d.decision = ANY($2))",
+    )
+    .bind(listing_id)
+    .bind(closing)
+    .fetch_one(pool)
+    .await?)
+}
+
 /// Appends an outbox event of `kind` in `tx`.
 async fn emit(tx: &mut PgConnection, kind: &str, payload: &Value) -> Result<(), sqlx::Error> {
     sqlx::query("INSERT INTO listing.outbox_event (event_id, type, payload) VALUES ($1, $2, $3)")
