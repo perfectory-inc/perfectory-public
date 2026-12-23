@@ -25,7 +25,8 @@ except ImportError:  # pragma: no cover - the default runner has no Dagster
 
 # The lanes the runs here carry: a collector (it waits for its beat) and a load (its condition asks again).
 CONTRACT = {"collect": {"step_retry": {"max_retries": 2},
-                        "lanes": {"x_collect": {"beat": "x.json#/beat"}, "x_load": {"started_by": "inputs"}}}}
+                        "lanes": {"x_collect": {"beat": "x.json#/beat"}, "x_load": {"started_by": "inputs"}}},
+            "dagster": {"automation": {"paused": False}}, "checks": {"code_changed": {}}}
 
 
 class Topic:
@@ -288,6 +289,35 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.assertIn("Lane recovered", self.texts()[-1])
         self.assertIn("caught up with its inputs", self.texts()[-1])
 
+    def test_the_loads_are_judged_with_no_read_of_each_one(self):
+        # One read an asset, a parent and a run took over the tick's 60 s: every hour's judgement failed (2026-12-23).
+        from dagster import DagsterInstance, Definitions, MaterializeResult, asset
+
+        @asset(name="x_collect")
+        def source():
+            return MaterializeResult()
+
+        def load(name):
+            @asset(name=name, deps=[source])
+            def table():
+                return MaterializeResult()
+            return table
+
+        made, never = load("x_load"), load("y_load")
+        self.launch(source, "x_collect")
+        self.launch(made, "x_load")
+        self.launch(source, "x_collect")
+        lanes = {**CONTRACT, "collect": {"lanes": {name: {"started_by": "inputs"} for name in ("x_load", "y_load")}}}
+        graph = Definitions(assets=[source, made, never]).get_repository_def().asset_graph
+        with mock.patch.object(self.alerts.collect_lane, "contract", return_value=lanes), \
+                mock.patch.object(DagsterInstance, "fetch_materializations", side_effect=AssertionError), \
+                mock.patch.object(DagsterInstance, "get_latest_materialization_event", side_effect=AssertionError), \
+                mock.patch.object(DagsterInstance, "get_run_by_id", side_effect=AssertionError):
+            behind = self.alerts.behind_loads(self.instance, graph)
+            self.assertEqual({shown: name for shown, (name, _) in behind.items()}, {"x_load": "x_load", "y_load": "y_load"})
+            lanes["dagster"] = {"automation": {"paused": True}}
+            self.assertEqual(self.alerts.behind_loads(self.instance, graph), {}, "every data lane is stopped on purpose")
+
     def test_a_load_never_made_though_its_input_was_is_behind_for_a_day_then_its_lanes_incident(self):
         # Coordinator 2026-12-16, W136: a served output had no running producer for 20 days. A load whose first run never
         # comes was skipped by the behind judge (no materialization to be behind with), so nothing alerted.
@@ -336,7 +366,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         def table():
             return MaterializeResult()
 
-        paused = {"collect": {**CONTRACT["collect"], "lanes": {**CONTRACT["collect"]["lanes"],
+        paused = {**CONTRACT, "collect": {**CONTRACT["collect"], "lanes": {**CONTRACT["collect"]["lanes"],
                                                               "x_load": {"started_by": "inputs", "paused": True}}}}
         repository = Definitions(assets=[source, table]).get_repository_def()
         start, hour = 1_800_000_000.0, 3600.0
