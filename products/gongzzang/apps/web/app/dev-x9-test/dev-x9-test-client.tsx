@@ -121,7 +121,7 @@ async function initializeDevX9Map(
   await registerDevParcelLayer(mb, setStatus, setClickedPnu, isCancelled);
 }
 
-export function DevX9TestClient() {
+export function DevX9TestClient({ naverMapsClientId }: { naverMapsClientId: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<string>("Loading...");
   const [clickedPnu, setClickedPnu] = useState<string | null>(null);
@@ -130,7 +130,7 @@ export function DevX9TestClient() {
     let cancelled = false;
     setStatus("Loading Naver Maps SDK...");
 
-    loadNaverMaps()
+    loadNaverMaps(naverMapsClientId)
       .then(async (naverNs) => {
         if (cancelled || !containerRef.current) return;
         await initializeDevX9Map(
@@ -148,7 +148,7 @@ export function DevX9TestClient() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [naverMapsClientId]);
 
   return (
     <div className="flex h-screen w-screen flex-col">
