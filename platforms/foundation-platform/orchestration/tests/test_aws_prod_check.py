@@ -376,6 +376,33 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(asked[0]["MetricDataQueries"][1]["MetricStat"]["Period"], 7 * 86400)
         self.assertNotEqual(run(["log-groups", '{"days": 15}'], clients={"logs": Logs(), "cloudwatch": Metrics()})[0], 0)
 
+    def test_database_load_names_the_logins_and_the_heaviest_statements_and_never_asks_for_a_statement_s_text(self):
+        instances = [{"DBInstanceIdentifier": "synthetic", "DbiResourceId": "db-SYNTHETIC", "PerformanceInsightsEnabled": True},
+                     {"DBInstanceIdentifier": "blind", "DbiResourceId": "db-BLIND"}]
+        rds = types.SimpleNamespace(get_paginator=lambda name: types.SimpleNamespace(paginate=lambda: [{"DBInstances": instances}]))
+        asked = []
+
+        def keys(**request):
+            asked.append(request)
+            if request["GroupBy"]["Group"] == "db.user":
+                return {"PartitionKeys": [{"Dimensions": {"db.wait_event_type.name": "CPU"}}, {"Dimensions": {"db.wait_event_type.name": "IO"}}],
+                        "Keys": [{"Dimensions": {"db.user.name": "dagster"}, "Total": 0.12, "Partitions": [0.12, float("nan")]}]}
+            return {"PartitionKeys": [{"Dimensions": {"db.user.name": "dagster"}}],
+                    "Keys": [{"Dimensions": {"db.sql_tokenized.statement": "SELECT ? FROM runs"}, "Total": 0.1, "Partitions": [0.1],
+                              "AdditionalMetrics": {"db.sql_tokenized.stats.calls_per_sec.avg": 3.5}}]}
+
+        code, lines = run(["database-load", '{"hours": 48}'],
+                          clients={"rds": rds, "pi": types.SimpleNamespace(describe_dimension_keys=keys)})
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[:-1], [
+            {"database": "synthetic", "login": "dagster", "load": 0.12, "wait_event_type": {"CPU": 0.12}},
+            {"database": "synthetic", "statement": "SELECT ? FROM runs", "load": 0.1, "user": {"dagster": 0.1},
+             "calls_a_second": 3.5, "milliseconds_a_call": None},
+            {"database": "blind", "performance_insights": False}])
+        self.assertEqual({request["GroupBy"]["Group"] for request in asked}, {"db.user", "db.sql_tokenized"})
+        self.assertEqual(asked[0]["EndTime"] - asked[0]["StartTime"], datetime.timedelta(hours=48))
+        self.assertNotEqual(run(["database-load", '{"hours": 169}'], clients={"rds": rds})[0], 0)
+
     def test_alarm_history_counts_what_fired_and_what_the_slack_service_did(self):
         at = datetime.datetime(2026, 12, 22, 3, 38, tzinfo=datetime.timezone.utc)
 

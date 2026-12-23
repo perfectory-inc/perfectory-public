@@ -20,6 +20,7 @@ artifact, where a worker reads them with gh.
   task's times, its zone and capacity, and why it stopped (ECS keeps a stopped task about an hour).
 - token-requests: the catalog's Token_POST calls over `hours` (1-168) by caller, then by hour; with `client`, its alone (token_requests.py).
 - alarm-history: each alarm that entered ALARM over `days` (1-14) and its times, then the Slack service's counts (alarm_checks.py).
+- database-load: each database's load over `hours` (1-168) by login, and its ten heaviest statements (database_load.py).
 - alarm-drill: sets one alarm that watches no service to ALARM and waits for its OK, no arguments (alarm_checks.py).
 - secret-reads: each secret's last read, then GetSecretValue calls over `hours` (1-6) by role and secret (secret_reads.py).
 - log-groups: each log group's retention, size and a day's intake over `days` (1-14), most first (log_groups.py).
@@ -138,7 +139,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import current_tables  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
-from foundation_dagster import alarm_checks, by_pnu_rollback, lanes_unproven, log_groups, refetch, secret_reads, token_requests  # noqa: E402
+from foundation_dagster import alarm_checks, by_pnu_rollback, database_load, lanes_unproven, log_groups, refetch, secret_reads, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -1399,6 +1400,7 @@ CHECKS = {
     "secret-reads": (lambda args, context: secret_reads.rows(bounded(args, "hours", 1, 6, 1), context), ("hours",)),
     "alarm-history": (lambda args, context: alarm_checks.history(bounded(args, "days", 1, 14, 14), context), ("days",)),
     "alarm-drill": (lambda args, context: alarm_checks.drill(context), ()),
+    "database-load": (lambda args, context: database_load.rows(bounded(args, "hours", 1, 168, 24), context), ("hours",)),
     "log-groups": (lambda args, context: log_groups.rows(bounded(args, "days", 1, 14, 7), context), ("days",)),
     "cost": (cost, ("days",)),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
