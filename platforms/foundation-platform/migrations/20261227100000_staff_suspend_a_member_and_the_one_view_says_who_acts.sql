@@ -23,3 +23,10 @@ AND NOT coalesce((
     SELECT s.suspended FROM member.member_suspension s
     WHERE s.member_id = m.member_id ORDER BY s.version DESC LIMIT 1
 ), false);
+
+-- The offices with someone left to act for them: an active member who may act as one.
+CREATE VIEW member.acting_brokerage AS
+SELECT s.brokerage_id
+FROM member.brokerage_membership_current s
+JOIN member.acting_member a ON a.member_id = s.member_id
+WHERE s.active;

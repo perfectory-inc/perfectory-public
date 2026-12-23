@@ -22,6 +22,7 @@ use foundation_listing_api::{
     filter::Queryables,
     hold::{hold, listers, Holding, Listers},
     newest,
+    photo::shown_photos,
     placing::{reask, Lookup, Placing},
     router, schema,
     write::{Lifecycle, Members, Writes},
@@ -85,6 +86,39 @@ async fn represents(server: &MockServer, business: Uuid, member: Uuid) {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "business_id": business })))
         .mount(server)
         .await;
+}
+
+/// Signs `member` up in the store, and into `office` when one is named: whose listings the public sees.
+async fn acts(pool: &PgPool, member: Uuid, office: Option<Uuid>) -> TestResult<()> {
+    for sql in [
+        "INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $1::text)",
+        "INSERT INTO member.member_version (member_id, version, kind) VALUES ($1, 1, 'person')",
+    ] {
+        sqlx::query(sql).bind(member).execute(pool).await?;
+    }
+    if let Some(office) = office {
+        sqlx::query("INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) VALUES ($1, '99999', $1::text)")
+            .bind(office)
+            .execute(pool)
+            .await?;
+        sqlx::query("INSERT INTO member.brokerage_membership_version (brokerage_id, member_id, version, role, active) VALUES ($1, $2, 1, 'broker', true)")
+            .bind(office)
+            .bind(member)
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Staff's decision number `version` on `member`.
+async fn suspend(pool: &PgPool, member: Uuid, version: i32, suspended: bool) -> TestResult<()> {
+    sqlx::query("INSERT INTO member.member_suspension (member_id, version, suspended, staff_subject, reason) VALUES ($1, $2, $3, 'staff-sub', 'a test')")
+        .bind(member)
+        .bind(version)
+        .bind(suspended)
+        .execute(pool)
+        .await?;
+    Ok(())
 }
 
 fn fields() -> Value {
@@ -176,6 +210,81 @@ fn app(pool: PgPool, issuer: &MockServer, members: &MockServer) -> TestResult<Ro
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_suspended_or_departed_members_listings_are_shown_to_no_one_from_the_next_read(
+) -> TestResult<()> {
+    run_in_disposable_database("listing_hidden", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let contract = Contract::load()?;
+        let (owner, broker, colleague) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let (office, shared) = (Uuid::now_v7(), Uuid::now_v7());
+        acts(&pool, owner, None).await?;
+        acts(&pool, broker, Some(office)).await?;
+        acts(&pool, colleague, Some(shared)).await?;
+        sqlx::query("INSERT INTO member.brokerage_membership_version (brokerage_id, member_id, version, role, active) VALUES ($1, $2, 1, 'broker', true)")
+            .bind(shared)
+            .bind(broker)
+            .execute(&pool)
+            .await?;
+        // The owner's own, one of an office of the broker alone, one of an office they share, and one no member holds.
+        let mut ids = Vec::new();
+        for (by, brokerage) in [
+            (Some(owner), None),
+            (Some(broker), Some(office)),
+            (Some(broker), Some(shared)),
+            (None, None),
+        ] {
+            let id = Uuid::now_v7();
+            let now = json!(chrono::Utc::now());
+            let mut listing = fields();
+            listing["listing_id"] = json!(id);
+            listing["version"] = json!(1);
+            listing["status"] = json!("published");
+            listing["updated_at"] = now.clone();
+            listing["published_at"] = now;
+            listing["photos"] = json!([format!("media/listing-photo/sha256/{:064}.webp", ids.len())]);
+            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, by, brokerage, None, None, false, &SEEDED).await?);
+            ids.push(id.to_string());
+        }
+        // No member service stands here: who may act is read in the listings' own statement, so while that service is
+        // down the lists are neither empty nor show a suspended member's.
+        let app = app_without_writes(pool.clone())?;
+        // The list, the one read and the photos answer alike.
+        let shown = || async {
+            let (_, _, list) = ask(&app, Method::GET, "/v1/listings", None, None, None).await?;
+            let photos = shown_photos(&pool, None).await?;
+            let mut shown = Vec::new();
+            for (at, id) in ids.iter().enumerate() {
+                let (one, _, _) = ask(&app, Method::GET, &format!("/v1/listings/{id}"), None, None, None).await?;
+                let listed = list["listings"].as_array().is_some_and(|all| all.iter().any(|each| each["listing_id"] == json!(id)));
+                let photo = photos.contains(&format!("media/listing-photo/sha256/{at:064}.webp"));
+                assert_eq!((one == StatusCode::OK, photo), (listed, listed), "listing {at}");
+                if listed {
+                    shown.push(at);
+                }
+            }
+            TestResult::Ok(shown)
+        };
+        assert_eq!(shown().await?, [0, 1, 2, 3]);
+        suspend(&pool, owner, 1, true).await?;
+        assert_eq!(shown().await?, [1, 2, 3]);
+        suspend(&pool, broker, 1, true).await?;
+        assert_eq!(shown().await?, [2, 3], "an office with someone else to act for it keeps its listings");
+        for member in [owner, broker] {
+            suspend(&pool, member, 2, false).await?;
+        }
+        assert_eq!(shown().await?, [0, 1, 2, 3], "lifted, they are shown again");
+        sqlx::query("INSERT INTO member.member_version (member_id, version, kind, left_at) VALUES ($1, 2, 'person', now())")
+            .bind(owner)
+            .execute(&pool)
+            .await?;
+        assert_eq!(shown().await?, [1, 2, 3]);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_member_suspended_between_two_writes_is_refused_the_second() -> TestResult<()> {
     run_in_disposable_database("listing_suspended", |pool| async move {
         MIGRATOR.run(&pool).await?;
@@ -240,6 +349,8 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         .await;
         let firm = Uuid::now_v7();
         represents(&members, firm, owner).await;
+        acts(&pool, owner, None).await?;
+        acts(&pool, broker, Some(office)).await?;
         let app = app(pool.clone(), &issuer, &members)?;
         let (owner_t, stranger_t, broker_t, reviewer_t, colleague_t) = (
             Some(tokens.0.as_str()),
@@ -441,6 +552,7 @@ async fn a_listing_is_seen_by_its_visibility_and_by_its_parties_whatever_it_is()
         )
         .await;
         represents(&members, firm, owner).await;
+        acts(&pool, owner, None).await?;
         // The outsider is a broker of an office: that alone is no verified business.
         offices(&members, &tokens.1, &[office]).await;
         businesses(&members, &tokens.2, &[Uuid::now_v7()]).await;
@@ -769,9 +881,11 @@ async fn a_stopped_offices_listings_pause_and_show_again_when_it_opens() -> Test
             .await?;
         let contract = Contract::load()?;
         let lifecycle = Lifecycle::from_contract(&schema()?)?;
-        let (office, firm) = (Uuid::now_v7(), Uuid::now_v7());
+        let (office, firm, broker, owner) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        acts(&pool, broker, Some(office)).await?;
+        acts(&pool, owner, None).await?;
         let mut ids = Vec::new();
-        for (brokerage, business) in [(Some(office), None), (None, Some(firm))] {
+        for (by, brokerage, business) in [(broker, Some(office), None), (owner, None, Some(firm))] {
             let id = Uuid::now_v7();
             let now = json!(chrono::Utc::now());
             let mut listing = fields();
@@ -780,7 +894,7 @@ async fn a_stopped_offices_listings_pause_and_show_again_when_it_opens() -> Test
             listing["status"] = json!("published");
             listing["updated_at"] = now.clone();
             listing["published_at"] = now;
-            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(Uuid::now_v7()), brokerage, business, None, false, &SEEDED).await?);
+            assert!(append_in(&mut *pool.acquire().await?, &contract, &listing, Some(by), brokerage, business, None, false, &SEEDED).await?);
             ids.push(id);
         }
         assert_eq!(listers(&pool).await?, Listers { brokerages: vec![office], businesses: vec![firm] });
@@ -821,6 +935,7 @@ async fn erasure_closes_a_leaving_members_listings_hands_their_offices_over_once
         let contract = Contract::load()?;
         let lifecycle = Lifecycle::from_contract(&schema()?)?;
         let (leaving, staying, office) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        acts(&pool, staying, Some(office)).await?;
         let mut ids = Vec::new();
         // Written under an older contract: the closed version keeps it.
         let older = format!("{}#older", contract.id);
@@ -957,6 +1072,7 @@ async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restrict
         let firm = Uuid::now_v7();
         represents(&members, firm, owner).await;
         represents(&members, firm, partner).await;
+        acts(&pool, owner, None).await?;
         let direct = format!("/v1/listings?business_id={firm}");
         let app = app(pool.clone(), &issuer, &members)?;
         let (owner_t, reporter_t, reviewer_t) =

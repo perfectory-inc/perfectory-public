@@ -83,6 +83,15 @@ RUNTIME_GRANTS = {
     "GRANT INSERT ON TABLE member.listing_event, member.listing_report_event TO foundation_api",
 }
 
+# The listing service and its erasure step ask which members and offices may act now, and read their ids alone.
+LISTING_ROLES = ("foundation_listing", "foundation_listing_eraser")
+
+
+def acting_grants(role):
+    return {f"GRANT SELECT (member_id) ON TABLE member.acting_member TO {role}",
+            f"GRANT SELECT (brokerage_id) ON TABLE member.acting_brokerage TO {role}"}
+
+
 GRANT = re.compile(r"\b(GRANT|ALTER\s+DEFAULT\s+PRIVILEGES)\b(.*?);", re.IGNORECASE | re.DOTALL)
 
 
@@ -106,7 +115,8 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
     def test_no_other_role_is_granted_anything_on_it(self):
         for name, statement in statements():
             if on_member(statement) and grantees(statement) not in (
-                    {ERASE_ROLE}, {IMPORT_ROLE}, {RESTORE_CHECK_ROLE}, {RUNTIME_ROLE}, {OBSERVER_ROLE}):
+                    {ERASE_ROLE}, {IMPORT_ROLE}, {RESTORE_CHECK_ROLE}, {RUNTIME_ROLE}, {OBSERVER_ROLE},
+                    *({role} for role in LISTING_ROLES)):
                 self.assertEqual(grantees(statement), {MEMBER_ROLE}, f"{name}: {statement}")
 
     def test_on_it_the_member_role_adds_and_never_rewrites(self):
@@ -132,7 +142,13 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
     def test_the_runtime_role_loads_the_roster_alone(self):
         runtime = {statement.rstrip(";") for _name, statement in statements()
                    if RUNTIME_ROLE in grantees(statement) and on_member(statement)}
-        self.assertEqual(runtime, RUNTIME_GRANTS)
+        self.assertEqual(runtime, RUNTIME_GRANTS | acting_grants(RUNTIME_ROLE))
+
+    def test_the_listing_roles_read_who_may_act_by_id_alone(self):
+        for role in LISTING_ROLES:
+            held = {statement.rstrip(";") for _name, statement in statements()
+                    if role in grantees(statement) and on_member(statement)}
+            self.assertEqual(held, {f"GRANT USAGE ON SCHEMA member TO {role}"} | acting_grants(role))
 
     def test_the_observer_executes_the_claims_head_alone(self):
         observer = {statement.rstrip(";") for _name, statement in statements()

@@ -40,6 +40,10 @@ GRANT INSERT ON TABLE listing.listing_version, listing.outbox_event TO foundatio
 -- A member's report of a listing and a reviewer's one decision on it, appended and never rewritten (x-listing.report).
 GRANT SELECT, INSERT ON TABLE listing.listing_report, listing.listing_report_decision TO foundation_listing;
 GRANT SELECT ON TABLE listing.posting_restriction TO foundation_listing;
+-- Which members and offices may act now, their ids alone: a listing of any other is shown to no one.
+GRANT USAGE ON SCHEMA member TO foundation_listing;
+GRANT SELECT (member_id) ON TABLE member.acting_member TO foundation_listing;
+GRANT SELECT (brokerage_id) ON TABLE member.acting_brokerage TO foundation_listing;
 -- Its events were the catalog's outbox's until the listing service had its own: what it held there goes.
 REVOKE INSERT ON TABLE catalog.outbox_event FROM foundation_listing, foundation_listing_eraser;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_listing, foundation_listing_eraser;
@@ -146,6 +150,10 @@ GRANT USAGE ON SCHEMA listing TO foundation_listing_eraser;
 GRANT SELECT ON TABLE listing.listing_current TO foundation_listing_eraser;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_eraser;
 GRANT INSERT ON TABLE listing.outbox_event TO foundation_listing_eraser;
+-- It names the photos the public sees (erase-owner --shown-photos), by the listing service's own rule.
+GRANT USAGE ON SCHEMA member TO foundation_listing_eraser;
+GRANT SELECT (member_id) ON TABLE member.acting_member TO foundation_listing_eraser;
+GRANT SELECT (brokerage_id) ON TABLE member.acting_brokerage TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer),
     listing.listing_reports_past_retention(integer) TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION

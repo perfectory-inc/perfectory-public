@@ -72,14 +72,18 @@ pub use places::{Listed, ListingPlaces, Located, Page};
 /// What the public sees of the listings in `versions`.
 ///
 /// Each one's newest published, paused or closed version, when that one is published, narrowed by `and`
-/// (` AND …` or empty). A revision in draft or review never hides it; a pause or a close does. The one statement of the rule: the store's read of one
-/// listing and the list both run it.
+/// (` AND …` or empty). A revision in draft or review never hides it; a pause or a close does. So does, from the next
+/// read, its owner leaving or being suspended; an office's listing is the office's, and is hidden once no one is left
+/// to act for the office. The one statement of the rule: the store's read of one listing and the list both run it.
 #[must_use]
 pub fn shown(versions: &str, and: &str) -> String {
     format!(
         "SELECT * FROM (SELECT DISTINCT ON (listing_id) * FROM {versions} \
          WHERE status IN ('published', 'paused', 'closed'){and} ORDER BY listing_id, version DESC) AS newest \
-         WHERE status = 'published'"
+         WHERE status = 'published' AND CASE WHEN brokerage_id IS NOT NULL \
+             THEN EXISTS (SELECT FROM member.acting_brokerage o WHERE o.brokerage_id = newest.brokerage_id) \
+             ELSE owner_member_id IS NULL \
+                 OR EXISTS (SELECT FROM member.acting_member m WHERE m.member_id = newest.owner_member_id) END"
     )
 }
 

@@ -11,10 +11,17 @@ import unittest
 
 from test_member_grants import grantees, statements
 
+# Which members and offices may act now, their ids alone (test_member_grants).
+ACTING = {
+    "SCHEMA member": "USAGE",
+    "TABLE member.acting_member": "SELECT (member_id)",
+    "TABLE member.acting_brokerage": "SELECT (brokerage_id)",
+}
 LISTING_ROLE = "foundation_listing"
 # What the role holds: the store's read and append, a rejection's reason, the append of its outbox event, the reports'
 # read and append with who is restricted, and its own audit door.
 HELD = {
+    **ACTING,
     "SCHEMA listing": "USAGE",
     "TABLE listing.listing_version, listing.listing_current": "SELECT",
     "TABLE listing.rejection_reason": "SELECT",
@@ -30,6 +37,7 @@ ERASER_ROLE = "foundation_listing_eraser"
 # The erasure role: closes a leaving owner's listings (a version, its outbox event, its audit event); it deletes only
 # through the functions that remove a listing closed past its retention and a report decided past its own.
 ERASER_HELD = {
+    **ACTING,
     "SCHEMA listing": "USAGE",
     "TABLE listing.listing_current": "SELECT",
     "TABLE listing.listing_version": "SELECT, INSERT",
