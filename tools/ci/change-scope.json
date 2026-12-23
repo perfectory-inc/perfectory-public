@@ -295,7 +295,7 @@
     }
   },
   "postsubmit": {
-    "$comment": "What a push to a worker branch (w/**) leaves to the push to main: workflow -> the job ids that run only on a push to main, a manual run and the nightly one, or [\"*\"] for the whole workflow (its `push:` then names main only). A worker branch runs the fast checks: fmt, lint, the changed crates' unit tests, the guards (사장 12-18 CI 속도). The one list; scripts/ci/foundation_ci_scope.py reads it, and `check` keeps it true to the workflows.",
+    "$comment": "What a push to a worker branch (w/**) leaves to the push to main: workflow -> the job ids that run only on a push to main, a manual run and the nightly one, or [\"*\"] for the whole workflow (its `push:` then names main only). A worker branch runs the fast checks: fmt, lint, the changed crates' unit tests, the guards. One exception: a branch whose Rust or SQL reaches a crate with a database test runs `postgres-integration` too (foundation_ci_scope.py `reaches_database_tests`). The one list; scripts/ci/foundation_ci_scope.py reads it, and `check` keeps it true to the workflows.",
     "foundation-ci.yml": [
       "compose-smoke",
       "static-release-toolchain-windows",
