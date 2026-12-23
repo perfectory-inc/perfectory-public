@@ -16,6 +16,7 @@ use foundation_outbox::object_storage::{
     ServingFile, ServingFileStore, WorkStoreSettings, PARCEL_COPY,
 };
 use serde::{Deserialize, Serialize};
+use tokio::{runtime::Handle, sync::OwnedSemaphorePermit, task::AbortHandle};
 
 /// How often the work store's record is asked: the lane writes a copy a day at most.
 const ASK_EVERY: Duration = Duration::from_secs(300);
@@ -46,6 +47,52 @@ impl Opened {
         // `USE` is the connection's, `ATTACH` the engine's.
         connection.execute_batch("USE registry;")?;
         Ok(connection)
+    }
+
+    /// Runs `read` on a connection of its own off the request thread, holding `turn` until it has really ended. The
+    /// read ends with its asker: dropping this future (the router's time limit, a closed connection) stops it.
+    pub async fn read<T: Send + 'static>(
+        &self,
+        turn: OwnedSemaphorePermit,
+        read: impl FnOnce(&duckdb::Connection) -> anyhow::Result<T> + Send + 'static,
+    ) -> anyhow::Result<T> {
+        let connection = self.connect()?;
+        let query = connection.interrupt_handle();
+        let task = tokio::task::spawn_blocking(move || {
+            let _held = turn;
+            read(&connection)
+        });
+        let _stop = StopWithAsker {
+            running: task.abort_handle(),
+            query,
+        };
+        task.await?
+    }
+}
+
+/// Interrupts a read still running when its asker has gone.
+struct StopWithAsker {
+    running: AbortHandle,
+    query: Arc<duckdb::InterruptHandle>,
+}
+
+impl Drop for StopWithAsker {
+    fn drop(&mut self) {
+        let Ok(runtime) = Handle::try_current() else {
+            return;
+        };
+        if self.running.is_finished() {
+            return;
+        }
+        tracing::warn!("a read of the copy was stopped: its asker no longer waits");
+        let (running, query) = (self.running.clone(), Arc::clone(&self.query));
+        runtime.spawn(async move {
+            // Until it ends: an interrupt that falls between two of its statements stops neither.
+            while !running.is_finished() {
+                query.interrupt();
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        });
     }
 }
 
@@ -190,6 +237,38 @@ mod tests {
         let second = opened.connect()?;
         assert_eq!(count(&second)?, 1, "while the first has not ended");
         first.execute_batch("COMMIT;")?;
+        Ok(())
+    }
+
+    /// The one number `sql` answers.
+    fn number(
+        sql: &'static str,
+    ) -> impl FnOnce(&duckdb::Connection) -> anyhow::Result<i64> + Send + 'static {
+        move |connection| Ok(connection.query_row(sql, [], |row| row.get(0))?)
+    }
+
+    #[tokio::test]
+    async fn a_read_ends_with_its_asker_and_gives_its_turn_back() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("parcels.duckdb");
+        duckdb::Connection::open(&path)?.execute_batch("CREATE TABLE t AS SELECT 1 AS n;")?;
+        let copy = Copy::default();
+        copy.serve(&path, &["t"])?;
+        let opened = copy.now().context("no copy")?;
+        let turns = Arc::new(tokio::sync::Semaphore::new(1));
+        let endless = opened.read(
+            Arc::clone(&turns).acquire_owned().await?,
+            number("SELECT count(*) FROM range(10000000) a, range(10000000) b WHERE hash(a.range, b.range) = 1"),
+        );
+        let waited = tokio::time::timeout(Duration::from_millis(200), endless).await;
+        assert!(waited.is_err(), "it is still running");
+        let turn = tokio::time::timeout(Duration::from_secs(10), turns.acquire_owned())
+            .await
+            .context("the read runs on without its asker")??;
+        assert_eq!(
+            opened.read(turn, number("SELECT count(*) FROM t")).await?,
+            1
+        );
         Ok(())
     }
 }

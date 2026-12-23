@@ -170,17 +170,12 @@ pub(crate) async fn with_copy<T: Send + 'static>(
         .map_err(|_| unavailable())?;
     let copy = state.copy.now().ok_or_else(unavailable)?;
     let state = state.clone();
-    tokio::task::spawn_blocking(move || {
-        // Held until the read ends, also when its asker has gone.
-        let _held = turn;
-        read(&state, &copy.connect()?)
-    })
-    .await
-    .map_err(|error| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
-    .map_err(|error| {
-        tracing::warn!(%error, "the registry copy did not answer");
-        unavailable()
-    })
+    copy.read(turn, move |connection| read(&state, connection))
+        .await
+        .map_err(|error| {
+            tracing::warn!(%error, "the registry copy did not answer");
+            unavailable()
+        })
 }
 
 /// The place `place_id` in the copy, if it has a current row.

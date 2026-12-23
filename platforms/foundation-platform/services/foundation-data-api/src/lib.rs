@@ -16,15 +16,23 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
 use anyhow::Context;
-use axum::{routing::get, Router};
+use axum::{
+    http::{header, HeaderValue, StatusCode},
+    middleware::{from_fn, map_response},
+    response::Response,
+    routing::get,
+    Router,
+};
 use foundation_outbox::object_storage::WorkStoreSettings;
 use foundation_shared_kernel::settings::non_blank;
 use meilisearch_sdk::client::Client;
 use serde::Deserialize;
 use tokio::sync::Semaphore;
+use tower_http::timeout::TimeoutLayer;
 use utoipa::OpenApi;
 
 pub use places::{Place, PlaceVersion, NO_PLACE_ID, SIDO_NOT_COVERED};
@@ -38,6 +46,8 @@ const CONNECTIONS_CONTRACT: &str = include_str!("../../../config/r2-connections.
 
 /// Reads of the copy at once; the next waits its turn. The edge's allowance is each visitor's, not the sum's.
 const COPY_READS: usize = 16;
+/// The longest a request takes, its wait for a turn included; the read it waits on is stopped (`copy::Opened::read`).
+const REQUEST_LIMIT: Duration = Duration::from_secs(3);
 
 /// What the service reads of the index contract.
 #[derive(Debug, Deserialize)]
@@ -279,10 +289,20 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/queryables", get(queryables::queryables))
         .route("/v1/regions", get(regions::regions))
         .with_state(state)
-        // The edge keeps each body and asks again with its tag (foundation_http_validators).
-        .layer(axum::middleware::from_fn(
-            foundation_http_validators::validate,
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::SERVICE_UNAVAILABLE,
+            REQUEST_LIMIT,
         ))
+        // A 503 says when to ask again.
+        .layer(map_response(|mut response: Response| async move {
+            if response.status() == StatusCode::SERVICE_UNAVAILABLE {
+                let after = HeaderValue::from_static("2");
+                response.headers_mut().insert(header::RETRY_AFTER, after);
+            }
+            response
+        }))
+        // The edge keeps each body and asks again with its tag (foundation_http_validators).
+        .layer(from_fn(foundation_http_validators::validate))
 }
 
 /// The `OpenAPI` document of the routes (`generated/openapi/data.v1.json`).
