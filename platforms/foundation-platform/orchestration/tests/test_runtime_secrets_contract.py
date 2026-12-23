@@ -70,13 +70,17 @@ def plant_reader(area):
     runtime_secrets.render(area)
 
 
+# A test running beside this one writes and renames byte code in scripts/ while it is copied.
+NO_BYTE_CODE = shutil.ignore_patterns("__pycache__")
+
+
 def planted_tree(test):
     """A copy of the tree's runtime-secrets inputs with the planted reader unit, removed after `test`."""
     temp = tempfile.TemporaryDirectory(prefix="runtime-secrets-")
     test.addCleanup(temp.cleanup)
     area = pathlib.Path(temp.name)
     for relative in ("config", "infra/systemd", "scripts/ops", "scripts/deploy"):
-        shutil.copytree(AREA / relative, area / relative)
+        shutil.copytree(AREA / relative, area / relative, ignore=NO_BYTE_CODE)
     plant_reader(area)
     return area
 
@@ -141,7 +145,7 @@ class PlantedDefects(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.area = pathlib.Path(self.temp.name)
         for relative in ("config", "infra/systemd", "scripts/ops", "scripts/deploy"):
-            shutil.copytree(AREA / relative, self.area / relative)
+            shutil.copytree(AREA / relative, self.area / relative, ignore=NO_BYTE_CODE)
         plant_reader(self.area)
         self.assertEqual(runtime_secrets.check(self.area), [], "the copy starts clean")
 
@@ -238,7 +242,7 @@ class TheHost(unittest.TestCase):
         self.area = base / "area"
         self.root = base / "root"
         for relative in ("config", "infra/systemd"):
-            shutil.copytree(AREA / relative, self.area / relative)
+            shutil.copytree(AREA / relative, self.area / relative, ignore=NO_BYTE_CODE)
         plant_reader(self.area)
         contract = json.loads((self.area / "config/runtime-secrets.contract.json").read_text(encoding="utf-8"))
         self.user = pwd.getpwuid(os.getuid()).pw_name
