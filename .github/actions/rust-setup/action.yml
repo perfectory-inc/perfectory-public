@@ -27,6 +27,7 @@ runs:
       working-directory: ${{ github.workspace }}
       run: bash scripts/ci/rust-setup.sh
     - name: Rust cache
+      id: cache
       if: ${{ inputs.cache != 'false' }}
       uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1 (SHA pin)
       with:
@@ -34,3 +35,12 @@ runs:
         shared-key: ${{ inputs.shared-key }}
         # Only main writes the shared caches; a pull request and a w/ branch read them.
         save-if: ${{ inputs.save == 'main' && github.ref == 'refs/heads/main' }}
+    # A cache of another lock is a start for a branch, and only weight for the one main saves: the action keeps every
+    # version a crate was ever built at (24 GB of target after three days of lock changes, 5 GB built once).
+    - name: Build what main saves from nothing when the lock changed
+      if: ${{ inputs.cache != 'false' && inputs.save == 'main' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' }}
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        WORKSPACES: ${{ inputs.workspaces }}
+      run: while read -r workspace; do rm -rf "${workspace:?}/target"; done < <(grep -v '^$' <<<"$WORKSPACES")
