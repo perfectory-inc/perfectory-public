@@ -371,6 +371,13 @@ class IdentityOnAws(unittest.TestCase):
             if name != "sign-in-proof":
                 self.assertIn("healthCheck", definitions[start:end], name)
 
+    def test_a_database_that_is_away_for_a_moment_replaces_no_copy(self) -> None:
+        definitions = body("aws_ecs_task_definition.identity")["container_definitions"]
+        zitadel = definitions[:definitions.index('name      = "login"')]
+        login = definitions[definitions.index('name      = "login"'):definitions.index('"sign-in-proof"')]
+        self.assertIn('command = ["CMD", "/app/zitadel", "ready"], startPeriod = 60, retries = 10', zitadel)
+        self.assertIn('"${local.identity_service.login_path}/healthy"]', login)
+
     def test_a_copy_takes_traffic_only_after_its_own_sign_in_walked(self) -> None:
         # 2026-12-21 (owner: the sign-in must never break): cloudflared joined the tunnel as soon as Login answered its
         # health check, so a copy whose sign-in failed took members' traffic. It now waits for the proof's exit 0, and
