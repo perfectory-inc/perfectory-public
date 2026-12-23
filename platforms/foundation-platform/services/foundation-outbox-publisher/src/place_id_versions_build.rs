@@ -57,7 +57,7 @@ use crate::{
         CURRENT_RECORDS_PROPERTY, FINGERPRINT_PROPERTY, KEYS_CHANGED_PROPERTY,
         SERVED_EDITION_PROPERTY, SOURCE_SNAPSHOTS_PROPERTY, VERSION_SEQ_PROPERTY,
     },
-    gold_versions_support::{contract, write_summary},
+    gold_versions_support::{contract, held, write_summary},
     onbid_silver_load::{served_snapshot_id, PARCEL_SOURCE},
 };
 use foundation_shared_kernel::settings;
@@ -207,7 +207,16 @@ async fn build() -> anyhow::Result<()> {
     let currents = match versions::current_pins(&catalog, &pins).await? {
         Ok(currents) => currents,
         Err(why) => {
-            return crate::gold_versions_support::held(&summary_path, JOB, REGISTRY.as_str(), &why)
+            let written = [REGISTRY, BRIDGE];
+            return held(
+                Some(&committer),
+                &written,
+                &summary_path,
+                JOB,
+                REGISTRY,
+                &why,
+            )
+            .await;
         }
     };
     let code = crate::gold_versions_commit::code_version()?;

@@ -41,7 +41,7 @@ use crate::gold_versions_commit::{
     self as versions, Base, Commit, Diff, Digests, CODE_VERSION_PROPERTY, CURRENT_RECORDS_PROPERTY,
     FINGERPRINT_PROPERTY, KEYS_CHANGED_PROPERTY, SOURCE_SNAPSHOTS_PROPERTY, VERSION_SEQ_PROPERTY,
 };
-use crate::gold_versions_support::{contract, write_summary};
+use crate::gold_versions_support::{contract, held, write_summary};
 use foundation_shared_kernel::settings;
 
 const LINK: lakehouse_domain::TableName = lakehouse_domain::GOLD_PLACE_LINK.table_name;
@@ -321,19 +321,6 @@ async fn build() -> anyhow::Result<()> {
         String::new(),
     )
     .await?;
-    let currents = match versions::current_pins(&catalog, &pins).await? {
-        Ok(currents) => currents,
-        Err(why) => {
-            return crate::gold_versions_support::held(&summary_path, JOB, LINK.as_str(), &why)
-        }
-    };
-    let code = crate::gold_versions_commit::code_version()?;
-    let methods = stage::place_methods()?;
-    let label = format!("{}:{}", sido.as_deref().unwrap_or("all"), names.join(","));
-    let mut tables = Vec::new();
-    let mut created = Vec::new();
-    let mut shapes = Vec::new();
-    let mut runs = Vec::new();
     let mut table_names = vec![LINK];
     for source in &sources {
         if !table_names
@@ -343,6 +330,20 @@ async fn build() -> anyhow::Result<()> {
                 .push(foundation_publisher_core::lakehouse_catalog::contract_table(&source.panel)?);
         }
     }
+    let currents = match versions::current_pins(&catalog, &pins).await? {
+        Ok(currents) => currents,
+        Err(why) => {
+            let written = Some(&committer);
+            return held(written, &table_names, &summary_path, JOB, LINK, &why).await;
+        }
+    };
+    let code = crate::gold_versions_commit::code_version()?;
+    let methods = stage::place_methods()?;
+    let label = format!("{}:{}", sido.as_deref().unwrap_or("all"), names.join(","));
+    let mut tables = Vec::new();
+    let mut created = Vec::new();
+    let mut shapes = Vec::new();
+    let mut runs = Vec::new();
     for name in table_names {
         let versions_contract = contract(name.as_str())?;
         let (built_sql, range) = if name == LINK {

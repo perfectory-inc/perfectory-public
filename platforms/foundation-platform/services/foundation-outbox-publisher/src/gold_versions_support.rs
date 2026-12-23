@@ -6,6 +6,7 @@
 use anyhow::Context;
 use foundation_publisher_core::{
     acceptance_gates::{self, Bound},
+    lakehouse_data_commit::LakehouseDataCommitter,
     pipes,
 };
 use foundation_publisher_silver::vworld_parcel_source_contract;
@@ -13,7 +14,7 @@ use foundation_publisher_silver::vworld_parcel_source_contract;
 use std::collections::BTreeMap;
 
 use crate::gold_versions_commit::{Base, Renumbered};
-use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
+use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract, TableName};
 use serde_json::{json, Value};
 
 pub(crate) const PARCEL_SOURCE_CONTRACT: &str =
@@ -172,11 +173,29 @@ pub(crate) const HELD: &str = "held";
 pub(crate) const CURRENT_TABLE_UNBUILT: &str = "current_table_unbuilt";
 
 /// Ends a run held by `gold_versions_commit::current_pins`: its line, and a summary of outcome
-/// [`HELD`] that says why ([`CURRENT_TABLE_UNBUILT`]). Nothing is read or committed.
+/// [`HELD`] that says why ([`CURRENT_TABLE_UNBUILT`]). No input is read and no row is committed.
+///
+/// First `committer` (none in a rehearsal) brings the current table of each table the lane writes
+/// (`written`) to its head: it holds what the lane already built, so its readers do not wait for
+/// this lane's inputs too.
 ///
 /// # Errors
-/// The summary cannot be written.
-pub(crate) fn held(summary_path: &str, job: &str, table: &str, why: &str) -> anyhow::Result<()> {
+/// A current table cannot follow, or the summary cannot be written.
+pub(crate) async fn held(
+    committer: Option<&LakehouseDataCommitter>,
+    written: &[TableName],
+    summary_path: &str,
+    job: &str,
+    table: TableName,
+    why: &str,
+) -> anyhow::Result<()> {
+    if let Some(committer) = committer {
+        for each in written {
+            committer
+                .follow_current_of(contract(each.as_str())?)
+                .await?;
+        }
+    }
     println!("gold-versions {table} held: {why}");
     write_summary(
         summary_path,
@@ -200,3 +219,6 @@ pub(crate) fn write_summary(path: &str, summary: &Value) -> anyhow::Result<()> {
     std::fs::write(path, serde_json::to_vec_pretty(summary)?)
         .with_context(|| format!("cannot write {path}"))
 }
+
+#[cfg(test)]
+mod tests;

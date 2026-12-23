@@ -63,7 +63,7 @@ use crate::{
         FINGERPRINT_PROPERTY, KEYS_CHANGED_PROPERTY, SOURCE_SNAPSHOTS_PROPERTY,
         VERSION_SEQ_PROPERTY,
     },
-    gold_versions_support::{contract, write_summary},
+    gold_versions_support::{contract, held, write_summary},
 };
 use foundation_shared_kernel::settings;
 
@@ -296,7 +296,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let currents = match crate::gold_versions_commit::current_pins(&catalog, &pins).await? {
         Ok(currents) => currents,
         Err(why) => {
-            return crate::gold_versions_support::held(&summary_path, JOB, TABLE.as_str(), &why)
+            return held(Some(&committer), &[TABLE], &summary_path, JOB, TABLE, &why).await;
         }
     };
     let code = crate::gold_versions_commit::code_version()?;

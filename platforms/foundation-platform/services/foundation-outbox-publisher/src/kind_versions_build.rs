@@ -260,7 +260,10 @@ async fn run_by_sido(
     }
     let currents = match versions::current_pins(&catalog, &pins).await? {
         Ok(currents) => currents,
-        Err(why) => return held(&summary_path, kind.job, table.as_str(), &why),
+        Err(why) => {
+            let committer = committer.as_ref();
+            return held(committer, &[table], &summary_path, kind.job, table, &why).await;
+        }
     };
     // What the driver holds only for a table committed whole: a check that judges every 시도
     // together, the batch a commit records, and an explanation judged over every 시도's diff.

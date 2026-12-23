@@ -91,7 +91,10 @@ pub(super) async fn run(
     // at the input's pin holds the run before it reads anything.
     let currents = match versions::current_pins(&catalog, &pins).await? {
         Ok(currents) => currents,
-        Err(why) => return held(&summary_path, kind.job, table.as_str(), &why),
+        Err(why) => {
+            let committer = Some(&committer);
+            return held(committer, &[table], &summary_path, kind.job, table, &why).await;
+        }
     };
     let declared = declared(kind)?;
     let max_loss = max_row_loss_fraction_of(kind.replaced)?;

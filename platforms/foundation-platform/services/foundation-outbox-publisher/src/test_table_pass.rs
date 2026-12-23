@@ -13,6 +13,7 @@ use foundation_publisher_core::{
 use iceberg::{
     io::LocalFsStorageFactory,
     memory::{MemoryCatalogBuilder, MEMORY_CATALOG_WAREHOUSE},
+    transaction::{ApplyTransactionAction, Transaction},
     Catalog, CatalogBuilder, ErrorKind, NamespaceIdent,
 };
 use lakehouse_domain::{LakehouseError, LakehouseTableContract};
@@ -109,6 +110,34 @@ impl LocalTables {
 
     pub(crate) fn committer(&self) -> LakehouseDataCommitter {
         LakehouseDataCommitter::new(Arc::clone(&self.catalog))
+    }
+
+    /// A commit of `table` that adds no row: its snapshot.
+    pub(crate) async fn commit_no_row(
+        &self,
+        table: lakehouse_domain::TableName,
+    ) -> anyhow::Result<i64> {
+        let table = self.catalog.load_table(&table_ident(table)?).await?;
+        let transaction = Transaction::new(&table);
+        transaction
+            .fast_append()
+            .set_snapshot_properties(HashMap::from([("rows".to_owned(), "none".to_owned())]))
+            .apply(transaction)?
+            .commit(self.catalog.as_ref())
+            .await?
+            .metadata()
+            .current_snapshot_id()
+            .context("the commit left no snapshot")
+    }
+
+    /// The property `key` of `table`.
+    pub(crate) async fn property(
+        &self,
+        table: lakehouse_domain::TableName,
+        key: &str,
+    ) -> anyhow::Result<Option<String>> {
+        let table = self.catalog.load_table(&table_ident(table)?).await?;
+        Ok(table.metadata().properties().get(key).cloned())
     }
 
     /// The catalog as a lane reads it.
