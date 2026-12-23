@@ -10,8 +10,7 @@
 # (contract staff.serving): Dawneer reads the issuer's discovery document when it starts and stops without it, and the
 # issuer's DNS is the cloudflare apply's, which may land after this apply. Until the window (W130 P3) nothing outside the VPC
 # reaches it: no tunnel, no port; staff reach it through ECS Exec port forwarding. The window adds the console tunnel,
-# the map-edit token and the operator switches' Dagster path, and moves the host's human-decision tables
-# (config/table-moves.contract.json).
+# the map-edit token and the operator switches' Dagster path.
 
 locals {
   staff         = local.contract.staff

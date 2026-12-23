@@ -132,31 +132,6 @@ class TheDeclaration(unittest.TestCase):
         self.assertEqual(made["tables"], ["silver.x_attempt", "silver.x_file"])
         self.assertEqual(made["lanes"], {"x_collect": {"select": ["silver.x_attempt"]},
                                          "x_silver": {"write": ["silver.x_attempt", "silver.x_file"]}})
-        # Only a collector's Bronze sources move their ledger rows; a load writes no Bronze.
-        self.assertEqual(made["ledger_sources"], {"x_collect": ["xorkr__x_detail"]})
-
-    def test_a_load_moves_the_ledger_of_the_bronze_it_reads_even_when_its_collector_holds_no_grant(self):
-        # W121: the HUB titles collector only schedules (no grant), yet the titles load plans from the ledger rows
-        # of the Bronze it reads, so those rows move with the load.
-        aws = copy.deepcopy(AWS)
-        aws["collect"]["lanes"]["x_silver"]["read_prefixes"] = ["bronze/source=xorkr__x_main/", "control/other/"]
-        made = declared.lakekeeper_declaration(documents(), aws)
-        self.assertEqual(made["ledger_sources"], {"x_collect": ["xorkr__x_detail"], "x_silver": ["xorkr__x_main"]})
-
-    def test_a_ledger_lane_moves_its_sources_unless_it_is_paused(self):
-        # W123g (c): a lane that decides what Bronze holds from the ledger (state: ledger) moves its sources' rows with
-        # or without a grant, never while its lane is paused.
-        docs = documents()
-        docs[declared.JOBS]["aws_jobs"].append({"id": "y_collect", "dagster_group": "collect", "description": "a collector",
-                                                "started_by": "schedule", "pipeline_graph_edges": []})
-        aws = copy.deepcopy(AWS)
-        aws["collect"]["lanes"]["y_collect"] = {"state": "ledger", "write_prefixes": ["bronze/source=yorkr__y/"],
-                                               "read_prefixes": ["bronze/source=xorkr__x_profile/"]}
-        made = declared.lakekeeper_declaration(docs, aws)
-        self.assertEqual(made["ledger_sources"]["y_collect"], ["xorkr__x_profile", "yorkr__y"])
-        self.assertNotIn("y_collect", made["lanes"])
-        aws["collect"]["lanes"]["y_collect"]["paused"] = True
-        self.assertNotIn("y_collect", declared.lakekeeper_declaration(docs, aws)["ledger_sources"])
 
     def test_a_switched_table_that_no_lane_loads_is_refused(self):
         aws = copy.deepcopy(AWS)
@@ -166,7 +141,7 @@ class TheDeclaration(unittest.TestCase):
 
     def test_before_any_switch_the_catalog_holds_nothing(self):
         made = declared.lakekeeper_declaration(documents(marked=False), AWS)
-        self.assertEqual((made["tables"], made["lanes"], made["ledger_sources"]), ([], {}, {}))
+        self.assertEqual((made["tables"], made["lanes"]), ([], {}))
 
     def test_a_service_selects_what_its_contracts_name_and_nothing_else(self):
         # Coordinator msg_9eddba484fe8 (1): the data API's catalog identity is declared the way a lane's is, select on

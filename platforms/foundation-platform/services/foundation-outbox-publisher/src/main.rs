@@ -55,7 +55,6 @@ use foundation_publisher_silver::building_register_floor_silver_export;
 use foundation_publisher_silver::hub_provider_release;
 use foundation_publisher_tiles::boundary_static_release_publish;
 mod bronze_epoch;
-mod bronze_ledger_move;
 mod bronze_ledger_objects;
 mod building_register_title_silver_export;
 mod building_register_unit_area_silver_export;
@@ -179,7 +178,6 @@ mod served_handoff;
 mod serving_source_lineage_register;
 mod shapefile_polygon_reader;
 mod staging_namespace;
-mod table_move;
 mod tile_assets;
 mod zoning_handoff_export;
 use foundation_publisher_tiles::static_release_readdress;
@@ -561,10 +559,6 @@ enum Command {
     ValidateTileDerivativeR2,
     #[command(name = "rekey-bronze-epoch")]
     RekeyBronzeEpoch,
-    #[command(name = "export-bronze-ledger-rows")]
-    ExportBronzeLedgerRows,
-    #[command(name = "import-bronze-ledger-rows")]
-    ImportBronzeLedgerRows,
     #[command(name = "run-data-go-kr-file-data-silver")]
     RunDataGoKrFileDataSilver,
     #[command(name = "run-legal-dong-code-snapshot-silver")]
@@ -1122,8 +1116,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CheckLakehouseCatalogWrites => Box::pin(lakehouse_catalog_writes_check::run()),
         Command::ReconcileLakehouseCatalog => Box::pin(lakehouse_catalog_reconcile::run()),
         Command::RekeyBronzeEpoch => Box::pin(bronze_epoch::run()),
-        Command::ExportBronzeLedgerRows => Box::pin(bronze_ledger_move::export()),
-        Command::ImportBronzeLedgerRows => Box::pin(bronze_ledger_move::import()),
         Command::RunDataGoKrFileDataSilver => Box::pin(data_go_kr_file_data_silver_load::run_lane()),
         Command::RunLegalDongCodeSnapshotSilver => {
             Box::pin(legal_dong_code_snapshot_load::run_lane())

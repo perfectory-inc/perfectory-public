@@ -701,10 +701,8 @@ fn the_bronze_epoch_command_is_explicit() -> anyhow::Result<()> {
 }
 
 #[test]
-fn the_ledger_move_and_the_sale_notice_lane_commands_are_explicit() -> anyhow::Result<()> {
+fn the_sale_notice_lane_commands_are_explicit() -> anyhow::Result<()> {
     for (name, command) in [
-        ("export-bronze-ledger-rows", Command::ExportBronzeLedgerRows),
-        ("import-bronze-ledger-rows", Command::ImportBronzeLedgerRows),
         (
             "run-data-go-kr-file-data-silver",
             Command::RunDataGoKrFileDataSilver,

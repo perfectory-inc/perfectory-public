@@ -2,9 +2,8 @@
 --
 -- The shared grants file (infra/compose/grant-foundation-runtime.sql) takes the revision ledgers' writes from the
 -- runtime role foundation_api, which every run on AWS and, once the staff plane moves, foundation-api connect as.
--- The tile bakes insert a publication revision with each new release, and the ledger import moves the tile
--- publication ledger's revisions: both connect as foundation_publisher (foundation-bootstrap.sql: a member of the
--- runtime role, inheriting its rights), which alone gets the INSERT. The revisions' trigger
+-- The tile bakes insert a publication revision with each new release: they connect as foundation_publisher
+-- (foundation-bootstrap.sql: a member of the runtime role, inheriting its rights), which alone gets the INSERT. The revisions' trigger
 -- (publication_revision_publisher_only) still refuses every UPDATE and DELETE and an INSERT outside a publisher
 -- transaction.
 --

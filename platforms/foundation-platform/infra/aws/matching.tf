@@ -97,7 +97,7 @@ resource "aws_ecs_task_definition" "matching" {
       name      = local.matching.export_container
       image     = var.dagster_image
       essential = false
-      # The task's volume belongs to root (audit-ledger.tf's fetch).
+      # The task's volume belongs to root.
       user    = "0"
       command = ["foundation-outbox-publisher", "export-scoring-pairs"]
       # The 시도 and the deal cap come with the run (matching.py training_task).

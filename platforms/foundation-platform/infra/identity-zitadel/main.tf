@@ -15,8 +15,7 @@
 #
 # What the identity runtime and the consoles need from it is the output `results`; the task's last container stores
 # it in its secret: the project id (identity-api's audience), each console's client, the workload principals'
-# subjects (the provisioner's bindings, as configure-zitadel.sh --emit-bindings writes them) and the owner's subject
-# (the staff member the identity ledger's move re-links, infra/aws identity-ledger.tf).
+# subjects (the provisioner's bindings, as configure-zitadel.sh --emit-bindings writes them) and the owner's subject.
 
 terraform {
   required_version = "1.13.11"
