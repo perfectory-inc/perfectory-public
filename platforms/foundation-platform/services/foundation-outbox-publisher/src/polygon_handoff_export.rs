@@ -26,6 +26,9 @@ pub(crate) struct PolygonUnit {
     pub id_column: &'static str,
     pub properties: &'static [&'static str],
     pub srid: i32,
+    /// The column that says a row is a part of another one (0 or null: whole). A part lies inside its whole, so
+    /// tiling both would draw one area twice: the map alone leaves it out, the table keeps it.
+    pub part_level: Option<&'static str>,
 }
 
 /// The polygon unit named `unit`; `None` for a unit baked by prefix (parcels).
@@ -37,6 +40,7 @@ pub(crate) fn polygon_unit(unit: &str) -> Option<PolygonUnit> {
             id_column: "administrative_unit_id",
             properties: &administrative_boundary_served_stage::TILE_PROPERTIES,
             srid: administrative_boundary_served_stage::GEOMETRY_SRID,
+            part_level: None,
         }),
         industrial_complex_boundary_served_stage::UNIT => Some(PolygonUnit {
             unit: industrial_complex_boundary_served_stage::UNIT,
@@ -44,6 +48,7 @@ pub(crate) fn polygon_unit(unit: &str) -> Option<PolygonUnit> {
             id_column: "complex_id",
             properties: &industrial_complex_boundary_served_stage::TILE_PROPERTIES,
             srid: industrial_complex_boundary_served_stage::GEOMETRY_SRID,
+            part_level: Some(industrial_complex_boundary_served_stage::LEVEL_COLUMN),
         }),
         _ => None,
     }
@@ -72,6 +77,31 @@ pub(crate) fn handoff_line(
     .to_string()
 }
 
+/// The rows of `source` (`unit`'s versions table) the map draws: the id, the tile properties, then what the
+/// handoff and its summary read. The level is judged on the current rows, never before them: an older row of
+/// a complex that became a part would come back.
+fn tiled_rows(unit: &PolygonUnit, source: &str) -> anyhow::Result<String> {
+    let table = unit.build.table;
+    let mut columns = vec![unit.id_column];
+    columns.extend(unit.properties.iter().copied());
+    columns.extend([
+        "geometry_wkb",
+        "origin",
+        "source_snapshot_id",
+        "silver_iceberg_snapshot_id",
+        "edits_through_change_seq",
+    ]);
+    columns.extend(unit.part_level);
+    let current = contract(table)?
+        .current_row_latest()
+        .with_context(|| format!("{table} keeps no versions per key"))?
+        .current_rows_sql(source, &columns, "TRUE");
+    Ok(match unit.part_level {
+        Some(level) => format!("SELECT * FROM ({current}) WHERE coalesce({level}, 0) = 0"),
+        None => current,
+    })
+}
+
 /// Writes the handoff of `unit`'s current rows at `snapshot` as one part in the new directory `output`
 /// and its summary to `summary_path`; returns the summary.
 ///
@@ -93,23 +123,10 @@ pub(crate) fn export(
     std::fs::create_dir_all(&work)?;
     let stage = DuckDbParquetStage::open_reading_lakehouse(&work, &LakehouseRead::from_env()?)?;
     let connection = stage.connection();
-    let mut columns = vec![unit.id_column];
-    columns.extend(unit.properties.iter().copied());
-    columns.extend([
-        "geometry_wkb",
-        "origin",
-        "source_snapshot_id",
-        "silver_iceberg_snapshot_id",
-        "edits_through_change_seq",
-    ]);
-    let rows = contract(table)?
-        .current_row_latest()
-        .with_context(|| format!("{table} keeps no versions per key"))?
-        .current_rows_sql(
-            &table_at(table, lakehouse_infrastructure::SnapshotPin::head(snapshot))?,
-            &columns,
-            "TRUE",
-        );
+    let rows = tiled_rows(
+        unit,
+        &table_at(table, lakehouse_infrastructure::SnapshotPin::head(snapshot))?,
+    )?;
     let (count, editions, through, silver): (i64, i64, Option<i64>, Option<String>) = connection
         .query_row(
             &format!(
@@ -204,6 +221,30 @@ mod tests {
             json!({"feature_id": "c1", "geometry_srid": 5186, "geometry_wkb_hex": "01ab",
                    "origin": "edit", "properties": {"official_complex_code": "K-1"}})
         );
+        Ok(())
+    }
+
+    #[test]
+    fn the_map_leaves_out_the_parts_of_a_complex_the_table_keeps() -> anyhow::Result<()> {
+        let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
+        // c1 whole, c2 a part, c3 of no known level, c4 a whole one that became a part.
+        connection.execute_batch(
+            "CREATE TABLE boundaries AS SELECT *, 'K' AS official_complex_code, ''::BLOB AS geometry_wkb, \
+               'source' AS origin, 'f' AS source_snapshot_id, '1' AS silver_iceberg_snapshot_id, \
+               0 AS edits_through_change_seq, CAST(NULL AS VARCHAR) AS row_state \
+             FROM (VALUES ('c1', 0, 1), ('c2', 1, 1), ('c3', NULL, 1), ('c4', 0, 1), ('c4', 2, 2)) \
+               v(complex_id, hierarchy_level, version_seq)",
+        )?;
+        let unit = polygon_unit("complex").context("the complex unit")?;
+        let ids: String = connection.query_row(
+            &format!(
+                "SELECT string_agg(complex_id, ' ' ORDER BY complex_id) FROM ({})",
+                tiled_rows(&unit, "boundaries")?
+            ),
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(ids, "c1 c3");
         Ok(())
     }
 

@@ -9503,6 +9503,11 @@
           "name": "published_at_utc",
           "logical_type": "timestamp",
           "required": true
+        },
+        {
+          "name": "hierarchy_level",
+          "logical_type": "int",
+          "required": false
         }
       ],
       "partition_spec": [],
@@ -9590,6 +9595,11 @@
           "name": "published_at_utc",
           "logical_type": "timestamp",
           "required": true
+        },
+        {
+          "name": "hierarchy_level",
+          "logical_type": "int",
+          "required": false
         },
         {
           "name": "row_digest",

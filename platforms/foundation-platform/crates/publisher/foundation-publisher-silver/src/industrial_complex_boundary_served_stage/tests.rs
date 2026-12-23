@@ -154,7 +154,7 @@ fn an_edit_that_gives_two_complexes_one_code_is_refused() -> anyhow::Result<()> 
 }
 
 #[test]
-fn a_part_is_not_tiled_over_its_complex_nor_by_an_edit() -> anyhow::Result<()> {
+fn a_part_is_served_with_its_level_and_an_edited_one_too() -> anyhow::Result<()> {
     let connection = loaded(
         &COMPLEXES,
         &[(
@@ -170,11 +170,14 @@ fn a_part_is_not_tiled_over_its_complex_nor_by_an_edit() -> anyhow::Result<()> {
         "UPDATE complex_source SET hierarchy_level = 0 WHERE complex_id = 'c1'; \
          UPDATE complex_source SET hierarchy_level = 1 WHERE complex_id = 'c2';",
     )?;
-    assert_eq!(build(&connection, 11, "2099-01-02T03:04:05Z")?, 1);
-    assert_eq!(
-        served(&connection)?,
-        vec![("c1".to_owned(), "K-1".to_owned(), "source".to_owned())]
-    );
+    assert_eq!(build(&connection, 11, "2099-01-02T03:04:05Z")?, 2);
+    let levels: String = connection.query_row(
+        "SELECT string_agg(complex_id || ' ' || origin || ' ' || hierarchy_level, ', ' ORDER BY complex_id) \
+         FROM built",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(levels, "c1 source 0, c2 edit 1");
     Ok(())
 }
 

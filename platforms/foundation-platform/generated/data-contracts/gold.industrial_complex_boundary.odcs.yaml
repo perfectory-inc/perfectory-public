@@ -62,6 +62,10 @@ schema:
         physicalType: "timestamp"
         logicalType: "timestamp"
         required: true
+      - name: "hierarchy_level"
+        physicalType: "int"
+        logicalType: "integer"
+        required: false
       - name: "row_digest"
         physicalType: "string"
         logicalType: "string"

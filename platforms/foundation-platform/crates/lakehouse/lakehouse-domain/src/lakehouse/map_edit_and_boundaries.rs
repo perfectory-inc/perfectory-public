@@ -259,9 +259,15 @@ pub(super) const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED_COLUMNS: &[LakehouseCol
         logical_type: "timestamp",
         required: true,
     },
+    // ILIS's level of the complex: 0 or null a complex, above it a part of one, which the map leaves out.
+    LakehouseColumn {
+        name: "hierarchy_level",
+        logical_type: "int",
+        required: false,
+    },
 ];
 
-/// Gold projection of industrial complex boundaries as they are tiled: current official Silver boundaries with every ledgered admin edit applied.
+/// Gold projection of industrial complex boundaries, a complex's parts among them: current official Silver boundaries with every ledgered admin edit applied.
 pub const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED: LakehouseTableContract =
     LakehouseTableContract {
         table_name: crate::TableName::new("gold.industrial_complex_boundary_served"),

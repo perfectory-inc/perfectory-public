@@ -38,6 +38,8 @@ pub const GEOMETRY_SRID: i32 = 5186;
 pub const INPUTS: [&str; 3] = [SILVER.as_str(), COMPLEXES.as_str(), LEDGER_TABLE.as_str()];
 /// The tile properties besides the id; an upsert carries each.
 pub const TILE_PROPERTIES: [&str; 1] = ["official_complex_code"];
+/// ILIS's level of a complex in its tree: 0 or null a complex, above it a part of one.
+pub const LEVEL_COLUMN: &str = "hierarchy_level";
 /// The authority's own boundary; the others are derived and not served.
 const OFFICIAL_BOUNDARY_KIND: &str = "official";
 const BUILD_SQL: &str = include_str!("industrial_complex_boundary_served_stage/build.sql");
@@ -91,7 +93,7 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
         .with_context(|| format!("{COMPLEXES} keeps no latest row per key"))?
         .replace(
             CURRENT_ROWS_COLUMNS,
-            "complex_id, official_complex_code, hierarchy_level",
+            &format!("complex_id, official_complex_code, {LEVEL_COLUMN}"),
         )
         .replace(
             CURRENT_ROWS_SOURCE,
