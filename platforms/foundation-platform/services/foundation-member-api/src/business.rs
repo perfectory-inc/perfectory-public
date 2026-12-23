@@ -114,7 +114,8 @@ pub trait BusinessRegistry: Send + Sync {
     async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered>;
 }
 
-/// The National Tax Service's 진위확인 (`api.odcloud.kr nts-businessman/v1/validate`), at the pace it answers.
+/// The National Tax Service's 진위확인 (`api.odcloud.kr nts-businessman/v1/validate`). What a member waits for is asked at
+/// once; a run nobody waits on keeps to the pace the tax office answers at.
 pub struct NtsRegistry {
     client: reqwest::Client,
     url: String,
@@ -144,17 +145,12 @@ impl NtsRegistry {
 }
 
 impl NtsRegistry {
-    /// Posts `body` to the operation at `url` under the provider's pace, waiting for it at most `within` and for the
-    /// answer at most `within` or [`ANSWER_WITHIN`], the shorter, and reads its JSON answer.
+    /// Posts `body` to the operation at `url` and reads its JSON answer, waited for at most `within`.
     async fn ask(&self, url: &str, body: &Value, within: Duration) -> anyhow::Result<Value> {
-        // No fixed spacing: the provider's slow-down signals set the pace.
-        if !self.rate.acquire_by(Instant::now() + within).await {
-            anyhow::bail!("the tax office asked to slow down");
-        }
         let sent = self
             .client
             .post(url)
-            .timeout(within.min(ANSWER_WITHIN))
+            .timeout(within)
             .query(&[("serviceKey", self.service_key.as_str())])
             .json(body)
             .send()
@@ -229,8 +225,8 @@ pub trait BusinessStatus: Send + Sync {
     }
 }
 
-/// The longest a member's listing waits for the tax office's standing of its business, the wait for the pace and the
-/// answer each: past it the listing goes on the standing last kept.
+/// The longest a member's listing waits for the tax office's standing of its business: past it the listing goes on the
+/// standing last kept.
 const LISTING_WAITS_WITHIN: Duration = Duration::from_millis(1500);
 
 /// The most numbers one status call takes (data.go.kr's 상태조회: 100).
@@ -256,8 +252,16 @@ impl BusinessStatus for NtsRegistry {
             numbers.len() <= STATUS_BATCH,
             "more numbers than one call takes"
         );
+        // No fixed spacing: the provider's slow-down signals set the pace.
+        if !self
+            .rate
+            .acquire_by(Instant::now() + RUN_WAITS_WITHIN)
+            .await
+        {
+            anyhow::bail!("the tax office asked to slow down");
+        }
         let body = json!({ "b_no": numbers });
-        standings(&self.ask(NTS_STATUS_URL, &body, RUN_WAITS_WITHIN).await?)
+        standings(&self.ask(NTS_STATUS_URL, &body, ANSWER_WITHIN).await?)
     }
 
     async fn status_now(&self, business_no: &str) -> anyhow::Result<Registered> {
