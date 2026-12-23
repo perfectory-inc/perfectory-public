@@ -122,7 +122,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     const safari = await playwright.webkit.launch();
     const phone = await person(safari, refused, devices["iPhone 15"]);
     await phone.goto("/listings");
-    await phone.getByRole("button", { name: "목록", exact: true }).click();
+    await phone.getByRole("button", { name: /^목록/ }).click();
     await phone.getByTestId("listing-card").filter({ hasText: words }).click();
     const detail = phone.getByRole("dialog");
     await expect(detail.getByText(words)).toBeVisible();

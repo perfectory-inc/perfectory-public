@@ -12,7 +12,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
     <input
       type={type}
       className={cn(
-        "flex h-10 w-full rounded-md border border-input bg-canvas px-3.5 py-2 text-body-md text-ink",
+        "flex h-10 w-full pointer-coarse:h-11 rounded-md border border-input bg-canvas px-3.5 py-2 text-body-md text-ink",
         "placeholder:text-muted",
         "focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary",
         "disabled:cursor-not-allowed disabled:opacity-50",

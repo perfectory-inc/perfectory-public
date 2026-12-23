@@ -89,7 +89,7 @@ export function ListingSummaryCard({
       {tags.length > 0 && (
         <div className="flex flex-wrap gap-1 text-caption text-muted">
           {tags.map((tag) => (
-            <span key={tag}>#{tag}</span>
+            <span key={tag}>#{tag.replace(/^#+/, "")}</span>
           ))}
         </div>
       )}
@@ -195,7 +195,7 @@ function ListingHeader({
       {pnu && address && (
         <button
           type="button"
-          className="self-start text-left text-body-sm text-muted underline-offset-2 hover:underline"
+          className="self-start text-left text-body-sm pointer-coarse:min-h-11 text-muted underline-offset-2 hover:underline"
           onClick={() => push({ kind: "parcel", id: pnu, view: "summary" })}
           title={t("openParcel")}
         >

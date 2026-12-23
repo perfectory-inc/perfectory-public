@@ -38,17 +38,17 @@ export function RangeSlider({
         step={step}
         value={value}
         onValueChange={(v) => onValueChange([v[0], v[1]] as [number, number])}
-        className="relative flex h-5 w-full touch-none select-none items-center"
+        className="relative flex h-5 w-full pointer-coarse:h-11 touch-none select-none items-center"
       >
         <SliderPrimitive.Track className="relative h-1 w-full grow overflow-hidden rounded-full bg-hairline">
           <SliderPrimitive.Range className="absolute h-full bg-ink" />
         </SliderPrimitive.Track>
         <SliderPrimitive.Thumb
-          className="block h-4 w-4 rounded-full border border-input bg-canvas shadow-soft focus:outline-none focus:ring-2 focus:ring-primary"
+          className="block h-4 w-4 rounded-full pointer-coarse:h-6 pointer-coarse:w-6 border border-input bg-canvas shadow-soft focus:outline-none focus:ring-2 focus:ring-primary"
           aria-label={minAriaLabel}
         />
         <SliderPrimitive.Thumb
-          className="block h-4 w-4 rounded-full border border-input bg-canvas shadow-soft focus:outline-none focus:ring-2 focus:ring-primary"
+          className="block h-4 w-4 rounded-full pointer-coarse:h-6 pointer-coarse:w-6 border border-input bg-canvas shadow-soft focus:outline-none focus:ring-2 focus:ring-primary"
           aria-label={maxAriaLabel}
         />
       </SliderPrimitive.Root>

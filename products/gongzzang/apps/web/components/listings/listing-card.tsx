@@ -68,7 +68,7 @@ export function ListingCard({ data }: ListingCardProps) {
           {tags.length > 0 && (
             <div className="flex flex-wrap gap-1 text-caption text-muted">
               {tags.map((tag) => (
-                <span key={tag}>#{tag}</span>
+                <span key={tag}>#{tag.replace(/^#+/, "")}</span>
               ))}
             </div>
           )}

@@ -24,7 +24,7 @@ export function MultiSelect({ options, value, onValueChange, className }: MultiS
     else onValueChange([...value, v]);
   };
   return (
-    <div className={cn("flex flex-wrap gap-1.5", className)}>
+    <div className={cn("flex flex-wrap gap-1.5 pointer-coarse:gap-2", className)}>
       {options.map((opt) => {
         const selected = value.includes(opt.value);
         return (
@@ -34,7 +34,7 @@ export function MultiSelect({ options, value, onValueChange, className }: MultiS
             aria-pressed={selected}
             onClick={() => toggle(opt.value)}
             className={cn(
-              "rounded-full px-3.5 py-1.5 text-caption font-medium transition-colors",
+              "rounded-full px-3.5 py-1.5 pointer-coarse:min-h-11 text-caption font-medium transition-colors",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
               selected
                 ? "bg-ink text-canvas"
