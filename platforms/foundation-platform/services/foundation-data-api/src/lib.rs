@@ -24,6 +24,7 @@ use foundation_outbox::object_storage::WorkStoreSettings;
 use foundation_shared_kernel::settings::non_blank;
 use meilisearch_sdk::client::Client;
 use serde::Deserialize;
+use tokio::sync::Semaphore;
 use utoipa::OpenApi;
 
 pub use places::{Place, PlaceVersion, NO_PLACE_ID, SIDO_NOT_COVERED};
@@ -34,6 +35,9 @@ pub use search::{LotHit, NameHit, SearchGroup, SearchParams, SearchResponse};
 const INDEX_CONTRACT: &str = include_str!("../../../config/search-index.contract.json");
 /// The edge contract: where a parcel's baked document is served.
 const CONNECTIONS_CONTRACT: &str = include_str!("../../../config/r2-connections.contract.json");
+
+/// Reads of the copy at once; the next waits its turn. The edge's allowance is each visitor's, not the sum's.
+const COPY_READS: usize = 16;
 
 /// What the service reads of the index contract.
 #[derive(Debug, Deserialize)]
@@ -156,6 +160,8 @@ pub struct AppState {
     index: Arc<str>,
     kinds: Arc<[String]>,
     copy: copy::Copy,
+    /// The turns to read the copy (`COPY_READS`).
+    reads: Arc<Semaphore>,
     copy_tables: Arc<[String]>,
     first_copy: Arc<Path>,
     parcel_table: Arc<str>,
@@ -212,6 +218,7 @@ impl AppState {
             index: contract.index.into(),
             kinds: contract.kinds.into(),
             copy,
+            reads: Arc::new(Semaphore::new(COPY_READS)),
             copy_tables,
             first_copy: parcels_path.into(),
             parcel_table: contract.parcels.table.into(),
