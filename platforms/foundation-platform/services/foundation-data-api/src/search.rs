@@ -213,7 +213,10 @@ pub async fn search(
     let region_filter = "kind = \"region\"".to_owned();
     let road_filter = format!("kind = \"{}\"", state.road_kind);
     // A building number has no 산: `산 12` is a lot number only; `지하 12` is a building number only.
-    let typed_road = typed_lot.as_ref().filter(|typed| !typed.mountain);
+    let road_words = typed_lot
+        .as_ref()
+        .filter(|typed| !typed.mountain)
+        .and_then(|typed| lot::road_words(&typed.place));
     let typed_parcel = typed_lot.as_ref().filter(|typed| !typed.underground);
     let sort: Vec<String> = near
         .map(|(lat, lon)| vec![format!("_geo({lat}, {lon}):asc")])
@@ -233,10 +236,10 @@ pub async fn search(
             true,
         ));
     }
-    if let Some(typed) = typed_road {
+    if let Some(words) = &road_words {
         multi.with_search_query(named(
             &index,
-            &typed.place,
+            words,
             &road_filter,
             LOT_DONGS * 2,
             &sort,
@@ -266,12 +269,14 @@ pub async fn search(
         .collect();
     let dongs =
         typed_parcel.and_then(|typed| Some(dongs_of(results.next()?, typed, &state.synonyms)));
-    let roads =
-        typed_road.and_then(|typed| Some(roads_of(results.next()?, typed, &state.synonyms)));
+    let roads = road_words
+        .as_ref()
+        .and_then(|words| Some(roads_of(results.next()?, words, &state.synonyms)));
     let lots = lots(
         &state,
         typed_lot,
         dongs.unwrap_or_default(),
+        road_words,
         roads.unwrap_or_default(),
         limit,
     )
@@ -283,11 +288,13 @@ pub async fn search(
     }))
 }
 
-/// The parcels of a typed number: its lot in each of `dongs`, then its building on each of `roads`.
+/// The parcels of a typed number: its lot in each of `dongs`, then its building on the road `road_words` name and on
+/// each of `roads`, the engine's.
 async fn lots(
     state: &AppState,
     typed_lot: Option<lot::Lot>,
     dongs: Vec<(String, String, LotMatch)>,
+    road_words: Option<String>,
     roads: Vec<Road>,
     limit: usize,
 ) -> Result<Vec<LotHit>, Refusal> {
@@ -300,9 +307,31 @@ async fn lots(
                     moves: &state.regions.moves_table,
                     regions: &state.regions.table,
                     codes: &state.places.codes_table,
+                    places: &state.places.current_table,
+                    unit: &state.parcel_unit,
+                    status: &state.parcel_status,
                 };
                 let mut hits = lots_of(&parcels, &tables, &dongs, &typed, limit)?;
                 let left = limit.saturating_sub(hits.len());
+                let mut named = match road_words {
+                    Some(words) => roads_under(
+                        &parcels,
+                        &state.road_table,
+                        &state.regions.table,
+                        &words,
+                        &state.synonyms,
+                    )?,
+                    None => Vec::new(),
+                };
+                for road in roads {
+                    if !named
+                        .iter()
+                        .any(|had| had.sigungu == road.sigungu && had.name == road.name)
+                    {
+                        named.push(road);
+                    }
+                }
+                let roads = named;
                 hits.extend(addresses_of(
                     &parcels,
                     &state.road_table,
@@ -350,20 +379,19 @@ fn dongs_of(
     dongs
 }
 
-/// The roads a building number may stand on: the road hits with their sigungu `typed` names
-/// (`fit`), its dong and ri words aside (`lot::road_words`), the exact ones first.
+/// The roads a building number may stand on: the road hits with their sigungu `words`
+/// (`lot::road_words`) name (`fit`), the exact ones first.
 fn roads_of(
     found: SearchResults<NameDocument>,
-    typed: &lot::Lot,
+    words: &str,
     synonyms: &BTreeMap<String, Vec<String>>,
 ) -> Vec<Road> {
-    let words = lot::road_words(&typed.place);
     let mut roads: Vec<Road> = found
         .hits
         .into_iter()
         .filter_map(|hit| {
             let matched = fit(
-                &words,
+                words,
                 std::slice::from_ref(&hit.result.display_name),
                 synonyms,
             )?;
@@ -452,6 +480,12 @@ pub struct LotTables<'a> {
     pub regions: &'a str,
     /// Every parcel code's place, by the one PNU-to-place rule.
     pub codes: &'a str,
+    /// Every place's current row, sorted by place.
+    pub places: &'a str,
+    /// The unit and status of a served parcel among them.
+    pub unit: &'a str,
+    /// See `unit`.
+    pub status: &'a str,
 }
 
 /// The parcels of `typed` in each of `dongs` (code, shown name), at most `limit` in all, by code.
@@ -477,6 +511,9 @@ pub fn lots_of(
         moves,
         regions,
         codes,
+        places,
+        unit,
+        status,
     } = tables;
     let mut statement = connection.prepare(&format!(
         "SELECT pnu, place_id FROM {table} WHERE pnu >= ? AND pnu < ? ORDER BY pnu LIMIT ?"
@@ -485,10 +522,13 @@ pub fn lots_of(
         "SELECT code FROM {moves} WHERE current_code = ? AND code <> current_code ORDER BY code"
     ))?;
     let mut earlier = connection.prepare(&format!(
-        "SELECT DISTINCT c.pnu, c.place_id, r.full_name FROM {codes} o \
-         JOIN {table} c ON c.place_id = o.place_id \
-         LEFT JOIN {regions} r ON r.code = left(c.pnu, 10) \
-         WHERE o.pnu >= ? AND o.pnu < ? ORDER BY c.pnu LIMIT ?"
+        "SELECT place_id FROM {codes} WHERE pnu >= ? AND pnu < ? ORDER BY pnu"
+    ))?;
+    // One place at a time by the order its table is in: a join to the parcels reads every parcel of the nation.
+    let mut served = connection.prepare(&format!(
+        "SELECT p.current_code, r.full_name FROM {places} p \
+         LEFT JOIN {regions} r ON r.code = left(p.current_code, 10) \
+         WHERE p.place_id = ? AND p.unit = ? AND p.status = ? AND p.current_code IS NOT NULL"
     ))?;
     let mut hits: Vec<LotHit> = Vec::new();
     for (code, shown, matched) in dongs {
@@ -519,22 +559,26 @@ pub fn lots_of(
         for old in olds {
             let from = lot::prefix(&old, typed);
             let until = format!("{from}:");
-            let left = i64::try_from(limit.saturating_sub(hits.len()))?;
-            if left == 0 {
-                break;
-            }
-            let rows = earlier.query_map(duckdb::params![from, until, left], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                ))
-            })?;
-            for row in rows {
-                let (pnu, place_id, dong) = row?;
-                if hits.iter().any(|hit| hit.pnu == pnu) {
+            let were = earlier
+                .query_map([from, until], |row| row.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            for place_id in were {
+                if hits.len() >= limit {
+                    break;
+                }
+                // Most lots kept their number: the new code's range has given their place already.
+                if hits.iter().any(|hit| hit.place_id == place_id) {
                     continue;
                 }
+                let now = served
+                    .query_map(duckdb::params![place_id, unit, status], |row| {
+                        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+                    })?
+                    .next()
+                    .transpose()?;
+                let Some((pnu, dong)) = now else {
+                    continue;
+                };
                 let dong = dong.as_deref().unwrap_or(shown);
                 let label = lot::written(&pnu)
                     .map_or_else(|| pnu.clone(), |number| format!("{dong} {number}"));
@@ -547,7 +591,7 @@ pub fn lots_of(
             }
         }
     }
-    drop((statement, moved, earlier));
+    drop((statement, moved, earlier, served));
     drop(connection);
     Ok(hits)
 }
@@ -563,6 +607,63 @@ pub struct Road {
     pub shown: String,
     /// How the typed words name it.
     pub matched: LotMatch,
+}
+
+/// The road the last of `words` names in each 시군구 the words before it name, where it has a building.
+///
+/// Read of the copy, not asked of the engine: it cannot tell `가나대로` from `가나대로1길` … under a region typed in
+/// part, so the road itself was past the few it is asked for (2026-12-24). A road with no region typed is the engine's.
+///
+/// # Errors
+/// The copy cannot be read.
+pub fn roads_under(
+    parcels: &Arc<Mutex<duckdb::Connection>>,
+    table: &str,
+    regions: &str,
+    words: &str,
+    synonyms: &BTreeMap<String, Vec<String>>,
+) -> anyhow::Result<Vec<Road>> {
+    let Some((above, name)) = words
+        .rsplit_once(' ')
+        .filter(|(_, name)| name.ends_with(['로', '길']))
+    else {
+        return Ok(Vec::new());
+    };
+    let connection = parcels
+        .lock()
+        .map_err(|_| anyhow::anyhow!("the parcel copy's lock is poisoned"))?;
+    let mut under = connection
+        .prepare(&format!(
+            "SELECT left(code, 5), full_name FROM {regions} \
+             WHERE right(code, 5) = '00000' AND substr(code, 3, 3) <> '000' ORDER BY code"
+        ))?
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    under.retain(|(_, full_name)| lot::names(above, full_name, synonyms));
+    let (Some((first, _)), Some((last, _))) = (under.first(), under.last()) else {
+        return Ok(Vec::new());
+    };
+    let holding = connection
+        .prepare(&format!(
+            "SELECT DISTINCT sigungu FROM {table} WHERE sigungu BETWEEN ? AND ? AND road_name = ?"
+        ))?
+        .query_map([first.as_str(), last.as_str(), name], |row| {
+            row.get::<_, String>(0)
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(connection);
+    Ok(under
+        .into_iter()
+        .filter(|(sigungu, _)| holding.contains(sigungu))
+        .map(|(sigungu, full_name)| Road {
+            sigungu,
+            name: name.to_owned(),
+            shown: format!("{full_name} {name}"),
+            matched: LotMatch::Exact,
+        })
+        .collect())
 }
 
 /// The parcels of the building number `typed` on each of `roads`, at most `limit` in all.
@@ -645,6 +746,9 @@ mod tests {
         moves: "region_moves",
         regions: "regions",
         codes: "place_of_code",
+        places: "place_current",
+        unit: "parcel",
+        status: "current",
     };
 
     /// A copy holding `parcels` and no moves.
@@ -654,7 +758,9 @@ mod tests {
             "CREATE TABLE parcel_codes AS SELECT * FROM (VALUES {parcels}) AS t(pnu, place_id) ORDER BY pnu; \
              CREATE TABLE region_moves (code VARCHAR, current_code VARCHAR, status VARCHAR); \
              CREATE TABLE regions (code VARCHAR, name VARCHAR, full_name VARCHAR); \
-             CREATE TABLE place_of_code (pnu VARCHAR, place_id VARCHAR);"
+             CREATE TABLE place_of_code (pnu VARCHAR, place_id VARCHAR); \
+             CREATE TABLE place_current AS SELECT place_id, 'parcel' AS unit, 'current' AS status, \
+               pnu AS current_code FROM parcel_codes ORDER BY place_id;"
         ))?;
         Ok(connection)
     }
@@ -745,7 +851,8 @@ mod tests {
              INSERT INTO place_of_code VALUES \
                ('9999910300100120000', 'p1'), ('9999910100100120000', 'p1'), \
                ('9999910300100130000', 'p3'), ('9999910100100140000', 'p3'), \
-               ('9999910300100150000', 'p4');",
+               ('9999910300100150000', 'p4'); \
+             INSERT INTO place_current VALUES ('p4', 'parcel', 'retired', '9999910300100150000');",
         )?;
         let parcels = Arc::new(Mutex::new(connection));
         let dongs = vec![(
@@ -770,6 +877,38 @@ mod tests {
             [("p3".to_owned(), "가상시 가동 14".to_owned())]
         );
         assert!(found("가동 15")?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_road_under_a_region_typed_in_part_is_that_road_not_its_side_streets() -> anyhow::Result<()>
+    {
+        let connection = copy("('9999910100100120000', 'p1')")?;
+        connection.execute_batch(
+            "INSERT INTO regions VALUES ('9900000000', '가상도', '가상도'), \
+               ('9991100000', '나상시', '가상도 나상시'), ('9992200000', '다상시', '가상도 다상시'), \
+               ('9993300000', '라상군', '가상도 라상군'), ('9991110100', '가동', '가상도 나상시 가동'); \
+             CREATE TABLE road_addresses AS SELECT * FROM (VALUES \
+               ('99911', '가나대로'), ('99911', '가나대로1길'), ('99933', '가나대로'), ('99922', '다른길')) \
+               AS t(sigungu, road_name);",
+        )?;
+        let parcels = Arc::new(Mutex::new(connection));
+        let synonyms = BTreeMap::new();
+        let found = |words: &str| -> anyhow::Result<Vec<String>> {
+            Ok(
+                roads_under(&parcels, "road_addresses", "regions", words, &synonyms)?
+                    .into_iter()
+                    .map(|road| road.shown)
+                    .collect(),
+            )
+        };
+        assert_eq!(found("나상시 가나대로")?, ["가상도 나상시 가나대로"]);
+        assert_eq!(
+            found("가상도 가나대로")?,
+            ["가상도 나상시 가나대로", "가상도 라상군 가나대로"]
+        );
+        assert!(found("다상시 가나대로")?.is_empty(), "no building of it");
+        assert!(found("가나대로")?.is_empty(), "no region typed");
         Ok(())
     }
 
