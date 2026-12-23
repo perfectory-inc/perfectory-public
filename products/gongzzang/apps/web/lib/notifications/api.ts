@@ -16,6 +16,8 @@ export const NOTIFICATION_KINDS = [
   "listing_warned",
   "posting_restricted",
   "business_taken_over",
+  "business_claim_approved",
+  "business_claim_refused",
   "other",
 ] as const;
 

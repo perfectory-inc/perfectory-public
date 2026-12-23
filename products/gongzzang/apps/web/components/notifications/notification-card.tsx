@@ -88,6 +88,8 @@ const CARDS: Record<string, { words: string; Icon: LucideIcon }> = {
   listing_warned: { words: "warned", Icon: TriangleAlert },
   posting_restricted: { words: "restricted", Icon: Ban },
   business_taken_over: { words: "businessTakenOver", Icon: Building2 },
+  business_claim_approved: { words: "businessClaimApproved", Icon: Building2 },
+  business_claim_refused: { words: "businessClaimRefused", Icon: XCircle },
 };
 
 function describeDecision(
@@ -116,12 +118,19 @@ function describeDecision(
         : t("restricted.plain");
     case "business_taken_over":
       return t(`businessTakenOver.${detail.verified_by ?? "plain"}`);
+    case "business_claim_approved":
+      return t("businessClaimApproved.description");
+    case "business_claim_refused":
+      return t("businessClaimRefused.description");
     default:
       return undefined;
   }
 }
 
 function linkOf(n: Notification, detail: NotificationDetail): string | undefined {
+  if (n.kind === "business_claim_approved" || n.kind === "business_claim_refused") {
+    return ROUTES.me.brokerage;
+  }
   const id = n.payload.listing_id;
   if (typeof id !== "string") return undefined;
   switch (n.kind) {

@@ -522,6 +522,21 @@ async fn staff_decide_a_claim_left_to_them_once_and_the_approved_one_takes_the_b
         .fetch_all(&pool)
         .await?;
         assert_eq!(told, ["staff"]);
+        // Each claim's member is told once what staff decided, about their claim.
+        let decided: Vec<(Uuid, String, String)> = sqlx::query_as(
+            "SELECT member_id, kind, target_id FROM member.notification WHERE target_kind = 'business_claim' \
+             ORDER BY recorded_at, notification_id",
+        )
+        .fetch_all(&pool)
+        .await?;
+        let id = |claim: &serde_json::Value| claim["claim_id"].as_str().unwrap_or_default().to_owned();
+        assert_eq!(
+            decided,
+            [
+                (third, "business_claim_refused".to_owned(), id(&refused)),
+                (second, "business_claim_approved".to_owned(), id(&waiting)),
+            ]
+        );
         assert!(queries.business_requests(&pool).await?.is_empty());
         // A claim no one left to staff is none of theirs.
         assert!(matches!(decide(&first["claim_id"], true).await?, BusinessDecided::NoRequest));
