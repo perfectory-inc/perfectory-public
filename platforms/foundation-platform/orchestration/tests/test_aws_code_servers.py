@@ -35,6 +35,14 @@ class EveryLocationIsItsOwnCodeServer(unittest.TestCase):
         rule = body("aws_vpc_security_group_ingress_rule.code_servers")
         self.assertEqual(rule["referenced_security_group_id"], "${aws_security_group.tasks.id}", "nothing from outside the group")
 
+    def test_the_deploy_fails_when_the_webserver_holds_another_image_s_code(self):
+        read = body("terraform_data.code_server_read")
+        self.assertEqual(sorted(read["depends_on"]), ["${aws_ecs_service.code_server}", "${aws_ecs_service.dagster}"])
+        [asked] = read["provisioner"]["local-exec"]
+        self.assertIn("pre-deploy.sh", asked["command"])
+        self.assertIn("release-read", asked["environment"])
+        self.assertIn("var.dagster_image", asked["environment"])
+
     def test_the_workspace_lists_exactly_the_contracts_locations(self):
         servers = [entry["grpc_server"] for entry in aws_stack.yaml_file(AWS / "workspace.yaml")["load_from"]]
         self.assertEqual(sorted((server["location_name"], server["host"], server["port"]) for server in servers),

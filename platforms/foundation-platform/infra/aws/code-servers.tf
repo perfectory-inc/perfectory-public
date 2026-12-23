@@ -245,6 +245,26 @@ resource "terraform_data" "code_server_capacity" {
   input    = each.value.capacity_provider
 }
 
+# After both services moved, the deploy asks the webserver which image's code it holds, and fails when it is another:
+# the runs it starts take that image, and the old one's look like the new one's (2026-12-24).
+resource "terraform_data" "code_server_read" {
+  for_each         = local.code_locations
+  triggers_replace = [aws_ecs_service.code_server[each.key].task_definition, aws_ecs_service.dagster["webserver"].task_definition]
+  provisioner "local-exec" {
+    interpreter = ["bash"]
+    command     = "${path.module}/pre-deploy.sh"
+    environment = merge(local.one_off_run_environment.database_migrate, {
+      TASK_DEFINITION = "${aws_ecs_task_definition.check.family}:${aws_ecs_task_definition.check.revision}"
+      SECURITY_GROUP  = aws_security_group.check.id
+      OVERRIDES = jsonencode({ containerOverrides = [{
+        name    = local.contract.checks.container
+        command = ["release-read", jsonencode({ image = var.dagster_image })]
+      }] })
+    })
+  }
+  depends_on = [aws_ecs_service.code_server, aws_ecs_service.dagster]
+}
+
 output "code_servers" {
   value = { for name, service in aws_ecs_service.code_server : name => service.name }
 }

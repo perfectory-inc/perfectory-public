@@ -600,6 +600,24 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertTrue(prod_check.RUNS_QUERY.startswith("query "))
         self.assertNotRegex(prod_check.RUNS_QUERY.lower(), r"mutation|subscription")
 
+    def test_release_read_waits_until_the_webserver_holds_the_image_and_fails_when_it_never_does(self):
+        def ask(held, args):
+            held, naps = iter(held), []
+
+            def urlopen(request, timeout):
+                self.assertEqual(json.loads(request.data)["query"], prod_check.release_read.QUERY)
+                return Answer(json.dumps({"data": {"assetNodes": [{"opVersion": next(held)}]}}).encode())
+
+            return *run(["release-read", json.dumps(args)], clients={"ecs": Ecs()}, urlopen=urlopen, slept=naps), naps
+
+        code, lines, naps = ask(["old", "new"], {"image": "new"})
+        self.assertEqual((code, len(naps)), (0, 1))
+        self.assertEqual(lines[0], {"image": "new", "webservers": 1})
+        code, lines, _ = ask(["old"] * 20, {"image": "new"})
+        self.assertEqual(code, 1)
+        self.assertIn("['old'], not new", lines[-1]["unfinished"])
+        self.assertEqual(ask([], {})[0], 2)
+
     def test_asset_checks_reads_one_check_s_evaluations_with_their_metadata(self):
         sent = []
         table = sorted(prod_check.collect_lane.lakekeeper_declaration()["tables"])[0]
