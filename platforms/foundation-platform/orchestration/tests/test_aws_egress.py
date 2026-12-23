@@ -59,6 +59,10 @@ class TheNatInstance(unittest.TestCase):
                          ("${aws_subnet.public[local.egress.nat.zone].id}", "${local.egress.nat.instance_type}"))
         # W147: a new type or zone rolls the instance at the apply, by the module's instance refresh.
         self.assertIs(nat["auto_rollout"], True)
+        # One image by its exact name: the module's own default is the newest the publisher has.
+        self.assertEqual(nat["ami_id"], "${data.aws_ami.nat.id}")
+        self.assertEqual(body("data.aws_ami.nat", STACK)["filter"], [{"name": "name", "values": ["${local.egress.nat.image}"]}])
+        self.assertRegex(aws_stack.contract()["network"]["egress"]["nat"]["image"], r"^fck-nat-al2023-hvm-[\d.]+-\d{8}-arm64-ebs$")
         # The private route table has no route of its own: the module's is the one way out.
         self.assertNotIn("route", body("aws_route_table.private", STACK))
         self.assertEqual(aws_stack.stack(STACK)["output"]["nat_public_ip"]["value"], "${aws_eip.nat.public_ip}")
