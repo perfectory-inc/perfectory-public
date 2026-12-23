@@ -455,7 +455,7 @@ def behind_loads(instance, asset_graph):
     "Unsynced") by a cause of its own, an input's data version or its own code version past what its latest
     materialization read; both start a load (definitions.start_condition). A table stale only because an input is
     behind itself (DEPENDENCIES) is that input's lane's. A load whose latest materialization is of a run that waited
-    (collect_lane.WAITING) is behind too: that materialization records the inputs' current versions, so the resolver
+    or was held (waited) is behind too: that materialization records the inputs' current versions, so the resolver
     reads it fresh (W129). The lane and the time are of what it last settled (settled), so a run that waits does not
     restart the day; one that never settled has no time (-inf). A partitioned asset has no stale status without its
     partition (dagster 1.13 data_version.py): a table cut into 시도 (sido_partitions) is judged a partition at a time,
@@ -520,9 +520,10 @@ def never_made(reads, asset_graph, key):
 
 
 def waited(entry):
-    """Whether the materialization `entry` is of a run that waited for an input (collect_lane.WAITING)."""
+    """Whether the materialization `entry` is of a run that read nothing: it waited for an input (collect_lane.WAITING)
+    or was held for a current table not built yet (HELD; the search names' runs were, five days unseen, 2026-12-23)."""
     outcome = (entry.asset_materialization.metadata or {}).get("outcome")
-    return outcome is not None and outcome.value == collect_lane.WAITING
+    return outcome is not None and outcome.value in (collect_lane.WAITING, collect_lane.HELD)
 
 
 def judge_behind(instance, asset_graph, state, now):

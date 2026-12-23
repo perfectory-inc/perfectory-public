@@ -1040,8 +1040,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
 
         finished = finished_keys(keys, context.selected_asset_keys, result["report"])
         if word == HELD:
-            # An input's current table is not built yet: shown as a hold, judged nothing and raising
-            # no alarm, until the owner's approved national run builds it; it settles nothing (alerts.settled).
+            # An input's current table is not built yet: shown as a hold and judged nothing; it settles nothing
+            # (alerts.settled), so a day of it is the lane's "behind its inputs" incident (alerts.waited).
             text = (result["report"].summary or {}).get(collect_lane.CURRENT_TABLE_UNBUILT) or "current-table-unbuilt"
             context.log.warning(f"{job_id}: held: {text}")
             done_result = AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,

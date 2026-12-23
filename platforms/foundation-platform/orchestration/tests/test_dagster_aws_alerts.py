@@ -424,11 +424,16 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.assertIs(self.alerts.settled(instance, "x_load"), newest_first[2])
 
     def test_a_load_that_keeps_waiting_for_a_day_is_behind_until_a_run_settles_it(self):
+        self.reads_nothing_for_a_day(self.alerts.collect_lane.WAITING)
+
+    def test_a_load_held_for_a_current_table_for_a_day_is_behind_until_a_run_settles_it(self):
+        self.reads_nothing_for_a_day(self.alerts.collect_lane.HELD)
+
+    def reads_nothing_for_a_day(self, outcome):
         from dagster import DataVersion, Definitions, MaterializeResult, asset
         from dagster._core.test_utils import freeze_time
 
         waits = {"value": False}
-        waiting = self.alerts.collect_lane.WAITING
 
         @asset(name="x_collect")
         def source():
@@ -438,7 +443,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         def table():
             # A run that waits materializes at its unchanged data version (definitions.collector, W129 #2279).
             return MaterializeResult(data_version=DataVersion("loaded"),
-                                     metadata={"outcome": waiting if waits["value"] else "changed"})
+                                     metadata={"outcome": outcome if waits["value"] else "changed"})
 
         repository = Definitions(assets=[source, table]).get_repository_def()
         start, hour = 1_800_000_000.0, 3600.0
