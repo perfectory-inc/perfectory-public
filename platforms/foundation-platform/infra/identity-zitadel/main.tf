@@ -633,6 +633,17 @@ resource "zitadel_login_policy" "staff" {
   multi_factors                 = ["MULTI_FACTOR_TYPE_U2F_WITH_VERIFICATION"]
 }
 
+# How long a sign-in's tokens last, for every application. The services verify an access token by its signature alone, so
+# its life is how long a locked, deactivated or deleted account still gets in; the web server and Dawneer renew it as it
+# is used, which Zitadel then refuses. The other three are the instance's defaults (cmd/defaults.yaml): a sign-in ends
+# after 30 days unused or 90 days.
+resource "zitadel_default_oidc_settings" "instance" {
+  access_token_lifetime         = "5m0s"
+  id_token_lifetime             = "12h0m0s"
+  refresh_token_idle_expiration = "720h0m0s"
+  refresh_token_expiration      = "2160h0m0s"
+}
+
 # What a new instance has since v4.23.0 and an older one is told to set: an organization proves a domain it adds, and
 # nobody makes an organization from the sign-up page (closed at the edge as well).
 resource "zitadel_default_domain_policy" "instance" {

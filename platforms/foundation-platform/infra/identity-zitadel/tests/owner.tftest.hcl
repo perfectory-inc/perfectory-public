@@ -77,6 +77,10 @@ run "the_owner_is_found_at_the_org_domain" {
     error_message = "who finishes a mail link away from the sign-in it came from ends in their own app"
   }
   assert {
+    condition     = zitadel_default_oidc_settings.instance.access_token_lifetime == "5m0s"
+    error_message = "an account that may no longer sign in is out within five minutes"
+  }
+  assert {
     condition     = zitadel_instance_restrictions.instance.disallow_public_org_registration && zitadel_default_domain_policy.instance.validate_org_domains
     error_message = "nobody outside makes an organization, and none takes a domain it has not proven"
   }

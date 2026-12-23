@@ -1,13 +1,14 @@
 // @vitest-environment node
 
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
-import type { AuthorizationServer } from "oauth4webapi";
+import { type AuthorizationServer, ResponseBodyError } from "oauth4webapi";
 import { describe, expect, it } from "vitest";
 import {
   accessTokenJti,
   buildAuthorizationUrl,
   buildEndSessionUrl,
   generatePkceParams,
+  refreshRefused,
 } from "@/lib/oidc";
 
 const ISSUER = "https://auth.example.test";
@@ -108,5 +109,22 @@ describe("oidc helpers", () => {
     const token = await accessToken(privateKey, "k1", {});
 
     await expect(accessTokenJti(token, keys, ISSUER)).rejects.toThrow(/jti/);
+  });
+});
+
+describe("a failed refresh", () => {
+  const answered = (status: number, error: string) =>
+    new ResponseBodyError("refused", {
+      cause: { error },
+      response: new Response(null, { status }),
+    });
+
+  it("is a refusal only when the issuer turned the token down", () => {
+    // Zitadel 이 잠긴 계정에 주는 답.
+    expect(refreshRefused(answered(400, "invalid_request"))).toBe(true);
+    expect(refreshRefused(answered(400, "invalid_grant"))).toBe(true);
+    expect(refreshRefused(answered(500, "server_error"))).toBe(false);
+    expect(refreshRefused(answered(429, "slow_down"))).toBe(false);
+    expect(refreshRefused(new TypeError("fetch failed"))).toBe(false);
   });
 });

@@ -14,7 +14,12 @@ const revokeRefreshToken = vi.hoisted(() => vi.fn());
 const emitAuthEvent = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/session/store", () => store);
-vi.mock("@/lib/oidc", () => ({ refreshTokens, revokeRefreshToken }));
+class Refused extends Error {}
+vi.mock("@/lib/oidc", () => ({
+  refreshTokens,
+  revokeRefreshToken,
+  refreshRefused: (error: unknown) => error instanceof Refused,
+}));
 vi.mock("@/lib/auth/internal-event", () => ({ emitAuthEvent }));
 vi.mock("@/lib/session/single-flight", () => ({
   withLock: async (_key: string, _ttl: number, run: () => Promise<unknown>) => run(),
@@ -23,7 +28,9 @@ vi.mock("@/lib/env", () => ({
   env: { ZITADEL_ISSUER: "https://issuer.example.com", ZITADEL_CLIENT_ID: "client" },
 }));
 
-const { freshSession, refreshSessionTokens } = await import("@/lib/session/refresh");
+const { freshSession, refreshSessionTokens, RefreshUnavailableError } = await import(
+  "@/lib/session/refresh"
+);
 
 const now = () => Math.floor(Date.now() / 1000);
 const session = (exp: number) => ({
@@ -85,7 +92,7 @@ describe("fresh session", () => {
 
   it("refreshes a live token the API rejected, and leaves one another request already replaced", async () => {
     store.getSession.mockResolvedValue(session(now() + 40_000));
-    refreshTokens.mockRejectedValue(new Error("invalid_grant"));
+    refreshTokens.mockRejectedValue(new Refused());
 
     expect(await refreshSessionTokens("sid_1", "jti_older")).toMatchObject({ jti: "jti_old" });
     expect(refreshTokens).not.toHaveBeenCalled();
@@ -117,7 +124,7 @@ describe("fresh session", () => {
 
   it("refreshes a token that ends within the skew", async () => {
     store.getSession.mockResolvedValue(session(now() + 10));
-    refreshTokens.mockRejectedValue(new Error("invalid_grant"));
+    refreshTokens.mockRejectedValue(new Refused());
 
     expect(await freshSession("sid_1", session(now() + 10))).toBeNull();
     expect(refreshTokens).toHaveBeenCalledOnce();
@@ -125,11 +132,33 @@ describe("fresh session", () => {
 
   it("ends the session when the refresh token no longer works", async () => {
     store.getSession.mockResolvedValue(session(now() - 5));
-    refreshTokens.mockRejectedValue(new Error("invalid_grant"));
+    refreshTokens.mockRejectedValue(new Refused());
 
     expect(await freshSession("sid_1", session(now() - 5))).toBeNull();
     expect(store.deleteSession).toHaveBeenCalledWith("sid_1");
     expect(emitAuthEvent).toHaveBeenCalledWith("RefreshFailed", expect.anything());
+  });
+
+  it("keeps the session when the issuer cannot answer", async () => {
+    refreshTokens.mockRejectedValue(new TypeError("fetch failed"));
+
+    store.getSession.mockResolvedValue(session(now() - 5));
+    await expect(freshSession("sid_1", session(now() - 5))).rejects.toThrow(
+      RefreshUnavailableError,
+    );
+    const lastSeconds = session(now() + 10);
+    store.getSession.mockResolvedValue(lastSeconds);
+    expect(await freshSession("sid_1", lastSeconds)).toBe(lastSeconds);
+    expect(store.deleteSession).not.toHaveBeenCalled();
+  });
+
+  it("uses the session of the request that spent the same refresh token first", async () => {
+    const theirs = { ...session(now() + 300), jti: "jti_theirs" };
+    store.getSession.mockResolvedValueOnce(session(now() - 5)).mockResolvedValueOnce(theirs);
+    refreshTokens.mockRejectedValue(new Refused());
+
+    expect(await freshSession("sid_1", session(now() - 5))).toBe(theirs);
+    expect(store.deleteSession).not.toHaveBeenCalled();
   });
 
   it("does not refresh twice when another request already refreshed while this one waited", async () => {

@@ -21,7 +21,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use url::Url;
 
 use crate::config::Config;
-use crate::oidc::{self, Provider};
+use crate::oidc::{self, OidcError, Provider};
 use crate::relay;
 use crate::session::{Session, SessionStore, PENDING_TTL};
 
@@ -53,6 +53,9 @@ pub struct AppState {
     provider: Provider,
     http: reqwest::Client,
     sessions: SessionStore,
+    /// Held while a session refreshes or ends. shortcut: one for everybody, so a slow issuer makes staff
+    /// wait in line; one per session when they are more than a few dozen.
+    refreshing: tokio::sync::Mutex<()>,
 }
 
 impl AppState {
@@ -69,6 +72,7 @@ impl AppState {
             provider,
             http,
             sessions,
+            refreshing: tokio::sync::Mutex::const_new(()),
         }
     }
 }
@@ -275,7 +279,11 @@ async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Respo
     if !csrf_ok(&state, &headers, &session) {
         return plain(StatusCode::FORBIDDEN, "missing or wrong CSRF token");
     }
-    state.sessions.remove(&id).await;
+    {
+        // Not while a refresh is storing its tokens, which would bring the session back.
+        let _turn = state.refreshing.lock().await;
+        state.sessions.remove(&id).await;
+    }
     let end_session = state.provider.end_session_endpoint.clone().map(|mut url| {
         let mut pairs = url.query_pairs_mut();
         pairs.append_pair("client_id", state.provider.client_id());
@@ -315,12 +323,39 @@ async fn session(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Resp
         .into_response()
 }
 
+/// Why a session has no access token to relay with.
+enum NoToken {
+    /// The session is over: sign in again.
+    Ended,
+    /// The issuer could not answer; the session stays and the request may be tried again.
+    Unavailable,
+}
+
 /// The session's access token, refreshed first if it is about to expire.
-async fn access_token(state: &AppState, id: &str, session: &Session) -> Option<String> {
+async fn access_token(
+    state: &Arc<AppState>,
+    id: &str,
+    session: &Session,
+) -> Result<String, NoToken> {
     if session.access_remaining() > REFRESH_MARGIN {
-        return Some(session.access_token.clone());
+        return Ok(session.access_token.clone());
     }
-    let refresh_token = session.refresh_token.as_deref()?;
+    // In a task of its own: a browser that leaves mid-refresh drops this future, and with it the
+    // new refresh token the issuer has already put in the old one's place.
+    let (state, id) = (state.clone(), id.to_owned());
+    tokio::spawn(async move { refreshed(&state, &id).await })
+        .await
+        .unwrap_or(Err(NoToken::Unavailable))
+}
+
+/// Refreshes the session, one request at a time: a refresh token works once.
+async fn refreshed(state: &AppState, id: &str) -> Result<String, NoToken> {
+    let _turn = state.refreshing.lock().await;
+    let session = state.sessions.get(id).await.ok_or(NoToken::Ended)?;
+    if session.access_remaining() > REFRESH_MARGIN {
+        return Ok(session.access_token);
+    }
+    let refresh_token = session.refresh_token.as_deref().ok_or(NoToken::Ended)?;
     match state.provider.refresh(&state.http, refresh_token).await {
         Ok(tokens) => {
             let token = tokens.access_token.clone();
@@ -333,12 +368,26 @@ async fn access_token(state: &AppState, id: &str, session: &Session) -> Option<S
                     tokens.expires_in.unwrap_or(DEFAULT_ACCESS_LIFETIME),
                 )
                 .await;
-            Some(token)
+            Ok(token)
+        }
+        Err(error @ OidcError::RefreshRefused(_)) => {
+            // During a release two servers run: the other one may have spent the token first.
+            if let Some(latest) = state.sessions.get(id).await {
+                if latest.access_token != session.access_token {
+                    return Ok(latest.access_token);
+                }
+            }
+            tracing::warn!(%error, "the session ends");
+            state.sessions.remove(id).await;
+            Err(NoToken::Ended)
         }
         Err(error) => {
-            tracing::warn!(%error, "refresh failed; the session ends");
-            state.sessions.remove(id).await;
-            None
+            tracing::warn!(%error, "refresh failed; the session stays");
+            if session.access_remaining().is_zero() {
+                Err(NoToken::Unavailable)
+            } else {
+                Ok(session.access_token)
+            }
         }
     }
 }
@@ -467,8 +516,17 @@ async fn relay(
     if body.len() > BODY_LIMIT {
         return plain(StatusCode::PAYLOAD_TOO_LARGE, "request body too large");
     }
-    let Some(token) = access_token(&state, &id, &session).await else {
-        return plain(StatusCode::UNAUTHORIZED, "session expired; sign in again");
+    let token = match access_token(&state, &id, &session).await {
+        Ok(token) => token,
+        Err(NoToken::Ended) => {
+            return plain(StatusCode::UNAUTHORIZED, "session expired; sign in again");
+        }
+        Err(NoToken::Unavailable) => {
+            return plain(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "sign-in is unavailable; try again",
+            );
+        }
     };
     let Ok(mut target) = origin.join(&format!("{base}/{path}")) else {
         return plain(StatusCode::BAD_REQUEST, "malformed path");

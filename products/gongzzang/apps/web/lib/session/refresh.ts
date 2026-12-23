@@ -1,6 +1,6 @@
 import { emitAuthEvent } from "@/lib/auth/internal-event";
 import { env } from "@/lib/env";
-import { refreshTokens, revokeRefreshToken, type TokenResult } from "@/lib/oidc";
+import { refreshRefused, refreshTokens, revokeRefreshToken, type TokenResult } from "@/lib/oidc";
 import { withLock } from "./single-flight";
 import {
   deleteSession,
@@ -14,11 +14,17 @@ import {
 /** 이 초 안에 끝나는 access token 은 이미 끝난 것으로 본다(중계 도중 만료 방지). */
 export const ACCESS_TOKEN_SKEW_SEC = 30;
 
+/** 발급자가 답하지 못해 지금은 갱신할 수 없다. 세션은 그대로라 다시 하면 된다. */
+export class RefreshUnavailableError extends Error {
+  override name = "RefreshUnavailableError";
+}
+
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 /**
  * 쓸 수 있는 세션을 돌려준다: access token 이 아직 살아 있으면 그대로, 끝났거나 곧 끝나면
- * 서버에서 refresh 해서. refresh 가 실패하면(refresh token 만료·폐기) 세션을 지우고 `null`.
+ * 서버에서 refresh 해서. 발급자가 거절하면(refresh token 만료·폐기, 잠긴 계정) 세션을 지우고 `null`,
+ * 발급자가 답하지 못하면 세션을 두고 `RefreshUnavailableError`.
  *
  * 브라우저는 refresh 를 부르지 않는다. 토큰을 쓰는 곳(API 중계)이 쓰기 직전에 부른다 —
  * BFF 가 토큰을 쥐고 있으니 갱신도 BFF 의 몫이다(W-4: 전에는 아무도 부르지 않아 만료된 토큰이 그대로 나갔다).
@@ -58,8 +64,15 @@ export async function refreshSessionTokens(
           clientId: env.ZITADEL_CLIENT_ID,
           refresh_token: current.refresh_token,
         });
-      } catch {
+      } catch (error) {
         await emitAuthEvent("RefreshFailed", { user_sub: current.sub, jti: current.jti });
+        if (!refreshRefused(error)) {
+          if (isUsable(current, 0)) return current;
+          throw new RefreshUnavailableError("token refresh failed", { cause: error });
+        }
+        // 잠금이 만료된 사이 다른 요청이 같은 refresh token 을 먼저 썼으면 그 세션을 쓴다.
+        const latest = await getSession(sid);
+        if (latest && latest.jti !== current.jti) return latest;
         // refresh token 이 끝났으면 세션도 끝낸다(좀비 세션 방지).
         await deleteSession(sid);
         return null;
@@ -94,9 +107,11 @@ export async function refreshSessionTokens(
       // 다른 요청이 잠금을 쥔 채 끝나지 않으면, 그사이 갱신된 세션이 있으면 그것을 쓴다.
       onLocked: async () => {
         const latest = await getSession(sid);
-        return latest && isUsable(latest, 0) ? latest : null;
+        if (!latest || isUsable(latest, 0)) return latest;
+        throw new RefreshUnavailableError("another request is still refreshing");
       },
-      maxRetries: 3,
+      // 잠금의 수명(10초)만큼 기다린다: 오래 둔 화면의 탭 여럿이 한꺼번에 깨어도 모두 새 토큰을 쓴다.
+      maxRetries: 100,
       retryDelayMs: 100,
     },
   );

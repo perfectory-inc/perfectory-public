@@ -3,12 +3,14 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { apiMock, checkRateMock, createMemberApiMock, getSessionMock } = vi.hoisted(() => ({
-  apiMock: vi.fn(),
-  createMemberApiMock: vi.fn(),
-  checkRateMock: vi.fn(),
-  getSessionMock: vi.fn(),
-}));
+const { apiMock, checkRateMock, createMemberApiMock, freshSessionMock, getSessionMock } =
+  vi.hoisted(() => ({
+    apiMock: vi.fn(),
+    createMemberApiMock: vi.fn(),
+    checkRateMock: vi.fn(),
+    freshSessionMock: vi.fn(async (_sid: string, session: unknown) => session),
+    getSessionMock: vi.fn(),
+  }));
 
 vi.mock("next-intl/server", () => ({
   getTranslations: vi.fn(async () => (key: string) => key),
@@ -24,7 +26,8 @@ vi.mock("@/lib/session/store", () => ({
 
 // Token refresh has its own test (tests/unit/session/refresh.test.ts); here a session is used as read.
 vi.mock("@/lib/session/refresh", () => ({
-  freshSession: vi.fn(async (_sid: string, session: unknown) => session),
+  freshSession: freshSessionMock,
+  RefreshUnavailableError: class extends Error {},
 }));
 
 // The member's token, and its one retry, have their own test (tests/unit/session/member-api.test.ts).
@@ -38,6 +41,7 @@ vi.mock("@/lib/ratelimit", () => ({
 }));
 
 const { GET, POST, PUT } = await import("@/app/api/proxy/[...path]/route");
+const { RefreshUnavailableError } = await import("@/lib/session/refresh");
 
 function session(role = "Buyer") {
   return {
@@ -231,6 +235,21 @@ describe("api proxy route", () => {
 
     expect(response.status).toBe(204);
     expect(await response.text()).toBe("");
+  });
+
+  it("does not sign a member out while the token cannot be refreshed", async () => {
+    getSessionMock.mockResolvedValue(session());
+    freshSessionMock.mockRejectedValueOnce(new RefreshUnavailableError());
+
+    const response = await GET(
+      new NextRequest("http://localhost:3000/api/proxy/me/bookmarks", {
+        headers: { cookie: "sid=sid_1" },
+      }),
+      { params: Promise.resolve({ path: ["me", "bookmarks"] }) },
+    );
+
+    expect(response.status).toBe(502);
+    expect(apiMock).not.toHaveBeenCalled();
   });
 
   it("rejects authenticated proxy paths without a valid session", async () => {

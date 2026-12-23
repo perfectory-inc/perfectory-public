@@ -96,6 +96,12 @@ struct Issuer {
     challenge: Mutex<String>,
     nonce: Mutex<String>,
     kind: Mutex<IdTokenKind>,
+    /// How many seconds a sign-in's access token lives.
+    lifetime: Mutex<u64>,
+    /// The refresh token that works now; each works once.
+    refresh: Mutex<String>,
+    /// What a refresh answers instead, when set.
+    refresh_error: Mutex<Option<(StatusCode, &'static str)>>,
 }
 
 impl Issuer {
@@ -200,6 +206,9 @@ async fn token(
             Json(json!({"error": "invalid_client"})),
         );
     }
+    if form.get("grant_type").map(String::as_str) == Some("refresh_token") {
+        return refresh(&issuer, form.get("refresh_token")).await;
+    }
     let verifier = form.get("code_verifier").cloned().unwrap_or_default();
     if form.get("code").map(String::as_str) != Some("code-ok")
         || pkce_challenge(&verifier) != *issuer.challenge.lock().await
@@ -213,8 +222,9 @@ async fn token(
         "access_token": "access-1",
         "token_type": "Bearer",
         "refresh_token": "refresh-1",
-        "expires_in": 3600,
+        "expires_in": *issuer.lifetime.lock().await,
     });
+    "refresh-1".clone_into(&mut *issuer.refresh.lock().await);
     match issuer.id_token("access-1").await {
         Ok(Some(id_token)) => body["id_token"] = json!(id_token),
         Ok(None) => {}
@@ -226,6 +236,31 @@ async fn token(
         }
     }
     (StatusCode::OK, Json(body))
+}
+
+/// Swaps the refresh token for the next one, as Zitadel does; a used one is refused in its words.
+async fn refresh(issuer: &Issuer, presented: Option<&String>) -> (StatusCode, Json<Value>) {
+    if let Some((status, error)) = *issuer.refresh_error.lock().await {
+        return (status, Json(json!({ "error": error })));
+    }
+    let mut live = issuer.refresh.lock().await;
+    if presented != Some(&*live) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "invalid_request"})),
+        );
+    }
+    "refresh-2".clone_into(&mut *live);
+    drop(live);
+    (
+        StatusCode::OK,
+        Json(json!({
+            "access_token": "access-2",
+            "token_type": "Bearer",
+            "refresh_token": "refresh-2",
+            "expires_in": 3600,
+        })),
+    )
 }
 
 async fn userinfo(headers: HeaderMap) -> (StatusCode, Json<Value>) {
@@ -288,6 +323,7 @@ async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> 
     )
     .await?;
     *issuer.base.lock().await = issuer_base.clone();
+    *issuer.lifetime.lock().await = 3600;
     let foundation_base =
         serve(Router::new().route("/catalog/v1/{*path}", any(foundation))).await?;
     let listing_base = serve(Router::new().route("/v1/{*path}", any(foundation))).await?;
@@ -596,6 +632,77 @@ async fn a_signed_in_steward_reaches_only_the_listed_routes_with_their_token() -
         "business headers pass through"
     );
     assert_eq!(echoed["method"], "POST");
+    Ok(())
+}
+
+/// Relays one read with the session's cookie; the status and the token that reached Foundation.
+async fn read_with(
+    h: &Harness,
+    cookie: &str,
+) -> Result<(StatusCode, Value), Box<dyn std::error::Error + Send + Sync>> {
+    let response = h
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/foundation/lineage-review/items?limit=5")
+                .header(header::COOKIE, cookie)
+                .body(Body::empty())?,
+        )
+        .await?;
+    let status = response.status();
+    if status != StatusCode::OK {
+        return Ok((status, Value::Null));
+    }
+    Ok((status, body_json(response).await?["authorization"].take()))
+}
+
+/// A screen left alone asks for several things at once when it wakes.
+#[tokio::test]
+async fn requests_at_once_refresh_an_ended_token_once() -> TestResult {
+    let h = harness().await?;
+    *h.issuer.lifetime.lock().await = 0;
+    let (cookie, _) = sign_in(&h).await?;
+
+    let (a, b, c) = tokio::join!(
+        read_with(&h, &cookie),
+        read_with(&h, &cookie),
+        read_with(&h, &cookie)
+    );
+    for answer in [a?, b?, c?] {
+        assert_eq!(answer, (StatusCode::OK, json!("Bearer access-2")));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_issuer_that_cannot_answer_ends_no_session() -> TestResult {
+    let h = harness().await?;
+    *h.issuer.lifetime.lock().await = 0;
+    let (cookie, _) = sign_in(&h).await?;
+    *h.issuer.refresh_error.lock().await =
+        Some((StatusCode::INTERNAL_SERVER_ERROR, "server_error"));
+
+    assert_eq!(
+        read_with(&h, &cookie).await?.0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    *h.issuer.refresh_error.lock().await = None;
+    assert_eq!(read_with(&h, &cookie).await?.0, StatusCode::OK);
+    Ok(())
+}
+
+/// A locked or removed account: Zitadel refuses its refresh token.
+#[tokio::test]
+async fn a_refused_refresh_ends_the_session() -> TestResult {
+    let h = harness().await?;
+    *h.issuer.lifetime.lock().await = 0;
+    let (cookie, _) = sign_in(&h).await?;
+    *h.issuer.refresh_error.lock().await = Some((StatusCode::BAD_REQUEST, "invalid_request"));
+
+    assert_eq!(read_with(&h, &cookie).await?.0, StatusCode::UNAUTHORIZED);
+    // Gone, not only refused once.
+    *h.issuer.refresh_error.lock().await = None;
+    assert_eq!(read_with(&h, &cookie).await?.0, StatusCode::UNAUTHORIZED);
     Ok(())
 }
 

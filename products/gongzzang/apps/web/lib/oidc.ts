@@ -199,6 +199,17 @@ export function grantedRoles(claims: Record<string, unknown>): string[] {
   return Object.keys(roleClaim).sort();
 }
 
+/** 갱신 요청 하나를 기다리는 가장 긴 시간. 갱신 잠금(10초, session/refresh.ts)보다 짧아야 한다. */
+const REFRESH_TIMEOUT_MS = 5_000;
+
+/**
+ * 발급자가 refresh token 을 거절했는가. 잠긴 계정에 Zitadel 은 `invalid_grant` 가 아니라 400 `invalid_request` 를
+ * 주므로 글자로 고르지 않고, 연결 실패·5xx·429(다시 하면 되는 것)만 뺀다.
+ */
+export function refreshRefused(error: unknown): boolean {
+  return error instanceof oauth.ResponseBodyError && error.status < 500 && error.status !== 429;
+}
+
 export async function refreshTokens(input: {
   issuer: string;
   clientId: string;
@@ -206,13 +217,10 @@ export async function refreshTokens(input: {
 }): Promise<TokenResult> {
   const as = await discoverAs(input.issuer);
   const client: oauth.Client = { client_id: input.clientId };
-  const resp = await oauth.refreshTokenGrantRequest(
-    as,
-    client,
-    oauth.None(),
-    input.refresh_token,
-    insecureOpts as Parameters<typeof oauth.refreshTokenGrantRequest>[4],
-  );
+  const resp = await oauth.refreshTokenGrantRequest(as, client, oauth.None(), input.refresh_token, {
+    ...insecureOpts,
+    signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+  } as Parameters<typeof oauth.refreshTokenGrantRequest>[4]);
   const result = await oauth.processRefreshTokenResponse(as, client, resp);
   const idClaims = oauth.getValidatedIdTokenClaims(result);
   if (!idClaims) {

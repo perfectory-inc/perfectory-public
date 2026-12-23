@@ -26,7 +26,7 @@ use openidconnect::{
     AccessTokenHash, AdditionalProviderMetadata, AuthorizationCode, ClientId, ClientSecret,
     CsrfToken, EndpointMaybeSet, EndpointNotSet, EndpointSet, IssuerUrl, Nonce,
     OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier, ProviderMetadata, RedirectUrl,
-    RefreshToken, Scope, TokenResponse,
+    RefreshToken, RequestTokenError, Scope, TokenResponse,
 };
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -134,7 +134,10 @@ pub enum OidcError {
     /// The configured URLs cannot be used.
     #[error("configuration: {0}")]
     Configuration(String),
-    /// The issuer refused the code, verifier or refresh token, or could not be reached.
+    /// The issuer refused the refresh token: it ended, or the account may not sign in.
+    #[error("the refresh token was refused: {0}")]
+    RefreshRefused(String),
+    /// The issuer refused the code or verifier, or could not be reached.
     #[error("token request failed: {0}")]
     Token(String),
     /// The token response carries no ID token.
@@ -311,7 +314,8 @@ impl Provider {
     /// Trades a refresh token for a new access token.
     ///
     /// # Errors
-    /// Returns [`OidcError`] when the issuer refuses the refresh token.
+    /// [`OidcError::RefreshRefused`] when the issuer refuses the refresh token; any other
+    /// [`OidcError`] when it could not answer, and the same token may work later.
     pub async fn refresh(
         &self,
         http: &reqwest::Client,
@@ -324,7 +328,17 @@ impl Provider {
             .map_err(|error| OidcError::Configuration(error.to_string()))?
             .request_async(http)
             .await
-            .map_err(|error| OidcError::Token(error.to_string()))?;
+            .map_err(|error| match &error {
+                // Zitadel says `invalid_request`, not `invalid_grant`, for a locked account, so
+                // only what the issuer says of itself is not a refusal (RFC 6749 §4.1.2.1).
+                RequestTokenError::ServerResponse(said)
+                    if !["server_error", "temporarily_unavailable"]
+                        .contains(&said.error().as_ref()) =>
+                {
+                    OidcError::RefreshRefused(error.to_string())
+                }
+                _ => OidcError::Token(error.to_string()),
+            })?;
         Ok(Tokens::from_response(&response))
     }
 

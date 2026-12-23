@@ -316,6 +316,9 @@ resource "aws_ecs_task_definition" "identity_config" {
         # its new definition (identity.tf identity_sign_in_proof, PROOF_ONLY=1), never before, where an old service
         # that fails it would block the very update that fixes it (2026-12-21: a pool of 5 could not be raised).
         "if [ \"$PROOF_ONLY\" = 1 ]; then tofu apply -input=false -no-color -auto-approve -target=terraform_data.console_sign_in_proof; exit 0; fi;",
+        # An instance always has these settings: imported, the plan's log shows the values a first apply replaces. Not an
+        # import block: OpenTofu's mocked tests do not support one.
+        "tofu state list zitadel_default_oidc_settings.instance | grep -q . || tofu import -input=false -no-color zitadel_default_oidc_settings.instance default;",
         "tofu apply -input=false -no-color -auto-approve -exclude=terraform_data.console_sign_in_proof;",
         "tofu output -json results > /results/results.json; tofu output -json access > /results/access.json;",
         "tofu output -json load_clients > /results/load.json; tofu output -json member_import > /results/member_import.json;",

@@ -8,7 +8,7 @@ import { GENERATED_API_PROXY_ROUTE_POLICIES } from "@/lib/policies/traffic-auth-
 import { checkRate, LOAD_TOKEN_HEADER } from "@/lib/ratelimit";
 import { SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { createMemberApi } from "@/lib/session/member-api";
-import { freshSession } from "@/lib/session/refresh";
+import { freshSession, RefreshUnavailableError } from "@/lib/session/refresh";
 import { hasAnyRole } from "@/lib/session/roles";
 import { getSession, type SessionData } from "@/lib/session/store";
 
@@ -124,6 +124,16 @@ function sessionRequiredProblem(req: NextRequest, t: (key: string) => string): N
   }).toResponse() as unknown as NextResponse;
 }
 
+function upstreamUnavailableProblem(req: NextRequest, t: (key: string) => string): NextResponse {
+  return problem({
+    type: "proxy/upstream-unavailable",
+    title: t("backendUnavailableTitle"),
+    status: 502,
+    detail: t("retryLaterDetail"),
+    instance: req.url,
+  }).toResponse() as unknown as NextResponse;
+}
+
 function insufficientRoleProblem(req: NextRequest, t: (key: string) => string): NextResponse {
   return problem({
     type: "proxy/insufficient-role",
@@ -157,7 +167,13 @@ async function enforceApiProxyExposure(
     return { session: null, response: null };
   }
 
-  const session = await resolveSession(req);
+  let session: SessionData | null;
+  try {
+    session = await resolveSession(req);
+  } catch (error) {
+    if (!(error instanceof RefreshUnavailableError)) throw error;
+    return { session: null, response: upstreamUnavailableProblem(req, t) };
+  }
   if (!session) {
     return { session, response: sessionRequiredProblem(req, t) };
   }
@@ -242,13 +258,7 @@ async function forward(req: NextRequest, params: { path: string[] }): Promise<Ne
     });
   } catch {
     // 진짜 네트워크/연결 실패만 여기로. 4xx/5xx 는 throwHttpErrors=false 로 위에서 처리.
-    return problem({
-      type: "proxy/upstream-unavailable",
-      title: t("backendUnavailableTitle"),
-      status: 502,
-      detail: t("retryLaterDetail"),
-      instance: req.url,
-    }).toResponse() as unknown as NextResponse;
+    return upstreamUnavailableProblem(req, t);
   }
 }
 
