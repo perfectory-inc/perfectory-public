@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
-use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::business::{
     Agent, Asked, BusinessClaim, BusinessClaimed, BusinessRefusal, BusinessRegistry, Registered,
     StaffBusinessPlacement,
@@ -29,8 +29,6 @@ use foundation_member_api::{schema, Claim, Queries, Refusal};
 use shared::{papers as kept_in, MemoryPapers, NoReader};
 use sqlx::PgPool;
 use uuid::Uuid;
-
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 /// A vault that only makes a CI's keyed hash; a business claim seals and opens no contact.
 struct TestVault;
@@ -238,15 +236,10 @@ async fn roster_office(
 #[allow(clippy::too_many_lines)]
 async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_it_open(
 ) -> TestResult {
-    run_in_disposable_database("member_business_claim", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
+    run_in_production_database("member_business_claim", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let queries = Queries::from_contract(&schema()?)?;
-        let owner = member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+        let owner = member(&admin, "synthetic-sub-1", "synthetic-ci-1").await?;
         let claim = |sub: &'static str, no: &'static str, date: &'static str, token: &'static str| {
             let (queries, pool) = (&queries, &pool);
             async move {
@@ -281,7 +274,7 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
         ));
         // The old Gongzzang's import placed another member as this business's 대표 without its opening date: a
         // verified claim is no other 대표's, and its join takes the imported member's place.
-        let (imported, business) = imported_representative(&pool, "9999900001").await?;
+        let (imported, business) = imported_representative(&admin, "9999900001").await?;
         // Confirmed: the claim waits for its place, and nothing joins before it is decided.
         let BusinessClaimed::Claimed(state) =
             claim("synthetic-sub-1", "9999900001", "2020-01-01", "synthetic-ci-1|합성 대표").await?
@@ -294,11 +287,11 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
             "SELECT trade_name, address_unit, named_offices FROM member.business_claim WHERE claim_id = $1::uuid",
         )
         .bind(state["claim_id"].as_str())
-        .fetch_one(&pool)
+        .fetch_one(&admin)
         .await?;
         assert_eq!(kept, ("합성 상회".to_owned(), Some("3층 301호".to_owned()), vec![]));
         // An address the resolver could not place is no broker office's: the owner joins, once.
-        placed(&pool, state["claim_id"].as_str().ok_or("no id")?, None).await?;
+        placed(&admin, state["claim_id"].as_str().ok_or("no id")?, None).await?;
         assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
         assert_eq!(queries.decide_placed_claims(&pool).await?, 0);
         let BusinessClaimed::Joined(membership) =
@@ -314,14 +307,14 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
             "SELECT version, active, verified_by FROM member.business_membership_version WHERE member_id = $1",
         )
         .bind(owner)
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(versions, vec![(1, true, "nts".to_owned())]);
         let superseded: Vec<(i32, bool, String)> = sqlx::query_as(
             "SELECT version, active, verified_by FROM member.business_membership_current WHERE member_id = $1",
         )
         .bind(imported)
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(superseded, vec![(2, false, "nts".to_owned())]);
         assert!(queries.business_membership(&pool, business, owner).await?.is_some());
@@ -332,14 +325,14 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
 
         // Another person the tax office confirms as its 대표 takes the business over once placed: the owner leaves,
         // and is told.
-        let successor = member(&pool, "synthetic-sub-2", "synthetic-ci-2").await?;
+        let successor = member(&admin, "synthetic-sub-2", "synthetic-ci-2").await?;
         let BusinessClaimed::Claimed(state) =
             claim("synthetic-sub-2", "9999900001", "2020-01-01", "synthetic-ci-2|합성 대표").await?
         else {
             return Err("the second 대표's claim was not kept".into());
         };
         assert_eq!(state["state"], "checking");
-        placed(&pool, state["claim_id"].as_str().ok_or("no id")?, None).await?;
+        placed(&admin, state["claim_id"].as_str().ok_or("no id")?, None).await?;
         assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
         assert!(queries.business_membership(&pool, business, owner).await?.is_none());
         assert!(queries.business_membership(&pool, business, successor).await?.is_some());
@@ -347,25 +340,25 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
             "SELECT kind, target_kind, target_id, detail->>'verified_by' FROM member.notification WHERE member_id = $1",
         )
         .bind(owner)
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(told, [("business_taken_over".to_owned(), "business".to_owned(), business.to_string(), "nts".to_owned())]);
 
         // At an open roster office's place and 동·층·호, its 대표 the person: staff decide, the office their evidence.
-        roster_office(&pool, "합성1", "place-of-office", "합성 대표").await?;
+        roster_office(&admin, "합성1", "place-of-office", "합성 대표").await?;
         let BusinessClaimed::Claimed(state) =
             claim("synthetic-sub-1", "9999900004", "2020-01-01", "synthetic-ci-1|합성 대표").await?
         else {
             return Err("the claim was not kept".into());
         };
-        placed(&pool, state["claim_id"].as_str().ok_or("no id")?, Some("place-of-office")).await?;
+        placed(&admin, state["claim_id"].as_str().ok_or("no id")?, Some("place-of-office")).await?;
         // A claim at another place joins.
         let BusinessClaimed::Claimed(elsewhere) =
             claim("synthetic-sub-1", "9999900005", "2020-01-01", "synthetic-ci-1|합성 대표").await?
         else {
             return Err("the claim was not kept".into());
         };
-        placed(&pool, elsewhere["claim_id"].as_str().ok_or("no id")?, Some("another-place")).await?;
+        placed(&admin, elsewhere["claim_id"].as_str().ok_or("no id")?, Some("another-place")).await?;
         assert_eq!(queries.decide_placed_claims(&pool).await?, 2);
         let claims = queries.business_claims(&pool, "synthetic-sub-1").await?.ok_or("no member")?;
         let states: Vec<(&str, &str)> = claims
@@ -386,7 +379,7 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
         else {
             return Err("the claim was not kept".into());
         };
-        placed(&pool, unplaced["claim_id"].as_str().ok_or("no id")?, None).await?;
+        placed(&admin, unplaced["claim_id"].as_str().ok_or("no id")?, None).await?;
         assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
         let newest = queries.business_claims(&pool, "synthetic-sub-1").await?.ok_or("no member")?;
         assert_eq!(newest[0]["state"], "address_unchecked");
@@ -400,7 +393,7 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
         let audited: Vec<String> = sqlx::query_scalar(
             "SELECT action FROM member.audit_event WHERE source = 'member' AND action LIKE 'business.%' ORDER BY event_id",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(
             audited,
@@ -421,13 +414,8 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn staff_decide_a_claim_left_to_them_once_and_the_approved_one_takes_the_business(
 ) -> TestResult {
-    run_in_disposable_database("member_business_review", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
+    run_in_production_database("member_business_review", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let queries = Queries::from_contract(&schema()?)?;
         let claim = |sub: &'static str, token: &'static str| {
             let (queries, pool) = (&queries, &pool);
@@ -437,17 +425,17 @@ async fn staff_decide_a_claim_left_to_them_once_and_the_approved_one_takes_the_b
                     .await
             }
         };
-        let owner = member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+        let owner = member(&admin, "synthetic-sub-1", "synthetic-ci-1").await?;
         let BusinessClaimed::Claimed(first) = claim("synthetic-sub-1", "synthetic-ci-1|합성 대표").await? else {
             return Err("the owner's claim was not kept".into());
         };
-        placed(&pool, first["claim_id"].as_str().ok_or("no id")?, None).await?;
+        placed(&admin, first["claim_id"].as_str().ok_or("no id")?, None).await?;
         assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
         // Two more people the tax office confirms as its 대표, each a roster office's 대표 whose address the resolver
         // cannot place, wait for staff.
-        roster_office(&pool, "합성1", "place-of-office", "합성 대표").await?;
-        let second = member(&pool, "synthetic-sub-2", "synthetic-ci-2").await?;
-        let third = member(&pool, "synthetic-sub-3", "synthetic-ci-3").await?;
+        roster_office(&admin, "합성1", "place-of-office", "합성 대표").await?;
+        let second = member(&admin, "synthetic-sub-2", "synthetic-ci-2").await?;
+        let third = member(&admin, "synthetic-sub-3", "synthetic-ci-3").await?;
         let BusinessClaimed::Claimed(waiting) = claim("synthetic-sub-2", "synthetic-ci-2|합성 대표").await? else {
             return Err("the second claim was not kept".into());
         };
@@ -455,7 +443,7 @@ async fn staff_decide_a_claim_left_to_them_once_and_the_approved_one_takes_the_b
             return Err("the third claim was not kept".into());
         };
         for left in [&waiting, &refused] {
-            placed(&pool, left["claim_id"].as_str().ok_or("no id")?, None).await?;
+            placed(&admin, left["claim_id"].as_str().ok_or("no id")?, None).await?;
         }
         assert_eq!(queries.decide_placed_claims(&pool).await?, 2);
         let requests = queries.business_requests(&pool).await?;
@@ -495,7 +483,7 @@ async fn staff_decide_a_claim_left_to_them_once_and_the_approved_one_takes_the_b
             "SELECT detail->>'verified_by' FROM member.notification WHERE member_id = $1 AND kind = 'business_taken_over'",
         )
         .bind(owner)
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(told, ["staff"]);
         // Each claim's member is told once what staff decided, about their claim.
@@ -503,7 +491,7 @@ async fn staff_decide_a_claim_left_to_them_once_and_the_approved_one_takes_the_b
             "SELECT member_id, kind, target_id FROM member.notification WHERE target_kind = 'business_claim' \
              ORDER BY recorded_at, notification_id",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         let id = |claim: &serde_json::Value| claim["claim_id"].as_str().unwrap_or_default().to_owned();
         assert_eq!(
@@ -519,7 +507,7 @@ async fn staff_decide_a_claim_left_to_them_once_and_the_approved_one_takes_the_b
         let audited: Vec<String> = sqlx::query_scalar(
             "SELECT action FROM member.audit_event WHERE source = 'member' AND action LIKE 'business.staff%' ORDER BY event_id",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(audited, ["business.staff_reject", "business.staff_place"]);
         Ok(())
@@ -533,15 +521,10 @@ async fn staff_decide_a_claim_left_to_them_once_and_the_approved_one_takes_the_b
 #[allow(clippy::too_many_lines)]
 async fn a_company_agent_claims_with_their_own_documents_and_staff_hand_them_the_business(
 ) -> TestResult {
-    run_in_disposable_database("member_business_agent", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
+    run_in_production_database("member_business_agent", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let queries = Queries::from_contract(&schema()?)?;
-        let owner = member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+        let owner = member(&admin, "synthetic-sub-1", "synthetic-ci-1").await?;
         let BusinessClaimed::Claimed(first) = queries
             .claim_business(
                 &pool,
@@ -555,15 +538,15 @@ async fn a_company_agent_claims_with_their_own_documents_and_staff_hand_them_the
         else {
             return Err("the owner's claim was not kept".into());
         };
-        placed(&pool, first["claim_id"].as_str().ok_or("no id")?, None).await?;
+        placed(&admin, first["claim_id"].as_str().ok_or("no id")?, None).await?;
         assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
         // The agent is verified as themself (합성 담당), and names the 대표 the tax office knows.
-        let agent = member(&pool, "synthetic-sub-2", "synthetic-ci-2").await?;
+        let agent = member(&admin, "synthetic-sub-2", "synthetic-ci-2").await?;
         let (attorney, seal) = (
-            document(&pool, agent, "power_of_attorney").await?,
-            document(&pool, agent, "seal_certificate").await?,
+            document(&admin, agent, "power_of_attorney").await?,
+            document(&admin, agent, "seal_certificate").await?,
         );
-        let someone_elses = document(&pool, owner, "seal_certificate").await?;
+        let someone_elses = document(&admin, owner, "seal_certificate").await?;
         let as_agent = |power_of_attorney, seal_certificate| {
             let mut claim = business_claim("9999900001", "2020-01-01", "synthetic-ci-2|합성 담당");
             claim.agent = Some(Agent {
@@ -610,7 +593,7 @@ async fn a_company_agent_claims_with_their_own_documents_and_staff_hand_them_the
         let BusinessClaimed::Claimed(theirs) = claim(as_agent(attorney, seal)).await? else {
             return Err("the agent's claim was not kept".into());
         };
-        placed(&pool, theirs["claim_id"].as_str().ok_or("no id")?, None).await?;
+        placed(&admin, theirs["claim_id"].as_str().ok_or("no id")?, None).await?;
         assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
         let requests = queries.business_requests(&pool).await?;
         assert_eq!(requests.len(), 1);
@@ -645,7 +628,7 @@ async fn a_company_agent_claims_with_their_own_documents_and_staff_hand_them_the
             ));
             sqlx::query("INSERT INTO member.paper_masking (masking_id, document_id, pages) VALUES ($1, $1, 1)")
                 .bind(paper)
-                .execute(&pool)
+                .execute(&admin)
                 .await?;
         }
         assert_eq!(queries.business_requests(&pool).await?[0]["papers_unpainted"], false);
@@ -670,13 +653,10 @@ async fn a_company_agent_claims_with_their_own_documents_and_staff_hand_them_the
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn staff_put_a_member_in_a_business_and_take_them_out_on_the_documents_they_checked(
 ) -> TestResult {
-    run_in_disposable_database("member_staff_business", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query("INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)")
-            .execute(&pool)
-            .await?;
+    run_in_production_database("member_staff_business", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let queries = Queries::from_contract(&schema()?)?;
-        let owner = member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+        let owner = member(&admin, "synthetic-sub-1", "synthetic-ci-1").await?;
         let placement = StaffBusinessPlacement {
             business_no: "9999900009".to_owned(),
             evidence: "합성 사업자등록증 사본 확인".to_owned(),
@@ -690,7 +670,7 @@ async fn staff_put_a_member_in_a_business_and_take_them_out_on_the_documents_the
             assert_eq!(membership["verified_by"], "staff");
             assert_eq!(membership["business_no"], "9999900009");
         }
-        let business: Uuid = sqlx::query_scalar("SELECT business_id FROM member.business").fetch_one(&pool).await?;
+        let business: Uuid = sqlx::query_scalar("SELECT business_id FROM member.business").fetch_one(&admin).await?;
         assert_eq!(queries.staff_businesses(&pool, owner).await?.map(|b| b.len()), Some(1));
         assert!(queries.business_membership(&pool, business, owner).await?.is_some());
         assert!(queries.staff_remove_business(&pool, "staff-1", owner, business, "합성 폐업 확인").await?);
@@ -699,7 +679,7 @@ async fn staff_put_a_member_in_a_business_and_take_them_out_on_the_documents_the
         let versions: Vec<(i32, bool, Option<String>)> = sqlx::query_as(
             "SELECT version, active, staff_subject FROM member.business_membership_version ORDER BY version",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(versions, [(1, true, Some("staff-1".to_owned())), (2, false, Some("staff-1".to_owned()))]);
         // The audit names who, which business and the version holding the memo, never the memo.
@@ -707,7 +687,7 @@ async fn staff_put_a_member_in_a_business_and_take_them_out_on_the_documents_the
             "SELECT action, after::text, after->>'version', after->>'evidence' FROM member.audit_event \
              WHERE source = 'member' AND action LIKE 'business.%' ORDER BY event_id",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         let actions: Vec<(&str, Option<&str>, Option<&str>)> =
             audited.iter().map(|(action, _, v, e)| (action.as_str(), v.as_deref(), e.as_deref())).collect();
@@ -725,15 +705,10 @@ async fn staff_put_a_member_in_a_business_and_take_them_out_on_the_documents_the
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn staff_see_a_members_certificates_newest_first_with_a_link_and_each_look_is_audited(
 ) -> TestResult {
-    run_in_disposable_database("member_staff_certificates", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
+    run_in_production_database("member_staff_certificates", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let queries = Queries::from_contract(&schema()?)?;
-        let member_id = member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+        let member_id = member(&admin, "synthetic-sub-1", "synthetic-ci-1").await?;
         for (object, business_no, reason, at) in [
             ("certificates/older", None, Some("no_text"), "2026-01-01T00:00:00Z"),
             ("certificates/newer", Some("9999900001"), None, "2026-01-02T00:00:00Z"),
@@ -752,7 +727,7 @@ async fn staff_see_a_members_certificates_newest_first_with_a_link_and_each_look
             .bind(business_no)
             .bind(reason)
             .bind(at)
-            .execute(&pool)
+            .execute(&admin)
             .await?;
             let paper = Masked {
                 pages: vec![Vec::new(); 2],
@@ -784,7 +759,7 @@ async fn staff_see_a_members_certificates_newest_first_with_a_link_and_each_look
             "SELECT actor_subject, object_id FROM member.audit_event \
              WHERE source = 'member' AND action = 'staff.certificate_view'",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         assert_eq!(audited, [("staff:staff-1".to_owned(), member_id.to_string())]);
         Ok(())
@@ -796,17 +771,12 @@ async fn staff_see_a_members_certificates_newest_first_with_a_link_and_each_look
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_broker_office_is_found_by_its_confirmed_sector_or_in_its_building_and_a_unit_never_waits_for_staff(
 ) -> TestResult {
-    run_in_disposable_database("member_broker_office_signals", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
+    run_in_production_database("member_broker_office_signals", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let queries = Queries::from_contract(&schema()?)?;
-        member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+        member(&admin, "synthetic-sub-1", "synthetic-ci-1").await?;
         // An open office at 3층 301호 of the building, whose 대표 is the person.
-        roster_office(&pool, "합성1", "place-of-office", "합성 대표").await?;
+        roster_office(&admin, "합성1", "place-of-office", "합성 대표").await?;
         let claim = |business_no: &'static str, change: fn(&mut BusinessClaim)| {
             let (queries, pool) = (&queries, &pool);
             async move {
@@ -827,32 +797,32 @@ async fn a_broker_office_is_found_by_its_confirmed_sector_or_in_its_building_and
             asked.main_item = "부동산 중개".to_owned();
         })
         .await?;
-        placed(&pool, &by_sector, Some("another-place")).await?;
+        placed(&admin, &by_sector, Some("another-place")).await?;
         // A 주업태 the tax office does not confirm is asked again without: kept unconfirmed, and nothing says broker.
         let unconfirmed = claim("9999900001", |asked| {
             asked.main_sector = "제조업".to_owned();
             asked.main_item = "부동산 중개".to_owned();
         })
         .await?;
-        placed(&pool, &unconfirmed, Some("another-place")).await?;
+        placed(&admin, &unconfirmed, Some("another-place")).await?;
         // (2) A broker word in the trade name, in the office's building on another floor.
         let by_name = claim("9999900005", |asked| {
             asked.trade_name = "합성 공인중개사사무소".to_owned();
             asked.address = "예시도 예시시 예시로 99, 5층".to_owned();
         })
         .await?;
-        placed(&pool, &by_name, Some("place-of-office")).await?;
+        placed(&admin, &by_name, Some("place-of-office")).await?;
         // (3) The person is the office's 대표: the same building with no 호 waits for staff; another 호 joins.
         let no_unit = claim("9999900006", |asked| asked.address = "예시도 예시시 예시로 99".to_owned()).await?;
-        placed(&pool, &no_unit, Some("place-of-office")).await?;
+        placed(&admin, &no_unit, Some("place-of-office")).await?;
         let next_door = claim("9999900007", |asked| asked.address = "예시도 예시시 예시로 99, 3층 302호".to_owned()).await?;
-        placed(&pool, &next_door, Some("place-of-office")).await?;
+        placed(&admin, &next_door, Some("place-of-office")).await?;
         assert_eq!(queries.decide_placed_claims(&pool).await?, 5);
         let decided: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
             "SELECT c.business_no, d.outcome, d.matched_by, c.main_sector FROM member.business_claim c \
              JOIN member.business_claim_decision d USING (claim_id) ORDER BY c.business_no",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         let row = |no: &str, outcome: &str, matched_by: Option<&str>, sector: Option<&str>| {
             (no.to_owned(), outcome.to_owned(), matched_by.map(str::to_owned), sector.map(str::to_owned))
@@ -876,17 +846,14 @@ async fn a_broker_office_is_found_by_its_confirmed_sector_or_in_its_building_and
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_offices_member_claims_no_business_and_a_businesss_member_joins_no_office() -> TestResult
 {
-    run_in_disposable_database("member_office_or_business", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query("INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)")
-            .execute(&pool)
-            .await?;
+    run_in_production_database("member_office_or_business", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let queries = Queries::from_contract(&schema()?)?;
-        let broker = member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+        let broker = member(&admin, "synthetic-sub-1", "synthetic-ci-1").await?;
         let brokerage = Uuid::now_v7();
         sqlx::query("INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) VALUES ($1, '99999', '99999-2026-00001')")
             .bind(brokerage)
-            .execute(&pool)
+            .execute(&admin)
             .await?;
         sqlx::query(
             "INSERT INTO member.brokerage_membership_version (brokerage_id, member_id, version, role, active, pending, \
@@ -894,7 +861,7 @@ async fn an_offices_member_claims_no_business_and_a_businesss_member_joins_no_of
         )
         .bind(brokerage)
         .bind(broker)
-        .execute(&pool)
+        .execute(&admin)
         .await?;
         let claimed = queries
             .claim_business(&pool, Some(&FakeRegistry), Some(&FakeIdentity), &TestVault, "synthetic-sub-1",
@@ -903,7 +870,7 @@ async fn an_offices_member_claims_no_business_and_a_businesss_member_joins_no_of
         assert!(matches!(claimed, BusinessClaimed::Refused(BusinessRefusal::InOffice)), "{claimed:?}");
 
         // The business's 대표 is refused before anything is asked of the identity agency or the roster.
-        let (representative, _) = imported_representative(&pool, "9999900004").await?;
+        let (representative, _) = imported_representative(&admin, "9999900004").await?;
         assert_ne!(representative, broker);
         let roster = VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
         let claim = queries.claim(&pool, &roster, None, &TestVault, "synthetic-sub-3", "99999-2026-00001", "x").await?;
@@ -938,13 +905,10 @@ impl Vault for DeedVault {
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn staff_see_a_listings_title_deed_read_and_its_owners_compared_with_the_lister_and_the_business(
 ) -> TestResult {
-    run_in_disposable_database("member_title_deed", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query("INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)")
-            .execute(&pool)
-            .await?;
+    run_in_production_database("member_title_deed", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
         let queries = Queries::from_contract(&schema()?)?;
-        let owner = member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+        let owner = member(&admin, "synthetic-sub-1", "synthetic-ci-1").await?;
         let mut claim = business_claim("9999900001", "2020-01-01", "synthetic-ci-1|합성 대표");
         claim.corp_no = Some("110111-1234569".to_owned());
         let BusinessClaimed::Claimed(claimed) = queries
@@ -953,9 +917,9 @@ async fn staff_see_a_listings_title_deed_read_and_its_owners_compared_with_the_l
         else {
             return Err("the claim was not kept".into());
         };
-        placed(&pool, claimed["claim_id"].as_str().ok_or("no id")?, None).await?;
+        placed(&admin, claimed["claim_id"].as_str().ok_or("no id")?, None).await?;
         assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
-        let business: Uuid = sqlx::query_scalar("SELECT business_id FROM member.business").fetch_one(&pool).await?;
+        let business: Uuid = sqlx::query_scalar("SELECT business_id FROM member.business").fetch_one(&admin).await?;
         let listing = Uuid::now_v7();
         // A co-owned deed read, one the reader refused, and one that only arrived: the newest is shown first.
         let read = [
@@ -970,11 +934,11 @@ async fn staff_see_a_listings_title_deed_read_and_its_owners_compared_with_the_l
             Some(Masked { pages: vec![Vec::new()], waits_for: Some(waits::UNREAD), ..Masked::default() }),
             None,
         ] {
-            let document_id = document(&pool, owner, "title_deed").await?;
+            let document_id = document(&admin, owner, "title_deed").await?;
             sqlx::query("INSERT INTO member.listing_document (document_id, listing_id) VALUES ($1, $2)")
                 .bind(document_id)
                 .bind(listing)
-                .execute(&pool)
+                .execute(&admin)
                 .await?;
             if let Some(paper) = paper {
                 let deed = title_deed::reading(&DeedVault, &paper).await?;
@@ -1004,13 +968,13 @@ async fn staff_see_a_listings_title_deed_read_and_its_owners_compared_with_the_l
         // Its location waits for the lane, whose observer it moves; no owner's name is kept.
         assert!(read["place_id"].is_null());
         let kept: String = sqlx::query_scalar("SELECT row_to_json(r)::text FROM member.title_deed_reading r WHERE r.address IS NOT NULL")
-            .fetch_one(&pool)
+            .fetch_one(&admin)
             .await?;
         assert!(!kept.contains("합성"), "{kept}");
         let audited: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM member.audit_event WHERE source = 'member' AND action = 'staff.document_view'",
         )
-        .fetch_one(&pool)
+        .fetch_one(&admin)
         .await?;
         assert_eq!(audited, 1);
         // The look is kept for the review it was in, and goes with the paper it was at.
@@ -1024,7 +988,7 @@ async fn staff_see_a_listings_title_deed_read_and_its_owners_compared_with_the_l
         assert!(ownership(&pool, &store, "staff-1", listing, Some(business))
             .await?
             .is_empty());
-        sqlx::query("DELETE FROM member.listing_document").execute(&pool).await?;
+        sqlx::query("DELETE FROM member.listing_document").execute(&admin).await?;
         assert!(!title_deed_opened(&pool, listing, ago).await?);
         Ok(())
     })
@@ -1051,9 +1015,9 @@ impl MemberKeys for NoKeys {
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_papers_go_once_its_listings_closed_and_its_claims_were_decided_their_days_before(
 ) -> TestResult {
-    run_in_disposable_database("member_paper_expiry", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let owner = member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+    run_in_production_database("member_paper_expiry", |admin| async move {
+        let eraser = login(&admin, "foundation_member_erase").await?;
+        let owner = member(&admin, "synthetic-sub-1", "synthetic-ci-1").await?;
         // Closed 31 days ago, closed 29 days ago, and still shown.
         let (long_closed, just_closed, shown) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         for (listing, status, days) in [
@@ -1072,29 +1036,29 @@ async fn a_papers_go_once_its_listings_closed_and_its_claims_were_decided_their_
             .bind(status)
             .bind(owner)
             .bind(days)
-            .execute(&pool)
+            .execute(&admin)
             .await?;
         }
         let mut papers = Vec::new();
         for listings in [vec![long_closed], vec![long_closed, shown], vec![just_closed]] {
-            let document_id = document(&pool, owner, "title_deed").await?;
+            let document_id = document(&admin, owner, "title_deed").await?;
             for listing in listings {
                 sqlx::query("INSERT INTO member.listing_document (document_id, listing_id) VALUES ($1, $2)")
                     .bind(document_id)
                     .bind(listing)
-                    .execute(&pool)
+                    .execute(&admin)
                     .await?;
             }
             sqlx::query("INSERT INTO member.title_deed_reading (document_id, unread_reason) VALUES ($1, 'refused')")
                 .bind(document_id)
-                .execute(&pool)
+                .execute(&admin)
                 .await?;
             papers.push(document_id);
         }
         // An agent's claims: decided by staff 31 days ago, 29 days ago, and not yet.
         let mut decided = Vec::new();
         for reviewed in [Some(31), Some(29), None] {
-            decided.push(agent_claim(&pool, owner, reviewed).await?);
+            decided.push(agent_claim(&admin, owner, reviewed).await?);
         }
         // Uploads whose photo was kept: one a document has, one no document has, and one still going.
         for (photo, hours) in [(papers[1].to_string(), 25), ("left-behind".to_owned(), 25), ("going".to_owned(), 1)] {
@@ -1105,13 +1069,13 @@ async fn a_papers_go_once_its_listings_closed_and_its_claims_were_decided_their_
             .bind(owner)
             .bind(photo)
             .bind(hours)
-            .execute(&pool)
+            .execute(&admin)
             .await?;
         }
         let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30)]
             .map(|(kind, days)| (kind.to_owned(), days));
         let kept_papers = MemoryPapers::default();
-        assert!(erasure::erase(&pool, &NoKeys, &kept_papers, &[], &keep).await?.is_empty());
+        assert!(erasure::erase(&eraser, &NoKeys, &kept_papers, &[], &keep).await?.is_empty());
         // Only the paper on the one listing closed past its days and the papers of the one claim decided past them go,
         // each file first, then every row of it; the claim and its decision stay. The photo no document has goes too.
         let mut shredded = kept_papers.deleted();
@@ -1128,7 +1092,7 @@ async fn a_papers_go_once_its_listings_closed_and_its_claims_were_decided_their_
              WHERE c.claim_id = $1 AND c.power_of_attorney IS NOT NULL",
         )
         .bind(decided[0].0)
-        .fetch_one(&pool)
+        .fetch_one(&admin)
         .await?;
         assert_eq!(stayed, 1);
         papers.extend(decided[1..].iter().flat_map(|(_, documents)| *documents));
@@ -1136,14 +1100,14 @@ async fn a_papers_go_once_its_listings_closed_and_its_claims_were_decided_their_
             "SELECT document_id FROM member.broker_document UNION SELECT document_id FROM member.listing_document \
              UNION SELECT document_id FROM member.title_deed_reading",
         )
-        .fetch_all(&pool)
+        .fetch_all(&admin)
         .await?;
         kept.sort();
         let mut want = papers[1..].to_vec();
         want.sort();
         assert_eq!(kept, want);
         // A second run ends nothing more.
-        erasure::erase(&pool, &NoKeys, &kept_papers, &[], &keep).await?;
+        erasure::erase(&eraser, &NoKeys, &kept_papers, &[], &keep).await?;
         assert!(kept_papers.deleted().is_empty());
         Ok(())
     })
