@@ -62,7 +62,7 @@ recorded, <out>/images.json names each image, and a Dagster image already in the
 its inputs are what its Dockerfile copies from its context, the Dockerfile, the context's .dockerignore and the build's
 definitions (image_inputs), compared with that release's commit. The code location carries the arm64 publisher, so it
 is taken only with it; built on a taken publisher, it is built on that one. On main the base is the newest whole
-release (the workflow's scope job), its record is taken only once `gh attestation verify` shows main's release
+release (the workflow's plan job), its record is taken only once `gh attestation verify` shows main's release
 workflow signed it, and a taken entry keeps the commit it was signed for (as the Dagster image does), which the apply
 verifies it against. On a pull request the base is its base commit: the publisher and the runtime, whose Rust builds
 were 762 of the first check run's 893 seconds, are then main's, checked when main built them.

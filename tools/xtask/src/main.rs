@@ -5,7 +5,7 @@
 //!
 //! Usage (from the repository root):
 //!   cargo xtask verify <area|all>   # area slugs: tools/areas.contract.json, plus `tooling`
-//!   cargo xtask verify <area> --affected   # a pull request: only the crates it reaches
+//!   cargo xtask verify <area> --affected   # a pull request: only the crates it reaches, and every suite
 //!   cargo xtask docs   # monorepo-wide lychee internal-link check (offline)
 //!   cargo xtask ci <command>    # CI steps: install-cargo-deny, cargo-deny (src/ci.rs)
 
@@ -328,22 +328,6 @@ const AREAS: &[Area] = &[
                 ],
                 covers: &["scripts/lakehouse/tests"],
             },
-            // The suite below belonged to no runner until it was adopted (so did the dbt
-            // contract tests, deleted with the dbt project).
-            PythonTests {
-                dir: ".",
-                python_path: None,
-                args: &[
-                    "-m",
-                    "unittest",
-                    "discover",
-                    "-s",
-                    "services/foundation-api/tests",
-                    "-p",
-                    "test_*.py",
-                ],
-                covers: &["services/foundation-api/tests"],
-            },
             // The orchestration tests; the code location's package is on the path (orchestration/foundation_dagster).
             PythonTests {
                 dir: ".",
@@ -410,11 +394,6 @@ const AREAS: &[Area] = &[
         python_tests: &[],
         node_tests: &[],
 
-        // identity-ci.yml runs these two through a raw `cargo test --ignored`
-        // written straight into the workflow, so they exist in CI but cannot be
-        // reproduced by any local xtask command. Naming them here is the first
-        // half of removing that raw invocation.
-        //
         // One variable per target, each the one that target actually reads. The
         // first table required IDENTITY_TEST_DATABASE_URL — which no test in the
         // repository has ever read — and omitted the provisioner URL that
@@ -601,14 +580,14 @@ fn selection_for(area: &Area, affected: bool, log: &mut FailureLog) -> Option<Se
 fn verify(area: &Area, part: VerifyPart, affected: bool, log: &mut FailureLog) {
     let dir = repo_root().join(area.dir);
     if part == VerifyPart::Suites {
-        return verify_suites(area, &dir, affected, log);
+        return verify_python_and_node(area, &dir, log);
     }
     let Some(selection) = selection_for(area, affected, log) else {
         return;
     };
     match part {
         VerifyPart::Cargo => return verify_cargo(area, &dir, &selection, log),
-        VerifyPart::Suites => return verify_suites(area, &dir, affected, log),
+        VerifyPart::Suites => return verify_python_and_node(area, &dir, log),
         VerifyPart::Whole => {}
     }
 
@@ -621,7 +600,7 @@ fn verify(area: &Area, part: VerifyPart, affected: bool, log: &mut FailureLog) {
         log,
         &format!("{} python/node verification", area.slug),
         |log| verify_cargo(area, &dir, &selection, log),
-        |log| verify_suites(area, &dir, affected, log),
+        |log| verify_python_and_node(area, &dir, log),
     );
 }
 
@@ -741,7 +720,7 @@ fn integration_lane(area: &Area, lane_name: &str, affected: bool, log: &mut Fail
     );
 }
 
-/// The caller of the bare form, `.github/workflows/foundation-ci.yml`, provisions a
+/// The caller of the bare form, `.github/workflows/ci.yml` job `foundation-db`, provisions a
 /// Postgres and nothing else, so the bare form means the Postgres lane.
 ///
 /// It used to mean `--workspace --all-features -- --ignored`, which also ran the

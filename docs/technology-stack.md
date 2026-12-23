@@ -166,7 +166,7 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
   문단처럼 이력을 적을 수 있다. 손으로 쓴 `debounce`를 라이브러리 것으로 바꾸라는 쪽은 기계가
   판정할 수 없어 리뷰 규칙으로 남는다 — **새 유틸리티가 필요하면 직접 구현하기 전에 es-toolkit에
   있는지 먼저 본다.**
-- 그 작성기와 시험은 docs 워크플로(`required/docs`)가 모든 변경에 돌린다.
+- 그 작성기와 시험은 `ci.yml` 의 `repo` 작업이 모든 변경에 돌린다.
 - 새 버전 도입은 이 문서 갱신 → ADR/마이그레이션 → local/CI/staging 검증 → production rollout
   순서로 한다. Compose에 임의의 두 번째 버전을 추가하지 않는다.
 - Foundation의 환경/bucket policy는

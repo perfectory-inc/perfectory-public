@@ -238,7 +238,7 @@
       "classification": "foundation_platform_event_inbox"
     },
     {
-      "path": ".github/workflows/gongzzang-db-migrations.yml",
+      "path": ".github/workflows/ci.yml",
       "owner": "gongzzang",
       "classification": "schema_migration_smoke"
     }

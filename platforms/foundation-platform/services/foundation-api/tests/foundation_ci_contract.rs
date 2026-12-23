@@ -52,7 +52,13 @@ fn assert_one_embedded_migrator(migrator: &str) {
 
 #[test]
 fn canonical_foundation_migrator_is_the_only_schema_executor() {
-    let foundation_ci = read(".github/workflows/foundation-ci.yml");
+    let ci = read(".github/workflows/ci.yml");
+    // The Foundation jobs: the products beside them migrate their own databases with sqlx-cli.
+    let foundation_ci = ci
+        .split_once("\n  foundation-rust:\n")
+        .and_then(|(_, after)| after.split_once("\n  gongzzang:\n"))
+        .map(|(jobs, _)| jobs)
+        .expect("ci.yml lists the Foundation jobs before gongzzang's");
     let migrator =
         read("platforms/foundation-platform/services/foundation-api/src/bin/foundation-migrate.rs");
     let build_script = read("platforms/foundation-platform/services/foundation-api/build.rs");

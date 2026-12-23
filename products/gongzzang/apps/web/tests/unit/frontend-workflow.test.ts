@@ -2,20 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Workflows moved to the monorepo root .github/ and gained an area prefix
-// (Task 1 of the governance overhaul). Repo root is six levels above this file.
-const FRONTEND_WORKFLOW = resolve(
-  __dirname,
-  "../../../../../../.github/workflows/gongzzang-frontend.yml",
-);
-const GENERAL_CI_WORKFLOW = resolve(
-  __dirname,
-  "../../../../../../.github/workflows/gongzzang-ci.yml",
-);
-const DB_MIGRATIONS_WORKFLOW = resolve(
-  __dirname,
-  "../../../../../../.github/workflows/gongzzang-db-migrations.yml",
-);
+// The repository's one check workflow, six levels above this file.
+const CI_WORKFLOW = resolve(__dirname, "../../../../../../.github/workflows/ci.yml");
 // The two-stage test contract moved out of the workflow YAML into the single
 // verification SSOT. This test now anchors that invariant to xtask.
 const XTASK_MAIN = resolve(__dirname, "../../../../../../tools/xtask/src/main.rs");
@@ -33,35 +21,41 @@ const REQUIRED_BUILD_ENV = [
   "INTERNAL_AUTH_SECRET",
 ] as const;
 
-describe("frontend workflow ownership", () => {
-  it("keeps the production frontend gate in one workflow", () => {
-    const frontendWorkflow = readFileSync(FRONTEND_WORKFLOW, "utf8");
-    const generalCiWorkflow = readFileSync(GENERAL_CI_WORKFLOW, "utf8");
+/** One job's block of the workflow. */
+function job(id: string): string {
+  const block = readFileSync(CI_WORKFLOW, "utf8").split(/^(?= {2}[a-z-]+:$)/m);
+  const found = block.find((text) => text.startsWith(`  ${id}:\n`));
+  if (!found) throw new Error(`ci.yml has no job ${id}`);
+  return found;
+}
 
-    expect(generalCiWorkflow).not.toMatch(/^ {2}frontend:\s*$/m);
-    expect(frontendWorkflow).toContain("run: pnpm turbo build");
+describe("frontend workflow ownership", () => {
+  it("keeps the production frontend gate in one job", () => {
+    const web = job("gongzzang-web");
+
+    expect(readFileSync(CI_WORKFLOW, "utf8").match(/run: pnpm turbo build/g)).toHaveLength(1);
+    expect(web).toContain("run: pnpm turbo build");
     for (const variable of REQUIRED_BUILD_ENV) {
-      expect(frontendWorkflow).toContain(`${variable}:`);
+      expect(web).toContain(`${variable}:`);
     }
   });
 });
 
 describe("Rust test workflow ownership", () => {
-  it("runs database integration tests only in the migrated PostGIS workflow", () => {
-    const generalCiWorkflow = readFileSync(GENERAL_CI_WORKFLOW, "utf8");
-    const dbMigrationsWorkflow = readFileSync(DB_MIGRATIONS_WORKFLOW, "utf8");
+  it("runs database integration tests only in the migrated PostGIS job", () => {
+    const rust = job("gongzzang");
     const xtaskMain = readFileSync(XTASK_MAIN, "utf8");
 
-    // General CI verifies through the single SSOT, never raw cargo
+    // The Rust job verifies through the single SSOT, never raw cargo
     // test. The two-stage split (exclude gongzzang-persistence from the workspace
     // pass, run its non-DB suite separately) lives in xtask, not the YAML.
-    expect(generalCiWorkflow).toContain("cargo xtask verify gongzzang");
-    expect(generalCiWorkflow).not.toMatch(/^\s*-\s+run:\s+cargo test\b/m);
+    expect(rust).toContain("cargo xtask verify gongzzang");
+    expect(rust).not.toMatch(/^\s*-\s+run:\s+cargo test\b/m);
 
     // The DB-integration lane needs a live PostGIS service, so it must run ONLY
-    // in the migrated PostGIS workflow — never in general CI.
-    expect(generalCiWorkflow).not.toMatch(/--features integration/);
-    expect(dbMigrationsWorkflow).toContain("cargo xtask integration gongzzang postgres");
+    // in the migrated PostGIS job, never in the Rust one.
+    expect(rust).not.toMatch(/--features integration/);
+    expect(job("gongzzang-db")).toContain("cargo xtask integration gongzzang postgres");
 
     // The two-stage contract's SSOT home: xtask marks gongzzang's Postgres lane
     // as feature-gated; the backend-less exclusion is derived from that lane.

@@ -41,7 +41,7 @@ but `+1` versions collide when two branches add migrations in parallel;
 ## What enforces this
 
 - `scripts/ci/ci_wait.py --land` refuses a change to a migration main already has and a version used twice.
-- CI's `monorepo-guard` runs squawk over new migrations and applies every area's to an empty database.
+- CI's `repo` job runs squawk over new migrations and applies every area's to an empty database.
 
 ## Local DB recreate caveat
 
