@@ -697,15 +697,7 @@ def lakekeeper_declaration(documents, aws):
       reconciler grants a pin as Lakekeeper's `write` (2026-12-10, W129: six bakes holding select alone were
       refused 403 on their pin); a lane with neither holds no client;
     - services: per always-on service that reads the catalog, `select` on the tables its contracts name
-      (`service_grants`);
-    - ledger_sources: per lane with a grant, the Bronze sources it writes (its `bronze/source=<id>/` write
-      prefixes) and, for a lane that writes a table, the ones it reads (its read prefixes: its load plans from
-      their ledger rows, whether or not their collector holds a grant), whose host ledger rows move
-      to the AWS ledger with it; and per lane that states `state: ledger` (what it has
-      done is the Bronze ledger) and runs (not paused), its
-      write and read prefixes' sources, with or without a grant: it decides what Bronze holds from those rows, so
-      they move in the release that turns its host writer off (the export refuses a source whose host writer still
-      runs; W123g, coordinator 2026-12-03 (c)).
+      (`service_grants`).
     """
     graph, jobs = documents[GRAPH], all_jobs(documents)
     nodes = {node["id"]: node for node in graph["nodes"]}
@@ -717,7 +709,7 @@ def lakekeeper_declaration(documents, aws):
     held = {node["id"]: node["table_name"] for node in marked}
     lanes_of = (aws.get("collect") or {}).get("lanes") or {}
     baked = {node for lane in lane_index(documents)["lanes"] for node in lane["serving_nodes"]}
-    lanes, ledger = {}, {}
+    lanes = {}
     for job in jobs:
         carried = carried_edges(job, edges)
         writer = job.get("dagster_group") in TABLE_WRITER_GROUPS and not reads_only(job)
@@ -730,17 +722,8 @@ def lakekeeper_declaration(documents, aws):
         if grants["write"]:
             grants["select"] = sorted({*grants["select"], *(t for t in CHECK_READS if t in held.values())})
         grants = {privilege: tables for privilege, tables in grants.items() if tables}
-        lane = lanes_of.get(job["id"])
-        ledger_lane = lane is not None and lane.get("state") == "ledger" and not lane.get("paused")
-        if lane is None or not (grants or ledger_lane):
-            continue
-        if grants:
+        if grants and job["id"] in lanes_of:
             lanes[job["id"]] = grants
-        prefixes = list(lane.get("write_prefixes", []))
-        if "write" in grants or ledger_lane:
-            prefixes += lane.get("read_prefixes") or []
-        ledger[job["id"]] = sorted({prefix.removeprefix("bronze/source=").rstrip("/")
-                                    for prefix in prefixes if prefix.startswith("bronze/source=")})
     # A versioned table's current table is written by the commit that appends the table, in the same
     # lane, and read by every lane that reads the table (its current rows, wherever it stands at the reader's pin): the
     # contract artifact names it, and it is held and granted with its table, never listed by hand.
@@ -759,8 +742,7 @@ def lakekeeper_declaration(documents, aws):
             "generated_by": "scripts/catalog/declared_definitions.py; never edited, never committed",
             "tables": sorted(held.values()),
             "lanes": lanes,
-            "services": service_grants(aws, set(held.values()), current_of),
-            "ledger_sources": {lane: sources for lane, sources in ledger.items() if sources}}
+            "services": service_grants(aws, set(held.values()), current_of)}
 
 
 def service_grants(aws, held, current_of, platform_root=None):

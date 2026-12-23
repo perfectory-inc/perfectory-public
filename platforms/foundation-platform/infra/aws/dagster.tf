@@ -583,10 +583,10 @@ resource "aws_ecs_service" "dagster" {
   triggers = {
     database_password = aws_secretsmanager_secret_version.dagster_database.secret_string_wo_version
   }
-  # The rollout migrates first: the service moves to a new task definition only after the bootstrap, the
-  # migrate task (foundation-database.tf) and the ledger import (ledger-import.tf) exited 0. Its runs ask for the
+  # The rollout migrates first: the service moves to a new task definition only after the bootstrap and
+  # the migrate task (foundation-database.tf) exited 0. Its runs ask for the
   # contract's run capacity (dagster.yaml run_task_kwargs), so the cluster offers it first.
-  depends_on = [terraform_data.database_migrate, terraform_data.ledger_import, aws_ecs_cluster_capacity_providers.platform]
+  depends_on = [terraform_data.database_migrate, aws_ecs_cluster_capacity_providers.platform]
   # One daemon; the webserver starts at its scaling's minimum, then Application Auto Scaling sets its count within the
   # contract's bounds (autoscaling.tf), so no apply resets it. A new capacity provider replaces the service: ECS does
   # not move a service from the Fargate launch type to a Fargate capacity provider in place (UpdateService's valid

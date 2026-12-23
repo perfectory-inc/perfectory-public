@@ -92,7 +92,7 @@ resource "aws_secretsmanager_secret_version" "foundation_runtime" {
 }
 
 # The publisher role: the runtime role's rights and, alone, the
-# publication revisions' INSERT (foundation-runtime-grants-aws.sql). The tile lanes and the ledger import connect as it.
+# publication revisions' INSERT (foundation-runtime-grants-aws.sql). The tile lanes connect as it.
 resource "aws_secretsmanager_secret" "foundation_publisher" {
   name        = local.foundation.publisher_secret
   description = "The foundation database's publisher role (the runtime role's rows and the publication revisions)."
@@ -351,8 +351,6 @@ locals {
       aws_db_instance.platform.master_user_secret[0].secret_arn,
       aws_secretsmanager_secret.foundation_migrator.arn,
     ]
-    # The audit chain's restore runs as the migrator, the tables' owner (audit-ledger.tf).
-    audit_ledger = [aws_secretsmanager_secret.foundation_migrator.arn]
     # Gongzzang's rollout: the master's steps and its own logins' (gongzzang.tf).
     gongzzang = [aws_db_instance.platform.master_user_secret[0].secret_arn, aws_secretsmanager_secret.gongzzang.arn]
   }
@@ -579,7 +577,6 @@ locals {
     for name, task in {
       database_bootstrap = aws_ecs_task_definition.database_bootstrap
       database_migrate   = aws_ecs_task_definition.database_migrate
-      audit_ledger       = aws_ecs_task_definition.audit_ledger
       } : name => {
       REGION          = local.contract.region
       CLUSTER         = aws_ecs_cluster.platform.name

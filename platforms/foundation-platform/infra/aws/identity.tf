@@ -23,7 +23,7 @@
 #   the task's own Zitadel after the setup task and before the service.
 #
 # identity-api (the staff's sessions and policy decisions over the identity ledger) runs in the staff plane's task
-# (staff.tf), on its loopback beside its one caller, as on the data host. The identity ledger's move is identity-ledger.tf; the issuer's DNS is infra/identity-edge (contract identity.serving).
+# (staff.tf), on its loopback beside its one caller, as on the data host. The issuer's DNS is infra/identity-edge (contract identity.serving).
 #
 # Everything that runs waits for the release's identity image (var.identity_image): the record of that release also
 # mirrored Zitadel's, Login V2's, cloudflared's and the AWS CLI's images (images.mirrors), so a plan before it makes
@@ -246,7 +246,6 @@ locals {
     migrate = [aws_db_instance.platform.master_user_secret[0].secret_arn, aws_secretsmanager_secret.identity_database.arn]
     service = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, data.aws_secretsmanager_secret.identity_tunnel.arn]
     config  = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_config.arn, "${local.identity_smtp_secret}-*", aws_secretsmanager_secret.identity_member_idps.arn, aws_secretsmanager_secret.identity_break_glass.arn, aws_secretsmanager_secret.identity_staff_owner.arn, aws_secretsmanager_secret.identity_synthetic["load_members"].arn, aws_secretsmanager_secret.identity_synthetic["owner_trial"].arn]
-    ledger  = [aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_results.arn]
     # The owner's password's move's gate (owner-password.tf): its Zitadel's, the admin token and the owner's id.
     owner_password = [aws_secretsmanager_secret.identity_masterkey.arn, aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_results.arn]
     # The erasure run's Zitadel task (privacy.tf): its Zitadel's and the admin token.
@@ -260,7 +259,7 @@ locals {
 
 resource "aws_iam_role" "identity_execution" {
   # The tasks by name only: a role reaches no secret but through its policy below.
-  for_each             = toset(local.identity_runs ? ["setup", "migrate", "service", "config", "ledger", "owner_password", "erase", "member_import"] : [])
+  for_each             = toset(local.identity_runs ? ["setup", "migrate", "service", "config", "owner_password", "erase", "member_import"] : [])
   name                 = "${local.project}-identity-${each.key}-execution"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
