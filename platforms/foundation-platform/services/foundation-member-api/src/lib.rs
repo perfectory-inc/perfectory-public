@@ -253,7 +253,7 @@ impl Queries {
     }
 
     /// The member who signs in as `zitadel_sub`, or `None`: no such member, one who left or one suspended. The answer
-    /// holds their contact, so it is audited in the read's own transaction: one
+    /// holds their contact, so it is audited before it is given: one
     /// `member.read` event, actor and object the member, or no answer.
     ///
     /// # Errors
@@ -264,17 +264,24 @@ impl Queries {
         vault: &dyn Vault,
         zitadel_sub: &str,
     ) -> Result<Option<Value>, PersonalReadError> {
-        let mut tx = pool.begin().await.map_err(PersonalReadError::Store)?;
-        let member = self
-            .audited_member(&mut tx, vault, zitadel_sub, "member.read")
-            .await?;
+        let mut reads = pool.acquire().await.map_err(PersonalReadError::Store)?;
+        let Some(mut member) = self.sealed_member(&mut reads, zitadel_sub).await? else {
+            return Ok(None);
+        };
+        // Opening asks S3 and KMS: no connection waits with it.
+        drop(reads);
+        open_contact(vault, &mut member["contact"])
+            .await
+            .map_err(PersonalReadError::Vault)?;
+        let mut tx = pool.begin().await.map_err(PersonalReadError::Audit)?;
+        audit_contact(&mut tx, &member, "member.read").await?;
         tx.commit().await.map_err(PersonalReadError::Audit)?;
-        Ok(member)
+        Ok(Some(member))
     }
 
     /// The contacts the recipient `recipient_id` may see: none unless the current third-party
     /// terms version lists it. A non-empty answer is audited as one `customer.read` event, actor the recipient,
-    /// naming every member it holds, in the read's own transaction.
+    /// naming every member it holds, before it is given.
     ///
     /// # Errors
     /// The store cannot be read, a contact cannot be opened, or the audit event cannot be written.
@@ -284,10 +291,9 @@ impl Queries {
         vault: &dyn Vault,
         recipient_id: &str,
     ) -> Result<Vec<Value>, PersonalReadError> {
-        let mut tx = pool.begin().await.map_err(PersonalReadError::Store)?;
         let mut contacts: Vec<Value> = sqlx::query_scalar(&self.recipient_contacts)
             .bind(recipient_id)
-            .fetch_all(&mut *tx)
+            .fetch_all(pool)
             .await
             .map_err(PersonalReadError::Store)?;
         if contacts.is_empty() {
@@ -302,6 +308,7 @@ impl Queries {
             .iter()
             .map(|contact| &contact["member_id"])
             .collect();
+        let mut tx = pool.begin().await.map_err(PersonalReadError::Audit)?;
         audit(
             &mut tx,
             "customer.read",
@@ -315,36 +322,17 @@ impl Queries {
         Ok(contacts)
     }
 
-    /// The member `zitadel_sub` with the audit event `action` that names them, in `tx`.
-    async fn audited_member(
+    /// The member `zitadel_sub`, their contact still sealed.
+    async fn sealed_member(
         &self,
-        tx: &mut PgConnection,
-        vault: &dyn Vault,
+        reads: &mut PgConnection,
         zitadel_sub: &str,
-        action: &str,
     ) -> Result<Option<Value>, PersonalReadError> {
-        let Some(mut member) = sqlx::query_scalar::<_, Value>(&self.me)
+        sqlx::query_scalar(&self.me)
             .bind(zitadel_sub)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut *reads)
             .await
-            .map_err(PersonalReadError::Store)?
-        else {
-            return Ok(None);
-        };
-        open_contact(vault, &mut member["contact"])
-            .await
-            .map_err(PersonalReadError::Vault)?;
-        let member_id = member["member_id"].as_str().unwrap_or_default().to_owned();
-        audit(
-            tx,
-            action,
-            &format!("member:{member_id}"),
-            &member_id,
-            &json!({ "attributes": ["contact"] }),
-        )
-        .await
-        .map_err(PersonalReadError::Audit)?;
-        Ok(Some(member))
+            .map_err(PersonalReadError::Store)
     }
 
     /// Signs `zitadel_sub` up as a member with their own contact and its `proof` (the HMAC of their CI, or a synthetic
@@ -362,8 +350,20 @@ impl Queries {
         new: &NewMember,
         proof: Option<Proof<'_>>,
     ) -> Result<Option<Value>, PersonalReadError> {
-        let mut tx = pool.begin().await.map_err(PersonalReadError::Store)?;
+        let signed_up: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT FROM member.member WHERE zitadel_sub = $1)")
+                .bind(zitadel_sub)
+                .fetch_one(pool)
+                .await
+                .map_err(PersonalReadError::Store)?;
+        if signed_up {
+            return Ok(None);
+        }
+        // Sealing asks S3 and KMS, so it is done before the transaction. Of two sign-ups at one moment one is kept; the
+        // other leaves a data key that opens nothing.
         let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let sealed = SealedContact::of(vault, member_id, contact_id, &new.contact).await?;
+        let mut tx = pool.begin().await.map_err(PersonalReadError::Store)?;
         let added = sqlx::query(
             "INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2) ON CONFLICT (zitadel_sub) DO NOTHING",
         )
@@ -375,47 +375,16 @@ impl Queries {
         if added.rows_affected() == 0 {
             return Ok(None);
         }
-        let given = |value: &Option<String>| {
-            value
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_owned)
-        };
-        // shortcut: a phone with no digit is dropped as no phone, until sign-up answers 422 for a malformed contact.
-        let phone = given(&new.contact.phone).filter(|phone| !phone_digits(phone).is_empty());
-        let seal = |column: &'static str, value: Option<String>| async move {
-            match value {
-                Some(value) => vault
-                    .seal(member_id, column, contact_id, &value)
-                    .await
-                    .map(Some)
-                    .map_err(PersonalReadError::Vault),
-                None => Ok(None),
-            }
-        };
-        let lookup = match &phone {
-            Some(phone) => Some(
-                vault
-                    .lookup(phone)
-                    .await
-                    .map_err(PersonalReadError::Vault)?,
-            ),
-            None => None,
-        };
-        let name = seal("name", given(&new.contact.name)).await?;
-        let email = seal("email", given(&new.contact.email)).await?;
-        let phone = seal("phone", phone).await?;
         sqlx::query(
             "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, phone_lookup) \
              VALUES ($1, 1, $2, $3, $4, $5, $6)",
         )
         .bind(contact_id)
         .bind(member_id)
-        .bind(name)
-        .bind(email)
-        .bind(phone)
-        .bind(lookup)
+        .bind(sealed.name)
+        .bind(sealed.email)
+        .bind(sealed.phone)
+        .bind(sealed.phone_lookup)
         .execute(&mut *tx)
         .await
         .map_err(PersonalReadError::Store)?;
@@ -456,11 +425,16 @@ impl Queries {
                 .await
                 .map_err(PersonalReadError::Store)?;
         }
-        let member = self
-            .audited_member(&mut tx, vault, zitadel_sub, "member.create")
-            .await?;
+        let member = self.sealed_member(&mut tx, zitadel_sub).await?;
+        let Some(mut member) = member else {
+            return Ok(None);
+        };
+        audit_contact(&mut tx, &member, "member.create").await?;
         tx.commit().await.map_err(PersonalReadError::Audit)?;
-        Ok(member)
+        open_contact(vault, &mut member["contact"])
+            .await
+            .map_err(PersonalReadError::Vault)?;
+        Ok(Some(member))
     }
 
     /// Signs `zitadel_sub` up as the person whose CI's HMAC is `ci_hmac` (one person, one member): a member who holds
@@ -745,6 +719,76 @@ async fn audit(
     .execute(&mut *tx)
     .await
     .map(|_| ())
+}
+
+/// A contact as the store keeps it: each value sealed with its member's key, and what a phone is found by.
+struct SealedContact {
+    name: Option<Vec<u8>>,
+    email: Option<Vec<u8>>,
+    phone: Option<Vec<u8>>,
+    phone_lookup: Option<Vec<u8>>,
+}
+
+impl SealedContact {
+    async fn of(
+        vault: &dyn Vault,
+        member_id: Uuid,
+        contact_id: Uuid,
+        contact: &NewContact,
+    ) -> Result<Self, PersonalReadError> {
+        let given = |value: &Option<String>| {
+            value
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned)
+        };
+        // shortcut: a phone with no digit is dropped as no phone, until sign-up answers 422 for a malformed contact.
+        let phone = given(&contact.phone).filter(|phone| !phone_digits(phone).is_empty());
+        let seal = |column: &'static str, value: Option<String>| async move {
+            match value {
+                Some(value) => vault
+                    .seal(member_id, column, contact_id, &value)
+                    .await
+                    .map(Some)
+                    .map_err(PersonalReadError::Vault),
+                None => Ok(None),
+            }
+        };
+        let phone_lookup = match &phone {
+            Some(phone) => Some(
+                vault
+                    .lookup(phone)
+                    .await
+                    .map_err(PersonalReadError::Vault)?,
+            ),
+            None => None,
+        };
+        Ok(Self {
+            name: seal("name", given(&contact.name)).await?,
+            email: seal("email", given(&contact.email)).await?,
+            phone: seal("phone", phone).await?,
+            phone_lookup,
+        })
+    }
+}
+
+/// Audits as `action`, in `tx`, that `member`'s contact is given to them.
+async fn audit_contact(
+    tx: &mut PgConnection,
+    member: &Value,
+    action: &str,
+) -> Result<(), PersonalReadError> {
+    let member_id = member["member_id"].as_str().unwrap_or_default();
+    audit(
+        tx,
+        action,
+        &format!("member:{member_id}"),
+        member_id,
+        &json!({ "attributes": ["contact"] }),
+    )
+    .await
+    .map_err(PersonalReadError::Audit)
 }
 
 /// Opens each sealed column of `contact` (as the store answers it: base64 of the ciphertext) in place.
