@@ -53,6 +53,13 @@ API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는
 - 두는 동안은 손님 화면과 직원 화면 어디에도 보이지 않아야 합니다. 새 조회는 `member.acting_member` 를 쓰거나 `left_at IS NULL` 을 겁니다. 소속은 `…_membership_current` 뷰가 이미 뺍니다.
 - 그동안 같은 사람은 다시 가입하지 못합니다(`409` `leaving`). 본인인증과 로그인이 아직 그 회원의 것입니다.
 - 날은 원장의 요청 시각부터 셉니다. 백업에서 되살려도 날이 바뀌지 않고, 기간이 남은 회원은 `erase --waiting` 이 탈퇴 판만 다시 붙입니다.
+- 계약의 `at_once` 서류(주민번호가 있는 인감증명서)는 기간을 기다리지 않고 탈퇴 다음 실행에서 지웁니다.
+- 탈퇴한 회원이 바로 지워 달라고 하면 직원이 손 실행에 회원 번호를 줍니다. 번호가 원장에 없으면(아직 탈퇴하지 않았으면) 아무것도 지우지 않고 실패합니다. 누가 왜 시켰는지는 감사 기록 `member.erase` 에 남습니다. 성공한 손 실행은 하루 한 번이라 같은 날 요청은 한 번에 모읍니다. `ordered_by` 는 워크플로가 실행한 사람의 번호로 채웁니다.
+
+```bash
+gh workflow run prod-check.yml -R perfectory-inc/perfectory-ops -f check=launch-run \
+  -f args='{"lane":"privacy_erasure","reason":"본인 요청","erase_now":["<member_id>"]}'
+```
 
 ## 문의함
 

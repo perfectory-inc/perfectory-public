@@ -370,6 +370,11 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         assert_eq!(listed, StatusCode::OK);
         assert_eq!(waiting["listings"].as_array().map(Vec::len), Some(1));
         assert_eq!((waiting["listings"][0]["listing_id"].as_str(), &waiting["next_cursor"]), (Some(mine_id), &Value::Null));
+        // While its owner may not act it waits for no reviewer.
+        suspend(&admin, owner, 1, true).await?;
+        let (_, _, waiting) = ask(&app, Method::GET, "/v1/review/listings?limit=1", reviewer_t, None, None).await?;
+        assert_eq!(waiting["listings"], json!([]));
+        suspend(&admin, owner, 2, false).await?;
         let (_, _, waits) = ask(&app, Method::GET, &format!("/v1/review/listings/{mine_id}"), reviewer_t, None, None).await?;
         assert_eq!((waits["listing"]["status"].as_str(), waits["listing"]["version"].as_i64()), (Some("in_review"), Some(3)));
         assert_eq!(waits["business_id"].as_str(), Some(firm.to_string().as_str()), "the reviewer sees whose papers to match");

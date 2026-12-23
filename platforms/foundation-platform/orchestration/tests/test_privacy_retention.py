@@ -131,6 +131,12 @@ class RetentionContract(unittest.TestCase):
                     self.assertIsInstance(kind["days_after_close"], int)
                     self.assertGreater(kind["days_after_close"], 0)
 
+    def test_what_waits_for_no_days_is_a_document_type_the_member_api_takes(self):
+        source = text(PLATFORM / "services" / "foundation-member-api" / "src" / "business_document.rs")
+        [papers] = [kind["at_once"] for kind in self.contract["kinds"] if "at_once" in kind]
+        for paper in papers:
+            self.assertIn(f'"{paper}"', source)
+
     def test_every_kept_store_has_the_code_that_ends_it(self):
         for kind in self.contract["kinds"]:
             if kind["on_leave"] != "keep" and "days_after_close" not in kind:
