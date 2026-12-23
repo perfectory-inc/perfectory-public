@@ -79,6 +79,13 @@
     },
     "submitSuccess": "매물이 등록되었어요 ({id})",
     "submitErrorFallback": "등록 중 오류가 발생했어요",
+    "refused": {
+      "taken_down": "신고를 확인해 내린 매물이라 다시 올릴 수 없어요",
+      "posting_restricted": "신고를 확인해 {until}까지 매물을 올릴 수 없어요",
+      "office_suspended": "사무소가 휴업 중이라 매물을 올릴 수 없어요",
+      "business_suspended": "국세청에 휴업으로 나와 매물을 올릴 수 없어요",
+      "business_closed": "국세청에 폐업으로 나와 매물을 올릴 수 없어요"
+    },
     "errors": {
       "pnuFormat": "PNU 는 19자리 숫자여야 해요",
       "required": "골라 주세요",
