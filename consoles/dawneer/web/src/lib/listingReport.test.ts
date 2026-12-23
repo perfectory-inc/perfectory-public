@@ -22,15 +22,16 @@ describe("a report's decision", () => {
     });
   });
 
-  it("says a take-down closes only a newest version that is up", () => {
+  it("says a take-down closes a listing at any status but closed", () => {
     expect(decisionEffects("take_down", 7, "published")[0]).toContain("바로 내려가고");
-    expect(decisionEffects("take_down", 7, "in_review")[0]).toContain("내려가지 않습니다");
+    expect(decisionEffects("take_down", 7, "in_review")[0]).toContain("바로 내려가고");
+    expect(decisionEffects("take_down", 7, "closed")[0]).toContain("이미 내려가");
     expect(decisionEffects("restrict", 30, "published")[0]).toContain("30일");
   });
 
   it("reports what the service did, not what was asked", () => {
     expect(decisionOutcome("take_down", "published", "closed")).toBe("매물을 내렸습니다.");
-    expect(decisionOutcome("take_down", "in_review", "in_review")).toContain("내려간 매물은 없습니다");
+    expect(decisionOutcome("take_down", "in_review", "closed")).toBe("매물을 내렸습니다.");
     expect(decisionOutcome("take_down", "closed", "closed")).toContain("이미 내려가");
   });
 });

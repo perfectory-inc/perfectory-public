@@ -59,13 +59,11 @@ export function reportRefusal(status: number, fallback: string): string {
 
 type Status = NonNullable<ReviewReport["listing"]>["status"];
 
-/** What a take-down does to the listing's newest version, which is the only one the service closes: closing it, or
- * nothing when it is not up (an earlier version may still be, while the newest is a draft or in review). */
+/** A take-down closes a listing at any status, and one closed by a report is never posted again. */
 function takeDown(status: Status | undefined): string {
   if (status === undefined) return "매물이 이미 지워져 내릴 것이 없습니다.";
-  if (status === "published" || status === "paused") return "매물이 바로 내려가고, 직원이 다시 올릴 수 없습니다.";
   if (status === "closed") return "매물이 이미 내려가 있어 바뀌는 것이 없습니다.";
-  return "마지막 판이 게시 중이 아니라 매물이 내려가지 않습니다. 앞서 게시한 판이 있으면 손님에게 계속 보입니다.";
+  return "매물이 바로 내려가고, 다시 올릴 수 없습니다.";
 }
 
 /** What pressing the decision does, as the listing and member services do it. */
@@ -98,5 +96,5 @@ export function decisionOutcome(
 ): string {
   if (decision !== "take_down") return `${DECISION_LABEL[decision]}(으)로 기록했습니다.`;
   if (after === "closed" && before !== "closed") return "매물을 내렸습니다.";
-  return `결정은 기록했지만 이번에 내려간 매물은 없습니다. ${after === "closed" || after === undefined ? "이미 내려가 있었습니다." : "마지막 판이 게시 중이 아니었습니다. 앞서 게시한 판이 아직 보이는지 매물에서 확인해 주세요."}`;
+  return "결정은 기록했지만 이번에 내려간 매물은 없습니다. 이미 내려가 있었습니다.";
 }
